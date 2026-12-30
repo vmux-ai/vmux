@@ -17,34 +17,47 @@ use vmux_ui::transport::HostBinding;
 use wry::http::{HeaderMap, Request};
 
 use super::{
-    DeferredEvent, DeferredEvents, DeliveredFrame, Dom, EventAdmission, FRAME_APPLIED,
-    FRAME_CAPABILITY, FRAME_EPOCH, FRAME_FAILED, FramePoll, NAVIGATION_REVISION, SurfaceBridge,
-    SurfaceHost,
+    DeferredEvent, DeferredEvents, DeliveredFrame, DocumentStarted, Dom, DomDelivered,
+    DomInstanceUpdated, DomInteractionEpoch, DomRemounted, EventAdmission, FRAME_APPLIED,
+    FRAME_CAPABILITY, FRAME_EPOCH, FRAME_FAILED, FramePoll, FramePollAccepted,
+    FramePollAcknowledged, NAVIGATION_REVISION, NextBatch, NextFrame, RestartedRendering,
+    SurfaceBridge, SurfaceHost, TakenDeferredEvents,
 };
-use crate::webview::dom_request::{DomRequest, RequestQueue};
+use crate::webview::dom_request::{DomRequest, RequestQueue, TakenDomRequests};
 use crate::webview::event_selection::EventSelection;
 use crate::webview::frame::InitialFrame;
 use crate::webview::measurement::PendingReads;
-use crate::{Assets, Embedding, EventRequest, Instance, LifecycleSink, LifecycleUpdate, Outbox};
+use crate::{
+    AssetResponse, Assets, Embedding, EventRequest, Instance, LifecycleSink, LifecycleUpdate,
+    Outbox,
+};
 
 fn noop_outbox() -> Outbox {
-    Outbox::new(|_, _, _, _| Ok(()))
+    Outbox {
+        send: Rc::new(|_, _, _, _| Ok(())),
+        on_page: None,
+        on_title: None,
+        on_favicon: None,
+        on_console: None,
+    }
 }
 
 fn unused_assets() -> Assets {
-    Assets::new(|_, reply| reply.fail("unused"))
+    Assets(Rc::new(|_, reply| {
+        let _ = AssetResponse::from((reply, "unused"));
+    }))
 }
 
 fn recording_lifecycle(updates: Rc<RefCell<Vec<LifecycleUpdate>>>) -> LifecycleSink {
-    LifecycleSink::new(move |update| updates.borrow_mut().push(update))
+    LifecycleSink(Rc::new(move |update| updates.borrow_mut().push(update)))
 }
 
 fn ready_lifecycle(ready: Rc<Cell<bool>>) -> LifecycleSink {
-    LifecycleSink::new(move |update| {
+    LifecycleSink(Rc::new(move |update| {
         if matches!(update, LifecycleUpdate::Ready(_)) {
             ready.set(true);
         }
-    })
+    }))
 }
 
 #[component]
@@ -70,7 +83,7 @@ fn mount_dom(
     embed: &Embedding,
     blocked: Rc<Cell<bool>>,
 ) -> Dom {
-    Dom::mount(component, instance, embed, blocked, test_runtime())
+    Dom::from((component, instance, embed, blocked, test_runtime()))
 }
 
 fn embedding() -> Embedding {
@@ -94,15 +107,21 @@ struct SentEvent {
 fn recording_outbox() -> (Outbox, Rc<RefCell<Vec<SentEvent>>>) {
     let sent = Rc::new(RefCell::new(Vec::new()));
     let sent_clone = sent.clone();
-    let outbox = Outbox::new(move |id, bytes, revision, epoch| {
-        sent_clone.borrow_mut().push(SentEvent {
-            id: id.to_string(),
-            bytes: bytes.to_vec(),
-            revision,
-            epoch,
-        });
-        Ok(())
-    });
+    let outbox = Outbox {
+        send: Rc::new(move |id, bytes, revision, epoch| {
+            sent_clone.borrow_mut().push(SentEvent {
+                id: id.to_string(),
+                bytes: bytes.to_vec(),
+                revision,
+                epoch,
+            });
+            Ok(())
+        }),
+        on_page: None,
+        on_title: None,
+        on_favicon: None,
+        on_console: None,
+    };
     (outbox, sent)
 }
 
@@ -127,11 +146,11 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
     embed.outbox = outbox;
     let blocked = Rc::new(Cell::new(true));
     let dom = mount_dom(Subscribing, Instance::default(), &embed, blocked.clone());
-    assert!(dom.next_batch().is_some());
+    assert!(NextBatch::from(&dom).0.is_some());
     if let Ok(mut page) = dom.page.try_borrow_mut() {
         page.flushed();
     }
-    dom.next_batch();
+    let _ = NextBatch::from(&dom);
     assert!(recorded.borrow().is_empty());
     assert_eq!(
         HostBinding::from(SurfaceBridge(dom.host.clone()))
@@ -139,15 +158,15 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
             .send("mutation@1", &[]),
         Err(EventListenerError::Unsupported)
     );
-    dom.update_instance(Instance::default());
-    dom.next_batch();
+    let _ = DomInstanceUpdated::from((&dom, Instance::default()));
+    let _ = NextBatch::from(&dom);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
         page.flushed();
     }
-    dom.next_batch();
+    let _ = NextBatch::from(&dom);
     blocked.set(false);
     dom.ipc_epoch.set(2);
-    dom.interaction_epoch_changed(1);
+    let _ = DomInteractionEpoch::from((&dom, 1));
     let sent = recorded.borrow();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].id, PageAddressPublish::id());
@@ -182,7 +201,7 @@ fn frame_poll(dom: &Dom, revision: u64, header: &str, sequence: u64) -> FramePol
         .body(Vec::new())
         .unwrap();
 
-    FramePoll::from(&request).unwrap()
+    FramePoll::try_from(&request).unwrap()
 }
 
 fn initial_poll(frame: &InitialFrame) -> FramePoll {
@@ -200,7 +219,7 @@ fn initial_poll(frame: &InitialFrame) -> FramePoll {
         .header(FRAME_APPLIED, packet["sequence"].as_str().unwrap())
         .body(Vec::new())
         .unwrap();
-    FramePoll::from(&request).unwrap()
+    FramePoll::try_from(&request).unwrap()
 }
 
 #[test]
@@ -212,12 +231,12 @@ fn the_document_carries_an_initial_frame_that_the_next_poll_can_acknowledge() {
         Rc::new(Cell::new(false)),
     );
     dom.ipc_epoch.set(7);
-    let frame = dom.initial_frame();
+    let frame = InitialFrame::from(&dom);
     let acknowledgement = initial_poll(&frame);
 
-    assert!(acknowledgement.accepted_by(&dom));
-    assert!(acknowledgement.acknowledge(&dom));
-    assert!(dom.next_frame().is_none());
+    assert!(FramePollAccepted::from((&acknowledgement, &dom)).0);
+    assert!(FramePollAcknowledged::from((&acknowledgement, &dom)).0);
+    assert!(NextFrame::from(&dom).0.is_none());
 }
 
 #[test]
@@ -228,13 +247,13 @@ fn a_reloaded_document_rejects_the_previous_initial_frame_acknowledgement() {
         &embedding(),
         Rc::new(Cell::new(false)),
     );
-    let old = initial_poll(&dom.initial_frame());
-    let current = initial_poll(&dom.initial_frame());
+    let old = initial_poll(&InitialFrame::from(&dom));
+    let current = initial_poll(&InitialFrame::from(&dom));
 
-    assert!(!old.accepted_by(&dom));
-    assert!(!old.acknowledge(&dom));
-    assert!(current.accepted_by(&dom));
-    assert!(current.acknowledge(&dom));
+    assert!(!FramePollAccepted::from((&old, &dom)).0);
+    assert!(!FramePollAcknowledged::from((&old, &dom)).0);
+    assert!(FramePollAccepted::from((&current, &dom)).0);
+    assert!(FramePollAcknowledged::from((&current, &dom)).0);
 }
 
 #[test]
@@ -245,17 +264,17 @@ fn remount_replaces_the_document_without_replacing_the_surface() {
         &embedding(),
         Rc::new(Cell::new(false)),
     );
-    let first_render = dom.next_batch().unwrap();
+    let first_render = NextBatch::from(&dom).0.unwrap();
     assert!(String::from_utf8_lossy(&first_render).contains("first page"));
     if let Ok(mut page) = dom.page.try_borrow_mut() {
         page.flushed();
     }
 
-    dom.remount(Second, Instance::default());
+    let _ = DomRemounted::from((&dom, Second as crate::PageComponent, Instance::default()));
 
-    let second_frame = dom.next_frame().unwrap();
+    let second_frame = NextFrame::from(&dom).0.unwrap();
     assert!(matches!(
-        second_frame.requests()[0].request(),
+        second_frame.requests[0].request(),
         DomRequest::Remount
     ));
     let second_render = Vec::<u8>::from(second_frame);
@@ -280,7 +299,7 @@ fn remount_rejects_events_from_the_previous_navigation() {
     ));
     blocked.set(false);
 
-    dom.remount(Second, Instance::default());
+    let _ = DomRemounted::from((&dom, Second as crate::PageComponent, Instance::default()));
 
     assert!(matches!(
         EventAdmission::from((&dom, &current)),
@@ -322,21 +341,25 @@ fn deferred_events_are_coalesced_bounded_and_identity_scoped() {
     };
     let encoded = STANDARD.encode(serde_json::to_vec(&event).unwrap());
     let mut coalesced = DeferredEvents::default();
-    coalesced.push(DeferredEvent {
+    coalesced.extend([DeferredEvent {
         revision: 1,
         epoch: 1,
-        event: EventRequest::from_header(&encoded).unwrap(),
+        event: EventRequest::try_from(encoded.as_str()).unwrap(),
         selection: EventSelection::default(),
-    });
-    coalesced.push(DeferredEvent {
+    }]);
+    coalesced.extend([DeferredEvent {
         revision: 2,
         epoch: 2,
-        event: EventRequest::from_header(&encoded).unwrap(),
+        event: EventRequest::try_from(encoded.as_str()).unwrap(),
         selection: EventSelection::default(),
-    });
+    }]);
 
     assert_eq!(coalesced.events.len(), 1);
-    assert!(coalesced.take(1, 1).is_empty());
+    assert!(
+        TakenDeferredEvents::from((&mut coalesced, 1, 1))
+            .0
+            .is_empty()
+    );
 
     let mut bounded = DeferredEvents::default();
     for index in 0..=DeferredEvents::LIMIT {
@@ -347,12 +370,12 @@ fn deferred_events_are_coalesced_bounded_and_identity_scoped() {
             data: EventData::Mounted,
         };
         let encoded = STANDARD.encode(serde_json::to_vec(&event).unwrap());
-        bounded.push(DeferredEvent {
+        bounded.extend([DeferredEvent {
             revision: 1,
             epoch: 1,
-            event: EventRequest::from_header(&encoded).unwrap(),
+            event: EventRequest::try_from(encoded.as_str()).unwrap(),
             selection: EventSelection::default(),
-        });
+        }]);
     }
 
     assert_eq!(bounded.events.len(), DeferredEvents::LIMIT);
@@ -362,7 +385,7 @@ fn deferred_events_are_coalesced_bounded_and_identity_scoped() {
 fn interaction_epoch_change_preserves_state_listeners_after_an_unacknowledged_frame() {
     let blocked = Rc::new(Cell::new(true));
     let dom = mount_dom(First, Instance::default(), &embedding(), blocked.clone());
-    let _ = dom.next_batch().unwrap();
+    let _ = NextBatch::from(&dom).0.unwrap();
     let delivered = Rc::new(Cell::new(0));
     let observed = delivered.clone();
     HostBinding::from(SurfaceBridge(dom.host.clone()))
@@ -384,14 +407,14 @@ fn interaction_epoch_change_preserves_state_listeners_after_an_unacknowledged_fr
     blocked.set(false);
     dom.ipc_epoch.set(2);
 
-    dom.interaction_epoch_changed(1);
+    let _ = DomInteractionEpoch::from((&dom, 1));
 
-    assert!(dom.deliver("state@1", &[]));
+    assert!(DomDelivered::from((&dom, "state@1", &[][..])).0);
     assert_eq!(delivered.get(), 1);
 
-    dom.remount(First, Instance::default());
+    let _ = DomRemounted::from((&dom, First as crate::PageComponent, Instance::default()));
 
-    assert!(!dom.deliver("state@1", &[]));
+    assert!(!DomDelivered::from((&dom, "state@1", &[][..])).0);
     assert_eq!(delivered.get(), 1);
 }
 
@@ -418,22 +441,22 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
         &embedding(),
         blocked.clone(),
     );
-    let _ = dom.next_batch().unwrap();
+    let _ = NextBatch::from(&dom).0.unwrap();
     for _ in 0..4 {
         if let Ok(mut page) = dom.page.try_borrow_mut() {
             page.flushed();
         }
-        let _ = dom.next_batch();
+        let _ = NextBatch::from(&dom);
     }
     let frame = vmux_api::UiStateFrame::<PaintState, PaintState>::Snapshot(PaintState {
         text: "already rendered data".to_string(),
     });
     let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
-    assert!(dom.deliver(PaintState::id(), &bytes));
+    assert!(DomDelivered::from((&dom, PaintState::id(), bytes.as_slice())).0);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
         page.flushed();
     }
-    let populated = dom.next_batch().unwrap();
+    let populated = NextBatch::from(&dom).0.unwrap();
     assert!(String::from_utf8_lossy(&populated).contains("already rendered data"));
     dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
         sequence: 2,
@@ -443,19 +466,23 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
     });
     blocked.set(false);
     dom.ipc_epoch.set(2);
-    dom.interaction_epoch_changed(1);
+    let _ = DomInteractionEpoch::from((&dom, 1));
 
-    assert!(dom.next_batch().is_none());
+    assert!(NextBatch::from(&dom).0.is_none());
     let acknowledged = frame_poll(&dom, 1, FRAME_APPLIED, 2);
-    assert!(acknowledged.acknowledge(&dom));
-    assert!(dom.next_batch().is_none());
-    let _ = dom.next_frame();
+    assert!(FramePollAcknowledged::from((&acknowledged, &dom)).0);
+    assert!(NextBatch::from(&dom).0.is_none());
+    let _ = NextFrame::from(&dom);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
         page.flushed();
     }
 
-    dom.remount(PopulatedPage, Instance::default());
-    let replacement = dom.next_batch().unwrap();
+    let _ = DomRemounted::from((
+        &dom,
+        PopulatedPage as crate::PageComponent,
+        Instance::default(),
+    ));
+    let replacement = NextBatch::from(&dom).0.unwrap();
     let replacement = String::from_utf8_lossy(&replacement);
     assert!(replacement.contains("placeholder"));
     assert!(!replacement.contains("already rendered data"));
@@ -469,19 +496,19 @@ fn first_document_load_keeps_an_unacknowledged_initial_frame() {
         &embedding(),
         Rc::new(Cell::new(false)),
     );
-    let _ = dom.next_batch().unwrap();
+    let _ = NextBatch::from(&dom).0.unwrap();
     assert!(dom.page.borrow().awaiting_flush());
 
-    dom.begin_document();
+    let _ = DocumentStarted::from(&dom);
 
     assert_eq!(dom.navigation_revision.get(), 1);
-    assert!(dom.requests.take().is_empty());
+    assert!(TakenDomRequests::from(&dom.requests).0.is_empty());
     assert!(dom.mounted.get());
     assert!(dom.page.borrow().awaiting_flush());
     if let Ok(mut page) = dom.page.try_borrow_mut() {
         page.flushed();
     }
-    assert!(dom.next_batch().is_none());
+    assert!(NextBatch::from(&dom).0.is_none());
 }
 
 #[test]
@@ -493,11 +520,11 @@ fn first_document_load_before_the_initial_poll_keeps_the_initial_render() {
         Rc::new(Cell::new(false)),
     );
 
-    dom.begin_document();
+    let _ = DocumentStarted::from(&dom);
 
     assert_eq!(dom.navigation_revision.get(), 1);
-    assert!(dom.requests.take().is_empty());
-    let initial = dom.next_batch().unwrap();
+    assert!(TakenDomRequests::from(&dom.requests).0.is_empty());
+    let initial = NextBatch::from(&dom).0.unwrap();
     assert!(String::from_utf8_lossy(&initial).contains("first page"));
 }
 
@@ -509,16 +536,16 @@ fn document_reload_rebuilds_the_current_page() {
         &embedding(),
         Rc::new(Cell::new(false)),
     );
-    let _ = dom.next_batch().unwrap();
+    let _ = NextBatch::from(&dom).0.unwrap();
     if let Ok(mut page) = dom.page.try_borrow_mut() {
         page.flushed();
     }
-    dom.begin_document();
+    let _ = DocumentStarted::from(&dom);
 
-    dom.begin_document();
+    let _ = DocumentStarted::from(&dom);
 
     assert_eq!(dom.navigation_revision.get(), 2);
-    let rebuilt = dom.next_batch().unwrap();
+    let rebuilt = NextBatch::from(&dom).0.unwrap();
     assert!(String::from_utf8_lossy(&rebuilt).contains("first page"));
 }
 
@@ -554,7 +581,7 @@ fn frame_acknowledgement_identifies_the_revision_that_was_applied() {
     let request = frame_poll(&dom, 7, FRAME_APPLIED, 9);
     let stale = frame_poll(&dom, 7, FRAME_APPLIED, 8);
 
-    assert!(request.accepted_by(&dom));
+    assert!(FramePollAccepted::from((&request, &dom)).0);
     assert_eq!(request.acknowledged, Some(9));
     assert_eq!(stale.acknowledged, Some(8));
     assert!(
@@ -583,7 +610,7 @@ fn frame_failure_count_only_applies_to_the_delivered_frame() {
     let failed = frame_poll(&dom, 7, FRAME_FAILED, 9);
     let stale = frame_poll(&dom, 7, FRAME_FAILED, 8);
 
-    assert!(failed.accepted_by(&dom));
+    assert!(FramePollAccepted::from((&failed, &dom)).0);
     assert_eq!(failed.failed, Some(9));
     assert_eq!(stale.failed, Some(8));
     assert_eq!(dom.delivered_frame.borrow().as_ref().unwrap().failures, 0);
@@ -606,11 +633,11 @@ fn updating_an_instance_requests_ready_for_the_new_navigation() {
         &embedding,
         Rc::new(Cell::new(false)),
     );
-    let _ = dom.next_batch();
+    let _ = NextBatch::from(&dom);
     updates.borrow_mut().clear();
 
-    dom.update_instance(Instance::default());
-    let _ = dom.next_batch();
+    let _ = DomInstanceUpdated::from((&dom, Instance::default()));
+    let _ = NextBatch::from(&dom);
 
     assert_eq!(
         updates.borrow().as_slice(),
@@ -644,18 +671,18 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
     let dom = mount_dom(
         StatefulPage,
         Instance::from(move |scope: crate::PageScope<'_>| {
-            scope.provide(initial.clone());
-            scope.provide("first".to_string());
+            (&scope).extend([initial.clone()]);
+            (&scope).extend(["first".to_string()]);
         }),
         &embedding(),
         Rc::new(Cell::new(false)),
     );
-    let _ = dom.next_batch().unwrap();
+    let _ = NextBatch::from(&dom).0.unwrap();
     layout.expanded.borrow_mut().as_mut().unwrap().set(true);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
         page.flushed();
     }
-    let _ = dom.next_batch().unwrap();
+    let _ = NextBatch::from(&dom).0.unwrap();
     dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
         sequence: 9,
         revision: 1,
@@ -663,13 +690,16 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
         requests: Vec::new(),
     });
     let next = layout.clone();
-    dom.update_instance(Instance::from(move |scope: crate::PageScope<'_>| {
-        scope.provide(next.clone());
-        scope.provide("second".to_string());
-    }));
+    let _ = DomInstanceUpdated::from((
+        &dom,
+        Instance::from(move |scope: crate::PageScope<'_>| {
+            (&scope).extend([next.clone()]);
+            (&scope).extend(["second".to_string()]);
+        }),
+    ));
     dom.ipc_epoch.set(2);
-    dom.interaction_epoch_changed(1);
-    assert!(dom.next_batch().is_none());
+    let _ = DomInteractionEpoch::from((&dom, 1));
+    assert!(NextBatch::from(&dom).0.is_none());
     assert!(matches!(
         EventAdmission::from((
             &dom,
@@ -687,16 +717,16 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
     ));
     let mut acknowledgement = frame_poll(&dom, 2, FRAME_APPLIED, 9);
     acknowledgement.capability += 1;
-    assert!(!acknowledgement.acknowledge(&dom));
+    assert!(!FramePollAcknowledged::from((&acknowledgement, &dom)).0);
     acknowledgement.capability = dom.frame_capability;
     acknowledgement.acknowledged = Some(8);
-    assert!(!acknowledgement.acknowledge(&dom));
+    assert!(!FramePollAcknowledged::from((&acknowledgement, &dom)).0);
     acknowledgement.acknowledged = Some(9);
-    assert!(acknowledgement.acknowledge(&dom));
-    let frame = dom.next_frame().unwrap();
+    assert!(FramePollAcknowledged::from((&acknowledgement, &dom)).0);
+    let frame = NextFrame::from(&dom).0.unwrap();
     assert!(
         frame
-            .requests()
+            .requests
             .iter()
             .all(|queued| !matches!(queued.request(), DomRequest::Remount))
     );
@@ -718,9 +748,9 @@ fn inactive_listener_does_not_leave_a_deliverable_empty_entry() {
         .listen("state", Box::new(|_| false))
         .unwrap();
 
-    assert!(dom.deliver("state", &[]));
+    assert!(DomDelivered::from((&dom, "state", &[][..])).0);
     assert!(!dom.host.listeners.borrow().contains_key("state"));
-    assert!(!dom.deliver("state", &[]));
+    assert!(!DomDelivered::from((&dom, "state", &[][..])).0);
 }
 
 #[test]
@@ -731,20 +761,20 @@ fn a_pending_document_rebuild_keeps_its_remount_after_navigation_and_input_ident
         &embedding(),
         Rc::new(Cell::new(false)),
     );
-    let _ = dom.next_frame().unwrap();
+    let _ = NextFrame::from(&dom).0.unwrap();
     dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
         sequence: 1,
         revision: 1,
         failures: 0,
         requests: Vec::new(),
     });
-    dom.restart_rendering();
+    let _ = RestartedRendering::from(&dom);
     dom.ipc_epoch.set(2);
-    dom.interaction_epoch_changed(1);
-    dom.update_instance(Instance::default());
+    let _ = DomInteractionEpoch::from((&dom, 1));
+    let _ = DomInstanceUpdated::from((&dom, Instance::default()));
     dom.ipc_epoch.set(3);
-    dom.interaction_epoch_changed(2);
-    let body = Vec::<u8>::from(dom.next_frame().unwrap());
+    let _ = DomInteractionEpoch::from((&dom, 2));
+    let body = Vec::<u8>::from(NextFrame::from(&dom).0.unwrap());
     let length = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
     let requests: Vec<serde_json::Value> = serde_json::from_slice(&body[4..4 + length]).unwrap();
     let remounts = requests
@@ -769,7 +799,7 @@ fn ready_waits_until_the_current_render_has_registered_its_listeners() {
         listeners: Rc::new(RefCell::new(HashMap::new())),
         typed_listeners: Rc::new(RefCell::new(HashMap::new())),
         requests: RequestQueue::default(),
-        reads: PendingReads::new(lifecycle.clone()),
+        reads: PendingReads::from(lifecycle.clone()),
         selection: Rc::default(),
         lifecycle,
         navigation_revision: Rc::new(Cell::new(1)),

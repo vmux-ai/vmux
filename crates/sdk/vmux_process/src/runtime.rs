@@ -9,7 +9,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentCommandExit, AgentRunCompletion, CopyModeKey, ProcessInfo};
 use vmux_api::{ProcessId, TermSelectionRange};
 
-use channels::{ProcessQuerySenders, ProcessRequestSenders};
+use channels::{
+    OpenedProcessQueries, OpenedProcessRequests, ProcessQuerySenders, ProcessRequestSenders,
+};
 pub use error::ProcessRuntimeError;
 pub(crate) use requests::*;
 
@@ -121,8 +123,8 @@ impl Deref for RuntimeSelection {
 
 impl Runtime {
     pub fn new(wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {
-        let (requests, request_inboxes) = ProcessRequestSenders::open();
-        let (queries, query_inboxes) = ProcessQuerySenders::open();
+        let OpenedProcessRequests(requests, request_inboxes) = OpenedProcessRequests::from(());
+        let OpenedProcessQueries(queries, query_inboxes) = OpenedProcessQueries::from(());
         let requests = Arc::new(requests);
         let queries = RuntimeQueries {
             senders: Arc::new(queries),

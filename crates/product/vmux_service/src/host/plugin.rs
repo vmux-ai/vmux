@@ -536,7 +536,9 @@ mod tests {
     use std::process::Command;
 
     use rkyv::rancor;
+    use vmux_process::{Liveness, Signal, SignalDelivery, SignalKind};
     use vmux_test::{JobWake as TestJobWake, TempDir};
+    use vmux_transport::framing::LengthPrefixedBlockingRead;
     use vmux_transport::service::ServiceCodec;
 
     use super::*;
@@ -567,17 +569,20 @@ mod tests {
             lease.lock().unwrap();
             let listener = UnixListener::bind(socket).unwrap();
             let (mut stream, _) = listener.accept().unwrap();
-            let payload = ServiceCodec::default()
-                .read_raw_blocking(&mut stream)
-                .unwrap()
-                .unwrap();
+            let payload = LengthPrefixedBlockingRead::try_from((
+                ServiceCodec::default().framing,
+                &mut stream,
+            ))
+            .unwrap()
+            .0
+            .unwrap();
             assert!(matches!(
                 rkyv::from_bytes::<ClientMessage, rancor::Error>(&payload).unwrap(),
                 ClientMessage::Shutdown
             ));
             assert_eq!(
-                vmux_process::Signal::terminate(pid).unwrap(),
-                vmux_process::SignalDelivery::Delivered
+                SignalDelivery::try_from((Signal::from(pid), SignalKind::Terminate)).unwrap(),
+                SignalDelivery::Delivered
             );
         });
         app.world_mut().write_message(AppExit::Success);
@@ -591,10 +596,7 @@ mod tests {
                 .child
                 .is_none()
         );
-        assert_eq!(
-            vmux_process::Signal::liveness(pid),
-            vmux_process::Liveness::NotFound
-        );
+        assert_eq!(Liveness::from(Signal::from(pid)), Liveness::NotFound);
     }
 
     #[test]
@@ -614,10 +616,13 @@ mod tests {
                     );
                 } else {
                     let (mut stream, _) = listener.accept().unwrap();
-                    let payload = ServiceCodec::default()
-                        .read_raw_blocking(&mut stream)
-                        .unwrap()
-                        .unwrap();
+                    let payload = LengthPrefixedBlockingRead::try_from((
+                        ServiceCodec::default().framing,
+                        &mut stream,
+                    ))
+                    .unwrap()
+                    .0
+                    .unwrap();
                     let message =
                         rkyv::from_bytes::<ClientMessage, rancor::Error>(&payload).unwrap();
                     assert!(matches!(message, ClientMessage::Shutdown));

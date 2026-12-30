@@ -6,7 +6,9 @@ use vmux_api::control::{
     ControlHello, ControlReady, CredentialOffer, CredentialReply, CredentialWithdraw,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
+use vmux_transport::service::{
+    ServiceProtocolConnection, ServiceProtocolHandle, StatelessProtocol,
+};
 
 #[derive(Component)]
 pub(super) struct HelloInput {
@@ -46,13 +48,13 @@ pub(super) struct Driver {
 
 impl From<Driver> for ServiceProtocolHandle {
     fn from(driver: Driver) -> Self {
-        Self::new(move |local, outbound| {
+        Self(Arc::new(move |local, outbound| {
             let connection = Arc::new(Connection {
                 client: local.map(|local| local.client),
                 driver: driver.clone(),
                 outbound,
             });
-            ServiceProtocolConnection::stateless(move |message| {
+            ServiceProtocolConnection::from(StatelessProtocol(move |message| {
                 let conn = Arc::clone(&connection);
                 Box::pin(async move {
                     match message {
@@ -104,8 +106,8 @@ impl From<Driver> for ServiceProtocolHandle {
                     }
                     Ok(())
                 })
-            })
-        })
+            }))
+        }))
     }
 }
 

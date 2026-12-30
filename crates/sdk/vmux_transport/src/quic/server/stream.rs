@@ -15,7 +15,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use vmux_ecs::channel::{ChannelSendErrorKind, MessageSender};
 
-use crate::framing::LengthPrefixed;
+use crate::framing::{LengthPrefixed, LengthPrefixedRead, LengthPrefixedWrite};
 
 use super::peer::{HandshakeOutcome, IncomingAttempt, PeerClosed, QuicFrameReceived};
 
@@ -245,8 +245,15 @@ impl IntoFuture for OpenBiTask {
             let Ok((mut send_stream, _recv_stream)) = self.connection.open_bi().await else {
                 return;
             };
-            let codec = LengthPrefixed::new(self.max_frame_bytes);
-            if codec.write(&mut send_stream, &self.payload).await.is_ok() {
+            let codec = LengthPrefixed::from(self.max_frame_bytes);
+            if (LengthPrefixedWrite {
+                codec,
+                writer: &mut send_stream,
+                body: &self.payload,
+            })
+            .await
+            .is_ok()
+            {
                 let _ = send_stream.finish();
             }
         })
@@ -268,7 +275,7 @@ impl IntoFuture for StreamWriter {
 
     fn into_future(mut self) -> Self::IntoFuture {
         Box::pin(async move {
-            let codec = LengthPrefixed::new(self.max_frame_bytes);
+            let codec = LengthPrefixed::from(self.max_frame_bytes);
             loop {
                 tokio::select! {
                     biased;
@@ -279,7 +286,14 @@ impl IntoFuture for StreamWriter {
                             let _ = self.send_stream.finish();
                             break;
                         };
-                        if codec.write(&mut self.send_stream, &payload).await.is_err() {
+                        if (LengthPrefixedWrite {
+                            codec,
+                            writer: &mut self.send_stream,
+                            body: &payload,
+                        })
+                        .await
+                        .is_err()
+                        {
                             break;
                         }
                     }
@@ -307,10 +321,15 @@ impl IntoFuture for StreamReader {
 
     fn into_future(mut self) -> Self::IntoFuture {
         Box::pin(async move {
-            let codec = LengthPrefixed::new(self.max_frame_bytes);
+            let codec = LengthPrefixed::from(self.max_frame_bytes);
             let mut delivered = false;
             loop {
-                let body = match codec.read(&mut self.recv_stream).await {
+                let body = match (LengthPrefixedRead {
+                    codec,
+                    reader: &mut self.recv_stream,
+                })
+                .await
+                {
                     Ok(Some(body)) => body,
                     Ok(None) => break,
                     Err(_) => {

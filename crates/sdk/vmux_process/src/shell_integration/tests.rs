@@ -11,13 +11,17 @@ use super::*;
 
 #[test]
 fn fish_directory_command_escapes_backslashes_and_single_quotes() {
-    let cmd = ShellDirectory("/opt/homebrew/bin/fish")
-        .command(Path::new(r"/tmp/a\';id;#"))
-        .unwrap();
+    let cmd = String::try_from(ShellDirectory(
+        "/opt/homebrew/bin/fish",
+        Path::new(r"/tmp/a\';id;#"),
+    ))
+    .unwrap();
     assert_eq!(cmd, "cd -- '/tmp/a\\\\\\';id;#'\r");
-    let trailing = ShellDirectory("/opt/homebrew/bin/fish")
-        .command(Path::new(r"/tmp/dir\"))
-        .unwrap();
+    let trailing = String::try_from(ShellDirectory(
+        "/opt/homebrew/bin/fish",
+        Path::new(r"/tmp/dir\"),
+    ))
+    .unwrap();
     assert_eq!(trailing, "cd -- '/tmp/dir\\\\'\r");
 }
 
@@ -36,8 +40,7 @@ impl DirectoryFixture {
     }
 
     fn enter(&self, shell: &str) -> String {
-        let command = ShellDirectory(shell)
-            .command(&self.path)
+        let command = String::try_from(ShellDirectory(shell, &self.path))
             .unwrap()
             .replace('\r', "\n");
         let output = Command::new("/bin/sh")
@@ -72,8 +75,7 @@ fn directory_commands_keep_shell_metacharacters_inside_the_path() {
 #[test]
 fn directory_commands_preserve_literal_metacharacters_in_nushell() {
     let fixture = DirectoryFixture::new();
-    let command = ShellDirectory("nu")
-        .command(&fixture.path)
+    let command = String::try_from(ShellDirectory("nu", &fixture.path))
         .unwrap()
         .replace('\r', "\n");
     let output = Command::new("/opt/homebrew/bin/nu")
@@ -95,109 +97,97 @@ fn directory_commands_preserve_literal_metacharacters_in_nushell() {
 #[test]
 fn directory_switching_requires_an_empty_completed_prompt() {
     let mut input = ShellInput::default();
-    assert!(!input.ready());
-    input.finished();
-    assert!(input.ready());
-    input.typed(b"sleep 1\r");
-    input.started();
-    assert!(!input.ready());
-    input.typed(b"draft");
-    input.finished();
-    assert!(!input.ready());
-    input.typed(b"\r");
-    input.started();
-    input.finished();
-    assert!(input.ready());
+    assert!(!input.ready);
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(input.ready);
+    let _ = ShellInputApplied::from((&mut input, b"sleep 1\r".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, true));
+    assert!(!input.ready);
+    let _ = ShellInputApplied::from((&mut input, b"draft".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(!input.ready);
+    let _ = ShellInputApplied::from((&mut input, b"\r".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, true));
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(input.ready);
 }
 
 #[test]
 fn screen_redraw_preserves_directory_switching_readiness_and_existing_drafts() {
     let mut input = ShellInput::default();
-    input.finished();
-    input.typed(b"\x0c");
-    assert!(input.ready());
-    input.typed(b"unfinished command");
-    input.typed(b"\x0c");
-    assert!(!input.ready());
+    let _ = ShellInputApplied::from((&mut input, false));
+    let _ = ShellInputApplied::from((&mut input, b"\x0c".as_slice()));
+    assert!(input.ready);
+    let _ = ShellInputApplied::from((&mut input, b"unfinished command".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, b"\x0c".as_slice()));
+    assert!(!input.ready);
 }
 
 #[test]
 fn cancelled_drafts_restore_directory_switching_only_when_the_next_prompt_arrives() {
     let mut input = ShellInput::default();
-    input.finished();
-    input.typed(b"unfinished command");
-    input.typed(b"\x03");
-    assert!(!input.ready());
-    input.finished();
-    assert!(input.ready());
-    input.typed(b"other draft");
-    input.typed(b"\x03");
-    input.typed(b"newer input");
-    input.finished();
-    assert!(!input.ready());
+    let _ = ShellInputApplied::from((&mut input, false));
+    let _ = ShellInputApplied::from((&mut input, b"unfinished command".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, b"\x03".as_slice()));
+    assert!(!input.ready);
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(input.ready);
+    let _ = ShellInputApplied::from((&mut input, b"other draft".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, b"\x03".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, b"newer input".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(!input.ready);
 }
 
 #[test]
 fn interrupted_running_commands_restore_directory_switching_after_completion() {
     let mut input = ShellInput::default();
-    input.finished();
-    input.typed(b"sleep 1\r");
-    input.started();
-    input.typed(b"\x03");
-    assert!(!input.ready());
-    input.finished();
-    assert!(input.ready());
+    let _ = ShellInputApplied::from((&mut input, false));
+    let _ = ShellInputApplied::from((&mut input, b"sleep 1\r".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, true));
+    let _ = ShellInputApplied::from((&mut input, b"\x03".as_slice()));
+    assert!(!input.ready);
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(input.ready);
 }
 
 #[test]
 fn startup_markers_cannot_enable_directory_switching_for_cancelled_early_input() {
     let mut input = ShellInput::default();
-    input.typed(b"early draft");
-    input.typed(b"\x03");
-    input.finished();
-    assert!(!input.ready());
+    let _ = ShellInputApplied::from((&mut input, b"early draft".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, b"\x03".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(!input.ready);
 }
 
 #[test]
 fn unacknowledged_submissions_cannot_be_mistaken_for_a_cancelled_directory_prompt() {
     let mut input = ShellInput::default();
-    input.finished();
-    input.typed(b"sleep 1\r");
-    input.typed(b"\x03");
-    input.finished();
-    assert!(!input.ready());
+    let _ = ShellInputApplied::from((&mut input, false));
+    let _ = ShellInputApplied::from((&mut input, b"sleep 1\r".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, b"\x03".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(!input.ready);
 }
 
 #[test]
 fn queued_commands_cannot_be_interrupted_by_a_directory_change() {
     let mut input = ShellInput::default();
-    input.finished();
-    input.typed(b"one\rtwo\r");
-    input.started();
-    input.finished();
-    assert!(!input.ready());
-    input.started();
-    input.finished();
-    assert!(input.ready());
+    let _ = ShellInputApplied::from((&mut input, false));
+    let _ = ShellInputApplied::from((&mut input, b"one\rtwo\r".as_slice()));
+    let _ = ShellInputApplied::from((&mut input, true));
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(!input.ready);
+    let _ = ShellInputApplied::from((&mut input, true));
+    let _ = ShellInputApplied::from((&mut input, false));
+    assert!(input.ready);
 }
 
 #[test]
 fn directory_commands_refuse_control_characters_and_unknown_shells() {
-    assert!(
-        ShellDirectory("bash")
-            .command(Path::new("/tmp/path\rcommand"))
-            .is_err()
-    );
-    assert!(
-        ShellDirectory("nu")
-            .command(Path::new("/tmp/path\ncommand"))
-            .is_err()
-    );
-    assert!(
-        ShellDirectory("python3")
-            .command(Path::new("/tmp"))
-            .is_err()
-    );
+    assert!(String::try_from(ShellDirectory("bash", Path::new("/tmp/path\rcommand"))).is_err());
+    assert!(String::try_from(ShellDirectory("nu", Path::new("/tmp/path\ncommand"))).is_err());
+    assert!(String::try_from(ShellDirectory("python3", Path::new("/tmp"))).is_err());
 }
 
 #[test]
@@ -216,7 +206,7 @@ fn skips_one_shot_dash_c_invocations() {
     let dir = env::temp_dir().join("vmux-si-test-dashc");
     let mut args = vec!["-c".to_string(), "echo hi".to_string()];
     let mut env = vec![];
-    ShellIntegration(&dir).inject("/bin/bash", &mut args, &mut env);
+    let _ = ShellIntegration::from((ShellIntegration(&dir), "/bin/bash", &mut args, &mut env));
     assert_eq!(args, vec!["-c".to_string(), "echo hi".to_string()]);
     assert!(env.is_empty());
 }
@@ -226,7 +216,7 @@ fn skips_unknown_shell() {
     let dir = env::temp_dir().join("vmux-si-test-unknown");
     let mut args: Vec<String> = vec![];
     let mut env = vec![];
-    ShellIntegration(&dir).inject("/bin/sh", &mut args, &mut env);
+    let _ = ShellIntegration::from((ShellIntegration(&dir), "/bin/sh", &mut args, &mut env));
     assert!(args.is_empty());
     assert!(env.is_empty());
 }
@@ -236,7 +226,7 @@ fn bash_injects_rcfile_arg() {
     let dir = env::temp_dir().join(format!("vmux-si-bash-{}", process::id()));
     let mut args: Vec<String> = vec![];
     let mut env = vec![];
-    ShellIntegration(&dir).inject("/bin/bash", &mut args, &mut env);
+    let _ = ShellIntegration::from((ShellIntegration(&dir), "/bin/bash", &mut args, &mut env));
     assert_eq!(args.first().map(String::as_str), Some("--rcfile"));
     assert!(args[1].ends_with("bashrc"));
     assert!(
@@ -252,7 +242,7 @@ fn zsh_sets_zdotdir_env_and_preserves_original() {
     let dir = env::temp_dir().join(format!("vmux-si-zsh-{}", process::id()));
     let mut args: Vec<String> = vec![];
     let mut env = vec![("ZDOTDIR".to_string(), "/user/zdot".to_string())];
-    ShellIntegration(&dir).inject("/usr/bin/zsh", &mut args, &mut env);
+    let _ = ShellIntegration::from((ShellIntegration(&dir), "/usr/bin/zsh", &mut args, &mut env));
     assert!(args.is_empty());
     let zdot = env.iter().find(|(k, _)| k == "ZDOTDIR").unwrap();
     assert!(zdot.1.ends_with("zsh"));
@@ -274,7 +264,12 @@ fn fish_injects_inline_init_command() {
     let dir = env::temp_dir().join("vmux-si-fish");
     let mut args: Vec<String> = vec![];
     let mut env = vec![];
-    ShellIntegration(&dir).inject("/opt/homebrew/bin/fish", &mut args, &mut env);
+    let _ = ShellIntegration::from((
+        ShellIntegration(&dir),
+        "/opt/homebrew/bin/fish",
+        &mut args,
+        &mut env,
+    ));
     assert_eq!(args.first().map(String::as_str), Some("--init-command"));
     assert!(args[1].contains("fish_preexec"));
     assert!(args[1].contains("133;C"));
@@ -285,7 +280,12 @@ fn nu_injects_config_arg() {
     let dir = env::temp_dir().join(format!("vmux-si-nu-{}", process::id()));
     let mut args: Vec<String> = vec![];
     let mut env = vec![];
-    ShellIntegration(&dir).inject("/opt/homebrew/bin/nu", &mut args, &mut env);
+    let _ = ShellIntegration::from((
+        ShellIntegration(&dir),
+        "/opt/homebrew/bin/nu",
+        &mut args,
+        &mut env,
+    ));
     assert_eq!(args.first().map(String::as_str), Some("--config"));
     assert!(args[1].ends_with("config.nu"));
     assert!(
@@ -302,14 +302,24 @@ fn shell_integration_writes_atomically_and_skips_unchanged_files() {
     let rc = directory.path().join("bashrc");
     let mut args = Vec::new();
     let mut env = Vec::new();
-    ShellIntegration(directory.path()).inject("/bin/bash", &mut args, &mut env);
+    let _ = ShellIntegration::from((
+        ShellIntegration(directory.path()),
+        "/bin/bash",
+        &mut args,
+        &mut env,
+    ));
     assert_eq!(fs::read_to_string(&rc).unwrap(), BASH_RC);
 
     #[cfg(unix)]
     let initial_inode = fs::metadata(&rc).unwrap().ino();
 
     args.clear();
-    ShellIntegration(directory.path()).inject("/bin/bash", &mut args, &mut env);
+    let _ = ShellIntegration::from((
+        ShellIntegration(directory.path()),
+        "/bin/bash",
+        &mut args,
+        &mut env,
+    ));
     assert_eq!(fs::read_to_string(&rc).unwrap(), BASH_RC);
 
     #[cfg(unix)]
@@ -320,7 +330,12 @@ fn shell_integration_writes_atomically_and_skips_unchanged_files() {
     let stale_inode = fs::metadata(&rc).unwrap().ino();
 
     args.clear();
-    ShellIntegration(directory.path()).inject("/bin/bash", &mut args, &mut env);
+    let _ = ShellIntegration::from((
+        ShellIntegration(directory.path()),
+        "/bin/bash",
+        &mut args,
+        &mut env,
+    ));
     assert_eq!(fs::read_to_string(&rc).unwrap(), BASH_RC);
     #[cfg(unix)]
     assert_ne!(fs::metadata(&rc).unwrap().ino(), stale_inode);
@@ -339,7 +354,12 @@ fn concurrent_shell_integration_inject_never_exposes_truncated_files() {
     let dir = directory.path().to_path_buf();
     let mut init_args = Vec::new();
     let mut init_env = Vec::new();
-    ShellIntegration(&dir).inject("/usr/bin/zsh", &mut init_args, &mut init_env);
+    let _ = ShellIntegration::from((
+        ShellIntegration(&dir),
+        "/usr/bin/zsh",
+        &mut init_args,
+        &mut init_env,
+    ));
 
     let barrier = Arc::new(Barrier::new(5));
     let mut handles = Vec::new();
@@ -351,7 +371,12 @@ fn concurrent_shell_integration_inject_never_exposes_truncated_files() {
             for _ in 0..25 {
                 let mut args = Vec::new();
                 let mut env = Vec::new();
-                ShellIntegration(&dir).inject("/usr/bin/zsh", &mut args, &mut env);
+                let _ = ShellIntegration::from((
+                    ShellIntegration(&dir),
+                    "/usr/bin/zsh",
+                    &mut args,
+                    &mut env,
+                ));
                 let content = fs::read_to_string(dir.join("zsh/.zshrc")).unwrap();
                 assert_eq!(content, ZSH_ZSHRC);
             }

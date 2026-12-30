@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use tempfile::NamedTempFile;
 use vmux_job::process::{
-    BoundedOutput, BoundedProcess, BoundedProcessOptions, GIT_ISOLATED_ENV_VARS, GitEnv,
-    ProcessError,
+    BoundedProcess, BoundedProcessOptions, GIT_ISOLATED_ENV_VARS, GitEnv, ProcessError,
 };
 use vmux_job::worker::CancelToken;
 
@@ -239,15 +238,15 @@ impl TryFrom<ProcessSpec<'_>> for CommandOutput {
     type Error = GitError;
 
     fn try_from(spec: ProcessSpec<'_>) -> Result<Self, Self::Error> {
-        let mut opts = BoundedProcessOptions::new(spec.timeout, spec.limit)
-            .with_combined_limit(true)
-            .with_grace(Duration::from_millis(500))
-            .with_drain_timeout(IO_DRAIN_TIMEOUT);
-        if let Some(bytes) = spec.input {
-            opts = opts.with_stdin(bytes.to_vec());
-        }
-        BoundedProcess::run(spec.command, opts, spec.cancel.checker())
-            .map(BoundedOutput::into_std_output)
+        let opts = BoundedProcessOptions {
+            combined_limit: true,
+            grace: Duration::from_millis(500),
+            drain_timeout: IO_DRAIN_TIMEOUT,
+            stdin: spec.input.map(<[u8]>::to_vec),
+            ..BoundedProcessOptions::from((spec.timeout, spec.limit))
+        };
+        BoundedProcess::try_from((spec.command, opts, spec.cancel.checker()))
+            .map(|process| Output::from(process.0))
             .map(Self)
             .map_err(GitError::from)
     }

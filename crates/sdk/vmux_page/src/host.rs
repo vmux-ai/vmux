@@ -62,17 +62,17 @@ impl PageHostPlugin {
     }
 
     pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.config = self.config.appearance(appearance);
+        self.config.appearance = appearance;
         self
     }
 
     pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.config = self.config.stylesheet(css);
+        self.config.stylesheet = Some(css.into());
         self
     }
 
     pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
-        self.config = self.config.asset_directory(directory);
+        self.config.asset_directory = Some(directory.into());
         self
     }
 }
@@ -166,7 +166,7 @@ fn attach_startup(
         return;
     };
     let mut page_entity = commands.spawn((
-        HostedPage::new(page),
+        HostedPage::from(page),
         PageRoot,
         config.appearance,
         ChildOf(window),
@@ -300,7 +300,7 @@ fn mount(
             let Some(window_entity) = target_window else {
                 continue;
             };
-            let Some(page_def) = catalog.hosted(page.entity) else {
+            let Some(page_def) = catalog.hosted.get(&page.entity).copied() else {
                 continue;
             };
             let event_proxy = proxy.as_ref().map(|wrapper| (***wrapper).clone());
@@ -539,7 +539,7 @@ mod tests {
                 },
                 PrimaryWindow,
                 children![(
-                    HostedPage::new(&COUNTER_PAGE),
+                    HostedPage::from(&COUNTER_PAGE),
                     PageRoot,
                     PageStylesheet("body{margin:0}".into()),
                 )],
@@ -603,7 +603,7 @@ mod tests {
         ));
         let page = app
             .world_mut()
-            .spawn((HostedPage::new(&COUNTER_PAGE), UiIpcBlocked))
+            .spawn((HostedPage::from(&COUNTER_PAGE), UiIpcBlocked))
             .id();
         app.update();
         let epoch_before = app.world().get::<UiIpcEpoch>(page).unwrap().0;
@@ -644,7 +644,7 @@ mod tests {
                     resolution: bevy_window::WindowResolution::new(800, 600),
                     ..Default::default()
                 },
-                children![HostedPage::new(&COUNTER_PAGE)],
+                children![HostedPage::from(&COUNTER_PAGE)],
             ))
             .id();
         let page = app.world().get::<Children>(window).unwrap()[0];
@@ -692,19 +692,20 @@ mod tests {
         assert_eq!(
             app.world()
                 .non_send::<crate::PageCatalog>()
-                .hosted(entity)
+                .hosted
+                .get(&entity)
                 .map(|page| page.url),
             Some(COUNTER_PAGE.url)
         );
 
         app.world_mut()
             .entity_mut(entity)
-            .insert(HostedPage::new(&REPLACEMENT_PAGE));
+            .insert(HostedPage::from(&REPLACEMENT_PAGE));
         assert!(
-            app.world()
+            !app.world()
                 .non_send::<crate::PageCatalog>()
-                .hosted(entity)
-                .is_none()
+                .hosted
+                .contains_key(&entity)
         );
 
         app.world_mut().commands().queue(AttachHostedPage {
@@ -715,17 +716,18 @@ mod tests {
         assert_eq!(
             app.world()
                 .non_send::<crate::PageCatalog>()
-                .hosted(entity)
+                .hosted
+                .get(&entity)
                 .map(|page| page.url),
             Some(REPLACEMENT_PAGE.url)
         );
 
         app.world_mut().entity_mut(entity).despawn();
         assert!(
-            app.world()
+            !app.world()
                 .non_send::<crate::PageCatalog>()
-                .hosted(entity)
-                .is_none()
+                .hosted
+                .contains_key(&entity)
         );
     }
 

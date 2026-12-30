@@ -124,7 +124,7 @@ fn install(
             continue;
         }
         let installation = Installation::from(uuid::Uuid::new_v4());
-        let recognizer = HistorySwipe::script("emit(direction, token);");
+        let recognizer = HistorySwipe::from("emit(direction, token);").0;
         let script = format!(
             "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
             installation.token,

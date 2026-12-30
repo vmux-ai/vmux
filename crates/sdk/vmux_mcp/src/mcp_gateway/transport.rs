@@ -12,7 +12,7 @@ use vmux_ecs::AsyncTaskHandle;
 use vmux_ecs::time::Clock;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
-use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
+use vmux_job::process::OwnedProcessGroup;
 use vmux_profile::{Paths, Profile};
 
 use crate::mcp_config::{AuthSpec, ResolvedServer, ServerSpec};
@@ -105,13 +105,15 @@ impl
         if let Some(dir) = resolved_cwd {
             cmd.current_dir(dir);
         }
-        let mut child = OwnedProcessGroup::spawn(&mut cmd)
+        let mut child = OwnedProcessGroup::try_from(&mut cmd)
             .map_err(|error| format!("failed to spawn MCP server {server_id}: {error}"))?;
-        let stdin = OwnedProcessGroupIo::child_mut(&mut child)
+        let stdin = child
+            .as_mut()
             .stdin
             .take()
             .ok_or("child stdin unavailable")?;
-        let child_stdout = OwnedProcessGroupIo::child_mut(&mut child)
+        let child_stdout = child
+            .as_mut()
             .stdout
             .take()
             .ok_or("child stdout unavailable")?;

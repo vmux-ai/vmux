@@ -15,29 +15,37 @@ use crate::platform::{
     EngineHelperProcess, EngineHelperSpec, FileRemovedIfExists, NativeBackendSupport,
     StopCommandSent,
 };
+use crate::process::Lease;
 use crate::storage::fs::{ProcessFs, RegularFile, Timeout};
 use crate::storage::image::GuestImage;
 use crate::storage::ssh::SshConfig;
 use crate::{Settings, SettingsIo, SettingsPaths};
 
-pub(super) struct EngineStartup(pub(super) Settings);
+pub struct EngineStartup(pub Settings);
+
+impl TryFrom<(&Settings, Option<&Owner>)> for EngineStartup {
+    type Error = io::Error;
+
+    fn try_from((settings, owner): (&Settings, Option<&Owner>)) -> io::Result<Self> {
+        Self::try_from((settings, &Preparation::from(owner)))
+    }
+}
 
 impl TryFrom<(&Settings, &Preparation<'_>)> for EngineStartup {
     type Error = io::Error;
 
     fn try_from((settings, preparation): (&Settings, &Preparation<'_>)) -> io::Result<Self> {
-        preparation.check()?;
+        <()>::try_from(preparation)?;
         let mut settings = settings.clone();
-        SettingsIo::validate(&mut settings)?;
+        SettingsIo::try_from(&mut settings)?;
         SecurePath::restrict_dir(&settings.directory)?;
-        let process_fs = ProcessFs::new(&settings.directory);
         let _lock = EngineLocks::try_from(settings.directory.as_path())?;
-        let _machine = process_fs.open_lease("machine.lock")?;
-        let _network = process_fs.open_lease("network.lock")?;
-        GuestImage::new(&settings).prepare(preparation)?;
-        SshConfig::new(&settings).prepare(preparation)?;
-        preparation.check()?;
-        SettingsIo::save(&settings)?;
+        let _machine = Lease::try_from((settings.directory.as_path(), "machine.lock"))?;
+        let _network = Lease::try_from((settings.directory.as_path(), "network.lock"))?;
+        GuestImage::try_from((&settings, preparation))?;
+        SshConfig::try_from((&settings, preparation))?;
+        <()>::try_from(preparation)?;
+        SettingsIo::try_from(&settings)?;
         Ok(Self(settings))
     }
 }
@@ -47,13 +55,12 @@ impl TryFrom<&Settings> for EngineStartup {
 
     fn try_from(settings: &Settings) -> io::Result<Self> {
         let mut settings = settings.clone();
-        SettingsIo::validate(&mut settings)?;
-        let process_fs = ProcessFs::new(&settings.directory);
-        let _start = process_fs.open_lease("start.lock")?;
+        SettingsIo::try_from(&mut settings)?;
+        let _start = Lease::try_from((settings.directory.as_path(), "start.lock"))?;
         let _engine = EngineLocks::try_from(settings.directory.as_path())?;
-        let _machine = process_fs.open_lease("machine.lock")?;
-        let _network = process_fs.open_lease("network.lock")?;
-        SettingsIo::save(&settings)?;
+        let _machine = Lease::try_from((settings.directory.as_path(), "machine.lock"))?;
+        let _network = Lease::try_from((settings.directory.as_path(), "network.lock"))?;
+        SettingsIo::try_from(&settings)?;
         Ok(Self(settings))
     }
 }
@@ -65,17 +72,18 @@ impl TryFrom<(&Settings, &Path, Option<&Owner>)> for ReadinessWait {
 
     fn try_from((settings, helper, owner): (&Settings, &Path, Option<&Owner>)) -> io::Result<Self> {
         if let Some(owner) = owner {
-            owner.check()?;
+            <()>::try_from(owner)?;
         }
         NativeBackendSupport::try_from(())?;
         let mut settings = settings.clone();
-        SettingsIo::validate(&mut settings)?;
-        let preparation = Preparation::new(owner).watch(&settings.directory)?;
-        let process_fs = ProcessFs::new(&settings.directory);
-        let _start = process_fs.open_lease("start.lock")?;
-        preparation.check()?;
+        SettingsIo::try_from(&mut settings)?;
+        let preparation =
+            Preparation::try_from((Preparation::from(owner), settings.directory.as_path()))?;
+        let process_fs = ProcessFs::from(&settings.directory);
+        let _start = Lease::try_from((settings.directory.as_path(), "start.lock"))?;
+        <()>::try_from(&preparation)?;
         if Status::from(&settings).running {
-            let saved = Settings::load(&settings.directory.join("settings.ron"))?;
+            let saved = Settings::try_from(settings.directory.join("settings.ron").as_path())?;
             if saved != settings {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -86,14 +94,14 @@ impl TryFrom<(&Settings, &Path, Option<&Owner>)> for ReadinessWait {
         }
         EngineLocks::try_from((settings.directory.as_path(), Duration::from_secs(65)))?;
         EngineStartup::try_from((&settings, &preparation))?;
-        let log = RegularFile::new(SettingsPaths::from(&settings).log).open_append()?;
-        let helper = process_fs.named_helper(helper, "")?;
+        let log = File::try_from(&RegularFile::from(SettingsPaths::from(&settings).log))?;
+        let helper = ProcessFs::try_from((&process_fs, helper, ""))?.0;
         let mut child = EngineHelperProcess::try_from(EngineHelperSpec {
             helper: &helper,
             settings: &settings,
             owner_scope: owner.map(|owner| owner.scope.as_path()),
             log,
-            check: || preparation.check(),
+            check: || <()>::try_from(&preparation),
         })?
         .0;
         let result = Self::try_from((&settings, Some(&mut child), &preparation)).map(|wait| wait.0);
@@ -109,7 +117,7 @@ impl TryFrom<(&Settings, Option<&mut Child>, &Preparation<'_>)> for ReadinessWai
     ) -> io::Result<Self> {
         let mut deadline = Timeout::from(Duration::from_secs(240));
         loop {
-            preparation.check()?;
+            <()>::try_from(preparation)?;
             let status = Status::from(settings);
             if (child.is_none() && !status.running)
                 || (status.running
@@ -186,7 +194,7 @@ impl TryFrom<(&Settings, Child, io::Result<Status>)> for ReadinessWait {
 }
 
 pub(super) struct EngineLocks {
-    _lease: Option<File>,
+    _lease: Option<Lease>,
 }
 
 impl TryFrom<&Path> for EngineLocks {
@@ -194,13 +202,16 @@ impl TryFrom<&Path> for EngineLocks {
 
     fn try_from(directory: &Path) -> io::Result<Self> {
         let mut deadline = Timeout::from(Duration::from_millis(250));
-        let process_fs = ProcessFs::new(directory);
         loop {
-            match process_fs.open_lease("engine.lock") {
+            match Lease::try_from((directory, "engine.lock")) {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock && deadline.next().is_some() => {
                     thread::sleep(Duration::from_millis(10));
                 }
-                outcome => return outcome.map(|file| Self { _lease: Some(file) }),
+                outcome => {
+                    return outcome.map(|lease| Self {
+                        _lease: Some(lease),
+                    });
+                }
             }
         }
     }
@@ -210,9 +221,8 @@ impl TryFrom<(&Path, Timeout)> for EngineLocks {
     type Error = io::Error;
 
     fn try_from((directory, mut deadline): (&Path, Timeout)) -> io::Result<Self> {
-        let process_fs = ProcessFs::new(directory);
         loop {
-            match process_fs.open_lease("start.lock") {
+            match Lease::try_from((directory, "start.lock")) {
                 Ok(lock) => return Ok(Self { _lease: Some(lock) }),
                 Err(error)
                     if error.kind() == io::ErrorKind::WouldBlock && deadline.next().is_some() =>
@@ -230,9 +240,9 @@ impl TryFrom<(&Path, Duration)> for EngineLocks {
 
     fn try_from((directory, timeout): (&Path, Duration)) -> io::Result<Self> {
         let mut deadline = Timeout::from(timeout);
-        let process_fs = ProcessFs::new(directory);
+        let process_fs = ProcessFs::from(directory);
         loop {
-            match process_fs.retired() {
+            match <()>::try_from(&process_fs) {
                 Ok(()) => return Ok(Self { _lease: None }),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     if deadline.next().is_none() {

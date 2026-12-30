@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
+use vmux_api::TermSelectionRange;
 use vmux_api::protocol::CopyModeKey;
-use vmux_api::{TermLine, TermSelectionRange};
 
 use find::{CopyModeFind, CopyModeFindOutcome};
 use motion::{ParagraphMotion, WordEndMotion, WordMotion};
@@ -8,7 +8,9 @@ use scroll::CopyModeJumpOp;
 pub(crate) use scroll::CopyModeScrollOp;
 use search::{CopyModeSearch, CopyModeSearchOutcome, CopyModeSearchRequest};
 
-use crate::emulator::{SignedSelection, TerminalEmulator};
+use crate::emulator::{
+    EmulatorMetrics, ExtractedSelection, FirstNonBlankCol, SignedSelection, TerminalEmulator,
+};
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
 
@@ -24,30 +26,6 @@ pub(crate) struct ProcessSelection(pub(crate) Option<TermSelectionRange>);
 pub(crate) struct SelectionBounds {
     pub(crate) cols: u16,
     pub(crate) rows: u16,
-}
-
-impl SelectionBounds {
-    pub(crate) fn clear_on_changed_rows(
-        selection: &mut ProcessSelection,
-        copy_mode_active: bool,
-        full: bool,
-        changed_lines: &[(u32, TermLine)],
-    ) {
-        if copy_mode_active || full {
-            return;
-        }
-        let Some(current) = selection.0 else {
-            return;
-        };
-        let lo = current.start_row.min(current.end_row) as u32;
-        let hi = current.start_row.max(current.end_row) as u32;
-        if changed_lines
-            .iter()
-            .any(|(row, _)| *row >= lo && *row <= hi)
-        {
-            selection.0 = None;
-        }
-    }
 }
 
 impl From<(SelectionBounds, Option<TermSelectionRange>)> for ProcessSelection {
@@ -108,9 +86,9 @@ pub(crate) enum CopyModeVisualMode {
     Block,
 }
 
-impl CopyModeState {
-    pub(crate) fn enter(emulator: &TerminalEmulator, cols: u16, rows: u16) -> Self {
-        let (col, row) = emulator.cursor_point();
+impl From<(&TerminalEmulator, u16, u16)> for CopyModeState {
+    fn from((emulator, cols, rows): (&TerminalEmulator, u16, u16)) -> Self {
+        let (col, row) = EmulatorMetrics::from(emulator).cursor;
         let cursor = (
             col.min(cols.saturating_sub(1)),
             row.min(rows.saturating_sub(1)),
@@ -123,27 +101,34 @@ impl CopyModeState {
             last_search: None,
         }
     }
+}
 
-    pub(crate) fn selection_text(&self, emulator: &TerminalEmulator, cols: u16) -> Option<String> {
-        let end = (self.cursor.0, i32::from(self.cursor.1));
-        let selection = match self.visual? {
+pub(crate) struct CopyModeSelectionText(pub(crate) Option<String>);
+
+impl From<(&CopyModeState, &TerminalEmulator, u16)> for CopyModeSelectionText {
+    fn from((state, emulator, cols): (&CopyModeState, &TerminalEmulator, u16)) -> Self {
+        let Some(visual) = state.visual else {
+            return Self(None);
+        };
+        let end = (state.cursor.0, i32::from(state.cursor.1));
+        let selection = match visual {
             CopyModeVisualMode::Character => SignedSelection {
-                start: self.anchor,
+                start: state.anchor,
                 end,
                 is_block: false,
             },
             CopyModeVisualMode::Line => SignedSelection {
-                start: (0, self.anchor.1.min(end.1)),
-                end: (cols.saturating_sub(1), self.anchor.1.max(end.1)),
+                start: (0, state.anchor.1.min(end.1)),
+                end: (cols.saturating_sub(1), state.anchor.1.max(end.1)),
                 is_block: false,
             },
             CopyModeVisualMode::Block => SignedSelection {
-                start: self.anchor,
+                start: state.anchor,
                 end,
                 is_block: true,
             },
         };
-        selection.extract(emulator)
+        Self(Option::from(ExtractedSelection(selection, emulator)))
     }
 }
 
@@ -192,33 +177,46 @@ pub(crate) struct CopyModeKeyApply {
     pub(crate) rows: u16,
 }
 
-impl CopyModeKeyApply {
-    pub(crate) fn apply_key(
-        self,
-        copy_mode: &mut ProcessCopyMode,
-        key: CopyModeKey,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        selection: &mut ProcessSelection,
-        viewport: &mut ProcessViewport,
-    ) -> (bool, Option<String>) {
+pub(crate) struct CopyModeKeyOutcome(pub(crate) bool, pub(crate) Option<String>);
+
+impl
+    From<(
+        CopyModeKeyApply,
+        &mut ProcessCopyMode,
+        CopyModeKey,
+        &mut TerminalEmulator,
+        &PtyInputWriter,
+        &mut ProcessSelection,
+        &mut ProcessViewport,
+    )> for CopyModeKeyOutcome
+{
+    fn from(
+        (apply, copy_mode, key, emulator, pty_writer, selection, viewport): (
+            CopyModeKeyApply,
+            &mut ProcessCopyMode,
+            CopyModeKey,
+            &mut TerminalEmulator,
+            &PtyInputWriter,
+            &mut ProcessSelection,
+            &mut ProcessViewport,
+        ),
+    ) -> Self {
         if matches!(key, CopyModeKey::Exit | CopyModeKey::Copy) && copy_mode.state.is_some() {
             let text = matches!(key, CopyModeKey::Copy)
                 .then(|| {
-                    copy_mode
-                        .state
-                        .as_ref()
-                        .and_then(|state| state.selection_text(emulator, self.cols))
+                    copy_mode.state.as_ref().and_then(|state| {
+                        CopyModeSelectionText::from((state, &*emulator, apply.cols)).0
+                    })
                 })
                 .flatten();
             copy_mode.state = None;
             selection.0 = None;
-            return (true, text);
+            return Self(true, text);
         }
         let Some(state) = copy_mode.state.as_mut() else {
-            return (false, None);
+            return Self(false, None);
         };
-        let (size, pos, last_find) = ((self.cols, self.rows), state.cursor, state.last_find);
+        let (size, pos, last_find) = ((apply.cols, apply.rows), state.cursor, state.last_find);
         let (cur_col, cur_row) = pos;
         match key {
             CopyModeKey::StartSelection => {
@@ -262,7 +260,7 @@ impl CopyModeKeyApply {
                         state.cursor = <(u16, u16)>::from(op);
                     }
                 } else if let Some((found_pos, find)) = CopyModeFindOutcome::from((
-                    &key, cur_col, cur_row, last_find, &*emulator, self.cols,
+                    &key, cur_col, cur_row, last_find, &*emulator, apply.cols,
                 ))
                 .0
                 {
@@ -277,8 +275,8 @@ impl CopyModeKeyApply {
                 }
             }
         }
-        *selection = ProcessSelection::from((&*state, self.cols));
-        (false, None)
+        *selection = ProcessSelection::from((&*state, apply.cols));
+        Self(false, None)
     }
 }
 
@@ -336,7 +334,9 @@ impl From<CopyModeCursorMove<'_>> for (u16, u16) {
             CopyModeKey::LastNonBlank => {
                 Self::from(CopyModeJumpOp::LastNonBlank(&*emulator, cur_row))
             }
-            CopyModeKey::FirstNonBlank => (emulator.first_non_blank_col(cur_row), cur_row),
+            CopyModeKey::FirstNonBlank => {
+                (FirstNonBlankCol::from((&*emulator, cur_row)).0, cur_row)
+            }
             CopyModeKey::WordForward => WordMotion(emulator, size, pos, false, true).into(),
             CopyModeKey::BigWordForward => WordMotion(emulator, size, pos, true, true).into(),
             CopyModeKey::WordBackward => WordMotion(emulator, size, pos, false, false).into(),
@@ -350,17 +350,17 @@ impl From<CopyModeCursorMove<'_>> for (u16, u16) {
             CopyModeKey::Top => Self::from(CopyModeJumpOp::JumpEdge(
                 size, state, true, emulator, pty_writer, viewport,
             )),
-            CopyModeKey::ScreenTop => (emulator.first_non_blank_col(0), 0),
+            CopyModeKey::ScreenTop => (FirstNonBlankCol::from((&*emulator, 0)).0, 0),
             CopyModeKey::Bottom => Self::from(CopyModeJumpOp::JumpEdge(
                 size, state, false, emulator, pty_writer, viewport,
             )),
             CopyModeKey::ScreenBottom => {
                 let row = rows.saturating_sub(1);
-                (emulator.first_non_blank_col(row), row)
+                (FirstNonBlankCol::from((&*emulator, row)).0, row)
             }
             CopyModeKey::ScreenMiddle => {
                 let row = rows / 2;
-                (emulator.first_non_blank_col(row), row)
+                (FirstNonBlankCol::from((&*emulator, row)).0, row)
             }
             CopyModeKey::PrevParagraph => ParagraphMotion(emulator, size, pos, false).into(),
             CopyModeKey::NextParagraph => ParagraphMotion(emulator, size, pos, true).into(),

@@ -1,13 +1,12 @@
-use std::io::Write;
+use std::io::{self, Write};
 
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
 use tokio::sync::broadcast;
-use vmux_api::TermLine;
 use vmux_ecs::time::Clock;
 
 pub(crate) use render::TermRowRef;
-pub(crate) use selection_text::{CellSelection, SignedSelection};
+pub(crate) use selection_text::{CellSelection, ExtractedSelection, SignedSelection};
 
 use crate::cell_format::Osc52Payload;
 use crate::grid::{
@@ -60,52 +59,131 @@ impl From<&TerminalEmulator> for EmulatorHistoryLen {
 }
 
 #[derive(Clone, Copy)]
-struct DrainGridEvents;
+pub(crate) struct EmulatorMetrics {
+    pub(crate) cols: usize,
+    pub(crate) rows: usize,
+    pub(crate) total_rows: u32,
+    pub(crate) top_line: i32,
+    pub(crate) bottom_line: i32,
+    pub(crate) display_offset: i32,
+    pub(crate) cursor: (u16, u16),
+}
 
-impl From<&mut TerminalEmulator> for DrainGridEvents {
-    fn from(emulator: &mut TerminalEmulator) -> Self {
-        for reply in emulator.grid.pending_replies.drain(..) {
-            if let Ok(mut writer) = emulator.pty_writer.writer.lock() {
-                let _ = writer.write_all(&reply);
-            }
+impl From<&TerminalEmulator> for EmulatorMetrics {
+    fn from(emulator: &TerminalEmulator) -> Self {
+        let history = EmulatorHistoryLen::from(emulator).0;
+        let cols = usize::from(emulator.grid.cols);
+        let rows = usize::from(emulator.grid.rows);
+        let screen = if emulator.modes.alt_screen {
+            &emulator.grid.alternate
+        } else {
+            &emulator.grid.primary
+        };
+        Self {
+            cols,
+            rows,
+            total_rows: (history + rows) as u32,
+            top_line: -(history as i32),
+            bottom_line: i32::from(emulator.grid.rows) - 1,
+            display_offset: emulator.grid.display_offset.min(history) as i32,
+            cursor: (screen.cursor.col as u16, screen.cursor.row as u16),
         }
-        for title in emulator.grid.pending_titles.drain(..) {
-            let _ = emulator.update_tx.send(Update::Title(title));
-        }
-        let bells = emulator.grid.pending_bells;
-        emulator.grid.pending_bells = 0;
-        for _ in 0..bells {
-            let _ = emulator.update_tx.send(Update::Bell);
-        }
-        for text in emulator.grid.pending_clipboard_writes.drain(..) {
-            let sanitized = Osc52Payload(&text).sanitize(TerminalEmulator::MAX_OSC52_BYTES);
-            if !sanitized.is_empty() {
-                let _ = emulator.update_tx.send(Update::ClipboardWrite(sanitized));
-            }
-        }
-        emulator.grid.pending_osc133.clear();
-        emulator.grid.pending_hyperlinks.clear();
-        emulator.grid.pending_images.clear();
-        emulator.grid.pending_image_deletes.clear();
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct EmulatorResized;
+
+impl From<(&mut TerminalEmulator, u16, u16)> for EmulatorResized {
+    fn from((emulator, cols, rows): (&mut TerminalEmulator, u16, u16)) -> Self {
+        let _ = FlushActiveHyperlink::from(&mut emulator.grid);
+        let _ = ReflowResize::from((
+            &mut emulator.grid,
+            cols.clamp(1, TerminalEmulator::MAX_COLS),
+            rows.clamp(1, TerminalEmulator::MAX_ROWS),
+        ));
         Self
     }
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct FeedEmulator;
+pub(crate) struct EmulatorScrolled(pub(crate) i32);
 
-impl From<(&mut TerminalEmulator, &[u8])> for FeedEmulator {
-    fn from((emulator, data): (&mut TerminalEmulator, &[u8])) -> Self {
-        let now = emulator.clock.now();
-        let _ = FeedStream::from((
-            &mut emulator.parser,
-            &mut emulator.grid,
-            &mut emulator.modes,
-            now,
-            data,
-        ));
-        let _ = DrainGridEvents::from(emulator);
-        Self
+impl From<(&mut TerminalEmulator, i32)> for EmulatorScrolled {
+    fn from((emulator, delta): (&mut TerminalEmulator, i32)) -> Self {
+        let metrics = EmulatorMetrics::from(&*emulator);
+        let old = metrics.display_offset;
+        let history = EmulatorHistoryLen::from(&*emulator).0 as i64;
+        let next = (i64::from(old) + i64::from(delta)).clamp(0, history) as usize;
+        emulator.grid.display_offset = next;
+        Self(next as i32 - old)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct EmulatorCellChar(pub(crate) Option<char>);
+
+impl From<(&TerminalEmulator, u16, u16)> for EmulatorCellChar {
+    fn from((emulator, col, row): (&TerminalEmulator, u16, u16)) -> Self {
+        let line_idx = i32::from(row) - EmulatorMetrics::from(emulator).display_offset;
+        Self(
+            (row < emulator.grid.rows && col < emulator.grid.cols)
+                .then(|| EmulatorRow::from((emulator, line_idx)).0)
+                .flatten()
+                .and_then(|line| line.cells.get(usize::from(col)))
+                .map(|cell| cell.ch),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FirstNonBlankCol(pub(crate) u16);
+
+impl From<(&TerminalEmulator, u16)> for FirstNonBlankCol {
+    fn from((emulator, row): (&TerminalEmulator, u16)) -> Self {
+        let line_idx = i32::from(row) - EmulatorMetrics::from(emulator).display_offset;
+        Self(
+            (row < emulator.grid.rows)
+                .then(|| EmulatorRow::from((emulator, line_idx)).0)
+                .flatten()
+                .and_then(|line| line.cells.iter().position(|cell| !cell.ch.is_whitespace()))
+                .map_or(0, |col| col as u16),
+        )
+    }
+}
+
+impl Write for TerminalEmulator {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let now = self.clock.now();
+        let _ = FeedStream::from((&mut self.parser, &mut self.grid, &mut self.modes, now, data));
+        for reply in self.grid.pending_replies.drain(..) {
+            if let Ok(mut writer) = self.pty_writer.writer.lock() {
+                let _ = writer.write_all(&reply);
+            }
+        }
+        for title in self.grid.pending_titles.drain(..) {
+            let _ = self.update_tx.send(Update::Title(title));
+        }
+        let bells = self.grid.pending_bells;
+        self.grid.pending_bells = 0;
+        for _ in 0..bells {
+            let _ = self.update_tx.send(Update::Bell);
+        }
+        for text in self.grid.pending_clipboard_writes.drain(..) {
+            let sanitized = String::from(Osc52Payload(&text, Self::MAX_OSC52_BYTES));
+            if !sanitized.is_empty() {
+                let _ = self.update_tx.send(Update::ClipboardWrite(sanitized));
+            }
+        }
+        self.grid.pending_osc133.clear();
+        self.grid.pending_hyperlinks.clear();
+        self.grid.pending_images.clear();
+        self.grid.pending_image_deletes.clear();
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -142,8 +220,8 @@ impl From<(u16, u16, usize, PtyInputWriter, broadcast::Sender<Update>)> for Term
             clock: Clock::default(),
             pty_writer,
             update_tx,
-            shell_events: ShellEvents::new(),
-            run_marker: RunMarkerScanner::new(),
+            shell_events: ShellEvents::default(),
+            run_marker: RunMarkerScanner::default(),
         }
     }
 }
@@ -154,8 +232,10 @@ impl TerminalEmulator {
     pub(crate) const DEFAULT_HISTORY_LIMIT: usize = 10_000;
     pub(crate) const MAX_HISTORY_LIMIT: usize = 100_000;
     pub(crate) const MAX_OSC52_BYTES: usize = 1024 * 1024;
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl TerminalEmulator {
     pub(crate) fn new(
         cols: u16,
         rows: u16,
@@ -171,97 +251,8 @@ impl TerminalEmulator {
         ))
     }
 
-    #[cfg(any(test, debug_assertions))]
     pub(crate) fn advance_term_only(&mut self, data: &[u8]) {
-        let _ = FeedEmulator::from((self, data));
-    }
-
-    pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
-        let _ = FlushActiveHyperlink::from(&mut self.grid);
-        let _ = ReflowResize::from((
-            &mut self.grid,
-            cols.clamp(1, Self::MAX_COLS),
-            rows.clamp(1, Self::MAX_ROWS),
-        ));
-    }
-
-    pub(crate) fn scroll_display(&mut self, delta: i32) -> i32 {
-        let old = self.display_offset();
-        let history = EmulatorHistoryLen::from(&*self).0 as i64;
-        let next = (i64::from(old) + i64::from(delta)).clamp(0, history) as usize;
-        self.grid.display_offset = next;
-        next as i32 - old
-    }
-
-    pub(crate) fn mode(&self) -> TerminalModes {
-        self.modes
-    }
-
-    pub(crate) fn display_offset(&self) -> i32 {
-        self.grid
-            .display_offset
-            .min(EmulatorHistoryLen::from(self).0) as i32
-    }
-
-    pub(crate) fn dimensions(&self) -> (usize, usize, u32) {
-        let (cols, screen) = (usize::from(self.grid.cols), usize::from(self.grid.rows));
-        (
-            cols,
-            screen,
-            (EmulatorHistoryLen::from(self).0 + screen) as u32,
-        )
-    }
-
-    pub(crate) fn grid_bounds(&self) -> (i32, i32) {
-        (
-            -(EmulatorHistoryLen::from(self).0 as i32),
-            i32::from(self.grid.rows) - 1,
-        )
-    }
-
-    pub(crate) fn cursor_point(&self) -> (u16, u16) {
-        let screen = if self.modes.alt_screen {
-            &self.grid.alternate
-        } else {
-            &self.grid.primary
-        };
-        (screen.cursor.col as u16, screen.cursor.row as u16)
-    }
-
-    pub(crate) fn cell_char(&self, col: u16, row: u16) -> Option<char> {
-        let line_idx = i32::from(row) - self.display_offset();
-        (row < self.grid.rows && col < self.grid.cols)
-            .then(|| EmulatorRow::from((self, line_idx)).0)
-            .flatten()
-            .and_then(|line| line.cells.get(usize::from(col)))
-            .map(|cell| cell.ch)
-    }
-
-    pub(crate) fn first_non_blank_col(&self, row: u16) -> u16 {
-        let line_idx = i32::from(row) - self.display_offset();
-        (row < self.grid.rows)
-            .then(|| EmulatorRow::from((self, line_idx)).0)
-            .flatten()
-            .and_then(|line| line.cells.iter().position(|cell| !cell.ch.is_whitespace()))
-            .map_or(0, |col| col as u16)
-    }
-
-    pub(crate) fn row_hash(&self, row_idx: usize, offset: i32) -> u64 {
-        TermRowRef {
-            emulator: self,
-            row_idx,
-            offset,
-        }
-        .hash()
-    }
-
-    pub(crate) fn row_line(&self, row_idx: usize, offset: i32) -> TermLine {
-        TermRowRef {
-            emulator: self,
-            row_idx,
-            offset,
-        }
-        .line(false)
+        let _ = self.write(data);
     }
 }
 
@@ -274,7 +265,7 @@ mod tests {
     #[test]
     fn osc52_emits_clipboard_write_and_never_reads_clipboard() {
         let (tx, mut rx) = broadcast::channel(16);
-        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
         let mut emu = TerminalEmulator::new(40, 4, writer, tx);
         emu.advance_term_only(b"\x1b]52;c;aGVsbG8=\x07");
         let update = rx.try_recv().expect("expected ClipboardWrite");
@@ -287,13 +278,13 @@ mod tests {
     #[test]
     fn history_limit_controls_scrollback_capacity() {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
         let mut emu = TerminalEmulator::from((20, 4, 5, writer, tx));
         for i in 0..30 {
             emu.advance_term_only(format!("line-{i}\r\n").as_bytes());
         }
-        let (_, screen, total) = emu.dimensions();
-        assert_eq!(screen, 4);
-        assert_eq!(total, 9);
+        let metrics = EmulatorMetrics::from(&emu);
+        assert_eq!(metrics.rows, 4);
+        assert_eq!(metrics.total_rows, 9);
     }
 }

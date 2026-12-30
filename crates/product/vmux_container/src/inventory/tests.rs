@@ -21,7 +21,7 @@ fn doc_state(world: &World) -> &DocumentStoreState<CachedInventoryDocument> {
 fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = TempDir::new("vmux-container-inv-offline").unwrap();
-    let settings = Settings::new(directory.path(), "/fixtures/shared");
+    let settings = Settings::from((directory.path(), "/fixtures/shared"));
     let cache_path = PathBuf::from(InventoryCachePath(&settings));
     fs::write(&cache_path, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
     let mut app = App::new();
@@ -107,7 +107,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
 fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = TempDir::new("vmux-container-inv-cache").unwrap();
-    let settings = Settings::new(directory.path(), "/fixtures/shared");
+    let settings = Settings::from((directory.path(), "/fixtures/shared"));
     let cache_path = PathBuf::from(InventoryCachePath(&settings));
     let mut container = DockerContainer {
         id: "aaaaaaaaaaaa".into(),
@@ -233,7 +233,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
 fn stopping_an_engine_retains_known_container_configuration() {
     let mut app = App::new();
     app.add_plugins((TimePlugin, InventoryPlugin));
-    let settings = Settings::new("/fixtures/data", "/fixtures/shared");
+    let settings = Settings::from(("/fixtures/data", "/fixtures/shared"));
     let engine = app
         .world_mut()
         .spawn((
@@ -303,7 +303,7 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(1).build());
     let mut app = App::new();
     app.add_plugins((TimePlugin, InventoryPlugin));
-    let settings = Settings::new("/fixtures/data", "/fixtures/shared");
+    let settings = Settings::from(("/fixtures/data", "/fixtures/shared"));
     let engine = app
         .world_mut()
         .spawn((

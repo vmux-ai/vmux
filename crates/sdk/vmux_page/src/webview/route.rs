@@ -11,6 +11,7 @@ use crate::webview::Appearance;
 use crate::webview::dom::{DeferredEvent, Dom, EventAdmission, FrameResponse};
 use crate::webview::embed::{AssetReply, Assets};
 use crate::webview::event_selection::EventSelection;
+use crate::webview::frame::InitialFrame;
 
 pub(crate) struct PageRoutes {
     pub(crate) page: Rc<Cell<&'static Page>>,
@@ -47,12 +48,15 @@ impl Extend<(Request<Vec<u8>>, wry::RequestAsyncResponder)> for &PageRoutes {
                             outcome
                         }
                         EventAdmission::Deferred(event) => {
-                            self.dom.deferred_events.borrow_mut().push(DeferredEvent {
-                                revision: self.dom.navigation_revision.get(),
-                                epoch: self.dom.ipc_epoch.get(),
-                                event,
-                                selection,
-                            });
+                            self.dom
+                                .deferred_events
+                                .borrow_mut()
+                                .extend([DeferredEvent {
+                                    revision: self.dom.navigation_revision.get(),
+                                    epoch: self.dom.ipc_epoch.get(),
+                                    event,
+                                    selection,
+                                }]);
                             EventOutcome::default()
                         }
                         EventAdmission::Refused => EventOutcome::from((true, true)),
@@ -66,7 +70,7 @@ impl Extend<(Request<Vec<u8>>, wry::RequestAsyncResponder)> for &PageRoutes {
                 Route::Document => responder.respond(Response::from(PageShell {
                     page,
                     appearance: self.appearance.get(),
-                    initial_frame: Some(self.dom.initial_frame()),
+                    initial_frame: Some(InitialFrame::from(&self.dom)),
                 })),
                 Route::Asset => (self.assets.0)(&url, AssetReply::from(responder)),
             }

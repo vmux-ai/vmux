@@ -15,8 +15,8 @@ use vmux_ecs::{UiReceiveRaw, UiWireFormat};
 use crate::host::{PageAppearance, PageBounds};
 use crate::platform::DirectoryFile;
 use crate::{
-    Appearance, Assets, Embedding, Instance, LifecycleSink, LifecycleUpdate, Outbox, Page,
-    WryWebViewBuilder, WryWebViewState, WryWebViews,
+    Appearance, AssetResponse, Assets, BuiltWebView, Embedding, Instance, LifecycleSink,
+    LifecycleUpdate, Outbox, Page, WryWebViewBuilder, WryWebViewState, WryWebViews,
 };
 
 pub(super) struct NativeEvent {
@@ -132,26 +132,30 @@ impl NativePages<'_> {
         };
         let rect = wry::Rect::from(mount.bounds);
         let native_appearance = Appearance::from(mount.appearance);
-        let (webview, state) = WINIT_WINDOWS.with_borrow(|windows| {
+        let BuiltWebView(webview, state) = WINIT_WINDOWS.with_borrow(|windows| {
             let Some(window) = windows.get_window(mount.window) else {
                 return Err("target winit window is not ready".to_string());
             };
-            WryWebViewBuilder {
-                page: mount.page,
-                bounds: rect,
-                embed,
-                instance: Instance::default(),
-                appearance: native_appearance,
-                interactive: mount.interactive,
-            }
-            .build_with_runtime(&**window, self.runtime.clone(), &self.views.context)
+            BuiltWebView::try_from((
+                WryWebViewBuilder {
+                    page: mount.page,
+                    bounds: rect,
+                    embed,
+                    instance: Instance::default(),
+                    appearance: native_appearance,
+                    interactive: mount.interactive,
+                },
+                &**window,
+                self.runtime.clone(),
+                &self.views.context,
+            ))
             .map_err(|error| error.to_string())
         })?;
         let _ = webview
             .raw
             .set_visible(true)
             .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
-        let revision = webview.navigation_revision().max(1);
+        let revision = u64::from(&webview).max(1);
         self.views.active.insert(mount.entity, webview);
         self.renderer.pages.insert(
             mount.entity,
@@ -202,37 +206,41 @@ impl StaticAssets {
     const FALLBACK_CSS: &'static str =
         "html,body{margin:0;padding:0;height:100%;font-family:system-ui,-apple-system,sans-serif;}";
     const MAX_STATIC_ASSET_BYTES: u64 = 32 * 1024 * 1024;
+}
 
-    fn resolve(&self, url: &str) -> Option<(String, Vec<u8>)> {
-        let relative = Self::extract_path(url)?;
-        if relative == "assets/index.css"
-            && let Some(css) = &self.default_css
-        {
-            return Some((
-                "text/css; charset=utf-8".to_string(),
-                css.as_bytes().to_vec(),
-            ));
+struct PercentDecoded(Option<String>);
+
+impl From<&str> for PercentDecoded {
+    fn from(input: &str) -> Self {
+        let bytes = input.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] == b'%' {
+                if index + 2 >= bytes.len() {
+                    return Self(None);
+                }
+                let (Some(hi), Some(lo)) = (
+                    (bytes[index + 1] as char).to_digit(16),
+                    (bytes[index + 2] as char).to_digit(16),
+                ) else {
+                    return Self(None);
+                };
+                out.push(((hi << 4) | lo) as u8);
+                index += 3;
+            } else {
+                out.push(bytes[index]);
+                index += 1;
+            }
         }
-        if let Some(directory) = &self.directory
-            && let Some((path, bytes)) = DirectoryFile::from((
-                directory.as_path(),
-                relative.as_str(),
-                Self::MAX_STATIC_ASSET_BYTES,
-            ))
-            .0
-        {
-            return Some((Self::mime_for(&path).to_string(), bytes));
-        }
-        if relative == "assets/index.css" {
-            return Some((
-                "text/css; charset=utf-8".to_string(),
-                Self::FALLBACK_CSS.as_bytes().to_vec(),
-            ));
-        }
-        None
+        Self(String::from_utf8(out).ok())
     }
+}
 
-    fn extract_path(url: &str) -> Option<String> {
+struct AssetRelativePath(Option<String>);
+
+impl From<&str> for AssetRelativePath {
+    fn from(url: &str) -> Self {
         let after_scheme = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
         let without_query = after_scheme.split(['?', '#']).next().unwrap_or("");
         let relative = without_query
@@ -241,12 +249,14 @@ impl StaticAssets {
             .unwrap_or("")
             .trim_start_matches('/');
         if relative.is_empty() {
-            return None;
+            return Self(None);
         }
-        let decoded = Self::percent_decode(relative)?;
+        let Some(decoded) = PercentDecoded::from(relative).0 else {
+            return Self(None);
+        };
         let decoded = decoded.trim_start_matches('/');
         if decoded.is_empty() || decoded.contains('\0') {
-            return None;
+            return Self(None);
         }
         let path = Path::new(decoded);
         if path.components().any(|component| {
@@ -255,59 +265,85 @@ impl StaticAssets {
                 Component::ParentDir | Component::RootDir | Component::Prefix(_)
             )
         }) {
-            return None;
+            return Self(None);
         }
-        Some(decoded.to_string())
+        Self(Some(decoded.to_string()))
     }
+}
 
-    fn percent_decode(input: &str) -> Option<String> {
-        let bytes = input.as_bytes();
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut index = 0;
-        while index < bytes.len() {
-            if bytes[index] == b'%' {
-                if index + 2 >= bytes.len() {
-                    return None;
-                }
-                let hi = (bytes[index + 1] as char).to_digit(16)?;
-                let lo = (bytes[index + 2] as char).to_digit(16)?;
-                out.push(((hi << 4) | lo) as u8);
-                index += 3;
-            } else {
-                out.push(bytes[index]);
-                index += 1;
-            }
-        }
-        String::from_utf8(out).ok()
+struct AssetMime(&'static str);
+
+impl From<&Path> for AssetMime {
+    fn from(path: &Path) -> Self {
+        Self(
+            match path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .unwrap_or_default()
+            {
+                "css" => "text/css; charset=utf-8",
+                "js" | "mjs" => "application/javascript; charset=utf-8",
+                "html" | "htm" => "text/html; charset=utf-8",
+                "json" => "application/json; charset=utf-8",
+                "svg" => "image/svg+xml",
+                "png" => "image/png",
+                "jpg" | "jpeg" => "image/jpeg",
+                "woff2" => "font/woff2",
+                "woff" => "font/woff",
+                "ttf" => "font/ttf",
+                _ => "application/octet-stream",
+            },
+        )
     }
+}
 
-    fn mime_for(path: &Path) -> &'static str {
-        match path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .unwrap_or_default()
+struct ResolvedAsset(Option<(String, Vec<u8>)>);
+
+impl From<(&StaticAssets, &str)> for ResolvedAsset {
+    fn from((assets, url): (&StaticAssets, &str)) -> Self {
+        let Some(relative) = AssetRelativePath::from(url).0 else {
+            return Self(None);
+        };
+        if relative == "assets/index.css"
+            && let Some(css) = &assets.default_css
         {
-            "css" => "text/css; charset=utf-8",
-            "js" | "mjs" => "application/javascript; charset=utf-8",
-            "html" | "htm" => "text/html; charset=utf-8",
-            "json" => "application/json; charset=utf-8",
-            "svg" => "image/svg+xml",
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "woff2" => "font/woff2",
-            "woff" => "font/woff",
-            "ttf" => "font/ttf",
-            _ => "application/octet-stream",
+            return Self(Some((
+                "text/css; charset=utf-8".to_string(),
+                css.as_bytes().to_vec(),
+            )));
         }
+        if let Some(directory) = &assets.directory
+            && let Some((path, bytes)) = DirectoryFile::from((
+                directory.as_path(),
+                relative.as_str(),
+                StaticAssets::MAX_STATIC_ASSET_BYTES,
+            ))
+            .0
+        {
+            return Self(Some((AssetMime::from(path.as_path()).0.to_string(), bytes)));
+        }
+        if relative == "assets/index.css" {
+            return Self(Some((
+                "text/css; charset=utf-8".to_string(),
+                StaticAssets::FALLBACK_CSS.as_bytes().to_vec(),
+            )));
+        }
+        Self(None)
     }
 }
 
 impl From<StaticAssets> for Assets {
     fn from(assets: StaticAssets) -> Self {
-        Self::new(move |url, reply| match assets.resolve(url) {
-            Some((mime, bytes)) => reply.respond(200, &mime, bytes),
-            None => reply.respond(404, "text/plain", Vec::new()),
-        })
+        Self(Rc::new(move |url, reply| {
+            match ResolvedAsset::from((&assets, url)).0 {
+                Some((mime, bytes)) => {
+                    let _ = AssetResponse::from((reply, 200, mime.as_str(), bytes));
+                }
+                None => {
+                    let _ = AssetResponse::from((reply, 404, "text/plain", Vec::new()));
+                }
+            }
+        }))
     }
 }
 
@@ -320,7 +356,7 @@ struct ChannelLifecycle {
 
 impl From<ChannelLifecycle> for LifecycleSink {
     fn from(lifecycle: ChannelLifecycle) -> Self {
-        Self::new(move |update| {
+        Self(Rc::new(move |update| {
             let _ = lifecycle.sender.send(NativeEvent {
                 page: lifecycle.page,
                 update: NativeUpdate::Lifecycle {
@@ -329,7 +365,7 @@ impl From<ChannelLifecycle> for LifecycleSink {
                 },
             });
             lifecycle.waker.wake_by_ref();
-        })
+        }))
     }
 }
 
@@ -349,35 +385,40 @@ impl From<ChannelOutbox> for Outbox {
         let sender = outbox.sender;
         let waker = outbox.waker;
         let page_url = outbox.page_url;
-        Self::new(move |id, bytes, navigation_revision, ipc_epoch| {
-            let current_url = send_url.lock().map(|url| url.clone()).unwrap_or_default();
-            let raw = UiReceiveRaw {
-                page,
-                id: id.to_string(),
-                payload: bytes.to_vec(),
-                format: UiWireFormat::Binary,
-                page_url: current_url,
-                generation,
-                navigation_revision,
-                ipc_epoch,
-            };
-            if sender
-                .send(NativeEvent {
+        Self {
+            send: Rc::new(move |id, bytes, navigation_revision, ipc_epoch| {
+                let current_url = send_url.lock().map(|url| url.clone()).unwrap_or_default();
+                let raw = UiReceiveRaw {
                     page,
-                    update: NativeUpdate::UiEvent(raw),
-                })
-                .is_err()
-            {
-                error!("vmux_page: native outbox receiver dropped");
-            }
-            waker.wake_by_ref();
-            Ok(())
-        })
-        .with_page(move |url| {
-            if let Ok(mut current) = page_url.lock() {
-                *current = url.to_string();
-            }
-        })
+                    id: id.to_string(),
+                    payload: bytes.to_vec(),
+                    format: UiWireFormat::Binary,
+                    page_url: current_url,
+                    generation,
+                    navigation_revision,
+                    ipc_epoch,
+                };
+                if sender
+                    .send(NativeEvent {
+                        page,
+                        update: NativeUpdate::UiEvent(raw),
+                    })
+                    .is_err()
+                {
+                    error!("vmux_page: native outbox receiver dropped");
+                }
+                waker.wake_by_ref();
+                Ok(())
+            }),
+            on_page: Some(Rc::new(move |url| {
+                if let Ok(mut current) = page_url.lock() {
+                    *current = url.to_string();
+                }
+            })),
+            on_title: None,
+            on_favicon: None,
+            on_console: None,
+        }
     }
 }
 
@@ -400,24 +441,32 @@ mod tests {
             directory: Some(temp.path().to_path_buf()),
         };
 
-        let (mime, css) = assets.resolve("app://counter/assets/index.css").unwrap();
+        let (mime, css) = ResolvedAsset::from((&assets, "app://counter/assets/index.css"))
+            .0
+            .unwrap();
         assert!(mime.starts_with("text/css"));
         assert_eq!(css, b"body{color:red;}");
 
-        let (js_mime, js) = assets.resolve("app://counter/assets/app.js?v=1").unwrap();
+        let (js_mime, js) = ResolvedAsset::from((&assets, "app://counter/assets/app.js?v=1"))
+            .0
+            .unwrap();
         assert!(js_mime.starts_with("application/javascript"));
         assert_eq!(js, b"console.log(1);");
 
-        let (svg_mime, svg) = assets
-            .resolve("app://counter/assets/my%20icon.svg")
+        let (svg_mime, svg) = ResolvedAsset::from((&assets, "app://counter/assets/my%20icon.svg"))
+            .0
             .unwrap();
         assert_eq!(svg_mime, "image/svg+xml");
         assert_eq!(svg, b"<svg/>");
 
-        assert!(assets.resolve("app://counter/../secret.txt").is_none());
         assert!(
-            assets
-                .resolve("app://counter/assets/%2e%2e/secret.txt")
+            ResolvedAsset::from((&assets, "app://counter/../secret.txt"))
+                .0
+                .is_none()
+        );
+        assert!(
+            ResolvedAsset::from((&assets, "app://counter/assets/%2e%2e/secret.txt"))
+                .0
                 .is_none()
         );
 
@@ -425,7 +474,11 @@ mod tests {
             default_css: None,
             directory: None,
         };
-        assert!(fallback.resolve("app://counter/assets/index.css").is_some());
+        assert!(
+            ResolvedAsset::from((&fallback, "app://counter/assets/index.css"))
+                .0
+                .is_some()
+        );
 
         #[cfg(unix)]
         {
@@ -433,12 +486,20 @@ mod tests {
             let outside = outside_dir.write_file("outside.txt", b"secret").unwrap();
             let link = asset_dir.join("escape.txt");
             std::os::unix::fs::symlink(&outside, &link).unwrap();
-            assert!(assets.resolve("app://counter/assets/escape.txt").is_none());
+            assert!(
+                ResolvedAsset::from((&assets, "app://counter/assets/escape.txt"))
+                    .0
+                    .is_none()
+            );
 
             let fifo = asset_dir.join("pipe.txt");
             let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-            assert!(assets.resolve("app://counter/assets/pipe.txt").is_none());
+            assert!(
+                ResolvedAsset::from((&assets, "app://counter/assets/pipe.txt"))
+                    .0
+                    .is_none()
+            );
         }
     }
 }

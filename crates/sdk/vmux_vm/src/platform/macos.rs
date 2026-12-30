@@ -119,7 +119,7 @@ impl TryFrom<Settings> for NativeVmRun {
     fn try_from(settings: Settings) -> io::Result<Self> {
         #[cfg(target_arch = "aarch64")]
         {
-            let _lease = Lease::new(&settings.directory, "machine.lock")?;
+            let _lease = Lease::try_from((settings.directory.as_path(), "machine.lock"))?;
             let mut context = NativeContext::try_from(())?;
             let paths = SettingsPaths::from(&settings);
             let ffi = KrunFfi::try_from((&context.guard, &context.firmware, &settings))?;
@@ -479,10 +479,10 @@ mod tests {
         let directory = vmux_test::TempDir::new("vm").unwrap();
         let helper = directory.path().join("helper");
         fs::write(&helper, b"").unwrap();
-        let settings = Settings::new(
+        let settings = Settings::from((
             directory.path().join("data"),
             directory.path().join("share"),
-        );
+        ));
 
         let profile =
             String::try_from(&SeatbeltProfile::from((helper.as_path(), &settings))).unwrap();

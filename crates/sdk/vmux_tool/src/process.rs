@@ -100,14 +100,16 @@ fn submit_execute(
                     command
                         .envs(job.environment)
                         .env("PATH", Executable::path_env());
-                    let options = BoundedProcessOptions::new(
-                        job.timeout.min(Duration::from_secs(1200)),
-                        1024 * 1024,
-                    )
-                    .with_grace(Duration::ZERO)
-                    .with_drain_timeout(Duration::from_millis(250));
-                    BoundedProcess::run(command, options, cancel.checker())
-                        .map(Output::from)
+                    let options = BoundedProcessOptions {
+                        grace: Duration::ZERO,
+                        drain_timeout: Duration::from_millis(250),
+                        ..BoundedProcessOptions::from((
+                            job.timeout.min(Duration::from_secs(1200)),
+                            1024 * 1024,
+                        ))
+                    };
+                    BoundedProcess::try_from((command, options, cancel.checker()))
+                        .map(|process| Output::from(process.0))
                         .map(|output| Some(ProcessOutput(output)))
                         .map_err(|error| error.to_string())
                 })();

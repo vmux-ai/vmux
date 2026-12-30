@@ -13,19 +13,26 @@ pub struct ShellEvents {
     parser: Parser,
 }
 
-impl ShellEvents {
-    pub fn new() -> Self {
+impl Default for ShellEvents {
+    fn default() -> Self {
         Self {
             parser: Parser::new(),
         }
     }
+}
 
-    pub fn feed(&mut self, bytes: &[u8]) -> Vec<ShellEvent> {
+pub(crate) struct ParsedShellEvents(pub(crate) Vec<ShellEvent>);
+
+impl From<(&mut ShellEvents, &[u8])> for ParsedShellEvents {
+    fn from((scanner, bytes): (&mut ShellEvents, &[u8])) -> Self {
         let mut collector = Collector::default();
-        self.parser.advance(&mut collector, bytes);
-        collector.events
+        scanner.parser.advance(&mut collector, bytes);
+        Self(collector.events)
     }
-    #[cfg(test)]
+}
+
+#[cfg(test)]
+impl ShellEvents {
     fn esc(seq: &str) -> Vec<u8> {
         seq.replace("\\e", "\u{1b}")
             .replace("\\a", "\u{07}")
@@ -89,87 +96,104 @@ mod tests {
 
     #[test]
     fn current_directory_decodes_escaped_paths_and_split_frames() {
-        let mut scanner = ShellEvents::new();
+        let mut scanner = ShellEvents::default();
         assert!(
-            scanner
-                .feed(b"\x1b]7;file://localhost/tmp/a%20b%23%3F")
-                .is_empty()
+            ParsedShellEvents::from((
+                &mut scanner,
+                b"\x1b]7;file://localhost/tmp/a%20b%23%3F".as_slice()
+            ))
+            .0
+            .is_empty()
         );
         assert_eq!(
-            scanner.feed(b"%25;name\x07"),
+            ParsedShellEvents::from((&mut scanner, b"%25;name\x07".as_slice())).0,
             vec![ShellEvent::Directory("/tmp/a b#?%;name".into())]
         );
         assert!(
-            scanner
-                .feed(b"\x1b]7;https://example.com/path\x07")
-                .is_empty()
+            ParsedShellEvents::from((
+                &mut scanner,
+                b"\x1b]7;https://example.com/path\x07".as_slice()
+            ))
+            .0
+            .is_empty()
         );
     }
 
     #[test]
     fn detects_command_start() {
-        let mut s = ShellEvents::new();
+        let mut s = ShellEvents::default();
         assert_eq!(
-            s.feed(&ShellEvents::esc("\\e]133;C\\a")),
+            ParsedShellEvents::from((&mut s, ShellEvents::esc("\\e]133;C\\a").as_slice())).0,
             vec![ShellEvent::CommandStart]
         );
     }
 
     #[test]
     fn detects_command_end_with_exit_code() {
-        let mut s = ShellEvents::new();
+        let mut s = ShellEvents::default();
         assert_eq!(
-            s.feed(&ShellEvents::esc("\\e]133;D;0\\a")),
+            ParsedShellEvents::from((&mut s, ShellEvents::esc("\\e]133;D;0\\a").as_slice())).0,
             vec![ShellEvent::CommandEnd(Some(0))]
         );
         assert_eq!(
-            s.feed(&ShellEvents::esc("\\e]133;D;130\\a")),
+            ParsedShellEvents::from((&mut s, ShellEvents::esc("\\e]133;D;130\\a").as_slice())).0,
             vec![ShellEvent::CommandEnd(Some(130))]
         );
     }
 
     #[test]
     fn command_end_without_code_is_none() {
-        let mut s = ShellEvents::new();
+        let mut s = ShellEvents::default();
         assert_eq!(
-            s.feed(&ShellEvents::esc("\\e]133;D\\a")),
+            ParsedShellEvents::from((&mut s, ShellEvents::esc("\\e]133;D\\a").as_slice())).0,
             vec![ShellEvent::CommandEnd(None)]
         );
     }
 
     #[test]
     fn accepts_st_terminator() {
-        let mut s = ShellEvents::new();
+        let mut s = ShellEvents::default();
         assert_eq!(
-            s.feed(&ShellEvents::esc("\\e]133;D;0\\e\\")),
+            ParsedShellEvents::from((&mut s, ShellEvents::esc("\\e]133;D;0\\e\\").as_slice())).0,
             vec![ShellEvent::CommandEnd(Some(0))]
         );
     }
 
     #[test]
     fn reassembles_sequence_split_across_feeds() {
-        let mut s = ShellEvents::new();
-        assert_eq!(s.feed(&ShellEvents::esc("\\e]133;D")), vec![]);
+        let mut s = ShellEvents::default();
         assert_eq!(
-            s.feed(&ShellEvents::esc(";0\\a")),
+            ParsedShellEvents::from((&mut s, ShellEvents::esc("\\e]133;D").as_slice())).0,
+            vec![]
+        );
+        assert_eq!(
+            ParsedShellEvents::from((&mut s, ShellEvents::esc(";0\\a").as_slice())).0,
             vec![ShellEvent::CommandEnd(Some(0))]
         );
     }
 
     #[test]
     fn ignores_other_osc_and_plain_text() {
-        let mut s = ShellEvents::new();
+        let mut s = ShellEvents::default();
         assert_eq!(
-            s.feed(&ShellEvents::esc("\\e]0;my title\\ahello world\n")),
+            ParsedShellEvents::from((
+                &mut s,
+                ShellEvents::esc("\\e]0;my title\\ahello world\n").as_slice()
+            ))
+            .0,
             vec![]
         );
     }
 
     #[test]
     fn emits_start_then_end_in_order() {
-        let mut s = ShellEvents::new();
+        let mut s = ShellEvents::default();
         assert_eq!(
-            s.feed(&ShellEvents::esc("\\e]133;C\\als -la\n\\e]133;D;0\\a")),
+            ParsedShellEvents::from((
+                &mut s,
+                ShellEvents::esc("\\e]133;C\\als -la\n\\e]133;D;0\\a").as_slice()
+            ))
+            .0,
             vec![ShellEvent::CommandStart, ShellEvent::CommandEnd(Some(0))]
         );
     }

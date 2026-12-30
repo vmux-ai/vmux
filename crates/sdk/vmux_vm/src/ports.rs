@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::http::UnixHttp;
+use crate::http::{Response, UnixHttp};
 
 const TRANSIENT_ERRORS: &[ErrorKind] = &[
     ErrorKind::WouldBlock,
@@ -27,47 +27,52 @@ pub(crate) struct PortForwarder {
     pending: BTreeSet<PublishedPort>,
 }
 
-impl PortForwarder {
-    pub(crate) fn new(docker: &Path, network: &Path) -> Self {
+impl From<(&Path, &Path)> for PortForwarder {
+    fn from((docker, network): (&Path, &Path)) -> Self {
         Self {
-            docker: UnixHttp::new(docker),
-            network: UnixHttp::new(network),
+            docker: UnixHttp::from(docker),
+            network: UnixHttp::from(network),
             active: BTreeSet::new(),
             pending: BTreeSet::new(),
         }
     }
+}
 
-    pub(crate) fn refresh(&mut self) -> io::Result<()> {
-        let body = self.docker.get("/containers/json")?.require_success()?;
+impl TryFrom<&mut PortForwarder> for () {
+    type Error = io::Error;
+
+    fn try_from(forwarder: &mut PortForwarder) -> io::Result<Self> {
+        let body =
+            Vec::<u8>::try_from(Response::try_from((&forwarder.docker, "/containers/json"))?)?;
         let published: BTreeSet<PublishedPort> = serde_json::from_slice::<Vec<Container>>(&body)
             .map_err(io::Error::other)?
             .into_iter()
             .flat_map(|container| container.ports)
             .filter_map(|port| PublishedPort::try_from(port).ok())
             .collect();
-        let body = self
-            .network
-            .get("/services/forwarder/all")?
-            .require_success()?;
+        let body = Vec::<u8>::try_from(Response::try_from((
+            &forwarder.network,
+            "/services/forwarder/all",
+        ))?)?;
         let observed: BTreeSet<PublishedPort> = serde_json::from_slice::<Vec<Mapping>>(&body)
             .map_err(io::Error::other)?
             .into_iter()
             .filter_map(|mapping| PublishedPort::try_from(mapping).ok())
             .collect();
-        self.active.retain(|port| observed.contains(port));
-        for port in mem::take(&mut self.pending)
+        forwarder.active.retain(|port| observed.contains(port));
+        for port in mem::take(&mut forwarder.pending)
             .into_iter()
-            .chain(published.iter().cloned())
+            .chain(published.iter().copied())
         {
             if observed.contains(&port) {
-                self.active.insert(port);
+                forwarder.active.insert(port);
             }
         }
         let mut errors = Vec::new();
-        for port in self
+        for port in forwarder
             .active
             .difference(&published)
-            .cloned()
+            .copied()
             .collect::<Vec<_>>()
         {
             let local = port.to_string();
@@ -75,17 +80,19 @@ impl PortForwarder {
                 &serde_json::json!({ "local": local, "protocol": port.protocol }),
             )
             .map_err(io::Error::other)?;
-            let result = self
-                .network
-                .post("/services/forwarder/unexpose", &request)
-                .and_then(|response| response.require_success());
+            let result = Response::try_from((
+                &forwarder.network,
+                "/services/forwarder/unexpose",
+                request.as_slice(),
+            ))
+            .and_then(Vec::<u8>::try_from);
             match result {
-                Ok(_) => _ = self.active.remove(&port),
+                Ok(_) => _ = forwarder.active.remove(&port),
                 Err(error) => errors.push((error.kind(), format!("{local}: {error}"))),
             }
         }
         for port in published {
-            if self.active.contains(&port) {
+            if forwarder.active.contains(&port) {
                 continue;
             }
             let local = port.to_string();
@@ -95,15 +102,17 @@ impl PortForwarder {
                 "protocol": port.protocol,
             }))
             .map_err(io::Error::other)?;
-            self.pending.insert(port.clone());
-            let result = self
-                .network
-                .post("/services/forwarder/expose", &request)
-                .and_then(|response| response.require_success());
+            forwarder.pending.insert(port);
+            let result = Response::try_from((
+                &forwarder.network,
+                "/services/forwarder/expose",
+                request.as_slice(),
+            ))
+            .and_then(Vec::<u8>::try_from);
             match result {
                 Ok(_) => {
-                    self.pending.remove(&port);
-                    self.active.insert(port);
+                    forwarder.pending.remove(&port);
+                    forwarder.active.insert(port);
                 }
                 Err(error) => errors.push((error.kind(), format!("{local}: {error}"))),
             }
@@ -123,10 +132,10 @@ impl PortForwarder {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct PublishedPort {
     port: u16,
-    protocol: String,
+    protocol: &'static str,
 }
 
 impl TryFrom<Port> for PublishedPort {
@@ -134,15 +143,17 @@ impl TryFrom<Port> for PublishedPort {
 
     fn try_from(port: Port) -> Result<Self, Self::Error> {
         let public = port.public.ok_or(())?;
-        if public == 0
-            || (port.protocol != "tcp" && port.protocol != "udp")
-            || !matches!(port.ip.as_str(), "" | "0.0.0.0" | "::")
-        {
+        let protocol = match port.protocol.as_str() {
+            "tcp" => "tcp",
+            "udp" => "udp",
+            _ => return Err(()),
+        };
+        if public == 0 || !matches!(port.ip.as_str(), "" | "0.0.0.0" | "::") {
             return Err(());
         }
         Ok(Self {
             port: public,
-            protocol: port.protocol,
+            protocol,
         })
     }
 }
@@ -151,18 +162,17 @@ impl TryFrom<Mapping> for PublishedPort {
     type Error = ();
 
     fn try_from(mapping: Mapping) -> Result<Self, Self::Error> {
-        if mapping.protocol != "tcp" && mapping.protocol != "udp" {
-            return Err(());
-        }
+        let protocol = match mapping.protocol.as_str() {
+            "tcp" => "tcp",
+            "udp" => "udp",
+            _ => return Err(()),
+        };
         let local = mapping.local.strip_prefix("127.0.0.1:").ok_or(())?;
         let port = local.parse::<u16>().map_err(|_| ())?;
         if port == 0 || mapping.remote != format!("192.168.127.2:{port}") {
             return Err(());
         }
-        Ok(Self {
-            port,
-            protocol: mapping.protocol,
-        })
+        Ok(Self { port, protocol })
     }
 }
 
@@ -249,10 +259,10 @@ mod tests {
         }
 
         fn forwarder(&self) -> PortForwarder {
-            PortForwarder::new(
-                &self.directory.path().join("docker"),
-                &self.directory.path().join("network"),
-            )
+            PortForwarder::from((
+                self.directory.path().join("docker").as_path(),
+                self.directory.path().join("network").as_path(),
+            ))
         }
 
         fn serve(
@@ -367,12 +377,12 @@ mod tests {
         }
         let mut forwarder = backend.forwarder();
         assert_eq!(
-            forwarder.refresh().unwrap_err().kind(),
+            <()>::try_from(&mut forwarder).unwrap_err().kind(),
             io::ErrorKind::UnexpectedEof
         );
         backend.state.lock().unwrap().published.clear();
-        forwarder.refresh().unwrap();
-        forwarder.refresh().unwrap();
+        <()>::try_from(&mut forwarder).unwrap();
+        <()>::try_from(&mut forwarder).unwrap();
         let state = backend.state.lock().unwrap();
         assert!(state.active.is_empty());
         assert_eq!(state.additions, [8080]);
@@ -384,18 +394,18 @@ mod tests {
         let backend = Backend::new();
         backend.state.lock().unwrap().published.insert(8080);
         let mut forwarder = backend.forwarder();
-        forwarder.refresh().unwrap();
+        <()>::try_from(&mut forwarder).unwrap();
         {
             let mut state = backend.state.lock().unwrap();
             state.published = BTreeSet::from([9090]);
             state.lose_removal = true;
         }
         assert_eq!(
-            forwarder.refresh().unwrap_err().kind(),
+            <()>::try_from(&mut forwarder).unwrap_err().kind(),
             io::ErrorKind::UnexpectedEof
         );
         assert!(backend.state.lock().unwrap().active.contains(&9090));
-        forwarder.refresh().unwrap();
+        <()>::try_from(&mut forwarder).unwrap();
         let state = backend.state.lock().unwrap();
         assert_eq!(state.removals, [8080]);
         assert_eq!(state.additions, [8080, 9090]);
@@ -410,10 +420,10 @@ mod tests {
             state.conflict = Some(8080);
         }
         let mut forwarder = backend.forwarder();
-        assert!(forwarder.refresh().is_err());
+        assert!(<()>::try_from(&mut forwarder).is_err());
         assert!(backend.state.lock().unwrap().active.contains(&9090));
         backend.state.lock().unwrap().conflict = None;
-        forwarder.refresh().unwrap();
+        <()>::try_from(&mut forwarder).unwrap();
         assert_eq!(
             backend.state.lock().unwrap().active,
             BTreeSet::from([8080, 9090])
@@ -438,11 +448,11 @@ mod tests {
         let expected = BTreeSet::from([
             PublishedPort {
                 port: 8080,
-                protocol: "tcp".into(),
+                protocol: "tcp",
             },
             PublishedPort {
                 port: 5353,
-                protocol: "udp".into(),
+                protocol: "udp",
             },
         ]);
         assert_eq!(actual, expected);

@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy_ecs::prelude::Component;
 use bevy_log::error;
 use vmux_job::worker::{WorkerPool, WorkerTask};
-use vmux_page::AssetReply;
+use vmux_page::{AssetReply, AssetResponse};
 
 use super::LoopbackHttpRequest;
 
@@ -69,7 +69,7 @@ impl Drop for SimulatorReplyGuard {
             } else {
                 "simulator frame request was superseded"
             };
-            reply.fail(reason);
+            let _ = AssetResponse::from((reply, reason));
         }
     }
 }
@@ -114,23 +114,24 @@ impl From<(&SimulatorFrameProxy, SimulatorFrameRequest, AssetReply)> for Simulat
                 return;
             };
             if guard.current.load(Ordering::Acquire) != guard.id {
-                reply.fail("simulator frame request was superseded");
+                let _ = AssetResponse::from((reply, "simulator frame request was superseded"));
                 return;
             }
             match SimulatorFrame::try_from((&request, SimulatorFrameRequest::MAX_RESPONSE_BYTES)) {
                 Ok(frame) => {
                     if guard.current.load(Ordering::Acquire) != guard.id {
-                        reply.fail("simulator frame request was superseded");
+                        let _ =
+                            AssetResponse::from((reply, "simulator frame request was superseded"));
                         return;
                     }
                     let mut body = Vec::with_capacity(8 + frame.bytes.len());
                     body.extend_from_slice(&frame.generation.to_le_bytes());
                     body.extend_from_slice(&frame.bytes);
-                    reply.respond(200, "application/octet-stream", body);
+                    let _ = AssetResponse::from((reply, 200, "application/octet-stream", body));
                 }
                 Err(error) => {
                     error!("simulator frame proxy request failed: {error}");
-                    reply.fail(&error);
+                    let _ = AssetResponse::from((reply, error.as_str()));
                 }
             }
         }) {

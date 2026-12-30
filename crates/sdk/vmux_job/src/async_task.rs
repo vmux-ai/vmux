@@ -205,7 +205,7 @@ fn poll_tasks<Out, Err>(
     Err: Send + Sync + 'static,
 {
     for (entity, mut active) in &mut running {
-        if !active.task.is_finished() {
+        if !bool::from(&active.task) {
             continue;
         }
         let Some(outcome) = active.task.poll() else {

@@ -1,6 +1,6 @@
 pub use browser_command::BrowserCommand;
 pub use capture::CaptureOptions;
-pub use login_shell::LoginShellEnvironment;
+pub use login_shell::{IsolatedConfiguration, LoginShellEnvironment};
 pub use plugin::ProcessPlugin;
 pub use pty::PtyInputWriter;
 pub use runtime::{
@@ -8,7 +8,7 @@ pub use runtime::{
     RuntimeSelection,
 };
 pub use service::Service;
-pub use signal::{Liveness, ProcessSignalError, Signal, SignalDelivery};
+pub use signal::{Liveness, ProcessSignalError, Signal, SignalDelivery, SignalKind};
 pub use viewport::{CommandLifecycle, Mode, Snapshot, Update};
 
 pub mod grid;

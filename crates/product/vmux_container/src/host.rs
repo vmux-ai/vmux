@@ -184,10 +184,10 @@ fn spawn(
         Some(path) => path,
         None => vmux_profile::Paths::current().projects(),
     };
-    let (settings, error) = match Settings::load(&source.0) {
+    let (settings, error) = match Settings::try_from(source.0.as_path()) {
         Ok(settings) => (Some(settings), String::new()),
         Err(error) if error.kind() == ErrorKind::NotFound => (
-            Some(Settings::new(directory.clone(), default_share)),
+            Some(Settings::from((directory.clone(), default_share))),
             String::new(),
         ),
         Err(error) => (

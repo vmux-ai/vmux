@@ -7,23 +7,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{BoundedProcess, Descriptors, OwnedProcessGroup, ProcessGroup};
+use super::{BoundedProcess, Descriptors, OwnedProcessGroup, ProcessAlive, ProcessGroup};
 use crate::handle::{BoundedProcessOptions, ProcessError, Reaper};
 
 #[test]
 fn captures_stdout_stderr_and_stdin() {
     let mut command = Command::new("/bin/sh");
     command.args(["-c", "cat; echo err-msg >&2"]);
-    let options = BoundedProcessOptions::new(Duration::from_secs(5), 4096)
-        .with_stdin(b"hello-stdin".to_vec());
-    let output = BoundedProcess::run(command, options, || false).unwrap();
+    let options = BoundedProcessOptions {
+        stdin: Some(b"hello-stdin".to_vec()),
+        ..BoundedProcessOptions::from((Duration::from_secs(5), 4096))
+    };
+    let output = BoundedProcess::try_from((command, options, || false))
+        .unwrap()
+        .0;
     assert!(output.status.success());
     assert_eq!(output.stdout, b"hello-stdin");
     assert_eq!(output.stderr, b"err-msg\n");
 
     let mut quick = Command::new("/bin/sh");
     quick.args(["-c", "printf 'bounded-ok'"]);
-    let quick_out = BoundedProcess::run_output(quick, Duration::from_secs(5), 1024).unwrap();
+    let quick_out = BoundedProcess::try_from((quick, Duration::from_secs(5), 1024))
+        .unwrap()
+        .0;
     assert!(quick_out.status.success());
     assert_eq!(quick_out.stdout, b"bounded-ok");
 }
@@ -32,22 +38,24 @@ fn captures_stdout_stderr_and_stdin() {
 fn enforces_output_limit_and_timeout_and_cancellation() {
     let mut big = Command::new("/bin/sh");
     big.args(["-c", "head -c 2048 /dev/zero"]);
-    let error = BoundedProcess::run(
+    let error = BoundedProcess::try_from((
         big,
-        BoundedProcessOptions::new(Duration::from_secs(5), 512),
+        BoundedProcessOptions::from((Duration::from_secs(5), 512)),
         || false,
-    )
+    ))
     .unwrap_err();
     assert!(matches!(error, ProcessError::OutputLimitExceeded(512)));
 
     let mut slow = Command::new("/bin/sleep");
     slow.arg("10");
-    let error = BoundedProcess::run(
+    let error = BoundedProcess::try_from((
         slow,
-        BoundedProcessOptions::new(Duration::from_millis(80), 512)
-            .with_grace(Duration::from_millis(20)),
+        BoundedProcessOptions {
+            grace: Duration::from_millis(20),
+            ..BoundedProcessOptions::from((Duration::from_millis(80), 512))
+        },
         || false,
-    )
+    ))
     .unwrap_err();
     assert!(matches!(error, ProcessError::TimedOut));
 
@@ -59,12 +67,14 @@ fn enforces_output_limit_and_timeout_and_cancellation() {
     });
     let mut wait = Command::new("/bin/sleep");
     wait.arg("10");
-    let error = BoundedProcess::run(
+    let error = BoundedProcess::try_from((
         wait,
-        BoundedProcessOptions::new(Duration::from_secs(5), 512)
-            .with_grace(Duration::from_millis(20)),
+        BoundedProcessOptions {
+            grace: Duration::from_millis(20),
+            ..BoundedProcessOptions::from((Duration::from_secs(5), 512))
+        },
         || canceled.load(Ordering::Acquire),
-    )
+    ))
     .unwrap_err();
     assert!(matches!(error, ProcessError::Canceled));
 }
@@ -76,8 +86,10 @@ fn kills_background_grandchild_even_when_pipes_drain_immediately() {
         "-c",
         "sleep 30 >/dev/null 2>&1 & printf '%s' \"$!\"; exit 0",
     ]);
-    let options = BoundedProcessOptions::new(Duration::from_secs(5), 4096);
-    let output = BoundedProcess::run(command, options, || false).unwrap();
+    let options = BoundedProcessOptions::from((Duration::from_secs(5), 4096));
+    let output = BoundedProcess::try_from((command, options, || false))
+        .unwrap()
+        .0;
     assert!(output.status.success());
     let pid: i32 = String::from_utf8(output.stdout)
         .unwrap()
@@ -98,22 +110,30 @@ fn kills_background_grandchild_even_when_pipes_drain_immediately() {
 fn max_timeout_and_zero_drain_timeout_do_not_panic_or_skip_post_exit_drain() {
     let mut max_cmd = Command::new("/bin/sh");
     max_cmd.args(["-c", "printf 'ok'"]);
-    let max_out = BoundedProcess::run(
+    let max_out = BoundedProcess::try_from((
         max_cmd,
-        BoundedProcessOptions::new(Duration::MAX, 4096).with_drain_timeout(Duration::MAX),
+        BoundedProcessOptions {
+            drain_timeout: Duration::MAX,
+            ..BoundedProcessOptions::from((Duration::MAX, 4096))
+        },
         || false,
-    )
-    .unwrap();
+    ))
+    .unwrap()
+    .0;
     assert_eq!(max_out.stdout, b"ok");
 
     let mut zero_drain = Command::new("/bin/sh");
     zero_drain.args(["-c", "printf 'done'"]);
-    let zero_out = BoundedProcess::run(
+    let zero_out = BoundedProcess::try_from((
         zero_drain,
-        BoundedProcessOptions::new(Duration::from_secs(5), 4096).with_drain_timeout(Duration::ZERO),
+        BoundedProcessOptions {
+            drain_timeout: Duration::ZERO,
+            ..BoundedProcessOptions::from((Duration::from_secs(5), 4096))
+        },
         || false,
-    )
-    .unwrap();
+    ))
+    .unwrap()
+    .0;
     assert_eq!(zero_out.stdout, b"done");
 }
 
@@ -137,7 +157,7 @@ fn isolated_child_cannot_access_a_parent_descriptor_that_would_otherwise_be_inhe
     );
     let mut child = Command::new("/bin/test");
     child.args(["-e", &path]);
-    Descriptors::isolate(&mut child).unwrap();
+    Descriptors::try_from(&mut child).unwrap();
     assert!(!child.status().unwrap().success());
 }
 
@@ -150,28 +170,28 @@ fn exited_child_is_reaped_instead_of_remaining_a_zombie() {
     let pid = child.id() as libc::pid_t;
     Reaper::start(child).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
-    while ProcessGroup::alive(pid) {
+    while ProcessAlive::from(pid).0 {
         assert!(Instant::now() < deadline, "child was not reaped");
         thread::sleep(Duration::from_millis(5));
     }
-    assert!(!ProcessGroup::alive(pid));
+    assert!(!ProcessAlive::from(pid).0);
 }
 
 #[test]
 fn isolated_spawn_still_reports_an_executable_that_does_not_exist() {
     let directory = tempfile::tempdir().unwrap();
     let mut command = Command::new(directory.path().join("missing"));
-    Descriptors::isolate(&mut command).unwrap();
+    Descriptors::try_from(&mut command).unwrap();
     assert_eq!(command.spawn().unwrap_err().kind(), io::ErrorKind::NotFound);
 }
 
 #[test]
 fn process_group_rejects_pid_zero_and_one() {
-    assert!(ProcessGroup::of(0).is_err());
-    assert!(ProcessGroup::of(1).is_err());
-    assert!(!ProcessGroup::alive(0));
-    assert!(!ProcessGroup::alive(-1));
-    assert!(ProcessGroup::alive(process::id() as i32));
+    assert!(ProcessGroup::try_from(0).is_err());
+    assert!(ProcessGroup::try_from(1).is_err());
+    assert!(!ProcessAlive::from(0).0);
+    assert!(!ProcessAlive::from(-1).0);
+    assert!(ProcessAlive::from(process::id() as i32).0);
 }
 
 #[test]
@@ -185,7 +205,7 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
         "spawn-test",
         child_pid_file.to_str().unwrap(),
     ]);
-    let group = OwnedProcessGroup::new(&mut command, Duration::from_millis(20)).unwrap();
+    let group = OwnedProcessGroup::try_from((&mut command, Duration::from_millis(20))).unwrap();
     let leader = group.child.child.as_ref().unwrap().id() as i32;
     let deadline = Instant::now() + Duration::from_secs(2);
     while !child_pid_file.exists() {
@@ -197,13 +217,13 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
         .trim()
         .parse::<i32>()
         .unwrap();
-    assert!(ProcessGroup::alive(leader));
-    assert!(ProcessGroup::alive(descendant));
+    assert!(ProcessAlive::from(leader).0);
+    assert!(ProcessAlive::from(descendant).0);
 
     drop(group);
 
     let reap_deadline = Instant::now() + Duration::from_secs(2);
-    while ProcessGroup::alive(leader) || ProcessGroup::alive(descendant) {
+    while ProcessAlive::from(leader).0 || ProcessAlive::from(descendant).0 {
         assert!(Instant::now() < reap_deadline, "group survived drop");
         thread::sleep(Duration::from_millis(10));
     }
@@ -213,7 +233,7 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
 fn terminate_then_kill_handles_duration_max_grace_without_overflow() {
     let mut command = Command::new("/bin/sleep");
     command.arg("10");
-    let mut group = OwnedProcessGroup::new(&mut command, Duration::MAX).unwrap();
+    let mut group = OwnedProcessGroup::try_from((&mut command, Duration::MAX)).unwrap();
     let status = ExitStatus::try_from(&mut group.child).unwrap();
     assert!(!status.success());
 }
@@ -229,11 +249,13 @@ fn timeout_kills_surviving_descendant_after_leader_reaped_without_kill_group_on_
         "timeout-descendant",
         pid_file.to_str().unwrap(),
     ]);
-    let options = BoundedProcessOptions::new(Duration::from_millis(200), 4096)
-        .with_grace(Duration::ZERO)
-        .with_kill_group_on_exit(false);
+    let options = BoundedProcessOptions {
+        grace: Duration::ZERO,
+        kill_group_on_exit: false,
+        ..BoundedProcessOptions::from((Duration::from_millis(200), 4096))
+    };
 
-    let result = BoundedProcess::run(command, options, || false);
+    let result = BoundedProcess::try_from((command, options, || false));
     assert!(matches!(result, Err(ProcessError::TimedOut)));
 
     let descendant = fs::read_to_string(&pid_file)
@@ -242,7 +264,7 @@ fn timeout_kills_surviving_descendant_after_leader_reaped_without_kill_group_on_
         .parse::<i32>()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
-    while ProcessGroup::alive(descendant) {
+    while ProcessAlive::from(descendant).0 {
         assert!(Instant::now() < deadline, "descendant survived timeout");
         thread::sleep(Duration::from_millis(10));
     }

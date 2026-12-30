@@ -30,9 +30,9 @@ impl TryFrom<(Command, BoundedProcessOptions)> for BoundedRunner {
             .stdin(stdio(stdin_bytes.is_some()))
             .stdout(Stdio::piped())
             .stderr(stdio(options.capture_stderr));
-        let mut group =
-            OwnedProcessGroup::new(&mut command, options.grace).map_err(ProcessError::Spawn)?;
-        let child = OwnedProcessGroupIo::child_mut(&mut group);
+        let mut group = OwnedProcessGroup::try_from((&mut command, options.grace))
+            .map_err(ProcessError::Spawn)?;
+        let child = group.as_mut();
         let stdout_pipe = child
             .stdout
             .take()
@@ -82,58 +82,60 @@ impl TryFrom<(Command, BoundedProcessOptions)> for BoundedRunner {
     }
 }
 
-impl BoundedRunner {
-    pub(super) fn run(
-        mut self,
-        is_canceled: impl Fn() -> bool,
-    ) -> Result<BoundedOutput, ProcessError> {
-        let deadline = Deadline::after(self.options.timeout);
+impl<F: Fn() -> bool> TryFrom<(BoundedRunner, F)> for BoundedOutput {
+    type Error = ProcessError;
+
+    fn try_from((mut runner, is_canceled): (BoundedRunner, F)) -> Result<Self, ProcessError> {
+        let deadline = Deadline::from(runner.options.timeout);
         let (mut status, mut drain_deadline) = (None, None);
         let exit_status = loop {
             if is_canceled() {
-                OwnedProcessGroupIo::kill_and_reap(&mut self.group);
+                let _ = OwnedProcessGroupIo::from(&mut runner.group);
                 return Err(ProcessError::Canceled);
             }
-            if deadline.reached() {
-                OwnedProcessGroupIo::kill_and_reap(&mut self.group);
+            if bool::from(&deadline) {
+                let _ = OwnedProcessGroupIo::from(&mut runner.group);
                 return Err(ProcessError::TimedOut);
             }
-            if let Some(writer) = self.stdin.as_mut() {
+            if let Some(writer) = runner.stdin.as_mut() {
                 match bool::try_from(writer) {
-                    Ok(true) => self.stdin = None,
+                    Ok(true) => runner.stdin = None,
                     Ok(false) => {}
                     Err(error) => {
-                        self.stdin_error = Some(error);
-                        self.stdin = None;
+                        runner.stdin_error = Some(error);
+                        runner.stdin = None;
                     }
                 }
             }
             let read_result =
-                <()>::try_from(&mut self.stdout).and_then(|()| match self.stderr.as_mut() {
+                <()>::try_from(&mut runner.stdout).and_then(|()| match runner.stderr.as_mut() {
                     Some(pipe) => <()>::try_from(pipe),
                     None => Ok(()),
                 });
             if let Err(error) = read_result {
-                OwnedProcessGroupIo::kill_and_reap(&mut self.group);
+                let _ = OwnedProcessGroupIo::from(&mut runner.group);
                 return Err(error);
             }
             if status.is_none()
-                && !self.group.child.reaped
-                && let Some(child) = self.group.child.child.as_mut()
+                && !runner.group.child.reaped
+                && let Some(child) = runner.group.child.child.as_mut()
             {
                 status = child.try_wait().map_err(ProcessError::Io)?;
                 if status.is_some() {
-                    self.group.child.reaped = true;
+                    runner.group.child.reaped = true;
                 }
             }
-            let drained = self.stdout.closed && self.stderr.as_ref().is_none_or(|pipe| pipe.closed);
+            let drained =
+                runner.stdout.closed && runner.stderr.as_ref().is_none_or(|pipe| pipe.closed);
             if let Some(exit_status) = status {
-                if self.options.kill_group_on_exit && drain_deadline.is_none() {
-                    if let Some(child) = &self.group.child.child {
-                        ProcessGroup::kill_pid(child.id());
-                        self.group.child.group_cleaned = true;
+                if runner.options.kill_group_on_exit && drain_deadline.is_none() {
+                    if let Some(child) = &runner.group.child.child {
+                        if let Ok(group) = ProcessGroup::try_from(child.id()) {
+                            let _ = <()>::try_from(&group);
+                        }
+                        runner.group.child.group_cleaned = true;
                     }
-                    drain_deadline = Some(Deadline::after(self.options.drain_timeout));
+                    drain_deadline = Some(Deadline::from(runner.options.drain_timeout));
                     if !drained {
                         continue;
                     }
@@ -142,34 +144,42 @@ impl BoundedRunner {
                     break exit_status;
                 }
                 if let Some(limit) = &drain_deadline {
-                    if limit.reached() {
+                    if bool::from(limit) {
                         return Err(ProcessError::PipesRemainedOpen);
                     }
+                    let wait = Option::<Duration>::from(limit)
+                        .map_or(Duration::from_millis(5), |remaining| {
+                            remaining.min(Duration::from_millis(5))
+                        });
                     let _ = i32::from(PipeFds::from((
-                        &self.stdout,
-                        self.stderr.as_ref(),
-                        self.stdin.as_ref(),
-                        limit.remaining(Duration::from_millis(5)),
+                        &runner.stdout,
+                        runner.stderr.as_ref(),
+                        runner.stdin.as_ref(),
+                        wait,
                     )));
                     continue;
                 }
             }
+            let wait = Option::<Duration>::from(&deadline)
+                .map_or(Duration::from_millis(10), |remaining| {
+                    remaining.min(Duration::from_millis(10))
+                });
             let _ = i32::from(PipeFds::from((
-                &self.stdout,
-                self.stderr.as_ref(),
-                self.stdin.as_ref(),
-                deadline.remaining(Duration::from_millis(10)),
+                &runner.stdout,
+                runner.stderr.as_ref(),
+                runner.stdin.as_ref(),
+                wait,
             )));
         };
-        if let Some(error) = self.stdin_error
+        if let Some(error) = runner.stdin_error
             && (exit_status.success() || error.kind() != io::ErrorKind::BrokenPipe)
         {
             return Err(ProcessError::Io(error));
         }
-        Ok(BoundedOutput {
+        Ok(Self {
             status: exit_status,
-            stdout: self.stdout.bytes,
-            stderr: self.stderr.map(|pipe| pipe.bytes).unwrap_or_default(),
+            stdout: runner.stdout.bytes,
+            stderr: runner.stderr.map(|pipe| pipe.bytes).unwrap_or_default(),
         })
     }
 }

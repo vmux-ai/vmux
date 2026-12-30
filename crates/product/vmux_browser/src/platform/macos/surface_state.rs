@@ -2,7 +2,10 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use vmux_page::{PlatformWebView, SiblingOrder, WryWebView};
+use vmux_page::{
+    PlatformWebView, SiblingOrder, WebViewCornerRadius, WebViewFocusRing, WebViewOpacity,
+    WebViewPresentationSettled, WebViewSiblingOrder, WryWebView,
+};
 use wry::dpi::{LogicalPosition, LogicalSize, Position, Size};
 
 use crate::present::{FocusRing, PaneFrame};
@@ -68,7 +71,8 @@ impl
         let native_settled = match next {
             SurfacePresentation::Hidden => true,
             SurfacePresentation::Visible { opacity, .. } => {
-                !pending || PlatformWebView(&surface.raw).presentation_settled(opacity)
+                !pending
+                    || WebViewPresentationSettled::from((PlatformWebView(&surface.raw), opacity)).0
             }
         };
         let retain_visible = matches!(
@@ -100,11 +104,11 @@ impl
                 } => {
                     let native = PlatformWebView(&surface.raw);
                     if !same {
-                        native.set_corner_radius(radius, all_corners);
-                        native.set_focus_ring(ring.width as f64, ring.rgb);
-                        native.set_opacity(opacity);
+                        let _ = WebViewCornerRadius::from((native, radius, all_corners));
+                        let _ = WebViewFocusRing::from((native, ring.width as f64, ring.rgb));
+                        let _ = WebViewOpacity::from((native, opacity));
                         if let Some(order) = order {
-                            native.order_among_siblings(order);
+                            let _ = WebViewSiblingOrder::from((native, order));
                         }
                     }
                     let bounds = wry::Rect {
@@ -123,7 +127,7 @@ impl
                         .raw
                         .set_visible(settled || retain_visible)
                         .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
-                    settled && (!pending || native.presentation_settled(opacity))
+                    settled && (!pending || WebViewPresentationSettled::from((native, opacity)).0)
                 }
             }
         };

@@ -1,18 +1,28 @@
+#[cfg(any(test, debug_assertions))]
+use std::io::Write;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::ProcessId;
+use bevy_ecs::query::QueryData;
 use vmux_api::protocol::{AgentCommandExit, AgentRunCompletion};
+use vmux_api::{ProcessId, TermLine};
 
 use super::{
     ProcessCommandStatus, ProcessExit, ProcessInput, ProcessRawOutput, ProcessRunCompletion,
     ProcessSize, ProcessStepSet, ProcessUpdates,
 };
-use crate::emulator::{EmulatorRow, ProcessEmulator, SignedSelection, TermRowRef};
+use crate::capture::CaptureText;
+use crate::emulator::{
+    EmulatorMetrics, EmulatorRow, ExtractedSelection, ProcessEmulator, SignedSelection, TermRowRef,
+};
 use crate::grid::CellFlags;
 use crate::pty::ProcessPty;
 use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
-use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
-use crate::viewport::{Mode, ProcessTerminalMode, ProcessViewport, Update, ViewportFrame};
+use crate::selection::{
+    CopyModeKeyApply, CopyModeKeyOutcome, CopyModeSelectionText, CopyModeState, ProcessCopyMode,
+    ProcessSelection,
+};
+use crate::viewport::{Mode, ProcessTerminalMode, ProcessViewport, Update, ViewportChangedRows};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum InspectSet {
@@ -70,46 +80,46 @@ impl Plugin for InspectPlugin {
     }
 }
 
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct CopyModeProcess {
+    entity: Entity,
+    id: &'static ProcessId,
+    size: &'static ProcessSize,
+    input: &'static ProcessInput,
+    updates: &'static ProcessUpdates,
+    emulator: &'static mut ProcessEmulator,
+    selection: &'static mut ProcessSelection,
+    copy_mode: &'static mut ProcessCopyMode,
+    terminal_mode: &'static mut ProcessTerminalMode,
+}
+
 fn enter_copy_mode(
     mut requests: Single<&mut RuntimeInbox<runtime::EnterCopyModeRequest>>,
-    mut processes: Query<(
-        Entity,
-        &ProcessId,
-        &ProcessSize,
-        &ProcessUpdates,
-        &mut ProcessEmulator,
-        &mut ProcessSelection,
-        &mut ProcessCopyMode,
-        &mut ProcessTerminalMode,
-    )>,
+    mut processes: Query<CopyModeProcess>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
-            .iter_mut()
-            .find(|(_, id, ..)| **id == request.process_id);
-        let result = match found {
+        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((
-                entity,
-                _,
-                size,
-                updates,
-                mut emulator,
-                mut selection,
-                mut copy_mode,
-                mut terminal_mode,
-            )) => {
-                let emulator = emulator.0.get();
-                copy_mode.state = Some(CopyModeState::enter(emulator, size.cols, size.rows));
-                selection.0 = None;
-                let mode = Mode::from((emulator.mode(), copy_mode.state.is_some()));
-                if terminal_mode.0 != Some(mode) {
-                    terminal_mode.0 = Some(mode);
-                    let _ = updates.0.send(Update::Mode(mode));
+            Some(mut p) => {
+                let emu = p.emulator.0.get();
+                p.copy_mode.state = Some(CopyModeState::from((&*emu, p.size.cols, p.size.rows)));
+                p.selection.0 = None;
+                let mode = Mode::from((emu.modes, p.copy_mode.state.is_some()));
+                if p.terminal_mode.0 != Some(mode) {
+                    p.terminal_mode.0 = Some(mode);
+                    let _ = p.updates.0.send(Update::Mode(mode));
                 }
-                if let Ok(mut vp) = viewports.get_mut(entity) {
-                    ViewportFrame::apply(&mut vp, emulator, &mut selection, &copy_mode, &updates.0);
+                if let Ok(mut vp) = viewports.get_mut(p.entity) {
+                    let upd = &p.updates.0;
+                    let _ = ViewportChangedRows::from((
+                        &mut *vp,
+                        &*emu,
+                        &mut *p.selection,
+                        &*p.copy_mode,
+                        upd,
+                    ));
                 }
                 Ok(())
             }
@@ -120,41 +130,29 @@ fn enter_copy_mode(
 
 fn exit_copy_mode(
     mut requests: Single<&mut RuntimeInbox<runtime::ExitCopyModeRequest>>,
-    mut processes: Query<(
-        Entity,
-        &ProcessId,
-        &ProcessUpdates,
-        &mut ProcessEmulator,
-        &mut ProcessSelection,
-        &mut ProcessCopyMode,
-        &mut ProcessTerminalMode,
-    )>,
+    mut processes: Query<CopyModeProcess>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
-            .iter_mut()
-            .find(|(_, id, ..)| **id == request.process_id);
-        let result = match found {
+        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((
-                entity,
-                _,
-                updates,
-                mut emulator,
-                mut selection,
-                mut copy_mode,
-                mut terminal_mode,
-            )) => {
-                let emulator = emulator.0.get();
-                copy_mode.state = None;
-                let mode = Mode::from((emulator.mode(), copy_mode.state.is_some()));
-                if terminal_mode.0 != Some(mode) {
-                    terminal_mode.0 = Some(mode);
-                    let _ = updates.0.send(Update::Mode(mode));
+            Some(mut p) => {
+                let emu = p.emulator.0.get();
+                p.copy_mode.state = None;
+                let mode = Mode::from((emu.modes, false));
+                if p.terminal_mode.0 != Some(mode) {
+                    p.terminal_mode.0 = Some(mode);
+                    let _ = p.updates.0.send(Update::Mode(mode));
                 }
-                if let Ok(mut vp) = viewports.get_mut(entity) {
-                    ViewportFrame::apply(&mut vp, emulator, &mut selection, &copy_mode, &updates.0);
+                if let Ok(mut vp) = viewports.get_mut(p.entity) {
+                    let upd = &p.updates.0;
+                    let _ = ViewportChangedRows::from((
+                        &mut *vp,
+                        &*emu,
+                        &mut *p.selection,
+                        &*p.copy_mode,
+                        upd,
+                    ));
                 }
                 Ok(())
             }
@@ -165,67 +163,48 @@ fn exit_copy_mode(
 
 fn copy_mode_key(
     mut requests: Single<&mut RuntimeInbox<runtime::CopyModeRequest>>,
-    mut processes: Query<(
-        (
-            Entity,
-            &ProcessId,
-            &ProcessSize,
-            &ProcessInput,
-            &ProcessUpdates,
-        ),
-        &mut ProcessEmulator,
-        &mut ProcessSelection,
-        &mut ProcessCopyMode,
-        &mut ProcessTerminalMode,
-    )>,
+    mut processes: Query<CopyModeProcess>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
-            .iter_mut()
-            .find(|((_, id, ..), ..)| **id == request.process_id);
-        let result = match found {
+        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((
-                (entity, _, size, input, updates),
-                mut emulator,
-                mut selection,
-                mut copy_mode,
-                mut terminal_mode,
-            )) => {
-                let emulator = emulator.0.get();
-                let was_active = copy_mode.state.is_some();
-                let (mode_changed, copied) = match viewports.get_mut(entity) {
-                    Ok(mut viewport) => CopyModeKeyApply {
-                        cols: size.cols,
-                        rows: size.rows,
-                    }
-                    .apply_key(
-                        &mut copy_mode,
+            Some(mut p) => {
+                let emu = p.emulator.0.get();
+                let was_active = p.copy_mode.state.is_some();
+                let apply = CopyModeKeyApply {
+                    cols: p.size.cols,
+                    rows: p.size.rows,
+                };
+                let CopyModeKeyOutcome(mode_changed, copied) = match viewports.get_mut(p.entity) {
+                    Ok(mut vp) => CopyModeKeyOutcome::from((
+                        apply,
+                        &mut *p.copy_mode,
                         request.key,
-                        emulator,
-                        &input.0,
-                        &mut selection,
-                        &mut viewport,
-                    ),
-                    Err(_) => (false, None),
+                        &mut *emu,
+                        &p.input.0,
+                        &mut *p.selection,
+                        &mut *vp,
+                    )),
+                    Err(_) => CopyModeKeyOutcome(false, None),
                 };
                 if was_active {
                     if mode_changed {
-                        let mode = Mode::from((emulator.mode(), copy_mode.state.is_some()));
-                        if terminal_mode.0 != Some(mode) {
-                            terminal_mode.0 = Some(mode);
-                            let _ = updates.0.send(Update::Mode(mode));
+                        let mode = Mode::from((emu.modes, p.copy_mode.state.is_some()));
+                        if p.terminal_mode.0 != Some(mode) {
+                            p.terminal_mode.0 = Some(mode);
+                            let _ = p.updates.0.send(Update::Mode(mode));
                         }
                     }
-                    if let Ok(mut vp) = viewports.get_mut(entity) {
-                        ViewportFrame::apply(
-                            &mut vp,
-                            emulator,
-                            &mut selection,
-                            &copy_mode,
-                            &updates.0,
-                        );
+                    if let Ok(mut vp) = viewports.get_mut(p.entity) {
+                        let upd = &p.updates.0;
+                        let _ = ViewportChangedRows::from((
+                            &mut *vp,
+                            &*emu,
+                            &mut *p.selection,
+                            &*p.copy_mode,
+                            upd,
+                        ));
                     }
                 }
                 Ok(copied)
@@ -253,17 +232,18 @@ fn output(
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, mut emulator)| {
-                let emulator = emulator.0.get();
-                let (_, num_lines, _) = emulator.dimensions();
-                let offset = emulator.display_offset();
+                let emulator = &*emulator.0.get();
+                let metrics = EmulatorMetrics::from(emulator);
+                let num_lines = metrics.rows;
+                let offset = metrics.display_offset;
                 let mut rows = Vec::with_capacity(num_lines);
                 for row_idx in 0..num_lines {
-                    let line = TermRowRef {
+                    let line = TermLine::from(TermRowRef {
                         emulator,
                         row_idx,
                         offset,
-                    }
-                    .line(false);
+                        preserve_indexed: false,
+                    });
                     let mut text = String::new();
                     for span in line.spans {
                         text.push_str(&span.text);
@@ -286,7 +266,9 @@ fn capture(
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
             .ok_or(ProcessRuntimeError::NotFound(request.process_id))
-            .and_then(|(_, mut emulator)| request.options.capture(emulator.0.get()));
+            .and_then(|(_, mut emulator)| {
+                String::try_from(CaptureText(request.options, &*emulator.0.get()))
+            });
         let _ = request.reply.send(result);
     }
 }
@@ -301,8 +283,9 @@ fn transcript(
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, mut emulator)| {
                 let emulator = &*emulator.0.get();
-                let (num_cols, _, _) = emulator.dimensions();
-                let (top, bottom) = emulator.grid_bounds();
+                let metrics = EmulatorMetrics::from(emulator);
+                let num_cols = metrics.cols;
+                let (top, bottom) = (metrics.top_line, metrics.bottom_line);
                 let mut lines = Vec::new();
                 for line_idx in top..=bottom {
                     let Some(row) = EmulatorRow::from((emulator, line_idx)).0 else {
@@ -412,14 +395,20 @@ fn feed_output(
             )) => {
                 let emulator = emulator.0.get();
                 let in_copy_mode = copy_mode.state.is_some();
-                emulator.advance_term_only(&request.data);
+                let _ = emulator.write(&request.data);
                 if !in_copy_mode {
                     selection.0 = None;
                 }
                 if let Ok(mut vp) = viewports.get_mut(entity) {
-                    ViewportFrame::apply(&mut vp, emulator, &mut selection, copy_mode, &updates.0);
+                    let _ = ViewportChangedRows::from((
+                        &mut *vp,
+                        &*emulator,
+                        &mut *selection,
+                        copy_mode,
+                        &updates.0,
+                    ));
                 }
-                let mode = Mode::from((emulator.mode(), in_copy_mode));
+                let mode = Mode::from((emulator.modes, in_copy_mode));
                 if terminal_mode.0 != Some(mode) {
                     terminal_mode.0 = Some(mode);
                     let _ = updates.0.send(Update::Mode(mode));
@@ -461,15 +450,15 @@ fn selection_text(
             .iter_mut()
             .find(|(id, _, _, _, _)| **id == request.process_id)
             .map(|(_, size, selection, copy_mode, mut emulator)| {
-                let emu = emulator.0.get();
+                let emu = &*emulator.0.get();
                 copy_mode
                     .state
                     .as_ref()
-                    .and_then(|state| state.selection_text(emu, size.cols))
+                    .and_then(|state| CopyModeSelectionText::from((state, emu, size.cols)).0)
                     .or_else(|| {
-                        selection
-                            .0
-                            .and_then(|range| SignedSelection::from(range).extract(emu))
+                        selection.0.and_then(|range| {
+                            Option::from(ExtractedSelection(SignedSelection::from(range), emu))
+                        })
                     })
                     .unwrap_or_default()
             })

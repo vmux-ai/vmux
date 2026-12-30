@@ -13,8 +13,9 @@ use vmux_cef::core::prelude::{
 use vmux_contract::layout::surface::{SurfaceHandoff, SurfaceHandoffFailed};
 use vmux_ecs::time::Clock;
 use vmux_page::{
-    PageCatalog, PageInteractiveState, PageNavigationCommitted, PagePlacement, PageRouteState,
-    PageSurfaceAppearance, PlatformWebView, WryWebViews,
+    CatalogPage, PageCatalog, PageInteractiveState, PageNavigationCommitted, PagePlacement,
+    PageRouteState, PageSurfaceAppearance, PlatformWebView, WebViewInteractionDisabled,
+    WryWebViews,
 };
 
 use super::super::MacosUpdateSet;
@@ -69,7 +70,7 @@ fn attach_built_surfaces(
     } in queue.built.drain(..)
     {
         let entity = build.entity;
-        let page = catalog.page(build.registration.id);
+        let page = CatalogPage::from((&*catalog, build.registration.id)).0;
         let placement = build.registration.placement;
         if build.replacing {
             commands
@@ -78,7 +79,7 @@ fn attach_built_surfaces(
         }
         webview_state.interactive.sync_pending |= build.blocked;
         let ipc_epoch = webview_state.interactive.ipc_epoch;
-        let navigation_revision = surface.navigation_revision();
+        let navigation_revision = u64::from(&surface);
         if matches!(placement, PagePlacement::Layout | PagePlacement::Modal) {
             let () = PlatformWebView(&surface.raw).into();
         }
@@ -88,7 +89,7 @@ fn attach_built_surfaces(
             page.url
         );
         if let Some(current) = views.active.insert(entity, surface) {
-            current.disable_interaction();
+            let _ = WebViewInteractionDisabled::from(&current);
             if let Entry::Vacant(entry) = views.replacements.entry(entity) {
                 entry.insert(current);
             } else {

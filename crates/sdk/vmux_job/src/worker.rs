@@ -86,22 +86,6 @@ impl WorkerPools {
     ) -> Option<WorkerTask<T>> {
         self.long.spawn(wake, run)
     }
-
-    pub fn spawn_process<T: Send + 'static>(
-        &self,
-        wake: Option<Waker>,
-        run: impl FnOnce() -> T + Send + 'static,
-    ) -> Result<WorkerTask<T>, SpawnError> {
-        self.process.try_spawn(wake, run)
-    }
-
-    pub fn spawn_process_with_cancel<T: Send + 'static>(
-        &self,
-        wake: Option<Waker>,
-        run: impl FnOnce(CancelToken) -> T + Send + 'static,
-    ) -> Result<WorkerTask<T>, SpawnError> {
-        self.process.try_spawn_with_cancel(wake, run)
-    }
 }
 
 #[derive(Resource, Default)]
@@ -315,9 +299,9 @@ impl Drop for TaskCompletion {
     }
 }
 
-struct BlockingTaskGuard<T> {
+pub(crate) struct BlockingTaskGuard<T> {
     receiver: Mutex<mpsc::Receiver<thread::Result<T>>>,
-    canceled: Arc<AtomicBool>,
+    pub(crate) canceled: Arc<AtomicBool>,
 }
 
 impl<T> Drop for BlockingTaskGuard<T> {
@@ -330,17 +314,19 @@ impl<T> Drop for BlockingTaskGuard<T> {
 }
 
 pub struct WorkerTask<T> {
-    guard: BlockingTaskGuard<T>,
-    finished: Arc<AtomicBool>,
+    pub(crate) guard: BlockingTaskGuard<T>,
+    pub(crate) finished: Arc<AtomicBool>,
+}
+
+impl<T> From<&WorkerTask<T>> for bool {
+    fn from(task: &WorkerTask<T>) -> Self {
+        task.finished.load(Ordering::Acquire)
+    }
 }
 
 impl<T> WorkerTask<T> {
     pub fn is_finished(&self) -> bool {
         self.finished.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn in_flight_flags(&self) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
-        (Arc::clone(&self.guard.canceled), Arc::clone(&self.finished))
     }
 
     pub fn poll(&mut self) -> Option<thread::Result<T>> {

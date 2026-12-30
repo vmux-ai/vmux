@@ -10,6 +10,7 @@ use ring::digest::{Context, SHA256};
 
 use super::root::Root;
 use crate::client::Preparation;
+use crate::platform::CancellableProcessExit;
 use crate::{Settings, SettingsPaths};
 
 const IMAGE_URL: &str = "https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.4-aarch64.tar.gz";
@@ -98,7 +99,8 @@ impl TryFrom<(&Path, &Path, &Preparation<'_>)> for GuestArchive {
         if !valid {
             let _ = fs::remove_file(archive_path);
             let temporary = tempfile::NamedTempFile::new_in(directory)?;
-            let status = preparation.run(
+            let status = CancellableProcessExit::try_from((
+                preparation,
                 Command::new("curl")
                     .args([
                         "--fail",
@@ -111,7 +113,8 @@ impl TryFrom<(&Path, &Path, &Preparation<'_>)> for GuestArchive {
                     ])
                     .arg(temporary.path())
                     .arg(IMAGE_URL),
-            )?;
+            ))?
+            .0;
             if !status.success() {
                 return Err(io::Error::other(format!("download guest image: {status}")));
             }
@@ -136,7 +139,7 @@ impl TryFrom<(&Settings, &Preparation<'_>)> for GuestDisk {
     type Error = io::Error;
 
     fn try_from((settings, preparation): (&Settings, &Preparation<'_>)) -> io::Result<Self> {
-        preparation.check()?;
+        <()>::try_from(preparation)?;
         let disk_path = SettingsPaths::from(settings).disk;
         let marker = settings.directory.join("data.new");
         match fs::metadata(&disk_path) {
@@ -160,24 +163,22 @@ impl TryFrom<(&Settings, &Preparation<'_>)> for GuestDisk {
         let mut pending = tempfile::NamedTempFile::new_in(&settings.directory)?;
         io::Write::write_all(&mut pending, b"new")?;
         pending.as_file().sync_all()?;
-        preparation.check()?;
+        <()>::try_from(preparation)?;
         pending.persist(marker).map_err(io::Error::other)?;
-        preparation.check()?;
+        <()>::try_from(preparation)?;
         disk.persist(&disk_path).map_err(io::Error::other)?;
         Ok(Self)
     }
 }
 
-pub(crate) struct GuestImage(Settings);
+pub(crate) struct GuestImage;
 
-impl GuestImage {
-    pub(crate) fn new(settings: &Settings) -> Self {
-        Self(settings.clone())
-    }
+impl TryFrom<(&Settings, &Preparation<'_>)> for GuestImage {
+    type Error = io::Error;
 
-    pub(crate) fn prepare(&self, preparation: &Preparation<'_>) -> io::Result<()> {
-        preparation.check()?;
-        let rootfs = SettingsPaths::from(&self.0).rootfs;
+    fn try_from((settings, preparation): (&Settings, &Preparation<'_>)) -> io::Result<Self> {
+        <()>::try_from(preparation)?;
+        let rootfs = SettingsPaths::from(settings).rootfs;
         let marker_path = rootfs.join(".vmux-image");
         let marker_matches = GuestArchive::try_from((marker_path.as_path(), MAX_MARKER_BYTES))
             .ok()
@@ -195,20 +196,20 @@ impl GuestImage {
         let image_ready = fs::symlink_metadata(&rootfs).is_ok_and(|meta| meta.file_type().is_dir())
             && marker_matches;
         if !image_ready {
-            let archive_path = self.0.directory.join("alpine.tar.gz");
+            let archive_path = settings.directory.join("alpine.tar.gz");
             let archive_file = GuestArchive::try_from((
                 archive_path.as_path(),
-                self.0.directory.as_path(),
+                settings.directory.as_path(),
                 preparation,
             ))?
             .0
             .ok_or_else(|| io::Error::other("missing archive file"))?;
-            preparation.check()?;
-            let staging = tempfile::tempdir_in(&self.0.directory)?;
+            <()>::try_from(preparation)?;
+            let staging = tempfile::tempdir_in(&settings.directory)?;
             let mut tar = tar::Archive::new(GzDecoder::new(archive_file));
             tar.set_preserve_permissions(true);
             tar.unpack(staging.path())?;
-            preparation.check()?;
+            <()>::try_from(preparation)?;
             vmux_path::AtomicFile::write(
                 staging.path().join(".vmux-image"),
                 IMAGE_SHA256.as_bytes(),
@@ -223,8 +224,8 @@ impl GuestImage {
             fs::rename(staging.path(), &rootfs)?;
             let _ = staging.keep();
         }
-        preparation.check()?;
-        let root = Root::try_from(&self.0)?;
+        <()>::try_from(preparation)?;
+        let root = Root::try_from(settings)?;
         Root::try_from((
             &root,
             "sbin/vmux-init",
@@ -237,8 +238,8 @@ impl GuestImage {
             include_str!("../guest-control.sh").as_bytes(),
             0o755,
         ))?;
-        GuestDisk::try_from((&self.0, preparation))?;
-        Ok(())
+        GuestDisk::try_from((settings, preparation))?;
+        Ok(Self)
     }
 }
 
@@ -249,15 +250,15 @@ mod tests {
     #[test]
     fn disk_initialization_failure_publishes_nothing_and_retry_recovers() {
         let directory = vmux_test::TempDir::new("vm").unwrap();
-        let mut settings = Settings::new(directory.path().join("engine"), directory.path());
+        let mut settings = Settings::from((directory.path().join("engine"), directory.path()));
         settings.disk_gib = 1;
-        crate::SettingsIo::validate(&mut settings).unwrap();
+        crate::SettingsIo::try_from(&mut settings).unwrap();
         let marker = settings.directory.join("data.new");
         fs::create_dir(&marker).unwrap();
-        assert!(GuestDisk::try_from((&settings, &Preparation::new(None))).is_err());
+        assert!(GuestDisk::try_from((&settings, &Preparation::from(None))).is_err());
         assert!(!SettingsPaths::from(&settings).disk.exists());
         fs::remove_dir(&marker).unwrap();
-        GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
+        GuestDisk::try_from((&settings, &Preparation::from(None))).unwrap();
         assert_eq!(
             fs::metadata(SettingsPaths::from(&settings).disk)
                 .unwrap()
@@ -270,11 +271,11 @@ mod tests {
     #[test]
     fn disk_preparation_repairs_empty_legacy_disks_and_preserves_existing_data() {
         let directory = vmux_test::TempDir::new("vm").unwrap();
-        let mut settings = Settings::new(directory.path().join("engine"), directory.path());
+        let mut settings = Settings::from((directory.path().join("engine"), directory.path()));
         settings.disk_gib = 1;
-        crate::SettingsIo::validate(&mut settings).unwrap();
+        crate::SettingsIo::try_from(&mut settings).unwrap();
         fs::write(SettingsPaths::from(&settings).disk, b"").unwrap();
-        GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
+        GuestDisk::try_from((&settings, &Preparation::from(None))).unwrap();
         assert_eq!(
             fs::metadata(SettingsPaths::from(&settings).disk)
                 .unwrap()
@@ -287,7 +288,7 @@ mod tests {
         )
         .unwrap();
         fs::remove_file(settings.directory.join("data.new")).unwrap();
-        GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
+        GuestDisk::try_from((&settings, &Preparation::from(None))).unwrap();
         assert_eq!(
             fs::read(SettingsPaths::from(&settings).disk).unwrap(),
             b"existing disk contents"

@@ -16,7 +16,7 @@ use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
     AgentWorkingDirectory, CommandCall, CommandOutput, ExecutionContext, Executor, ToolInputPlugin,
 };
-use vmux_transport::service::ServiceRpc;
+use vmux_transport::service::{ServiceRpc, ServiceRpcCommand, ServiceRpcQuery};
 
 pub struct FileToolPlugin;
 
@@ -122,15 +122,19 @@ fn open_file_protocol(
                     .map_err(|error| format!("cannot resolve current directory: {error}"))?
             } else {
                 let socket = vmux_profile::ServicePaths::from(profile.as_deref()).socket();
-                let result = ServiceRpc::new(socket, Duration::from_secs(60))
-                    .query(AgentRequest::try_from(AgentPayload(
-                        &AgentWorkingDirectory {
-                            anchor: resolved_anchor,
-                            target: target.clone(),
-                        },
-                    ))?)
-                    .await
-                    .map_err(|error| error.to_string())?;
+                let rpc = ServiceRpc {
+                    socket,
+                    timeout: Duration::from_secs(60),
+                };
+                let result = ServiceRpcQuery {
+                    rpc: &rpc,
+                    query: AgentRequest::try_from(AgentPayload(&AgentWorkingDirectory {
+                        anchor: resolved_anchor,
+                        target: target.clone(),
+                    }))?,
+                }
+                .await
+                .map_err(|error| error.to_string())?;
                 if result.is_error {
                     return Err(result.content);
                 }
@@ -156,10 +160,17 @@ fn open_file_protocol(
                 focus,
             }))?;
             let socket = vmux_profile::ServicePaths::from(profile.as_deref()).socket();
-            let result = ServiceRpc::new(socket, Duration::from_secs(60))
-                .command(command, resolved_anchor)
-                .await
-                .map_err(|error| error.to_string())?;
+            let rpc = ServiceRpc {
+                socket,
+                timeout: Duration::from_secs(60),
+            };
+            let result = ServiceRpcCommand {
+                rpc: &rpc,
+                request: command,
+                anchor: resolved_anchor,
+            }
+            .await
+            .map_err(|error| error.to_string())?;
             Value::try_from(CommandOutput(result))
         }));
     }

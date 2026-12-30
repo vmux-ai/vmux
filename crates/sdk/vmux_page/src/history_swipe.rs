@@ -1,7 +1,7 @@
 use vmux_ui::motion::Motion;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HistorySwipe(String);
+pub struct HistorySwipe(pub String);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryDirection {
@@ -18,12 +18,6 @@ impl TryFrom<&str> for HistoryDirection {
             "forward" => Ok(Self::Forward),
             _ => Err(()),
         }
-    }
-}
-
-impl HistorySwipe {
-    pub fn script(callback: &str) -> String {
-        Self::from(callback).0
     }
 }
 
@@ -64,7 +58,9 @@ mod tests {
                 .take()
                 .unwrap()
                 .write_all(
-                    HistorySwipe::script("globalThis.navigations.push(direction);").as_bytes(),
+                    HistorySwipe::from("globalThis.navigations.push(direction);")
+                        .0
+                        .as_bytes(),
                 )
                 .unwrap();
             let output = child.wait_with_output().unwrap();

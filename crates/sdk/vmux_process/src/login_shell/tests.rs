@@ -8,6 +8,8 @@ use std::time::Instant;
 #[cfg(unix)]
 use bevy_ecs::prelude::{Commands, Res, ResMut};
 #[cfg(unix)]
+use vmux_job::Lane;
+#[cfg(unix)]
 use vmux_job::process::ProcessGroup;
 
 use super::*;
@@ -143,28 +145,30 @@ fn configuration_probe_cancellation_drains_and_reaps_before_capture() {
     let runtime = vmux_job::WorkerRuntime::default();
     let shell = fixture.paths().shell.to_string_lossy().into_owned();
     let mut task = runtime
-        .spawn_process_with_cancel(None, move |cancel| {
+        .try_spawn_with_cancel(Lane::Process, None, move |cancel| {
             LoginShellEnvironment::capture_via_pty(&shell, &cancel)
         })
         .unwrap();
     let pid = fixture.process();
     task.cancel();
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !task.is_finished() && Instant::now() < deadline {
+    while !bool::from(&task) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(1));
     }
-    let canceled_before_timeout = task.is_finished();
+    let canceled_before_timeout = bool::from(&task);
     if !canceled_before_timeout {
-        if let Ok(pid) = u32::try_from(pid) {
-            ProcessGroup::kill_pid(pid);
+        if let Ok(pid) = u32::try_from(pid)
+            && let Ok(group) = ProcessGroup::try_from(pid)
+        {
+            let _ = <()>::try_from(&group);
         }
         let cleanup = Instant::now() + Duration::from_secs(3);
-        while !task.is_finished() && Instant::now() < cleanup {
+        while !bool::from(&task) && Instant::now() < cleanup {
             thread::sleep(Duration::from_millis(1));
         }
     }
     assert!(
-        task.is_finished(),
+        bool::from(&task),
         "fixture native operation must drain even after a failed assertion"
     );
     assert!(
@@ -194,7 +198,7 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
     let shell = blocked.paths().shell.to_string_lossy().into_owned();
     let runtime = vmux_job::WorkerRuntime::default();
     let mut task = runtime
-        .spawn_process_with_cancel(None, move |cancel| {
+        .try_spawn_with_cancel(Lane::Process, None, move |cancel| {
             LoginShellEnvironment::from((cache, shell.as_str(), &cancel))
                 .entries
                 .to_vec()
@@ -203,21 +207,23 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
     let pid = blocked.process();
     task.cancel();
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !task.is_finished() && Instant::now() < deadline {
+    while !bool::from(&task) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(1));
     }
-    let canceled = task.is_finished();
+    let canceled = bool::from(&task);
     if !canceled {
-        if let Ok(pid) = u32::try_from(pid) {
-            ProcessGroup::kill_pid(pid);
+        if let Ok(pid) = u32::try_from(pid)
+            && let Ok(group) = ProcessGroup::try_from(pid)
+        {
+            let _ = <()>::try_from(&group);
         }
         let cleanup = Instant::now() + Duration::from_secs(3);
-        while !task.is_finished() && Instant::now() < cleanup {
+        while !bool::from(&task) && Instant::now() < cleanup {
             thread::sleep(Duration::from_millis(1));
         }
     }
     assert!(
-        task.is_finished(),
+        bool::from(&task),
         "fixture must drain its native capture before release"
     );
     assert!(
@@ -300,7 +306,7 @@ fn merge_overrides_existing_keys_keeping_order() {
         ("VMUX_MERGE_DUP".to_string(), "fresh".to_string()),
         ("VMUX_MERGE_LAST".to_string(), "/login/bin".to_string()),
     ];
-    LoginShellEnvironment::merge(&mut env, "/bin/sh");
+    let _ = LoginShellEnvironment::from((&mut env, "/bin/sh"));
     let subset: Vec<(String, String)> = env
         .into_iter()
         .filter(|(key, _)| key.starts_with("VMUX_MERGE_"))

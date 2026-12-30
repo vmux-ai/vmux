@@ -16,14 +16,16 @@ where
     }
 }
 
-impl Instance {
-    pub fn with_context<T: Clone + 'static>(self, value: T) -> Self {
-        let previous = self.0;
+pub struct InstanceContext<T>(pub Instance, pub T);
+
+impl<T: Clone + 'static> From<InstanceContext<T>> for Instance {
+    fn from(InstanceContext(instance, value): InstanceContext<T>) -> Self {
+        let previous = instance.0;
         Self(Some(Box::new(move |scope: PageScope<'_>| {
             if let Some(provide) = previous {
                 provide(PageScope(scope.0, scope.1));
             }
-            scope.provide(value);
+            (&scope).extend([value]);
         })))
     }
 }
@@ -43,13 +45,15 @@ pub(crate) struct Contexts(pub(crate) RefCell<Vec<Replay>>);
 
 pub struct PageScope<'a>(&'a VirtualDom, &'a Contexts);
 
-impl PageScope<'_> {
-    pub fn provide<T: Clone + 'static>(&self, value: T) {
-        let retained = value.clone();
-        self.1.0.borrow_mut().push(Box::new(move |dom| {
-            dom.provide_root_context(retained.clone());
-        }));
-        self.0.provide_root_context(value);
+impl<T: Clone + 'static> Extend<T> for &PageScope<'_> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        for value in iter {
+            let retained = value.clone();
+            self.1.0.borrow_mut().push(Box::new(move |dom| {
+                dom.provide_root_context(retained.clone());
+            }));
+            self.0.provide_root_context(value);
+        }
     }
 }
 
@@ -82,8 +86,8 @@ mod tests {
         let mut page = PageDom::mount(
             Reader,
             Instance::from(move |scope: PageScope<'_>| {
-                scope.provide(provided);
-                scope.provide("the failure".to_string());
+                (&scope).extend([provided]);
+                (&scope).extend(["the failure".to_string()]);
             }),
         );
         page.rebuild();

@@ -503,8 +503,10 @@ fn a_navigated_page_emits_from_its_new_url() {
         waker: PageWaker::from((None, None)),
     });
 
-    outbox.set_page("vmux://sessions/claude");
-    outbox.send("event", &[1, 2, 3], 7, 9).unwrap();
+    if let Some(on_page) = &outbox.on_page {
+        on_page("vmux://sessions/claude");
+    }
+    (outbox.send)("event", &[1, 2, 3], 7, 9).unwrap();
 
     let emitted = rx.try_recv().unwrap();
     assert_eq!(emitted.page_url, "vmux://sessions/claude");
@@ -549,8 +551,12 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
         waker: PageWaker::from((None, None)),
     });
 
-    outbox.set_title("History");
-    outbox.set_favicon("vmux://history/assets/favicons/history.svg");
+    if let Some(on_title) = &outbox.on_title {
+        on_title("History");
+    }
+    if let Some(on_favicon) = &outbox.on_favicon {
+        on_favicon("vmux://history/assets/favicons/history.svg");
+    }
     app.update();
 
     let metadata = app.world().get::<vmux_ecs::PageMetadata>(page).unwrap();

@@ -13,7 +13,10 @@ use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_api::remote::Observation;
 use vmux_ecs::time::Clock;
 use vmux_process::Runtime;
-use vmux_transport::service::{ServiceCodec, ServiceProtocolConnection, ServiceProtocolHandle};
+use vmux_transport::service::{
+    ServiceClientRead, ServiceCodec, ServiceMessageWrite, ServiceProtocolConnection,
+    ServiceProtocolHandle,
+};
 
 #[derive(Clone)]
 pub(crate) struct ConnectionRuntime {
@@ -47,14 +50,17 @@ impl IntoFuture for Connection {
             } = runtime;
             let (mut reader, writer) = stream.into_split();
             let writer = Arc::new(Mutex::new(writer));
-
             let (outbound, inbound) = mpsc::unbounded_channel();
             let mut protocols = ProtocolRouter::from((protocols.as_slice(), &outbound)).0;
             let writer_task = ConnectionWriter::from((writer.clone(), inbound));
             let mut observation_task: Option<JoinHandle<()>> = None;
 
             let outcome = loop {
-                let message = match ServiceCodec::default().read_client(&mut reader).await {
+                let read = ServiceClientRead {
+                    codec: ServiceCodec::default(),
+                    reader: &mut reader,
+                };
+                let message = match read.await {
                     Ok(Some(message)) => message,
                     Ok(None) => break Ok(()),
                     Err(error) => {
@@ -70,26 +76,21 @@ impl IntoFuture for Connection {
                     }
                     ClientMessage::SubscribeRemoteObservations if observation_task.is_none() => {
                         if let Some(observations) = observations.take() {
-                            observation_task = Some(
-                                SpawnedObservationStream::from(ObservationStream {
-                                    observations,
-                                    outbound: outbound.clone(),
-                                })
-                                .0,
-                            );
+                            let stream = ObservationStream {
+                                observations,
+                                outbound: outbound.clone(),
+                            };
+                            observation_task = Some(SpawnedObservationStream::from(stream).0);
                         }
                     }
                     ClientMessage::SubscribeRemoteObservations => {}
                     ClientMessage::Shutdown => {
                         tracing::info!("shutdown requested by client; draining");
                         let _ = processes.shutdown().await;
-                        let response = ServiceMessage::ProcessList {
+                        let message = ServiceMessage::ProcessList {
                             processes: Vec::new(),
                         };
-                        let mut writer = writer.lock().await;
-                        let response = ServiceCodec::default()
-                            .write_service(&mut *writer, &response)
-                            .await;
+                        let response = ConnectionReply(&writer, &message).await;
                         shutdown_tx.send(()).await.ok();
                         break response;
                     }
@@ -98,30 +99,26 @@ impl IntoFuture for Connection {
                             .now()
                             .saturating_duration_since(started_at)
                             .as_secs();
-                        let response = ServiceMessage::StatusResponse {
+                        let message = ServiceMessage::StatusResponse {
                             uptime_secs,
                             process_count: processes.count().await.unwrap_or_default(),
                         };
-                        let mut writer = writer.lock().await;
-                        if let Err(error) = ServiceCodec::default()
-                            .write_service(&mut *writer, &response)
-                            .await
-                        {
+                        if let Err(error) = ConnectionReply(&writer, &message).await {
                             break Err(error);
                         }
                     }
                     message => {
-                        ProtocolDispatch {
+                        let dispatch = ProtocolDispatch {
                             protocols: &mut protocols,
                             pending: message,
-                        }
-                        .await;
+                        };
+                        dispatch.await;
                     }
                 }
             };
 
             for protocol in &mut protocols {
-                protocol.disconnect().await;
+                (protocol.disconnect)().await;
             }
             if let Some(task) = observation_task {
                 task.abort();
@@ -151,7 +148,7 @@ impl
         Self(
             drivers
                 .iter()
-                .map(|protocol| protocol.connect(outbound.clone()))
+                .map(|protocol| (protocol.0)(None, outbound.clone()))
                 .collect(),
         )
     }
@@ -170,7 +167,7 @@ impl<'a> IntoFuture for ProtocolDispatch<'a> {
         Box::pin(async move {
             let mut pending = self.pending;
             for protocol in self.protocols {
-                match protocol.dispatch(pending).await {
+                match (protocol.dispatch)(pending).await {
                     Ok(()) => return,
                     Err(message) => pending = message,
                 }
@@ -182,6 +179,25 @@ impl<'a> IntoFuture for ProtocolDispatch<'a> {
 
 type SharedWriteHalf = Arc<Mutex<OwnedWriteHalf>>;
 
+struct ConnectionReply<'a>(&'a SharedWriteHalf, &'a ServiceMessage);
+
+impl<'a> IntoFuture for ConnectionReply<'a> {
+    type Output = io::Result<()>;
+    type IntoFuture = Pin<Box<dyn Future<Output = io::Result<()>> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let mut writer = self.0.lock().await;
+            ServiceMessageWrite {
+                codec: ServiceCodec::default(),
+                writer: &mut *writer,
+                message: self.1,
+            }
+            .await
+        })
+    }
+}
+
 struct ConnectionWriter(JoinHandle<()>);
 
 impl From<(SharedWriteHalf, mpsc::UnboundedReceiver<ServiceMessage>)> for ConnectionWriter {
@@ -191,10 +207,13 @@ impl From<(SharedWriteHalf, mpsc::UnboundedReceiver<ServiceMessage>)> for Connec
         Self(tokio::spawn(async move {
             while let Some(message) = inbound.recv().await {
                 let mut writer = writer.lock().await;
-                if ServiceCodec::default()
-                    .write_service(&mut *writer, &message)
-                    .await
-                    .is_err()
+                if (ServiceMessageWrite {
+                    codec: ServiceCodec::default(),
+                    writer: &mut *writer,
+                    message: &message,
+                })
+                .await
+                .is_err()
                 {
                     break;
                 }
@@ -250,6 +269,7 @@ impl From<ObservationStream> for SpawnedObservationStream {
 #[cfg(test)]
 mod tests {
     use vmux_api::remote::RemotePhase;
+    use vmux_transport::service::{ServiceClientWrite, ServiceMessageRead};
 
     use super::*;
 
@@ -276,21 +296,29 @@ mod tests {
             admitted: true,
         };
         let task = tokio::spawn(Connection { stream, runtime }.into_future());
-        ServiceCodec::default()
-            .write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
-            .await
-            .unwrap();
+        ServiceClientWrite {
+            codec: ServiceCodec::default(),
+            writer: &mut client,
+            message: &ClientMessage::SubscribeRemoteObservations,
+        }
+        .await
+        .unwrap();
         assert!(matches!(
-            ServiceCodec::default()
-                .read_service(&mut client)
-                .await
-                .unwrap(),
+            ServiceMessageRead {
+                codec: ServiceCodec::default(),
+                reader: &mut client,
+            }
+            .await
+            .unwrap(),
             Some(ServiceMessage::RemoteObserved(_))
         ));
-        ServiceCodec::default()
-            .write_client(&mut client, &ClientMessage::Status)
-            .await
-            .unwrap();
+        ServiceClientWrite {
+            codec: ServiceCodec::default(),
+            writer: &mut client,
+            message: &ClientMessage::Status,
+        }
+        .await
+        .unwrap();
         drop(client);
         let deadline = Instant::now() + Duration::from_secs(2);
         while !task.is_finished() {
@@ -329,20 +357,29 @@ mod tests {
             admitted: false,
         };
         let task = tokio::spawn(Connection { stream, runtime }.into_future());
-        ServiceCodec::default()
-            .write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
-            .await
-            .unwrap();
-        ServiceCodec::default()
-            .write_client(&mut client, &ClientMessage::Status)
-            .await
-            .unwrap();
+        ServiceClientWrite {
+            codec: ServiceCodec::default(),
+            writer: &mut client,
+            message: &ClientMessage::SubscribeRemoteObservations,
+        }
+        .await
+        .unwrap();
+        ServiceClientWrite {
+            codec: ServiceCodec::default(),
+            writer: &mut client,
+            message: &ClientMessage::Status,
+        }
+        .await
+        .unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         let response = loop {
             app.update();
             match time::timeout(
                 Duration::from_millis(20),
-                ServiceCodec::default().read_service(&mut client),
+                ServiceMessageRead {
+                    codec: ServiceCodec::default(),
+                    reader: &mut client,
+                },
             )
             .await
             {

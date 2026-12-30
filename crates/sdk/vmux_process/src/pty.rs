@@ -18,7 +18,7 @@ use crate::platform::{
     PtyReaderSpawnRequest, SpawnedPtyReader, TerminatedPtyChild,
 };
 use crate::runtime::ProcessRuntimeError;
-use crate::shell_integration::{ShellInput, ShellIntegration};
+use crate::shell_integration::{ShellInput, ShellInputApplied, ShellIntegration};
 
 #[derive(Component)]
 pub(crate) struct ProcessPty(pub(crate) SyncCell<NativePty>);
@@ -30,61 +30,72 @@ pub struct PtyInputWriter {
     pub(crate) shell_input: Arc<Mutex<ShellInput>>,
 }
 
-impl PtyInputWriter {
-    pub(crate) fn new(writer: Box<dyn Write + Send>) -> Self {
+impl From<Box<dyn Write + Send>> for PtyInputWriter {
+    fn from(writer: Box<dyn Write + Send>) -> Self {
         Self {
             writer: Arc::new(Mutex::new(writer)),
             input_pending: Arc::new(AtomicBool::new(false)),
             shell_input: Arc::default(),
         }
     }
+}
 
-    pub(crate) fn write_bytes(&self, data: &[u8]) {
-        self.input_pending.store(true, Ordering::Release);
-        if let Ok(mut writer) = self.writer.lock() {
-            if let Ok(mut input) = self.shell_input.lock() {
-                input.typed(data);
+impl From<&PtyInputWriter> for bool {
+    fn from(writer: &PtyInputWriter) -> Self {
+        writer.shell_input.lock().is_ok_and(|input| input.ready)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PtyBytesWritten;
+
+impl From<(&PtyInputWriter, &[u8])> for PtyBytesWritten {
+    fn from((pty_writer, data): (&PtyInputWriter, &[u8])) -> Self {
+        pty_writer.input_pending.store(true, Ordering::Release);
+        if let Ok(mut writer) = pty_writer.writer.lock() {
+            if let Ok(mut input) = pty_writer.shell_input.lock() {
+                let _ = ShellInputApplied::from((&mut *input, data));
             }
             let _ = writer.write_all(data);
         }
+        Self
     }
+}
 
-    pub(crate) fn write_directory_command(
-        &self,
-        command: &str,
-        pty_drained: bool,
-    ) -> Result<(), ProcessRuntimeError> {
-        let mut writer = self
+impl TryFrom<(&PtyInputWriter, &str, bool)> for PtyBytesWritten {
+    type Error = ProcessRuntimeError;
+
+    fn try_from(
+        (pty_writer, command, pty_drained): (&PtyInputWriter, &str, bool),
+    ) -> Result<Self, Self::Error> {
+        let mut writer = pty_writer
             .writer
             .lock()
             .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
-        let mut input = self
+        let mut input = pty_writer
             .shell_input
             .lock()
             .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
-        if !input.ready() || !pty_drained {
+        if !input.ready || !pty_drained {
             return Err(ProcessRuntimeError::NotAtEmptyShellPrompt);
         }
-        input.typed(command.as_bytes());
+        let _ = ShellInputApplied::from((&mut *input, command.as_bytes()));
         writer
             .write_all(command.as_bytes())
             .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
         writer
             .flush()
             .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub(crate) fn is_prompt_ready(&self) -> bool {
-        self.shell_input.lock().is_ok_and(|input| input.ready())
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl PtyInputWriter {
     pub(crate) fn mark_input_pending(&self) {
         self.input_pending.store(true, Ordering::Release);
     }
 
-    #[cfg(test)]
     pub(crate) fn is_input_pending(&self) -> bool {
         self.input_pending.load(Ordering::Acquire)
     }
@@ -131,8 +142,12 @@ impl
             cols,
             rows,
         } = spec;
-        ShellIntegration(&ServicePaths::shell_integration_dir())
-            .inject(command, &mut args, &mut env);
+        let _ = ShellIntegration::from((
+            ShellIntegration(&ServicePaths::shell_integration_dir()),
+            command,
+            &mut args,
+            &mut env,
+        ));
         let pair = OpenedPtyPair::try_from((cols, rows))?.0;
         let cmd = BuiltPtyCommand::try_from(PtyCommandRequest {
             command,
@@ -155,11 +170,11 @@ impl
             .master
             .try_clone_reader()
             .map_err(|e| format!("failed to clone PTY reader: {e}"))?;
-        let writer = PtyInputWriter::new(Box::new(
+        let writer = PtyInputWriter::from(Box::new(
             pair.master
                 .take_writer()
                 .map_err(|e| format!("failed to take PTY writer: {e}"))?,
-        ));
+        ) as Box<dyn Write + Send>);
         drop(pair.slave);
 
         let (pty_tx, pty_rx) = mpsc::unbounded_channel();

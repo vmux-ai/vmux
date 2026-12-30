@@ -17,7 +17,7 @@ use vmux_page::webview::mailbox::{
     PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
     PageMetadataSender, PageMetadataUpdate,
 };
-use vmux_page::{AssetReply, Assets, Embedding, LifecycleSink, Outbox};
+use vmux_page::{AssetReply, AssetResponse, Assets, Embedding, LifecycleSink, Outbox};
 use vmux_ui::hooks::EventListenerError;
 
 use super::simulator_frame::{
@@ -194,58 +194,60 @@ impl From<PageOutbox> for Outbox {
         let console = outbox.console;
         let webview = outbox.webview;
         let generation = outbox.generation;
-        Self::new(move |id, bytes, navigation_revision, ipc_epoch| {
-            let result = send_bin_ipc
-                .send(BinIpcEventRaw {
+        Self {
+            send: Rc::new(move |id, bytes, navigation_revision, ipc_epoch| {
+                let result = send_bin_ipc
+                    .send(BinIpcEventRaw {
+                        webview,
+                        page_url: send_url.borrow().clone(),
+                        surface_generation: Some(generation),
+                        navigation_revision: Some(navigation_revision),
+                        ipc_epoch: Some(ipc_epoch),
+                        id: id.to_string(),
+                        payload: bytes.to_vec(),
+                    })
+                    .map_err(|_| EventListenerError::Unsupported);
+                if result.is_ok() {
+                    send_waker.task.wake_by_ref();
+                }
+                result
+            }),
+            on_page: Some(Rc::new(move |url| {
+                *page_url.borrow_mut() = url.to_string();
+            })),
+            on_title: Some(Rc::new(move |title| {
+                let _ = title_metadata.0.send(PageMetadataUpdate {
                     webview,
-                    page_url: send_url.borrow().clone(),
-                    surface_generation: Some(generation),
-                    navigation_revision: Some(navigation_revision),
-                    ipc_epoch: Some(ipc_epoch),
-                    id: id.to_string(),
-                    payload: bytes.to_vec(),
-                })
-                .map_err(|_| EventListenerError::Unsupported);
-            if result.is_ok() {
-                send_waker.task.wake_by_ref();
-            }
-            result
-        })
-        .with_page(move |url| {
-            *page_url.borrow_mut() = url.to_string();
-        })
-        .with_title(move |title| {
-            let _ = title_metadata.0.send(PageMetadataUpdate {
-                webview,
-                generation,
-                navigation_revision: title_rev.get(),
-                ipc_epoch: title_epoch.get(),
-                page_url: title_url.borrow().clone(),
-                title: Some(title.to_string()),
-                favicon: None,
-            });
-            title_waker.task.wake_by_ref();
-        })
-        .with_favicon(move |url| {
-            let _ = favicon_metadata.0.send(PageMetadataUpdate {
-                webview,
-                generation,
-                navigation_revision: favicon_rev.get(),
-                ipc_epoch: favicon_epoch.get(),
-                page_url: favicon_url.borrow().clone(),
-                title: None,
-                favicon: Some(url.to_string()),
-            });
-            favicon_waker.task.wake_by_ref();
-        })
-        .with_console(move |level, text| {
-            let mapped = if level == "reject" { "error" } else { level };
-            let _ = console.0.send(PageConsoleUpdate {
-                webview,
-                level: mapped.to_string(),
-                text: text.to_string(),
-            });
-        })
+                    generation,
+                    navigation_revision: title_rev.get(),
+                    ipc_epoch: title_epoch.get(),
+                    page_url: title_url.borrow().clone(),
+                    title: Some(title.to_string()),
+                    favicon: None,
+                });
+                title_waker.task.wake_by_ref();
+            })),
+            on_favicon: Some(Rc::new(move |url| {
+                let _ = favicon_metadata.0.send(PageMetadataUpdate {
+                    webview,
+                    generation,
+                    navigation_revision: favicon_rev.get(),
+                    ipc_epoch: favicon_epoch.get(),
+                    page_url: favicon_url.borrow().clone(),
+                    title: None,
+                    favicon: Some(url.to_string()),
+                });
+                favicon_waker.task.wake_by_ref();
+            })),
+            on_console: Some(Rc::new(move |level, text| {
+                let mapped = if level == "reject" { "error" } else { level };
+                let _ = console.0.send(PageConsoleUpdate {
+                    webview,
+                    level: mapped.to_string(),
+                    text: text.to_string(),
+                });
+            })),
+        }
     }
 }
 
@@ -275,21 +277,29 @@ impl From<(&PageEmbedder, Rc<RefCell<String>>)> for PageAssets {
 
 impl From<PageAssets> for Assets {
     fn from(assets: PageAssets) -> Self {
-        Self::new(move |url, reply| {
+        Self(Rc::new(move |url, reply| {
+            let fail = |reply: AssetReply, reason: &str| {
+                let _ = AssetResponse::from((reply, reason));
+            };
             let forward = |rx: ChannelReceiver<SchemeResponse>, reply: AssetReply| {
                 bevy_tasks::IoTaskPool::get()
                     .spawn(async move {
-                        match rx.recv().await {
-                            Some(r) => reply.respond(r.status_code as u16, &r.mime_type, r.data),
-                            None => reply.fail("responder dropped"),
-                        }
+                        let _ = match rx.recv().await {
+                            Some(r) => AssetResponse::from((
+                                reply,
+                                r.status_code as u16,
+                                r.mime_type.as_str(),
+                                r.data,
+                            )),
+                            None => AssetResponse::from((reply, "responder dropped")),
+                        };
                     })
                     .detach();
             };
             match FaviconProxyRequest::try_from(url) {
                 Ok(request) => {
                     let Some(sender) = &assets.favicon else {
-                        return reply.fail("favicon proxy unavailable");
+                        return fail(reply, "favicon proxy unavailable");
                     };
                     let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
                     if let Err(err) = sender.send(FaviconProxyEnvelope {
@@ -305,13 +315,13 @@ impl From<PageAssets> for Assets {
                     assets.waker.task.wake_by_ref();
                     return forward(rx.0, reply);
                 }
-                Err(Some(error)) => return reply.fail(error),
+                Err(Some(error)) => return fail(reply, error),
                 Err(None) => {}
             }
             match MapTileRequest::try_from(url) {
                 Ok(request) => {
                     let Some(sender) = &assets.map_tile else {
-                        return reply.fail("map tile proxy unavailable");
+                        return fail(reply, "map tile proxy unavailable");
                     };
                     let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
                     if let Err(err) = sender.send(MapTileProxyEnvelope {
@@ -327,7 +337,7 @@ impl From<PageAssets> for Assets {
                     assets.waker.task.wake_by_ref();
                     return forward(rx.0, reply);
                 }
-                Err(Some(error)) => return reply.fail(error),
+                Err(Some(error)) => return fail(reply, error),
                 Err(None) => {}
             }
             match SimulatorFrameRequest::try_from((url, assets.page_url.borrow().as_str())) {
@@ -335,13 +345,13 @@ impl From<PageAssets> for Assets {
                     let _ = SimulatorReplyGuard::from((&assets.simulator_frames, request, reply));
                     return;
                 }
-                Err(Some(error)) => return reply.fail(error),
+                Err(Some(error)) => return fail(reply, error),
                 Err(None) => {}
             }
             let uri = asset_load_path_from_request_url_with(url, &assets.embedded_config);
             if uri.is_empty() {
                 error!("browser_platform: vmux:// url maps to no asset path, url={url}");
-                return reply.fail("no asset path for url");
+                return fail(reply, "no asset path for url");
             }
             let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
             if assets
@@ -354,11 +364,11 @@ impl From<PageAssets> for Assets {
                 .is_err()
             {
                 error!("browser_platform: vmux:// request channel closed, uri={uri}");
-                return reply.fail("request channel closed");
+                return fail(reply, "request channel closed");
             }
             assets.waker.task.wake_by_ref();
             forward(rx.0, reply);
-        })
+        }))
     }
 }
 
@@ -383,7 +393,7 @@ impl From<(&PageEmbedder, Entity, u64, String)> for BuiltEmbedding {
             ))),
             assets: Assets::from(PageAssets::from((embedder, page_url))),
             waker: PageWaker::from((&embedder.waker, entity)).task,
-            lifecycle: LifecycleSink::new(move |update| {
+            lifecycle: LifecycleSink(Rc::new(move |update| {
                 let _ = lifecycle_sender.0.send(PageLifecycleEnvelope {
                     at: Clock::real().now(),
                     webview: entity,
@@ -393,7 +403,7 @@ impl From<(&PageEmbedder, Entity, u64, String)> for BuiltEmbedding {
                     update,
                 });
                 lifecycle_waker.task.wake_by_ref();
-            }),
+            })),
             navigation_revision,
             ipc_epoch,
         })

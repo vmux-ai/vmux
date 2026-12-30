@@ -54,18 +54,19 @@ impl TryFrom<BoundedCommand> for BoundedCommandOutput {
 
     fn try_from(value: BoundedCommand) -> Result<Self, Self::Error> {
         let label = value.label;
-        let output = BoundedProcess::run_output(value.command, PROCESS_TIMEOUT, MAX_OUTPUT_BYTES)
+        let output = BoundedProcess::try_from((value.command, PROCESS_TIMEOUT, MAX_OUTPUT_BYTES))
+            .map(|process| process.0)
             .map_err(|error| match error {
-            ProcessError::Spawn(err) => format!("failed to launch {label}: {err}"),
-            ProcessError::Io(err) => format!("{label} wait failed: {err}"),
-            ProcessError::TimedOut => {
-                format!("{label} timed out after {}s", PROCESS_TIMEOUT.as_secs())
-            }
-            ProcessError::OutputLimitExceeded(limit) => {
-                format!("{label} output exceeded {limit} bytes")
-            }
-            other => format!("{label} failed: {other}"),
-        })?;
+                ProcessError::Spawn(err) => format!("failed to launch {label}: {err}"),
+                ProcessError::Io(err) => format!("{label} wait failed: {err}"),
+                ProcessError::TimedOut => {
+                    format!("{label} timed out after {}s", PROCESS_TIMEOUT.as_secs())
+                }
+                ProcessError::OutputLimitExceeded(limit) => {
+                    format!("{label} output exceeded {limit} bytes")
+                }
+                other => format!("{label} failed: {other}"),
+            })?;
         Ok(Self {
             stdout: output.stdout,
             stderr: output.stderr,

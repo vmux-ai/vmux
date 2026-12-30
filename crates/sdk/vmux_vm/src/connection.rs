@@ -8,9 +8,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 
-use crate::client::EngineClient;
 use crate::control::GuestControl;
 use crate::engine::{Deadline, Engine, EngineSet, Failure, ForcedShutdown, Machine, Phase};
+use crate::http::{Response, UnixHttp};
 use crate::ports::PortForwarder;
 use crate::process::Process;
 use crate::storage::ssh::SshConfig;
@@ -176,7 +176,12 @@ fn transport(
         commands
             .entity(entity)
             .insert(TransportTask(IoTaskPool::get().spawn(async move {
-                EngineClient::ping(&SettingsPaths::from(&settings).transport_socket)
+                Response::try_from((
+                    &UnixHttp::from(SettingsPaths::from(&settings).transport_socket.as_path()),
+                    "/_ping",
+                ))
+                .and_then(Vec::<u8>::try_from)
+                .is_ok_and(|body| body == b"OK")
             })));
     }
 }
@@ -222,7 +227,7 @@ fn forward(
         }
         let settings = settings.clone();
         commands.entity(entity).insert(ForwardingTask(
-            IoTaskPool::get().spawn(async move { SshConfig::new(&settings).forward() }),
+            IoTaskPool::get().spawn(async move { <()>::try_from(&SshConfig::from(&settings)) }),
         ));
     }
 }
@@ -257,7 +262,10 @@ fn docker(
                 *phase = Phase::Ready;
                 connection.stage = Stage::Ports;
                 let paths = SettingsPaths::from(settings);
-                connection.ports = Some(PortForwarder::new(&paths.socket, &paths.network_api));
+                connection.ports = Some(PortForwarder::from((
+                    paths.socket.as_path(),
+                    paths.network_api.as_path(),
+                )));
                 commands.entity(entity).remove::<ConnectionIssue>();
             }
             continue;
@@ -269,7 +277,12 @@ fn docker(
         commands
             .entity(entity)
             .insert(DockerTask(IoTaskPool::get().spawn(async move {
-                EngineClient::ping(&SettingsPaths::from(&settings).socket)
+                Response::try_from((
+                    &UnixHttp::from(SettingsPaths::from(&settings).socket.as_path()),
+                    "/_ping",
+                ))
+                .and_then(Vec::<u8>::try_from)
+                .is_ok_and(|body| body == b"OK")
             })));
     }
 }
@@ -331,12 +344,12 @@ fn ports(
         let paths = SettingsPaths::from(settings);
         let mut ports = match connection.ports.take() {
             Some(ports) => ports,
-            None => PortForwarder::new(&paths.socket, &paths.network_api),
+            None => PortForwarder::from((paths.socket.as_path(), paths.network_api.as_path())),
         };
         commands
             .entity(entity)
             .insert(PortsTask(IoTaskPool::get().spawn(async move {
-                let result = ports.refresh();
+                let result = <()>::try_from(&mut ports);
                 (ports, result)
             })));
     }
@@ -401,9 +414,9 @@ fn shutdown(
         if Instant::now() < window.next {
             continue;
         }
-        let control = GuestControl::for_settings(settings);
+        let control = GuestControl::from(settings);
         commands.entity(entity).insert(StopTask(
-            IoTaskPool::get().spawn(async move { control.stop() }),
+            IoTaskPool::get().spawn(async move { <()>::try_from(&control) }),
         ));
     }
 }
@@ -421,9 +434,10 @@ mod tests {
     #[test]
     fn accepted_stop_retires_an_unresponsive_guest_after_the_shutdown_deadline() {
         let directory = TempDir::new("vm").unwrap();
-        let mut settings = Settings::new(directory.join("engine"), directory.path());
-        SettingsIo::validate(&mut settings).unwrap();
-        let lease = crate::process::Lease::new(&settings.directory, "engine.lock").unwrap();
+        let mut settings = Settings::from((directory.join("engine"), directory.path()));
+        SettingsIo::try_from(&mut settings).unwrap();
+        let lease =
+            crate::process::Lease::try_from((settings.directory.as_path(), "engine.lock")).unwrap();
         let mut app = App::new();
         app.add_plugins(EnginePlugin);
         let engine = app
@@ -436,10 +450,10 @@ mod tests {
             Name::new("Unresponsive test VM"),
             Machine,
             ChildOf(engine),
-            Process::new(&mut process, false).unwrap(),
+            Process::try_from((&mut process, false)).unwrap(),
         ));
         app.update();
-        let client = thread::spawn(move || crate::EngineClient::new(settings).request_stop());
+        let client = thread::spawn(move || crate::EngineClient::from(settings).request_stop());
         Driver(&mut app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<Phase>(engine) == Some(&Phase::Stopping)
@@ -476,9 +490,9 @@ mod tests {
             (io::ErrorKind::PermissionDenied, None, Some("read failed")),
         ] {
             let directory = TempDir::new("vm").unwrap();
-            let settings = Settings::new(directory.path(), directory.path());
+            let settings = Settings::from((directory.path(), directory.path()));
             let paths = SettingsPaths::from(&settings);
-            let ports = PortForwarder::new(&paths.socket, &paths.network_api);
+            let ports = PortForwarder::from((paths.socket.as_path(), paths.network_api.as_path()));
             let mut app = App::new();
             app.add_plugins(EnginePlugin);
             let entity =

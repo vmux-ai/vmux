@@ -73,7 +73,7 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
     };
     let left_page = commands
         .spawn((
-            HostedPage::new(&LEFT_PANE_PAGE),
+            HostedPage::from(&LEFT_PANE_PAGE),
             Node {
                 flex_grow: 1.0,
                 height: Val::Percent(100.0),
@@ -83,7 +83,7 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
         .id();
     let right_page = commands
         .spawn((
-            HostedPage::new(&RIGHT_PANE_PAGE),
+            HostedPage::from(&RIGHT_PANE_PAGE),
             Node {
                 flex_grow: 1.0,
                 height: Val::Percent(100.0),

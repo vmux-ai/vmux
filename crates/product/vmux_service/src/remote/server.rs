@@ -420,7 +420,7 @@ fn connect(
         return;
     }
     commands.spawn((
-        Name::new(started.device.as_str().to_string()),
+        Name::new(started.device.as_ref().to_string()),
         RemoteSession,
         ChildOf(server),
         SessionId(started.id),

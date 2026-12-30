@@ -7,6 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
 use vmux_contract::agent::SwapStackSession;
 use vmux_ecs::ProcessAnchor;
+use vmux_process::LoginShellEnvironment;
 use vmux_tool::ProviderBinding;
 use vmux_tool::observation::{Handler, PackageProvider};
 use vmux_transport::ServiceRequest;
@@ -165,7 +166,7 @@ impl AcpLaunch {
                 config.id
             ));
         }
-        let login_env = vmux_process::LoginShellEnvironment::get(shell);
+        let login_env = LoginShellEnvironment::from(shell).entries;
         Ok(Self {
             command: config.command.clone(),
             args: config.args.clone(),

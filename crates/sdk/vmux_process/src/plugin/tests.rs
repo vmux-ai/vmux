@@ -117,9 +117,9 @@ impl ProcessFixture {
         self.app
             .world_mut()
             .entity_mut(entity)
-            .insert(ProcessInput(PtyInputWriter::new(Box::new(
-                CapturingWriter(Arc::clone(&captured)),
-            ))));
+            .insert(ProcessInput(PtyInputWriter::from(
+                Box::new(CapturingWriter(Arc::clone(&captured))) as Box<dyn Write + Send>,
+            )));
         (id, created.updates, captured)
     }
 
@@ -233,14 +233,15 @@ impl DirectoryFixture {
                 .unwrap()
                 .0
                 .clone();
-            let ready = self
-                .fixture
-                .app
-                .world()
-                .get::<ProcessInput>(entity)
-                .unwrap()
-                .0
-                .is_prompt_ready();
+            let ready = bool::from(
+                &self
+                    .fixture
+                    .app
+                    .world()
+                    .get::<ProcessInput>(entity)
+                    .unwrap()
+                    .0,
+            );
             let drained = {
                 let mut process_pty = self
                     .fixture

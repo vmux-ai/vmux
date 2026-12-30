@@ -533,8 +533,10 @@ struct OwnedGroup(i32);
 #[cfg(all(unix, not(feature = "runtime")))]
 impl Drop for OwnedGroup {
     fn drop(&mut self) {
-        if let Ok(pid) = u32::try_from(self.0) {
-            ProcessGroup::kill_pid(pid);
+        if let Ok(pid) = u32::try_from(self.0)
+            && let Ok(group) = ProcessGroup::try_from(pid)
+        {
+            let _ = <()>::try_from(&group);
         }
     }
 }

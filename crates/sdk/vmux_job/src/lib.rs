@@ -34,7 +34,8 @@ pub mod worker;
 pub mod process {
     pub use crate::platform::{
         BoundedOutput, BoundedProcess, BoundedProcessOptions, Descriptors, GIT_ISOLATED_ENV_VARS,
-        GitEnv, OwnedProcessGroup, OwnedProcessGroupIo, ProcessError, ProcessGroup, Reaper,
+        GitEnv, OwnedProcessGroup, OwnedProcessGroupIo, ProcessAlive, ProcessError, ProcessGroup,
+        Reaper,
     };
 }
 mod retry;

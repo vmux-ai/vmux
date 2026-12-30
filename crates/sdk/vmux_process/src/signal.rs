@@ -5,7 +5,7 @@ use std::io;
 use crate::platform::{PidLivenessProbe, SentProcessSignal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SignalKind {
+pub enum SignalKind {
     Terminate,
     Kill,
 }
@@ -79,21 +79,23 @@ impl From<Signal> for u32 {
     }
 }
 
+impl From<Signal> for Liveness {
+    fn from(signal: Signal) -> Self {
+        PidLivenessProbe::from(signal.0).0
+    }
+}
+
+impl TryFrom<(Signal, SignalKind)> for SignalDelivery {
+    type Error = ProcessSignalError;
+
+    fn try_from((signal, kind): (Signal, SignalKind)) -> Result<Self, Self::Error> {
+        SentProcessSignal::try_from((signal.0, false, kind)).map(|sent| sent.0)
+    }
+}
+
 impl Signal {
-    pub fn liveness(pid: u32) -> Liveness {
-        PidLivenessProbe::from(pid).0
-    }
-
     pub fn is_alive(pid: u32) -> bool {
-        Self::liveness(pid) == Liveness::Alive
-    }
-
-    pub fn terminate(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        SentProcessSignal::try_from((pid, false, SignalKind::Terminate)).map(|sent| sent.0)
-    }
-
-    pub fn kill(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        SentProcessSignal::try_from((pid, false, SignalKind::Kill)).map(|sent| sent.0)
+        Liveness::from(Self(pid)) == Liveness::Alive
     }
 }
 
@@ -109,14 +111,14 @@ mod tests {
     #[test]
     fn rejects_invalid_pids_for_liveness_and_signals() {
         for invalid in [0, 1] {
-            assert_eq!(Signal::liveness(invalid), Liveness::InvalidPid);
+            assert_eq!(Liveness::from(Signal::from(invalid)), Liveness::InvalidPid);
             assert!(!Signal::is_alive(invalid));
             assert!(matches!(
-                Signal::terminate(invalid),
+                SignalDelivery::try_from((Signal::from(invalid), SignalKind::Terminate)),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
             assert!(matches!(
-                Signal::kill(invalid),
+                SignalDelivery::try_from((Signal::from(invalid), SignalKind::Kill)),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
             assert!(matches!(
@@ -134,7 +136,7 @@ mod tests {
     #[test]
     fn probes_current_process_and_terminates_spawned_child() {
         let current = process::id();
-        assert_eq!(Signal::liveness(current), Liveness::Alive);
+        assert_eq!(Liveness::from(Signal::from(current)), Liveness::Alive);
         assert!(Signal::is_alive(current));
 
         let mut child = Command::new("/bin/sh")
@@ -143,16 +145,22 @@ mod tests {
             .unwrap();
         let pid = child.id();
         assert!(Signal::is_alive(pid));
-        assert_eq!(Signal::terminate(pid).unwrap(), SignalDelivery::Delivered);
+        assert_eq!(
+            SignalDelivery::try_from((Signal::from(pid), SignalKind::Terminate)).unwrap(),
+            SignalDelivery::Delivered
+        );
         let _ = child.wait().unwrap();
 
-        assert_eq!(Signal::liveness(pid), Liveness::NotFound);
+        assert_eq!(Liveness::from(Signal::from(pid)), Liveness::NotFound);
         assert!(!Signal::is_alive(pid));
         assert_eq!(
-            Signal::terminate(pid).unwrap(),
+            SignalDelivery::try_from((Signal::from(pid), SignalKind::Terminate)).unwrap(),
             SignalDelivery::AlreadyExited
         );
-        assert_eq!(Signal::kill(pid).unwrap(), SignalDelivery::AlreadyExited);
+        assert_eq!(
+            SignalDelivery::try_from((Signal::from(pid), SignalKind::Kill)).unwrap(),
+            SignalDelivery::AlreadyExited
+        );
     }
 
     #[cfg(unix)]

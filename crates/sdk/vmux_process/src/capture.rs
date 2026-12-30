@@ -5,7 +5,7 @@ use vmux_api::{
     TermLine,
 };
 
-use crate::emulator::{EmulatorRow, TermRowRef, TerminalEmulator};
+use crate::emulator::{EmulatorMetrics, EmulatorRow, TermRowRef, TerminalEmulator};
 use crate::grid::CellFlags;
 use crate::runtime::ProcessRuntimeError;
 
@@ -18,21 +18,26 @@ pub struct CaptureOptions {
     pub alternate_screen: bool,
 }
 
-impl CaptureOptions {
-    pub(crate) fn capture(
-        self,
-        emulator: &TerminalEmulator,
-    ) -> Result<String, ProcessRuntimeError> {
-        if self.alternate_screen && !emulator.modes.alt_screen {
+pub(crate) struct CaptureText<'a>(pub(crate) CaptureOptions, pub(crate) &'a TerminalEmulator);
+
+impl TryFrom<CaptureText<'_>> for String {
+    type Error = ProcessRuntimeError;
+
+    fn try_from(CaptureText(options, emulator): CaptureText<'_>) -> Result<Self, Self::Error> {
+        if options.alternate_screen && !emulator.modes.alt_screen {
             return Err(ProcessRuntimeError::NoAlternateScreen);
         }
-        let (num_cols, _, _) = emulator.dimensions();
-        let (top, bottom) = emulator.grid_bounds();
-        let offset = emulator.display_offset();
-        let start = self.start_line.unwrap_or(-offset).clamp(top, bottom);
-        let end = self.end_line.unwrap_or(bottom - offset).clamp(top, bottom);
+        let metrics = EmulatorMetrics::from(emulator);
+        let num_cols = metrics.cols;
+        let (top, bottom) = (metrics.top_line, metrics.bottom_line);
+        let offset = metrics.display_offset;
+        let start = options.start_line.unwrap_or(-offset).clamp(top, bottom);
+        let end = options
+            .end_line
+            .unwrap_or(bottom - offset)
+            .clamp(top, bottom);
         if start > end {
-            return Ok(String::new());
+            return Ok(Self::new());
         }
         let mut rows = Vec::with_capacity((end - start + 1) as usize);
         for line_idx in start..=end {
@@ -42,17 +47,17 @@ impl CaptureOptions {
                     .and_then(|row| row.cells.get(num_cols - 1))
                     .is_some_and(|cell| (cell.flags & CellFlags::WRAPLINE) != CellFlags::EMPTY);
             let row_idx = (line_idx - top) as usize;
-            let line = TermRowRef {
+            let line = TermLine::from(TermRowRef {
                 emulator,
                 row_idx,
                 offset: -top,
-            }
-            .line(self.escape_sequences);
+                preserve_indexed: options.escape_sequences,
+            });
             rows.push((line, wrapped));
         }
-        Ok(String::from(CaptureFormatter {
+        Ok(Self::from(CaptureFormatter {
             rows: &rows,
-            options: self,
+            options,
         }))
     }
 }
@@ -209,12 +214,17 @@ mod tests {
     use tokio::sync::broadcast;
 
     use super::*;
-    use crate::emulator::TerminalEmulator;
+    use crate::emulator::{EmulatorScrolled, TerminalEmulator};
     use crate::pty::PtyInputWriter;
 
     fn make_emulator(cols: u16, rows: u16) -> TerminalEmulator {
         let (tx, _rx) = broadcast::channel(16);
-        TerminalEmulator::new(cols, rows, PtyInputWriter::new(Box::new(io::sink())), tx)
+        TerminalEmulator::new(
+            cols,
+            rows,
+            PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>),
+            tx,
+        )
     }
 
     #[test]
@@ -222,36 +232,42 @@ mod tests {
         let mut emu = make_emulator(10, 3);
         emu.advance_term_only(b"line0\r\nline1\r\nline2\r\nline3\r\nline4");
 
-        let history = CaptureOptions {
-            start_line: Some(-2),
-            end_line: Some(0),
-            ..Default::default()
-        }
-        .capture(&emu)
+        let history = String::try_from(CaptureText(
+            CaptureOptions {
+                start_line: Some(-2),
+                end_line: Some(0),
+                ..Default::default()
+            },
+            &emu,
+        ))
         .unwrap();
         assert_eq!(history, "line0\nline1\nline2");
 
         let mut wrap_emu = make_emulator(6, 4);
         wrap_emu.advance_term_only(b"abcdefghij\r\nnext");
-        let joined = CaptureOptions {
-            start_line: Some(0),
-            end_line: Some(2),
-            join_lines: true,
-            ..Default::default()
-        }
-        .capture(&wrap_emu)
+        let joined = String::try_from(CaptureText(
+            CaptureOptions {
+                start_line: Some(0),
+                end_line: Some(2),
+                join_lines: true,
+                ..Default::default()
+            },
+            &wrap_emu,
+        ))
         .unwrap();
         assert_eq!(joined, "abcdefghij\nnext");
 
         let mut ansi_emu = make_emulator(20, 2);
         ansi_emu.advance_term_only(b"\x1b[1;31merr\x1b[0m ok");
-        let styled = CaptureOptions {
-            start_line: Some(0),
-            end_line: Some(0),
-            escape_sequences: true,
-            ..Default::default()
-        }
-        .capture(&ansi_emu)
+        let styled = String::try_from(CaptureText(
+            CaptureOptions {
+                start_line: Some(0),
+                end_line: Some(0),
+                escape_sequences: true,
+                ..Default::default()
+            },
+            &ansi_emu,
+        ))
         .unwrap();
         assert!(
             styled.contains("\x1b[0;1;31merr\x1b[0m ok"),
@@ -259,21 +275,25 @@ mod tests {
         );
 
         assert!(
-            CaptureOptions {
-                alternate_screen: true,
-                ..Default::default()
-            }
-            .capture(&ansi_emu)
+            String::try_from(CaptureText(
+                CaptureOptions {
+                    alternate_screen: true,
+                    ..Default::default()
+                },
+                &ansi_emu,
+            ))
             .is_err()
         );
         ansi_emu.advance_term_only(b"\x1b[?1049h\x1b[Halt-view");
-        let alt = CaptureOptions {
-            start_line: Some(0),
-            end_line: Some(0),
-            alternate_screen: true,
-            ..Default::default()
-        }
-        .capture(&ansi_emu)
+        let alt = String::try_from(CaptureText(
+            CaptureOptions {
+                start_line: Some(0),
+                end_line: Some(0),
+                alternate_screen: true,
+                ..Default::default()
+            },
+            &ansi_emu,
+        ))
         .unwrap();
         assert_eq!(alt, "alt-view");
     }
@@ -282,24 +302,28 @@ mod tests {
     fn capture_applies_viewport_offset_and_preserves_indexed_256_colors() {
         let mut emu = make_emulator(12, 3);
         emu.advance_term_only(b"row0\r\nrow1\r\nrow2\r\nrow3\r\nrow4");
-        emu.scroll_display(2);
-        let scrolled = CaptureOptions {
-            escape_sequences: true,
-            ..Default::default()
-        }
-        .capture(&emu)
+        let _ = EmulatorScrolled::from((&mut emu, 2));
+        let scrolled = String::try_from(CaptureText(
+            CaptureOptions {
+                escape_sequences: true,
+                ..Default::default()
+            },
+            &emu,
+        ))
         .unwrap();
         assert_eq!(scrolled, "row0\nrow1\nrow2");
 
         let mut indexed = make_emulator(12, 2);
         indexed.advance_term_only(b"\x1b[38;5;52mX\x1b[0m");
-        let styled = CaptureOptions {
-            start_line: Some(0),
-            end_line: Some(0),
-            escape_sequences: true,
-            ..Default::default()
-        }
-        .capture(&indexed)
+        let styled = String::try_from(CaptureText(
+            CaptureOptions {
+                start_line: Some(0),
+                end_line: Some(0),
+                escape_sequences: true,
+                ..Default::default()
+            },
+            &indexed,
+        ))
         .unwrap();
         assert_eq!(styled, "\x1b[0;38;5;52mX\x1b[0m");
     }

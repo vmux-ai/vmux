@@ -33,7 +33,7 @@ impl Wake for PublicationWake {
     fn wake(self: Arc<Self>) {
         let mut task = self.task.lock().unwrap();
         let task = task.as_mut().unwrap();
-        let finished = task.is_finished();
+        let finished = bool::from(&*task);
         let result = task.poll().map(Result::unwrap);
         self.observed.send((finished, result)).unwrap();
     }
@@ -257,10 +257,10 @@ fn cancellation_completion_waits_for_discarded_output_cleanup() {
         .unwrap();
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     task.cancel();
-    assert!(!task.is_finished());
+    assert!(!bool::from(&task));
     release_tx.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !task.is_finished() {
+    while !bool::from(&task) {
         assert!(Instant::now() < deadline);
         thread::yield_now();
     }
@@ -293,10 +293,10 @@ fn canceled_queued_work_releases_captured_resources_before_completion() {
         })
         .unwrap();
     queued.cancel();
-    assert!(!queued.is_finished());
+    assert!(!bool::from(&queued));
     release_tx.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !queued.is_finished() {
+    while !bool::from(&queued) {
         assert!(Instant::now() < deadline);
         thread::yield_now();
     }

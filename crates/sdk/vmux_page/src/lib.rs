@@ -11,7 +11,7 @@ pub use host::{
 };
 #[cfg(feature = "hot-reload")]
 pub use host_hot_reload::{HotReloadPlugin, HotReloadStylesheet, StylesheetReloaded};
-pub use instance::{Instance, PageScope};
+pub use instance::{Instance, InstanceContext, PageScope};
 pub use lifecycle::LifecycleUpdate;
 #[cfg(feature = "mobile")]
 pub use mobile::{MobileConfig, MobilePlugin, MobileRuntime};
@@ -22,7 +22,7 @@ pub use overlay_slot::{
 pub use page::Page;
 pub use page_dom::{PageComponent, PageDom};
 pub use registration::{
-    PageCatalog, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
+    CatalogPage, PageCatalog, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
 };
 pub use shell::InterpreterShell;
 pub use vmux_api as api;
@@ -31,10 +31,13 @@ pub use vmux_flex::FlexPlugin;
 pub use vmux_macro::page;
 #[cfg(native_webview)]
 pub use webview::{
-    Appearance, AssetReply, Assets, Embedding, LifecycleSink, Outbox, PageInteractiveState,
-    PageNavigationCommitted, PageRouteState, PageSurfaceAppearance, PlatformWebView, SiblingOrder,
-    WebViewLoadEvent, WebViewPlatformContext, WryWebView, WryWebViewBuilder, WryWebViewPlugin,
-    WryWebViewSet, WryWebViewState, WryWebViews,
+    Appearance, AssetReply, AssetResponse, Assets, BuiltWebView, Embedding, LifecycleSink, Outbox,
+    PageInteractiveState, PageNavigationCommitted, PageRouteState, PageSurfaceAppearance,
+    PlatformWebView, SiblingOrder, WebViewAppearance, WebViewCornerRadius, WebViewDomFlush,
+    WebViewEventDelivered, WebViewFocus, WebViewFocusRing, WebViewInteractionDisabled,
+    WebViewLoadEvent, WebViewNavigation, WebViewOpacity, WebViewPlatformContext,
+    WebViewPresentationSettled, WebViewReload, WebViewSiblingOrder, WryWebView, WryWebViewBuilder,
+    WryWebViewPlugin, WryWebViewSet, WryWebViewState, WryWebViews,
 };
 
 #[cfg(feature = "bridge")]

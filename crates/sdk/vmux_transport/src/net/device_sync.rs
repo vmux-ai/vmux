@@ -277,7 +277,7 @@ fn sync_trusted_peers(
         .map(|(entity, id)| (id.0.clone(), entity))
         .collect();
     for device in &changed_devices {
-        let device_id = DeviceId::new(device.device_id.as_str());
+        let device_id = DeviceId::from(device.device_id.as_str());
         let existing_candidates = peer_entities
             .get(&device_id)
             .map(|&peer_entity| {

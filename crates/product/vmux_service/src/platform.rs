@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::process::Child;
 
 #[cfg(not(target_os = "windows"))]
-use vmux_process::{ProcessSignalError, Signal, SignalDelivery};
+use vmux_process::{ProcessSignalError, Signal, SignalDelivery, SignalKind};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::{
@@ -63,9 +63,6 @@ pub(crate) struct ProcessTerminated(pub(crate) ());
 pub(crate) struct ProcessKilled(pub(crate) ());
 
 #[cfg(not(target_os = "windows"))]
-type SignalFn = fn(u32) -> Result<SignalDelivery, ProcessSignalError>;
-
-#[cfg(not(target_os = "windows"))]
 impl From<i32> for ProcessAlive {
     fn from(pid: i32) -> Self {
         Self(u32::try_from(pid).is_ok_and(Signal::is_alive))
@@ -76,17 +73,17 @@ impl From<i32> for ProcessAlive {
 struct ProcessSignaled(());
 
 #[cfg(not(target_os = "windows"))]
-impl TryFrom<(i32, SignalFn)> for ProcessSignaled {
+impl TryFrom<(i32, SignalKind)> for ProcessSignaled {
     type Error = io::Error;
 
-    fn try_from((pid, send): (i32, SignalFn)) -> io::Result<Self> {
+    fn try_from((pid, kind): (i32, SignalKind)) -> io::Result<Self> {
         let Ok(raw_pid) = u32::try_from(pid) else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "refusing to signal non-process pid",
             ));
         };
-        match send(raw_pid) {
+        match SignalDelivery::try_from((Signal::from(raw_pid), kind)) {
             Ok(_) => Ok(Self(())),
             Err(ProcessSignalError::InvalidPid(_)) => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -109,7 +106,7 @@ impl TryFrom<i32> for ProcessTerminated {
     type Error = io::Error;
 
     fn try_from(pid: i32) -> io::Result<Self> {
-        let _ = ProcessSignaled::try_from((pid, Signal::terminate as SignalFn))?;
+        let _ = ProcessSignaled::try_from((pid, SignalKind::Terminate))?;
         Ok(Self(()))
     }
 }
@@ -119,7 +116,7 @@ impl TryFrom<i32> for ProcessKilled {
     type Error = io::Error;
 
     fn try_from(pid: i32) -> io::Result<Self> {
-        let _ = ProcessSignaled::try_from((pid, Signal::kill as SignalFn))?;
+        let _ = ProcessSignaled::try_from((pid, SignalKind::Kill))?;
         Ok(Self(()))
     }
 }

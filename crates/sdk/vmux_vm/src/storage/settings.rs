@@ -8,10 +8,12 @@ use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
 use crate::{Settings, SettingsPaths};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SettingsIo(PathBuf);
+pub struct SettingsIo(pub PathBuf);
 
-impl SettingsIo {
-    pub fn validate(settings: &mut Settings) -> io::Result<()> {
+impl TryFrom<&mut Settings> for SettingsIo {
+    type Error = io::Error;
+
+    fn try_from(settings: &mut Settings) -> io::Result<Self> {
         if settings.cpus == 0
             || settings.memory_mib < 512
             || !(1..=1024).contains(&settings.disk_gib)
@@ -52,10 +54,14 @@ impl SettingsIo {
                 "VM directory is too long for a Unix socket",
             ));
         }
-        Ok(())
+        Ok(Self(settings.directory.join("settings.ron")))
     }
+}
 
-    pub fn save(settings: &Settings) -> io::Result<PathBuf> {
+impl TryFrom<&Settings> for SettingsIo {
+    type Error = io::Error;
+
+    fn try_from(settings: &Settings) -> io::Result<Self> {
         let target = Self(settings.directory.join("settings.ron"));
         let pretty = PrettyConfig::new()
             .struct_names(false)
@@ -72,11 +78,15 @@ impl SettingsIo {
                 io::Error::other(error)
             }
         })?;
-        Ok(target.0)
+        Ok(target)
     }
+}
 
-    pub fn clean_sockets(settings: &Settings) -> io::Result<()> {
-        let paths = SettingsPaths::from(settings);
+impl TryFrom<SettingsPaths> for SettingsIo {
+    type Error = io::Error;
+
+    fn try_from(paths: SettingsPaths) -> io::Result<Self> {
+        let socket = paths.socket.clone();
         for path in [
             paths.socket,
             paths.transport_socket,
@@ -91,7 +101,7 @@ impl SettingsIo {
                 Err(error) => return Err(error),
             }
         }
-        Ok(())
+        Ok(Self(socket))
     }
 }
 
@@ -124,7 +134,7 @@ impl TryFrom<&Path> for Settings {
                         io::Error::other(error)
                     }
                 })?;
-        let _ = SettingsIo::save(&settings);
+        let _ = SettingsIo::try_from(&settings);
         let mut backup = legacy.as_os_str().to_os_string();
         backup.push(".migrated");
         let _ = fs::rename(&legacy, Path::new(&backup));

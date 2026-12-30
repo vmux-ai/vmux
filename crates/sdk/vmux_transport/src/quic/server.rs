@@ -31,8 +31,10 @@ use vmux_ecs::{ShutdownBarrier, ShutdownPhase, ShutdownPlugin, ShutdownState};
 use vmux_time::{Clock, RateLimitPlugin};
 pub use vmux_time::{RateLimitDecision, RateLimitPolicy, RateLimiter};
 
-pub use crate::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
-pub use crate::quic::endpoint::{SelfSignedIdentity, Trust};
+pub use crate::framing::{
+    Frame, FrameError, FrameStream, LengthPrefixed, LengthPrefixedRead, LengthPrefixedWrite,
+};
+pub use crate::quic::endpoint::{QuicClientEndpoint, QuicServerConfig, SelfSignedIdentity, Trust};
 
 mod peer;
 mod stream;

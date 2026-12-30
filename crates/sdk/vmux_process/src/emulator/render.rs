@@ -1,20 +1,22 @@
 use vmux_api::{TermColor, TermLine};
 
 use super::{EmulatorRow, TerminalEmulator};
-use crate::cell_format::{TermCellFlags, TermLineBuilder, TermLineCell};
+use crate::cell_format::{TermCellFlags, TermLineCell, TermLineCells};
 use crate::grid::{CellFlags, TerminalColor};
 
+#[derive(Clone, Copy)]
 pub(crate) struct TermRowRef<'a> {
     pub(crate) emulator: &'a TerminalEmulator,
     pub(crate) row_idx: usize,
     pub(crate) offset: i32,
+    pub(crate) preserve_indexed: bool,
 }
 
-impl TermRowRef<'_> {
-    pub(super) fn hash(&self) -> u64 {
+impl From<TermRowRef<'_>> for u64 {
+    fn from(row_ref: TermRowRef<'_>) -> Self {
         let mut hash = 0xcbf29ce484222325u64;
-        let line_idx = self.row_idx as i32 - self.offset;
-        let Some(row) = EmulatorRow::from((self.emulator, line_idx)).0 else {
+        let line_idx = row_ref.row_idx as i32 - row_ref.offset;
+        let Some(row) = EmulatorRow::from((row_ref.emulator, line_idx)).0 else {
             return hash;
         };
         let mut mix = |value: u64| {
@@ -68,13 +70,16 @@ impl TermRowRef<'_> {
         }
         hash
     }
+}
 
-    pub(crate) fn line(&self, preserve_indexed: bool) -> TermLine {
-        let line_idx = self.row_idx as i32 - self.offset;
-        let Some(row) = EmulatorRow::from((self.emulator, line_idx)).0 else {
-            return TermLine::from(TermLineBuilder::default());
+impl From<TermRowRef<'_>> for TermLine {
+    fn from(row_ref: TermRowRef<'_>) -> Self {
+        let line_idx = row_ref.row_idx as i32 - row_ref.offset;
+        let Some(row) = EmulatorRow::from((row_ref.emulator, line_idx)).0 else {
+            return Self::from(TermLineCells(&[]));
         };
-        let builder: TermLineBuilder = row
+        let preserve_indexed = row_ref.preserve_indexed;
+        let cells: Vec<TermLineCell<'_>> = row
             .cells
             .iter()
             .enumerate()
@@ -91,10 +96,11 @@ impl TermRowRef<'_> {
                 hyperlink: cell.hyperlink.as_deref(),
             })
             .collect();
-        TermLine::from(builder)
+        Self::from(TermLineCells(&cells))
     }
 }
 
+#[derive(Clone, Copy)]
 struct CellColor(TerminalColor, bool);
 
 impl From<CellColor> for TermColor {
@@ -130,12 +136,17 @@ mod tests {
     #[test]
     fn extracts_osc8_hyperlinks_and_filters_disallowed_schemes() {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
         let mut emu = TerminalEmulator::new(60, 4, writer, tx);
         emu.advance_term_only(
             b"\x1b]8;;https://vmux.ai/docs\x1b\\docs\x1b]8;;\x1b\\ \x1b]8;;javascript:alert(1)\x1b\\bad\x1b]8;;\x1b\\",
         );
-        let line = emu.row_line(0, 0);
+        let line = TermLine::from(TermRowRef {
+            emulator: &emu,
+            row_idx: 0,
+            offset: 0,
+            preserve_indexed: false,
+        });
         assert_eq!(line.links.len(), 1);
         assert_eq!(line.links[0].url, "https://vmux.ai/docs");
         assert_eq!(line.links[0].start_col, 0);
@@ -145,10 +156,15 @@ mod tests {
     #[test]
     fn extracts_undercurl_colored_underline_and_hidden_sgr_flags() {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
         let mut emu = TerminalEmulator::new(40, 4, writer, tx);
         emu.advance_term_only(b"\x1b[4:3;58;2;255;0;128merr\x1b[0m \x1b[8msec\x1b[0m");
-        let line = emu.row_line(0, 0);
+        let line = TermLine::from(TermRowRef {
+            emulator: &emu,
+            row_idx: 0,
+            offset: 0,
+            preserve_indexed: false,
+        });
         let err_span = line
             .spans
             .iter()

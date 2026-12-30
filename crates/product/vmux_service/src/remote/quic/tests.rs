@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, JoinSet};
+use vmux_transport::quic::endpoint::QuicServerEndpoint;
 
 use super::*;
 
@@ -12,7 +13,9 @@ fn spawn_with_identity(
     identity: SelfSignedIdentity,
     liveness: watch::Receiver<bool>,
 ) -> io::Result<(JoinHandle<()>, SocketAddr, mpsc::UnboundedReceiver<()>)> {
-    let endpoint = identity.listen(address).map_err(io::Error::other)?;
+    let endpoint = QuicServerEndpoint::try_from((&identity, address))
+        .map_err(io::Error::other)?
+        .0;
     let bound = endpoint.local_addr()?;
     tracing::info!(
         port = bound.port(),
@@ -73,7 +76,10 @@ pub(crate) mod live {
     use vmux_api::protocol::{SharedEvent, SharedFailure, SharedMessage, SharedResponse};
     use vmux_ecs::channel::SpawnReceiver;
     use vmux_transport::DeviceId;
-    use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
+    use vmux_transport::framing::FrameBody;
+    use vmux_transport::quic::endpoint::{
+        QuicClientEndpoint, QuicServerEndpoint, SelfSignedIdentity, Trust,
+    };
     use vmux_transport::quic::tunnel::TunnelSocket;
     use vmux_transport::service::RemoteDriverHandle;
 
@@ -157,14 +163,14 @@ pub(crate) mod live {
                 SessionSenders::open_with_waker(Waker::from(ServiceWake(session_wake.clone())));
             let sessions = SessionPublisher::from((session_senders, session_wake));
             let state = RemoteState {
-                device_id: DeviceId::new(uuid::Uuid::new_v4().to_string()),
+                device_id: DeviceId::from(uuid::Uuid::new_v4().to_string()),
                 relay_token: Arc::from("a1.aabb.ccdd"),
                 authorizations: authorizations.clone(),
                 remote: RemoteDriverHandle::from(ClosedRemote),
                 sessions,
             };
             let identity =
-                SelfSignedIdentity::generate(vec!["localhost".into()]).expect("identity");
+                SelfSignedIdentity::try_from(vec!["localhost".into()]).expect("identity");
             let fingerprint = identity.fingerprint.clone();
             let (liveness_tx, liveness_rx) = watch::channel(true);
             let (handle, address, accepted) = spawn_with_identity(
@@ -216,11 +222,12 @@ pub(crate) mod live {
             client_id: &DeviceId,
             credential: ClientCredential,
         ) -> Result<(quinn::Connection, SessionAccepted), quinn::ConnectionError> {
-            let endpoint = Trust::Desktop {
+            let trust = Trust::Desktop {
                 fingerprint: self.fingerprint.clone(),
-            }
-            .endpoint(self.address)
-            .expect("client endpoint");
+            };
+            let endpoint = QuicClientEndpoint::try_from((&trust, self.address))
+                .expect("client endpoint")
+                .0;
             let connection = endpoint
                 .connect(self.address, "localhost")
                 .expect("dial")
@@ -276,26 +283,26 @@ pub(crate) mod live {
             .accept(&mut recv)
             .await
             .expect("response");
-        let body = answer
-            .body_of(MessageType::CONTROL_RESPONSE)
+        let FrameBody(body) = FrameBody::try_from((&answer, MessageType::CONTROL_RESPONSE))
             .expect("a control stream answers with a control response");
         rkyv::from_bytes::<SharedResponse, rancor::Error>(body).expect("decode")
     }
 
     async fn read_event(recv: &mut quinn::RecvStream) -> Option<SharedEvent> {
         let frame = FrameStream::CONTROL.accept(recv).await.ok()?;
-        let body = frame.body_of(MessageType::SESSION_EVENT).ok()?;
+        let FrameBody(body) = FrameBody::try_from((&frame, MessageType::SESSION_EVENT)).ok()?;
         rkyv::from_bytes::<SharedEvent, rancor::Error>(body).ok()
     }
 
     #[tokio::test]
     async fn off_closes_a_connection_waiting_for_its_setup_stream() {
         let mut harness = Harness::start();
-        let endpoint = Trust::Desktop {
+        let trust = Trust::Desktop {
             fingerprint: harness.fingerprint.clone(),
-        }
-        .endpoint(harness.address)
-        .unwrap();
+        };
+        let endpoint = QuicClientEndpoint::try_from((&trust, harness.address))
+            .unwrap()
+            .0;
         let connection = endpoint
             .connect(harness.address, "localhost")
             .unwrap()
@@ -319,11 +326,12 @@ pub(crate) mod live {
     #[tokio::test]
     async fn off_refuses_a_partially_received_setup_without_admitting_a_session() {
         let mut harness = Harness::start();
-        let endpoint = Trust::Desktop {
+        let trust = Trust::Desktop {
             fingerprint: harness.fingerprint.clone(),
-        }
-        .endpoint(harness.address)
-        .unwrap();
+        };
+        let endpoint = QuicClientEndpoint::try_from((&trust, harness.address))
+            .unwrap()
+            .0;
         let connection = endpoint
             .connect(harness.address, "localhost")
             .unwrap()
@@ -349,7 +357,7 @@ pub(crate) mod live {
     #[tokio::test]
     async fn off_drains_an_admitted_connection_and_a_partial_control_request() {
         let mut harness = Harness::start();
-        let (connection, _) = harness.pair(&DeviceId::new("test-device")).await;
+        let (connection, _) = harness.pair(&DeviceId::from("test-device")).await;
         let (mut send, _recv) = connection.open_bi().await.unwrap();
         send.write_all(&[0]).await.unwrap();
         harness.liveness.send_replace(false);
@@ -369,7 +377,7 @@ pub(crate) mod live {
     #[tokio::test]
     async fn subscribing_to_an_unknown_session_closes_rather_than_hangs() {
         let mut harness = Harness::start();
-        let (connection, _) = harness.pair(&DeviceId::new("test-device")).await;
+        let (connection, _) = harness.pair(&DeviceId::from("test-device")).await;
 
         let (mut send, mut recv) = connection.open_bi().await.expect("stream");
         let body = rkyv::to_bytes::<rancor::Error>(&SharedMessage::AgentAttach {
@@ -400,7 +408,7 @@ pub(crate) mod live {
     #[tokio::test]
     async fn a_frame_of_a_foreign_type_is_not_answered_as_a_control_request() {
         let mut harness = Harness::start();
-        let (connection, _) = harness.pair(&DeviceId::new("test-device")).await;
+        let (connection, _) = harness.pair(&DeviceId::from("test-device")).await;
 
         let (mut send, mut recv) = connection.open_bi().await.expect("stream");
         let body = rkyv::to_bytes::<rancor::Error>(&SharedMessage::ListSessions)
@@ -431,7 +439,7 @@ pub(crate) mod live {
     async fn a_paired_client_can_list_sessions() {
         let mut harness = Harness::start();
 
-        let (connection, _) = harness.pair(&DeviceId::new("test-device")).await;
+        let (connection, _) = harness.pair(&DeviceId::from("test-device")).await;
         let response = request(&connection, SharedMessage::ListSessions).await;
 
         assert!(
@@ -447,7 +455,7 @@ pub(crate) mod live {
 
         match harness
             .connect(
-                &DeviceId::new("test-device"),
+                &DeviceId::from("test-device"),
                 ClientCredential::Pairing("wrong-token".to_string()),
             )
             .await
@@ -466,7 +474,7 @@ pub(crate) mod live {
     async fn one_connection_serves_repeated_requests() {
         let mut harness = Harness::start();
 
-        let (connection, _) = harness.pair(&DeviceId::new("test-device")).await;
+        let (connection, _) = harness.pair(&DeviceId::from("test-device")).await;
 
         for _ in 0..3 {
             let response = request(&connection, SharedMessage::ListSessions).await;
@@ -478,7 +486,7 @@ pub(crate) mod live {
     #[tokio::test]
     async fn a_device_token_reconnects_after_the_pairing_token_rotates() {
         let mut harness = Harness::start();
-        let client = DeviceId::new("test-device");
+        let client = DeviceId::from("test-device");
         let (_, device_token) = harness.pair(&client).await;
 
         let (_, accepted) = harness
@@ -493,7 +501,7 @@ pub(crate) mod live {
     #[tokio::test]
     async fn revocation_closes_an_existing_connection() {
         let mut harness = Harness::start();
-        let client = DeviceId::new("test-device");
+        let client = DeviceId::from("test-device");
         let (connection, _) = harness.pair(&client).await;
 
         assert!(
@@ -518,10 +526,10 @@ pub(crate) mod live {
 
     #[tokio::test]
     async fn inner_endpoint_accept_exits_and_closes_control_when_liveness_stops() {
-        let identity = SelfSignedIdentity::generate(vec!["localhost".into()]).expect("self-signed");
-        let server = identity
-            .listen((Ipv4Addr::LOCALHOST, 0).into())
-            .expect("listen");
+        let identity = SelfSignedIdentity::try_from(vec!["localhost".into()]).expect("self-signed");
+        let server = QuicServerEndpoint::try_from((&identity, (Ipv4Addr::LOCALHOST, 0).into()))
+            .expect("listen")
+            .0;
         let address = server.local_addr().expect("local addr");
         let fingerprint = identity.fingerprint.clone();
 
@@ -532,9 +540,10 @@ pub(crate) mod live {
             let _ = peer_tx.send(connection);
         });
 
-        let client = Trust::Desktop { fingerprint }
-            .endpoint(address)
-            .expect("client");
+        let trust = Trust::Desktop { fingerprint };
+        let client = QuicClientEndpoint::try_from((&trust, address))
+            .expect("client")
+            .0;
         let control = client
             .connect(address, "localhost")
             .expect("dial")
@@ -543,8 +552,8 @@ pub(crate) mod live {
         let peer_control = peer_rx.await.expect("peer control");
         server_task.await.expect("server task");
 
-        let socket = TunnelSocket::new(control.clone());
-        let inner = InnerEndpoint::try_from((socket, &identity)).expect("inner endpoint");
+        let socket = TunnelSocket::from(control.clone());
+        let inner = InnerEndpoint::try_from((socket.into(), &identity)).expect("inner endpoint");
         let directory = vmux_test::TempDir::new("vmux-svc-quic-stop").expect("tempdir");
         let store = RemoteAuthorizationStore::from(directory.join("authorizations.ron"));
         crate::RemoteAuthorizationStoreIo(&store)
@@ -557,7 +566,7 @@ pub(crate) mod live {
             SessionSenders::open_with_waker(Waker::from(ServiceWake(wake.clone())));
         let sessions = SessionPublisher::from((session_senders, wake));
         let state = RemoteState {
-            device_id: DeviceId::new("desk-stop-test"),
+            device_id: DeviceId::from("desk-stop-test"),
             relay_token: Arc::from("a1.1111.2222"),
             authorizations,
             remote: RemoteDriverHandle::from(ClosedRemote),

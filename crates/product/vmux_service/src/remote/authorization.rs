@@ -486,7 +486,7 @@ mod tests {
         let mut fixture = AuthorityFixture::new();
         let pairing_token = fixture.pairing_token();
         let initial_generation = fixture.generation();
-        let client = DeviceId::new("phone-a");
+        let client = DeviceId::from("phone-a");
         let outcome = fixture
             .pair(client.clone(), pairing_token.clone())
             .unwrap()
@@ -501,7 +501,7 @@ mod tests {
         assert!(fixture.generation() > initial_generation);
         assert_eq!(
             fixture
-                .pair(DeviceId::new("phone-b"), pairing_token)
+                .pair(DeviceId::from("phone-b"), pairing_token)
                 .unwrap(),
             None
         );
@@ -510,8 +510,8 @@ mod tests {
     #[test]
     fn each_device_has_an_independent_revocable_token() {
         let mut fixture = AuthorityFixture::new();
-        let first = DeviceId::new("phone-a");
-        let second = DeviceId::new("phone-b");
+        let first = DeviceId::from("phone-a");
+        let second = DeviceId::from("phone-b");
         let first_pairing = fixture.pairing_token();
         let AuthorizationOutcome::Paired {
             device_token: first_token,
@@ -539,7 +539,7 @@ mod tests {
     #[test]
     fn external_store_revocation_reconciles_canonical_entities() {
         let mut fixture = AuthorityFixture::new();
-        let client = DeviceId::new("phone-a");
+        let client = DeviceId::from("phone-a");
         let pairing = fixture.pairing_token();
         let AuthorizationOutcome::Paired { device_token } =
             fixture.pair(client.clone(), pairing).unwrap().unwrap()
@@ -571,7 +571,7 @@ mod tests {
         AuthorizationWriteFn::from(&file)(&rotated).unwrap();
         assert_eq!(
             fixture
-                .pair(DeviceId::new("phone-rotated"), stale_pairing.clone())
+                .pair(DeviceId::from("phone-rotated"), stale_pairing.clone())
                 .unwrap(),
             None
         );
@@ -582,7 +582,7 @@ mod tests {
         fs::remove_file(&path).unwrap();
         assert_eq!(
             fixture
-                .pair(DeviceId::new("phone-deleted"), before_delete.clone())
+                .pair(DeviceId::from("phone-deleted"), before_delete.clone())
                 .unwrap(),
             None
         );

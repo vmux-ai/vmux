@@ -4,12 +4,8 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct DeviceId(pub String);
 
-impl DeviceId {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-
-    pub fn as_str(&self) -> &str {
+impl AsRef<str> for DeviceId {
+    fn as_ref(&self) -> &str {
         &self.0
     }
 }

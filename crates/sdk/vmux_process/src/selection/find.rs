@@ -1,6 +1,6 @@
 use vmux_api::protocol::CopyModeKey;
 
-use crate::emulator::TerminalEmulator;
+use crate::emulator::{EmulatorCellChar, TerminalEmulator};
 
 #[derive(Clone, Copy)]
 pub(super) struct CopyModeFind {
@@ -105,14 +105,14 @@ impl From<(CopyModeFind, &TerminalEmulator, u16, u16, u16, bool)> for LineSearch
                 let skip_adjacent = repeat
                     && find.till
                     && col < max_col
-                    && emulator.cell_char(col + 1, row) == Some(find.target);
+                    && EmulatorCellChar::from((emulator, col + 1, row)).0 == Some(find.target);
                 let start = if skip_adjacent {
                     col.saturating_add(2)
                 } else {
                     col.saturating_add(1)
                 };
                 for target_col in start..=max_col {
-                    if emulator.cell_char(target_col, row) == Some(find.target) {
+                    if EmulatorCellChar::from((emulator, target_col, row)).0 == Some(find.target) {
                         let col = if find.till {
                             target_col.saturating_sub(1)
                         } else {
@@ -126,14 +126,14 @@ impl From<(CopyModeFind, &TerminalEmulator, u16, u16, u16, bool)> for LineSearch
                 let skip_adjacent = repeat
                     && find.till
                     && col > 0
-                    && emulator.cell_char(col - 1, row) == Some(find.target);
+                    && EmulatorCellChar::from((emulator, col - 1, row)).0 == Some(find.target);
                 let end = if skip_adjacent {
                     col.saturating_sub(1)
                 } else {
                     col
                 };
                 for target_col in (0..end).rev() {
-                    if emulator.cell_char(target_col, row) == Some(find.target) {
+                    if EmulatorCellChar::from((emulator, target_col, row)).0 == Some(find.target) {
                         let col = if find.till {
                             (target_col + 1).min(max_col)
                         } else {
@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn repeat_find_advances_past_adjacent_till_target() {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
         let mut emulator = TerminalEmulator::new(20, 2, writer, tx);
         emulator.advance_term_only(b"foo_bar_baz");
         let ((col1, row1), last) =

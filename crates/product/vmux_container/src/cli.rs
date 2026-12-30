@@ -50,9 +50,9 @@ fn request(
         let legacy = directory.join("settings.json");
         let settings_result: io::Result<Settings> = (|| {
             let mut settings = if saved.exists() || legacy.exists() {
-                Settings::load(&saved)?
+                Settings::try_from(saved.as_path())?
             } else {
-                Settings::new(directory, env::current_dir()?)
+                Settings::from((directory, env::current_dir()?))
             };
             if let Some(shared) = value("shared") {
                 settings.shared_directory = PathBuf::from(shared);

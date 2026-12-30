@@ -1,6 +1,8 @@
 use std::error::Error;
 use std::fmt;
+use std::future::{Future, IntoFuture};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::time::Duration;
 
 use tokio::time;
@@ -49,111 +51,162 @@ impl fmt::Display for ServiceRpcError {
 impl Error for ServiceRpcError {}
 
 pub struct ServiceRpc {
-    socket: PathBuf,
-    timeout: Duration,
+    pub socket: PathBuf,
+    pub timeout: Duration,
 }
 
-impl ServiceRpc {
-    pub fn new(socket: PathBuf, timeout: Duration) -> Self {
-        Self { socket, timeout }
-    }
+pub struct ServiceRpcCommand<'a> {
+    pub rpc: &'a ServiceRpc,
+    pub request: AgentRequest,
+    pub anchor: Option<ProcessId>,
+}
 
-    pub async fn command(
-        &self,
-        request: AgentRequest,
-        anchor: Option<ProcessId>,
-    ) -> Result<AgentCommandResult, ServiceRpcError> {
-        time::timeout(self.timeout, async {
-            let conn = ServiceConnection::connect(&self.socket)
-                .await
-                .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
-            Self::command_on(&conn, request, anchor, self.timeout).await
-        })
-        .await
-        .map_err(|_| ServiceRpcError::CommandTimeout)?
-    }
+impl<'a> IntoFuture for ServiceRpcCommand<'a> {
+    type Output = Result<AgentCommandResult, ServiceRpcError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
 
-    pub async fn query(&self, query: AgentRequest) -> Result<AgentQueryResult, ServiceRpcError> {
-        time::timeout(self.timeout, async {
-            let conn = ServiceConnection::connect(&self.socket)
-                .await
-                .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
-            Self::query_on(&conn, query, self.timeout).await
-        })
-        .await
-        .map_err(|_| ServiceRpcError::QueryTimeout)?
-    }
-
-    pub async fn command_on(
-        connection: &ServiceConnection,
-        request: AgentRequest,
-        anchor: Option<ProcessId>,
-        timeout: Duration,
-    ) -> Result<AgentCommandResult, ServiceRpcError> {
-        let request_id = AgentRequestId::new();
-        let msg = ClientMessage::AgentRequest {
-            request_id,
-            anchor,
-            request,
-        };
-        time::timeout(timeout, async {
-            connection
-                .send(&msg)
-                .await
-                .map_err(|e| ServiceRpcError::SendCommand(e.to_string()))?;
-            loop {
-                let message = connection
-                    .recv()
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            time::timeout(self.rpc.timeout, async {
+                let conn = ServiceConnection::connect(&self.rpc.socket)
                     .await
-                    .map_err(|e| ServiceRpcError::RecvCommand(e.to_string()))?
-                    .ok_or(ServiceRpcError::Disconnected)?;
-                match message {
-                    ServiceMessage::AgentCommandResult {
-                        request_id: id,
-                        result,
-                    } if id == request_id => return Ok(result),
-                    ServiceMessage::Error { message } => {
-                        return Err(ServiceRpcError::Service(message));
-                    }
-                    _ => {}
+                    .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
+                ServiceRpcConnectionCommand {
+                    connection: &conn,
+                    request: self.request,
+                    anchor: self.anchor,
+                    timeout: self.rpc.timeout,
                 }
-            }
-        })
-        .await
-        .map_err(|_| ServiceRpcError::CommandTimeout)?
-    }
-
-    pub async fn query_on(
-        connection: &ServiceConnection,
-        query: AgentRequest,
-        timeout: Duration,
-    ) -> Result<AgentQueryResult, ServiceRpcError> {
-        let request_id = AgentRequestId::new();
-        let msg = ClientMessage::AgentQuery { request_id, query };
-        time::timeout(timeout, async {
-            connection
-                .send(&msg)
                 .await
-                .map_err(|e| ServiceRpcError::SendQuery(e.to_string()))?;
-            loop {
-                let message = connection
-                    .recv()
-                    .await
-                    .map_err(|e| ServiceRpcError::RecvQuery(e.to_string()))?
-                    .ok_or(ServiceRpcError::Disconnected)?;
-                match message {
-                    ServiceMessage::AgentQueryResult(result) if result.request_id == request_id => {
-                        return Ok(result);
-                    }
-                    ServiceMessage::Error { message } => {
-                        return Err(ServiceRpcError::Service(message));
-                    }
-                    _ => {}
-                }
-            }
+            })
+            .await
+            .map_err(|_| ServiceRpcError::CommandTimeout)?
         })
-        .await
-        .map_err(|_| ServiceRpcError::QueryTimeout)?
+    }
+}
+
+pub struct ServiceRpcQuery<'a> {
+    pub rpc: &'a ServiceRpc,
+    pub query: AgentRequest,
+}
+
+impl<'a> IntoFuture for ServiceRpcQuery<'a> {
+    type Output = Result<AgentQueryResult, ServiceRpcError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            time::timeout(self.rpc.timeout, async {
+                let conn = ServiceConnection::connect(&self.rpc.socket)
+                    .await
+                    .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
+                ServiceRpcConnectionQuery {
+                    connection: &conn,
+                    query: self.query,
+                    timeout: self.rpc.timeout,
+                }
+                .await
+            })
+            .await
+            .map_err(|_| ServiceRpcError::QueryTimeout)?
+        })
+    }
+}
+
+pub struct ServiceRpcConnectionCommand<'a> {
+    pub connection: &'a ServiceConnection,
+    pub request: AgentRequest,
+    pub anchor: Option<ProcessId>,
+    pub timeout: Duration,
+}
+
+impl<'a> IntoFuture for ServiceRpcConnectionCommand<'a> {
+    type Output = Result<AgentCommandResult, ServiceRpcError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let request_id = AgentRequestId::new();
+            let msg = ClientMessage::AgentRequest {
+                request_id,
+                anchor: self.anchor,
+                request: self.request,
+            };
+            time::timeout(self.timeout, async {
+                self.connection
+                    .send(&msg)
+                    .await
+                    .map_err(|e| ServiceRpcError::SendCommand(e.to_string()))?;
+                loop {
+                    let message = self
+                        .connection
+                        .recv()
+                        .await
+                        .map_err(|e| ServiceRpcError::RecvCommand(e.to_string()))?
+                        .ok_or(ServiceRpcError::Disconnected)?;
+                    match message {
+                        ServiceMessage::AgentCommandResult {
+                            request_id: id,
+                            result,
+                        } if id == request_id => return Ok(result),
+                        ServiceMessage::Error { message } => {
+                            return Err(ServiceRpcError::Service(message));
+                        }
+                        _ => {}
+                    }
+                }
+            })
+            .await
+            .map_err(|_| ServiceRpcError::CommandTimeout)?
+        })
+    }
+}
+
+pub struct ServiceRpcConnectionQuery<'a> {
+    pub connection: &'a ServiceConnection,
+    pub query: AgentRequest,
+    pub timeout: Duration,
+}
+
+impl<'a> IntoFuture for ServiceRpcConnectionQuery<'a> {
+    type Output = Result<AgentQueryResult, ServiceRpcError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let request_id = AgentRequestId::new();
+            let msg = ClientMessage::AgentQuery {
+                request_id,
+                query: self.query,
+            };
+            time::timeout(self.timeout, async {
+                self.connection
+                    .send(&msg)
+                    .await
+                    .map_err(|e| ServiceRpcError::SendQuery(e.to_string()))?;
+                loop {
+                    let message = self
+                        .connection
+                        .recv()
+                        .await
+                        .map_err(|e| ServiceRpcError::RecvQuery(e.to_string()))?
+                        .ok_or(ServiceRpcError::Disconnected)?;
+                    match message {
+                        ServiceMessage::AgentQueryResult(result)
+                            if result.request_id == request_id =>
+                        {
+                            return Ok(result);
+                        }
+                        ServiceMessage::Error { message } => {
+                            return Err(ServiceRpcError::Service(message));
+                        }
+                        _ => {}
+                    }
+                }
+            })
+            .await
+            .map_err(|_| ServiceRpcError::QueryTimeout)?
+        })
     }
 }
 
@@ -169,7 +222,8 @@ mod tests {
 
     use super::*;
     use crate::platform::{SocketConnectFuture, SplitLocalSocket};
-    use crate::service::ServiceCodec;
+    use crate::service::{ServiceClientRead, ServiceCodec, ServiceMessageWrite};
+    use crate::service_peer::LocalPeer;
 
     #[tokio::test]
     async fn command_on_and_query_on_skip_unrelated_frames_and_return_matching_responses() {
@@ -184,78 +238,82 @@ mod tests {
             let (read_half, mut write_half) = stream.into_split();
             let mut reader = BufReader::new(read_half);
 
-            let first = ServiceCodec::default()
-                .read_client(&mut reader)
-                .await
-                .unwrap()
-                .unwrap();
+            let first = ServiceClientRead {
+                codec: ServiceCodec::default(),
+                reader: &mut reader,
+            }
+            .await
+            .unwrap()
+            .unwrap();
             let ClientMessage::AgentRequest { request_id, .. } = first else {
                 panic!("expected AgentRequest");
             };
-            ServiceCodec::default()
-                .write_service(
-                    &mut write_half,
-                    &ServiceMessage::AgentCommandResult {
-                        request_id: AgentRequestId::new(),
-                        result: AgentCommandResult::Text("stale".into()),
-                    },
-                )
-                .await
-                .unwrap();
-            ServiceCodec::default()
-                .write_service(
-                    &mut write_half,
-                    &ServiceMessage::AgentCommandResult {
-                        request_id,
-                        result: AgentCommandResult::Text("matched".into()),
-                    },
-                )
-                .await
-                .unwrap();
+            ServiceMessageWrite {
+                codec: ServiceCodec::default(),
+                writer: &mut write_half,
+                message: &ServiceMessage::AgentCommandResult {
+                    request_id: AgentRequestId::new(),
+                    result: AgentCommandResult::Text("stale".into()),
+                },
+            }
+            .await
+            .unwrap();
+            ServiceMessageWrite {
+                codec: ServiceCodec::default(),
+                writer: &mut write_half,
+                message: &ServiceMessage::AgentCommandResult {
+                    request_id,
+                    result: AgentCommandResult::Text("matched".into()),
+                },
+            }
+            .await
+            .unwrap();
 
-            let second = ServiceCodec::default()
-                .read_client(&mut reader)
-                .await
-                .unwrap()
-                .unwrap();
+            let second = ServiceClientRead {
+                codec: ServiceCodec::default(),
+                reader: &mut reader,
+            }
+            .await
+            .unwrap()
+            .unwrap();
             let ClientMessage::AgentQuery { request_id, .. } = second else {
                 panic!("expected AgentQuery");
             };
-            ServiceCodec::default()
-                .write_service(
-                    &mut write_half,
-                    &ServiceMessage::AgentQueryResult(AgentQueryResult {
-                        request_id,
-                        content: "query-ok".into(),
-                        is_error: false,
-                        image: None,
-                    }),
-                )
-                .await
-                .unwrap();
+            ServiceMessageWrite {
+                codec: ServiceCodec::default(),
+                writer: &mut write_half,
+                message: &ServiceMessage::AgentQueryResult(AgentQueryResult {
+                    request_id,
+                    content: "query-ok".into(),
+                    is_error: false,
+                    image: None,
+                }),
+            }
+            .await
+            .unwrap();
         });
 
         let stream = SocketConnectFuture::from(sock.as_path()).0.await.unwrap();
-        let peer = crate::service_peer::LocalPeer::inspect(&stream, None).unwrap();
+        let peer = LocalPeer::try_from((&stream, None)).unwrap();
         let SplitLocalSocket(reader, writer) = SplitLocalSocket::from(stream);
         let connection = ServiceConnection::from_parts(peer, reader, writer);
 
         let timeout = Duration::from_secs(5);
-        let cmd = ServiceRpc::command_on(
-            &connection,
-            AgentRequest::try_from(AgentPayload(&AgentListCommands)).unwrap(),
-            None,
+        let cmd = ServiceRpcConnectionCommand {
+            connection: &connection,
+            request: AgentRequest::try_from(AgentPayload(&AgentListCommands)).unwrap(),
+            anchor: None,
             timeout,
-        )
+        }
         .await
         .unwrap();
         assert_eq!(cmd, AgentCommandResult::Text("matched".into()));
 
-        let query = ServiceRpc::query_on(
-            &connection,
-            AgentRequest::try_from(AgentPayload(&AgentListCommands)).unwrap(),
+        let query = ServiceRpcConnectionQuery {
+            connection: &connection,
+            query: AgentRequest::try_from(AgentPayload(&AgentListCommands)).unwrap(),
             timeout,
-        )
+        }
         .await
         .unwrap();
         assert_eq!(query.content, "query-ok");

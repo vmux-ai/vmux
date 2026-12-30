@@ -235,13 +235,15 @@ impl Extend<DomRequest> for &RequestQueue {
     }
 }
 
-impl RequestQueue {
-    pub(crate) fn take(&self) -> Vec<QueuedDomRequest> {
-        let Ok(mut queued) = self.queued.try_borrow_mut() else {
-            return Vec::new();
+pub(crate) struct TakenDomRequests(pub(crate) Vec<QueuedDomRequest>);
+
+impl From<&RequestQueue> for TakenDomRequests {
+    fn from(queue: &RequestQueue) -> Self {
+        let Ok(mut queued) = queue.queued.try_borrow_mut() else {
+            return Self(Vec::new());
         };
 
-        mem::take(&mut *queued)
+        Self(mem::take(&mut *queued))
     }
 }
 

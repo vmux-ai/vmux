@@ -83,7 +83,7 @@ fn address_background_and_navigation_buttons_have_independent_click_events() {
     let provided = clicks.clone();
     let mut page = PageDom::mount(
         ClickableAddress,
-        crate::Instance::from(move |scope: crate::PageScope<'_>| scope.provide(provided)),
+        crate::Instance::from(move |scope: crate::PageScope<'_>| (&scope).extend([provided])),
     );
     let initial = page.dom.rebuild_to_vec();
     let background = initial
@@ -160,7 +160,7 @@ fn full_rebuild_releases_the_previous_component_scopes() {
     let mut page = PageDom::mount(
         Tracked,
         crate::Instance::from(move |scope: crate::PageScope<'_>| {
-            scope.provide(provided.clone());
+            (&scope).extend([provided.clone()]);
         }),
     );
     page.rebuild();
@@ -177,12 +177,12 @@ fn full_rebuild_releases_the_previous_component_scopes() {
 fn document_recovery_reapplies_the_latest_instance_context() {
     let mut page = PageDom::mount(
         InstanceContext,
-        crate::Instance::from(|scope: crate::PageScope<'_>| scope.provide("first".to_string())),
+        crate::Instance::from(|scope: crate::PageScope<'_>| (&scope).extend(["first".to_string()])),
     );
     page.rebuild();
     page.flushed();
     page.update_instance(crate::Instance::from(|scope: crate::PageScope<'_>| {
-        scope.provide("updated".to_string());
+        (&scope).extend(["updated".to_string()]);
     }));
     let recovered = page.rebuild();
 
@@ -266,12 +266,12 @@ fn a_controlled_field_carries_its_new_value_to_the_document() {
 fn updating_an_instance_renders_again_without_rebuilding_the_dom() {
     let mut page = PageDom::mount(
         InstanceContext,
-        crate::Instance::from(|scope: crate::PageScope<'_>| scope.provide("first".to_string())),
+        crate::Instance::from(|scope: crate::PageScope<'_>| (&scope).extend(["first".to_string()])),
     );
     page.rebuild();
     page.flushed();
     page.update_instance(crate::Instance::from(|scope: crate::PageScope<'_>| {
-        scope.provide("second".to_string())
+        (&scope).extend(["second".to_string()])
     }));
 
     let batch = page.render().expect("the changed context dirties the page");

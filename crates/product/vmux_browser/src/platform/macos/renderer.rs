@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -20,7 +21,8 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_page::{
-    Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewSet, WryWebViews,
+    Appearance, PageSurfaceAppearance, PlatformWebView, WebViewDomFlush, WebViewEventDelivered,
+    WebViewFocus, WebViewReload, WryWebView, WryWebViewSet, WryWebViews,
 };
 
 use super::MacosUpdateSet;
@@ -195,7 +197,7 @@ fn hard_reload(
         return;
     }
     if let Some(surface) = views.active.get(&event.webview)
-        && PlatformWebView(&surface.raw).reload_ignore_cache()
+        && WebViewReload::from(PlatformWebView(&surface.raw)).0
     {
         commands
             .entity(event.webview)
@@ -264,7 +266,7 @@ fn render(
         if ready_spares.contains(event.0) {
             continue;
         }
-        surface.flush_dom();
+        let _ = WebViewDomFlush::from(surface);
     }
 }
 
@@ -277,7 +279,7 @@ fn focus(
     for request in requested.read() {
         let accepted = match (attempts.get(request.attempt), views.as_deref()) {
             (Ok(attempt), Some(views)) => match views.active.get(&attempt.surface) {
-                Some(surface) => PlatformWebView(&surface.raw).take_first_responder(),
+                Some(surface) => WebViewFocus::from(PlatformWebView(&surface.raw)).0,
                 None => false,
             },
             _ => false,
@@ -328,8 +330,12 @@ fn forward_host_emit(
         return;
     }
     let delivered = match host_emit.typed_payload() {
-        Some(typed) if surface.deliver_typed(host_emit.id(), typed) => true,
-        _ => surface.deliver(host_emit.id(), host_emit.payload()),
+        Some(typed)
+            if WebViewEventDelivered::from((surface, host_emit.id(), typed as &dyn Any)).0 =>
+        {
+            true
+        }
+        _ => WebViewEventDelivered::from((surface, host_emit.id(), host_emit.payload())).0,
     };
     if delivered {
         host_emit.mark_delivered();

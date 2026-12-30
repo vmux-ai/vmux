@@ -238,7 +238,7 @@ impl IntoFuture for CatalogRequest {
             .await
             .map_err(|_| "ACP session/list timed out".to_string())?;
             let _ = time::timeout(SHUTDOWN_TIMEOUT, async {
-                let _ = process.group.kill();
+                let _ = <()>::try_from(&process.group);
                 let _ = process.child.kill().await;
             })
             .await;

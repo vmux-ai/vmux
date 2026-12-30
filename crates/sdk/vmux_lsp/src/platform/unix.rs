@@ -1,6 +1,6 @@
-use std::process::Command;
+use std::process::{Command, Output};
 
-use vmux_job::process::{BoundedOutput, BoundedProcess};
+use vmux_job::process::BoundedProcess;
 
 use super::{LinterOutput, LinterRunSpec, LspServerCommand, LspServerCommandSpec};
 
@@ -16,9 +16,9 @@ impl From<LspServerCommandSpec<'_>> for LspServerCommand {
 impl From<LinterRunSpec> for LinterOutput {
     fn from(spec: LinterRunSpec) -> Self {
         Self(
-            BoundedProcess::run_output(spec.command, spec.timeout, spec.max_output_bytes)
+            BoundedProcess::try_from((spec.command, spec.timeout, spec.max_output_bytes))
                 .ok()
-                .map(BoundedOutput::into_std_output),
+                .map(|process| Output::from(process.0)),
         )
     }
 }

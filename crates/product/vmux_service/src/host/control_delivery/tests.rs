@@ -9,7 +9,7 @@ use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_flag::clock::ClockPlugin;
 use vmux_flag::flag::Context;
 use vmux_test::TempDir;
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::CheckedServiceConnect;
 use vmux_transport::{Executor, Wake};
 
 use super::super::server::{
@@ -151,9 +151,11 @@ impl Fixture {
         self.sender.world_mut().entity_mut(self.provider).despawn();
         self.sender.update();
         let requirement = CodeRequirement::for_binary(&self.binary).unwrap();
-        let connection = ServiceConnection::connect_checked(&self.socket, &requirement, unsafe {
-            libc::geteuid()
-        })
+        let connection = CheckedServiceConnect {
+            path: &self.socket,
+            requirement: &requirement,
+            uid: unsafe { libc::geteuid() },
+        }
         .await
         .unwrap();
         connection.send(&ClientMessage::Shutdown).await.unwrap();

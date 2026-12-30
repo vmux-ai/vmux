@@ -434,11 +434,15 @@ impl From<(&str, &CancelToken)> for NuConfigPaths {
     fn from((shell, cancel): (&str, &CancelToken)) -> Self {
         let mut command = Command::new(shell);
         command.args(["-c", "[$nu.env-path $nu.config-path] | to text"]);
-        let options = BoundedProcessOptions::new(CAPTURE_TIMEOUT, 16 * 1024)
-            .with_grace(Duration::ZERO)
-            .with_capture_stderr(false)
-            .with_kill_group_on_exit(false);
-        let Ok(output) = BoundedProcess::run(command, options, cancel.checker()) else {
+        let options = BoundedProcessOptions {
+            grace: Duration::ZERO,
+            capture_stderr: false,
+            kill_group_on_exit: false,
+            ..BoundedProcessOptions::from((CAPTURE_TIMEOUT, 16 * 1024))
+        };
+        let Ok(BoundedProcess(output)) =
+            BoundedProcess::try_from((command, options, cancel.checker()))
+        else {
             return Self(None);
         };
         if !output.status.success() {

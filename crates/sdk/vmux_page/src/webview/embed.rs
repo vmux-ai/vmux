@@ -16,7 +16,7 @@ pub struct Embedding {
 }
 
 #[derive(Clone)]
-pub struct LifecycleSink(pub(crate) Rc<dyn Fn(LifecycleUpdate)>);
+pub struct LifecycleSink(pub Rc<dyn Fn(LifecycleUpdate)>);
 
 impl Default for LifecycleSink {
     fn default() -> Self {
@@ -24,90 +24,16 @@ impl Default for LifecycleSink {
     }
 }
 
-impl LifecycleSink {
-    pub fn new(handler: impl Fn(LifecycleUpdate) + 'static) -> Self {
-        Self(Rc::new(handler))
-    }
-}
-
 #[derive(Clone)]
-pub struct Assets(pub(crate) Rc<dyn Fn(&str, AssetReply)>);
-
-impl Assets {
-    pub fn new(handler: impl Fn(&str, AssetReply) + 'static) -> Self {
-        Self(Rc::new(handler))
-    }
-}
+pub struct Assets(pub Rc<dyn Fn(&str, AssetReply)>);
 
 #[derive(Clone)]
 pub struct Outbox {
-    send: Rc<dyn Fn(&str, &[u8], u64, u64) -> Result<(), EventListenerError>>,
-    on_page: Option<Rc<dyn Fn(&str)>>,
-    on_title: Option<Rc<dyn Fn(&str)>>,
-    on_favicon: Option<Rc<dyn Fn(&str)>>,
-    pub(crate) on_console: Option<Rc<dyn Fn(&str, &str)>>,
-}
-
-impl Outbox {
-    pub fn new(
-        send: impl Fn(&str, &[u8], u64, u64) -> Result<(), EventListenerError> + 'static,
-    ) -> Self {
-        Self {
-            send: Rc::new(send),
-            on_page: None,
-            on_title: None,
-            on_favicon: None,
-            on_console: None,
-        }
-    }
-
-    pub fn with_page(mut self, handler: impl Fn(&str) + 'static) -> Self {
-        self.on_page = Some(Rc::new(handler));
-        self
-    }
-
-    pub fn with_title(mut self, handler: impl Fn(&str) + 'static) -> Self {
-        self.on_title = Some(Rc::new(handler));
-        self
-    }
-
-    pub fn with_favicon(mut self, handler: impl Fn(&str) + 'static) -> Self {
-        self.on_favicon = Some(Rc::new(handler));
-        self
-    }
-
-    pub fn with_console(mut self, handler: impl Fn(&str, &str) + 'static) -> Self {
-        self.on_console = Some(Rc::new(handler));
-        self
-    }
-
-    pub fn send(
-        &self,
-        id: &str,
-        bytes: &[u8],
-        navigation_revision: u64,
-        ipc_epoch: u64,
-    ) -> Result<(), EventListenerError> {
-        (self.send)(id, bytes, navigation_revision, ipc_epoch)
-    }
-
-    pub fn set_page(&self, url: &str) {
-        if let Some(handler) = &self.on_page {
-            handler(url);
-        }
-    }
-
-    pub fn set_title(&self, title: &str) {
-        if let Some(handler) = &self.on_title {
-            handler(title);
-        }
-    }
-
-    pub fn set_favicon(&self, url: &str) {
-        if let Some(handler) = &self.on_favicon {
-            handler(url);
-        }
-    }
+    pub send: Rc<dyn Fn(&str, &[u8], u64, u64) -> Result<(), EventListenerError>>,
+    pub on_page: Option<Rc<dyn Fn(&str)>>,
+    pub on_title: Option<Rc<dyn Fn(&str)>>,
+    pub on_favicon: Option<Rc<dyn Fn(&str)>>,
+    pub on_console: Option<Rc<dyn Fn(&str, &str)>>,
 }
 
 pub struct AssetReply(wry::RequestAsyncResponder);
@@ -118,28 +44,37 @@ impl From<wry::RequestAsyncResponder> for AssetReply {
     }
 }
 
-impl AssetReply {
-    pub fn respond(self, status: u16, mime: &str, body: Vec<u8>) {
+#[derive(Clone, Copy)]
+pub struct AssetResponse;
+
+impl From<(AssetReply, &str)> for AssetResponse {
+    fn from((reply, reason): (AssetReply, &str)) -> Self {
+        let response = Response::builder()
+            .status(500)
+            .header(CONTENT_TYPE, "text/plain")
+            .body(reason.as_bytes().to_vec())
+            .expect("a literal status and body always build");
+        reply.0.respond(response);
+        Self
+    }
+}
+
+impl From<(AssetReply, u16, &str, Vec<u8>)> for AssetResponse {
+    fn from((reply, status, mime, body): (AssetReply, u16, &str, Vec<u8>)) -> Self {
         let built = Response::builder()
             .status(status)
             .header(CONTENT_TYPE, mime)
             .header("x-content-type-options", "nosniff")
             .body(body);
         match built {
-            Ok(response) => self.0.respond(response),
+            Ok(response) => {
+                reply.0.respond(response);
+                Self
+            }
             Err(error) => {
                 tracing::error!("vmux_page: an asset response would not build: {error}");
-                self.fail("response invalid");
+                Self::from((reply, "response invalid"))
             }
         }
-    }
-
-    pub fn fail(self, reason: &str) {
-        let response = Response::builder()
-            .status(500)
-            .header(CONTENT_TYPE, "text/plain")
-            .body(reason.as_bytes().to_vec())
-            .expect("a literal status and body always build");
-        self.0.respond(response);
     }
 }

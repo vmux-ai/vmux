@@ -12,7 +12,7 @@ use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_flag::clock::ClockPlugin;
 use vmux_flag::flag::{Details, Reason, Source};
 use vmux_test::TempDir;
-use vmux_transport::service::{RemoteDriverHandle, ServiceConnection};
+use vmux_transport::service::{CheckedServiceConnect, RemoteDriverHandle, ServiceConnection};
 use vmux_transport::service_peer::CodeRequirement;
 
 use super::*;
@@ -67,10 +67,13 @@ impl Fixture {
             "fixture must register a real remote runtime before connecting"
         );
         let requirement = CodeRequirement::for_binary(&binary).unwrap();
-        let connection =
-            ServiceConnection::connect_checked(&socket, &requirement, unsafe { libc::geteuid() })
-                .await
-                .unwrap();
+        let connection = CheckedServiceConnect {
+            path: &socket,
+            requirement: &requirement,
+            uid: unsafe { libc::geteuid() },
+        }
+        .await
+        .unwrap();
         Self {
             app,
             root,
@@ -193,7 +196,7 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(paths.state(), b"enabled\n").unwrap();
-    let device_id = vmux_transport::DeviceId::new(uuid::Uuid::new_v4().to_string());
+    let device_id = vmux_transport::DeviceId::from(uuid::Uuid::new_v4().to_string());
     let _ = AccountRelayCredentialWritten::try_from((
         paths.relay_assertion().as_path(),
         &device_id,
@@ -290,7 +293,7 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(paths.state(), b"enabled\n").unwrap();
-    let device_id = vmux_transport::DeviceId::new(uuid::Uuid::new_v4().to_string());
+    let device_id = vmux_transport::DeviceId::from(uuid::Uuid::new_v4().to_string());
     let _ = AccountRelayCredentialWritten::try_from((
         paths.relay_assertion().as_path(),
         &device_id,

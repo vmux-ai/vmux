@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, On};
-use vmux_vm::{EngineClient, Owner};
+use vmux_vm::{EngineShutdown, EngineStartup, Owner, Status};
 
 use crate::platform::EngineLogs;
 
@@ -58,8 +58,7 @@ fn stop(trigger: On<Stop>, mut commands: Commands) {
             stopping: true,
         }),
         work: move |_, _| {
-            let client = EngineClient::new(settings);
-            client.stop().map(|()| Stopped(client.status()))
+            EngineShutdown::try_from(&settings).map(|_| Stopped(Status::from(&settings)))
         },
         result: PhantomData::<Stopped>,
     });
@@ -73,7 +72,7 @@ fn inspect(trigger: On<Inspect>, mut commands: Commands) {
         target: request.target.clone(),
         name: "container.status",
         mutation: None,
-        work: move |_, _| Ok(StatusRead(EngineClient::new(settings).status())),
+        work: move |_, _| Ok(StatusRead(Status::from(&settings))),
         result: PhantomData::<StatusRead>,
     });
 }
@@ -102,7 +101,9 @@ fn configure(trigger: On<Configure>, mut commands: Commands) {
             starting: false,
             stopping: false,
         }),
-        work: move |_, _| EngineClient::new(settings).configure().map(Configured),
+        work: move |_, _| {
+            EngineStartup::try_from(&settings).map(|configured| Configured(configured.0))
+        },
         result: PhantomData::<Configured>,
     });
 }

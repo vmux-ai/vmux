@@ -25,7 +25,8 @@ use super::RegularReadFlags;
 use super::unix::UnixRegularReadFlags;
 use super::{
     ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebViewUrl, PlatformDocumentUrl,
-    WebViewRuntimeReady,
+    WebViewAppearance, WebViewCornerRadius, WebViewFocus, WebViewFocusRing, WebViewOpacity,
+    WebViewPresentationSettled, WebViewReload, WebViewRuntimeReady, WebViewSiblingOrder,
 };
 use crate::webview::{Appearance, SiblingOrder};
 
@@ -140,59 +141,67 @@ impl From<MacosWebView<'_>> for () {
     }
 }
 
-impl MacosWebView<'_> {
-    pub fn reload_ignore_cache(&self) -> bool {
-        unsafe { self.0.webview().reloadFromOrigin().is_some() }
+impl From<MacosWebView<'_>> for WebViewReload {
+    fn from(view: MacosWebView<'_>) -> Self {
+        Self(unsafe { view.0.webview().reloadFromOrigin().is_some() })
     }
+}
 
-    pub fn presentation_settled(&self, expected_opacity: f32) -> bool {
-        let wk = self.0.webview();
+impl From<(MacosWebView<'_>, f32)> for WebViewPresentationSettled {
+    fn from((view, expected_opacity): (MacosWebView<'_>, f32)) -> Self {
+        let wk = view.0.webview();
         let view: &NSView = &wk;
         if view.window().is_none() || view.isHidden() {
-            return false;
+            return Self(false);
         }
         let Some(layer) = view.layer() else {
-            return false;
+            return Self(false);
         };
         let Some(presented) = (unsafe { layer.presentationLayer() }) else {
-            return false;
+            return Self(false);
         };
         let model = layer.frame();
         let actual = presented.frame();
-        PresentedLayer {
-            frame: [
-                actual.origin.x,
-                actual.origin.y,
-                actual.size.width,
-                actual.size.height,
-            ],
-            opacity: presented.opacity(),
-        } == PresentedLayer {
-            frame: [
-                model.origin.x,
-                model.origin.y,
-                model.size.width,
-                model.size.height,
-            ],
-            opacity: expected_opacity,
-        }
+        Self(
+            PresentedLayer {
+                frame: [
+                    actual.origin.x,
+                    actual.origin.y,
+                    actual.size.width,
+                    actual.size.height,
+                ],
+                opacity: presented.opacity(),
+            } == PresentedLayer {
+                frame: [
+                    model.origin.x,
+                    model.origin.y,
+                    model.size.width,
+                    model.size.height,
+                ],
+                opacity: expected_opacity,
+            },
+        )
     }
+}
 
-    pub fn set_opacity(&self, opacity: f32) {
-        let wk = self.0.webview();
+impl From<(MacosWebView<'_>, f32)> for WebViewOpacity {
+    fn from((view, opacity): (MacosWebView<'_>, f32)) -> Self {
+        let wk = view.0.webview();
         let view: &NSView = &wk;
         view.setWantsLayer(true);
-        let Some(layer) = view.layer() else {
-            return;
-        };
-        layer.setOpacity(opacity.clamp(0.0, 1.0));
+        if let Some(layer) = view.layer() {
+            layer.setOpacity(opacity.clamp(0.0, 1.0));
+        }
+        Self
     }
+}
 
-    pub fn order_among_siblings(&self, order: SiblingOrder) {
-        let wk = self.0.webview();
+impl From<(MacosWebView<'_>, SiblingOrder)> for WebViewSiblingOrder {
+    fn from((view, order): (MacosWebView<'_>, SiblingOrder)) -> Self {
+        let wk = view.0.webview();
         let view: &NSView = &wk;
         let Some(parent) = (unsafe { view.superview() }) else {
-            return;
+            return Self;
         };
         let subviews = parent.subviews();
         let occupant = match order {
@@ -200,22 +209,25 @@ impl MacosWebView<'_> {
             SiblingOrder::Back => subviews.firstObject(),
         };
         if occupant.is_some_and(|held| ptr::eq(&*held, view)) {
-            return;
+            return Self;
         }
         let mode = match order {
             SiblingOrder::Front => NSWindowOrderingMode::Above,
             SiblingOrder::Back => NSWindowOrderingMode::Below,
         };
         parent.addSubview_positioned_relativeTo(view, mode, None);
+        Self
     }
+}
 
-    pub fn set_corner_radius(&self, radius: f64, all_corners: bool) {
-        let wk = self.0.webview();
+impl From<(MacosWebView<'_>, f64, bool)> for WebViewCornerRadius {
+    fn from((view, radius, all_corners): (MacosWebView<'_>, f64, bool)) -> Self {
+        let wk = view.0.webview();
         let view: &NSView = &wk;
         view.setWantsLayer(true);
         let Some(layer) = view.layer() else {
             warn!("vmux_page: the view has no layer, its corners will stay square");
-            return;
+            return Self;
         };
         let all = CACornerMask::LayerMinXMinYCorner
             | CACornerMask::LayerMaxXMinYCorner
@@ -229,19 +241,22 @@ impl MacosWebView<'_> {
         layer.setCornerRadius(radius.max(0.0));
         layer.setMasksToBounds(true);
         layer.setMaskedCorners(if all_corners { all } else { bottom });
+        Self
     }
+}
 
-    pub fn set_focus_ring(&self, width: f64, color_rgb: [f32; 3]) {
-        let wk = self.0.webview();
+impl From<(MacosWebView<'_>, f64, [f32; 3])> for WebViewFocusRing {
+    fn from((view, width, color_rgb): (MacosWebView<'_>, f64, [f32; 3])) -> Self {
+        let wk = view.0.webview();
         let view: &NSView = &wk;
         view.setWantsLayer(true);
         let Some(layer) = view.layer() else {
             warn!("vmux_page: the view has no layer, it cannot show a focus ring");
-            return;
+            return Self;
         };
         layer.setBorderWidth(width.max(0.0));
         if width <= 0.0 {
-            return;
+            return Self;
         }
         let color = NSColor::colorWithSRGBRed_green_blue_alpha(
             color_rgb[0].clamp(0.0, 1.0) as f64,
@@ -250,15 +265,18 @@ impl MacosWebView<'_> {
             1.0,
         );
         layer.setBorderColor(Some(&color.CGColor()));
+        Self
     }
+}
 
-    pub fn set_appearance(&self, appearance: Appearance, transparent: bool) {
+impl From<(MacosWebView<'_>, Appearance, bool)> for WebViewAppearance {
+    fn from((view, appearance, transparent): (MacosWebView<'_>, Appearance, bool)) -> Self {
         let named = match appearance {
             Appearance::Light => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua }),
             Appearance::Dark => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }),
             Appearance::System => None,
         };
-        let wk = self.0.webview();
+        let wk = view.0.webview();
         let view: &NSView = &wk;
         view.setAppearance(named.as_deref());
         let (red, green, blue, alpha) = if transparent {
@@ -278,25 +296,28 @@ impl MacosWebView<'_> {
             layer.setOpaque(!transparent);
             layer.setBackgroundColor(Some(&color.CGColor()));
         }
+        Self
     }
+}
 
-    pub fn take_first_responder(&self) -> bool {
-        let wk = self.0.webview();
+impl From<MacosWebView<'_>> for WebViewFocus {
+    fn from(view: MacosWebView<'_>) -> Self {
+        let wk = view.0.webview();
         let view: &NSView = &wk;
         let Some(window) = view.window() else {
-            return false;
+            return Self(false);
         };
         let holds_it = window
             .firstResponder()
             .is_some_and(|current| ptr::eq(&*current as *const _ as *const NSView, view));
         if holds_it {
-            return true;
+            return Self(true);
         }
         let accepted = window.makeFirstResponder(Some(view));
         if !accepted {
             warn!("vmux_page: the window refused first responder, this page cannot be typed in");
         }
-        accepted
+        Self(accepted)
     }
 }
 

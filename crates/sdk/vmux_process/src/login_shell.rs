@@ -279,7 +279,7 @@ impl From<CapturedEnvironment<'_>> for Vec<(String, String)> {
 
 #[derive(Clone, Copy, Debug)]
 pub struct LoginShellEnvironment {
-    pub(crate) entries: &'static [(String, String)],
+    pub entries: &'static [(String, String)],
 }
 
 impl From<&str> for LoginShellEnvironment {
@@ -294,37 +294,24 @@ impl From<(&str, &CancelToken)> for LoginShellEnvironment {
     }
 }
 
-impl Default for LoginShellEnvironment {
-    fn default() -> Self {
-        let shell = ProcessEnvConfig::from(CurrentProcessEnv)
-            .shell
-            .unwrap_or_else(|| "/bin/sh".into());
-        Self::from(shell.as_str())
-    }
-}
-
-impl LoginShellEnvironment {
-    pub fn get(shell: &str) -> &'static [(String, String)] {
-        Self::from(shell).entries
-    }
-
-    pub fn get_cancellable(shell: &str, cancel: &CancelToken) -> &'static [(String, String)] {
-        Self::from((shell, cancel)).entries
-    }
-
-    pub fn prewarm(shell: String) {
-        if CACHE.values.get().is_some() {
-            return;
+impl From<String> for LoginShellEnvironment {
+    fn from(shell: String) -> Self {
+        if let Some(entries) = CACHE.values.get() {
+            return Self { entries };
         }
         let _ = thread::Builder::new()
             .name("login-shell-env-prewarm".to_string())
             .spawn(move || {
                 let _ = Self::from(shell.as_str());
             });
+        Self { entries: &[] }
     }
+}
 
-    pub fn merge(env: &mut Vec<(String, String)>, shell: &str) {
-        env.extend(Self::from(shell).entries.iter().cloned());
+impl From<(&mut Vec<(String, String)>, &str)> for LoginShellEnvironment {
+    fn from((env, shell): (&mut Vec<(String, String)>, &str)) -> Self {
+        let resolved = Self::from(shell);
+        env.extend(resolved.entries.iter().cloned());
         let mut seen = HashSet::new();
         let mut deduped = Vec::with_capacity(env.len());
         for (key, value) in mem::take(env).into_iter().rev() {
@@ -334,24 +321,47 @@ impl LoginShellEnvironment {
         }
         deduped.reverse();
         *env = deduped;
+        resolved
     }
+}
 
-    pub fn apply_isolation(command: &mut Command) {
+impl From<&mut Command> for LoginShellEnvironment {
+    fn from(command: &mut Command) -> Self {
         if vmux_profile::Paths::current().isolates_agent_home() {
-            command
-                .env_clear()
-                .envs(Self::default().entries.iter().cloned());
+            let resolved = Self::default();
+            command.env_clear().envs(resolved.entries.iter().cloned());
+            return resolved;
         }
+        Self { entries: &[] }
     }
+}
 
-    pub fn protect_isolated_configuration(command: &mut Command) {
-        if !vmux_profile::Paths::current().isolates_agent_home() {
-            return;
+#[derive(Clone, Copy, Debug)]
+pub struct IsolatedConfiguration;
+
+impl From<&mut Command> for IsolatedConfiguration {
+    fn from(command: &mut Command) -> Self {
+        if vmux_profile::Paths::current().isolates_agent_home() {
+            let _ = usize::from(IsolatedCommand(
+                command,
+                LoginShellEnvironment::default().entries,
+            ));
         }
-        let _ = usize::from(IsolatedCommand(command, Self::default().entries));
+        Self
     }
+}
 
-    #[cfg(test)]
+impl Default for LoginShellEnvironment {
+    fn default() -> Self {
+        let shell = ProcessEnvConfig::from(CurrentProcessEnv)
+            .shell
+            .unwrap_or_else(|| "/bin/sh".into());
+        Self::from(shell.as_str())
+    }
+}
+
+#[cfg(test)]
+impl LoginShellEnvironment {
     fn capture_via_pty(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
         let cache: &'static EnvironmentCache = Box::leak(Box::new(EnvironmentCache {
             values: OnceLock::new(),
@@ -362,7 +372,6 @@ impl LoginShellEnvironment {
         cache.values.get().cloned()
     }
 
-    #[cfg(test)]
     fn nu_config_paths(shell: &str) -> Option<(String, String)> {
         NuConfigPaths::from((shell, &CancelToken::none())).0
     }

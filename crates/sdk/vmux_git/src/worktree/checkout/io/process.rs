@@ -13,7 +13,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
+use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessError};
 use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 
 use super::PendingIoFilter;
@@ -139,10 +139,12 @@ fn submit_references(
             move |cancel: CancelToken| {
                 let mut command = Command::from(CheckoutStorage(job.directory));
                 command.args(&job.arguments);
-                let options = BoundedProcessOptions::new(Duration::from_secs(5), 2 * 1024 * 1024)
-                    .with_grace(Duration::ZERO);
-                let output = BoundedProcess::run(command, options, cancel.checker())
-                    .map(BoundedOutput::into_std_output)
+                let options = BoundedProcessOptions {
+                    grace: Duration::ZERO,
+                    ..BoundedProcessOptions::from((Duration::from_secs(5), 2 * 1024 * 1024))
+                };
+                let output = BoundedProcess::try_from((command, options, cancel.checker()))
+                    .map(|process| Output::from(process.0))
                     .map_err(|error| match error {
                         ProcessError::OutputLimitExceeded(_) => {
                             "native reference output exceeded its limit".to_string()

@@ -100,17 +100,21 @@ impl CloseCode {
     pub fn as_u32(self) -> u32 {
         self as u32
     }
+}
 
-    pub fn from_u32(code: u32) -> Option<Self> {
+impl TryFrom<u32> for CloseCode {
+    type Error = ();
+
+    fn try_from(code: u32) -> Result<Self, Self::Error> {
         match code {
-            0 => Some(Self::Normal),
-            2 => Some(Self::Unauthorized),
-            3 => Some(Self::RemoteDisabled),
-            4 => Some(Self::ProtocolError),
-            5 => Some(Self::NoSuchDesktop),
-            6 => Some(Self::AtCapacity),
-            7 => Some(Self::Unentitled),
-            _ => None,
+            0 => Ok(Self::Normal),
+            2 => Ok(Self::Unauthorized),
+            3 => Ok(Self::RemoteDisabled),
+            4 => Ok(Self::ProtocolError),
+            5 => Ok(Self::NoSuchDesktop),
+            6 => Ok(Self::AtCapacity),
+            7 => Ok(Self::Unentitled),
+            _ => Err(()),
         }
     }
 }

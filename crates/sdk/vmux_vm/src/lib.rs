@@ -1,9 +1,10 @@
 use std::io;
 
-pub use client::{EngineClient, Owner, Status};
+pub use client::{EngineClient, EngineShutdown, EngineStartup, OwnedShutdown, Owner, Status};
 pub use docker::{
-    Client as DockerClient, Condition as DockerCondition, Container,
-    Dependency as DockerDependency, Port as DockerPort,
+    Client as DockerClient, Condition as DockerCondition, Container, ContainerRemoved,
+    ContainerRestarted, ContainerStopped, Dependency as DockerDependency, Output as ContainerLogs,
+    Port as DockerPort,
 };
 pub use engine::{Engine, EnginePlugin, Failure, Phase};
 use platform::NativeVmRun;
@@ -24,15 +25,13 @@ mod process;
 mod settings;
 mod storage;
 
-pub struct NativeVm(Settings);
+pub struct NativeVm;
 
-impl NativeVm {
-    pub fn new(settings: Settings) -> Self {
-        Self(settings)
-    }
+impl TryFrom<Settings> for NativeVm {
+    type Error = io::Error;
 
-    pub fn run(self) -> io::Result<()> {
-        NativeVmRun::try_from(self.0)?;
-        Ok(())
+    fn try_from(settings: Settings) -> io::Result<Self> {
+        NativeVmRun::try_from(settings)?;
+        Ok(Self)
     }
 }

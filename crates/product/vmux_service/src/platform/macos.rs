@@ -407,7 +407,7 @@ impl TryFrom<()> for CliRemoteList {
         let store = RemoteAuthorizationStore::default();
         let devices = Vec::<AuthorizedDevice>::try_from(&RemoteAuthorizationStoreIo(&store))?;
         for device in devices {
-            println!("{}\t{}", device.id.as_str(), device.authorized_at_unix);
+            println!("{}\t{}", device.id.as_ref(), device.authorized_at_unix);
         }
         Ok(Self(0))
     }
@@ -417,15 +417,15 @@ impl TryFrom<&str> for CliRemoteRevoke {
     type Error = io::Error;
 
     fn try_from(client_id: &str) -> io::Result<Self> {
-        let client_id = DeviceId::new(client_id);
+        let client_id = DeviceId::from(client_id);
         let store = RemoteAuthorizationStore::default();
         let io = RemoteAuthorizationStoreIo(&store);
         let revoked = RevokeDeviceFn::from(&io)(&client_id)?;
         if revoked {
-            println!("revoked {}", client_id.as_str());
+            println!("revoked {}", client_id.as_ref());
             Ok(Self(0))
         } else {
-            eprintln!("device not found: {}", client_id.as_str());
+            eprintln!("device not found: {}", client_id.as_ref());
             Ok(Self(1))
         }
     }

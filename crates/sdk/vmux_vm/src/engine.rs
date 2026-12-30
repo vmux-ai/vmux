@@ -1,6 +1,7 @@
 use std::io;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process;
+use std::process::{self, Command};
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -80,9 +81,9 @@ struct Published(State);
 
 pub(crate) struct StateFile<'a>(pub(crate) &'a Path);
 
-impl StateFile<'_> {
-    pub(crate) fn path(self) -> PathBuf {
-        self.0.join("engine-state.json")
+impl From<StateFile<'_>> for PathBuf {
+    fn from(file: StateFile<'_>) -> Self {
+        file.0.join("engine-state.json")
     }
 }
 
@@ -117,17 +118,12 @@ pub(crate) struct Deadline(pub(crate) Instant);
 #[derive(Component)]
 struct ResultSink(Sender<io::Result<()>>);
 
-pub(crate) struct Runtime {
-    settings: Settings,
-    helper: PathBuf,
-}
+pub(crate) struct Runtime;
 
-impl Runtime {
-    pub(crate) fn new(settings: Settings, helper: PathBuf) -> Self {
-        Self { settings, helper }
-    }
+impl TryFrom<(Settings, PathBuf)> for Runtime {
+    type Error = io::Error;
 
-    pub(crate) fn run(self) -> io::Result<()> {
+    fn try_from((settings, helper): (Settings, PathBuf)) -> io::Result<Self> {
         let (sender, receiver) = channel();
         let mut app = App::new();
         app.add_plugins((
@@ -138,8 +134,8 @@ impl Runtime {
         let mut engine = app.world_mut().spawn((
             Name::new("Container engine"),
             Engine,
-            self.settings,
-            Launch(self.helper),
+            settings,
+            Launch(helper),
             Phase::Created,
             Deadline(Instant::now() + Duration::from_secs(240)),
             ResultSink(sender),
@@ -148,7 +144,8 @@ impl Runtime {
             engine.insert(ApplicationOwner(owner));
         }
         app.run();
-        receiver.recv().map_err(io::Error::other)?
+        receiver.recv().map_err(io::Error::other)??;
+        Ok(Self)
     }
 }
 
@@ -170,12 +167,12 @@ fn initialize(
         if *phase != Phase::Created {
             continue;
         }
-        if let Err(error) = SettingsIo::validate(&mut settings) {
+        if let Err(error) = SettingsIo::try_from(&mut *settings) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
         }
-        let lease = match Lease::new(&settings.directory, "engine.lock") {
+        let lease = match Lease::try_from((settings.directory.as_path(), "engine.lock")) {
             Ok(lease) => lease,
             Err(error)
                 if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline.0 =>
@@ -189,18 +186,18 @@ fn initialize(
             }
         };
         commands.entity(entity).insert(lease);
-        let process_fs = ProcessFs::new(&settings.directory);
-        if let Err(error) = process_fs.retired() {
+        let process_fs = ProcessFs::from(&settings.directory);
+        if let Err(error) = <()>::try_from(&process_fs) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
         }
-        if let Err(error) = SettingsIo::clean_sockets(&settings) {
+        if let Err(error) = SettingsIo::try_from(SettingsPaths::from(&*settings)) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
         }
-        if let Err(error) = SettingsIo::save(&settings) {
+        if let Err(error) = SettingsIo::try_from(&*settings) {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
@@ -211,7 +208,7 @@ fn initialize(
             owner: owner.map(|owner| owner.0.clone()),
         });
         if let Err(error) = vmux_path::AtomicFile::write_encoded(
-            StateFile(&settings.directory).path(),
+            PathBuf::from(StateFile(&settings.directory)),
             &published.0,
             serde_json::to_vec,
         )
@@ -224,15 +221,19 @@ fn initialize(
             continue;
         }
         commands.entity(entity).insert(published);
-        let network = ProcessFs::reserve_loopback_port().and_then(|ssh_port| {
-            Process::new(
-                LocalCommand::command(process_fs.named_helper(&launcher.0, " - Network")?)
+        let network = TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .map(|addr| addr.port())
+            .and_then(|ssh_port| {
+                let helper =
+                    ProcessFs::try_from((&process_fs, launcher.0.as_path(), " - Network"))?.0;
+                let mut command = Command::from(LocalCommand(helper));
+                command
                     .arg("network")
                     .arg(settings.directory.join("settings.ron"))
-                    .arg(ssh_port.to_string()),
-                true,
-            )
-        });
+                    .arg(ssh_port.to_string());
+                Process::try_from((&mut command, true))
+            });
         match network {
             Ok(process) => {
                 *phase = Phase::NetworkStarting;
@@ -267,9 +268,9 @@ fn launch(
             continue;
         }
         let configuration = settings.directory.join("settings.ron");
-        let machine = ProcessFs::new(&settings.directory)
-            .named_helper(&launcher.0, " - Linux")
-            .and_then(|helper| {
+        let process_fs = ProcessFs::from(&settings.directory);
+        let machine = ProcessFs::try_from((&process_fs, launcher.0.as_path(), " - Linux"))
+            .and_then(|ProcessFs(helper)| {
                 let mut command = MachineCommand::try_from((
                     helper.as_path(),
                     settings,
@@ -277,7 +278,7 @@ fn launch(
                 ))?
                 .0;
                 command.env("VMUX_ENGINE_PARENT", process::id().to_string());
-                Process::new(&mut command, false)
+                Process::try_from((&mut command, false))
             });
         match machine {
             Ok(process) => {
@@ -361,8 +362,8 @@ fn retire(
         if let Some(terminating) = terminating {
             if Instant::now() >= terminating.0 {
                 let result = if process.supervised {
-                    ProcessGroup::of(process.child.id())
-                        .and_then(|group| group.kill())
+                    ProcessGroup::try_from(process.child.id())
+                        .and_then(|group| <()>::try_from(&group))
                         .and_then(|()| process.child.wait().map(|_| ()))
                 } else {
                     let kill = match process.child.try_wait() {
@@ -435,7 +436,7 @@ fn finish(
             continue;
         }
         let cleanup = if lease.is_some() {
-            SettingsIo::clean_sockets(settings)
+            SettingsIo::try_from(SettingsPaths::from(settings)).map(|_| ())
         } else {
             Ok(())
         };
@@ -495,7 +496,7 @@ fn publish(
         }
         let published = Published(state);
         if let Err(error) = vmux_path::AtomicFile::write_encoded(
-            StateFile(&settings.directory).path(),
+            PathBuf::from(StateFile(&settings.directory)),
             &published.0,
             serde_json::to_vec,
         )
@@ -535,7 +536,7 @@ mod tests {
     use vmux_test::{Driver, TempDir};
 
     use super::*;
-    use crate::EngineClient;
+    use crate::Status;
 
     struct Fixture {
         app: App,
@@ -546,9 +547,9 @@ mod tests {
     impl Fixture {
         fn new(phase: Phase, deadline: Instant) -> Self {
             let directory = TempDir::new("vm").unwrap();
-            let mut settings = Settings::new(directory.join("engine"), directory.path());
-            SettingsIo::validate(&mut settings).unwrap();
-            let lease = Lease::new(&settings.directory, "engine.lock").unwrap();
+            let mut settings = Settings::from((directory.join("engine"), directory.path()));
+            SettingsIo::try_from(&mut settings).unwrap();
+            let lease = Lease::try_from((settings.directory.as_path(), "engine.lock")).unwrap();
             let mut app = App::new();
             app.add_plugins(EnginePlugin);
             let engine = app
@@ -577,7 +578,7 @@ mod tests {
                 Network,
                 Name::new("Test network"),
                 ChildOf(self.engine),
-                Process::new(&mut command, false).unwrap(),
+                Process::try_from((&mut command, false)).unwrap(),
             ));
         }
 
@@ -588,7 +589,7 @@ mod tests {
                 Machine,
                 Name::new("Test machine"),
                 ChildOf(self.engine),
-                Process::new(&mut command, false).unwrap(),
+                Process::try_from((&mut command, false)).unwrap(),
             ));
         }
 
@@ -615,10 +616,10 @@ mod tests {
     #[test]
     fn startup_retries_a_probe_lease_and_requires_ownership_publication_before_launch() {
         let directory = TempDir::new("vm").unwrap();
-        let mut settings = Settings::new(directory.join("engine"), directory.path());
-        SettingsIo::validate(&mut settings).unwrap();
+        let mut settings = Settings::from((directory.join("engine"), directory.path()));
+        SettingsIo::try_from(&mut settings).unwrap();
         fs::create_dir(settings.directory.join("engine-state.json")).unwrap();
-        let lease = Lease::new(&settings.directory, "engine.lock").unwrap();
+        let lease = Lease::try_from((settings.directory.as_path(), "engine.lock")).unwrap();
         let mut app = App::new();
         app.add_plugins(EnginePlugin);
         let engine = app
@@ -672,7 +673,7 @@ mod tests {
             .get::<Settings>(fixture.engine)
             .unwrap()
             .clone();
-        let status = EngineClient::new(settings).status();
+        let status = Status::from(&settings);
         assert!(!status.running);
         assert_eq!(status.phase, Phase::Failed);
         assert!(status.failure.unwrap().contains("network helper exited"));
@@ -700,7 +701,7 @@ mod tests {
             .spawn((
                 Network,
                 ChildOf(fixture.engine),
-                Process::new(&mut command, true).unwrap(),
+                Process::try_from((&mut command, true)).unwrap(),
             ))
             .id();
         fixture.app.update();

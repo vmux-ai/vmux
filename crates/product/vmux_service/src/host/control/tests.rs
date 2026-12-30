@@ -16,7 +16,7 @@ use vmux_flag::clock::ClockPlugin;
 use vmux_flag::flag;
 use vmux_test::TempDir;
 use vmux_transport::Executor;
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::{CheckedServiceConnect, ServiceConnection};
 use vmux_transport::service_peer::CodeRequirement;
 
 struct Fixture {
@@ -68,10 +68,13 @@ impl Fixture {
         ));
         app.update();
         let requirement = CodeRequirement::for_binary(&binary).unwrap();
-        let connection =
-            ServiceConnection::connect_checked(&socket, &requirement, unsafe { libc::geteuid() })
-                .await
-                .unwrap();
+        let connection = CheckedServiceConnect {
+            path: &socket,
+            requirement: &requirement,
+            uid: unsafe { libc::geteuid() },
+        }
+        .await
+        .unwrap();
         Self {
             app,
             connection: Arc::new(connection),
@@ -100,11 +103,12 @@ impl Fixture {
     async fn replace_connection(&mut self) -> Arc<ServiceConnection> {
         let binary = env::current_exe().unwrap();
         let requirement = CodeRequirement::for_binary(&binary).unwrap();
-        let connection = ServiceConnection::connect_checked(
-            &self._directory.path().join("service.sock"),
-            &requirement,
-            unsafe { libc::geteuid() },
-        )
+        let socket = self._directory.path().join("service.sock");
+        let connection = CheckedServiceConnect {
+            path: &socket,
+            requirement: &requirement,
+            uid: unsafe { libc::geteuid() },
+        }
         .await
         .unwrap();
         mem::replace(&mut self.connection, Arc::new(connection))

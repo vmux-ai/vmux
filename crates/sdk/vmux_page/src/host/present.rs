@@ -13,6 +13,8 @@ use super::native;
 use super::{
     BackendMode, HostedPage, PageAppearance, PageBounds, PageHostSet, PageLifecycle, PageRoot,
 };
+#[cfg(native_host)]
+use crate::WebViewDomFlush;
 
 pub(super) struct PageHostPresentPlugin;
 
@@ -124,7 +126,7 @@ fn render(
     #[cfg(native_host)]
     if mode.0 {
         for view in views.active.values() {
-            view.flush_dom();
+            let _ = WebViewDomFlush::from(view);
         }
     }
     let _ = &mode;

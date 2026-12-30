@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use bounded::BoundedRunner;
 #[cfg(target_os = "linux")]
 use libc::c_uint;
-pub use process_group::ProcessGroup;
+pub use process_group::{ProcessAlive, ProcessGroup};
 
 use crate::handle::{BoundedProcessOptions, ProcessError};
 
@@ -19,8 +19,10 @@ pub struct Descriptors {
     fallback_limit: i32,
 }
 
-impl Descriptors {
-    pub fn isolate(command: &mut Command) -> io::Result<()> {
+impl TryFrom<&mut Command> for Descriptors {
+    type Error = io::Error;
+
+    fn try_from(command: &mut Command) -> io::Result<Self> {
         let limit = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) };
         let spec = Self {
             fallback_limit: if limit < 0 {
@@ -56,7 +58,7 @@ impl Descriptors {
                 Ok(())
             });
         }
-        Ok(())
+        Ok(spec)
     }
 }
 
@@ -77,22 +79,22 @@ impl From<BoundedOutput> for Output {
     }
 }
 
-impl BoundedOutput {
-    pub fn into_std_output(self) -> Output {
-        self.into()
-    }
-}
-
 pub struct OwnedProcessGroup {
     child: process_group::ChildHandle,
 }
 
-impl OwnedProcessGroup {
-    pub fn spawn(command: &mut Command) -> io::Result<Self> {
-        Self::new(command, Duration::from_millis(50))
-    }
+impl TryFrom<&mut Command> for OwnedProcessGroup {
+    type Error = io::Error;
 
-    pub(super) fn new(command: &mut Command, grace: Duration) -> io::Result<Self> {
+    fn try_from(command: &mut Command) -> io::Result<Self> {
+        Self::try_from((command, Duration::from_millis(50)))
+    }
+}
+
+impl TryFrom<(&mut Command, Duration)> for OwnedProcessGroup {
+    type Error = io::Error;
+
+    fn try_from((command, grace): (&mut Command, Duration)) -> io::Result<Self> {
         command.process_group(0);
         let child = command.spawn()?;
         Ok(Self {
@@ -119,67 +121,75 @@ impl From<Child> for OwnedProcessGroup {
     }
 }
 
+impl AsMut<Child> for OwnedProcessGroup {
+    fn as_mut(&mut self) -> &mut Child {
+        self.child.child.as_mut().expect("owned child taken")
+    }
+}
+
 pub struct OwnedProcessGroupIo {
     reap_group: bool,
 }
 
-impl OwnedProcessGroupIo {
-    pub fn child_mut(group: &mut OwnedProcessGroup) -> &mut Child {
-        group.child.child.as_mut().expect("owned child taken")
-    }
-
-    pub fn kill_and_reap(group: &mut OwnedProcessGroup) {
+impl From<&mut OwnedProcessGroup> for OwnedProcessGroupIo {
+    fn from(group: &mut OwnedProcessGroup) -> Self {
         let io = Self { reap_group: true };
         if io.reap_group {
             let _ = bool::from(&mut group.child);
         }
+        io
     }
 }
 
-pub struct BoundedProcess {
-    options: BoundedProcessOptions,
-}
+#[derive(Debug)]
+pub struct BoundedProcess(pub BoundedOutput);
 
-impl BoundedProcess {
-    pub fn run_output(
-        command: Command,
-        timeout: Duration,
-        max_output_bytes: usize,
-    ) -> Result<BoundedOutput, ProcessError> {
-        Self::run(
+impl TryFrom<(Command, Duration, usize)> for BoundedProcess {
+    type Error = ProcessError;
+
+    fn try_from(
+        (command, timeout, max_output_bytes): (Command, Duration, usize),
+    ) -> Result<Self, Self::Error> {
+        Self::try_from((
             command,
-            BoundedProcessOptions::new(timeout, max_output_bytes),
+            BoundedProcessOptions::from((timeout, max_output_bytes)),
             || false,
-        )
+        ))
     }
+}
 
-    pub fn run(
-        command: Command,
-        options: BoundedProcessOptions,
-        is_canceled: impl Fn() -> bool,
-    ) -> Result<BoundedOutput, ProcessError> {
+impl<F: Fn() -> bool> TryFrom<(Command, BoundedProcessOptions, F)> for BoundedProcess {
+    type Error = ProcessError;
+
+    fn try_from(
+        (command, options, is_canceled): (Command, BoundedProcessOptions, F),
+    ) -> Result<Self, Self::Error> {
         if is_canceled() {
             return Err(ProcessError::Canceled);
         }
-        let process = Self { options };
-        BoundedRunner::try_from((command, process.options))?.run(is_canceled)
+        BoundedOutput::try_from((BoundedRunner::try_from((command, options))?, is_canceled))
+            .map(Self)
     }
 }
 
 pub(super) struct Deadline(Option<Instant>);
 
-impl Deadline {
-    pub(super) fn after(duration: Duration) -> Self {
+impl From<Duration> for Deadline {
+    fn from(duration: Duration) -> Self {
         Self(Instant::now().checked_add(duration))
     }
+}
 
-    pub(super) fn reached(&self) -> bool {
-        self.0.is_some_and(|limit| Instant::now() >= limit)
+impl From<&Deadline> for bool {
+    fn from(deadline: &Deadline) -> Self {
+        deadline.0.is_some_and(|limit| Instant::now() >= limit)
     }
+}
 
-    pub(super) fn remaining(&self, cap: Duration) -> Duration {
-        self.0.map_or(cap, |limit| {
-            limit.saturating_duration_since(Instant::now()).min(cap)
-        })
+impl From<&Deadline> for Option<Duration> {
+    fn from(deadline: &Deadline) -> Self {
+        deadline
+            .0
+            .map(|limit| limit.saturating_duration_since(Instant::now()))
     }
 }

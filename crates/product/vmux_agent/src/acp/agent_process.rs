@@ -16,9 +16,9 @@ impl TryFrom<&mut Command> for AgentProcess {
     fn try_from(command: &mut Command) -> io::Result<Self> {
         command.kill_on_drop(true);
         let _ = AgentProcessGroup::from(command.as_std_mut());
-        Descriptors::isolate(command.as_std_mut())?;
+        Descriptors::try_from(command.as_std_mut())?;
         let child = command.spawn()?;
-        let group = ProcessGroup::of(
+        let group = ProcessGroup::try_from(
             child
                 .id()
                 .ok_or_else(|| io::Error::other("missing child PID"))?,
@@ -29,7 +29,7 @@ impl TryFrom<&mut Command> for AgentProcess {
 
 impl Drop for AgentProcess {
     fn drop(&mut self) {
-        let _ = self.group.kill();
+        let _ = <()>::try_from(&self.group);
     }
 }
 

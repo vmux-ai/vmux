@@ -17,7 +17,7 @@ use vmux_job::{
     JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_transport::SingleWorkerRuntime;
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::{CheckedServiceConnect, ServiceConnection};
 use vmux_transport::service_peer::CodeRequirement;
 
 pub(super) struct ControlDeliveryJobsPlugin;
@@ -115,15 +115,15 @@ fn submit_connect(
             Lane::Long,
             move |_| {
                 let result = (|| -> Result<Arc<Connection>, String> {
-                    let runtime = SingleWorkerRuntime::new().map_err(|error| error.to_string())?;
+                    let runtime = SingleWorkerRuntime::default();
                     let service = runtime.block_on(async {
                         time::timeout(
                             job.timeout,
-                            ServiceConnection::connect_checked(
-                                &job.socket,
-                                &job.requirement,
-                                job.uid,
-                            ),
+                            CheckedServiceConnect {
+                                path: &job.socket,
+                                requirement: &job.requirement,
+                                uid: job.uid,
+                            },
                         )
                         .await
                         .map_err(|_| "Control connect timed out".to_string())?

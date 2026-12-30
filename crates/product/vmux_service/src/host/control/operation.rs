@@ -84,8 +84,8 @@ fn hello(
             if owner.parent() != daemon.parent()
                 || !ok
                 || task.0.as_ref().is_none_or(|handle| handle.is_finished())
-                || peer.0.uid() != policy.uid
-                || !peer.0.verified_code()
+                || peer.0.uid != policy.uid
+                || !peer.0.verified_code
             {
                 return Err(CredentialOutcome::Refused);
             }
@@ -174,8 +174,8 @@ fn offer(
             if owner.parent() != daemon.parent()
                 || !ok
                 || task.0.as_ref().is_none_or(|handle| handle.is_finished())
-                || peer.0.uid() != policy.uid
-                || !peer.0.verified_code()
+                || peer.0.uid != policy.uid
+                || !peer.0.verified_code
             {
                 return Err(CredentialOutcome::Refused);
             }
@@ -292,8 +292,8 @@ fn withdraw(
             if owner.parent() != daemon.parent()
                 || !ok
                 || task.0.as_ref().is_none_or(|handle| handle.is_finished())
-                || peer.0.uid() != policy.uid
-                || !peer.0.verified_code()
+                || peer.0.uid != policy.uid
+                || !peer.0.verified_code
             {
                 return Err(CredentialOutcome::Refused);
             }
