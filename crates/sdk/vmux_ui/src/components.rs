@@ -277,7 +277,13 @@ mod naming_policy {
             let Some(head) = signature.split_once('{').map(|(head, _)| head) else {
                 continue;
             };
-            if !head.contains("-> Element") {
+            let returns_element = head.split("-> Element").skip(1).any(|after| {
+                after
+                    .chars()
+                    .next()
+                    .is_none_or(|c| !c.is_alphanumeric() && c != '_')
+            });
+            if !returns_element {
                 continue;
             }
             let mut attr_depth = 0i32;
