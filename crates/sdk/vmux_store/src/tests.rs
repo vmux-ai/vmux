@@ -367,7 +367,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     for _ in 0..5 {
         clock.advance(Duration::from_millis(400));
-        app.world_mut().trigger(Dirty::<NoteStore>::new());
+        app.world_mut().trigger(Dirty::<NoteStore>::default());
         app.update();
     }
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 3);

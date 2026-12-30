@@ -69,12 +69,6 @@ pub enum AutoSaveSet {
 #[vmux_macro::phantom_default(clone, copy)]
 pub struct Dirty<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
 
-impl<S: Send + Sync + 'static> Dirty<S> {
-    pub fn new() -> Self {
-        Self(PhantomData)
-    }
-}
-
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct StorePath(pub PathBuf);
 
@@ -124,16 +118,6 @@ impl AutoSavePolicy {
         }
     }
 
-    pub const fn with_debounce(mut self, debounce: Duration) -> Self {
-        self.debounce = debounce;
-        self
-    }
-
-    pub const fn with_periodic(mut self, periodic: Option<Duration>) -> Self {
-        self.periodic = periodic;
-        self
-    }
-
     pub const fn with_retry(mut self, retry: BackoffPolicy) -> Self {
         self.retry = retry;
         self
@@ -144,12 +128,6 @@ impl AutoSavePolicy {
 #[require(State, AutoSavePolicy)]
 #[vmux_macro::phantom_default(clone, copy)]
 pub struct AutoSave<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
-
-impl<S: Send + Sync + 'static> AutoSave<S> {
-    pub fn new() -> Self {
-        Self(PhantomData)
-    }
-}
 
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct AutoSavePaused;
@@ -162,18 +140,6 @@ pub struct StoreWriteRequest<S: Send + Sync + 'static> {
     pub revision: u64,
     pub flush: bool,
     marker: PhantomData<fn() -> S>,
-}
-
-impl<S: Send + Sync + 'static> StoreWriteRequest<S> {
-    pub fn new(entity: Entity, path: PathBuf, revision: u64, flush: bool) -> Self {
-        Self {
-            entity,
-            path,
-            revision,
-            flush,
-            marker: PhantomData,
-        }
-    }
 }
 
 #[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
@@ -425,12 +391,13 @@ fn dispatch<S: Send + Sync + 'static>(
             Debounce<(DebounceTag, S)>,
             Deadline<(PeriodicTag, S)>,
         )>();
-        commands.trigger(StoreWriteRequest::<S>::new(
+        commands.trigger(StoreWriteRequest::<S> {
             entity,
-            path.0.clone(),
+            path: path.0.clone(),
             revision,
-            false,
-        ));
+            flush: false,
+            marker: PhantomData,
+        });
     }
 }
 
@@ -529,11 +496,12 @@ fn flush_on_exit<S: Send + Sync + 'static>(
             Deadline<(PeriodicTag, S)>,
             RetryBackoff<(RetryTag, S)>,
         )>();
-        commands.trigger(StoreWriteRequest::<S>::new(
+        commands.trigger(StoreWriteRequest::<S> {
             entity,
-            path.0.clone(),
+            path: path.0.clone(),
             revision,
-            true,
-        ));
+            flush: true,
+            marker: PhantomData,
+        });
     }
 }

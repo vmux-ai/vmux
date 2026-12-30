@@ -70,14 +70,17 @@ fn transferring_a_surface_between_windows_keeps_its_native_first_responder() {
         .unwrap();
     apply_step(
         &mut previous,
-        HostFocusIntent::windowed(surface),
+        HostFocusIntent {
+            kind: HostFocusTarget::Windowed,
+            entity: Some(surface),
+        },
         true,
         None,
         Some(surface),
     );
     let (_, release) = apply_step(
         &mut previous,
-        HostFocusIntent::winit_host(),
+        HostFocusIntent::default(),
         false,
         None,
         Some(surface),
@@ -91,7 +94,10 @@ fn transferring_a_surface_between_windows_keeps_its_native_first_responder() {
         .unwrap();
     if let (Some(surface), _) = apply_step(
         &mut selected,
-        HostFocusIntent::windowed(surface),
+        HostFocusIntent {
+            kind: HostFocusTarget::Windowed,
+            entity: Some(surface),
+        },
         true,
         Some(observed_focus),
         Some(surface),
@@ -119,7 +125,10 @@ fn existing_windows_keep_independent_native_focus_handoffs() {
     app.update();
     apply_step(
         &mut app.world_mut().get_mut::<WindowedFocus>(first).unwrap(),
-        HostFocusIntent::layout_view(),
+        HostFocusIntent {
+            kind: HostFocusTarget::LayoutView,
+            entity: None,
+        },
         false,
         None,
         None,
@@ -127,7 +136,10 @@ fn existing_windows_keep_independent_native_focus_handoffs() {
     assert_eq!(
         apply_step(
             &mut app.world_mut().get_mut::<WindowedFocus>(second).unwrap(),
-            HostFocusIntent::windowed(second_page),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(second_page)
+            },
             true,
             None,
             None,
@@ -138,7 +150,10 @@ fn existing_windows_keep_independent_native_focus_handoffs() {
     assert_eq!(
         apply_step(
             &mut app.world_mut().get_mut::<WindowedFocus>(first).unwrap(),
-            HostFocusIntent::windowed(first_page),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(first_page)
+            },
             true,
             Some(true),
             None,
@@ -149,7 +164,10 @@ fn existing_windows_keep_independent_native_focus_handoffs() {
     assert_eq!(
         apply_step(
             &mut app.world_mut().get_mut::<WindowedFocus>(second).unwrap(),
-            HostFocusIntent::windowed(second_page),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(second_page)
+            },
             true,
             Some(true),
             None,
@@ -166,7 +184,13 @@ fn web_child_of_active_stack_intends_windowed() {
     let page = app.world_mut().spawn((Browser, ChildOf(stack))).id();
     FocusFixture::set_focus(&mut app, stack);
     app.update();
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::windowed(page));
+    assert_eq!(
+        FocusFixture::intent(&app),
+        HostFocusIntent {
+            kind: HostFocusTarget::Windowed,
+            entity: Some(page)
+        }
+    );
 }
 
 #[test]
@@ -179,7 +203,7 @@ fn blocked_surface_cannot_own_native_focus() {
 
     app.update();
 
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::winit_host());
+    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::default());
 }
 
 #[test]
@@ -195,7 +219,7 @@ fn incoming_surface_cannot_own_native_focus_before_handoff() {
 
     app.update();
 
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::winit_host());
+    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::default());
 }
 
 #[test]
@@ -210,7 +234,10 @@ fn terminal_child_of_active_stack_intends_its_own_view() {
     app.update();
     assert_eq!(
         FocusFixture::intent(&app),
-        HostFocusIntent::hosted_pane(terminal)
+        HostFocusIntent {
+            kind: HostFocusTarget::HostedPane,
+            entity: Some(terminal)
+        }
     );
 }
 
@@ -218,7 +245,7 @@ fn terminal_child_of_active_stack_intends_its_own_view() {
 fn no_active_stack_intends_winit_host() {
     let mut app = FocusFixture::app();
     app.update();
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::winit_host());
+    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::default());
 }
 
 #[test]
@@ -275,7 +302,7 @@ fn open_osr_command_bar_reclaims_winit_host_focus() {
     ));
     FocusFixture::set_focus(&mut app, stack);
     app.update();
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::winit_host());
+    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::default());
 }
 
 #[test]
@@ -299,7 +326,13 @@ fn open_windowed_command_bar_takes_native_focus() {
 
     app.update();
 
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::windowed(modal));
+    assert_eq!(
+        FocusFixture::intent(&app),
+        HostFocusIntent {
+            kind: HostFocusTarget::Windowed,
+            entity: Some(modal)
+        }
+    );
 }
 
 #[test]
@@ -324,7 +357,13 @@ fn revealing_windowed_command_bar_keeps_focus_off_the_page() {
 
     app.update();
 
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::windowed(modal));
+    assert_eq!(
+        FocusFixture::intent(&app),
+        HostFocusIntent {
+            kind: HostFocusTarget::Windowed,
+            entity: Some(modal)
+        }
+    );
 }
 
 #[test]
@@ -345,7 +384,7 @@ fn revealing_osr_command_bar_keeps_focus_off_the_page() {
 
     app.update();
 
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::winit_host());
+    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::default());
 }
 
 #[test]
@@ -356,7 +395,13 @@ fn bookmark_text_input_gives_the_caret_to_the_layout_view() {
     app.world_mut().spawn((LayoutCef, BookmarkTextInputActive));
     FocusFixture::set_focus(&mut app, stack);
     app.update();
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::layout_view());
+    assert_eq!(
+        FocusFixture::intent(&app),
+        HostFocusIntent {
+            kind: HostFocusTarget::LayoutView,
+            entity: None
+        }
+    );
 }
 
 #[test]
@@ -368,7 +413,13 @@ fn bookmark_context_menu_gives_the_caret_to_the_layout_view() {
         .spawn((LayoutCef, BookmarkContextMenuActive));
     FocusFixture::set_focus(&mut app, stack);
     app.update();
-    assert_eq!(FocusFixture::intent(&app), HostFocusIntent::layout_view());
+    assert_eq!(
+        FocusFixture::intent(&app),
+        HostFocusIntent {
+            kind: HostFocusTarget::LayoutView,
+            entity: None
+        }
+    );
 }
 
 #[test]
@@ -389,7 +440,10 @@ fn an_overlay_the_layout_page_draws_leaves_the_caret_with_the_layout_view() {
 
     assert_eq!(
         FocusFixture::intent(&app),
-        HostFocusIntent::layout_view(),
+        HostFocusIntent {
+            kind: HostFocusTarget::LayoutView,
+            entity: None
+        },
         "focusing the overlay's own webview takes the responder off the surface showing the field"
     );
 }
@@ -405,7 +459,10 @@ fn windowed_focus_target_focuses_available_target_once() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(webview),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview)
+            },
             true,
             None,
             None
@@ -417,7 +474,10 @@ fn windowed_focus_target_focuses_available_target_once() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(webview),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview)
+            },
             true,
             None,
             None
@@ -439,7 +499,10 @@ fn windowed_focus_target_refocuses_after_browser_reappears() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(webview),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview)
+            },
             true,
             None,
             None
@@ -450,7 +513,10 @@ fn windowed_focus_target_refocuses_after_browser_reappears() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(webview),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview)
+            },
             false,
             None,
             None
@@ -462,7 +528,10 @@ fn windowed_focus_target_refocuses_after_browser_reappears() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(webview),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview)
+            },
             true,
             None,
             None
@@ -483,7 +552,10 @@ fn windowed_focus_target_recovers_lost_native_focus() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(webview),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview)
+            },
             true,
             Some(false),
             None
@@ -504,7 +576,10 @@ fn windowed_focus_target_preserves_held_native_focus() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(webview),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview)
+            },
             true,
             Some(true),
             None
@@ -526,7 +601,10 @@ fn windowed_focus_target_focuses_changed_target() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(next),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(next)
+            },
             true,
             Some(false),
             None
@@ -549,7 +627,10 @@ fn leaving_the_layout_view_refocuses_the_pane_despite_cef_claiming_focus() {
     assert_eq!(
         apply_step(
             &mut focus,
-            HostFocusIntent::windowed(webview),
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview)
+            },
             true,
             Some(true),
             None
@@ -567,7 +648,7 @@ fn windowed_focus_target_clears_cache_for_winit_host() {
     };
 
     assert_eq!(
-        apply_step(&mut focus, HostFocusIntent::winit_host(), false, None, None).0,
+        apply_step(&mut focus, HostFocusIntent::default(), false, None, None).0,
         None
     );
     assert_eq!(focus.surface, None);
@@ -581,7 +662,7 @@ fn windowed_focus_target_clears_cache_when_unmanaged() {
     };
 
     assert_eq!(
-        apply_step(&mut focus, HostFocusIntent::winit_host(), false, None, None).0,
+        apply_step(&mut focus, HostFocusIntent::default(), false, None, None).0,
         None
     );
     assert_eq!(focus.surface, None);

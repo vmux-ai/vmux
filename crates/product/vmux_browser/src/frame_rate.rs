@@ -269,26 +269,6 @@ fn request_layout_frame_burst(
     }
 }
 
-#[derive(Clone, Copy)]
-struct LayoutFrameRatePolicy {
-    last_input: Option<Instant>,
-    dragging: bool,
-}
-
-impl LayoutFrameRatePolicy {
-    fn rate(self, now: Instant) -> i32 {
-        if self.dragging
-            || self.last_input.is_some_and(|last| {
-                now.saturating_duration_since(last) < LayoutFrameRateState::INPUT_BURST
-            })
-        {
-            LayoutFrameRateState::LAYOUT_ACTIVE
-        } else {
-            LayoutFrameRateState::LAYOUT_IDLE
-        }
-    }
-}
-
 fn record_keyboard_activity(
     mut key_events: PopulatedMessageReader<KeyboardInput>,
     pointers: Query<(), (With<PointerState>, With<WindowPointerRegions>)>,
@@ -382,12 +362,12 @@ fn sync_layout_cef(
             state.dragging_layout = false;
         }
         let latest = state.last_input.max(state.last_emit);
-        let target = if focused {
-            LayoutFrameRatePolicy {
-                last_input: latest,
-                dragging: state.dragging_layout,
-            }
-            .rate(now)
+        let active_burst = state.dragging_layout
+            || latest.is_some_and(|last| {
+                now.saturating_duration_since(last) < LayoutFrameRateState::INPUT_BURST
+            });
+        let target = if focused && active_burst {
+            LayoutFrameRateState::LAYOUT_ACTIVE
         } else {
             LayoutFrameRateState::LAYOUT_IDLE
         };
@@ -425,43 +405,6 @@ mod tests {
 
     #[vmux_api::host_event(Default, version = 11)]
     struct LayoutUiState;
-
-    #[test]
-    fn layout_frame_rate_bursts_after_input() {
-        let now = Instant::now();
-        assert_eq!(
-            LayoutFrameRatePolicy {
-                last_input: None,
-                dragging: false,
-            }
-            .rate(now),
-            LayoutFrameRateState::LAYOUT_IDLE
-        );
-        assert_eq!(
-            LayoutFrameRatePolicy {
-                last_input: Some(now),
-                dragging: false,
-            }
-            .rate(now),
-            LayoutFrameRateState::LAYOUT_ACTIVE
-        );
-        assert_eq!(
-            LayoutFrameRatePolicy {
-                last_input: None,
-                dragging: true,
-            }
-            .rate(now),
-            LayoutFrameRateState::LAYOUT_ACTIVE
-        );
-        assert_eq!(
-            LayoutFrameRatePolicy {
-                last_input: Some(now - LayoutFrameRateState::INPUT_BURST),
-                dragging: false,
-            }
-            .rate(now),
-            LayoutFrameRateState::LAYOUT_IDLE
-        );
-    }
 
     #[test]
     fn layout_host_emit_requests_frame_burst() {

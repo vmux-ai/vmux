@@ -10,7 +10,12 @@ impl<'a> TryFrom<(&ExtensionModel, &str, &'a ExtensionCallerContext)> for Valida
     fn try_from(
         (model, extension_id, caller): (&ExtensionModel, &str, &'a ExtensionCallerContext),
     ) -> Result<Self, Self::Error> {
-        if caller.extension_id() != extension_id || caller.context_id().is_empty() {
+        let context_id = match caller {
+            ExtensionCallerContext::ServiceWorker { context_id, .. }
+            | ExtensionCallerContext::ExtensionPage { context_id, .. }
+            | ExtensionCallerContext::ContentScript { context_id, .. } => context_id.as_str(),
+        };
+        if caller.extension_id() != extension_id || context_id.is_empty() {
             return Err(ExtensionApiError::new(
                 "invalid_context",
                 "extension caller context is not authorized",

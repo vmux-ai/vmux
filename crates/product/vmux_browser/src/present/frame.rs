@@ -1,12 +1,10 @@
 use crate::HostedPageLifecycle;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_math::prelude::*;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_cef::prelude::{BinIpcSurfaceGeneration, Browsers, set_windowed_interactive};
 use vmux_contract::layout::stack::ActiveStack;
 use vmux_contract::layout::surface::{SurfaceBlocked, SurfacePaintReady, SurfacePresentationReady};
-use vmux_contract::layout::tab::Layer;
 use vmux_contract::layout::{LayoutSettings, PendingWebviewReveal};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{PageMetadata, PageTransition};
@@ -126,13 +124,15 @@ pub(crate) struct PaneFrame {
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct AllCorners(pub(crate) bool);
 
-impl PaneFrame {
-    pub(super) fn from_windowed(frame: WindowedFrameRect, scale: f32) -> Option<Self> {
+impl TryFrom<(WindowedFrameRect, f32)> for PaneFrame {
+    type Error = ();
+
+    fn try_from((frame, scale): (WindowedFrameRect, f32)) -> Result<Self, Self::Error> {
         if !scale.is_finite() || scale <= 0.0 {
-            return None;
+            return Err(());
         }
 
-        Some(Self {
+        Ok(Self {
             left: frame.left / scale,
             top: frame.top / scale,
             width: frame.width / scale,
@@ -148,43 +148,8 @@ pub(super) enum HiddenWebviewSizing {
     Collapse,
 }
 
-impl HiddenWebviewSizing {
-    pub(super) fn windowed_frame(rect: &ComputedNode) -> Option<WindowedFrameRect> {
-        let node = vmux_flex::NodeRect::from(rect);
-        if node.is_empty() {
-            return None;
-        }
-        let min = node.min();
-        Some(WindowedFrameRect {
-            left: min.x,
-            top: min.y,
-            width: rect.size.x,
-            height: rect.size.y,
-        })
-    }
-
-    pub(super) fn z_position(layout_captures_pointer: bool, presentation: Layer) -> f64 {
-        if layout_captures_pointer {
-            return 0.0;
-        }
-        match presentation {
-            Layer::Retained => 600.0,
-            Layer::Incoming => 400.0,
-            Layer::Current => 500.0,
-            Layer::Hidden => 0.0,
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn should_hide_windowed(
-        was_visible: bool,
-        was_raised: bool,
-        newly_windowed: bool,
-    ) -> bool {
-        was_visible || !was_raised || newly_windowed
-    }
-
-    pub(super) fn classify(renderable: bool, under_inactive_tab: bool) -> Self {
+impl From<(bool, bool)> for HiddenWebviewSizing {
+    fn from((renderable, under_inactive_tab): (bool, bool)) -> Self {
         if renderable {
             Self::Render
         } else if under_inactive_tab {
@@ -193,15 +158,16 @@ impl HiddenWebviewSizing {
             Self::Collapse
         }
     }
+}
 
-    pub(super) fn is_renderable(
-        size_px: Vec2,
-        visibility: Option<&Visibility>,
-        pending_reveal: bool,
+#[cfg(test)]
+impl HiddenWebviewSizing {
+    pub(super) fn should_hide_windowed(
+        was_visible: bool,
+        was_raised: bool,
+        newly_windowed: bool,
     ) -> bool {
-        (pending_reveal || !matches!(visibility, Some(Visibility::Hidden)))
-            && size_px.x > 0.0
-            && size_px.y > 0.0
+        was_visible || !was_raised || newly_windowed
     }
 }
 

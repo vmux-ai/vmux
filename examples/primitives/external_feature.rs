@@ -19,7 +19,10 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
-            CompositionPlugin(Profile::new("headless").permission("data.write")),
+            CompositionPlugin(Profile {
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            }),
             FeaturePlugin::<StorageFeature>::from_manifest(
                 FeatureManifest::try_parse(StorageFeature::SOURCE).unwrap(),
             ),

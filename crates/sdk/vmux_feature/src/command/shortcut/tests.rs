@@ -288,8 +288,8 @@ fn web_code_round_trips_through_resolve_key() {
         "F9",
         "F12",
     ] {
-        let key = ResolvedKey::parse(name).expect("table key resolves").key;
-        assert_eq!(KeymapFixture::combo(key).code(), name);
+        let key = ResolvedKey::try_from(name).expect("table key resolves").key;
+        assert_eq!(format!("{:?}", KeymapFixture::combo(key).key), name);
     }
 }
 
@@ -354,9 +354,7 @@ fn the_claimed_set_follows_the_context() {
     );
 
     let codes = |context: &KeyContext| -> Vec<String> {
-        let mut codes: Vec<String> = keymap
-            .in_context(context)
-            .claims()
+        let mut codes: Vec<String> = KeyClaimsUiState::from(&keymap.in_context(context))
             .keys
             .into_iter()
             .map(|claimed| claimed.code)
@@ -385,7 +383,10 @@ fn a_binding_on_an_unknown_command_claims_nothing() {
         }],
     );
 
-    assert_eq!(keymap.in_context(KeyContext::NONE).claims().keys, vec![]);
+    assert_eq!(
+        KeyClaimsUiState::from(&keymap.in_context(KeyContext::NONE)).keys,
+        vec![]
+    );
 }
 
 #[test]
@@ -455,9 +456,7 @@ fn the_spaces_page_resolves_every_chord_it_hands_over() {
             .expect("a bound chord is claimable")
             .0;
         assert!(
-            keymap
-                .in_context(&on_spaces)
-                .claims()
+            KeyClaimsUiState::from(&keymap.in_context(&on_spaces))
                 .keys
                 .contains(&claimed),
             "{pressed:?} is bound but never claimed, so the page would never hand it over"
@@ -506,7 +505,7 @@ mod display_tests {
             },
         );
 
-        assert_eq!(shortcut.display(), "⌃B, ⌥←");
+        assert_eq!(shortcut.to_string(), "⌃B, ⌥←");
     }
 }
 

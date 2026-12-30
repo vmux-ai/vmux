@@ -84,36 +84,6 @@ pub struct HostFocusIntent {
     pub entity: Option<Entity>,
 }
 
-impl HostFocusIntent {
-    pub fn windowed(entity: Entity) -> Self {
-        Self {
-            kind: HostFocusTarget::Windowed,
-            entity: Some(entity),
-        }
-    }
-
-    pub fn hosted_pane(entity: Entity) -> Self {
-        Self {
-            kind: HostFocusTarget::HostedPane,
-            entity: Some(entity),
-        }
-    }
-
-    pub fn layout_view() -> Self {
-        Self {
-            kind: HostFocusTarget::LayoutView,
-            entity: None,
-        }
-    }
-
-    pub fn winit_host() -> Self {
-        Self {
-            kind: HostFocusTarget::WinitHost,
-            entity: None,
-        }
-    }
-}
-
 fn compute_intent(
     focus: FocusedStack,
     child_of_q: Query<&ChildOf>,
@@ -160,11 +130,17 @@ fn compute_intent(
         },
     ) {
         if shown_inline {
-            HostFocusIntent::layout_view()
+            HostFocusIntent {
+                kind: HostFocusTarget::LayoutView,
+                entity: None,
+            }
         } else if windowed {
-            HostFocusIntent::windowed(modal)
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(modal),
+            }
         } else {
-            HostFocusIntent::winit_host()
+            HostFocusIntent::default()
         }
     } else if layout_keyboard_q.iter().any(|(_, host)| match host {
         Some(host) => focused_window
@@ -172,7 +148,10 @@ fn compute_intent(
             .is_none_or(|focused| focused == host.0),
         None => true,
     }) {
-        HostFocusIntent::layout_view()
+        HostFocusIntent {
+            kind: HostFocusTarget::LayoutView,
+            entity: None,
+        }
     } else {
         let active = focus.stack.and_then(|stack| {
             content_q.iter().find(|&webview| {
@@ -184,9 +163,15 @@ fn compute_intent(
         });
         let is_hosted = active.is_some_and(|webview| hosted.contains(webview));
         match active {
-            Some(webview) if is_hosted => HostFocusIntent::hosted_pane(webview),
-            Some(webview) => HostFocusIntent::windowed(webview),
-            None => HostFocusIntent::winit_host(),
+            Some(webview) if is_hosted => HostFocusIntent {
+                kind: HostFocusTarget::HostedPane,
+                entity: Some(webview),
+            },
+            Some(webview) => HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(webview),
+            },
+            None => HostFocusIntent::default(),
         }
     };
     if **intent != next {
@@ -291,7 +276,7 @@ fn apply_windowed(
         *focus = if Some(window) == active_window {
             WindowedFocus::from((*focus, intent, has_browser, has_native_focus, selected))
         } else {
-            WindowedFocus::from((*focus, HostFocusIntent::winit_host(), false, None, selected))
+            WindowedFocus::from((*focus, HostFocusIntent::default(), false, None, selected))
         };
         if let Some(previous) = focus.pending_release.take() {
             browsers.set_windowed_focus(&previous, false);

@@ -11,7 +11,7 @@ use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{
     DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite, clipboard::Clipboard,
 };
-use vmux_feature::command::{KeyCombo, Keymap, Modifiers};
+use vmux_feature::command::{KeyCombo, KeyLabel, Keymap, Modifiers};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::bundles::{OscTitleChanged, ProcessExitedEvent, RestartPty};
@@ -255,7 +255,7 @@ fn send_prefix(
                 ..Default::default()
             },
         });
-    let label = leader.key_label();
+    let label = KeyLabel(leader.key).to_string();
     let base = if leader.modifiers.ctrl {
         match label.as_bytes() {
             [b @ b'A'..=b'Z'] => Some(b - b'A' + 1),

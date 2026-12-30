@@ -28,8 +28,9 @@ pub use runtime::{
     ReadCommandRequests, WriteCommandBarSnapshots, WriteCommandRequests,
 };
 pub use shortcut::{
-    Binding, ChordLookup, ChordMatch, ClaimedCombo, KeyCombo, KeyContext, Keymap, KeymapConflict,
-    KeymapTable, KeymapView, Modifiers, NormalizedWhen, ResolvedKey, Shortcut, Source, When,
+    Binding, ChordLookup, ChordMatch, ClaimedCombo, KeyCombo, KeyContext, KeyLabel, Keymap,
+    KeymapConflict, KeymapTable, KeymapView, Modifiers, NormalizedWhen, ResolvedKey, Shortcut,
+    Source, When,
 };
 pub use vmux_macro::command;
 

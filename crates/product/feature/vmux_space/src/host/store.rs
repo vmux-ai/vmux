@@ -88,7 +88,7 @@ impl Plugin for WorkspaceStorePlugin {
 }
 
 fn forward_dirty(_: On<StoreDirty>, mut commands: Commands) {
-    commands.trigger(Dirty::<WorkspaceStore>::new());
+    commands.trigger(Dirty::<WorkspaceStore>::default());
 }
 
 #[derive(Component)]

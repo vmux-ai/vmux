@@ -67,7 +67,8 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
             ];
 
             pub fn url() -> &'static str {
-                Self::__vmux_binding().declaration().expect("valid page selector").url.as_str()
+                <&'static ::vmux_feature::manifest::Page>::try_from(&Self::__vmux_binding())
+                    .expect("valid page selector").url.as_str()
             }
 
             #alias_url_for
@@ -75,7 +76,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
             fn __vmux_binding() -> ::vmux_feature::FeaturePageBinding<#owner> {
                 #(Self::__vmux_state::<#states>();)*
                 #(Self::__vmux_event::<#events>();)*
-                ::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, #selector)
+                ::vmux_feature::FeaturePageBinding::from((#owner::MANIFEST, #selector))
             }
 
             fn __vmux_state<S: ::vmux_api::UiState>() {}
@@ -150,11 +151,9 @@ impl From<PageAliases> for (TokenStream, Vec<TokenStream>) {
             .iter()
             .map(|alias| {
                 quote! {
-                    #alias => ::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, Some(#alias))
-                        .declaration()
-                        .expect("valid page alias selector")
-                        .url
-                        .as_str(),
+                    #alias => <&'static ::vmux_feature::manifest::Page>::try_from(
+                        &::vmux_feature::FeaturePageBinding::from((#owner::MANIFEST, Some(#alias))),
+                    ).expect("valid page alias selector").url.as_str(),
                 }
             })
             .collect();
@@ -437,7 +436,7 @@ impl From<NativePage> for TokenStream {
                 .iter()
                 .map(|alias| {
                     bind_page(
-                        quote!(::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, Some(#alias))),
+                        quote!(::vmux_feature::FeaturePageBinding::from((#owner::MANIFEST, Some(#alias)))),
                         &template,
                         &permission_slice,
                     )
@@ -480,7 +479,8 @@ fn bind_page(
         let __vmux_binding = #binding;
         ::vmux_feature::ValidPageBinding::try_from((&__vmux_binding, #permissions))
             .expect("valid page binding");
-        let __vmux_declaration = __vmux_binding.declaration().expect("valid page declaration");
+        let __vmux_declaration = <&'static ::vmux_feature::manifest::Page>::try_from(&__vmux_binding)
+            .expect("valid page declaration");
         let __vmux_permissions = <&'static [&'static str]>::try_from(&__vmux_binding)
             .expect("valid page permissions");
         let mut __vmux_page = #template;

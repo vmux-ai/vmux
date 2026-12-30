@@ -108,11 +108,25 @@ impl WindowFrameQueries<'_, '_> {
         (pane_entity, computed)
     }
 
+    pub(super) fn windowed_frame(&self, rect: &ComputedNode) -> Option<WindowedFrameRect> {
+        let node = vmux_flex::NodeRect::from(rect);
+        if node.is_empty() {
+            return None;
+        }
+        let min = node.min();
+        Some(WindowedFrameRect {
+            left: min.x,
+            top: min.y,
+            width: rect.size.x,
+            height: rect.size.y,
+        })
+    }
+
     pub(super) fn header_frame(&self, host_window: Option<Entity>) -> Option<WindowedFrameRect> {
         let host_window = host_window?;
         self.header_rect.iter().find_map(|(header, rect)| {
             (self.hierarchy.get(header) == Some(host_window))
-                .then(|| HiddenWebviewSizing::windowed_frame(rect))
+                .then(|| self.windowed_frame(rect))
                 .flatten()
         })
     }
@@ -407,9 +421,10 @@ fn sync_children_to_ui(
             && !is_cef_ui
             && branch_presentation == PresentationLayer::Hidden;
         let pending_reveal = pending_webview_reveal || pending_command_bar_reveal;
-        let renderable =
-            HiddenWebviewSizing::is_renderable(computed.size, visibility, pending_reveal);
-        let sizing = HiddenWebviewSizing::classify(renderable, under_inactive_tab);
+        let renderable = (pending_reveal || !matches!(visibility, Some(Visibility::Hidden)))
+            && computed.size.x > 0.0
+            && computed.size.y > 0.0;
+        let sizing = HiddenWebviewSizing::from((renderable, under_inactive_tab));
         if sizing != HiddenWebviewSizing::Render {
             let hidden = Vec3::splat(1.0e-6);
             if tf.scale != hidden {

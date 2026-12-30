@@ -4,8 +4,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::CollectionView;
 use vmux_ecs::input::NativeKeyInput;
 use vmux_feature::command::{
-    Binding, CommandDefinition, KeyCombo, KeyContext, Keymap, LocalizedCommandName, Modifiers,
-    ResolvedKey, Shortcut,
+    Binding, CommandDefinition, KeyCombo, KeyContext, KeyLabel, Keymap, LocalizedCommandName,
+    Modifiers, ResolvedKey, Shortcut,
 };
 use vmux_i18n::Locale;
 
@@ -85,19 +85,19 @@ impl
                 definition.id.clone(),
                 LocalizedCommandName::from((&**definition, locale.as_str())).0,
             );
-            let default_label = Binding::shortcut_label(definition);
-            if !default_label.is_empty() {
+            let default_label = definition.shortcut_label.clone().or_else(|| {
+                Vec::<Binding>::from(&**definition)
+                    .first()
+                    .map(|b| b.shortcut.to_string())
+            });
+            if let Some(default_label) = default_label.filter(|label| !label.is_empty()) {
                 default_chords.insert(definition.id.clone(), default_label);
             }
         }
         let customized: HashSet<String> = overrides
-            .map(|doc| {
-                doc.overrides
-                    .iter()
-                    .map(|record| record.command_id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
+            .into_iter()
+            .flat_map(|doc| doc.overrides.iter().map(|r| r.command_id.clone()))
+            .collect();
         let mut catalog_conflicts = CatalogConflicts::from(keymap);
         let mut grouped: BTreeMap<String, BTreeMap<(String, String), Vec<ShortcutBinding>>> =
             BTreeMap::new();
@@ -355,7 +355,7 @@ impl From<&Shortcut> for ShortcutBinding {
             }
         };
         Self {
-            label: shortcut.display(),
+            label: shortcut.to_string(),
             strokes,
             resolves: false,
             contexts: Vec::new(),
@@ -367,8 +367,8 @@ impl From<&Shortcut> for ShortcutBinding {
 impl From<&KeyCombo> for ShortcutStroke {
     fn from(combo: &KeyCombo) -> Self {
         Self {
-            code: combo.code(),
-            label: combo.key_label(),
+            code: format!("{:?}", combo.key),
+            label: KeyLabel(combo.key).to_string(),
             ctrl: combo.modifiers.ctrl,
             shift: combo.modifiers.shift,
             alt: combo.modifiers.alt,
@@ -389,10 +389,12 @@ impl From<&NativeKeyInput> for ShortcutStroke {
             .key
             .map(|key| KeyCombo { key, modifiers })
             .or_else(|| {
-                ResolvedKey::parse(&input.text).map(|key| KeyCombo {
-                    key: key.key,
-                    modifiers,
-                })
+                ResolvedKey::try_from(input.text.as_str())
+                    .ok()
+                    .map(|key| KeyCombo {
+                        key: key.key,
+                        modifiers,
+                    })
             });
         if let Some(combo) = resolved {
             return Self::from(&combo);

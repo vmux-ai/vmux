@@ -8,7 +8,8 @@ use tracing::warn;
 use vmux_ecs::watch::FileWatchPlugin;
 use vmux_feature::command::ResolvedLocale;
 use vmux_feature::settings::{
-    RawRonFields, SettingsPath, SettingsRegistry, SettingsSectionPlugin, SettingsStore,
+    RawRonFields, SettingsPath, SettingsPathStep, SettingsRegistry, SettingsSectionPlugin,
+    SettingsStore,
 };
 pub use vmux_feature::settings::{SettingsDocument, SettingsLoadSet};
 
@@ -155,16 +156,17 @@ impl SettingsPatch {
                 self.path
             ));
         }
-        let mut root = Value::Object(document.values.clone());
-        parsed
-            .set(&mut root, self.value)
-            .map_err(|e| e.to_string())?;
-        let Value::Object(mut candidate) = root else {
-            return Err("settings root must be an object".to_string());
-        };
-        if let Some(top_key) = parsed.top_key() {
+        let mut candidate = SettingsDocument::try_from((&parsed, &*document, self.value))
+            .map_err(|e| e.to_string())?
+            .values;
+        if let Some(SettingsPathStep::Field(top_key)) = parsed.0.first() {
+            let top_key = top_key.as_str();
             for entry in &registry.entries {
-                if !entry.owns_key(top_key) {
+                let owns = match entry.key {
+                    Some(owned) => owned == top_key,
+                    None => entry.root_keys.contains(&top_key),
+                };
+                if !owns {
                     continue;
                 }
                 (entry.validate_and_normalize)(&mut candidate, &self.path)
@@ -210,7 +212,11 @@ impl
             }
         }
         for (key, raw) in extra_ron {
-            if !registry.entries.iter().any(|entry| entry.owns_key(key)) {
+            let key_str = key.as_str();
+            if !registry.entries.iter().any(|entry| match entry.key {
+                Some(owned) => owned == key_str,
+                None => entry.root_keys.contains(&key_str),
+            }) {
                 parts.push(format!("    {key}: {raw},"));
             }
         }
@@ -246,7 +252,11 @@ impl TryFrom<(&SettingsRegistry, &Map<String, Value>, &str)> for SettingsLoadOut
         }
         let mut extra_ron = BTreeMap::new();
         for (key, val) in raw.0 {
-            if !registry.entries.iter().any(|entry| entry.owns_key(&key)) {
+            let key_str = key.as_str();
+            if !registry.entries.iter().any(|entry| match entry.key {
+                Some(owned) => owned == key_str,
+                None => entry.root_keys.contains(&key_str),
+            }) {
                 extra_ron.insert(key, val);
             }
         }

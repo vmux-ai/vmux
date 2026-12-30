@@ -11,9 +11,9 @@ pub(crate) use frame::{
     RepaintSet, WindowedFrameRect,
 };
 use frame::{
-    CommandBarWindowedOpen, HiddenWebviewSizing, KeyboardTargetSet, RaisedWindowedFrame,
-    RecordWindowedVisibility, SyncWindowedInteractivity, WindowedBrowser, WindowedFrameTracked,
-    WindowedFrameVisible, WindowedInteractivity,
+    CommandBarWindowedOpen, KeyboardTargetSet, RaisedWindowedFrame, RecordWindowedVisibility,
+    SyncWindowedInteractivity, WindowedBrowser, WindowedFrameTracked, WindowedFrameVisible,
+    WindowedInteractivity,
 };
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
@@ -36,7 +36,7 @@ use vmux_contract::layout::{
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::page::PageReady;
-use vmux_flex::prelude::{ComputedNode, LayoutSystems, Node, Visibility};
+use vmux_flex::prelude::{ComputedNode, Display, LayoutSystems, Node, Visibility};
 use vmux_page::webview::{WindowedPageFrames, WindowedPageRectInput};
 
 mod command_bar;
@@ -195,11 +195,11 @@ fn plan_windowed_frames(
         let parent = item.child_of.get();
         let (pane_entity, computed) = queries.pane_and_computed(parent, item.computed);
         let (tab, presentation) = (queries.tab_ancestor(parent), queries.presentation(parent));
-        let renderable = HiddenWebviewSizing::is_renderable(
-            computed.size,
-            item.visibility,
-            item.pending_reveal || item.transitioning,
-        );
+        let renderable = (item.pending_reveal
+            || item.transitioning
+            || !matches!(item.visibility, Some(Visibility::Hidden)))
+            && computed.size.x > 0.0
+            && computed.size.y > 0.0;
         if !renderable || presentation == PresentationLayer::Hidden {
             commands.queue(SyncWindowedInteractivity::from((&item, false)));
             commands.queue(RecordWindowedVisibility::from((
@@ -219,16 +219,16 @@ fn plan_windowed_frames(
         let header_frame = queries.header_frame(host_window);
         let visible_pane_count = queries.visible_pane_count(tab);
         let scale = vmux_flex::NodeRect::from(computed).scale();
-        let Some((frame, logical)) =
-            HiddenWebviewSizing::windowed_frame(computed).and_then(|pane_frame| {
-                let frame = WindowedFrameRect::from(WindowedPageRectInput {
-                    pane: pane_frame,
-                    header: header_frame,
-                    visible_pane_count,
-                });
-                PaneFrame::from_windowed(frame, scale).map(|logical| (frame, logical))
-            })
-        else {
+        let Some((frame, logical)) = queries.windowed_frame(computed).and_then(|pane_frame| {
+            let frame = WindowedFrameRect::from(WindowedPageRectInput {
+                pane: pane_frame,
+                header: header_frame,
+                visible_pane_count,
+            });
+            PaneFrame::try_from((frame, scale))
+                .ok()
+                .map(|logical| (frame, logical))
+        }) else {
             commands.queue(RecordWindowedVisibility::from((
                 &item,
                 shown,
@@ -312,10 +312,15 @@ fn apply_windowed_frames(
             browsers.set_windowed_hidden(&entity, false);
         }
         commands.queue(SyncWindowedInteractivity::from((&item, !plan.blocked)));
-        let z = HiddenWebviewSizing::z_position(
+        let z = match (
             plan.window_capturing || item.transitioning,
             plan.presentation,
-        );
+        ) {
+            (true, _) | (false, PresentationLayer::Hidden) => 0.0,
+            (false, PresentationLayer::Retained) => 600.0,
+            (false, PresentationLayer::Incoming) => 400.0,
+            (false, PresentationLayer::Current) => 500.0,
+        };
         set_windowed_z_position(&browsers, &entity, z);
         let all_corners = plan.layout_hidden || plan.visible_pane_count > 1;
         let radius = settings.radius * s;
@@ -458,7 +463,7 @@ fn sync_command_bar(
     let state = OverlayState::resolve(node.display, *visibility, has_keyboard_target, shown_inline);
     let (open, owns_input) = (state.is_shown(), !shown_inline && state.owns_input());
     let render_hidden =
-        !shown_inline && CommandBarWindowedFrame::should_render_hidden(node.display, *visibility);
+        !shown_inline && node.display != Display::None && *visibility == Visibility::Hidden;
     if shown_inline || (!open && !render_hidden) {
         sync.publish_route(owns_input, None, 1.0);
         if is_windowed {

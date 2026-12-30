@@ -3,6 +3,8 @@ use std::fmt;
 
 use serde_json::Value;
 
+use super::SettingsDocument;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsPathError {
     Empty,
@@ -106,17 +108,15 @@ impl TryFrom<&str> for SettingsPath {
     }
 }
 
-impl SettingsPath {
-    pub fn top_key(&self) -> Option<&str> {
-        match self.0.first() {
-            Some(SettingsPathStep::Field(name)) => Some(name.as_str()),
-            _ => None,
-        }
-    }
+impl TryFrom<(&SettingsPath, &SettingsDocument, Value)> for SettingsDocument {
+    type Error = SettingsPathError;
 
-    pub fn set(&self, root: &mut Value, value: Value) -> Result<(), SettingsPathError> {
-        let (last, parents) = self.0.split_last().ok_or(SettingsPathError::Empty)?;
-        let mut cursor = root;
+    fn try_from(
+        (path, document, value): (&SettingsPath, &SettingsDocument, Value),
+    ) -> Result<Self, Self::Error> {
+        let (last, parents) = path.0.split_last().ok_or(SettingsPathError::Empty)?;
+        let mut root = Value::Object(document.values.clone());
+        let mut cursor = &mut root;
         let mut walked = String::new();
         for step in parents {
             match step {
@@ -150,7 +150,6 @@ impl SettingsPath {
                     return Err(SettingsPathError::UnknownPath(walked));
                 }
                 map.insert(name.clone(), value);
-                Ok(())
             }
             SettingsPathStep::Index(idx) => {
                 walked.push_str(&format!("[{idx}]"));
@@ -164,8 +163,15 @@ impl SettingsPath {
                     return Err(SettingsPathError::UnknownPath(walked));
                 }
                 arr[*idx] = value;
-                Ok(())
             }
         }
+        let Value::Object(values) = root else {
+            return Err(SettingsPathError::NotAnObject(String::new()));
+        };
+        Ok(Self {
+            values,
+            extra_ron: document.extra_ron.clone(),
+            pending_push: document.pending_push,
+        })
     }
 }

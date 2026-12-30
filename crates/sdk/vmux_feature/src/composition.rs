@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleLabel, Schedules};
 use semver::{Version, VersionReq};
 
-use crate::manifest::FeatureManifest;
+use crate::manifest::{FeatureManifest, ValidFeatureManifest};
 use crate::metadata::Metadata;
 
 #[derive(Default)]
@@ -62,29 +62,13 @@ pub struct Profile {
     pub permissions: Vec<String>,
 }
 
-impl Profile {
-    pub fn new(target: impl Into<String>) -> Self {
+impl Default for Profile {
+    fn default() -> Self {
         Self {
-            target: target.into(),
+            target: "headless".into(),
             capabilities: Vec::new(),
             permissions: Vec::new(),
         }
-    }
-
-    pub fn capability(mut self, capability: impl Into<String>) -> Self {
-        self.capabilities.push(capability.into());
-        self
-    }
-
-    pub fn permission(mut self, permission: impl Into<String>) -> Self {
-        self.permissions.push(permission.into());
-        self
-    }
-}
-
-impl Default for Profile {
-    fn default() -> Self {
-        Self::new("headless")
     }
 }
 
@@ -104,7 +88,18 @@ fn validate_profile(profiles: Query<&Profile>, mut failed: Query<&mut Validation
     let profile = profiles
         .single()
         .expect("one application composition profile is required");
-    if let Err(error) = Metadata::identifier(&profile.target) {
+    let check_id = |value: &str| {
+        if value.is_empty()
+            || value.len() > 256
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-:".contains(&byte))
+        {
+            return Err(format!("invalid composition identifier {value:?}"));
+        }
+        Ok(())
+    };
+    if let Err(error) = check_id(&profile.target) {
         failed.0 = Some(error);
         return;
     }
@@ -114,7 +109,7 @@ fn validate_profile(profiles: Query<&Profile>, mut failed: Query<&mut Validation
             return;
         }
         for value in values {
-            if let Err(error) = Metadata::identifier(value) {
+            if let Err(error) = check_id(value) {
                 failed.0 = Some(error);
                 return;
             }
@@ -137,7 +132,7 @@ fn validate_manifest_ids(
         let Some(metadata) = &manifest.metadata else {
             continue;
         };
-        if let Err(error) = metadata.validate() {
+        if let Err(error) = ValidFeatureManifest::try_from(metadata) {
             failed.0 = Some(error);
             return;
         }

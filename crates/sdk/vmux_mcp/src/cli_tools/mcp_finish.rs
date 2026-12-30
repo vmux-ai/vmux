@@ -180,12 +180,13 @@ fn complete_doctor(
     for (entity, doctor, result, servers) in &requests {
         let oauth =
             crate::OauthFlow::for_profile(doctor.profile.clone(), doctor.paths.clone()).ok();
-        let report = crate::Doctor::new(&doctor.home).report(
-            &servers.0,
-            &result.diagnostics,
+        let report = crate::Doctor::from((
+            doctor.home.as_path(),
+            servers.0.as_slice(),
+            result.diagnostics.as_slice(),
             oauth.as_ref(),
-        );
-        for line in report {
+        ));
+        for line in report.lines {
             println!("{line}");
         }
         commands
@@ -204,7 +205,12 @@ fn complete_sync(
     mut commands: Commands,
 ) {
     for (entity, sync, servers) in &requests {
-        let target_path = sync.agent.config_path(&sync.home);
+        let target_path = match sync.agent {
+            crate::SyncAgent::Claude => sync.home.join(".claude.json"),
+            crate::SyncAgent::Codex => sync.home.join(".codex").join("config.toml"),
+            crate::SyncAgent::Gemini => sync.home.join(".gemini").join("settings.json"),
+            crate::SyncAgent::Vibe => sync.home.join(".vibe").join("config.toml"),
+        };
         let existing = match ToolLocalFs(&target_path)
             .read_bounded_regular_to_string(ToolLocalFs::MAX_CONFIG_READ_BYTES)
         {
@@ -217,13 +223,18 @@ fn complete_sync(
             .unwrap_or_else(|_| "vmux".to_string());
         let outcome = existing
             .and_then(|existing| {
-                crate::Sync::new(
-                    sync.agent,
+                let sync_request = crate::Sync {
+                    agent: sync.agent,
                     proxy_binary,
-                    &sync.profile_name,
-                    sync.cwd.clone(),
-                )
-                .render(existing.as_deref(), &servers.0)
+                    profile_name: sync.profile_name.clone(),
+                    cwd: sync.cwd.clone(),
+                };
+                crate::SyncRenderOutput::try_from((
+                    &sync_request,
+                    existing.as_deref(),
+                    servers.0.as_slice(),
+                ))
+                .map(|output| output.0)
                 .map_err(|error| error.to_string())
             })
             .and_then(|rendered| {

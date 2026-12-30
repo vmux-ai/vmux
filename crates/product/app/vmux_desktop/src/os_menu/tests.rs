@@ -5,7 +5,7 @@ use crate::platform::EditMenuEnabled;
 use bevy_state::app::StatesPlugin;
 use bevy_window::Window;
 #[cfg(target_os = "macos")]
-use vmux_browser::HostFocusIntent;
+use vmux_browser::{HostFocusIntent, HostFocusTarget};
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
@@ -60,13 +60,30 @@ fn top_level_titles(world: &mut World) -> Vec<String> {
 #[cfg(target_os = "macos")]
 #[test]
 fn only_a_pane_that_binds_the_chords_takes_the_menu_away_from_the_platform() {
-    let pane = HostFocusIntent::hosted_pane(Entity::PLACEHOLDER);
+    let pane = HostFocusIntent {
+        kind: HostFocusTarget::HostedPane,
+        entity: Some(Entity::PLACEHOLDER),
+    };
     let cases = [
         (pane, true, false),
         (pane, false, true),
-        (HostFocusIntent::windowed(Entity::PLACEHOLDER), false, true),
-        (HostFocusIntent::layout_view(), false, true),
-        (HostFocusIntent::winit_host(), false, false),
+        (
+            HostFocusIntent {
+                kind: HostFocusTarget::Windowed,
+                entity: Some(Entity::PLACEHOLDER),
+            },
+            false,
+            true,
+        ),
+        (
+            HostFocusIntent {
+                kind: HostFocusTarget::LayoutView,
+                entity: None,
+            },
+            false,
+            true,
+        ),
+        (HostFocusIntent::default(), false, false),
     ];
 
     for (intent, binds_chords, want) in cases {
@@ -445,7 +462,7 @@ fn window_close_request_after_hosted_page_open_is_suppressed() {
     let window = app.world_mut().spawn(Window::default()).id();
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("vmux://terminal".to_string())));
+        .write(OpenRequest::from(Some("vmux://terminal".to_string())));
     app.world_mut()
         .resource_mut::<Messages<WindowCloseRequested>>()
         .write(WindowCloseRequested { window });

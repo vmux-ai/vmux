@@ -62,7 +62,7 @@ impl
         let mut rows = Vec::new();
         for keymap in keymaps {
             for b in keymap.bindings() {
-                rows.push(format!("{} -> {}", b.shortcut.display(), b.command));
+                rows.push(format!("{} -> {}", b.shortcut, b.command));
             }
         }
         if rows.is_empty() {

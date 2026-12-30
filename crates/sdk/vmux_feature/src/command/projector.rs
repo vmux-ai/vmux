@@ -76,7 +76,13 @@ impl From<(&mut Vec<CommandBarControl>, &[&CommandDefinition], &Locale)>
             };
             let title = LocalizedCommandName::from((definition, locale.as_str())).0;
             let label = title.rsplit(" > ").next().unwrap_or(&title).to_string();
-            let shortcut = Binding::shortcut_label(definition);
+            let shortcut = definition.shortcut_label.clone().unwrap_or_else(|| {
+                Vec::<Binding>::from(definition)
+                    .into_iter()
+                    .next()
+                    .map(|binding| binding.shortcut.to_string())
+                    .unwrap_or_default()
+            });
             let title = if shortcut.is_empty() {
                 title
             } else {
@@ -162,30 +168,16 @@ impl
         let (mut keymap, mut active_context, mut agent_models, mut agent_modes) =
             (None, None, Vec::new(), Vec::new());
         for item in sources {
-            if let Some(page) = item.page {
-                contributed_pages.push(page);
-            }
-            if let Some(command) = item.command {
-                contributed_commands.push(command);
-            }
-            if let Some(definition) = item.definition {
-                definitions.push(definition);
-            }
-            if let Some(contribution) = item.contribution {
-                menu_contributions.push(contribution);
-            }
-            if keymap.is_none() {
-                keymap = item.keymap.map(|found| &found.0);
-            }
+            contributed_pages.extend(item.page);
+            contributed_commands.extend(item.command);
+            definitions.extend(item.definition);
+            menu_contributions.extend(item.contribution);
+            keymap = keymap.or_else(|| item.keymap.map(|found| &found.0));
             if active_context.is_none() && !item.menu_target {
                 active_context = item.context;
             }
-            if let Some(models) = item.agent_models {
-                agent_models.push(models.0.clone());
-            }
-            if let Some(modes) = item.agent_modes {
-                agent_modes.push(modes.0.clone());
-            }
+            agent_models.extend(item.agent_models.map(|models| models.0.clone()));
+            agent_modes.extend(item.agent_modes.map(|modes| modes.0.clone()));
         }
         let mut pages = Vec::with_capacity(projection.pages.pages.len());
         let mut superseded = Vec::new();
@@ -199,7 +191,13 @@ impl
                     .iter()
                     .copied()
                     .find(|d| d.id == command_id)
-                    .map(Binding::shortcut_label)
+                    .and_then(|d| {
+                        d.shortcut_label.clone().or_else(|| {
+                            Vec::<Binding>::from(d)
+                                .first()
+                                .map(|b| b.shortcut.to_string())
+                        })
+                    })
                     .unwrap_or_default();
                 superseded.push(command_id);
             }
