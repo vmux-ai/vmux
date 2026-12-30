@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use vmux_ui::components::virtual_list::{VirtualIndex, VirtualLayout, VirtualRange};
+#[cfg(test)]
+use vmux_ui::components::virtual_list::VirtualIndex;
+use vmux_ui::components::virtual_list::{VirtualLayout, VirtualRange};
 
 use crate::event::GitDiffRow;
 
