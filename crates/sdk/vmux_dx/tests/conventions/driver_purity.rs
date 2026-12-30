@@ -263,6 +263,7 @@ fn load_base_pure_helpers(root: &Path, rel: &str) -> BTreeMap<String, usize> {
     } else if let Some(rest) = rel.strip_prefix("crates/product/feature/") {
         candidates.push(format!("crates/feature/{rest}"));
     } else if let Some(rest) = rel.strip_prefix("crates/product/") {
+        candidates.push(format!("crates/product/feature/{rest}"));
         candidates.push(format!("crates/util/{rest}"));
     }
     let source = candidates.into_iter().find_map(|candidate| {

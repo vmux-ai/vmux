@@ -6,17 +6,28 @@ use super::Workspace;
 #[test]
 fn product_feature_crates_expose_canonical_capability_features_and_no_legacy_core_features() {
     let root = Workspace::current().0;
-    let feature_dir = root.join("crates/product/feature");
-    let mut crate_dirs: Vec<_> = fs::read_dir(&feature_dir)
-        .expect("read crates/product/feature")
+    assert!(
+        !root.join("crates/product/feature").exists(),
+        "crates/product/feature/ is retired (VMX-984); place product plugin crates directly under crates/product/<crate>"
+    );
+    let product_dir = root.join("crates/product");
+    let mut crate_dirs: Vec<_> = fs::read_dir(&product_dir)
+        .expect("read crates/product")
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_dir() && path.join("Cargo.toml").is_file())
+        .filter(|path| {
+            path.is_dir()
+                && path.join("Cargo.toml").is_file()
+                && !matches!(
+                    path.file_name().and_then(|name| name.to_str()),
+                    Some("vmux_app" | "vmux_contract")
+                )
+        })
         .collect();
     crate_dirs.sort();
     assert!(
         !crate_dirs.is_empty(),
-        "expected product feature crates under crates/product/feature"
+        "expected product plugin crates under crates/product"
     );
 
     let mut violations = Vec::new();

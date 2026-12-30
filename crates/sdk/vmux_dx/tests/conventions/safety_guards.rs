@@ -323,6 +323,8 @@ fn load_base_sources_with_promotion<T>(items: &[(String, T)]) -> BTreeMap<String
             candidate_paths.insert(format!("crates/product/feature/{rest}"));
         } else if let Some(rest) = rel.strip_prefix("crates/product/app/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
+        } else if let Some(rest) = rel.strip_prefix("crates/product/") {
+            candidate_paths.insert(format!("crates/product/feature/{rest}"));
         }
     }
     let ordered: Vec<String> = candidate_paths.into_iter().collect();
@@ -343,6 +345,11 @@ fn load_base_sources_with_promotion<T>(items: &[(String, T)]) -> BTreeMap<String
             }
         } else if let Some(rest) = rel.strip_prefix("crates/product/app/") {
             let candidate = format!("crates/product/{rest}");
+            if let Some(source) = blobs.get(&candidate) {
+                resolved.insert(rel.clone(), source.clone());
+            }
+        } else if let Some(rest) = rel.strip_prefix("crates/product/") {
+            let candidate = format!("crates/product/feature/{rest}");
             if let Some(source) = blobs.get(&candidate) {
                 resolved.insert(rel.clone(), source.clone());
             }

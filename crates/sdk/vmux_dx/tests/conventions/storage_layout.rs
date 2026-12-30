@@ -103,10 +103,7 @@ const LEGACY_TOML_MIGRATION_OWNERS: &[(&str, &str)] = &[
         "crates/sdk/vmux_tool/src/storage/legacy.rs",
         "registry.toml",
     ),
-    (
-        "crates/product/feature/vmux_gallery/src/ui/icons.rs",
-        "file.toml",
-    ),
+    ("crates/product/vmux_gallery/src/ui/icons.rs", "file.toml"),
 ];
 
 const RETIRED_JSON_FILES: &[&str] = &[
@@ -135,15 +132,15 @@ const RETIRED_JSON_MIGRATION_OWNERS: &[(&str, &str)] = &[
     ("crates/sdk/vmux_profile/src/storage.rs", "settings.json"),
     ("crates/sdk/vmux_profile/src/remote_app.rs", "pairing.json"),
     (
-        "crates/product/feature/vmux_session/src/preferences/file.rs",
+        "crates/product/vmux_session/src/preferences/file.rs",
         "agent-models.json",
     ),
     (
-        "crates/product/feature/vmux_session/src/preferences/file.rs",
+        "crates/product/vmux_session/src/preferences/file.rs",
         "agent-modes.json",
     ),
     (
-        "crates/product/feature/vmux_session/src/preferences/file.rs",
+        "crates/product/vmux_session/src/preferences/file.rs",
         "onboarding.json",
     ),
 ];
@@ -249,7 +246,7 @@ fn production_code_does_not_reintroduce_retired_json_state_files() {
 fn vault_managed_path_consumes_profile_storage_ignore_lists() {
     let sync_path = workspace_index()
         .root()
-        .join("crates/product/feature/vmux_vault/src/storage/sync.rs");
+        .join("crates/product/vmux_vault/src/storage/sync.rs");
     let source = fs::read_to_string(&sync_path).expect("read vmux_vault storage/sync.rs");
     assert!(
         source.contains("VAULT_IGNORED_ROOTS"),
@@ -280,7 +277,7 @@ fn storage_layout_guards_reject_new_toml_and_retired_json_while_allowing_tests_a
     )
     .unwrap();
     assert_eq!(
-        collect_disallowed_toml_literals("crates/product/feature/vmux_foo/src/lib.rs", &bad_toml),
+        collect_disallowed_toml_literals("crates/product/vmux_foo/src/lib.rs", &bad_toml),
         vec!["\"custom-feature.toml\""]
     );
 
@@ -293,11 +290,8 @@ fn storage_layout_guards_reject_new_toml_and_retired_json_while_allowing_tests_a
     )
     .unwrap();
     assert!(
-        collect_disallowed_toml_literals(
-            "crates/product/feature/vmux_foo/src/lib.rs",
-            &allowed_toml
-        )
-        .is_empty()
+        collect_disallowed_toml_literals("crates/product/vmux_foo/src/lib.rs", &allowed_toml)
+            .is_empty()
     );
 
     let bad_json = syn::parse_file(
@@ -312,7 +306,7 @@ fn storage_layout_guards_reject_new_toml_and_retired_json_while_allowing_tests_a
     )
     .unwrap();
     assert_eq!(
-        collect_retired_json_literals("crates/product/feature/vmux_foo/src/lib.rs", &bad_json),
+        collect_retired_json_literals("crates/product/vmux_foo/src/lib.rs", &bad_json),
         vec!["\"onboarding.json\""]
     );
     assert_eq!(
@@ -468,6 +462,8 @@ fn load_base_adhoc_json_join_counts(items: &[(String, Vec<String>)]) -> BTreeMap
         if let Some(rest) = rel.strip_prefix("crates/sdk/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
             candidate_paths.insert(format!("crates/product/feature/{rest}"));
+        } else if let Some(rest) = rel.strip_prefix("crates/product/") {
+            candidate_paths.insert(format!("crates/product/feature/{rest}"));
         }
     }
     let ordered: Vec<String> = candidate_paths.into_iter().collect();
@@ -475,14 +471,16 @@ fn load_base_adhoc_json_join_counts(items: &[(String, Vec<String>)]) -> BTreeMap
     let mut counts = BTreeMap::new();
     for (rel, _) in items {
         let mut source = blobs.get(rel);
-        if source.is_none()
-            && let Some(rest) = rel.strip_prefix("crates/sdk/")
-        {
-            for old_prefix in ["crates/product/", "crates/product/feature/"] {
-                if let Some(found) = blobs.get(&format!("{old_prefix}{rest}")) {
-                    source = Some(found);
-                    break;
+        if source.is_none() {
+            if let Some(rest) = rel.strip_prefix("crates/sdk/") {
+                for old_prefix in ["crates/product/", "crates/product/feature/"] {
+                    if let Some(found) = blobs.get(&format!("{old_prefix}{rest}")) {
+                        source = Some(found);
+                        break;
+                    }
                 }
+            } else if let Some(rest) = rel.strip_prefix("crates/product/") {
+                source = blobs.get(&format!("crates/product/feature/{rest}"));
             }
         }
         if let Some(text) = source {

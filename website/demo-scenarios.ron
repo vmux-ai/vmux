@@ -21,10 +21,10 @@
         watch_paths: [
             "crates/sdk/vmux_ui/assets/theme.css",
             "crates/sdk/vmux_ui/src/components",
-            "crates/product/feature/vmux_layout/src/ui",
-            "crates/product/feature/vmux_start/src",
-            "crates/product/feature/vmux_session/src/ui",
-            "crates/product/feature/vmux_annotation/src/ui",
+            "crates/product/vmux_layout/src/ui",
+            "crates/product/vmux_start/src",
+            "crates/product/vmux_session/src/ui",
+            "crates/product/vmux_annotation/src/ui",
         ],
     ),
     agents: [
@@ -63,7 +63,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/feature/vmux_knowledge/src",
+                "crates/product/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "kyoto-guide.md",
@@ -87,8 +87,8 @@
             seed_git_repo: true,
             boot_vm: false,
             watch_paths: [
-                "crates/product/feature/vmux_space/src",
-                "crates/product/feature/vmux_shortcut/src",
+                "crates/product/vmux_space/src",
+                "crates/product/vmux_shortcut/src",
             ],
             seed_note: None,
             bookmarks: [],
@@ -129,8 +129,8 @@
             seed_git_repo: true,
             boot_vm: false,
             watch_paths: [
-                "crates/product/feature/vmux_editor/src/ui",
-                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_editor/src/ui",
+                "crates/product/vmux_terminal/src/ui",
             ],
             seed_note: None,
             bookmarks: [],
@@ -162,8 +162,8 @@
             boot_vm: false,
             watch_paths: [
                 "crates/sdk/vmux_git/src/ui",
-                "crates/product/feature/vmux_editor/src/ui",
-                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_editor/src/ui",
+                "crates/product/vmux_terminal/src/ui",
             ],
             seed_note: None,
             bookmarks: [],
@@ -194,11 +194,11 @@
             seed_git_repo: true,
             boot_vm: false,
             watch_paths: [
-                "crates/product/feature/vmux_editor/src/ui",
-                "crates/product/feature/vmux_inspector/src/ui",
-                "crates/product/feature/vmux_gallery/src/ui",
+                "crates/product/vmux_editor/src/ui",
+                "crates/product/vmux_inspector/src/ui",
+                "crates/product/vmux_gallery/src/ui",
                 "crates/sdk/vmux_workflow/src/ui",
-                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_terminal/src/ui",
             ],
             seed_note: None,
             bookmarks: [],
@@ -236,8 +236,8 @@
             seed_git_repo: true,
             boot_vm: false,
             watch_paths: [
-                "crates/product/feature/vmux_editor/src/ui",
-                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_editor/src/ui",
+                "crates/product/vmux_terminal/src/ui",
                 "crates/product/vmux_browser/src",
             ],
             seed_note: None,
@@ -278,8 +278,8 @@
             boot_vm: false,
             watch_paths: [
                 "crates/sdk/vmux_git/src/ui",
-                "crates/product/feature/vmux_editor/src/ui",
-                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_editor/src/ui",
+                "crates/product/vmux_terminal/src/ui",
                 "crates/product/vmux_browser/src",
             ],
             seed_note: None,
@@ -318,8 +318,8 @@
             use_repo_cwd: true,
             boot_vm: true,
             watch_paths: [
-                "crates/product/feature/vmux_container/src/ui",
-                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_container/src/ui",
+                "crates/product/vmux_terminal/src/ui",
                 "crates/product/vmux_browser/src",
             ],
             seed_note: None,
@@ -354,8 +354,8 @@
             boot_vm: false,
             watch_paths: [
                 "crates/sdk/vmux_workflow/src/ui",
-                "crates/product/feature/vmux_terminal/src/ui",
-                "crates/product/feature/vmux_editor/src/ui",
+                "crates/product/vmux_terminal/src/ui",
+                "crates/product/vmux_editor/src/ui",
             ],
             seed_note: None,
             bookmarks: [],
@@ -389,7 +389,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/feature/vmux_knowledge/src",
+                "crates/product/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "macbook-ai-shortlist.md",
@@ -413,7 +413,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/feature/vmux_knowledge/src",
+                "crates/product/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "lisbon-weekend.md",
@@ -437,7 +437,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/feature/vmux_knowledge/src",
+                "crates/product/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "chickpea-spinach-rice.md",
@@ -461,7 +461,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/feature/vmux_knowledge/src",
+                "crates/product/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "custom-bike-build.md",
@@ -485,7 +485,7 @@
             boot_vm: false,
             watch_paths: [
                 "crates/product/vmux_browser/src",
-                "crates/product/feature/vmux_knowledge/src",
+                "crates/product/vmux_knowledge/src",
             ],
             seed_note: Some((
                 filename: "weekend-snow-report.md",
@@ -508,9 +508,9 @@
             seed_git_repo: true,
             boot_vm: false,
             watch_paths: [
-                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_terminal/src/ui",
                 "crates/sdk/vmux_git/src/ui",
-                "crates/product/feature/vmux_editor/src/ui",
+                "crates/product/vmux_editor/src/ui",
                 "crates/product/app/vmux_tui/src",
             ],
             seed_note: None,

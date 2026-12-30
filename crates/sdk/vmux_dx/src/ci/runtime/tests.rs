@@ -331,7 +331,7 @@ impl IdentityFixture {
             .ancestors()
             .nth(3)
             .unwrap()
-            .join("crates/product/feature/vmux_layout/build.rs");
+            .join("crates/product/vmux_layout/build.rs");
         fixture.write("build.rs", fs::read_to_string(layout_build).unwrap());
         let fixture = Self { fixture };
         fixture.source("initial");

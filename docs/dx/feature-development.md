@@ -57,7 +57,7 @@ flowchart LR
     state -->|"re-renders"| input
 ```
 
-In `crates/product/feature/vmux_setting/src/ui.rs`:
+In `crates/product/vmux_setting/src/ui.rs`:
 
 ```rust
 onsearch: move |query| {
@@ -92,7 +92,7 @@ crates/sdk/vmux_ui/src/components/button.rs
 crates/sdk/vmux_ui/src/components/button.stories.ron
 ```
 
-Register a story with one `#[story(metadata = "...", component = ...)]` entry in `crates/product/feature/vmux_gallery/src/catalog.rs`, and localize preset display labels under `gallery-preset-<kebab-name>` in every locale.
+Register a story with one `#[story(metadata = "...", component = ...)]` entry in `crates/product/vmux_gallery/src/catalog.rs`, and localize preset display labels under `gallery-preset-<kebab-name>` in every locale.
 
 ## Bevy 0.20 ECS idioms
 

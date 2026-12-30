@@ -30,7 +30,7 @@ flowchart LR
 flowchart TD
     app["crates/product/app/ — vmux_desktop, vmux_cli, vmux_mobile (GPL)"]
     prod["crates/product/ — browser, mcp, process, tui, vm, app (GPL)"]
-    feat["crates/product/feature/ — pages, domain state, UI, host systems (GPL)"]
+    feat["crates/product/ — pages, domain state, UI, host systems (GPL)"]
     sdk["crates/sdk/ — vmux_sdk reusable crates (MIT OR Apache-2.0)"]
 
     app --> prod
@@ -42,7 +42,7 @@ flowchart TD
 | --- | --- |
 | `crates/product/app/` | End-user binaries (`vmux_desktop`, `vmux_cli`, `vmux_mobile`). |
 | `crates/product/` | GPL runtime hosts (`vmux_browser`, `vmux_mcp`, `vmux_vm`, `vmux_tui`, `vmux_process`, `vmux_app`). |
-| `crates/product/feature/` | User-facing capabilities and pages, split cleanly into domain state, host systems, and UI. |
+| `crates/product/` | User-facing capabilities and pages, split cleanly into domain state, host systems, and UI. |
 | `crates/sdk/` | 36 reusable MIT / Apache-2.0 crates (`vmux_ecs`, `vmux_ui`, `vmux_page`, `vmux_window`, `vmux_git`, `vmux_lsp`, etc.). |
 
 ## Runtime topology

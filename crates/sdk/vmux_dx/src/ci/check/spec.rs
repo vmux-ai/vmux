@@ -296,18 +296,17 @@ impl From<&str> for CrateNameAudit {
                     pos += 1;
                 }
             }
-            for prefix in [
-                "crates/sdk/",
-                "crates/product/feature/",
-                "crates/product/app/",
-            ] {
+            for prefix in ["crates/sdk/", "crates/product/app/", "crates/product/"] {
                 let mut cursor = line;
                 while let Some((_, after)) = cursor.split_once(prefix) {
                     let tok: String = after
                         .chars()
                         .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
                         .collect();
-                    if !tok.is_empty() && !tok.starts_with('<') {
+                    if !tok.is_empty()
+                        && !tok.starts_with('<')
+                        && !(prefix == "crates/product/" && tok == "app")
+                    {
                         seen.entry(tok).or_insert(line_no);
                     }
                     cursor = after;

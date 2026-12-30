@@ -22,10 +22,16 @@ fn sdk_no_desktop_feature_or_plugin() {
         .filter(|(name, _)| name != "vmux_sdk")
         .map(|(_, dir)| dir)
         .collect::<Vec<_>>();
-    if let Ok(entries) = fs::read_dir(root.join("crates/product/feature")) {
+    if let Ok(entries) = fs::read_dir(root.join("crates/product")) {
         for entry in entries.flatten() {
             let dir = entry.path();
-            if dir.is_dir() && dir.join("Cargo.toml").is_file() {
+            if dir.is_dir()
+                && dir.join("Cargo.toml").is_file()
+                && !matches!(
+                    dir.file_name().and_then(|name| name.to_str()),
+                    Some("vmux_app" | "vmux_contract")
+                )
+            {
                 crate_dirs.push(dir);
             }
         }

@@ -31,6 +31,8 @@ fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
         }
         if let Some(rest) = rel.strip_prefix("crates/product/app/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
+        } else if let Some(rest) = rel.strip_prefix("crates/product/") {
+            candidate_paths.insert(format!("crates/product/feature/{rest}"));
         }
     }
     let keys: Vec<String> = candidate_paths.into_iter().collect();
@@ -46,6 +48,10 @@ fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
             .or_else(|| {
                 rel.strip_prefix("crates/product/app/")
                     .and_then(|rest| base_blobs.get(&format!("crates/product/{rest}")))
+            })
+            .or_else(|| {
+                rel.strip_prefix("crates/product/")
+                    .and_then(|rest| base_blobs.get(&format!("crates/product/feature/{rest}")))
             });
         let base_count = base_src
             .map(|src| {

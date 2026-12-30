@@ -20,11 +20,11 @@ fn only_allowlisted_workspace_crates_may_depend_on_vmux_layout() {
         .collect();
     let report = evaluate_layout_dependents(&actual, &allowed);
     assert!(report.is_ok(), "{}", report.unwrap_err());
-    let sibling_features = collect_sibling_feature_crates(&root.join("crates/product/feature"));
+    let sibling_features = collect_sibling_feature_crates(&root.join("crates/product"));
     let sibling_dependents: Vec<&String> = actual.intersection(&sibling_features).collect();
     assert!(
         sibling_dependents.is_empty(),
-        "sibling feature crates under crates/product/feature/* are permanently forbidden from depending on vmux_layout (VMX-1001 Wave C1): {:?}",
+        "sibling product plugin crates under crates/product/* are permanently forbidden from depending on vmux_layout (VMX-1001 Wave C1): {:?}",
         sibling_dependents
     );
 }
@@ -32,8 +32,8 @@ fn only_allowlisted_workspace_crates_may_depend_on_vmux_layout() {
 #[test]
 fn vmux_layout_only_depends_on_allowlisted_sibling_feature_crates() {
     let root = Workspace::current().0;
-    let sibling_features = collect_sibling_feature_crates(&root.join("crates/product/feature"));
-    let manifest = fs::read_to_string(root.join("crates/product/feature/vmux_layout/Cargo.toml"))
+    let sibling_features = collect_sibling_feature_crates(&root.join("crates/product"));
+    let manifest = fs::read_to_string(root.join("crates/product/vmux_layout/Cargo.toml"))
         .expect("read vmux_layout/Cargo.toml");
     let actual = manifest_sibling_feature_deps(&manifest, &sibling_features);
     let allowed: BTreeSet<String> = ALLOWED_LAYOUT_SIBLING_FEATURE_DEPS
@@ -47,7 +47,7 @@ fn vmux_layout_only_depends_on_allowlisted_sibling_feature_crates() {
 #[test]
 fn vmux_layout_does_not_own_checkout_implementation_or_worktree_storage() {
     let root = Workspace::current().0;
-    let layout_root = root.join("crates/product/feature/vmux_layout");
+    let layout_root = root.join("crates/product/vmux_layout");
     for forbidden in [
         "src/host/checkout.rs",
         "src/host/checkout",
@@ -286,7 +286,7 @@ fn evaluate_layout_sibling_deps(
     let mut lines = Vec::new();
     if !unexpected.is_empty() {
         lines.push(format!(
-            "unexpected sibling crates/product/feature/* dependencies in vmux_layout/Cargo.toml (VMX-968): {:?}",
+            "unexpected sibling crates/product/* dependencies in vmux_layout/Cargo.toml (VMX-968): {:?}",
             unexpected
         ));
     }
@@ -317,7 +317,7 @@ fn collect_sibling_feature_crates(feature_dir: &Path) -> BTreeSet<String> {
                 .get("package")
                 .and_then(|pkg| pkg.get("name"))
                 .and_then(toml::Value::as_str)
-            && name != "vmux_layout"
+            && !matches!(name, "vmux_layout" | "vmux_app" | "vmux_contract")
         {
             crates.insert(name.to_string());
         }

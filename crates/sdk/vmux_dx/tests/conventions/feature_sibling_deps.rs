@@ -45,7 +45,7 @@ fn feature_crates_have_zero_sibling_feature_dependencies() {
         .collect();
     assert!(
         violations.is_empty(),
-        "sibling feature runtime dependencies under crates/product/feature/* are permanently locked at 0 (VMX-1001); lift shared contracts into crates/sdk/vmux_ecs, crates/sdk/vmux_api, or crates/sdk/vmux_feature:\n{}",
+        "sibling product plugin runtime dependencies under crates/product/* are permanently locked at 0 (VMX-1001); lift shared contracts into crates/sdk/vmux_ecs, crates/sdk/vmux_api, or crates/sdk/vmux_feature:\n{}",
         violations.join("\n")
     );
 }
@@ -110,13 +110,20 @@ vmux_eta = { path = "../vmux_eta" }
 }
 
 fn collect_feature_sibling_deps(root: &Path) -> BTreeMap<(String, String), FeatureSiblingDepKind> {
-    let feature_root = root.join("crates/product/feature");
-    let entries = fs::read_dir(&feature_root).unwrap_or_else(|error| {
-        panic!("failed to read {}: {error}", feature_root.display());
+    let product_root = root.join("crates/product");
+    let entries = fs::read_dir(&product_root).unwrap_or_else(|error| {
+        panic!("failed to read {}: {error}", product_root.display());
     });
     let mut manifests = BTreeMap::new();
     for entry in entries.flatten() {
-        let manifest_path = entry.path().join("Cargo.toml");
+        let dir = entry.path();
+        if matches!(
+            dir.file_name().and_then(|name| name.to_str()),
+            Some("app" | "vmux_app" | "vmux_contract")
+        ) {
+            continue;
+        }
+        let manifest_path = dir.join("Cargo.toml");
         if !manifest_path.is_file() {
             continue;
         }

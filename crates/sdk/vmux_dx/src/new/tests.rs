@@ -361,8 +361,8 @@ fn new_app_crate_and_plugin_pass_policy_and_conventions() {
     );
     assert_eq!(feature_outcome.result, Ok(0));
     let feature_human = feature_outcome.output.unwrap();
-    assert!(feature_human.contains("\"crates/product/feature/vmux_notes\","));
-    let feature_dir = root.join("crates/product/feature/vmux_notes");
+    assert!(feature_human.contains("\"crates/product/vmux_notes\","));
+    let feature_dir = root.join("crates/product/vmux_notes");
     let feature_cargo = fs::read_to_string(feature_dir.join("Cargo.toml")).unwrap();
     let feature_toml: toml::Value = toml::from_str(&feature_cargo).unwrap();
     assert_eq!(

@@ -276,15 +276,15 @@ impl Scope {
             "vmux.toml",
             &fs::read_to_string(repo_root.join("vmux.toml")).unwrap(),
         );
-        repository.write("Cargo.toml", "[workspace]\nmembers = ['crates/product/app/*', 'crates/product/feature/*', 'crates/product/vmux_*', 'crates/sdk/*']\nresolver = '3'");
+        repository.write("Cargo.toml", "[workspace]\nmembers = ['crates/product/app/*', 'crates/product/vmux_*', 'crates/sdk/*']\nresolver = '3'");
         for (name, directory) in [
             ("portable", "sdk"),
             ("renderer", "sdk"),
             ("unrelated", "sdk"),
             ("vmux_mcp", "sdk"),
             ("vmux_project", "sdk"),
-            ("vmux_extension", "product/feature"),
-            ("vmux_layout", "product/feature"),
+            ("vmux_extension", "product"),
+            ("vmux_layout", "product"),
             ("vmux_flex", "sdk"),
             ("vmux_api", "sdk"),
             ("vmux_lsp", "sdk"),
@@ -300,7 +300,7 @@ impl Scope {
             &[("records", &[])],
             &[("portable", "../portable", "")],
         );
-        repository.write("crates/product/feature/vmux_extension/src/core.rs", "");
+        repository.write("crates/product/vmux_extension/src/core.rs", "");
         repository.package(
             "vmux_app",
             "product",
@@ -319,7 +319,7 @@ impl Scope {
                 ("renderer", "../../sdk/renderer", "optional = true"),
                 (
                     "vmux_session",
-                    "../feature/vmux_session",
+                    "../vmux_session",
                     "optional = true, default-features = false",
                 ),
                 ("vmux_mcp", "../../sdk/vmux_mcp", "optional = true"),
@@ -327,11 +327,11 @@ impl Scope {
         );
         repository.package(
             "vmux_session",
-            "product/feature",
+            "product",
             &[("default", &["dep:renderer"])],
             &[
-                ("vmux_ecs", "../../../sdk/vmux_ecs", ""),
-                ("renderer", "../../../sdk/renderer", "optional = true"),
+                ("vmux_ecs", "../../sdk/vmux_ecs", ""),
+                ("renderer", "../../sdk/renderer", "optional = true"),
             ],
         );
         repository.package(
@@ -445,11 +445,11 @@ impl Scope {
 fn git_manifest_history_retains_removed_inputs_without_reviving_old_test_targets() {
     let repository = Scope::fixture();
     let root = repository.root.clone();
-    repository.write("crates/product/feature/vmux_layout/Cargo.toml", "[package]\nname = 'vmux_layout'\nversion = '1.0.0'\nedition = '2024'\n[dependencies]\nportable = { path = '../../sdk/portable' }");
+    repository.write("crates/product/vmux_layout/Cargo.toml", "[package]\nname = 'vmux_layout'\nversion = '1.0.0'\nedition = '2024'\n[dependencies]\nportable = { path = '../../sdk/portable' }");
     repository.git(&["init"]);
     let base = repository.snapshot();
     repository.write(
-        "crates/product/feature/vmux_layout/Cargo.toml",
+        "crates/product/vmux_layout/Cargo.toml",
         "[package]\nname = 'renamed-layout'\nversion = '1.0.0'\nedition = '2024'",
     );
     repository.snapshot();
@@ -457,9 +457,7 @@ fn git_manifest_history_retains_removed_inputs_without_reviving_old_test_targets
     let (base, files) = comparison.files(&root).unwrap().unwrap();
     assert_eq!(
         files,
-        vec![PathBuf::from(
-            "crates/product/feature/vmux_layout/Cargo.toml"
-        )]
+        vec![PathBuf::from("crates/product/vmux_layout/Cargo.toml")]
     );
     let mut workspace = Workspace::load(&root).unwrap();
     workspace.previous(&root, &base, &files).unwrap();
@@ -476,7 +474,7 @@ fn git_manifest_history_retains_removed_inputs_without_reviving_old_test_targets
             "portable".into()
         ])
     );
-    repository.git(&["rm", "-r", "crates/product/feature/vmux_layout"]);
+    repository.git(&["rm", "-r", "crates/product/vmux_layout"]);
     repository.snapshot();
     let (base, files) = comparison.files(&root).unwrap().unwrap();
     let mut workspace = Workspace::load(&root).unwrap();
@@ -514,7 +512,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [true, false, false, true, false, false],
         ),
         (
-            "crates/product/feature/vmux_extension/src/core.rs",
+            "crates/product/vmux_extension/src/core.rs",
             [true, false, false, false, false, false],
         ),
         (
@@ -522,7 +520,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [true, false, false, false, false, false],
         ),
         (
-            "crates/product/feature/vmux_layout/src/lib.rs",
+            "crates/product/vmux_layout/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (
@@ -558,7 +556,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [false, false, true, false, false, false],
         ),
         (
-            "crates/product/feature/vmux_session/src/lib.rs",
+            "crates/product/vmux_session/src/lib.rs",
             [false, false, false, false, true, false],
         ),
     ] {

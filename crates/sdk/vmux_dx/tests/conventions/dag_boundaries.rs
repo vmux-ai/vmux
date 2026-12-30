@@ -369,26 +369,25 @@ fn collect_cef_isolation_findings(root: &Path) -> BTreeSet<String> {
 }
 
 fn collect_product_infra_feature_edges(root: &Path) -> BTreeSet<String> {
-    let feature_manifests = read_direct_crate_manifests(&root.join("crates/product/feature"));
-    let feature_names: BTreeSet<String> = feature_manifests
+    let product_manifests = read_direct_crate_manifests(&root.join("crates/product"));
+    let plugin_names: BTreeSet<String> = product_manifests
         .iter()
+        .filter(|(name, _, _)| !matches!(name.as_str(), "vmux_app" | "vmux_contract"))
         .map(|(name, _, _)| name.clone())
         .collect();
     let mut findings = BTreeSet::new();
 
-    for (crate_name, table, _) in read_direct_crate_manifests(&root.join("crates/product")) {
-        if crate_name == "vmux_app" {
-            continue;
-        }
-        for dep in runtime_dependencies(&table) {
-            if feature_names.contains(&dep) {
-                findings.insert(format!("product_infra_dep|{crate_name}->{dep}"));
+    for (crate_name, table, _) in &product_manifests {
+        if crate_name == "vmux_contract" {
+            for dep in runtime_dependencies(table) {
+                if plugin_names.contains(&dep) {
+                    findings.insert(format!("product_infra_dep|{crate_name}->{dep}"));
+                }
             }
-        }
-    }
-
-    for (crate_name, table, _) in feature_manifests {
-        if runtime_dependencies(&table).contains("vmux_browser") {
+        } else if crate_name != "vmux_app"
+            && crate_name != "vmux_browser"
+            && runtime_dependencies(table).contains("vmux_browser")
+        {
             findings.insert(format!("feature_browser_dep|{crate_name}->vmux_browser"));
         }
     }
@@ -397,6 +396,10 @@ fn collect_product_infra_feature_edges(root: &Path) -> BTreeSet<String> {
 
 fn collect_user_app_layout_findings(root: &Path) -> BTreeSet<String> {
     let mut findings = BTreeSet::new();
+
+    if root.join("crates/product/feature").exists() {
+        findings.insert("retired_bucket|crates/product/feature".to_string());
+    }
 
     for (pkg_name, _, dir_name) in read_direct_crate_manifests(&root.join("crates/product/app")) {
         if !is_two_word_vmux_name(&pkg_name)
@@ -416,21 +419,12 @@ fn collect_user_app_layout_findings(root: &Path) -> BTreeSet<String> {
         let is_user_app = dir_name == "vmux_tui"
             || pkg_name.ends_with("_app")
             || pkg_name.ends_with("-app")
-            || has_binary_target(&crate_dir, &table);
+            || is_user_app_binary(&crate_dir, &table);
         if is_user_app {
             findings.insert(format!("user_app_location|crates/product/{dir_name}"));
             if !is_two_word_vmux_name(&pkg_name) {
                 findings.insert(format!("user_app_name|{pkg_name}"));
             }
-        }
-    }
-
-    for (pkg_name, _, dir_name) in read_direct_crate_manifests(&root.join("crates/product/feature"))
-    {
-        if pkg_name.ends_with("_app") || pkg_name.ends_with("-app") {
-            findings.insert(format!(
-                "user_app_location|crates/product/feature/{dir_name}"
-            ));
         }
     }
 
@@ -447,15 +441,18 @@ fn is_two_word_vmux_name(name: &str) -> bool {
             .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit())
 }
 
-fn has_binary_target(crate_dir: &Path, table: &toml::Table) -> bool {
-    if table
+fn is_user_app_binary(crate_dir: &Path, table: &toml::Table) -> bool {
+    if crate_dir.join("src/main.rs").is_file() {
+        return true;
+    }
+    if crate_dir.join("src/lib.rs").is_file() {
+        return false;
+    }
+    table
         .get("bin")
         .and_then(toml::Value::as_array)
         .is_some_and(|bins| !bins.is_empty())
-    {
-        return true;
-    }
-    crate_dir.join("src/main.rs").is_file() || crate_dir.join("src/bin").is_dir()
+        || crate_dir.join("src/bin").is_dir()
 }
 
 fn read_direct_crate_manifests(dir: &Path) -> Vec<(String, toml::Table, String)> {

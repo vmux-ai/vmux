@@ -55,22 +55,22 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 vmux_app = { version = "=0.0.35", path = "../../vmux_app", features = ["desktop"] }
 vmux_browser = { version = "=0.0.35", path = "../../vmux_browser" }
 vmux_capture = { version = "=0.0.35", path = "../../../sdk/vmux_capture", optional = true }
-vmux_command = { version = "=0.0.35", path = "../../feature/vmux_command" }
+vmux_command = { version = "=0.0.35", path = "../../vmux_command" }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["host", "product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "winit"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["command"] }
 vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag" }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex" }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"] }
-vmux_input = { version = "=0.0.35", path = "../../feature/vmux_input" }
+vmux_input = { version = "=0.0.35", path = "../../vmux_input" }
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect" }
-vmux_layout = { version = "=0.0.35", path = "../../feature/vmux_layout", features = ["host"] }
+vmux_layout = { version = "=0.0.35", path = "../../vmux_layout", features = ["host"] }
 vmux_os = { version = "=0.0.35", path = "../../../sdk/vmux_os", default-features = false, features = ["acl", "autostart", "crash", "notify", "power", "shell", "update"] }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", features = ["ecs"] }
-vmux_service = { version = "=0.0.35", path = "../../feature/vmux_service" }
-vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting" }
-vmux_simulator = { version = "=0.0.35", path = "../../feature/vmux_simulator" }
+vmux_service = { version = "=0.0.35", path = "../../vmux_service" }
+vmux_setting = { version = "=0.0.35", path = "../../vmux_setting" }
+vmux_simulator = { version = "=0.0.35", path = "../../vmux_simulator" }
 vmux_store = { version = "=0.0.35", path = "../../../sdk/vmux_store" }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", features = ["ecs"] }
 vmux_tui = { version = "=0.0.35", path = "../vmux_tui", features = ["window"] }
@@ -114,8 +114,8 @@ objc2-foundation = { workspace = true, features = [
 
 [dev-dependencies]
 bevy_utils = { workspace = true, features = ["debug"] }
-vmux_acp = { version = "=0.0.35", path = "../../feature/vmux_acp" }
-vmux_editor = { version = "=0.0.35", path = "../../feature/vmux_editor" }
+vmux_acp = { version = "=0.0.35", path = "../../vmux_acp" }
+vmux_editor = { version = "=0.0.35", path = "../../vmux_editor" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_mcp = { version = "=0.0.35", path = "../../../sdk/vmux_mcp", features = ["host"] }
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }

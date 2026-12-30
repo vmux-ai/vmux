@@ -68,7 +68,7 @@ fn vmux_lsp_has_zero_ui_or_product_dependencies() {
 #[test]
 fn vmux_editor_keeps_lsp_runtime_and_protocol_in_vmux_lsp() {
     let root = Workspace::current().0;
-    let lsp_dir = root.join("crates/product/feature/vmux_editor/src/host/lsp");
+    let lsp_dir = root.join("crates/product/vmux_editor/src/host/lsp");
     let mut entries = BTreeSet::new();
     for entry in fs::read_dir(&lsp_dir).expect("read vmux_editor host/lsp") {
         let entry = entry.expect("dir entry");
@@ -83,9 +83,8 @@ fn vmux_editor_keeps_lsp_runtime_and_protocol_in_vmux_lsp() {
         module_violations.join("\n")
     );
 
-    let editor_manifest =
-        fs::read_to_string(root.join("crates/product/feature/vmux_editor/Cargo.toml"))
-            .expect("read vmux_editor Cargo.toml");
+    let editor_manifest = fs::read_to_string(root.join("crates/product/vmux_editor/Cargo.toml"))
+        .expect("read vmux_editor Cargo.toml");
     let dep_violations = audit_editor_manifest_lsp_deps(&editor_manifest);
     assert!(
         dep_violations.is_empty(),
@@ -123,9 +122,9 @@ dioxus = "0.7"
     assert_eq!(
         audit_editor_lsp_entries(&bad_entries),
         vec![
-            "crates/product/feature/vmux_editor/src/host/lsp/client.rs: belongs in `crates/sdk/vmux_lsp`".to_string(),
-            "crates/product/feature/vmux_editor/src/host/lsp/framing.rs: belongs in `crates/sdk/vmux_lsp`".to_string(),
-            "crates/product/feature/vmux_editor/src/host/lsp/install_runtime: belongs in `crates/sdk/vmux_lsp`".to_string(),
+            "crates/product/vmux_editor/src/host/lsp/client.rs: belongs in `crates/sdk/vmux_lsp`".to_string(),
+            "crates/product/vmux_editor/src/host/lsp/framing.rs: belongs in `crates/sdk/vmux_lsp`".to_string(),
+            "crates/product/vmux_editor/src/host/lsp/install_runtime: belongs in `crates/sdk/vmux_lsp`".to_string(),
         ]
     );
 
@@ -140,8 +139,8 @@ vmux_os = { path = "../../../sdk/vmux_os" }
     assert_eq!(
         audit_editor_manifest_lsp_deps(bad_editor_manifest),
         vec![
-            "crates/product/feature/vmux_editor/Cargo.toml: direct dependency `lsp-types` belongs in `crates/sdk/vmux_lsp`".to_string(),
-            "crates/product/feature/vmux_editor/Cargo.toml: direct dependency `vmux_os` belongs in `crates/sdk/vmux_lsp`".to_string(),
+            "crates/product/vmux_editor/Cargo.toml: direct dependency `lsp-types` belongs in `crates/sdk/vmux_lsp`".to_string(),
+            "crates/product/vmux_editor/Cargo.toml: direct dependency `vmux_os` belongs in `crates/sdk/vmux_lsp`".to_string(),
         ]
     );
 }
@@ -200,7 +199,7 @@ fn audit_editor_lsp_entries(entries: &BTreeSet<String>) -> Vec<String> {
     for entry in entries {
         if FORBIDDEN_EDITOR_LSP_MODULES.contains(&entry.as_str()) {
             violations.push(format!(
-                "crates/product/feature/vmux_editor/src/host/lsp/{entry}: belongs in `crates/sdk/vmux_lsp`"
+                "crates/product/vmux_editor/src/host/lsp/{entry}: belongs in `crates/sdk/vmux_lsp`"
             ));
         }
     }
@@ -213,7 +212,7 @@ fn audit_editor_manifest_lsp_deps(source: &str) -> Vec<String> {
     for (name, _) in collect_manifest_dependencies(source) {
         if FORBIDDEN_EDITOR_DIRECT_LSP_DEPS.contains(&name.as_str()) {
             violations.push(format!(
-                "crates/product/feature/vmux_editor/Cargo.toml: direct dependency `{name}` belongs in `crates/sdk/vmux_lsp`"
+                "crates/product/vmux_editor/Cargo.toml: direct dependency `{name}` belongs in `crates/sdk/vmux_lsp`"
             ));
         }
     }

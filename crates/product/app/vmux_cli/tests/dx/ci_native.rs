@@ -58,18 +58,18 @@ impl Project {
     fn native_fixture() -> Self {
         let project = Self::create();
         project.script(
-            "crates/product/feature/sample/src/lib.rs",
+            "crates/product/sample/src/lib.rs",
             "pub fn live() {} #[cfg(test)] mod tests { #[test] fn check() { assert!(true); } }\n",
         );
         project.script("docs/architecture.md", "fixture documentation\n");
         project.script("ecs-policy.ron", "fixture policy\n");
         project.script(
-            "crates/product/feature/sample/Cargo.toml",
+            "crates/product/sample/Cargo.toml",
             "[package]\nname = \"sample\"\nversion = \"0.1.0\"\n",
         );
         project.script("bin/cargo", &format!(r#"#!/bin/sh
 cat <<'METADATA'
-{{"packages":[{{"manifest_path":"{root}/crates/product/feature/sample/Cargo.toml","targets":[{{"kind":["lib"],"src_path":"{root}/crates/product/feature/sample/src/lib.rs"}}]}}]}}
+{{"packages":[{{"manifest_path":"{root}/crates/product/sample/Cargo.toml","targets":[{{"kind":["lib"],"src_path":"{root}/crates/product/sample/src/lib.rs"}}]}}]}}
 METADATA
 "#, root = project.root().display()));
         project.native_git(&["init", "-b", "main"]);
@@ -130,13 +130,13 @@ fn portable_tests_and_their_policy_updates_skip_native_builds_but_production_edi
     let project = Project::native_fixture();
     let base = project.native_git(&["rev-parse", "HEAD"]);
     project.script(
-        "crates/product/feature/sample/src/lib.rs",
+        "crates/product/sample/src/lib.rs",
         "pub fn live() {} #[cfg(test)] mod tests { #[test] fn check() { assert_eq!(1, 1); } }\n",
     );
     project.script("docs/architecture.md", "updated fixture documentation\n");
     project.script("ecs-policy.ron", "updated fixture policy\n");
     for path in [
-        "crates/product/feature/sample/ecs-policy.ron",
+        "crates/product/sample/ecs-policy.ron",
         "crates/ecs-policy.ron",
         "website/ecs-policy.ron",
         "scripts/ecs-policy.ron",
@@ -150,7 +150,7 @@ fn portable_tests_and_their_policy_updates_skip_native_builds_but_production_edi
     assert_eq!(output.stdout, b"native=false\n");
 
     project.script(
-        "crates/product/feature/sample/src/ecs-policy.ron",
+        "crates/product/sample/src/ecs-policy.ron",
         "misplaced fixture policy\n",
     );
     project.native_commit();
@@ -160,12 +160,12 @@ fn portable_tests_and_their_policy_updates_skip_native_builds_but_production_edi
     fs::remove_file(
         project
             .root()
-            .join("crates/product/feature/sample/src/ecs-policy.ron"),
+            .join("crates/product/sample/src/ecs-policy.ron"),
     )
     .unwrap();
 
     project.script(
-    "crates/product/feature/sample/src/lib.rs",
+    "crates/product/sample/src/lib.rs",
     "pub fn live() { changed(); } #[cfg(test)] mod tests { #[test] fn check() { assert_eq!(1, 1); } }\n",
 );
     project.native_commit();
@@ -186,13 +186,13 @@ fn missing_history_and_unparseable_or_build_inputs_cannot_disable_native_checks(
     assert!(output.stdout.is_empty());
 
     for (path, contents) in [
-        ("crates/product/feature/sample/src/lib.rs", "fn invalid(\n"),
+        ("crates/product/sample/src/lib.rs", "fn invalid(\n"),
         (
-            "crates/product/feature/sample/build.rs",
+            "crates/product/sample/build.rs",
             "#[cfg(test)] fn fixture() {}\n",
         ),
         (
-            "crates/product/feature/sample/Cargo.toml",
+            "crates/product/sample/Cargo.toml",
             "[package]\nname = \"sample\"\n",
         ),
         (
@@ -217,7 +217,7 @@ fn source_mode_changes_retain_native_validation() {
     project.native_git(&[
         "update-index",
         "--chmod=-x",
-        "crates/product/feature/sample/src/lib.rs",
+        "crates/product/sample/src/lib.rs",
     ]);
     project.native_git(&[
         "-c",
@@ -239,17 +239,17 @@ fn source_mode_changes_retain_native_validation() {
 fn native_parent_modules_cannot_hide_changed_child_tests_from_linux() {
     let project = Project::native_fixture();
     project.script(
-        "crates/product/feature/sample/src/lib.rs",
+        "crates/product/sample/src/lib.rs",
         "#[cfg(target_os = \"macos\")] mod native;\n",
     );
     project.script(
-        "crates/product/feature/sample/src/native.rs",
+        "crates/product/sample/src/native.rs",
         "#[cfg(test)] mod tests { #[test] fn check() { assert!(true); } }\n",
     );
     project.native_commit();
     let base = project.native_git(&["rev-parse", "HEAD"]);
     project.script(
-        "crates/product/feature/sample/src/native.rs",
+        "crates/product/sample/src/native.rs",
         "#[cfg(test)] mod tests { #[test] fn check() { assert!(false); } }\n",
     );
     project.native_commit();
@@ -284,8 +284,8 @@ fn inherited_coverage_is_proven_or_native_validation_is_retained() {
         ("", "native.rs", true),
     ] {
         let project = Project::native_fixture();
-        let path = format!("crates/product/feature/sample/src/{source}");
-        project.script("crates/product/feature/sample/src/lib.rs", declaration);
+        let path = format!("crates/product/sample/src/{source}");
+        project.script("crates/product/sample/src/lib.rs", declaration);
         project.script(
             &path,
             "#[cfg(test)] mod tests { #[test] fn check() { assert!(true); } }\n",

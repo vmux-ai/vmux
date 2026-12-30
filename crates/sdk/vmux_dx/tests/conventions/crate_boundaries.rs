@@ -264,13 +264,10 @@ vmux_mcp = { path = "../../../sdk/vmux_mcp" }
 vmux_history = { path = "../vmux_history" }
 "#;
     assert_eq!(
-        audit_crate_boundaries(
-            "crates/product/feature/vmux_sample/Cargo.toml",
-            feature_with_mcp
-        ),
+        audit_crate_boundaries("crates/product/vmux_sample/Cargo.toml", feature_with_mcp),
         vec![
-            "crates/product/feature/vmux_sample/Cargo.toml: feature crate must not depend on `vmux_mcp`".to_string(),
-            "crates/product/feature/vmux_sample/Cargo.toml: feature crate must not depend on `vmux_history`".to_string(),
+            "crates/product/vmux_sample/Cargo.toml: feature crate must not depend on `vmux_mcp`".to_string(),
+            "crates/product/vmux_sample/Cargo.toml: feature crate must not depend on `vmux_history`".to_string(),
         ]
     );
 
@@ -279,10 +276,10 @@ vmux_history = { path = "../vmux_history" }
 name = "vmux_browser"
 
 [dependencies]
-vmux_terminal = { path = "../feature/vmux_terminal" }
-vmux_editor = { path = "../feature/vmux_editor" }
-vmux_start = { path = "../feature/vmux_start" }
-vmux_history = { path = "../feature/vmux_history" }
+vmux_terminal = { path = "../vmux_terminal" }
+vmux_editor = { path = "../vmux_editor" }
+vmux_start = { path = "../vmux_start" }
+vmux_history = { path = "../vmux_history" }
 "#;
     assert_eq!(
         audit_crate_boundaries("crates/product/vmux_browser/Cargo.toml", browser_manifest),
@@ -299,9 +296,9 @@ vmux_history = { path = "../feature/vmux_history" }
 name = "vmux_desktop"
 
 [dependencies]
-vmux_team = { path = "../../feature/vmux_team" }
+vmux_team = { path = "../../vmux_team" }
 vmux_git = { path = "../../../sdk/vmux_git" }
-vmux_terminal = { path = "../../feature/vmux_terminal" }
+vmux_terminal = { path = "../../vmux_terminal" }
 vmux_ui = { path = "../../../sdk/vmux_ui" }
 "#;
     assert_eq!(
@@ -325,12 +322,9 @@ name = "vmux_service"
 vmux_ui = { path = "../../../sdk/vmux_ui" }
 "#;
     assert_eq!(
-        audit_crate_boundaries(
-            "crates/product/feature/vmux_service/Cargo.toml",
-            host_only_with_ui
-        ),
+        audit_crate_boundaries("crates/product/vmux_service/Cargo.toml", host_only_with_ui),
         vec![
-            "crates/product/feature/vmux_service/Cargo.toml: host-only crate `vmux_service` must not depend on `vmux_ui` (use `vmux_i18n` for localization)".to_string(),
+            "crates/product/vmux_service/Cargo.toml: host-only crate `vmux_service` must not depend on `vmux_ui` (use `vmux_i18n` for localization)".to_string(),
         ]
     );
 
@@ -342,11 +336,8 @@ name = "vmux_acp"
 vmux_i18n = { path = "../../../sdk/vmux_i18n" }
 "#;
     assert!(
-        audit_crate_boundaries(
-            "crates/product/feature/vmux_acp/Cargo.toml",
-            host_only_with_i18n
-        )
-        .is_empty()
+        audit_crate_boundaries("crates/product/vmux_acp/Cargo.toml", host_only_with_i18n)
+            .is_empty()
     );
 
     let tool_manifest = r#"
@@ -626,13 +617,19 @@ fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {
     let deps = direct_dependencies(&table);
     let mut violations = Vec::new();
 
-    if rel.starts_with("crates/product/feature/") {
+    let is_product_plugin = rel.starts_with("crates/product/")
+        && !rel.starts_with("crates/product/app/")
+        && !matches!(crate_name, "vmux_app" | "vmux_contract");
+    if is_product_plugin {
         if deps.contains("vmux_mcp") {
             violations.push(format!(
                 "{rel}: feature crate must not depend on `vmux_mcp`"
             ));
         }
-        if crate_name != "vmux_history" && deps.contains("vmux_history") {
+        if crate_name != "vmux_history"
+            && crate_name != "vmux_browser"
+            && deps.contains("vmux_history")
+        {
             violations.push(format!(
                 "{rel}: feature crate must not depend on `vmux_history`"
             ));

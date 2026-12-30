@@ -226,7 +226,7 @@ impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDec
             })
         });
         if let Some(root) = workspace {
-            for group in ["product/feature", "product", "product/app", "sdk"] {
+            for group in ["product", "product/app", "sdk"] {
                 let Ok(entries) =
                     DirectoryEntries::try_from(root.join("crates").join(group).as_path())
                         .map(|entries| entries.0)

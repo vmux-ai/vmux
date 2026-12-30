@@ -16,7 +16,7 @@ const PLATFORM_TRAIT_BAGS_BASELINE_REL_PATH: &str =
 
 const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
     (
-        "crates/product/feature/vmux_extension/src/host/method.rs",
+        "crates/product/vmux_extension/src/host/method.rs",
         "ExtensionMethod",
     ),
     (

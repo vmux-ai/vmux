@@ -176,8 +176,8 @@ framework_dirs = [
     "crates/sdk/vmux_profile",
     "crates/sdk/vmux_feature",
     "crates/sdk/vmux_project",
-    "crates/product/feature/vmux_extension",
-    "crates/product/feature/vmux_layout",
+    "crates/product/vmux_extension",
+    "crates/product/vmux_layout",
 ]
 sdk_core_packages = ["vmux_ecs", "vmux_project", "vmux_extension", "vmux_flex", "vmux_layout"]
 
@@ -432,37 +432,37 @@ in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_account"
-dir = "crates/product/feature/vmux_account"
+dir = "crates/product/vmux_account"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_container"
-dir = "crates/product/feature/vmux_container"
+dir = "crates/product/vmux_container"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_history"
-dir = "crates/product/feature/vmux_history"
+dir = "crates/product/vmux_history"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_service"
-dir = "crates/product/feature/vmux_service"
+dir = "crates/product/vmux_service"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_command"
-dir = "crates/product/feature/vmux_command"
+dir = "crates/product/vmux_command"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_annotation"
-dir = "crates/product/feature/vmux_annotation"
+dir = "crates/product/vmux_annotation"
 tier = "product"
 in_sdk_closure = false
 
@@ -474,121 +474,121 @@ in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_input"
-dir = "crates/product/feature/vmux_input"
+dir = "crates/product/vmux_input"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_session"
-dir = "crates/product/feature/vmux_session"
+dir = "crates/product/vmux_session"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_layout"
-dir = "crates/product/feature/vmux_layout"
+dir = "crates/product/vmux_layout"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_gallery"
-dir = "crates/product/feature/vmux_gallery"
+dir = "crates/product/vmux_gallery"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_inspector"
-dir = "crates/product/feature/vmux_inspector"
+dir = "crates/product/vmux_inspector"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_knowledge"
-dir = "crates/product/feature/vmux_knowledge"
+dir = "crates/product/vmux_knowledge"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_setting"
-dir = "crates/product/feature/vmux_setting"
+dir = "crates/product/vmux_setting"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_simulator"
-dir = "crates/product/feature/vmux_simulator"
+dir = "crates/product/vmux_simulator"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_vault"
-dir = "crates/product/feature/vmux_vault"
+dir = "crates/product/vmux_vault"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_tasks"
-dir = "crates/product/feature/vmux_tasks"
+dir = "crates/product/vmux_tasks"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_shortcut"
-dir = "crates/product/feature/vmux_shortcut"
+dir = "crates/product/vmux_shortcut"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_space"
-dir = "crates/product/feature/vmux_space"
+dir = "crates/product/vmux_space"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_bookmark"
-dir = "crates/product/feature/vmux_bookmark"
+dir = "crates/product/vmux_bookmark"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_editor"
-dir = "crates/product/feature/vmux_editor"
+dir = "crates/product/vmux_editor"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_explorer"
-dir = "crates/product/feature/vmux_explorer"
+dir = "crates/product/vmux_explorer"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_start"
-dir = "crates/product/feature/vmux_start"
+dir = "crates/product/vmux_start"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_team"
-dir = "crates/product/feature/vmux_team"
+dir = "crates/product/vmux_team"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_remote"
-dir = "crates/product/feature/vmux_remote"
+dir = "crates/product/vmux_remote"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_terminal"
-dir = "crates/product/feature/vmux_terminal"
+dir = "crates/product/vmux_terminal"
 tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_acp"
-dir = "crates/product/feature/vmux_acp"
+dir = "crates/product/vmux_acp"
 tier = "product"
 in_sdk_closure = false
 
@@ -600,7 +600,7 @@ in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_extension"
-dir = "crates/product/feature/vmux_extension"
+dir = "crates/product/vmux_extension"
 tier = "product"
 in_sdk_closure = false
 

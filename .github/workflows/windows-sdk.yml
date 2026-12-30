@@ -9,8 +9,8 @@ on:
       - "crates/sdk/**"
       - "patches/**"
       - "crates/product/app/vmux_desktop/build.rs"
-      - "crates/product/feature/vmux_layout/build.rs"
-      - "crates/product/feature/vmux_session/build.rs"
+      - "crates/product/vmux_layout/build.rs"
+      - "crates/product/vmux_session/build.rs"
       - ".github/workflows/windows-sdk.yml"
   push:
     branches:
@@ -22,8 +22,8 @@ on:
       - "crates/sdk/**"
       - "patches/**"
       - "crates/product/app/vmux_desktop/build.rs"
-      - "crates/product/feature/vmux_layout/build.rs"
-      - "crates/product/feature/vmux_session/build.rs"
+      - "crates/product/vmux_layout/build.rs"
+      - "crates/product/vmux_session/build.rs"
       - ".github/workflows/windows-sdk.yml"
   workflow_dispatch:
 

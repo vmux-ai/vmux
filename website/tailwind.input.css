@@ -2,7 +2,7 @@
 @import "tailwindcss";
 @source "./src/**/*.rs";
 @source "../crates/sdk/vmux_ui/src/**/*.rs";
-@source "../crates/product/feature/vmux_annotation/src/ui/**/*.rs";
+@source "../crates/product/vmux_annotation/src/ui/**/*.rs";
 
 @theme inline {
     --color-bg: var(--background);

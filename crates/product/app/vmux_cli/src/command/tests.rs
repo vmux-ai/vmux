@@ -280,9 +280,7 @@ fn missing_mandatory_flags_prompt_interactively_and_fail_without_prompter() {
 
 #[test]
 fn terminal_send_parses_trailing_options_and_double_dash_literals() {
-    let manifest = FeatureManifest::parse(include_str!(
-        "../../../../feature/vmux_terminal/src/vmux.ron"
-    ));
+    let manifest = FeatureManifest::parse(include_str!("../../../../vmux_terminal/src/vmux.ron"));
     let catalog = CliCatalog {
         default: "dx.help".into(),
         commands: manifest.cli.unwrap().commands,

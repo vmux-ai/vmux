@@ -1,7 +1,7 @@
-crates/product/feature/vmux_acp/src/host/local_models.rs|ProbeFilter
-crates/product/feature/vmux_acp/src/host/local_models.rs|ProbeRow
-crates/product/feature/vmux_acp/src/host/navigation.rs|PendingPageOpen
-crates/product/feature/vmux_acp/src/host/navigation.rs|ReadyPageOpen
+crates/product/vmux_acp/src/host/local_models.rs|ProbeFilter
+crates/product/vmux_acp/src/host/local_models.rs|ProbeRow
+crates/product/vmux_acp/src/host/navigation.rs|PendingPageOpen
+crates/product/vmux_acp/src/host/navigation.rs|ReadyPageOpen
 crates/sdk/vmux_dx/src/cargo.rs|OutputFilter
 crates/sdk/vmux_dx/src/cargo.rs|OutputRow
 crates/sdk/vmux_dx/src/cargo.rs|RequestFilter
