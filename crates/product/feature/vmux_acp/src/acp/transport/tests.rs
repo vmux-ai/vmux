@@ -1,3 +1,11 @@
+use std::collections::VecDeque;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use agent_client_protocol::schema::v1::{
     ContentBlock, ContentChunk, Implementation, McpCapabilities, McpServer, PermissionOption,
     PermissionOptionKind, PromptCapabilities, ReadTextFileRequest, RequestPermissionRequest,
@@ -8,15 +16,16 @@ use agent_client_protocol::schema::v1::{
 use bevy_app::{App, TaskPoolPlugin};
 use bevy_ecs::prelude::{ChildOf, Entity, Name, Query, With};
 use bevy_ecs::system::RunSystemOnce;
-use std::collections::VecDeque;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use tokio::process::Command;
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::time;
+use vmux_api::json::JsonValue;
 use vmux_api::protocol::{
     AgentAttachment, AgentPromptEnvelope, AgentRunStatus, ApprovalDecision, ManagedMcpDisclosure,
     ManagedMcpServer, ManagedMcpTransport, ServiceMessage, SharedEvent,
 };
 use vmux_api::session::{AssistantBlock, Message};
+use vmux_contract::session::SessionId as ContractSessionId;
 use vmux_ecs::{Order, ProcessId};
 use vmux_process::{ProcessPlugin, Runtime};
 
@@ -28,7 +37,7 @@ use super::protocol::{
 };
 use super::terminal::{AcpTerminalExit, TerminalCleanupGuard};
 use super::*;
-use crate::acp::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts};
+use crate::acp::projection::{AcpMessage, AcpProjectionOrder, AcpTranscriptEntry, AcpTranscripts};
 use crate::acp::workspace::WorkspaceLocation;
 
 mod session;
@@ -79,10 +88,10 @@ impl ProjectionHarness {
         let entity = app
             .world_mut()
             .spawn((
-                vmux_contract::session::SessionId("s1".into()),
+                ContractSessionId("s1".into()),
                 crate::acp::AcpSessionShared(Arc::clone(&shared)),
                 crate::acp::AcpSessionCwd(PathBuf::from("/tmp")),
-                crate::acp::projection::AcpProjectionOrder::default(),
+                AcpProjectionOrder::default(),
                 projection_inboxes,
                 crate::acp::AcpAgentName::default(),
                 crate::acp::AcpSessionConfigs::default(),
@@ -308,15 +317,11 @@ fn file_scope_rejects_escape() {
         cwd: PathBuf::from("/work"),
     };
     assert_eq!(
-        scope.resolve(std::path::Path::new("/work/a.rs")),
+        scope.resolve(Path::new("/work/a.rs")),
         Some(PathBuf::from("/work/a.rs"))
     );
-    assert!(scope.resolve(std::path::Path::new("/etc/passwd")).is_none());
-    assert!(
-        scope
-            .resolve(std::path::Path::new("/work/../etc/passwd"))
-            .is_none()
-    );
+    assert!(scope.resolve(Path::new("/etc/passwd")).is_none());
+    assert!(scope.resolve(Path::new("/work/../etc/passwd")).is_none());
 }
 
 #[test]
@@ -343,7 +348,7 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
         .approval_requested(RemoteApproval {
             call_id: "call-2".into(),
             name: "run".into(),
-            args: vmux_api::json::JsonValue::Object(Vec::new()),
+            args: JsonValue::Object(Vec::new()),
         });
     harness.update();
     while harness.stream.try_recv().is_ok() {}
@@ -352,7 +357,7 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
         .shared
         .prompt
         .cancel_requested
-        .store(true, std::sync::atomic::Ordering::SeqCst);
+        .store(true, Ordering::SeqCst);
 
     assert!(!harness.shared.prompt.finish(
         &harness.shared.projection,
@@ -366,7 +371,7 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
             .shared
             .prompt
             .cancel_requested
-            .load(std::sync::atomic::Ordering::SeqCst)
+            .load(Ordering::SeqCst)
     );
     assert_eq!(
         harness
@@ -403,7 +408,7 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
             .shared
             .prompt
             .cancel_requested
-            .load(std::sync::atomic::Ordering::SeqCst)
+            .load(Ordering::SeqCst)
     );
     assert_eq!(
         harness
@@ -419,10 +424,10 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
 
 #[tokio::test]
 async fn ensure_session_creates_once_then_reuses_id() {
-    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let calls = AtomicUsize::new(0);
     let mut session_id = None;
     let (created_id, created) = PromptDispatch::ensure_session(&mut session_id, || {
-        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        calls.fetch_add(1, Ordering::SeqCst);
         async { Ok::<SessionId, ()>(SessionId::new("created")) }
     })
     .await
@@ -431,14 +436,14 @@ async fn ensure_session_creates_once_then_reuses_id() {
     assert_eq!(created_id.to_string(), "created");
 
     let (reused_id, created) = PromptDispatch::ensure_session(&mut session_id, || {
-        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        calls.fetch_add(1, Ordering::SeqCst);
         async { Ok::<SessionId, ()>(SessionId::new("unexpected")) }
     })
     .await
     .unwrap();
     assert!(!created);
     assert_eq!(reused_id.to_string(), "created");
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -457,7 +462,7 @@ async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session
     let directory = tempfile::tempdir().unwrap();
     let marker = directory.path().join("initialized");
     let script = directory.path().join("agent.py");
-    std::fs::write(&script, "import json,os,sys\nrequest=json.loads(sys.stdin.readline())\nassert request['method']=='initialize'\nopen(os.environ['TEST_INIT_FILE'],'w').write('ready')\nfor line in sys.stdin: pass\n").unwrap();
+    fs::write(&script, "import json,os,sys\nrequest=json.loads(sys.stdin.readline())\nassert request['method']=='initialize'\nopen(os.environ['TEST_INIT_FILE'],'w').write('ready')\nfor line in sys.stdin: pass\n").unwrap();
     let (stream, mut events) = broadcast::channel(8);
     let (wake, _) = mpsc::unbounded_channel();
     let (processes, _process_runtime) = Runtime::new(wake);
@@ -476,14 +481,14 @@ async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session
     let (_auth_tx, auths) = mpsc::unbounded_channel();
     let (_cancel_tx, cancels) = mpsc::unbounded_channel();
     let (close_tx, closes) = mpsc::unbounded_channel();
-    let mut launch = tokio::process::Command::new("python3");
+    let mut launch = Command::new("python3");
     launch
         .arg(&script)
         .env("TEST_INIT_FILE", &marker)
         .current_dir(directory.path())
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let transport = AcpTransport {
         launch,
         profile: None,
@@ -500,15 +505,15 @@ async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session
         },
     };
     let run = tokio::spawn(transport.run());
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    time::timeout(Duration::from_secs(5), async {
         while !marker.exists() {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
     close_tx.send(()).unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(2), run)
+    time::timeout(Duration::from_secs(2), run)
         .await
         .unwrap()
         .unwrap();

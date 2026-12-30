@@ -3,7 +3,10 @@ use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Populated, Query,
     RelationshipTarget, Res, Single, SystemSet, With, Without,
 };
-use vmux_contract::session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
+use vmux_api::protocol::ManagedMcpServer;
+use vmux_contract::session::{
+    AgentId, Preparation, PreparationPhase, RunError, RunState, Session, SessionId, SessionMcpScope,
+};
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_feature::settings::DefaultShell;
 use vmux_profile::ActiveProfileQuery;
@@ -213,10 +216,8 @@ fn deliver_failures(
                 commands
                     .entity(entity)
                     .insert((
-                        vmux_contract::session::RunError(format!(
-                            "ACP installation failed: {message}"
-                        )),
-                        vmux_contract::session::Preparation::default(),
+                        RunError(format!("ACP installation failed: {message}")),
+                        Preparation::default(),
                     ))
                     .remove::<(
                         AcpInstallWaiter,
@@ -341,8 +342,8 @@ fn deliver(
                 .entity(entity)
                 .insert((
                     AcpSpawnQueued,
-                    vmux_contract::session::Preparation {
-                        phase: vmux_contract::session::PreparationPhase::Preparing,
+                    Preparation {
+                        phase: PreparationPhase::Preparing,
                         ..Default::default()
                     },
                 ))
@@ -355,7 +356,7 @@ fn deliver(
     }
 }
 
-struct ManagedMcpList(Vec<vmux_api::protocol::ManagedMcpServer>);
+struct ManagedMcpList(Vec<ManagedMcpServer>);
 
 impl
     From<(
@@ -393,7 +394,7 @@ mod tests {
     use std::path::PathBuf;
 
     use bevy_ecs::prelude::*;
-    use vmux_api::protocol::{ClientMessage, ManagedMcpServer, ManagedMcpTransport, ProcessId};
+    use vmux_api::protocol::{ClientMessage, ManagedMcpTransport, ProcessId};
     use vmux_transport::ServiceConnected;
 
     use super::*;

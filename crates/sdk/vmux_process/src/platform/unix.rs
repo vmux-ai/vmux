@@ -12,6 +12,7 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, Instant};
 
+use libc::pid_t;
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
 use tokio::sync::mpsc;
 use vmux_job::CancelToken;
@@ -110,7 +111,7 @@ impl From<UnixPtyReaderLoop> for DrainedPtyReader {
 
 impl From<u32> for PidLivenessProbe {
     fn from(pid: u32) -> Self {
-        let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
+        let Ok(raw_pid) = pid_t::try_from(pid) else {
             return Self(Liveness::InvalidPid);
         };
         if raw_pid <= 1 {
@@ -133,7 +134,7 @@ impl TryFrom<(u32, bool, SignalKind)> for SentProcessSignal {
     fn try_from(
         (pid, process_group, signal): (u32, bool, SignalKind),
     ) -> Result<Self, Self::Error> {
-        let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
+        let Ok(raw_pid) = pid_t::try_from(pid) else {
             return Err(ProcessSignalError::InvalidPid(pid));
         };
         if raw_pid <= 1 {

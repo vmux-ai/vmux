@@ -1,16 +1,28 @@
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use tokio::net::UnixListener;
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time;
+use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_flag::clock::ClockPlugin;
+use vmux_flag::flag::{Details, Reason, Source};
+use vmux_test::TempDir;
+use vmux_transport::service::{RemoteDriverHandle, ServiceConnection};
+use vmux_transport::service_peer::CodeRequirement;
+
 use super::*;
 use crate::host::server::{
     Daemon, ExitSignal, ServiceDaemonPlugin, SocketListener, TrustedDesktop,
 };
 use crate::remote::quic::UnentitledMarked;
+use crate::remote::quic::live::ClosedRemote;
 use crate::remote::quic_dialer::RemoteStopped;
 use crate::storage::credential::AccountRelayCredentialWritten;
-use std::time::{Duration, Instant};
-use tokio::sync::mpsc;
-use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_test::TempDir;
-use vmux_transport::service::ServiceConnection;
-use vmux_transport::service_peer::CodeRequirement;
 
 struct Fixture {
     app: App,
@@ -24,14 +36,14 @@ impl Fixture {
     async fn new() -> Self {
         let directory = TempDir::new("vmux-svc-remote").unwrap();
         let socket = directory.join("service.sock");
-        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-        let binary = std::env::current_exe().unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let binary = env::current_exe().unwrap();
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (exit, exited) = mpsc::channel(1);
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_flag::RuntimePlugin, vmux_flag::clock::ClockPlugin),
+            (vmux_flag::RuntimePlugin, ClockPlugin),
             ServiceDaemonPlugin,
         ));
         let root = app
@@ -40,17 +52,15 @@ impl Fixture {
                 Daemon,
                 SocketListener(Some(listener)),
                 ExitSignal(exit),
-                Executor(tokio::runtime::Handle::current()),
+                Executor(Handle::current()),
                 vmux_transport::Wake(wake),
                 TrustedDesktop::for_binary(&binary).unwrap(),
             ))
             .id();
         app.update();
-        app.world_mut().entity_mut(root).insert(Remote(Some(
-            vmux_transport::service::RemoteDriverHandle::from(
-                crate::remote::quic::live::ClosedRemote,
-            ),
-        )));
+        app.world_mut()
+            .entity_mut(root)
+            .insert(Remote(Some(RemoteDriverHandle::from(ClosedRemote))));
         app.update();
         assert!(
             app.world().get::<ObservationSource>(root).is_some(),
@@ -80,7 +90,7 @@ impl Fixture {
                 Instant::now() < until,
                 "native observation was not delivered"
             );
-            tokio::time::sleep(Duration::from_millis(1)).await;
+            time::sleep(Duration::from_millis(1)).await;
         }
         received.await.unwrap()
     }
@@ -108,7 +118,7 @@ async fn an_observed_stop_waits_for_owned_io_and_preserves_unrelated_local_work(
         .world_mut()
         .spawn((Name::new("Unrelated local Session"), ChildOf(fixture.root)))
         .id();
-    let (finish, waiting) = tokio::sync::oneshot::channel();
+    let (finish, waiting) = oneshot::channel();
     let task = tokio::spawn(async move {
         let _ = waiting.await;
     });
@@ -152,12 +162,12 @@ async fn an_observed_stop_waits_for_owned_io_and_preserves_unrelated_local_work(
     fixture.stop().await;
 }
 
-struct DataDirGuard(Option<std::ffi::OsString>);
+struct DataDirGuard(Option<OsString>);
 
 impl DataDirGuard {
-    fn set(path: &std::path::Path) -> Self {
-        let previous = std::env::var_os("VMUX_DATA_DIR");
-        unsafe { std::env::set_var("VMUX_DATA_DIR", path) };
+    fn set(path: &Path) -> Self {
+        let previous = env::var_os("VMUX_DATA_DIR");
+        unsafe { env::set_var("VMUX_DATA_DIR", path) };
         Self(previous)
     }
 }
@@ -165,8 +175,8 @@ impl DataDirGuard {
 impl Drop for DataDirGuard {
     fn drop(&mut self) {
         match self.0.take() {
-            Some(previous) => unsafe { std::env::set_var("VMUX_DATA_DIR", previous) },
-            None => unsafe { std::env::remove_var("VMUX_DATA_DIR") },
+            Some(previous) => unsafe { env::set_var("VMUX_DATA_DIR", previous) },
+            None => unsafe { env::remove_var("VMUX_DATA_DIR") },
         }
     }
 }
@@ -178,9 +188,9 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
     let _data_dir = DataDirGuard::set(fixture._directory.path());
     let paths = crate::RemotePaths::current();
     if let Some(parent) = paths.state().parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        fs::create_dir_all(parent).unwrap();
     }
-    std::fs::write(paths.state(), b"enabled\n").unwrap();
+    fs::write(paths.state(), b"enabled\n").unwrap();
     let device_id = vmux_transport::DeviceId::new(uuid::Uuid::new_v4().to_string());
     let _ = AccountRelayCredentialWritten::try_from((
         paths.relay_assertion().as_path(),
@@ -200,10 +210,10 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
         Live,
         Decision {
             value: true,
-            details: vmux_flag::flag::Details {
+            details: Details {
                 variant: None,
-                reason: vmux_flag::flag::Reason::Default,
-                source: vmux_flag::flag::Source::Default,
+                reason: Reason::Default,
+                source: Source::Default,
                 snapshot: None,
                 context_generation: 0,
                 declaration_expiry: None,
@@ -234,7 +244,7 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
     while fixture.app.world().get_entity(dialer).is_ok() {
         fixture.app.update();
         assert!(Instant::now() < until, "dialer was not retired");
-        tokio::time::sleep(Duration::from_millis(1)).await;
+        time::sleep(Duration::from_millis(1)).await;
     }
     fixture.app.update();
     fixture
@@ -275,9 +285,9 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
     let _data_dir = DataDirGuard::set(fixture._directory.path());
     let paths = crate::RemotePaths::current();
     if let Some(parent) = paths.state().parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        fs::create_dir_all(parent).unwrap();
     }
-    std::fs::write(paths.state(), b"enabled\n").unwrap();
+    fs::write(paths.state(), b"enabled\n").unwrap();
     let device_id = vmux_transport::DeviceId::new(uuid::Uuid::new_v4().to_string());
     let _ = AccountRelayCredentialWritten::try_from((
         paths.relay_assertion().as_path(),
@@ -289,10 +299,10 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
         Live,
         Decision {
             value: true,
-            details: vmux_flag::flag::Details {
+            details: Details {
                 variant: None,
-                reason: vmux_flag::flag::Reason::Default,
-                source: vmux_flag::flag::Source::Default,
+                reason: Reason::Default,
+                source: Source::Default,
                 snapshot: None,
                 context_generation: 0,
                 declaration_expiry: None,
@@ -349,12 +359,12 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
             Instant::now() < until,
             "stale dialer was not replaced after credential rotation"
         );
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        time::sleep(Duration::from_millis(5)).await;
     };
     assert_eq!(fresh_token, "a1.cccc3333.dddd4444");
     assert!(fixture.app.world().get_entity(old_dialer).is_err());
 
-    std::fs::write(paths.state(), b"disabled\n").unwrap();
+    fs::write(paths.state(), b"disabled\n").unwrap();
     fixture.app.update();
     fixture.stop().await;
 }

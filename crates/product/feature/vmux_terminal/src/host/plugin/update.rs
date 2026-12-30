@@ -4,14 +4,13 @@ use bevy_ecs::relationship::Relationship;
 use bevy_log::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::Browsers;
-use vmux_contract::GlobalStartupDir;
-use vmux_contract::event::TerminalUiState;
 use vmux_contract::layout::{
     CloseRequiresConfirmation, CloseStackReason, CloseStackRequest, FocusedSpace, SpaceHierarchy,
     TabHierarchy,
 };
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaces, WorkspaceCwd};
-use vmux_ecs::{DomainSet, PipelinePlugin, UiStateWrite};
+use vmux_contract::{GlobalStartupDir, event::TerminalUiState, notify::BellReceived};
+use vmux_ecs::{DomainSet, PipelinePlugin, UiStateWrite, ui::UiIpcReady};
 use vmux_transport::{
     ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
 };
@@ -63,7 +62,7 @@ impl Plugin for TerminalUpdatePlugin {
         .add_message::<ProcessExitedEvent>()
         .add_message::<CommandLifecycleEvent>()
         .add_message::<OscTitleChanged>()
-        .add_message::<vmux_contract::notify::BellReceived>()
+        .add_message::<BellReceived>()
         .configure_sets(
             Update,
             (
@@ -343,7 +342,7 @@ fn apply_process_start(
 fn apply_viewport_updates(
     mut updates: PopulatedMessageReader<TerminalViewportUpdate>,
     terminals: Query<
-        (Has<vmux_ecs::ui::UiIpcReady>, Option<&vmux_ecs::Cwd>),
+        (Has<UiIpcReady>, Option<&vmux_ecs::Cwd>),
         (
             With<Terminal>,
             Or<(Without<ProcessExited>, With<RetainOnProcessExit>)>,
@@ -522,7 +521,10 @@ mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
     use bevy_ecs::schedule::Schedules;
+    use vmux_contract::agent::AgentRequestDispatchPlugin;
     use vmux_contract::layout::TerminalLayoutSpawnRequest;
+    use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
+    use vmux_feature::command::CommandRuntimePlugin;
 
     use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;
@@ -533,11 +535,11 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
+            VmuxTimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_feature::command::CommandRuntimePlugin,
+            CommandRuntimePlugin,
             vmux_ecs::PipelinePlugin,
         ))
         .add_message::<TerminalLayoutSpawnRequest>()

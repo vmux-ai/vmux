@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use std::env;
 use std::fs::OpenOptions;
 use std::io::{self, BufReader, Write};
 use vmux_contract::event::DiagSeverity;
@@ -128,7 +129,7 @@ fn main() {
     let stdin = io::stdin();
     let mut reader = BufReader::new(stdin.lock());
     let mut stdout = io::stdout();
-    let recording = std::env::args().any(|arg| arg == "--record");
+    let recording = env::args().any(|arg| arg == "--record");
     let mut record = if recording {
         Some(
             OpenOptions::new()

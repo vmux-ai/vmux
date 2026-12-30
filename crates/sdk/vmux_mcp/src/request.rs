@@ -5,6 +5,7 @@ use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
 use serde_json::{Value, json};
+use tokio::runtime::Handle;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{AcpSessionContext, AcpTerminalContext, CatalogQuery, CommandFallback, Invocation};
@@ -138,7 +139,7 @@ impl Command for AttachInvocation {
 }
 
 #[derive(Component, Clone)]
-pub(crate) struct McpRuntime(pub(crate) tokio::runtime::Handle);
+pub(crate) struct McpRuntime(pub(crate) Handle);
 
 #[derive(Message)]
 pub(crate) struct McpInput(pub(crate) Value);

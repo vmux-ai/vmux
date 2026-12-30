@@ -1,26 +1,41 @@
+use std::env;
+use std::fs;
+use std::future::Future;
+#[cfg(target_os = "macos")]
+use std::net::TcpListener;
+use std::process;
+use std::sync::mpsc as std_mpsc;
+use std::thread;
+use std::time::Duration;
+
+#[cfg(target_os = "macos")]
+use agent_client_protocol::schema::v1::EnvVariable;
+use tokio::runtime::{Builder, Runtime as TokioRuntime};
+use tokio::time;
+use vmux_api::json::JsonValue;
+
 use super::super::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 use super::super::terminal::{AcpTerminalController, AcpTerminalLauncher};
 use super::*;
-#[cfg(target_os = "macos")]
-use agent_client_protocol::schema::v1::EnvVariable;
+use crate::platform::seatbelt::SeatbeltProfile;
 
 struct ProcessHarness {
     runtime: Runtime,
-    rt: tokio::runtime::Runtime,
-    stop: Option<std::sync::mpsc::Sender<()>>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    rt: TokioRuntime,
+    stop: Option<std_mpsc::Sender<()>>,
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl ProcessHarness {
     fn start() -> Self {
-        let rt = tokio::runtime::Builder::new_current_thread()
+        let rt = Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("tokio test runtime");
         let (wake, wake_rx) = mpsc::unbounded_channel();
         let (runtime, inboxes) = Runtime::new(wake);
-        let (stop, stop_rx) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || {
+        let (stop, stop_rx) = std_mpsc::channel();
+        let thread = thread::spawn(move || {
             let mut wake_rx = wake_rx;
             let mut app = App::new();
             app.add_plugins((TaskPoolPlugin::default(), ProcessPlugin));
@@ -29,9 +44,9 @@ impl ProcessHarness {
             loop {
                 while wake_rx.try_recv().is_ok() {}
                 app.update();
-                match stop_rx.recv_timeout(std::time::Duration::from_millis(2)) {
-                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                match stop_rx.recv_timeout(Duration::from_millis(2)) {
+                    Ok(()) | Err(std_mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std_mpsc::RecvTimeoutError::Timeout) => {}
                 }
             }
             app.world_mut().run_schedule(vmux_ecs::ShutdownComplete);
@@ -45,7 +60,7 @@ impl ProcessHarness {
         }
     }
 
-    fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
+    fn block_on<T>(&self, future: impl Future<Output = T>) -> T {
         self.rt.block_on(future)
     }
 
@@ -67,7 +82,7 @@ impl ProcessHarness {
     }
 
     fn shared(&self) -> (Arc<AcpShared>, broadcast::Receiver<ServiceMessage>) {
-        self.shared_at(std::env::temp_dir())
+        self.shared_at(env::temp_dir())
     }
 }
 
@@ -88,7 +103,7 @@ fn explicit_workspace_rebind_updates_host_file_scope() {
     let (stream_tx, _stream_rx) = broadcast::channel(4);
     let shared = Arc::new(AcpShared::new(
         "s1".to_string(),
-        std::env::temp_dir(),
+        env::temp_dir(),
         ProcessId::default(),
         stream_tx,
         ProcessHarness::inactive(),
@@ -108,7 +123,7 @@ fn approval_resolution_is_broadcast_immediately() {
         .approval_requested(RemoteApproval {
             call_id: "call-1".into(),
             name: "run".into(),
-            args: vmux_api::json::JsonValue::Object(Vec::new()),
+            args: JsonValue::Object(Vec::new()),
         });
     harness.update();
     let _ = harness.stream.try_recv();
@@ -136,12 +151,12 @@ fn approval_resolution_is_broadcast_immediately() {
 fn workspace_change_rebinds_runtime_file_operations() {
     let original = tempfile::tempdir().unwrap();
     let original_file = original.path().join("original.txt");
-    std::fs::write(&original_file, "original").unwrap();
+    fs::write(&original_file, "original").unwrap();
     let worktree_parent = tempfile::tempdir().unwrap();
     let worktree = worktree_parent.path().join("quiet-amber-wolf");
-    std::fs::create_dir(&worktree).unwrap();
+    fs::create_dir(&worktree).unwrap();
     let worktree_file = worktree.join("worktree.txt");
-    std::fs::write(&worktree_file, "worktree").unwrap();
+    fs::write(&worktree_file, "worktree").unwrap();
     let original_file = original_file.canonicalize().unwrap();
     let worktree_file = worktree_file.canonicalize().unwrap();
     let (stream_tx, _stream_rx) = broadcast::channel(4);
@@ -229,8 +244,8 @@ fn acp_terminal_create_wait_output_release() {
         assert_eq!(emitted_pid.to_string(), tid);
 
         let controller = AcpTerminalController::new(Arc::clone(&shared));
-        let wait = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+        let wait = time::timeout(
+            Duration::from_secs(10),
             controller.wait_for_exit(WaitForTerminalExitRequest::new(
                 "s1",
                 TerminalId::new(tid.clone()),
@@ -276,9 +291,9 @@ fn terminal_output_unknown_terminal_errors() {
 fn create_terminal_rejects_nonexistent_cwd() {
     let harness = ProcessHarness::start();
     let (shared, _rx) = harness.shared();
-    let cwd = std::env::temp_dir().join(format!(
+    let cwd = env::temp_dir().join(format!(
         "vmux-acp-missing-cwd-{}-{}",
-        std::process::id(),
+        process::id(),
         ProcessId::default()
     ));
 
@@ -336,8 +351,8 @@ fn removed_terminal_errors_for_wait_and_output() {
         runtime.remove(process_id).await.expect("remove");
 
         let controller = AcpTerminalController::new(Arc::clone(&shared));
-        let wait = tokio::time::timeout(
-            std::time::Duration::from_secs(1),
+        let wait = time::timeout(
+            Duration::from_secs(1),
             controller.wait_for_exit(WaitForTerminalExitRequest::new(
                 "s1",
                 TerminalId::new(terminal_id.clone()),
@@ -406,8 +421,8 @@ fn terminal_output_respects_byte_limit_at_char_boundary() {
         let terminal_id = created.terminal_id.0.to_string();
 
         let controller = AcpTerminalController::new(Arc::clone(&shared));
-        tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+        time::timeout(
+            Duration::from_secs(10),
             controller.wait_for_exit(WaitForTerminalExitRequest::new(
                 "s1",
                 TerminalId::new(terminal_id.clone()),
@@ -652,8 +667,8 @@ fn release_all_terminals_drains_and_removes_unreleased_processes() {
             .expect("create exited");
         let running_id = running.terminal_id.0.to_string();
         let exited_id = exited.terminal_id.0.to_string();
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+        let _ = time::timeout(
+            Duration::from_secs(5),
             controller.wait_for_exit(WaitForTerminalExitRequest::new(
                 "s1",
                 TerminalId::new(exited_id.clone()),
@@ -691,12 +706,12 @@ fn terminal_cleanup_guard_removes_processes_when_dropped_on_cancel() {
         let guard = TerminalCleanupGuard(Arc::clone(&shared));
         drop(guard);
 
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-        while tokio::time::Instant::now() < deadline {
+        let deadline = time::Instant::now() + Duration::from_secs(3);
+        while time::Instant::now() < deadline {
             if runtime.count().await == Ok(0) {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            time::sleep(Duration::from_millis(10)).await;
         }
         assert!(!shared.terminals.contains(&terminal_id));
         assert_eq!(runtime.count().await, Ok(0));
@@ -708,7 +723,7 @@ fn sandbox_policy_passes_writable_roots_via_params_without_interpolating_quotes_
     let hostile = PathBuf::from(r#"/tmp/dir-"(allow network*)"-tail"#);
     let tmp = PathBuf::from(r#"/tmp/tmp-'(allow file-write*)'"#);
     let sandbox = TerminalSandbox::from((hostile.clone(), Some(tmp.clone())));
-    let profile = crate::platform::seatbelt::SeatbeltProfile(&sandbox.writable_roots);
+    let profile = SeatbeltProfile(&sandbox.writable_roots);
     let policy = profile.policy();
 
     assert!(policy.contains("(deny default)"));
@@ -774,22 +789,22 @@ fn acp_terminal_sandbox_denies_write_outside_cwd_and_network() {
     let root = tempfile::tempdir().unwrap();
     let session_dir = root.path().join(r#"work-"(allow network*)""#);
     let tmp_dir = root.path().join("tmp");
-    let canonical_tmp = std::env::temp_dir()
+    let canonical_tmp = env::temp_dir()
         .canonicalize()
-        .unwrap_or_else(|_| std::env::temp_dir());
+        .unwrap_or_else(|_| env::temp_dir());
     let outside_base =
         if canonical_tmp.starts_with("/private/tmp") || canonical_tmp.starts_with("/tmp") {
-            PathBuf::from(std::env::var_os("HOME").unwrap())
+            PathBuf::from(env::var_os("HOME").unwrap())
         } else {
             PathBuf::from("/tmp")
         };
     let outside_root = tempfile::tempdir_in(outside_base).unwrap();
     let outside_dir = outside_root.path().canonicalize().unwrap();
-    std::fs::create_dir(&session_dir).unwrap();
-    std::fs::create_dir(&tmp_dir).unwrap();
+    fs::create_dir(&session_dir).unwrap();
+    fs::create_dir(&tmp_dir).unwrap();
     let session_dir = session_dir.canonicalize().unwrap();
     let tmp_dir = tmp_dir.canonicalize().unwrap();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let tmp_env = vec![EnvVariable::new(
         "TMPDIR",
@@ -813,8 +828,8 @@ fn acp_terminal_sandbox_denies_write_outside_cwd_and_network() {
             )
             .await
             .expect("create allowed");
-        let ok_wait = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+        let ok_wait = time::timeout(
+            Duration::from_secs(10),
             controller.wait_for_exit(WaitForTerminalExitRequest::new(
                 "s1",
                 ok_created.terminal_id.clone(),
@@ -824,7 +839,7 @@ fn acp_terminal_sandbox_denies_write_outside_cwd_and_network() {
         .expect("wait allowed")
         .expect("wait allowed ok");
         assert_eq!(ok_wait.exit_status.exit_code, Some(0));
-        assert_eq!(std::fs::read_to_string(&allowed_file).unwrap(), "ok");
+        assert_eq!(fs::read_to_string(&allowed_file).unwrap(), "ok");
 
         let denied_file = outside_dir.join("escape.txt");
         let write_created = launcher
@@ -838,8 +853,8 @@ fn acp_terminal_sandbox_denies_write_outside_cwd_and_network() {
             )
             .await
             .expect("create denied write");
-        let write_wait = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+        let write_wait = time::timeout(
+            Duration::from_secs(10),
             controller.wait_for_exit(WaitForTerminalExitRequest::new(
                 "s1",
                 write_created.terminal_id.clone(),
@@ -878,8 +893,8 @@ fn acp_terminal_sandbox_denies_write_outside_cwd_and_network() {
             )
             .await
             .expect("create net");
-        let net_wait = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+        let net_wait = time::timeout(
+            Duration::from_secs(10),
             controller.wait_for_exit(WaitForTerminalExitRequest::new(
                 "s1",
                 net_created.terminal_id.clone(),

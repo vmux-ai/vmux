@@ -1,6 +1,16 @@
-use agent_client_protocol::schema::v1::{AuthMethod, AuthMethodAgent};
+use std::fs::{self, File};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use agent_client_protocol::schema::v1::{AuthMethod, AuthMethodAgent, ToolCallUpdate};
 use base64::Engine;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use base64::engine::general_purpose::STANDARD;
+use tokio::io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+use tokio::runtime::Builder;
+use tokio::sync::Notify;
+use tokio::sync::broadcast::error::TryRecvError;
+use tokio::task::{self, JoinHandle};
+use tokio::time;
 
 use super::super::policy::ToolApprovalPolicy;
 use super::super::prompt::{PROMPT_MEDIA_FILE_LIMIT, PromptBuilder};
@@ -11,19 +21,19 @@ struct AuthenticationAgent {
     calls: Arc<Mutex<Vec<String>>>,
     blocked: Option<&'static str>,
     notified: Option<mpsc::UnboundedSender<()>>,
-    reply: Option<Arc<tokio::sync::Notify>>,
+    reply: Option<Arc<Notify>>,
 }
 
 impl AuthenticationAgent {
-    fn start(&self) -> (tokio::io::DuplexStream, tokio::task::JoinHandle<()>) {
-        let (client, server) = tokio::io::duplex(8192);
+    fn start(&self) -> (DuplexStream, JoinHandle<()>) {
+        let (client, server) = io::duplex(8192);
         let calls = self.calls.clone();
         let blocked = self.blocked;
         let notified = self.notified.clone();
         let reply = self.reply.clone();
         let task = tokio::spawn(async move {
-            let (reader, mut writer) = tokio::io::split(server);
-            let mut reader = tokio::io::BufReader::new(reader);
+            let (reader, mut writer) = io::split(server);
+            let mut reader = BufReader::new(reader);
             let mut line = String::new();
             let mut attempts = 0;
             loop {
@@ -91,7 +101,7 @@ async fn setup_cancellation_interrupts_unanswered_session_creation_and_load() {
             reply: None,
         };
         let (client, server) = agent.start();
-        let (reader, writer) = tokio::io::split(client);
+        let (reader, writer) = io::split(client);
         let transport =
             agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
         let (stream, mut events) = broadcast::channel(8);
@@ -134,7 +144,7 @@ async fn setup_cancellation_interrupts_unanswered_session_creation_and_load() {
                 assert_eq!(error, "ACP session startup cancelled");
                 Ok(())
             });
-        tokio::time::timeout(std::time::Duration::from_secs(2), connection)
+        time::timeout(Duration::from_secs(2), connection)
             .await
             .unwrap()
             .unwrap();
@@ -154,7 +164,7 @@ async fn authentication_retries_without_creating_or_publishing_duplicate_session
         reply: None,
     };
     let (client, server) = agent.start();
-    let (reader, writer) = tokio::io::split(client);
+    let (reader, writer) = io::split(client);
     let transport = agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
     let (stream, mut events) = broadcast::channel(8);
     let (wake, _) = mpsc::unbounded_channel();
@@ -210,7 +220,7 @@ async fn authentication_retries_without_creating_or_publishing_duplicate_session
             assert_eq!(id.to_string(), "provider-session");
             Ok(())
         });
-    tokio::time::timeout(std::time::Duration::from_secs(5), connection)
+    time::timeout(Duration::from_secs(5), connection)
         .await
         .unwrap()
         .unwrap();
@@ -237,7 +247,7 @@ async fn setup_cancellation_interrupts_an_authentication_request_that_does_not_a
         reply: None,
     };
     let (client, server) = agent.start();
-    let (reader, writer) = tokio::io::split(client);
+    let (reader, writer) = io::split(client);
     let transport = agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
     let (stream, mut events) = broadcast::channel(8);
     let (wake, _) = mpsc::unbounded_channel();
@@ -278,7 +288,7 @@ async fn setup_cancellation_interrupts_an_authentication_request_that_does_not_a
             assert_eq!(error, "authentication cancelled");
             Ok(())
         });
-    tokio::time::timeout(std::time::Duration::from_secs(5), connection)
+    time::timeout(Duration::from_secs(5), connection)
         .await
         .unwrap()
         .unwrap();
@@ -321,7 +331,7 @@ fn stderr_tail_is_empty_without_output() {
 async fn prompt_content_embeds_supported_images() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("image.png");
-    std::fs::write(&path, b"png").unwrap();
+    fs::write(&path, b"png").unwrap();
     let attachment = AgentAttachment {
         path: path.to_string_lossy().into_owned(),
         name: "image.png".into(),
@@ -339,7 +349,7 @@ async fn prompt_content_embeds_supported_images() {
     assert!(matches!(
         &blocks[1],
         ContentBlock::Image(image)
-            if image.data == base64::engine::general_purpose::STANDARD.encode(b"png")
+            if image.data == STANDARD.encode(b"png")
                 && image.mime_type == "image/png"
     ));
 }
@@ -368,7 +378,7 @@ async fn prompt_content_links_files_without_media_capability() {
 async fn prompt_content_links_supported_media_above_embed_limit() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("large.png");
-    std::fs::File::create(&path)
+    File::create(&path)
         .unwrap()
         .set_len(PROMPT_MEDIA_FILE_LIMIT + 1)
         .unwrap();
@@ -644,7 +654,7 @@ fn history_replay_emits_only_the_final_snapshot() {
     harness.update();
     assert!(matches!(
         harness.stream.try_recv(),
-        Err(broadcast::error::TryRecvError::Empty)
+        Err(TryRecvError::Empty)
     ));
     for _ in 0..300 {
         harness
@@ -658,7 +668,7 @@ fn history_replay_emits_only_the_final_snapshot() {
 
     assert!(matches!(
         harness.stream.try_recv(),
-        Err(broadcast::error::TryRecvError::Empty)
+        Err(TryRecvError::Empty)
     ));
     harness.shared.projection.finish_history_replay(true);
     harness.update();
@@ -676,7 +686,7 @@ fn history_replay_emits_only_the_final_snapshot() {
     ));
     assert!(matches!(
         harness.stream.try_recv(),
-        Err(broadcast::error::TryRecvError::Empty)
+        Err(TryRecvError::Empty)
     ));
 }
 
@@ -694,7 +704,7 @@ fn failed_history_replay_discards_partial_transcript() {
     harness.update();
     assert!(matches!(
         harness.stream.try_recv(),
-        Err(broadcast::error::TryRecvError::Empty)
+        Err(TryRecvError::Empty)
     ));
 
     harness.shared.projection.finish_history_replay(false);
@@ -709,26 +719,24 @@ fn failed_history_replay_discards_partial_transcript() {
     assert!(messages.is_empty());
     assert!(matches!(
         harness.stream.try_recv(),
-        Err(broadcast::error::TryRecvError::Empty)
+        Err(TryRecvError::Empty)
     ));
 }
 
 #[test]
 fn approval_details_fall_back_to_projected_tool_call() {
     let mut harness = ProjectionHarness::new(4);
-    harness.shared.projection.session_update(
-        agent_client_protocol::schema::v1::SessionUpdate::ToolCall(
+    harness
+        .shared
+        .projection
+        .session_update(SessionUpdate::ToolCall(
             ToolCall::new("call-1", "vmux.run")
                 .raw_input(serde_json::json!({"command": "echo hi", "focus": true})),
-        ),
-    );
+        ));
     harness.update();
     let request = RequestPermissionRequest::new(
         "session-1",
-        agent_client_protocol::schema::v1::ToolCallUpdate::new(
-            "call-1",
-            ToolCallUpdateFields::new(),
-        ),
+        ToolCallUpdate::new("call-1", ToolCallUpdateFields::new()),
         Vec::new(),
     );
 
@@ -744,15 +752,16 @@ fn approval_details_fall_back_to_projected_tool_call() {
 #[test]
 fn approval_details_prefer_permission_request_fields() {
     let mut harness = ProjectionHarness::new(4);
-    harness.shared.projection.session_update(
-        agent_client_protocol::schema::v1::SessionUpdate::ToolCall(
+    harness
+        .shared
+        .projection
+        .session_update(SessionUpdate::ToolCall(
             ToolCall::new("call-1", "old").raw_input(serde_json::json!({"command": "old"})),
-        ),
-    );
+        ));
     harness.update();
     let request = RequestPermissionRequest::new(
         "session-1",
-        agent_client_protocol::schema::v1::ToolCallUpdate::new(
+        ToolCallUpdate::new(
             "call-1",
             ToolCallUpdateFields::new()
                 .title("new")
@@ -772,10 +781,7 @@ fn approval_details_reject_missing_tool_identity() {
     let mut harness = ProjectionHarness::new(4);
     let request = RequestPermissionRequest::new(
         "session-1",
-        agent_client_protocol::schema::v1::ToolCallUpdate::new(
-            "call-1",
-            ToolCallUpdateFields::new(),
-        ),
+        ToolCallUpdate::new("call-1", ToolCallUpdateFields::new()),
         Vec::new(),
     );
 
@@ -788,7 +794,7 @@ fn approval_details_reject_missing_tool_identity() {
 fn approval_details_use_kind_when_request_has_arguments_but_no_title() {
     let request = RequestPermissionRequest::new(
         "session-1",
-        agent_client_protocol::schema::v1::ToolCallUpdate::new(
+        ToolCallUpdate::new(
             "call-1",
             ToolCallUpdateFields::new()
                 .kind(ToolKind::Execute)
@@ -808,15 +814,12 @@ fn approval_details_use_kind_when_request_has_arguments_but_no_title() {
 
 #[test]
 fn approval_details_wait_for_preceding_tool_call_projection() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         let mut harness = ProjectionHarness::new(2);
         let request = RequestPermissionRequest::new(
             "session-1",
-            agent_client_protocol::schema::v1::ToolCallUpdate::new(
+            ToolCallUpdate::new(
                 "call-1",
                 ToolCallUpdateFields::new()
                     .kind(ToolKind::Execute)
@@ -833,7 +836,7 @@ fn approval_details_wait_for_preceding_tool_call_projection() {
             })
         };
 
-        tokio::task::yield_now().await;
+        task::yield_now().await;
         harness.update();
         harness
             .shared
@@ -843,7 +846,7 @@ fn approval_details_wait_for_preceding_tool_call_projection() {
                     .raw_input(serde_json::json!({"command": "echo hi"})),
             ));
         harness.update();
-        tokio::task::yield_now().await;
+        task::yield_now().await;
         harness.update();
 
         assert_eq!(
@@ -899,9 +902,9 @@ fn knowledge_read_tools_are_always_permissionless() {
 
 #[tokio::test]
 async fn requested_resume_loads_only_when_supported() {
-    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let calls = AtomicUsize::new(0);
     let loaded = SessionEstablisher::load_requested_session(Some("resume-1".into()), true, |sid| {
-        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        calls.fetch_add(1, Ordering::SeqCst);
         async move {
             assert_eq!(sid.to_string(), "resume-1");
             Ok::<(), &'static str>(())
@@ -909,16 +912,16 @@ async fn requested_resume_loads_only_when_supported() {
     })
     .await;
     assert_eq!(loaded.unwrap().unwrap().to_string(), "resume-1");
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     let skipped =
         SessionEstablisher::load_requested_session(Some("resume-2".into()), false, |_| {
-            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            calls.fetch_add(1, Ordering::SeqCst);
             async { Ok::<(), &'static str>(()) }
         })
         .await;
     assert!(skipped.is_err());
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

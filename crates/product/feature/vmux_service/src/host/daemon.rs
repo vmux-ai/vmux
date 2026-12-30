@@ -1,3 +1,5 @@
+use std::env;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -6,6 +8,7 @@ use bevy_ecs::prelude::Component;
 use vmux_profile::{Product, ServicePaths};
 
 use crate::storage::file::{CanonicalRemotePath, RemoteFileMetadata};
+use crate::storage::service::ServiceFs;
 
 #[derive(Component, Clone, Debug, Eq, PartialEq)]
 pub struct DaemonBinary(pub PathBuf);
@@ -39,8 +42,8 @@ impl From<&Path> for DaemonBinary {
 }
 
 impl DaemonBinary {
-    pub fn current() -> std::io::Result<Self> {
-        Ok(Self::from(std::env::current_exe()?.as_path()))
+    pub fn current() -> io::Result<Self> {
+        Ok(Self::from(env::current_exe()?.as_path()))
     }
 }
 
@@ -66,7 +69,7 @@ impl AsRef<str> for DaemonIdentity {
 }
 
 impl TryFrom<&Path> for DaemonIdentity {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
         let path = CanonicalRemotePath::try_from(path)?.0;
@@ -85,14 +88,17 @@ impl TryFrom<&Path> for DaemonIdentity {
 }
 
 impl DaemonIdentity {
-    pub fn record(binary: &DaemonBinary) -> std::io::Result<()> {
-        crate::storage::service::ServiceFs(&ServicePaths::current().identity())
+    pub fn record(binary: &DaemonBinary) -> io::Result<()> {
+        ServiceFs(&ServicePaths::current().identity())
             .write(Self::try_from(binary.0.as_path())?.as_ref())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+    use std::time::Duration;
+
     use vmux_test::TempDir;
 
     use super::*;
@@ -103,7 +109,7 @@ mod tests {
         let path = dir.write_file("binary", b"old").unwrap();
         let old_identity = DaemonIdentity::try_from(path.as_path()).expect("old identity");
 
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
         dir.write_file("binary", b"newer").unwrap();
         let new_identity = DaemonIdentity::try_from(path.as_path()).expect("new identity");
 

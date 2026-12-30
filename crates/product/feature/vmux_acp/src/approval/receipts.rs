@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::prelude::*;
 use vmux_contract::session::{AgentId, Session};
@@ -42,7 +44,7 @@ fn load(
         return;
     }
     file.read = None;
-    let result = std::mem::replace(&mut receipt.result, Ok(Vec::new()));
+    let result = mem::replace(&mut receipt.result, Ok(Vec::new()));
     let records = match result {
         Ok(records) => records,
         Err(error) => {
@@ -324,7 +326,7 @@ fn saved(
         return;
     }
     file.write = None;
-    match std::mem::replace(&mut receipt.result, Ok(())) {
+    match mem::replace(&mut receipt.result, Ok(())) {
         Ok(()) => {
             file.fingerprint = receipt.fingerprint;
             file.write_failed = false;

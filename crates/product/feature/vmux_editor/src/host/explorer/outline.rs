@@ -155,9 +155,14 @@ fn clear_on_file_change(
 
 #[cfg(test)]
 mod tests {
+    use std::mem;
+    use std::path::PathBuf;
+
     use super::*;
     use crate::edit::highlight_cache::HighlightCache;
+    use crate::host::editor::EditorBundle;
     use vmux_api::UiState;
+    use vmux_api::editor::EditMode;
     use vmux_cef::prelude::Browsers;
     use vmux_contract::event::{FileDocumentKind, FileMetaEvent, FileUiState};
 
@@ -166,7 +171,7 @@ mod tests {
 
     impl Published {
         fn capture(event: On<vmux_contract::FileUiStateWrite>, mut state: ResMut<Self>) {
-            let previous = std::mem::take(&mut state.0);
+            let previous = mem::take(&mut state.0);
             state.0 = FileUiState::from_updates(Some(previous), vec![event.event().update.clone()]);
         }
     }
@@ -186,7 +191,7 @@ mod tests {
             .init_non_send::<Browsers>()
             .init_resource::<Published>()
             .add_observer(Published::capture);
-            let path = std::path::PathBuf::from("/repo/one.md");
+            let path = PathBuf::from("/repo/one.md");
             let editor = Self::editor(path.clone(), "# One\nbody\n## Child\ntext\n");
             let page = app
                 .world_mut()
@@ -194,7 +199,7 @@ mod tests {
                     FileView { path },
                     editor,
                     Dirty::<OutlineRows>::new(),
-                    vmux_ecs::page::PageReady {},
+                    PageReady {},
                 ))
                 .id();
             app.world_mut()
@@ -203,18 +208,14 @@ mod tests {
             Self { app, page }
         }
 
-        fn editor(path: std::path::PathBuf, text: &str) -> crate::host::editor::EditorBundle {
+        fn editor(path: PathBuf, text: &str) -> EditorBundle {
             let core = crate::edit::Document::new(
                 path.clone(),
                 "Markdown".to_string(),
                 text,
-                vmux_api::editor::EditMode::Normal,
+                EditMode::Normal,
             );
-            crate::host::editor::EditorBundle::new(
-                core,
-                HighlightCache::plain(&path),
-                Default::default(),
-            )
+            EditorBundle::new(core, HighlightCache::plain(&path), Default::default())
         }
 
         fn metadata(&mut self, revision: u64) {
@@ -274,7 +275,7 @@ mod tests {
         fixture.metadata(1);
         fixture.app.update();
         assert_eq!(fixture.names(), ["One", "Child"]);
-        let path = std::path::PathBuf::from("/repo/two.md");
+        let path = PathBuf::from("/repo/two.md");
         let editor = OutlinePage::editor(path.clone(), "# Two\nbody\n");
         fixture.app.world_mut().entity_mut(fixture.page).insert((
             FileView { path },

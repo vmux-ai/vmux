@@ -2,10 +2,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_contract::session::event::ChatApproval;
-use vmux_contract::session::{AgentId, RunState, Session, SessionId};
+use vmux_contract::session::{AgentId, RunApproval, RunState, Session, SessionId};
 use vmux_ecs::{Active, Cwd, EntityTarget};
 use vmux_transport::ServiceRequest;
 
+use crate::approval::sync::ApprovalSyncPlugin;
 use crate::approval::{File, GrantKey, Remember, SessionGrantKeys, StoreRequested};
 use crate::host::event::{AgentApprovalReply, ApprovalDecision};
 
@@ -13,21 +14,18 @@ pub(super) struct ApprovalPlugin;
 
 impl Plugin for ApprovalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            crate::approval::ApprovalPlugin,
-            crate::approval::sync::ApprovalSyncPlugin,
-        ))
-        .add_message::<ServiceRequest>()
-        .add_systems(Startup, spawn)
-        .add_observer(receive)
-        .add_observer(reply)
-        .add_systems(
-            Update,
-            auto_allow
-                .after(crate::approval::Resolve)
-                .after(vmux_ecs::SessionSet::ApprovalProjection)
-                .before(vmux_ecs::SessionSet::TranscriptReady),
-        );
+        app.add_plugins((crate::approval::ApprovalPlugin, ApprovalSyncPlugin))
+            .add_message::<ServiceRequest>()
+            .add_systems(Startup, spawn)
+            .add_observer(receive)
+            .add_observer(reply)
+            .add_systems(
+                Update,
+                auto_allow
+                    .after(crate::approval::Resolve)
+                    .after(vmux_ecs::SessionSet::ApprovalProjection)
+                    .before(vmux_ecs::SessionSet::TranscriptReady),
+            );
     }
 }
 
@@ -64,7 +62,7 @@ fn reply(
     mut sessions: Query<
         (
             &mut RunState,
-            Option<&vmux_contract::session::RunApproval>,
+            Option<&RunApproval>,
             &SessionId,
             &AgentId,
             &Cwd,
@@ -122,9 +120,7 @@ fn reply(
         },
     )));
     *state = RunState::Streaming;
-    commands
-        .entity(reply.session)
-        .remove::<vmux_contract::session::RunApproval>();
+    commands.entity(reply.session).remove::<RunApproval>();
 }
 
 fn auto_allow(
@@ -135,7 +131,7 @@ fn auto_allow(
             &AgentId,
             &Cwd,
             &mut RunState,
-            Option<&vmux_contract::session::RunApproval>,
+            Option<&RunApproval>,
             Option<&SessionGrantKeys>,
         ),
         With<Session>,
@@ -166,9 +162,7 @@ fn auto_allow(
             },
         )));
         *state = RunState::Streaming;
-        commands
-            .entity(session)
-            .remove::<vmux_contract::session::RunApproval>();
+        commands.entity(session).remove::<RunApproval>();
     }
 }
 

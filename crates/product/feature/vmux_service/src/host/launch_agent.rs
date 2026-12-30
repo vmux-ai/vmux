@@ -1,3 +1,4 @@
+use std::io;
 use std::path::{Path, PathBuf};
 
 use vmux_profile::GIT_HASH;
@@ -33,10 +34,10 @@ impl LaunchAgent {
         }
     }
 
-    pub fn plist_path(&self) -> std::io::Result<PathBuf> {
+    pub fn plist_path(&self) -> io::Result<PathBuf> {
         let home = vmux_path::UserHome::current().ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
+            io::Error::new(
+                io::ErrorKind::NotFound,
                 "HOME environment variable is not set",
             )
         })?;

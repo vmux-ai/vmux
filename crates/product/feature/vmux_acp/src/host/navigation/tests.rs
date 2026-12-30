@@ -1,7 +1,13 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
+use vmux_contract::PageOpenTask;
+use vmux_contract::layout::surface::Browser;
+use vmux_contract::session::surface::{SetupTarget, SetupView};
+use vmux_contract::session::{QueuedPromptReads, QueuedPrompts};
+use vmux_contract::space::SpaceWorkspaces;
 use vmux_ecs::UiEvent;
 use vmux_test::{Driver, TempDir};
 
@@ -9,7 +15,6 @@ use super::transition::{BeginInlineTransition, CaptureTransitionSnapshot, Transi
 use super::*;
 use crate::host::acp::registry::{Distribution, RegistryAgent};
 use crate::host::page_opener::RetryRequested;
-use vmux_contract::PageOpenTask;
 
 fn registry_agent(id: &str, name: &str, icon: Option<&str>) -> RegistryAgent {
     RegistryAgent {
@@ -45,10 +50,7 @@ fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
         .world_mut()
         .spawn(EntityTarget::<Session>::new(session))
         .id();
-    let previous = app
-        .world_mut()
-        .spawn((vmux_contract::layout::surface::Browser, ChildOf(stack)))
-        .id();
+    let previous = app.world_mut().spawn((Browser, ChildOf(stack))).id();
     app.world_mut().write_message(SwapStackSession {
         stack,
         target_agent: "claude-acp".into(),
@@ -140,7 +142,7 @@ fn stale_inline_transition_restores_the_previous_view() {
     assert!(app.world().get::<SessionManagerView>(view).is_some());
     assert!(app.world().get::<SessionView>(view).is_none());
     assert!(app.world().get::<StartInlineTransitionView>(view).is_some());
-    assert!(app.world().get::<vmux_ecs::page::PageReady>(view).is_some());
+    assert!(app.world().get::<PageReady>(view).is_some());
     assert!(app.world().get::<UiState<ChatUiState>>(view).is_none());
     assert!(
         app.world()
@@ -153,7 +155,7 @@ fn stale_inline_transition_restores_the_previous_view() {
 #[test]
 fn workspace_check_runs_once_before_releasing_page_open() {
     let repository = TempDir::new("vmux-acp-nav-repo").unwrap();
-    vmux_git::worktree::CheckoutInfo::initialize(repository.path()).unwrap();
+    CheckoutInfo::initialize(repository.path()).unwrap();
     let path = repository.path().to_string_lossy().into_owned();
     let mut app = App::new();
     app.init_resource::<vmux_git::Runtime>().add_systems(
@@ -185,17 +187,13 @@ fn workspace_check_runs_once_before_releasing_page_open() {
         .id();
 
     Driver(&mut app)
-        .drive_until(std::time::Duration::from_secs(2), |world| {
+        .drive_until(Duration::from_secs(2), |world| {
             world.get::<PageOpenDeferred>(request).is_none()
         })
         .expect("workspace check should release PageOpenDeferred");
 
     assert!(app.world().get::<TabDirDecided>(tab).is_some());
-    assert!(
-        app.world()
-            .get::<vmux_contract::space::RepositoryNeedsWorktree>(tab)
-            .is_some()
-    );
+    assert!(app.world().get::<RepositoryNeedsWorktree>(tab).is_some());
     assert!(app.world().get::<PendingWorkspaceCheck>(request).is_none());
     assert!(app.world().get::<WorkspaceCheckTask>(request).is_none());
 }
@@ -224,8 +222,7 @@ fn opening_session_rebinds_the_ancestor_tab_workspace() {
         }],
         ..Default::default()
     });
-    app.world_mut()
-        .spawn(vmux_contract::space::SpaceWorkspaces::default());
+    app.world_mut().spawn(SpaceWorkspaces::default());
     app.world_mut().spawn((
         Session,
         SessionId("s-rebind".into()),
@@ -281,12 +278,12 @@ fn runtime_cleanup_removes_every_transient_component() {
         .spawn((
             AcpSessionId("acp-session".into()),
             vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
-            crate::host::acp::AcpLaunchStarted,
-            vmux_contract::session::RunState::default(),
-            vmux_contract::session::AgentTurnMeta::default(),
+            AcpLaunchStarted,
+            RunState::default(),
+            AgentTurnMeta::default(),
             PromptQueue::default(),
-            crate::host::runtime::AcpSessionConfigState::default(),
-            crate::host::toast::ErrorSurfaced,
+            AcpSessionConfigState::default(),
+            ErrorSurfaced,
             ImportedConversation {
                 source_agent: "codex".into(),
                 source_sid: "source".into(),
@@ -297,9 +294,9 @@ fn runtime_cleanup_removes_every_transient_component() {
                 context: String::new(),
                 sent: false,
             },
-            vmux_contract::agent::AgentSessionRoot,
-            vmux_contract::team::Agent { sid: "sid".into() },
-            vmux_contract::team::Profile::registry("Codex", "codex"),
+            AgentSessionRoot,
+            team::Agent { sid: "sid".into() },
+            team::Profile::registry("Codex", "codex"),
         ))
         .id();
 
@@ -309,45 +306,21 @@ fn runtime_cleanup_removes_every_transient_component() {
 
     assert!(world.get::<AcpSessionId>(session).is_none());
     assert!(world.get::<vmux_ecs::ProcessAnchor>(session).is_none());
-    assert!(
-        world
-            .get::<crate::host::acp::AcpLaunchStarted>(session)
-            .is_none()
-    );
-    assert!(
-        world
-            .get::<vmux_contract::session::RunState>(session)
-            .is_none()
-    );
-    assert!(
-        world
-            .get::<vmux_contract::session::AgentTurnMeta>(session)
-            .is_none()
-    );
+    assert!(world.get::<AcpLaunchStarted>(session).is_none());
+    assert!(world.get::<RunState>(session).is_none());
+    assert!(world.get::<AgentTurnMeta>(session).is_none());
     assert!(world.get::<PromptQueue>(session).is_none());
-    assert!(
-        world
-            .get::<crate::host::runtime::AcpSessionConfigState>(session)
-            .is_none()
-    );
-    assert!(
-        world
-            .get::<crate::host::toast::ErrorSurfaced>(session)
-            .is_none()
-    );
+    assert!(world.get::<AcpSessionConfigState>(session).is_none());
+    assert!(world.get::<ErrorSurfaced>(session).is_none());
     assert!(world.get::<ImportedConversation>(session).is_none());
     assert!(
         world
             .get::<super::super::handoff::PendingHandoff>(session)
             .is_none()
     );
-    assert!(
-        world
-            .get::<vmux_contract::agent::AgentSessionRoot>(session)
-            .is_none()
-    );
-    assert!(world.get::<vmux_contract::team::Agent>(session).is_none());
-    assert!(world.get::<vmux_contract::team::Profile>(session).is_none());
+    assert!(world.get::<AgentSessionRoot>(session).is_none());
+    assert!(world.get::<team::Agent>(session).is_none());
+    assert!(world.get::<team::Profile>(session).is_none());
 }
 
 #[test]
@@ -364,8 +337,8 @@ fn runtime_detach_preserves_queued_prompts() {
             SessionId("s1".into()),
             Name::new("Session"),
             Cwd(PathBuf::from("/tmp")),
-            vmux_contract::session::RunState::default(),
-            vmux_contract::session::AgentTurnMeta::default(),
+            RunState::default(),
+            AgentTurnMeta::default(),
             PromptQueue::default(),
         ))
         .id();
@@ -374,7 +347,7 @@ fn runtime_detach_preserves_queued_prompts() {
         .spawn(EntityTarget::<Session>::new(session))
         .id();
     app.world_mut()
-        .run_system_once(move |mut queues: vmux_contract::session::QueuedPrompts| {
+        .run_system_once(move |mut queues: QueuedPrompts| {
             queues.enqueue(session, "keep me".into(), Vec::new(), false);
         })
         .unwrap();
@@ -388,21 +361,11 @@ fn runtime_detach_preserves_queued_prompts() {
     let world = app.world_mut();
 
     let prompt = world
-        .run_system_once(move |queues: vmux_contract::session::QueuedPromptReads| {
-            queues.visible(session)[0].1.to_string()
-        })
+        .run_system_once(move |queues: QueuedPromptReads| queues.visible(session)[0].1.to_string())
         .unwrap();
     assert_eq!(prompt, "keep me");
-    assert!(
-        world
-            .get::<vmux_contract::session::RunState>(session)
-            .is_none()
-    );
-    assert!(
-        world
-            .get::<vmux_contract::session::AgentTurnMeta>(session)
-            .is_none()
-    );
+    assert!(world.get::<RunState>(session).is_none());
+    assert!(world.get::<AgentTurnMeta>(session).is_none());
 }
 
 #[test]
@@ -497,8 +460,8 @@ fn retry_reopens_the_same_session_and_preserves_its_resume_identity() {
                 SessionId("same-session".into()),
                 AcpSessionId("provider-session".into()),
                 vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
-                crate::host::acp::AcpLaunchStarted,
-                crate::host::acp::AcpSpawnQueued,
+                AcpLaunchStarted,
+                AcpSpawnQueued,
             ))
             .id();
         let stack = app
@@ -507,13 +470,9 @@ fn retry_reopens_the_same_session_and_preserves_its_resume_identity() {
             .id();
         let view = app.world_mut().spawn((SessionView, ChildOf(stack))).id();
         if setup == 1 {
-            app.world_mut()
-                .entity_mut(view)
-                .insert(vmux_contract::session::surface::SetupView);
+            app.world_mut().entity_mut(view).insert(SetupView);
         } else if setup == 2 {
-            app.world_mut()
-                .entity_mut(stack)
-                .insert(vmux_contract::session::surface::SetupTarget);
+            app.world_mut().entity_mut(stack).insert(SetupTarget);
         }
         app.world_mut().trigger(UiEvent {
             page: view,
@@ -521,11 +480,7 @@ fn retry_reopens_the_same_session_and_preserves_its_resume_identity() {
         });
         app.world_mut().flush();
         assert!(app.world().get::<RetryRequested>(session).is_some());
-        assert!(
-            app.world()
-                .get::<crate::host::acp::AcpSpawnQueued>(session)
-                .is_none()
-        );
+        assert!(app.world().get::<AcpSpawnQueued>(session).is_none());
         assert_eq!(
             app.world().get::<AcpSessionId>(session).unwrap().0,
             "provider-session"
@@ -572,7 +527,7 @@ fn stale_inline_transition_on_existing_session_view_preserves_page_ready() {
         .spawn((
             SessionView,
             PreparingAgentChatView,
-            vmux_ecs::page::PageReady,
+            PageReady,
             ChildOf(stack),
         ))
         .id();
@@ -593,7 +548,7 @@ fn stale_inline_transition_on_existing_session_view_preserves_page_ready() {
     });
     app.world_mut().flush();
 
-    assert!(app.world().get::<vmux_ecs::page::PageReady>(view).is_some());
+    assert!(app.world().get::<PageReady>(view).is_some());
     assert!(app.world().get::<SessionView>(view).is_some());
     assert_eq!(
         app.world()

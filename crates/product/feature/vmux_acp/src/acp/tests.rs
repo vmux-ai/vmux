@@ -1,11 +1,19 @@
-use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts, RecordUserMessage};
-use super::*;
+use std::collections::VecDeque;
+use std::fs;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use bevy_ecs::prelude::{ChildOf, With};
 use bevy_ecs::system::RunSystemOnce;
-use std::collections::VecDeque;
+use tokio::runtime::Builder;
+use tokio::task::JoinHandle;
+use tokio::time;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentNewChat, AgentRequest, AgentRequestId, ClientMessage, ServiceMessage,
-    SharedEvent, SharedFailure, SharedMessage, SharedResponse,
+    AgentAttachment, AgentCommandResult, AgentListModels, AgentNewChat, AgentRequest,
+    AgentRequestId, AgentSelectModel, ClientMessage, ServiceMessage, SharedEvent, SharedFailure,
+    SharedMessage, SharedResponse,
 };
 use vmux_api::session::{ClientOpId, Message};
 use vmux_contract::service::Operations;
@@ -14,9 +22,17 @@ use vmux_transport::service::{
     RemoteDriverHandle, RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
 };
 
+use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts, RecordUserMessage};
+use super::*;
+use crate::service::AcpServicePlugin;
+use crate::service::broker::AgentBroker;
+use crate::service::remote::AgentRemoteBridge;
+use crate::service::runtime::AcpService;
+use crate::service::task::{Accepted, Joined};
+
 struct ScriptedOperations {
-    replies: std::sync::Mutex<VecDeque<bool>>,
-    events: std::sync::Mutex<Vec<&'static str>>,
+    replies: Mutex<VecDeque<bool>>,
+    events: Mutex<Vec<&'static str>>,
 }
 
 impl ScriptedOperations {
@@ -58,10 +74,7 @@ struct RemoteFixture {
 impl RemoteFixture {
     async fn new(replies: &[bool], subscribe: bool) -> Self {
         let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            crate::service::AcpServicePlugin,
-        ));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), AcpServicePlugin));
         let (wake, wake_rx) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = Runtime::new(wake.clone());
         let waker = AcpWake::waker(wake.clone());
@@ -72,24 +85,23 @@ impl RemoteFixture {
             receivers,
         );
         let (outbound_tx, _) = broadcast::channel(128);
-        let broker = crate::service::broker::AgentBroker::new(
+        let broker = AgentBroker::new(
             outbound_tx.clone(),
             Default::default(),
             Default::default(),
             Default::default(),
         );
-        let service = crate::service::runtime::AcpService {
+        let service = AcpService {
             sessions,
             broker,
             processes,
             outbound: outbound_tx,
         };
-        let (driver, inbox) =
-            crate::service::remote::AgentRemoteBridge::new(service.sessions.clone(), wake.clone());
+        let (driver, inbox) = AgentRemoteBridge::new(service.sessions.clone(), wake.clone());
         let driver = RemoteDriverHandle::from(driver);
         let operations = Arc::new(ScriptedOperations {
-            replies: std::sync::Mutex::new(replies.iter().copied().collect()),
-            events: std::sync::Mutex::new(Vec::new()),
+            replies: Mutex::new(replies.iter().copied().collect()),
+            events: Mutex::new(Vec::new()),
         });
         let owner = app
             .world_mut()
@@ -122,12 +134,12 @@ impl RemoteFixture {
         }
     }
 
-    fn request(&self, request: SharedMessage) -> tokio::task::JoinHandle<SharedResponse> {
+    fn request(&self, request: SharedMessage) -> JoinHandle<SharedResponse> {
         let driver = self.driver.clone();
         tokio::spawn(async move { driver.dispatch(request).await })
     }
 
-    fn chat(&self) -> tokio::task::JoinHandle<SharedResponse> {
+    fn chat(&self) -> JoinHandle<SharedResponse> {
         self.request(SharedMessage::AgentNewChat {
             request: AgentNewChat {
                 client_op_id: ClientOpId::new("test-operation"),
@@ -138,7 +150,7 @@ impl RemoteFixture {
     }
 
     async fn command(&mut self) -> (AgentRequestId, AgentRequest) {
-        let timeout = tokio::time::sleep(std::time::Duration::from_secs(5));
+        let timeout = time::sleep(Duration::from_secs(5));
         tokio::pin!(timeout);
         loop {
             tokio::select! {
@@ -161,11 +173,8 @@ impl RemoteFixture {
             .unwrap();
     }
 
-    async fn settle(
-        &mut self,
-        mut task: tokio::task::JoinHandle<SharedResponse>,
-    ) -> SharedResponse {
-        let timeout = tokio::time::sleep(std::time::Duration::from_secs(5));
+    async fn settle(&mut self, mut task: JoinHandle<SharedResponse>) -> SharedResponse {
+        let timeout = time::sleep(Duration::from_secs(5));
         tokio::pin!(timeout);
         loop {
             tokio::select! {
@@ -177,14 +186,14 @@ impl RemoteFixture {
     }
 
     async fn drain_native(&mut self) {
-        let timeout = tokio::time::sleep(std::time::Duration::from_secs(5));
+        let timeout = time::sleep(Duration::from_secs(5));
         tokio::pin!(timeout);
         loop {
             self.app.update();
             if self
                 .app
                 .world_mut()
-                .query::<&crate::service::task::Accepted>()
+                .query::<&Accepted>()
                 .iter(self.app.world())
                 .next()
                 .is_none()
@@ -277,7 +286,7 @@ async fn remote_failed_chat_releases_before_retry_and_success_blocks_duplicate()
 async fn remote_canonical_model_request_reaches_the_native_broker() {
     let mut fixture = RemoteFixture::new(&[], true).await;
     let request = fixture.request(SharedMessage::AgentSelectModel {
-        request: vmux_api::protocol::AgentSelectModel {
+        request: AgentSelectModel {
             sid: "target-session".into(),
             model_id: "provider-model".into(),
         },
@@ -309,7 +318,7 @@ async fn remote_canonical_model_request_reaches_the_native_broker() {
         fixture
             .app
             .world_mut()
-            .query::<&crate::remote_broker::Broker<vmux_api::protocol::AgentSelectModel>>()
+            .query::<&crate::remote_broker::Broker<AgentSelectModel>>()
             .iter(fixture.app.world())
             .count(),
         0
@@ -319,38 +328,32 @@ async fn remote_canonical_model_request_reaches_the_native_broker() {
 
 #[test]
 fn remote_shutdown_does_not_poll_an_already_joined_native_task_again() {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = Builder::new_multi_thread().enable_all().build().unwrap();
     let mut fixture = runtime.block_on(RemoteFixture::new(&[], false));
     let request = {
         let _entered = runtime.enter();
         fixture.request(SharedMessage::AgentListModels {
-            request: vmux_api::protocol::AgentListModels {
+            request: AgentListModels {
                 sid: "missing".into(),
             },
         })
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         fixture.app.update();
         if fixture
             .app
             .world_mut()
-            .query::<(
-                &crate::service::task::Accepted,
-                &crate::service::task::Joined,
-            )>()
+            .query::<(&Accepted, &Joined)>()
             .iter(fixture.app.world())
             .next()
             .is_some()
         {
             break;
         }
-        assert!(std::time::Instant::now() < deadline);
+        assert!(Instant::now() < deadline);
         runtime.block_on(async {
-            tokio::time::timeout(std::time::Duration::from_secs(1), fixture.wake.recv())
+            time::timeout(Duration::from_secs(1), fixture.wake.recv())
                 .await
                 .unwrap()
                 .unwrap();
@@ -365,7 +368,7 @@ fn remote_shutdown_does_not_poll_an_already_joined_native_task_again() {
         fixture
             .app
             .world_mut()
-            .query::<&crate::service::task::Accepted>()
+            .query::<&Accepted>()
             .iter(fixture.app.world())
             .count(),
         0
@@ -387,7 +390,7 @@ async fn remote_owner_retirement_retains_broker_io_until_failure_cleanup() {
         fixture
             .app
             .world_mut()
-            .query::<&crate::service::task::Accepted>()
+            .query::<&Accepted>()
             .iter(fixture.app.world())
             .count(),
         1
@@ -430,7 +433,7 @@ async fn remote_prompt_refuses_invalid_text_and_files_outside_home() {
     let mut fixture = RemoteFixture::new(&[], false).await;
     let outside = tempfile::tempdir().unwrap();
     let path = outside.path().join("outside.txt");
-    std::fs::write(&path, "private").unwrap();
+    fs::write(&path, "private").unwrap();
     let oversized = fixture.request(SharedMessage::AgentInput {
         sid: "missing".into(),
         text: "x".repeat(64 * 1024 + 1),
@@ -446,7 +449,7 @@ async fn remote_prompt_refuses_invalid_text_and_files_outside_home() {
         sid: "missing".into(),
         text: "Read this".into(),
         context: None,
-        attachments: vec![vmux_api::protocol::AgentAttachment {
+        attachments: vec![AgentAttachment {
             path: path.to_string_lossy().into_owned(),
             name: "untrusted".into(),
             mime_type: "untrusted".into(),
@@ -466,11 +469,13 @@ async fn remote_media_returns_filtered_directory_first_results_and_png_preview()
     let mut fixture = RemoteFixture::new(&[], false).await;
     fixture.session();
     let directory = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
-    std::fs::create_dir(directory.path().join("b-folder")).unwrap();
-    std::fs::write(directory.path().join("hidden.txt"), "excluded").unwrap();
-    std::fs::write(directory.path().join(".hidden.png"), "excluded").unwrap();
-    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=").unwrap();
-    std::fs::write(directory.path().join("a-image.png"), bytes).unwrap();
+    fs::create_dir(directory.path().join("b-folder")).unwrap();
+    fs::write(directory.path().join("hidden.txt"), "excluded").unwrap();
+    fs::write(directory.path().join(".hidden.png"), "excluded").unwrap();
+    let bytes = STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+        .unwrap();
+    fs::write(directory.path().join("a-image.png"), bytes).unwrap();
     let request = fixture.request(SharedMessage::AgentListMedia {
         sid: "remote-session".into(),
         query: directory.path().to_string_lossy().into_owned(),
@@ -490,7 +495,7 @@ async fn remote_media_returns_filtered_directory_first_results_and_png_preview()
         .preview_data_url
         .strip_prefix("data:image/png;base64,")
         .unwrap();
-    let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded).unwrap();
+    let png = STANDARD.decode(encoded).unwrap();
     let image = image::load_from_memory(&png).unwrap();
     assert!(
         image
@@ -503,13 +508,10 @@ async fn remote_media_returns_filtered_directory_first_results_and_png_preview()
 
 #[test]
 fn subscriptions_receive_no_empty_snapshot_while_history_is_replaying() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
     let _entered = runtime.enter();
     let mut app = App::new();
-    app.add_plugins(crate::service::AcpServicePlugin);
+    app.add_plugins(AcpServicePlugin);
     let (wake, _wake_rx) = mpsc::unbounded_channel();
     let (processes, _process_runtime) = Runtime::new(wake.clone());
     let waker = AcpWake::waker(wake);

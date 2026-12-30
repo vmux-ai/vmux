@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::thread;
 
 use super::LspSynced;
 use super::buffers::{MenuCapabilities, ServerOverrides};
 use crate::EditorSettings;
+use crate::lsp::manager_page::PackageInstallRequest;
 use crate::lsp::store;
 #[cfg(test)]
 use vmux_contract::event::FileLine;
@@ -273,14 +276,14 @@ fn lint_on_open(
         };
         let program = match store::Resolution::from((&store, spec.command.as_str())) {
             store::Resolution::Managed(program) => program,
-            store::Resolution::OnPath => std::path::PathBuf::from(&spec.command),
+            store::Resolution::OnPath => PathBuf::from(&spec.command),
             store::Resolution::Missing => continue,
         };
         let path = fv.path.clone();
         let path_env = path_env.clone();
         let sink = LintDiagnosticsSender::clone(&outbox);
         let wake = wake.clone();
-        std::thread::spawn(move || {
+        thread::spawn(move || {
             let diags = spec.run(&path, &program, &path_env);
             if sink.0.send((path, diags)).is_ok()
                 && let Some(wake) = wake.as_ref()
@@ -297,7 +300,7 @@ fn publish_status(
     If(settings): If<Single<&EditorSettings>>,
     lookup: Lookup,
     browsers: NonSend<Browsers>,
-    mut installs: MessageWriter<crate::lsp::manager_page::PackageInstallRequest>,
+    mut installs: MessageWriter<PackageInstallRequest>,
     mut commands: Commands,
 ) {
     let overrides = BTreeMap::from(ServerOverrides(*settings));
@@ -342,7 +345,7 @@ fn publish_status(
             && !matches!(ext, "md" | "markdown")
             && let Some(name) = package
         {
-            installs.write(crate::lsp::manager_page::PackageInstallRequest {
+            installs.write(PackageInstallRequest {
                 target: entity,
                 name,
                 automatic: true,

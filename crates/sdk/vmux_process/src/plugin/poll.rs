@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
+use tokio::sync::mpsc::error::TryRecvError;
 use vmux_api::ProcessId;
 
 use super::{
@@ -103,8 +104,8 @@ impl
             }
             let data = match pty.pty_rx.try_recv() {
                 Ok(data) => data,
-                Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
-                Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
                     pty_closed = true;
                     break;
                 }

@@ -1,7 +1,9 @@
+use std::fmt;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use bevy_ecs::prelude::Component;
-use syntect::highlighting::Style;
+use syntect::highlighting::{Style, Theme};
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
 use vmux_contract::event::{FileEncoding, FileLine, FoldGutter, StyledSpan};
@@ -40,7 +42,7 @@ impl TryFrom<(&Path, bool)> for HighlightedFile {
                     Highlighter::MAX_VIEW_BYTES
                 )));
             }
-            Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+            Err(error) if error.kind() == ErrorKind::InvalidInput => {
                 return Err(LoadError::Unreadable(format!(
                     "not a file: {}",
                     path.display()
@@ -101,8 +103,8 @@ pub(crate) enum LoadError {
     Unreadable(String),
 }
 
-impl std::fmt::Display for LoadError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Binary => f.write_str("not a text file"),
             Self::Unreadable(message) => f.write_str(message),
@@ -127,11 +129,11 @@ impl Highlighter {
         ResolvedGrammar::from(path).0
     }
 
-    pub(crate) fn theme(dark: bool) -> &'static syntect::highlighting::Theme {
+    pub(crate) fn theme(dark: bool) -> &'static Theme {
         CachedTheme::from(dark).0
     }
 
-    pub(crate) fn foreground(theme: &syntect::highlighting::Theme, dark: bool) -> [u8; 3] {
+    pub(crate) fn foreground(theme: &Theme, dark: bool) -> [u8; 3] {
         theme.settings.foreground.map_or(
             if dark {
                 [0xe6, 0xed, 0xf3]
@@ -198,6 +200,10 @@ impl From<(Highlighter, &'static SyntaxReference, &str)> for RenderedLines {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+    #[cfg(unix)]
+    use std::ffi::CString;
+
     use super::*;
 
     #[test]
@@ -208,8 +214,7 @@ mod tests {
         assert_eq!(out.lines[0].line_no, 0);
         let joined: String = out.lines[0].spans.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(joined.trim_end(), "fn main() {}");
-        let distinct: std::collections::HashSet<_> =
-            out.lines[0].spans.iter().map(|s| s.fg).collect();
+        let distinct: HashSet<_> = out.lines[0].spans.iter().map(|s| s.fg).collect();
         assert!(
             distinct.len() > 1,
             "expected multiple colors, got {distinct:?}"
@@ -221,7 +226,7 @@ mod tests {
         let out =
             HighlightedFile::from(("[package]\nname = \"x\"\n", Path::new("Cargo.toml"), true));
         assert_eq!(Highlighter::syntax(Path::new("Cargo.toml")).name, "TOML");
-        let colors: std::collections::HashSet<_> = out
+        let colors: HashSet<_> = out
             .lines
             .iter()
             .flat_map(|l| l.spans.iter().map(|s| s.fg))
@@ -245,7 +250,7 @@ mod tests {
             Path::new("mcp.ron"),
             false,
         ));
-        let colors: std::collections::HashSet<_> = ron
+        let colors: HashSet<_> = ron
             .lines
             .iter()
             .flat_map(|l| l.spans.iter().map(|s| s.fg))
@@ -325,7 +330,7 @@ mod tests {
     fn load_rejects_fifo_without_blocking() {
         let dir = vmux_test::TempDir::new("vmux-ed-hl-fifo").unwrap();
         let fifo = dir.join("pipe.rs");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         let err = HighlightedFile::try_from((fifo.as_path(), true)).unwrap_err();
         assert!(err.to_string().contains("not a file"), "got: {err}");

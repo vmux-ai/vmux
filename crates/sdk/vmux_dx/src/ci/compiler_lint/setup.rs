@@ -1,3 +1,7 @@
+use std::env;
+use std::process;
+use std::str;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState, Order};
@@ -8,9 +12,11 @@ use super::{
 };
 use crate::ci::storage::compiler_lint_jobs::{Prepare, Read};
 use crate::debug::jobs::{AcquireTarget, AcquiredLock, CaptureOutput, Done, FileBytes, ToolOutput};
-use crate::debug::{Facts, Failed, Io, IoRequest, Lease};
+use crate::debug::{Complete, Facts, Failed, Io, IoRequest, Lease};
 use crate::execution::Failure;
 use crate::policy::Policy;
+use crate::project_config::DxProjectConfig;
+use crate::repository::CheckoutToolsRoot;
 use crate::storage::Storage;
 
 pub(super) struct SetupPlugin;
@@ -35,11 +41,11 @@ fn read(
         if *phase != Phase::Read {
             continue;
         }
-        let dylint_path = crate::project_config::DxProjectConfig::load(&checkout.root)
+        let dylint_path = DxProjectConfig::load(&checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path);
         let Some(relative) = dylint_path else {
-            commands.entity(entity).insert(crate::debug::Complete);
+            commands.entity(entity).insert(Complete);
             *phase = Phase::Done;
             wake.0.wake_by_ref();
             continue;
@@ -123,7 +129,7 @@ fn configure(
         ] {
             settings.0.remove(name);
         }
-        let tools = crate::repository::CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
         let mut paths = vec![tools.join(".vmux/dylint/bin")];
         let path = match settings.0.required("PATH") {
             Ok(path) => path,
@@ -134,8 +140,8 @@ fn configure(
                 continue;
             }
         };
-        paths.extend(std::env::split_paths(path));
-        let path = match std::env::join_paths(paths) {
+        paths.extend(env::split_paths(path));
+        let path = match env::join_paths(paths) {
             Ok(path) => path,
             Err(error) => {
                 commands
@@ -183,7 +189,7 @@ fn prepare(
             entity,
             None,
             Prepare {
-                root: crate::repository::CheckoutToolsRoot::from((checkout, &settings.0)).0,
+                root: CheckoutToolsRoot::from((checkout, &settings.0)).0,
             },
             Directories,
         )));
@@ -212,7 +218,7 @@ fn guard(
         {
             continue;
         }
-        let tools = crate::repository::CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
         commands.spawn(IoRequest::from((
             &mut *sequence,
             entity,
@@ -260,7 +266,7 @@ fn capacity(
         let (Some(output), Ok(storage)) = (latest, storage.get(entity)) else {
             continue;
         };
-        let Ok(text) = std::str::from_utf8(&output.0.stdout) else {
+        let Ok(text) = str::from_utf8(&output.0.stdout) else {
             commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Invalid filesystem capacity")));
@@ -310,7 +316,7 @@ fn acquire(
         if *phase != Phase::Acquire {
             continue;
         }
-        let tools = crate::repository::CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
         commands.spawn(IoRequest::from((
             &mut *sequence,
             entity,
@@ -349,7 +355,7 @@ fn adopt(
         else {
             continue;
         };
-        let tools = crate::repository::CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
         commands.entity(entity).insert(Lease(Some(lock.0.clone())));
         commands.entity(child).remove::<AcquiredLock>();
         settings
@@ -357,7 +363,7 @@ fn adopt(
             .set("VMUX_TARGET_LOCK_TARGET", tools.join(".vmux/lints"));
         settings
             .0
-            .set("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string());
+            .set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
         settings
             .0
             .set("VMUX_BUILD_STORAGE_TARGET", tools.join(".vmux/lints"));

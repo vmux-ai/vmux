@@ -1,5 +1,6 @@
 use std::io;
 use std::path::Path;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_api::protocol::ClientMessage;
@@ -45,7 +46,7 @@ impl RuntimeHandoff {
                 }
                 Err(error) => return Err(error),
             }
-            std::thread::sleep(Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(25));
         }
     }
 }
@@ -75,7 +76,7 @@ impl TryFrom<(&Path, &Path, Duration)> for RuntimeShutdown {
                     "Vmux service did not finish shutdown",
                 ));
             }
-            std::thread::sleep(Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(25));
         }
     }
 }
@@ -179,6 +180,13 @@ impl TryFrom<SocketShutdown<'_>> for SocketShutdownSent {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, File};
+    use std::os::unix::fs::symlink;
+    use std::os::unix::net::UnixListener;
+    use std::sync::mpsc;
+
+    use rkyv::rancor;
+    use vmux_api::protocol::ServiceMessage;
     use vmux_test::TempDir;
 
     use super::*;
@@ -187,12 +195,12 @@ mod tests {
     fn application_shutdown_does_not_contact_a_socket_reached_through_a_symlink() {
         let directory = TempDir::new("vmux-svc-handoff-sym").unwrap();
         let target = directory.path().join("unrelated.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&target).unwrap();
+        let listener = UnixListener::bind(&target).unwrap();
         listener.set_nonblocking(true).unwrap();
         let socket = directory.path().join("copied.sock");
-        std::os::unix::fs::symlink(&target, &socket).unwrap();
+        symlink(&target, &socket).unwrap();
         let lock = directory.path().join("copied.lock");
-        std::fs::File::create(&lock).unwrap();
+        File::create(&lock).unwrap();
         assert!(
             RuntimeShutdown::try_from((
                 socket.as_path(),
@@ -211,24 +219,22 @@ mod tests {
         let directory = TempDir::new("vmux-svc-handoff-lease").unwrap();
         let socket = directory.path().join("service.sock");
         let lock = directory.path().join("service.lock");
-        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-        let file = std::fs::File::create(&lock).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let file = File::create(&lock).unwrap();
         file.lock().unwrap();
-        let (acknowledged, received) = std::sync::mpsc::channel();
-        let (release, released) = std::sync::mpsc::channel();
-        let server = std::thread::spawn(move || {
+        let (acknowledged, received) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let payload = ServiceCodec::default()
                 .read_raw_blocking(&mut stream)
                 .unwrap()
                 .unwrap();
-            let message = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap();
+            let message = rkyv::from_bytes::<ClientMessage, rancor::Error>(&payload).unwrap();
             assert!(matches!(message, ClientMessage::Shutdown));
-            let response = rkyv::to_bytes::<rkyv::rancor::Error>(
-                &vmux_api::protocol::ServiceMessage::ProcessList {
-                    processes: Vec::new(),
-                },
-            )
+            let response = rkyv::to_bytes::<rancor::Error>(&ServiceMessage::ProcessList {
+                processes: Vec::new(),
+            })
             .unwrap();
             ServiceCodec::default()
                 .write_raw_blocking(&mut stream, &response)
@@ -237,8 +243,8 @@ mod tests {
             released.recv_timeout(Duration::from_secs(2)).unwrap();
             drop(file);
         });
-        let (done, finished) = std::sync::mpsc::channel();
-        let shutdown = std::thread::spawn(move || {
+        let (done, finished) = mpsc::channel();
+        let shutdown = thread::spawn(move || {
             done.send(
                 RuntimeShutdown::try_from((
                     socket.as_path(),
@@ -252,7 +258,7 @@ mod tests {
         received.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(matches!(
             finished.try_recv(),
-            Err(std::sync::mpsc::TryRecvError::Empty)
+            Err(mpsc::TryRecvError::Empty)
         ));
         release.send(()).unwrap();
         finished
@@ -267,9 +273,9 @@ mod tests {
     fn application_shutdown_does_not_follow_a_daemon_lock_symlink() {
         let directory = TempDir::new("vmux-svc-handoff-lock").unwrap();
         let data = directory.path().join("data");
-        std::fs::write(&data, "preserved").unwrap();
+        fs::write(&data, "preserved").unwrap();
         let lock = directory.path().join("service.lock");
-        std::os::unix::fs::symlink(&data, &lock).unwrap();
+        symlink(&data, &lock).unwrap();
         assert!(
             RuntimeShutdown::try_from((
                 directory.path().join("absent.sock").as_path(),
@@ -278,7 +284,7 @@ mod tests {
             ))
             .is_err()
         );
-        assert_eq!(std::fs::read_to_string(data).unwrap(), "preserved");
+        assert_eq!(fs::read_to_string(data).unwrap(), "preserved");
     }
 
     #[test]
@@ -286,10 +292,10 @@ mod tests {
         let directory = TempDir::new("vmux-svc-handoff-switch").unwrap();
         let old = directory.path().join("vmux-local.sock");
         let unrelated = directory.path().join("vmux-dev.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&old).unwrap();
-        let other = std::os::unix::net::UnixListener::bind(&unrelated).unwrap();
+        let listener = UnixListener::bind(&old).unwrap();
+        let other = UnixListener::bind(&unrelated).unwrap();
         other.set_nonblocking(true).unwrap();
-        let worker = std::thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(1)))
@@ -298,7 +304,7 @@ mod tests {
                 .read_raw_blocking(&mut stream)
                 .unwrap()
                 .unwrap();
-            let message = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap();
+            let message = rkyv::from_bytes::<ClientMessage, rancor::Error>(&payload).unwrap();
             assert!(matches!(message, ClientMessage::Shutdown));
         });
         let _ = BuildServicesShutdown::try_from((

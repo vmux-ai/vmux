@@ -21,6 +21,7 @@ use crate::debug::jobs::PathMetadata;
 use crate::debug::jobs::RunProcess;
 use crate::debug::jobs::TemporaryValue;
 use crate::execution::Failure;
+use crate::workspace::metadata::Executable;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -261,10 +262,8 @@ fn snapshot(
                 let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
                     continue;
                 };
-                let executable = crate::workspace::metadata::Executable::new(
-                    temporary.path().join("provider"),
-                    temporary.clone(),
-                );
+                let executable =
+                    Executable::new(temporary.path().join("provider"), temporary.clone());
                 commands.entity(entity).insert((Complete, executable));
             }
         }

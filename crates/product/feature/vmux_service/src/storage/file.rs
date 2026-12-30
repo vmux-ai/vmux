@@ -121,6 +121,9 @@ impl TryFrom<Option<bool>> for RemoteExposureUpdated {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::os::unix::fs::symlink;
+
     use vmux_test::TempDir;
 
     use super::*;
@@ -138,7 +141,7 @@ mod tests {
         assert_eq!(ServiceFs(&regular).read_to_string().unwrap(), "enabled\n");
 
         let link = dir.path().join("link.txt");
-        std::os::unix::fs::symlink(&regular, &link).unwrap();
+        symlink(&regular, &link).unwrap();
         assert!(RemoteFileText::try_from(link.as_path()).is_err());
         assert!(ServiceFs(&link).read_to_string().is_err());
         assert!(AuthorizationFile::read(&link).is_err());
@@ -148,20 +151,20 @@ mod tests {
         );
 
         let fifo = dir.path().join("pipe.txt");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         assert!(RemoteFileText::try_from(fifo.as_path()).is_err());
         assert!(ServiceFs(&fifo).read_to_string().is_err());
         assert!(AuthorizationFile::read(&fifo).is_err());
 
         let oversized = dir.path().join("huge.txt");
-        std::fs::write(&oversized, vec![b'x'; MAX_REMOTE_READ_BYTES as usize + 1]).unwrap();
+        fs::write(&oversized, vec![b'x'; MAX_REMOTE_READ_BYTES as usize + 1]).unwrap();
         assert!(RemoteFileText::try_from(oversized.as_path()).is_err());
         assert!(AuthorizationFile::read(&oversized).is_err());
 
         let auth = dir.path().join("authorizations.ron");
         let lock = dir.path().join(".authorizations.ron.lock");
-        std::os::unix::fs::symlink(&regular, &lock).unwrap();
+        symlink(&regular, &lock).unwrap();
         assert!(AuthorizationFile::with_lock(&auth, || Ok(())).is_err());
     }
 }

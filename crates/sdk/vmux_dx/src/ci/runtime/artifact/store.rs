@@ -1,3 +1,5 @@
+use std::ffi::OsString;
+
 use super::super::ActiveRoot;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -11,7 +13,7 @@ use super::{
     ManifestWriteSlot,
 };
 use crate::ci::runtime::io::fs::{
-    Bytes, Print, ProbeRead, ProbedBytes, Publish, ReadFile, RemoveLink, Written,
+    Bytes, Location, Print, ProbeRead, ProbedBytes, Publish, ReadFile, RemoveLink, Written,
 };
 
 pub(super) struct StorePlugin;
@@ -69,7 +71,7 @@ fn reuse_start(
             continue;
         }
         let values = ForwardArgs::from(invocation).0;
-        if values != [std::ffi::OsString::from(".vmux/cli-cache")] {
+        if values != [OsString::from(".vmux/cli-cache")] {
             commands
                 .entity(entity)
                 .insert(Completed::from("CLI cache must be runner-owned"));
@@ -79,10 +81,7 @@ fn reuse_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/cli-inputs.json",
-                ),
+                location: Location::new(&context.root, ".vmux/cli-inputs.json"),
                 limit: 32768,
             },
             ExpectedSlot,
@@ -91,10 +90,7 @@ fn reuse_start(
             entity,
             &mut *sequence,
             ProbeRead::from(ReadFile {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/cli-cache/manifest.json",
-                ),
+                location: Location::new(&context.root, ".vmux/cli-cache/manifest.json"),
                 limit: 32768,
             }),
             ManifestSlot,
@@ -103,10 +99,7 @@ fn reuse_start(
             entity,
             &mut *sequence,
             ProbeRead::from(ReadFile {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/cli-cache/vmux",
-                ),
+                location: Location::new(&context.root, ".vmux/cli-cache/vmux"),
                 limit: 256 * 1024 * 1024,
             }),
             BinarySlot,
@@ -174,10 +167,7 @@ fn reuse_validate(
                 entity,
                 &mut *sequence,
                 Publish {
-                    location: crate::ci::runtime::io::fs::Location::new(
-                        &context.root,
-                        ".vmux/bin/vmux",
-                    ),
+                    location: Location::new(&context.root, ".vmux/bin/vmux"),
                     bytes,
                     executable: true,
                 },
@@ -266,7 +256,7 @@ fn cache_publish_start(
             continue;
         }
         let values = ForwardArgs::from(invocation).0;
-        if values != [std::ffi::OsString::from(".vmux/cli-cache")] {
+        if values != [OsString::from(".vmux/cli-cache")] {
             commands
                 .entity(entity)
                 .insert(Completed::from("CLI cache must be runner-owned"));
@@ -276,10 +266,7 @@ fn cache_publish_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/cli-inputs.json",
-                ),
+                location: Location::new(&context.root, ".vmux/cli-inputs.json"),
                 limit: 32768,
             },
             ExpectedSlot,
@@ -288,10 +275,7 @@ fn cache_publish_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/bin/vmux",
-                ),
+                location: Location::new(&context.root, ".vmux/bin/vmux"),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -299,10 +283,7 @@ fn cache_publish_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            RemoveLink(crate::ci::runtime::io::fs::Location::new(
-                &context.root,
-                ".vmux/cli-cache",
-            )),
+            RemoveLink(Location::new(&context.root, ".vmux/cli-cache")),
             RepairDirectorySlot,
         )));
         commands
@@ -336,16 +317,13 @@ fn cache_publish_repair(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                RemoveLink(crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/cli-cache/vmux",
-                )),
+                RemoveLink(Location::new(&context.root, ".vmux/cli-cache/vmux")),
                 RepairBinarySlot,
             )));
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                RemoveLink(crate::ci::runtime::io::fs::Location::new(
+                RemoveLink(Location::new(
                     &context.root,
                     ".vmux/cli-cache/manifest.json",
                 )),
@@ -420,10 +398,7 @@ fn cache_publish_write(
             entity,
             &mut *sequence,
             Publish {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/cli-cache/vmux",
-                ),
+                location: Location::new(&context.root, ".vmux/cli-cache/vmux"),
                 bytes,
                 executable: true,
             },
@@ -433,10 +408,7 @@ fn cache_publish_write(
             entity,
             &mut *sequence,
             Publish {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/cli-cache/manifest.json",
-                ),
+                location: Location::new(&context.root, ".vmux/cli-cache/manifest.json"),
                 bytes: manifest_bytes,
                 executable: false,
             },

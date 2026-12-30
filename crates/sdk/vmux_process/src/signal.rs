@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::io;
 
@@ -54,8 +55,8 @@ impl fmt::Display for ProcessSignalError {
     }
 }
 
-impl std::error::Error for ProcessSignalError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl Error for ProcessSignalError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::PermissionDenied { source, .. } | Self::Failed { source, .. } => Some(source),
             Self::InvalidPid(_) | Self::Unsupported { .. } => None,
@@ -100,6 +101,8 @@ impl Signal {
 mod tests {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt;
+    #[cfg(unix)]
+    use std::process::{self, Command};
 
     use super::*;
 
@@ -130,11 +133,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn probes_current_process_and_terminates_spawned_child() {
-        let current = std::process::id();
+        let current = process::id();
         assert_eq!(Signal::liveness(current), Liveness::Alive);
         assert!(Signal::is_alive(current));
 
-        let mut child = std::process::Command::new("/bin/sh")
+        let mut child = Command::new("/bin/sh")
             .args(["-c", "sleep 30"])
             .spawn()
             .unwrap();
@@ -155,7 +158,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn kills_spawned_process_group() {
-        let mut child = std::process::Command::new("/bin/sh")
+        let mut child = Command::new("/bin/sh")
             .args(["-c", "sleep 30"])
             .process_group(0)
             .spawn()

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{self, Path, PathBuf};
 
 use vmux_contract::git_url::BuiltGitPageUrl;
 
@@ -9,9 +9,12 @@ use vmux_api::address::{
     PageAddressUiState, PageAddressUiStatePatch,
 };
 use vmux_contract::FileUiStateWrite;
+use vmux_contract::address::AddressProjectionSet;
+use vmux_contract::event::space::ProjectActivateRequest;
 use vmux_contract::event::*;
 use vmux_contract::page::{AddressContribution, AddressIntentRequest};
 use vmux_ecs::{PageMetadata, UiIpcEventPlugin, UiStateWrite};
+use vmux_git::event::FileGitBranchesRequest;
 
 use super::editor::{FileDocumentRevision, FileView};
 
@@ -24,10 +27,7 @@ impl Plugin for AddressPlugin {
             .add_observer(capture_projects)
             .add_observer(request)
             .add_observer(forward)
-            .add_systems(
-                PostUpdate,
-                publish.in_set(vmux_contract::address::AddressProjectionSet),
-            );
+            .add_systems(PostUpdate, publish.in_set(AddressProjectionSet));
     }
 }
 
@@ -312,12 +312,12 @@ fn publish(
             .cloned()
             .unwrap_or_else(|| source.repo_root.clone());
         let (relative, mut path) = match view.path.strip_prefix(&root) {
-            Ok(relative) if !root.is_empty() => (relative, std::path::PathBuf::from(&root)),
-            _ => (view.path.as_path(), std::path::PathBuf::from("/")),
+            Ok(relative) if !root.is_empty() => (relative, PathBuf::from(&root)),
+            _ => (view.path.as_path(), PathBuf::from("/")),
         };
         let components = relative
             .components()
-            .filter(|part| matches!(part, std::path::Component::Normal(_)))
+            .filter(|part| matches!(part, path::Component::Normal(_)))
             .collect::<Vec<_>>();
         for (index, component) in components.iter().enumerate() {
             let parent = path.to_string_lossy().into_owned();
@@ -444,7 +444,7 @@ fn forward(
         AddressIntent::Branches => {
             commands.trigger(vmux_ecs::UiEvent {
                 page: webview,
-                payload: vmux_git::event::FileGitBranchesRequest,
+                payload: FileGitBranchesRequest,
             });
         }
         AddressIntent::Siblings { path } => {
@@ -483,7 +483,7 @@ fn forward(
         } => {
             commands.trigger(vmux_ecs::UiEvent {
                 page: webview,
-                payload: vmux_contract::event::space::ProjectActivateRequest {
+                payload: ProjectActivateRequest {
                     path: repository.clone(),
                     branch: branch.clone(),
                     checkout: checkout.clone(),
@@ -504,16 +504,21 @@ fn forward(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use vmux_api::git::{FileGitBranch, FileGitState};
+    use vmux_contract::address::AddressPlugin as ContractAddressPlugin;
+
     use super::*;
 
     #[test]
     fn address_requests_reject_other_pages_and_stale_document_selections() {
-        let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(Entity, String)>::new()));
+        let opened = Arc::new(Mutex::new(Vec::<(Entity, String)>::new()));
         let recorded = opened.clone();
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_contract::address::AddressPlugin,
+            ContractAddressPlugin,
             AddressPlugin,
         ))
         .add_observer(move |event: On<vmux_ecs::UiEvent<FileOpenEvent>>| {
@@ -594,7 +599,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_contract::address::AddressPlugin,
+            ContractAddressPlugin,
             AddressPlugin,
         ));
         let page = app
@@ -611,10 +616,10 @@ mod tests {
             .id();
         app.world_mut().trigger(FileUiStateWrite::from_event(
             page,
-            &vmux_api::git::FileGitState {
+            &FileGitState {
                 repo_root: "/repo".to_string(),
                 branch: "main".to_string(),
-                branches: vec![vmux_api::git::FileGitBranch {
+                branches: vec![FileGitBranch {
                     name: "feature".to_string(),
                     checkout: "/worktrees/feature".to_string(),
                 }],

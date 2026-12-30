@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_api::control::{ControlReady, CredentialOutcome, CredentialReply};
+use vmux_api::control::{ControlLease, ControlReady, CredentialOutcome, CredentialReply};
 use vmux_ecs::{Revision, TokioTask};
 use vmux_flag::http::Credential;
 
@@ -152,8 +154,7 @@ fn offer(
     mut commands: Commands,
 ) {
     let now = times.single().map_or(0, |time| time.0);
-    let mut updated =
-        std::collections::HashMap::<Entity, (Installed, vmux_api::control::ControlLease)>::new();
+    let mut updated = HashMap::<Entity, (Installed, ControlLease)>::new();
     for (entity, parent, mut input) in &mut inputs {
         let Some(r) = input.request.take() else {
             continue;
@@ -266,7 +267,7 @@ fn withdraw(
     policies: Query<&TrustedDesktop, With<Daemon>>,
     mut commands: Commands,
 ) {
-    let mut updated = std::collections::HashMap::<Entity, Installed>::new();
+    let mut updated = HashMap::<Entity, Installed>::new();
     for (entity, parent, mut input) in &mut inputs {
         let Some(r) = input.request.take() else {
             continue;

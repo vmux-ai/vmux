@@ -11,6 +11,7 @@ use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
+use std::str;
 use vmux_ecs::Cwd;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -104,7 +105,7 @@ fn directory(
                     {
                         continue;
                     }
-                    match std::str::from_utf8(bytes) {
+                    match str::from_utf8(bytes) {
                         Ok(text)
                             if text.contains("Signature: 8a477f597d28d172789f06886806bc55") =>
                         {

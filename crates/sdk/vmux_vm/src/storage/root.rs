@@ -5,6 +5,7 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path};
+use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vmux_path::{AtomicFile, SecurePath};
@@ -120,7 +121,7 @@ impl TryFrom<(File, &CStr, &[u8], u32)> for StagedWrite {
             let mut created = None;
             for _ in 0..16 {
                 let seq = AtomicFile::next_temp_sequence();
-                let candidate = CString::new(format!(".vmux-{}-{nonce}-{seq}", std::process::id()))
+                let candidate = CString::new(format!(".vmux-{}-{nonce}-{seq}", process::id()))
                     .map_err(io::Error::other)?;
                 let fd = unsafe {
                     libc::openat(
@@ -173,6 +174,7 @@ impl TryFrom<(File, &CStr, &[u8], u32)> for StagedWrite {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::os::unix::fs::symlink;
 
     #[test]
@@ -180,16 +182,16 @@ mod tests {
         let directory = vmux_test::TempDir::new("vm").unwrap();
         let settings = Settings::new(directory.path().join("engine"), directory.path());
         let rootfs = crate::SettingsPaths::from(&settings).rootfs;
-        std::fs::create_dir_all(rootfs.join("sbin")).unwrap();
+        fs::create_dir_all(rootfs.join("sbin")).unwrap();
         let victim = directory.path().join("victim");
-        std::fs::write(&victim, b"host content").unwrap();
+        fs::write(&victim, b"host content").unwrap();
         let target = rootfs.join("sbin/vmux-init");
         symlink(&victim, &target).unwrap();
         let root = Root::try_from(&settings).unwrap();
         Root::try_from((&root, "sbin/vmux-init", b"guest init".as_slice(), 0o755)).unwrap();
-        assert_eq!(std::fs::read(&victim).unwrap(), b"host content");
-        assert_eq!(std::fs::read(&target).unwrap(), b"guest init");
-        assert!(!std::fs::symlink_metadata(target).unwrap().is_symlink());
+        assert_eq!(fs::read(&victim).unwrap(), b"host content");
+        assert_eq!(fs::read(&target).unwrap(), b"guest init");
+        assert!(!fs::symlink_metadata(target).unwrap().is_symlink());
     }
 
     #[test]
@@ -197,17 +199,17 @@ mod tests {
         for redirect_root in [false, true] {
             let directory = vmux_test::TempDir::new("vm").unwrap();
             let settings = Settings::new(directory.path().join("engine"), directory.path());
-            std::fs::create_dir_all(&settings.directory).unwrap();
+            fs::create_dir_all(&settings.directory).unwrap();
             let outside = directory.path().join("outside");
-            std::fs::create_dir(&outside).unwrap();
+            fs::create_dir(&outside).unwrap();
             let victim = outside.join("authorized_keys");
-            std::fs::write(&victim, b"host keys").unwrap();
+            fs::write(&victim, b"host keys").unwrap();
             let rootfs = crate::SettingsPaths::from(&settings).rootfs;
             if redirect_root {
                 symlink(&outside, rootfs).unwrap();
                 assert!(Root::try_from(&settings).is_err());
             } else {
-                std::fs::create_dir_all(rootfs.join("root")).unwrap();
+                fs::create_dir_all(rootfs.join("root")).unwrap();
                 symlink(&outside, rootfs.join("root/.ssh")).unwrap();
                 let root = Root::try_from(&settings).unwrap();
                 assert!(
@@ -221,7 +223,7 @@ mod tests {
                 );
                 assert!(Root::try_from((&root, "root/.ssh", 0o700)).is_err());
             }
-            assert_eq!(std::fs::read(victim).unwrap(), b"host keys");
+            assert_eq!(fs::read(victim).unwrap(), b"host keys");
         }
     }
 }

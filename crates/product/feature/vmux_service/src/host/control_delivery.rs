@@ -1,6 +1,6 @@
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 #[cfg(all(test, target_os = "macos"))]
@@ -72,10 +72,10 @@ pub struct ControlDeliveryTarget {
     uid: u32,
 }
 
-impl TryFrom<(PathBuf, &std::path::Path)> for ControlDeliveryTarget {
+impl TryFrom<(PathBuf, &Path)> for ControlDeliveryTarget {
     type Error = String;
 
-    fn try_from((socket, binary): (PathBuf, &std::path::Path)) -> Result<Self, String> {
+    fn try_from((socket, binary): (PathBuf, &Path)) -> Result<Self, String> {
         Ok(Self {
             socket,
             requirement: CodeRequirement::for_binary(binary).map_err(|error| error.to_string())?,

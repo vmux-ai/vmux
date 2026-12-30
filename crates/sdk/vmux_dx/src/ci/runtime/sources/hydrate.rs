@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 use super::super::{
     Completed, Context, EnvText, IoRequest, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence,
 };
-use super::{FactsSlot, ListedSlot, Snapshot, SourceStep, SourceTimestamp};
+use super::{FactsSlot, ListedSlot, NullSeparatedPaths, Snapshot, SourceStep, SourceTimestamp};
 use crate::ci::runtime::io::fs::{
-    CapturedSources, OptionalBytes, OptionalRead, Publish, RemoveDirectory, SetTimes, SourceFacts,
-    Written,
+    CapturedSources, Location, OptionalBytes, OptionalRead, Publish, RemoveDirectory, SetTimes,
+    SourceFacts, Written,
 };
-use crate::ci::runtime::io::process::{Captured, CapturedText};
+use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 
 pub(super) struct HydratePlugin;
 
@@ -124,18 +124,14 @@ fn restore_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::git(
-                &scope.root,
-                &settings.0,
-                &["ls-files", "-z"],
-            ),
+            Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
             ListedSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
             OptionalRead {
-                location: crate::ci::runtime::io::fs::Location::new(&scope.root, &snapshot),
+                location: Location::new(&scope.root, &snapshot),
                 limit: 8 * 1024 * 1024,
             },
             SnapshotSlot,
@@ -178,7 +174,7 @@ fn restore_capture(
             continue;
         };
         let paths = match listed {
-            Ok(value) => crate::ci::runtime::sources::NullSeparatedPaths::from(value).0,
+            Ok(value) => NullSeparatedPaths::from(value).0,
             Err(error) => {
                 commands.entity(entity).insert(Completed::from(error));
                 continue;
@@ -273,7 +269,7 @@ fn restore_apply(
                 entity,
                 &mut *sequence,
                 SetTimes {
-                    location: crate::ci::runtime::io::fs::Location::new(scope_root, &file.name),
+                    location: Location::new(scope_root, &file.name),
                     accessed: file.accessed,
                     modified: time,
                 },
@@ -295,7 +291,7 @@ fn restore_apply(
                 entity,
                 &mut *sequence,
                 SetTimes {
-                    location: crate::ci::runtime::io::fs::Location::new(scope_root, name),
+                    location: Location::new(scope_root, name),
                     accessed: directory.accessed,
                     modified: time,
                 },
@@ -307,10 +303,7 @@ fn restore_apply(
                 entity,
                 &mut *sequence,
                 SetTimes {
-                    location: crate::ci::runtime::io::fs::Location::new(
-                        scope_root,
-                        &reference.name,
-                    ),
+                    location: Location::new(scope_root, &reference.name),
                     accessed: reference.accessed,
                     modified: changed,
                 },
@@ -328,10 +321,7 @@ fn restore_apply(
                     commands.spawn(IoRequest::from((
                         entity,
                         &mut *sequence,
-                        RemoveDirectory(crate::ci::runtime::io::fs::Location::new(
-                            scope_root,
-                            entry.name.clone(),
-                        )),
+                        RemoveDirectory(Location::new(scope_root, entry.name.clone())),
                         TimestampSlot,
                     )));
                 }
@@ -397,7 +387,7 @@ fn restore_record(
                 entity,
                 &mut *sequence,
                 Publish {
-                    location: crate::ci::runtime::io::fs::Location::new(
+                    location: Location::new(
                         &(Context {
                             root: restore.scope_root.clone(),
                         })

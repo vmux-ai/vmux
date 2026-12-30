@@ -1,10 +1,16 @@
 use std::future::{Future, IntoFuture};
+use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use tokio::sync::{mpsc, watch};
+use tokio::net::UnixStream;
+use tokio::net::unix::OwnedWriteHalf;
+use tokio::sync::{Mutex, mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_api::remote::Observation;
 use vmux_ecs::time::Clock;
 use vmux_process::Runtime;
 use vmux_transport::service::{ServiceCodec, ServiceProtocolConnection, ServiceProtocolHandle};
@@ -15,18 +21,18 @@ pub(crate) struct ConnectionRuntime {
     pub(crate) protocols: Vec<ServiceProtocolHandle>,
     pub(crate) shutdown: mpsc::Sender<()>,
     pub(crate) started_at: Instant,
-    pub(crate) observations: Option<watch::Receiver<vmux_api::remote::Observation>>,
+    pub(crate) observations: Option<watch::Receiver<Observation>>,
     pub(crate) admitted: bool,
 }
 
 pub(crate) struct Connection {
-    pub(crate) stream: tokio::net::UnixStream,
+    pub(crate) stream: UnixStream,
     pub(crate) runtime: ConnectionRuntime,
 }
 
 impl IntoFuture for Connection {
-    type Output = std::io::Result<()>;
-    type IntoFuture = Pin<Box<dyn Future<Output = std::io::Result<()>> + Send>>;
+    type Output = io::Result<()>;
+    type IntoFuture = Pin<Box<dyn Future<Output = io::Result<()>> + Send>>;
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
@@ -40,12 +46,12 @@ impl IntoFuture for Connection {
                 admitted,
             } = runtime;
             let (mut reader, writer) = stream.into_split();
-            let writer = Arc::new(tokio::sync::Mutex::new(writer));
+            let writer = Arc::new(Mutex::new(writer));
 
             let (outbound, inbound) = mpsc::unbounded_channel();
             let mut protocols = ProtocolRouter::from((protocols.as_slice(), &outbound)).0;
             let writer_task = ConnectionWriter::from((writer.clone(), inbound));
-            let mut observation_task: Option<tokio::task::JoinHandle<()>> = None;
+            let mut observation_task: Option<JoinHandle<()>> = None;
 
             let outcome = loop {
                 let message = match ServiceCodec::default().read_client(&mut reader).await {
@@ -174,9 +180,9 @@ impl<'a> IntoFuture for ProtocolDispatch<'a> {
     }
 }
 
-type SharedWriteHalf = Arc<tokio::sync::Mutex<tokio::net::unix::OwnedWriteHalf>>;
+type SharedWriteHalf = Arc<Mutex<OwnedWriteHalf>>;
 
-struct ConnectionWriter(tokio::task::JoinHandle<()>);
+struct ConnectionWriter(JoinHandle<()>);
 
 impl From<(SharedWriteHalf, mpsc::UnboundedReceiver<ServiceMessage>)> for ConnectionWriter {
     fn from(
@@ -203,7 +209,7 @@ impl IntoFuture for ConnectionWriter {
 
     fn into_future(mut self) -> Self::IntoFuture {
         Box::pin(async move {
-            if tokio::time::timeout(std::time::Duration::from_millis(250), &mut self.0)
+            if time::timeout(Duration::from_millis(250), &mut self.0)
                 .await
                 .is_err()
             {
@@ -215,11 +221,11 @@ impl IntoFuture for ConnectionWriter {
 }
 
 struct ObservationStream {
-    observations: watch::Receiver<vmux_api::remote::Observation>,
+    observations: watch::Receiver<Observation>,
     outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 
-struct SpawnedObservationStream(tokio::task::JoinHandle<()>);
+struct SpawnedObservationStream(JoinHandle<()>);
 
 impl From<ObservationStream> for SpawnedObservationStream {
     fn from(mut stream: ObservationStream) -> Self {
@@ -243,21 +249,23 @@ impl From<ObservationStream> for SpawnedObservationStream {
 
 #[cfg(test)]
 mod tests {
+    use vmux_api::remote::RemotePhase;
+
     use super::*;
 
     #[tokio::test]
     async fn failed_status_write_releases_the_observation_stream_before_returning() {
-        let (mut client, stream) = tokio::net::UnixStream::pair().unwrap();
+        let (mut client, stream) = UnixStream::pair().unwrap();
         let (wake, _) = mpsc::unbounded_channel();
         let (processes, owner) = Runtime::new(wake);
         let mut app = bevy_app::App::new();
         app.add_plugins(vmux_process::ProcessPlugin);
         app.world_mut().spawn(owner);
         let (shutdown, _) = mpsc::channel(1);
-        let (observations, receiver) = watch::channel(vmux_api::remote::Observation {
+        let (observations, receiver) = watch::channel(Observation {
             epoch: uuid::Uuid::new_v4(),
             revision: 1,
-            phase: vmux_api::remote::RemotePhase::Disabled,
+            phase: RemotePhase::Disabled,
         });
         let runtime = ConnectionRuntime {
             processes,
@@ -284,11 +292,11 @@ mod tests {
             .await
             .unwrap();
         drop(client);
-        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         while !task.is_finished() {
             app.update();
             assert!(Instant::now() < deadline);
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            time::sleep(Duration::from_millis(1)).await;
         }
         assert!(task.await.unwrap().is_err());
         assert_eq!(
@@ -300,17 +308,17 @@ mod tests {
 
     #[tokio::test]
     async fn unadmitted_peer_cannot_subscribe_to_remote_observations() {
-        let (mut client, stream) = tokio::net::UnixStream::pair().unwrap();
+        let (mut client, stream) = UnixStream::pair().unwrap();
         let (wake, _) = mpsc::unbounded_channel();
         let (processes, owner) = Runtime::new(wake);
         let mut app = bevy_app::App::new();
         app.add_plugins(vmux_process::ProcessPlugin);
         app.world_mut().spawn(owner);
         let (shutdown, _) = mpsc::channel(1);
-        let (observations, receiver) = watch::channel(vmux_api::remote::Observation {
+        let (observations, receiver) = watch::channel(Observation {
             epoch: uuid::Uuid::new_v4(),
             revision: 1,
-            phase: vmux_api::remote::RemotePhase::Disabled,
+            phase: RemotePhase::Disabled,
         });
         let runtime = ConnectionRuntime {
             processes,
@@ -329,11 +337,11 @@ mod tests {
             .write_client(&mut client, &ClientMessage::Status)
             .await
             .unwrap();
-        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         let response = loop {
             app.update();
-            match tokio::time::timeout(
-                std::time::Duration::from_millis(20),
+            match time::timeout(
+                Duration::from_millis(20),
                 ServiceCodec::default().read_service(&mut client),
             )
             .await

@@ -1,10 +1,14 @@
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 
 use crate::AcpAgentConfig;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::protocol::ClientMessage;
+use vmux_contract::agent::SwapStackSession;
 use vmux_ecs::ProcessAnchor;
 use vmux_tool::ProviderBinding;
+use vmux_tool::observation::{Handler, PackageProvider};
 use vmux_transport::ServiceRequest;
 
 use self::environment::AcpEnvironment;
@@ -39,7 +43,7 @@ impl Plugin for AgentProviderPlugin {
             tool::AcpToolPlugin,
         ))
         .add_message::<ServiceRequest>()
-        .add_message::<vmux_contract::agent::SwapStackSession>()
+        .add_message::<SwapStackSession>()
         .add_systems(Startup, spawn_tool_provider);
     }
 }
@@ -48,10 +52,7 @@ fn spawn_tool_provider(mut commands: Commands) {
     let provider = commands
         .spawn(ProviderBinding::new::<crate::Feature>(0))
         .id();
-    commands.entity(provider).insert((
-        vmux_tool::observation::Handler,
-        vmux_tool::observation::PackageProvider,
-    ));
+    commands.entity(provider).insert((Handler, PackageProvider));
 }
 
 #[derive(Component)]
@@ -154,9 +155,9 @@ impl AcpLaunch {
         if config.command.trim().is_empty() {
             return Err(format!("ACP command is unavailable: {}", config.id));
         }
-        let name = std::path::Path::new(&config.command)
+        let name = Path::new(&config.command)
             .file_name()
-            .and_then(std::ffi::OsStr::to_str)
+            .and_then(OsStr::to_str)
             .unwrap_or(config.command.as_str());
         if ["npx", "npm", "pnpm", "yarn", "bunx", "uvx", "pipx"].contains(&name) {
             return Err(format!(
@@ -177,9 +178,9 @@ impl AcpLaunch {
         request_id: u64,
         agent_id: &str,
         agent_name: &str,
-        cwd: &std::path::Path,
-    ) -> vmux_api::protocol::ClientMessage {
-        vmux_api::protocol::ClientMessage::ListAcpSessions {
+        cwd: &Path,
+    ) -> ClientMessage {
+        ClientMessage::ListAcpSessions {
             request_id,
             agent_id: agent_id.to_string(),
             agent_name: agent_name.to_string(),

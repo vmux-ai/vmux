@@ -127,14 +127,14 @@ mod tests {
 
     #[test]
     fn resumes_the_catalog_owner_using_its_original_conversation_id() {
-        let sid = vmux_contract::session::ProviderSessionId("original-conversation".into());
+        let sid = ProviderSessionId("original-conversation".into());
         for (owner, has_history, expected) in [
             ("acp:codex-acp", false, "original-conversation"),
             ("acp:codex-acp", true, "attached-conversation"),
             ("acp:claude-acp", false, "attached-conversation"),
             ("codex", false, "attached-conversation"),
         ] {
-            let kind = vmux_contract::session::ProviderKind(owner.into());
+            let kind = ProviderKind(owner.into());
             let resume = AcpResume::from((
                 "codex-acp",
                 Some("attached-conversation".into()),

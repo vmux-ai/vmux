@@ -1,7 +1,9 @@
 use std::net::SocketAddr;
+use std::ops::Deref;
 
 use bevy_ecs::prelude::*;
 use bytes::Bytes;
+use http::header;
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use http_body_util::Full;
 use serde::Serialize;
@@ -19,7 +21,7 @@ pub struct Request {
 #[derive(Component, Clone, Debug)]
 pub struct Call(pub Request);
 
-impl std::ops::Deref for Call {
+impl Deref for Call {
     type Target = Request;
 
     fn deref(&self) -> &Self::Target {
@@ -49,7 +51,7 @@ impl Response {
     pub fn text(status: StatusCode, text: impl Into<String>) -> Self {
         Self::new(status)
             .with_header(
-                http::header::CONTENT_TYPE,
+                header::CONTENT_TYPE,
                 HeaderValue::from_static("text/plain; charset=utf-8"),
             )
             .with_body(Bytes::from(text.into()))
@@ -58,7 +60,7 @@ impl Response {
     pub fn html(status: StatusCode, body: impl Into<String>) -> Self {
         Self::new(status)
             .with_header(
-                http::header::CONTENT_TYPE,
+                header::CONTENT_TYPE,
                 HeaderValue::from_static("text/html; charset=utf-8"),
             )
             .with_body(Bytes::from(body.into()))
@@ -68,7 +70,7 @@ impl Response {
         let body = serde_json::to_vec(value)?;
         Ok(Self::new(status)
             .with_header(
-                http::header::CONTENT_TYPE,
+                header::CONTENT_TYPE,
                 HeaderValue::from_static("application/json"),
             )
             .with_body(body))

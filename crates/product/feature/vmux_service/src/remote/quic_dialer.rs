@@ -1,12 +1,14 @@
 use std::future::{Future, IntoFuture};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
+use tokio::time;
 use vmux_ecs::time::BackoffPolicy;
 use vmux_transport::framing::{FrameStream, RoundTripError};
-use vmux_transport::quic::endpoint::{QuicAddress, SelfSignedIdentity};
+use vmux_transport::quic::endpoint::{QuicAddress, SelfSignedIdentity, Trust};
 use vmux_transport::quic::tunnel::TunnelSocket;
 use vmux_transport::quic::{Accepted, CloseCode, MessageType, RelaySetup};
 use vmux_transport::{DeviceId, PeerRole};
@@ -79,7 +81,7 @@ impl IntoFuture for RemoteDialer {
                 }
                 let delay = NextBackoffDelay::from((&mut backoff, &ended)).0;
                 tokio::select! {
-                    _ = tokio::time::sleep(delay) => {},
+                    _ = time::sleep(delay) => {},
                     _ = RemoteStopped(self.liveness.clone()) => return,
                 }
             }
@@ -110,7 +112,7 @@ impl From<&Path> for ReleasedRegistration {
     fn from(path: &Path) -> Self {
         match RemoteFileRemoved::try_from(path) {
             Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => tracing::warn!(
                 %error,
                 path = %path.display(),
@@ -272,9 +274,9 @@ struct IdentityStore(RemotePaths);
 struct PersistedFingerprint;
 
 impl TryFrom<(&RemotePaths, &str)> for PersistedFingerprint {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
-    fn try_from((paths, fingerprint): (&RemotePaths, &str)) -> std::io::Result<Self> {
+    fn try_from((paths, fingerprint): (&RemotePaths, &str)) -> io::Result<Self> {
         let path = paths.fingerprint();
         if RemoteFileText::try_from(path.as_path())
             .is_ok_and(|existing| existing.0.trim() == fingerprint)
@@ -289,9 +291,9 @@ impl TryFrom<(&RemotePaths, &str)> for PersistedFingerprint {
 struct LoadedIdentity(SelfSignedIdentity);
 
 impl TryFrom<&IdentityStore> for LoadedIdentity {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
-    fn try_from(store: &IdentityStore) -> std::io::Result<Self> {
+    fn try_from(store: &IdentityStore) -> io::Result<Self> {
         let cert_path = store.0.certificate();
         let key_path = store.0.key();
         if let (Ok(RemoteFileText(certificate_pem)), Ok(RemoteFileText(private_key_pem))) = (
@@ -301,13 +303,13 @@ impl TryFrom<&IdentityStore> for LoadedIdentity {
             && !private_key_pem.trim().is_empty()
         {
             let identity = SelfSignedIdentity::from_pem(certificate_pem, private_key_pem)
-                .map_err(std::io::Error::other)?;
+                .map_err(io::Error::other)?;
             let _ = PersistedFingerprint::try_from((&store.0, identity.fingerprint.as_str()))?;
             return Ok(Self(identity));
         }
         let identity =
             SelfSignedIdentity::generate(vec!["localhost".to_string(), "127.0.0.1".to_string()])
-                .map_err(std::io::Error::other)?;
+                .map_err(io::Error::other)?;
         let _ = RemoteFileWritten::try_from((
             cert_path.as_path(),
             identity.certificate_pem.as_bytes(),
@@ -340,11 +342,9 @@ impl<'a> IntoFuture for RelayDialer<'a> {
             let address = QuicAddress::resolve_preferring_ipv4(&server_name, port)
                 .await
                 .map_err(|error| SessionEnd::Unregistered(error.to_string()))?;
-            let endpoint = vmux_transport::quic::endpoint::Trust::Relay
-                .endpoint(address)
-                .map_err(|error| {
-                    SessionEnd::Unregistered(format!("relay client endpoint: {error}"))
-                })?;
+            let endpoint = Trust::Relay.endpoint(address).map_err(|error| {
+                SessionEnd::Unregistered(format!("relay client endpoint: {error}"))
+            })?;
             let connecting = endpoint.connect(address, &server_name).map_err(|error| {
                 SessionEnd::Unregistered(format!(
                     "relay dial {} at {address}: {error}",
@@ -439,9 +439,9 @@ struct RegisteredDevice {
 }
 
 impl TryFrom<&DeviceId> for RegisteredDevice {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
-    fn try_from(device_id: &DeviceId) -> std::io::Result<Self> {
+    fn try_from(device_id: &DeviceId) -> io::Result<Self> {
         let path = RemotePaths::current().relay_registration();
         let _ = PrivateFileWritten::try_from((path.as_path(), device_id.as_str().as_bytes()))?;
         Ok(Self { path })
@@ -456,6 +456,12 @@ impl Drop for RegisteredDevice {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::future;
+    use std::net::Ipv4Addr;
+
+    use tokio::sync::oneshot;
+
     use super::*;
 
     impl SessionEnd {
@@ -516,7 +522,7 @@ mod tests {
 
     impl RegisteredDevice {
         fn recorded_at(path: &Path) -> Self {
-            std::fs::write(path, "device-1").expect("write registration");
+            fs::write(path, "device-1").expect("write registration");
             Self {
                 path: path.to_path_buf(),
             }
@@ -544,11 +550,11 @@ mod tests {
         let path = directory.join("remote-relay-registration");
 
         let claimed = path.clone();
-        let (holding, held) = tokio::sync::oneshot::channel();
+        let (holding, held) = oneshot::channel();
         let dialer = tokio::spawn(async move {
             let _registered = RegisteredDevice::recorded_at(&claimed);
             let _ = holding.send(());
-            std::future::pending::<()>().await;
+            future::pending::<()>().await;
         });
         held.await.expect("the dialer registered");
         assert!(path.exists());
@@ -566,7 +572,7 @@ mod tests {
     async fn registration_distinguishes_unentitled_close_from_retryable_refusals() {
         let identity = SelfSignedIdentity::generate(vec!["localhost".into()]).expect("self-signed");
         let server = identity
-            .listen((std::net::Ipv4Addr::LOCALHOST, 0).into())
+            .listen((Ipv4Addr::LOCALHOST, 0).into())
             .expect("listen");
         let address = server.local_addr().expect("local addr");
         let fingerprint = identity.fingerprint.clone();
@@ -583,7 +589,7 @@ mod tests {
         };
 
         let server_task = accept_once(server.clone(), CloseCode::Unentitled);
-        let client = vmux_transport::quic::endpoint::Trust::Desktop {
+        let client = Trust::Desktop {
             fingerprint: fingerprint.clone(),
         }
         .endpoint(address)

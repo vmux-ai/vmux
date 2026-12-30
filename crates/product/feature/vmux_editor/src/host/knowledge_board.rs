@@ -308,6 +308,7 @@ fn publish_board(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::directory::DirectoryPath;
     use std::fs;
 
     #[test]
@@ -332,7 +333,7 @@ mod tests {
         )
         .unwrap();
 
-        let entries = crate::host::directory::DirectoryPath(dir.path()).read();
+        let entries = DirectoryPath(dir.path()).read();
         let state = KnowledgeKanbanState::from(KanbanBoard {
             folder: dir.path(),
             entries: &entries,

@@ -1,11 +1,19 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Wake, Waker};
+use std::time::Duration;
+
 use super::*;
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::Name;
+use vmux_api::protocol::{ManagedMcpServer, ManagedMcpTransport};
 use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::Cwd;
+use vmux_os::installer::activation::PackageActivationPlugin;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{Driver, TempDir};
+use vmux_tool::io::ObservationIoPlugin;
 use vmux_transport::ServiceConnected;
 
 #[test]
@@ -43,12 +51,12 @@ impl InstallFixture {
         let mut app = App::new();
         app.add_plugins((
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
-            vmux_os::installer::activation::PackageActivationPlugin,
+            ObservationIoPlugin,
+            PackageActivationPlugin,
             install::InstallPlugin,
         ))
         .add_message::<ServiceRequest>()
-        .add_message::<vmux_contract::agent::SwapStackSession>();
+        .add_message::<SwapStackSession>();
         app.world_mut().spawn((
             Name::new("Test"),
             ActiveProfile(Profile::named("test")),
@@ -57,10 +65,10 @@ impl InstallFixture {
         Self { app }
     }
 
-    fn wake(&mut self) -> std::sync::Arc<RetirementWake> {
-        let wake = std::sync::Arc::new(RetirementWake(std::sync::atomic::AtomicBool::new(false)));
+    fn wake(&mut self) -> Arc<RetirementWake> {
+        let wake = Arc::new(RetirementWake(AtomicBool::new(false)));
         self.app
-            .insert_resource(vmux_ecs::JobWake(std::task::Waker::from(wake.clone())));
+            .insert_resource(vmux_ecs::JobWake(Waker::from(wake.clone())));
         wake
     }
 }
@@ -106,14 +114,14 @@ impl TestSession {
     }
 }
 
-struct RetirementWake(std::sync::atomic::AtomicBool);
+struct RetirementWake(AtomicBool);
 
-impl std::task::Wake for RetirementWake {
-    fn wake(self: std::sync::Arc<Self>) {
-        self.0.store(true, std::sync::atomic::Ordering::Release);
+impl Wake for RetirementWake {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::Release);
     }
-    fn wake_by_ref(self: &std::sync::Arc<Self>) {
-        self.0.store(true, std::sync::atomic::Ordering::Release);
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.store(true, Ordering::Release);
     }
 }
 
@@ -152,7 +160,7 @@ fn retiring_a_shared_install_wakes_the_pending_replacement() {
     assert!(app.world().get_entity(job).is_err());
     assert!(app.world().get::<PendingAcpInstall>(session).is_some());
     assert!(app.world().get::<AcpLaunchStarted>(session).is_none());
-    assert!(wake.0.load(std::sync::atomic::Ordering::Acquire));
+    assert!(wake.0.load(Ordering::Acquire));
 }
 
 #[test]
@@ -270,9 +278,9 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
                 .entity(entity)
                 .remove::<vmux_tool::PendingMcpResolve>()
                 .insert(vmux_tool::McpResolveOutcome {
-                    managed: vec![vmux_api::protocol::ManagedMcpServer {
+                    managed: vec![ManagedMcpServer {
                         name: "profile-http".into(),
-                        transport: vmux_api::protocol::ManagedMcpTransport::Http,
+                        transport: ManagedMcpTransport::Http,
                         url: Some("https://mcp.example.com/mcp".into()),
                         ..Default::default()
                     }],
@@ -292,13 +300,13 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         .add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
-            vmux_os::installer::activation::PackageActivationPlugin,
+            ObservationIoPlugin,
+            PackageActivationPlugin,
             install::InstallPlugin,
         ))
         .add_systems(Update, resolve_fixture_mcp)
         .add_message::<ServiceRequest>()
-        .add_message::<vmux_contract::agent::SwapStackSession>();
+        .add_message::<SwapStackSession>();
     app.world_mut().spawn((
         Name::new("Test"),
         ActiveProfile(Profile::named("test")),
@@ -342,7 +350,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         .id();
 
     Driver(&mut app)
-        .drive_until(std::time::Duration::from_secs(5), |world| {
+        .drive_until(Duration::from_secs(5), |world| {
             world
                 .get_resource::<Messages<ServiceRequest>>()
                 .is_some_and(|messages| !messages.is_empty())
@@ -352,7 +360,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         .drain_messages::<ServiceRequest>()
         .pop()
         .unwrap();
-    let vmux_api::protocol::ClientMessage::SpawnAcpAgentWithMcp(spawn) = request.0 else {
+    let ClientMessage::SpawnAcpAgentWithMcp(spawn) = request.0 else {
         panic!("expected SpawnAcpAgentWithMcp");
     };
     assert!(

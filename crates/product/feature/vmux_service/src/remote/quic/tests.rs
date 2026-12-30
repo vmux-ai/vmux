@@ -1,17 +1,18 @@
-use super::*;
+use std::io;
+use std::net::SocketAddr;
+
 use tokio::sync::mpsc;
+use tokio::task::{JoinHandle, JoinSet};
+
+use super::*;
 
 fn spawn_with_identity(
     state: RemoteState,
-    address: std::net::SocketAddr,
+    address: SocketAddr,
     identity: SelfSignedIdentity,
     liveness: watch::Receiver<bool>,
-) -> std::io::Result<(
-    tokio::task::JoinHandle<()>,
-    std::net::SocketAddr,
-    mpsc::UnboundedReceiver<()>,
-)> {
-    let endpoint = identity.listen(address).map_err(std::io::Error::other)?;
+) -> io::Result<(JoinHandle<()>, SocketAddr, mpsc::UnboundedReceiver<()>)> {
+    let endpoint = identity.listen(address).map_err(io::Error::other)?;
     let bound = endpoint.local_addr()?;
     tracing::info!(
         port = bound.port(),
@@ -22,7 +23,7 @@ fn spawn_with_identity(
     let (accepted, accepted_inbox) = mpsc::unbounded_channel();
     let handle = tokio::spawn(async move {
         let mut stopping = liveness.clone();
-        let mut connections = tokio::task::JoinSet::new();
+        let mut connections = JoinSet::new();
         loop {
             tokio::select! {
                 _ = stopping.wait_for(|live| !*live) => break,
@@ -56,21 +57,31 @@ fn spawn_with_identity(
 
 #[cfg(test)]
 pub(crate) mod live {
+    use std::net::{Ipv4Addr, SocketAddr};
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    use std::thread;
+    use std::time::Instant;
+
+    use bevy_app::App;
+    use bevy_ecs::prelude::Name;
+    use rkyv::rancor;
+    use tokio::sync::{Mutex, mpsc, oneshot};
+    use tokio::task::JoinHandle;
+    use tokio::time;
+    use vmux_api::protocol::{SharedEvent, SharedFailure, SharedMessage, SharedResponse};
+    use vmux_ecs::channel::SpawnReceiver;
+    use vmux_transport::DeviceId;
+    use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
+    use vmux_transport::quic::tunnel::TunnelSocket;
+    use vmux_transport::service::RemoteDriverHandle;
+
     use super::super::*;
     use super::spawn_with_identity;
     use crate::RemoteAuthorizationStore;
     use crate::remote::authorization::{AuthorizationAuthorityBundle, RemoteAuthorizationPlugin};
+    use crate::storage::authorization::AuthenticateDevice;
     use crate::wake::ServiceWake;
-    use bevy_app::App;
-    use bevy_ecs::prelude::Name;
-    use std::net::Ipv4Addr;
-    use std::sync::Arc;
-    use std::sync::atomic::Ordering;
-    use tokio::sync::mpsc;
-    use vmux_api::protocol::{SharedEvent, SharedFailure, SharedMessage, SharedResponse};
-    use vmux_transport::DeviceId;
-    use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
-    use vmux_transport::service::RemoteDriverHandle;
 
     pub(crate) struct ClosedRemote;
 
@@ -94,13 +105,13 @@ pub(crate) mod live {
 
     struct Harness {
         _directory: vmux_test::TempDir,
-        address: std::net::SocketAddr,
+        address: SocketAddr,
         fingerprint: String,
         authorization_store: RemoteAuthorizationStore,
-        _authorization_runtime: Option<std::thread::JoinHandle<()>>,
+        _authorization_runtime: Option<thread::JoinHandle<()>>,
         liveness: watch::Sender<bool>,
-        listener: Option<tokio::task::JoinHandle<()>>,
-        accepted: tokio::sync::Mutex<mpsc::UnboundedReceiver<()>>,
+        listener: Option<JoinHandle<()>>,
+        accepted: Mutex<mpsc::UnboundedReceiver<()>>,
     }
 
     impl Harness {
@@ -118,7 +129,7 @@ pub(crate) mod live {
                 AuthorizationAuthorityBundle::from(authorization_store.path.clone()),
                 auth_receivers,
             );
-            let authorization_runtime = std::thread::spawn(move || {
+            let authorization_runtime = thread::spawn(move || {
                 let mut authorization_app = App::new();
                 authorization_app.add_plugins((
                     (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -133,9 +144,7 @@ pub(crate) mod live {
                     authorization_app.update();
                     if authorization_app
                         .world()
-                        .get::<vmux_ecs::channel::SpawnReceiver<
-                            crate::storage::authorization::AuthenticateDevice,
-                        >>(entity)
+                        .get::<SpawnReceiver<AuthenticateDevice>>(entity)
                         .is_none_or(|receiver| receiver.is_disconnected())
                     {
                         break;
@@ -156,7 +165,7 @@ pub(crate) mod live {
             let identity =
                 SelfSignedIdentity::generate(vec!["localhost".into()]).expect("identity");
             let fingerprint = identity.fingerprint.clone();
-            let (liveness_tx, liveness_rx) = tokio::sync::watch::channel(true);
+            let (liveness_tx, liveness_rx) = watch::channel(true);
             let (handle, address, accepted) = spawn_with_identity(
                 state,
                 (Ipv4Addr::LOCALHOST, 0).into(),
@@ -172,29 +181,29 @@ pub(crate) mod live {
                 _authorization_runtime: Some(authorization_runtime),
                 liveness: liveness_tx,
                 listener: Some(handle),
-                accepted: tokio::sync::Mutex::new(accepted),
+                accepted: Mutex::new(accepted),
             }
         }
 
         async fn stop(&mut self) {
             self.liveness.send_replace(false);
             if let Some(mut listener) = self.listener.take() {
-                tokio::time::timeout(Duration::from_secs(5), &mut listener)
+                time::timeout(Duration::from_secs(5), &mut listener)
                     .await
                     .expect("listener drain timed out")
                     .expect("listener panicked");
             }
-            let until = std::time::Instant::now() + Duration::from_secs(5);
+            let until = Instant::now() + Duration::from_secs(5);
             while self
                 ._authorization_runtime
                 .as_ref()
                 .is_some_and(|thread| !thread.is_finished())
             {
                 assert!(
-                    std::time::Instant::now() < until,
+                    Instant::now() < until,
                     "authorization fixture did not drain"
                 );
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                time::sleep(Duration::from_millis(1)).await;
             }
             if let Some(thread) = self._authorization_runtime.take() {
                 thread.join().unwrap();
@@ -255,7 +264,7 @@ pub(crate) mod live {
 
     async fn request(connection: &quinn::Connection, message: SharedMessage) -> SharedResponse {
         let (mut send, mut recv) = connection.open_bi().await.expect("control stream");
-        let body = rkyv::to_bytes::<rkyv::rancor::Error>(&message).expect("encode");
+        let body = rkyv::to_bytes::<rancor::Error>(&message).expect("encode");
         let frame = Frame::new(MessageType::CONTROL_REQUEST, body.to_vec());
         FrameStream::CONTROL
             .open(&mut send, &frame)
@@ -270,13 +279,13 @@ pub(crate) mod live {
         let body = answer
             .body_of(MessageType::CONTROL_RESPONSE)
             .expect("a control stream answers with a control response");
-        rkyv::from_bytes::<SharedResponse, rkyv::rancor::Error>(body).expect("decode")
+        rkyv::from_bytes::<SharedResponse, rancor::Error>(body).expect("decode")
     }
 
     async fn read_event(recv: &mut quinn::RecvStream) -> Option<SharedEvent> {
         let frame = FrameStream::CONTROL.accept(recv).await.ok()?;
         let body = frame.body_of(MessageType::SESSION_EVENT).ok()?;
-        rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(body).ok()
+        rkyv::from_bytes::<SharedEvent, rancor::Error>(body).ok()
     }
 
     #[tokio::test]
@@ -294,7 +303,7 @@ pub(crate) mod live {
             .unwrap();
         harness.accepted.lock().await.recv().await.unwrap();
         harness.liveness.send_replace(false);
-        let closed = tokio::time::timeout(Duration::from_secs(2), connection.closed())
+        let closed = time::timeout(Duration::from_secs(2), connection.closed())
             .await
             .unwrap();
         let quinn::ConnectionError::ApplicationClosed(closed) = closed else {
@@ -324,7 +333,7 @@ pub(crate) mod live {
         let (mut send, _recv) = connection.open_bi().await.unwrap();
         send.write_all(&[0]).await.unwrap();
         harness.liveness.send_replace(false);
-        let closed = tokio::time::timeout(Duration::from_secs(2), connection.closed())
+        let closed = time::timeout(Duration::from_secs(2), connection.closed())
             .await
             .unwrap();
         let quinn::ConnectionError::ApplicationClosed(closed) = closed else {
@@ -344,7 +353,7 @@ pub(crate) mod live {
         let (mut send, _recv) = connection.open_bi().await.unwrap();
         send.write_all(&[0]).await.unwrap();
         harness.liveness.send_replace(false);
-        let closed = tokio::time::timeout(Duration::from_secs(2), connection.closed())
+        let closed = time::timeout(Duration::from_secs(2), connection.closed())
             .await
             .unwrap();
         let quinn::ConnectionError::ApplicationClosed(closed) = closed else {
@@ -363,7 +372,7 @@ pub(crate) mod live {
         let (connection, _) = harness.pair(&DeviceId::new("test-device")).await;
 
         let (mut send, mut recv) = connection.open_bi().await.expect("stream");
-        let body = rkyv::to_bytes::<rkyv::rancor::Error>(&SharedMessage::AgentAttach {
+        let body = rkyv::to_bytes::<rancor::Error>(&SharedMessage::AgentAttach {
             sid: "ghost".into(),
         })
         .expect("encode");
@@ -376,7 +385,7 @@ pub(crate) mod live {
             .expect("write");
         send.finish().expect("finish");
 
-        let closed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let closed = time::timeout(Duration::from_secs(5), async {
             read_event(&mut recv).await
         })
         .await;
@@ -394,7 +403,7 @@ pub(crate) mod live {
         let (connection, _) = harness.pair(&DeviceId::new("test-device")).await;
 
         let (mut send, mut recv) = connection.open_bi().await.expect("stream");
-        let body = rkyv::to_bytes::<rkyv::rancor::Error>(&SharedMessage::ListSessions)
+        let body = rkyv::to_bytes::<rancor::Error>(&SharedMessage::ListSessions)
             .expect("encode")
             .to_vec();
         FrameStream::CONTROL
@@ -403,11 +412,7 @@ pub(crate) mod live {
             .expect("write");
         send.finish().expect("finish");
 
-        let answered = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            recv.read_to_end(1024 * 1024),
-        )
-        .await;
+        let answered = time::timeout(Duration::from_secs(2), recv.read_to_end(1024 * 1024)).await;
 
         assert!(answered.is_ok(), "it must not hang, got {answered:?}");
         let Ok(read) = answered else {
@@ -496,7 +501,7 @@ pub(crate) mod live {
                 .revoke(&client)
                 .unwrap()
         );
-        let closed = tokio::time::timeout(Duration::from_secs(5), connection.closed())
+        let closed = time::timeout(Duration::from_secs(5), connection.closed())
             .await
             .expect("revocation close timeout");
 
@@ -519,7 +524,7 @@ pub(crate) mod live {
         let address = server.local_addr().expect("local addr");
         let fingerprint = identity.fingerprint.clone();
 
-        let (peer_tx, peer_rx) = tokio::sync::oneshot::channel();
+        let (peer_tx, peer_rx) = oneshot::channel();
         let server_task = tokio::spawn(async move {
             let incoming = server.accept().await.expect("incoming");
             let connection = incoming.await.expect("connect");
@@ -537,7 +542,7 @@ pub(crate) mod live {
         let peer_control = peer_rx.await.expect("peer control");
         server_task.await.expect("server task");
 
-        let socket = vmux_transport::quic::tunnel::TunnelSocket::new(control.clone());
+        let socket = TunnelSocket::new(control.clone());
         let inner = InnerEndpoint::open(socket, &identity).expect("inner endpoint");
         let directory = vmux_test::TempDir::new("vmux-svc-quic-stop").expect("tempdir");
         let store = RemoteAuthorizationStore::new(directory.join("authorizations.ron"));
@@ -564,17 +569,17 @@ pub(crate) mod live {
             inner.accept(state, liveness_rx, control).await;
         });
 
-        let until = std::time::Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + Duration::from_secs(2);
         while !sessions.registered.load(Ordering::Acquire) {
             assert!(
-                std::time::Instant::now() < until,
+                Instant::now() < until,
                 "registration lease was not acquired"
             );
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            time::sleep(Duration::from_millis(5)).await;
         }
 
         liveness_tx.send_replace(false);
-        tokio::time::timeout(Duration::from_secs(2), accept_task)
+        time::timeout(Duration::from_secs(2), accept_task)
             .await
             .expect("InnerEndpoint::accept hung after liveness stopped")
             .expect("accept task panicked");
@@ -583,7 +588,7 @@ pub(crate) mod live {
             "registration lease must drop when accept exits"
         );
 
-        let closed = tokio::time::timeout(Duration::from_secs(2), peer_control.closed())
+        let closed = time::timeout(Duration::from_secs(2), peer_control.closed())
             .await
             .expect("peer control connection was not closed");
         let quinn::ConnectionError::ApplicationClosed(frame) = closed else {

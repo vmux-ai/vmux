@@ -1,15 +1,20 @@
-use crate::platform::{ConnectedLocalStream, LocalWriteTimeout};
-use crate::{DaemonBinary, DaemonIdentity, ServicePaths};
-use bevy_ecs::prelude::*;
-use std::sync::Arc;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::Waker;
+use std::time::Duration;
+
+use bevy_ecs::prelude::*;
 use tokio::sync::mpsc;
+use tokio::time;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_transport::service::{ServiceCodec, ServiceConnection};
 
 use super::supervisor::RunningDaemon;
+use crate::platform::{ConnectedLocalStream, LocalWriteTimeout};
+use crate::storage::service::{ServiceFs, ServiceLockFile};
+use crate::{DaemonBinary, DaemonIdentity, ServicePaths};
 
 const MAX_MESSAGES_PER_DRAIN: usize = 128;
 
@@ -24,7 +29,7 @@ pub(super) struct ServiceDrain {
 
 struct ServiceIdentityCheck<'a> {
     paths: &'a ServicePaths,
-    sock: &'a std::path::Path,
+    sock: &'a Path,
     pid: i32,
 }
 
@@ -42,15 +47,14 @@ impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
                 return Self(false);
             }
         };
-        let service_identity =
-            match crate::storage::service::ServiceFs(&check.paths.identity()).read_to_string() {
-                Ok(identity) => DaemonIdentity::from(identity.as_str()),
-                Err(_) => {
-                    tracing::warn!("service identity missing, cleaning up");
-                    ServiceRuntimeFiles::remove(check.paths);
-                    return Self(false);
-                }
-            };
+        let service_identity = match ServiceFs(&check.paths.identity()).read_to_string() {
+            Ok(identity) => DaemonIdentity::from(identity.as_str()),
+            Err(_) => {
+                tracing::warn!("service identity missing, cleaning up");
+                ServiceRuntimeFiles::remove(check.paths);
+                return Self(false);
+            }
+        };
         if service_identity != current_identity {
             tracing::warn!(
                 pid = check.pid,
@@ -58,10 +62,7 @@ impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
             );
             let outcome = RunningDaemon::new(check.pid).replace(|| {
                 let mut stream = ConnectedLocalStream::try_from(check.sock)?.0;
-                let _ = LocalWriteTimeout::try_from((
-                    &stream,
-                    Some(std::time::Duration::from_millis(500)),
-                ))?;
+                let _ = LocalWriteTimeout::try_from((&stream, Some(Duration::from_millis(500))))?;
                 ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
             });
             tracing::info!(?outcome, "replaced running daemon");
@@ -74,7 +75,7 @@ impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
 
 pub(super) struct ServiceHandle {
     pub(super) cmd_tx: mpsc::UnboundedSender<ClientMessage>,
-    msg_rx: std::sync::Mutex<mpsc::UnboundedReceiver<ServiceMessage>>,
+    msg_rx: Mutex<mpsc::UnboundedReceiver<ServiceMessage>>,
     notifier: ServiceNotifier,
     _runtime: vmux_ecs::TokioRuntime,
 }
@@ -170,7 +171,7 @@ impl From<()> for ServiceRunning {
         if !sock.exists() || !DaemonLockLive::from(DaemonLockProbe(&paths)).0 {
             return Self(false);
         }
-        let pid_str = match crate::storage::service::ServiceFs(&paths.pid()).read_to_string() {
+        let pid_str = match ServiceFs(&paths.pid()).read_to_string() {
             Ok(s) => s,
             Err(_) => {
                 tracing::warn!("socket exists but no PID file, cleaning up");
@@ -211,13 +212,9 @@ impl From<Option<ServiceWake>> for ConnectedServiceHandle {
         let runtime = vmux_ecs::TokioRuntime::new();
         let handle = &runtime.handle;
 
-        let socket = vmux_profile::ServicePaths::current().socket();
+        let socket = ServicePaths::current().socket();
         let connection = match handle.block_on(async {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                ServiceConnection::connect(&socket),
-            )
-            .await
+            time::timeout(Duration::from_secs(2), ServiceConnection::connect(&socket)).await
         }) {
             Ok(Ok(connection)) => Arc::new(connection),
             Ok(Err(error)) => {
@@ -264,7 +261,7 @@ impl From<Option<ServiceWake>> for ConnectedServiceHandle {
 
         Self(Some(ServiceHandle {
             cmd_tx: command_sender,
-            msg_rx: std::sync::Mutex::new(message_receiver),
+            msg_rx: Mutex::new(message_receiver),
             notifier,
             _runtime: runtime,
         }))
@@ -287,7 +284,7 @@ impl ServiceHandle {
         let (_msg_tx, msg_rx) = mpsc::unbounded_channel();
         Self {
             cmd_tx,
-            msg_rx: std::sync::Mutex::new(msg_rx),
+            msg_rx: Mutex::new(msg_rx),
             notifier: ServiceNotifier::disconnected(),
             _runtime: vmux_ecs::TokioRuntime::new(),
         }
@@ -300,14 +297,14 @@ struct DaemonLockLive(bool);
 
 impl From<DaemonLockProbe<'_>> for DaemonLockLive {
     fn from(probe: DaemonLockProbe<'_>) -> Self {
-        match crate::storage::service::ServiceFs(&probe.0.daemon_lock()).open_nonblocking_lock() {
+        match ServiceFs(&probe.0.daemon_lock()).open_nonblocking_lock() {
             Ok(None) => {
                 tracing::warn!("socket exists but daemon lock is absent — cleaning up");
                 ServiceRuntimeFiles::remove(probe.0);
                 Self(false)
             }
             Ok(Some(lock)) => {
-                if crate::storage::service::ServiceLockFile(&lock)
+                if ServiceLockFile(&lock)
                     .try_lock_and_unlock()
                     .unwrap_or(false)
                 {

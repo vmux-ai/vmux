@@ -1,5 +1,6 @@
+use crate::host::editing::document::{CompletionInsertRequest, InsertTextRequest};
 use crate::lsp::client::ServerClient;
-use crate::lsp::semantic::SemanticLegend;
+use crate::lsp::semantic::{DeltaTokens, SemanticHighlight, SemanticLegend, SemanticToken};
 use crate::lsp::uri::FileUri as LspFileUri;
 use std::path::{Path, PathBuf};
 
@@ -35,8 +36,8 @@ impl Plugin for RequestsPlugin {
             .add_observer(respond::<EditFailure>)
             .add_observer(respond::<ReferencesResult>)
             .add_observer(respond::<CompletionResult>)
-            .add_observer(respond::<crate::host::editing::document::CompletionInsertRequest>)
-            .add_observer(respond::<crate::host::editing::document::InsertTextRequest>)
+            .add_observer(respond::<CompletionInsertRequest>)
+            .add_observer(respond::<InsertTextRequest>)
             .add_observer(publish_message_response)
             .add_message::<LspGoto>()
             .add_message::<LspCodeActionRequest>()
@@ -82,7 +83,7 @@ impl From<(&lsp_types::Uri, lsp_types::Position)> for DecodedLocation {
     }
 }
 
-struct DecodedSemanticTokens(Vec<crate::lsp::semantic::SemanticToken>);
+struct DecodedSemanticTokens(Vec<SemanticToken>);
 
 impl From<(&serde_json::Value, Option<&SemanticLegend>)> for DecodedSemanticTokens {
     fn from((value, legend): (&serde_json::Value, Option<&SemanticLegend>)) -> Self {
@@ -96,7 +97,7 @@ impl From<(&serde_json::Value, Option<&SemanticLegend>)> for DecodedSemanticToke
             .iter()
             .filter_map(|n| n.as_u64().and_then(|n| u32::try_from(n).ok()))
             .collect();
-        Self(Vec::from(crate::lsp::semantic::DeltaTokens {
+        Self(Vec::from(DeltaTokens {
             legend,
             data: &data,
         }))
@@ -446,7 +447,7 @@ fn apply_semantic_tokens(
         if PathIdentity::resolve(&view.path) != PathIdentity::resolve(&message.path) {
             continue;
         }
-        edit.hl.semantic = crate::lsp::semantic::SemanticHighlight::from(message.tokens.clone());
+        edit.hl.semantic = SemanticHighlight::from(message.tokens.clone());
         commands.trigger(ViewportRenderRequest::new(message.entity));
     }
 }
