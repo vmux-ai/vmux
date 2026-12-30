@@ -10,9 +10,9 @@ use vmux_flag::{
     ApplyFlagSnapshotRequest, AttributeCondition, CONTEXT_ACCOUNT_ID, CONTEXT_ARCH,
     CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT_PLAN, ClearLocalFlagOverrideRequest,
     CloudFlagRule, CloudSnapshot, Context, EnvOverrides, Exposure, FlagClass, FlagLifecycle,
-    FlagOfflinePolicy, FlagPlugin, FlagSet, FlagType, Flags, Key, Kind, MatchOperator,
+    FlagOfflinePolicy, FlagPlugin, FlagSet, FlagType, Index, Key, Kind, MatchOperator,
     RecordFlagExposureRequest, RegisterFlagRequest, RolloutRule, SetLocalFlagOverrideRequest,
-    Source, Spec, TargetingRule, Value, ValueChanged,
+    Source, Spec, State, TargetingRule, Value, ValueChanged,
 };
 use vmux_test::{App, EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin};
 
@@ -54,11 +54,17 @@ impl FlagFixture {
         let target = key.to_string();
         self.app
             .world_mut()
-            .run_system_once(move |flags: Flags| SnapshotRead {
-                enabled: flags.enabled(&target),
-                value: flags.value(&target).cloned(),
-                source: flags.source(&target),
-                variant: flags.variant(&target).map(str::to_string),
+            .run_system_once(move |index: Option<Res<Index>>, states: Query<&State>| {
+                let state = index
+                    .as_deref()
+                    .and_then(|index| index.0.get(&target).copied())
+                    .and_then(|entity| states.get(entity).ok());
+                SnapshotRead {
+                    enabled: state.is_some_and(|state| state.enabled),
+                    value: state.map(|state| state.value.clone()),
+                    source: state.map(|state| state.source),
+                    variant: state.and_then(|state| state.variant.clone()),
+                }
             })
             .expect("read flag")
     }
@@ -435,9 +441,15 @@ fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
     let mut fixture = FlagFixture::new();
     fixture.app.init_resource::<GatedCounter>().add_systems(
         Update,
-        increment_gated
-            .after(FlagSet::Evaluate)
-            .run_if(Flags::when_enabled("ui.frost")),
+        increment_gated.after(FlagSet::Evaluate).run_if(
+            |index: Option<Res<Index>>, states: Query<&State>| {
+                index
+                    .as_deref()
+                    .and_then(|index| index.0.get("ui.frost").copied())
+                    .and_then(|entity| states.get(entity).ok())
+                    .is_some_and(|state| state.enabled)
+            },
+        ),
     );
 
     fixture.register("ui.frost", Value::Bool(false), &[]);

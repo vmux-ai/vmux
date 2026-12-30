@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
-use vmux_flag::{Definition, FlagSet, Flags, InstallationScope, ReleaseProvider};
+use vmux_flag::{Definition, FlagSet, Index, InstallationScope, ReleaseProvider, State};
 
 use crate::{ACCOUNT_CLOUD_FLAG, CloudAvailable, Connection, Root};
 
@@ -70,11 +70,16 @@ fn define(
 }
 
 fn evaluate(
-    flags: Flags,
+    index: Option<Res<Index>>,
+    states: Query<&State>,
     roots: Populated<(Entity, Has<SecureCredentials>, Has<CloudAvailable>), With<Root>>,
     mut commands: Commands,
 ) {
-    let enabled = flags.enabled(ACCOUNT_CLOUD_FLAG);
+    let enabled = index
+        .as_deref()
+        .and_then(|index| index.0.get(ACCOUNT_CLOUD_FLAG).copied())
+        .and_then(|entity| states.get(entity).ok())
+        .is_some_and(|state| state.enabled);
     for (root, credentials, available) in &roots {
         if enabled && credentials {
             if !available {

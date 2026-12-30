@@ -13,8 +13,8 @@ use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliResponder, CommandCall, CommandFallback, QueryCall, QueryHandled, QueryRequest,
-    ToolInputPlugin,
+    AddedTool, CliEnvAnchor, CliFail, CliPreparedCall, CliToolSpawn, CommandCall, QueryCall,
+    QueryHandled, QueryRequest, ToolInputPlugin,
 };
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
@@ -330,29 +330,37 @@ fn select_tab(
 
 fn route_read(
     invocations: Populated<(Entity, &CliInvocation, &AgentLayoutRead), Added<AgentLayoutRead>>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         let mut args = Map::new();
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error.to_string());
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error: error.to_string(),
+                });
                 continue;
             }
             args.insert("target".into(), raw_target.into());
         }
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile,
-            "read_layout",
-            Value::Object(args),
-        );
+        commands.queue(CliToolSpawn {
+            invocation: entity,
+            command: invocation.command.clone(),
+            prepared,
+            tool: "read_layout".into(),
+            arguments: Value::Object(args),
+            fallback: false,
+        });
     }
 }
 
@@ -361,53 +369,43 @@ fn route_select_tab(
         (Entity, &CliInvocation, &AgentLayoutSelectTab),
         Added<AgentLayoutSelectTab>,
     >,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
-        };
-        if command.index.is_some() && command.target.is_some() {
-            responder.fail(
-                entity,
-                json,
-                "layout select-tab accepts either INDEX or --target, not both".into(),
-            );
-            continue;
-        }
-        if let Some(raw_target) = command.target.as_deref() {
-            if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error.to_string());
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
                 continue;
             }
-            responder.spawn_tool(
-                entity,
-                &invocation.command,
-                json,
-                anchor,
-                profile,
-                "select_tab",
-                json!({ "target": raw_target }),
-            );
-            continue;
-        }
-        let Some(index) = command.index else {
-            responder.fail(
-                entity,
-                json,
-                "layout select-tab requires an INDEX (1-8) or --target".into(),
-            );
-            continue;
         };
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile,
-            "select_tab",
-            json!({ "index": index }),
-        );
+        let arguments = if command.index.is_some() && command.target.is_some() {
+            Err("layout select-tab accepts either INDEX or --target, not both".into())
+        } else if let Some(raw_target) = command.target.as_deref() {
+            TargetSpec::parse(raw_target)
+                .map(|_| json!({ "target": raw_target }))
+                .map_err(|error| error.to_string())
+        } else if let Some(index) = command.index {
+            Ok(json!({ "index": index }))
+        } else {
+            Err("layout select-tab requires an INDEX (1-8) or --target".into())
+        };
+        match arguments {
+            Ok(arguments) => commands.queue(CliToolSpawn {
+                invocation: entity,
+                command: invocation.command.clone(),
+                prepared,
+                tool: "select_tab".into(),
+                arguments,
+                fallback: false,
+            }),
+            Err(error) => commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error,
+            }),
+        }
     }
 }
 
@@ -416,89 +414,86 @@ fn route_open_page(
         (Entity, &CliInvocation, &AgentLayoutOpenPage),
         Added<AgentLayoutOpenPage>,
     >,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
-        let mut args = Map::new();
         let target = command.target.as_deref().unwrap_or("auto");
-        if target == "auto" {
-            let Some(url) = command
+        let outcome: Result<(&str, Value, bool), String> = if target == "auto" {
+            let mut args = Map::new();
+            let url = command
                 .url
                 .as_deref()
                 .map(str::trim)
-                .filter(|value| !value.is_empty())
-            else {
-                responder.fail(entity, json, "URL is required when --in is auto".into());
-                continue;
-            };
-            if let Some(raw_target) = command.tmux_target.as_deref() {
-                if let Err(error) = TargetSpec::parse(raw_target) {
-                    responder.fail(entity, json, error.to_string());
-                    continue;
+                .filter(|value| !value.is_empty());
+            match url {
+                None => Err("URL is required when --in is auto".into()),
+                Some(url) => {
+                    let target_check = match command.tmux_target.as_deref() {
+                        Some(raw_target) => TargetSpec::parse(raw_target)
+                            .map(|_| {
+                                args.insert("target".into(), raw_target.into());
+                            })
+                            .map_err(|error| error.to_string()),
+                        None => Ok(()),
+                    };
+                    target_check.map(|()| {
+                        args.insert("url".into(), url.into());
+                        if let Some(direction) = &command.direction {
+                            args.insert("direction".into(), direction.clone().into());
+                        }
+                        if command.focus {
+                            args.insert("focus".into(), json!(true));
+                        }
+                        ("open_page", Value::Object(args), false)
+                    })
                 }
-                args.insert("target".into(), raw_target.into());
             }
-            args.insert("url".into(), url.into());
-            if let Some(direction) = &command.direction {
-                args.insert("direction".into(), direction.clone().into());
-            }
-            if command.focus {
-                args.insert("focus".into(), json!(true));
-            }
-            responder.spawn_tool(
-                entity,
-                &invocation.command,
-                json,
-                anchor,
-                profile,
-                "open_page",
-                Value::Object(args),
-            );
-            continue;
-        }
-        if command.tmux_target.is_some() {
-            responder.fail(
-                entity,
-                json,
-                format!("--target is only supported with --in auto (got --in {target})"),
-            );
-            continue;
-        }
-        if command.direction.is_some() || command.focus {
-            responder.fail(
-                entity,
-                json,
-                format!(
-                    "--direction and --focus are only supported with --in auto (got --in {target})"
-                ),
-            );
-            continue;
-        }
-        let command_id = match target {
-            "place" => "open_in_place",
-            "stack" => "open_in_new_stack",
-            "tab" => "open_in_new_tab",
-            "space" => "open_in_new_space",
-            other => {
-                responder.fail(entity, json, format!("unknown --in target: {other}"));
-                continue;
-            }
+        } else if command.tmux_target.is_some() {
+            Err(format!(
+                "--target is only supported with --in auto (got --in {target})"
+            ))
+        } else if command.direction.is_some() || command.focus {
+            Err(format!(
+                "--direction and --focus are only supported with --in auto (got --in {target})"
+            ))
+        } else {
+            let command_id = match target {
+                "place" => Ok("open_in_place"),
+                "stack" => Ok("open_in_new_stack"),
+                "tab" => Ok("open_in_new_tab"),
+                "space" => Ok("open_in_new_space"),
+                other => Err(format!("unknown --in target: {other}")),
+            };
+            command_id.map(|id| {
+                let mut args = Map::new();
+                if let Some(url) = &command.url {
+                    args.insert("url".into(), url.clone().into());
+                }
+                (id, Value::Object(args), true)
+            })
         };
-        if let Some(url) = &command.url {
-            args.insert("url".into(), url.clone().into());
+        match outcome {
+            Ok((tool, arguments, fallback)) => commands.queue(CliToolSpawn {
+                invocation: entity,
+                command: invocation.command.clone(),
+                prepared,
+                tool: tool.into(),
+                arguments,
+                fallback,
+            }),
+            Err(error) => commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error,
+            }),
         }
-        let request = responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile,
-            command_id,
-            Value::Object(args),
-        );
-        responder.commands.entity(request).insert(CommandFallback);
     }
 }

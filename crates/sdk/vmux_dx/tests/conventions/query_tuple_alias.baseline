@@ -20,7 +20,6 @@ crates/sdk/vmux_dx/src/storage_runtime/queries.rs|RequestRow
 crates/sdk/vmux_ecs/src/operation.rs|SupersedeEntryRow
 crates/sdk/vmux_ecs/src/watch_runtime.rs|WatchRow
 crates/sdk/vmux_git/src/worktree/checkout/io.rs|BlockingResultData
-crates/sdk/vmux_git/src/worktree/checkout/io.rs|PendingIoData
 crates/sdk/vmux_lsp/src/catalog_runtime.rs|OutcomeFilter
 crates/sdk/vmux_lsp/src/document.rs|OpenDocumentRow
 crates/sdk/vmux_lsp/src/server.rs|RootChanges

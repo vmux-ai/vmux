@@ -4,7 +4,10 @@ use serde_json::{Map, Value, json};
 use vmux_api::protocol::AgentSpace;
 use vmux_api::target::TargetSpec;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_tool::{CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool};
+use vmux_tool::{
+    CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall, CliToolCompleted,
+    CliToolSpawn, CompletedCliTool,
+};
 
 use crate::cli_commands::{AgentSpaceDelete, AgentSpaceList, AgentSpaceRename};
 
@@ -22,43 +25,60 @@ impl Plugin for SpaceCliPlugin {
 
 fn route_list(
     invocations: Populated<(Entity, &CliInvocation, &AgentSpaceList), Added<AgentSpaceList>>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         let mut args = Map::new();
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error.to_string());
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error: error.to_string(),
+                });
                 continue;
             }
             args.insert("target".into(), raw_target.into());
         }
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile,
-            "list_spaces",
-            Value::Object(args),
-        );
+        commands.queue(CliToolSpawn {
+            invocation: entity,
+            command: invocation.command.clone(),
+            prepared,
+            tool: "list_spaces".into(),
+            arguments: Value::Object(args),
+            fallback: false,
+        });
     }
 }
 
 fn route_rename(
     invocations: Populated<(Entity, &CliInvocation, &AgentSpaceRename), Added<AgentSpaceRename>>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error.to_string());
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error: error.to_string(),
+                });
                 continue;
             }
             let new_name = command
@@ -66,89 +86,98 @@ fn route_rename(
                 .clone()
                 .unwrap_or_else(|| command.space_id.clone());
             if new_name.trim().is_empty() {
-                responder.fail(entity, json, "space rename requires a new name".into());
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error: "space rename requires a new name".into(),
+                });
                 continue;
             }
-            responder.spawn_tool(
-                entity,
-                &invocation.command,
-                json,
-                anchor,
-                profile,
-                "rename_space",
-                json!({ "target": raw_target, "name": new_name }),
-            );
+            commands.queue(CliToolSpawn {
+                invocation: entity,
+                command: invocation.command.clone(),
+                prepared,
+                tool: "rename_space".into(),
+                arguments: json!({ "target": raw_target, "name": new_name }),
+                fallback: false,
+            });
             continue;
         }
         let Some(name) = command.name.clone() else {
-            responder.fail(
-                entity,
-                json,
-                "space rename requires <SPACE_ID> <NAME> or --target <TARGET> <NAME>".into(),
-            );
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "space rename requires <SPACE_ID> <NAME> or --target <TARGET> <NAME>".into(),
+            });
             continue;
         };
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile,
-            "rename_space",
-            json!({ "space_id": command.space_id, "name": name }),
-        );
+        commands.queue(CliToolSpawn {
+            invocation: entity,
+            command: invocation.command.clone(),
+            prepared,
+            tool: "rename_space".into(),
+            arguments: json!({ "space_id": command.space_id, "name": name }),
+            fallback: false,
+        });
     }
 }
 
 fn route_delete(
     invocations: Populated<(Entity, &CliInvocation, &AgentSpaceDelete), Added<AgentSpaceDelete>>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         if command.space_id.is_some() && command.target.is_some() {
-            responder.fail(
-                entity,
-                json,
-                "space delete accepts either SPACE_ID or --target, not both".into(),
-            );
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "space delete accepts either SPACE_ID or --target, not both".into(),
+            });
             continue;
         }
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error.to_string());
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error: error.to_string(),
+                });
                 continue;
             }
-            responder.spawn_tool(
-                entity,
-                &invocation.command,
-                json,
-                anchor,
-                profile,
-                "delete_space",
-                json!({ "target": raw_target }),
-            );
+            commands.queue(CliToolSpawn {
+                invocation: entity,
+                command: invocation.command.clone(),
+                prepared,
+                tool: "delete_space".into(),
+                arguments: json!({ "target": raw_target }),
+                fallback: false,
+            });
             continue;
         }
         let Some(space_id) = command.space_id.clone() else {
-            responder.fail(
-                entity,
-                json,
-                "space delete requires a SPACE_ID or --target".into(),
-            );
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "space delete requires a SPACE_ID or --target".into(),
+            });
             continue;
         };
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile,
-            "delete_space",
-            json!({ "space_id": space_id }),
-        );
+        commands.queue(CliToolSpawn {
+            invocation: entity,
+            command: invocation.command.clone(),
+            prepared,
+            tool: "delete_space".into(),
+            arguments: json!({ "space_id": space_id }),
+            fallback: false,
+        });
     }
 }
 

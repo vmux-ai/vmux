@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 #[cfg(feature = "release-flags")]
 use bevy_ecs::prelude::{Entity, Name, With};
+use bevy_ecs::prelude::{Query, Res};
 use bevy_ecs::system::RunSystemOnce;
 #[cfg(feature = "release-flags")]
 use vmux_account::flags::WriterRole;
@@ -13,8 +14,8 @@ use vmux_flag::http::{Credential, CredentialSource, Endpoint};
 use vmux_flag::{
     ApplyFlagSnapshotRequest, AttributeCondition, CONTEXT_ACCOUNT_ID, CONTEXT_APP_VERSION,
     CONTEXT_BUILD_PROFILE, CONTEXT_INSTALLATION_ID, CONTEXT_PLAN, ClearLocalFlagOverrideRequest,
-    CloudFlagRule, CloudSnapshot, Context, EnvOverrides, Flags, Key, MatchOperator, RolloutRule,
-    SetLocalFlagOverrideRequest, Source, TargetingRule, Value, ValueChanged,
+    CloudFlagRule, CloudSnapshot, Context, EnvOverrides, Index, Key, MatchOperator, RolloutRule,
+    SetLocalFlagOverrideRequest, Source, State, TargetingRule, Value, ValueChanged,
 };
 use vmux_test::{App, EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin};
 
@@ -37,11 +38,15 @@ impl AccountFlagsFixture {
         let target = key.to_string();
         self.app
             .world_mut()
-            .run_system_once(move |flags: Flags| {
+            .run_system_once(move |index: Option<Res<Index>>, states: Query<&State>| {
+                let state = index
+                    .as_deref()
+                    .and_then(|index| index.0.get(&target).copied())
+                    .and_then(|entity| states.get(entity).ok());
                 (
-                    flags.enabled(&target),
-                    flags.source(&target),
-                    flags.variant(&target).map(str::to_string),
+                    state.is_some_and(|state| state.enabled),
+                    state.map(|state| state.source),
+                    state.and_then(|state| state.variant.clone()),
                 )
             })
             .expect("read account flag from vmux_flag")

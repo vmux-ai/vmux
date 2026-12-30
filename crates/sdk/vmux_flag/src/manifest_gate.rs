@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_feature::manifest::FeatureManifest;
 
-use crate::{FlagPlugin, FlagSet, Flags, ManifestFlagDefinition, RegisterFlagRequest};
+use crate::{FlagPlugin, FlagSet, Index, ManifestFlagDefinition, RegisterFlagRequest, State};
 
 #[cfg(test)]
 mod tests;
@@ -181,26 +181,28 @@ fn register_manifest_flags(
 }
 
 fn sync_capability_gates(
-    flags: Flags,
+    index: Option<Res<Index>>,
+    states: Query<&State>,
     mut surfaces: Query<&mut GatedSurface>,
     mut manifests: Query<(&FeatureManifest, &mut ManifestCapabilityGate)>,
 ) {
-    for mut surface in &mut surfaces {
-        let own_enabled = flags.enabled(&surface.flag_key);
-        let parent_enabled = surface
-            .parent_flag_key
+    let is_enabled = |key: &str| {
+        index
             .as_deref()
-            .is_none_or(|parent| flags.enabled(parent));
+            .and_then(|index| index.0.get(key).copied())
+            .and_then(|entity| states.get(entity).ok())
+            .is_some_and(|state| state.enabled)
+    };
+    for mut surface in &mut surfaces {
+        let own_enabled = is_enabled(&surface.flag_key);
+        let parent_enabled = surface.parent_flag_key.as_deref().is_none_or(&is_enabled);
         let next = own_enabled && parent_enabled;
         if surface.enabled != next {
             surface.enabled = next;
         }
     }
     for (manifest, mut gate) in &mut manifests {
-        let next = manifest
-            .flag
-            .as_deref()
-            .is_none_or(|key| flags.enabled(key));
+        let next = manifest.flag.as_deref().is_none_or(&is_enabled);
         if gate.enabled != next {
             gate.enabled = next;
         }

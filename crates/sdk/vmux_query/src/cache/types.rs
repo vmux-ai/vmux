@@ -2,9 +2,8 @@ use std::hash::Hash;
 use std::marker::PhantomData;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
-use crate::{Phase, Policy};
+use crate::Policy;
 
 #[derive(Component, Debug, PartialEq, Eq)]
 pub struct FetchPending<V: Component> {
@@ -170,69 +169,5 @@ impl<K: Component + Clone + Eq + Hash, V: Component> From<Option<K>> for CacheIn
             refetch_active: true,
             marker: PhantomData,
         }
-    }
-}
-
-#[derive(SystemParam)]
-pub struct CacheClient<
-    'w,
-    's,
-    K: Component + Clone + Eq + Hash,
-    V: Component + Clone,
-    E: Clone + Send + Sync + 'static = String,
-> {
-    entries: Query<
-        'w,
-        's,
-        (
-            &'static K,
-            &'static Phase,
-            Option<&'static V>,
-            &'static CacheMeta<V, E>,
-        ),
-    >,
-    fetch_writer: MessageWriter<'w, CacheFetch<K, V>>,
-    cancel_writer: MessageWriter<'w, CacheCancel<K, V>>,
-    invalidate_writer: MessageWriter<'w, CacheInvalidate<K, V>>,
-}
-
-impl<K, V, E> CacheClient<'_, '_, K, V, E>
-where
-    K: Component + Clone + Eq + Hash,
-    V: Component + Clone,
-    E: Clone + Send + Sync + 'static,
-{
-    pub fn fetch(&mut self, key: K) {
-        self.fetch_writer.write(CacheFetch::from(key));
-    }
-
-    pub fn force_fetch(&mut self, key: K) {
-        self.fetch_writer.write(CacheFetch {
-            key,
-            force: true,
-            managed: false,
-            policy: None,
-            tags: Vec::new(),
-            marker: PhantomData,
-        });
-    }
-
-    pub fn cancel(&mut self, key: K) {
-        self.cancel_writer.write(CacheCancel::from(key));
-    }
-
-    pub fn invalidate(&mut self, key: Option<K>) {
-        self.invalidate_writer.write(CacheInvalidate::from(key));
-    }
-
-    pub fn entry(&self, key: &K) -> Option<(Phase, Option<&V>, &CacheMeta<V, E>)> {
-        self.entries
-            .iter()
-            .find(|(entry_key, _, _, _)| *entry_key == key)
-            .map(|(_, phase, value, meta)| (*phase, value, meta))
-    }
-
-    pub fn data(&self, key: &K) -> Option<&V> {
-        self.entry(key).and_then(|(_, value, _)| value)
     }
 }

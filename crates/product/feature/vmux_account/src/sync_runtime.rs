@@ -10,7 +10,7 @@ use vmux_contract::account::{
 };
 use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{Revision, Uuid as Id};
-use vmux_flag::{FlagSet, Flags};
+use vmux_flag::{FlagSet, Index, State};
 
 use crate::mutations::{Proposal, Target};
 use crate::sync::{ExpectedScope, Origin};
@@ -209,10 +209,15 @@ fn refresh_session(
     >,
     accounts: Query<(Entity, &ChildOf, &Id, &Binding, &Revision), With<Account>>,
     connections: Query<ConnectedContext, With<Connection>>,
-    flags: Flags,
+    index: Option<Res<Index>>,
+    states: Query<&State>,
     mut commands: Commands,
 ) {
-    let flag_enabled = flags.enabled(crate::PROFILE_SYNC_FLAG);
+    let flag_enabled = index
+        .as_deref()
+        .and_then(|index| index.0.get(crate::PROFILE_SYNC_FLAG).copied())
+        .and_then(|entity| states.get(entity).ok())
+        .is_some_and(|state| state.enabled);
     for (root, cloud_available, disconnecting, existing) in &roots {
         let mut linked = None;
         for (account, owner, id, binding, revision) in &accounts {

@@ -19,7 +19,7 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::watch::FileWatchEvent;
 use vmux_ecs::{JsonArguments, UiEvent};
 use vmux_flag::{
-    EnvOverrides, FlagPlugin, Flags, Key, Kind, LocalOverrides, RegisterFlagRequest, Source, Spec,
+    EnvOverrides, FlagPlugin, Index, Key, Kind, LocalOverrides, RegisterFlagRequest, Source, Spec,
     State, Value as FlagValue, ValueChanged,
 };
 use vmux_setting::event::{
@@ -481,7 +481,13 @@ fn mcp_flags_tools_list_and_override_reactively() {
 
     let mut flag_enabled = false;
     app.world_mut()
-        .run_system_once(|flags: Flags| flags.enabled("labs.child"))
+        .run_system_once(|index: Option<Res<Index>>, states: Query<&State>| {
+            index
+                .as_deref()
+                .and_then(|index| index.0.get("labs.child").copied())
+                .and_then(|entity| states.get(entity).ok())
+                .is_some_and(|state| state.enabled)
+        })
         .map(|enabled| flag_enabled = enabled)
         .unwrap();
     assert!(flag_enabled);

@@ -12,7 +12,7 @@ use crate::protocol::LayoutSnapshot;
 use crate::protocol::NodeKind;
 use crate::snapshot::{BuiltLayoutSnapshot, LayoutSnapshotTask, SnapshotPlugin};
 
-use super::archive::TabArchiveLayout;
+use super::archive::CaptureStack;
 use current::CurrentLayout;
 use mutation::{ApplyLayoutFocus, ApplyLayoutTabs};
 
@@ -163,12 +163,7 @@ fn cancel(
 fn commit(
     world: &mut World,
     operations: &mut QueryState<(Entity, &Order), (With<Reconcile>, Without<Completed>)>,
-    params: &mut SystemState<(
-        CurrentLayout,
-        TabArchiveLayout,
-        crate::window::WindowHierarchy,
-        Commands,
-    )>,
+    params: &mut SystemState<(CurrentLayout, crate::window::WindowHierarchy)>,
 ) {
     let mut pending = Vec::new();
     for (entity, order) in operations.iter(world) {
@@ -192,7 +187,7 @@ fn commit(
             continue;
         };
         let (validated, previous) = match params.get_mut(world) {
-            Ok((layout, _, _, _)) => (
+            Ok((layout, _)) => (
                 layout.preflight(&intent, scope, revision),
                 layout.entities(scope),
             ),
@@ -210,14 +205,14 @@ fn commit(
                 continue;
             }
         };
-        let window = match params.get_mut(world) {
-            Ok((layout, archive, windows, mut commands)) => {
-                for &target in &previous {
-                    if !retained.contains(&target) && layout.is_stack(target) {
-                        archive.capture_stack(target, &mut commands);
-                    }
-                }
-                scope.and_then(|scope| windows.get(scope))
+        let (to_capture, window) = match params.get_mut(world) {
+            Ok((layout, windows)) => {
+                let to_capture: Vec<Entity> = previous
+                    .iter()
+                    .copied()
+                    .filter(|target| !retained.contains(target) && layout.is_stack(*target))
+                    .collect();
+                (to_capture, scope.and_then(|scope| windows.get(scope)))
             }
             Err(_) => {
                 world.entity_mut(entity).insert(Completed(Err(
@@ -226,7 +221,9 @@ fn commit(
                 continue;
             }
         };
-        params.apply(world);
+        for target in to_capture {
+            CaptureStack { stack: target }.apply(world);
+        }
         world.flush();
         for &target in &retained {
             world.entity_mut(target).remove::<ChildOf>();

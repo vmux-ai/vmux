@@ -13,7 +13,9 @@ use vmux_feature::cli::{
 };
 use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_mcp::protocol::McpRequest;
-use vmux_tool::{CliResponder, CliToolCall, CliToolSet, CommandFallback};
+use vmux_tool::{
+    CliEnvAnchor, CliFail, CliPreparedCall, CliToolCall, CliToolSet, CliToolSpawn, CommandFallback,
+};
 
 use crate::platform::{AbsoluteCliPath, CliEnvConfig, ProcessCliEnv, ReadStdinText, ReadTextFile};
 
@@ -230,24 +232,26 @@ fn decode(
 fn on_decode_error(
     trigger: On<Add<CliCommandDecodeError>>,
     invocations: Query<(&CliInvocation, &CliCommandDecodeError)>,
-    mut responder: CliResponder,
+    mut commands: Commands,
 ) {
     let entity = trigger.event_target();
     let Ok((invocation, error)) = invocations.get(entity) else {
         return;
     };
     let json = CliFlag::from((invocation, "json")).0;
-    responder.fail(entity, json, error.0.clone());
-    responder
-        .commands
-        .entity(entity)
-        .remove::<CliCommandDecodeError>();
+    commands.queue(CliFail {
+        invocation: entity,
+        json,
+        error: error.0.clone(),
+    });
+    commands.entity(entity).remove::<CliCommandDecodeError>();
 }
 
 fn forward(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     routes: Query<&DeclarativeToolRoute>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
         let Some(route) = routes
@@ -256,52 +260,49 @@ fn forward(
         else {
             continue;
         };
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         let mut args = Map::new();
         let mut root_payload = None;
         let mut failed = None;
         for argument in &route.arguments {
-            if argument.tool_arg.is_none()
-                && matches!(argument.id.as_str(), "json" | "anchor" | "profile")
-            {
+            let id = argument.id.as_str();
+            if argument.tool_arg.is_none() && matches!(id, "json" | "anchor" | "profile") {
                 continue;
             }
-            let key = argument.tool_arg.as_deref().unwrap_or(&argument.id);
+            let key = argument.tool_arg.as_deref().unwrap_or(id);
             let label = argument
                 .long
                 .as_deref()
                 .map_or_else(|| argument.id.clone(), |long| format!("--{long}"));
-            let step: Result<(), String> = match argument.transform {
+            let step = match argument.transform {
                 CliArgTransform::InputFile
                 | CliArgTransform::RawStringFlag
                 | CliArgTransform::Omit
                 | CliArgTransform::OutFilePath
                 | CliArgTransform::TimeoutSecs => Ok(()),
-                CliArgTransform::AbsPath => {
-                    match CliArgValue::from((invocation, argument.id.as_str())).0 {
-                        Some(raw) if argument.required || !raw.trim().is_empty() => {
-                            let target = if argument.required { raw } else { raw.trim() };
-                            AbsoluteCliPath::try_from(target).map(|resolved| {
-                                args.insert(key.to_string(), resolved.0.into());
-                            })
-                        }
-                        None if argument.required => {
-                            Err(format!("missing required argument: {}", argument.id))
-                        }
-                        _ => Ok(()),
+                CliArgTransform::AbsPath => match CliArgValue::from((invocation, id)).0 {
+                    Some(raw) if argument.required || !raw.trim().is_empty() => {
+                        let target = if argument.required { raw } else { raw.trim() };
+                        AbsoluteCliPath::try_from(target).map(|resolved| {
+                            args.insert(key.to_string(), resolved.0.into());
+                        })
                     }
-                }
+                    None if argument.required => Err(format!("missing required argument: {id}")),
+                    _ => Ok(()),
+                },
                 CliArgTransform::FileOrStdin => {
-                    FileOrStdinContent::try_from((route, invocation, argument.id.as_str())).map(
-                        |content| {
-                            args.insert(key.to_string(), content.0.into());
-                        },
-                    )
+                    FileOrStdinContent::try_from((route, invocation, id)).map(|content| {
+                        args.insert(key.to_string(), content.0.into());
+                    })
                 }
                 CliArgTransform::JsonPayload => {
-                    FileOrStdinContent::try_from((route, invocation, argument.id.as_str()))
+                    FileOrStdinContent::try_from((route, invocation, id))
                         .and_then(|text| {
                             serde_json::from_str::<Value>(&text.0)
                                 .map_err(|error| format!("invalid JSON payload: {error}"))
@@ -329,19 +330,21 @@ fn forward(
             }
         }
         if let Some(error) = failed {
-            responder.fail(entity, json, error);
-            continue;
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error,
+            });
+        } else {
+            commands.queue(CliToolSpawn {
+                invocation: entity,
+                command: invocation.command.clone(),
+                prepared,
+                tool: route.tool.clone(),
+                arguments: root_payload.unwrap_or(Value::Object(args)),
+                fallback: false,
+            });
         }
-        let payload = root_payload.unwrap_or(Value::Object(args));
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile,
-            &route.tool,
-            payload,
-        );
     }
 }
 
@@ -350,7 +353,7 @@ fn configure_request(
     invocations: Query<&CliInvocation>,
     env_config: Res<CliEnvConfig>,
     routes: Query<&DeclarativeToolRoute>,
-    mut responder: CliResponder,
+    mut commands: Commands,
 ) {
     for (request_entity, mut request) in &mut requests {
         let Some(route) = routes
@@ -390,12 +393,16 @@ fn configure_request(
             }
         }
         if let Some(error) = failed {
-            responder.fail(request.invocation, request.json, error);
-            responder.commands.entity(request_entity).despawn();
+            commands.queue(CliFail {
+                invocation: request.invocation,
+                json: request.json,
+                error,
+            });
+            commands.entity(request_entity).despawn();
             continue;
         }
         if let Some(secs) = timeout_secs {
-            responder.commands.entity(request_entity).insert((
+            commands.entity(request_entity).insert((
                 McpRequest {
                     run_block_timeout: Duration::from_secs(secs),
                     profile: request.profile.clone(),
@@ -404,10 +411,7 @@ fn configure_request(
             ));
         }
         if route.command_fallback {
-            responder
-                .commands
-                .entity(request_entity)
-                .insert(CommandFallback);
+            commands.entity(request_entity).insert(CommandFallback);
         }
     }
 }

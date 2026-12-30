@@ -15,7 +15,7 @@ use vmux_ecs::cli::{CliOutcome, CliWake};
 use vmux_mcp::protocol::McpExecution;
 use vmux_profile::ServicePaths;
 use vmux_tool::{
-    Call, CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CliToolSet,
+    Call, CliEnvAnchor, CliFail, CliRenderedOutput, CliToolCall, CliToolCompleted, CliToolSet,
     CommandCall, DispatchFlush, Invocation, QueryCall, ToolDispatchError, ToolResolveSet,
 };
 use vmux_transport::service::ServiceRpc;
@@ -141,12 +141,16 @@ fn spawn_runtime(world: &mut World) {
 }
 
 fn finish_errors(
-    mut responder: CliResponder,
+    mut commands: Commands,
     errors: Query<(Entity, &CliToolCall, &ToolDispatchError), Added<ToolDispatchError>>,
 ) {
     for (entity, request, error) in &errors {
-        responder.fail(request.invocation, request.json, error.0.clone());
-        responder.commands.entity(entity).despawn();
+        commands.queue(CliFail {
+            invocation: request.invocation,
+            json: request.json,
+            error: error.0.clone(),
+        });
+        commands.entity(entity).despawn();
     }
 }
 
@@ -157,21 +161,24 @@ fn start_commands(
         (Entity, &CliToolCall, Option<&ProcessAnchor>, &CommandCall),
         Added<CommandCall>,
     >,
-    mut responder: CliResponder,
+    mut commands: Commands,
 ) {
     let Ok(runtime) = runtimes.single() else {
         return;
     };
     for (entity, request, anchor, result) in &requests {
-        responder
-            .commands
+        commands
             .entity(entity)
             .remove::<(Invocation, Call, CommandCall)>();
         let command = match result.0.clone() {
             Ok(command) => command,
             Err(message) => {
-                responder.fail(request.invocation, request.json, message);
-                responder.commands.entity(entity).despawn();
+                commands.queue(CliFail {
+                    invocation: request.invocation,
+                    json: request.json,
+                    error: message,
+                });
+                commands.entity(entity).despawn();
                 continue;
             }
         };
@@ -195,10 +202,7 @@ fn start_commands(
             let _ = sender.send(outcome);
             wake.0.unpark();
         }));
-        responder
-            .commands
-            .entity(entity)
-            .insert(CliToolTask(receiver));
+        commands.entity(entity).insert(CliToolTask(receiver));
     }
 }
 
@@ -206,21 +210,24 @@ fn start_queries(
     runtimes: Query<&CliToolRuntime>,
     wake: Res<CliWake>,
     requests: Query<(Entity, &CliToolCall, &QueryCall), Added<QueryCall>>,
-    mut responder: CliResponder,
+    mut commands: Commands,
 ) {
     let Ok(runtime) = runtimes.single() else {
         return;
     };
     for (entity, request, result) in &requests {
-        responder
-            .commands
+        commands
             .entity(entity)
             .remove::<(Invocation, Call, QueryCall)>();
         let query = match result.0.clone() {
             Ok(query) => query,
             Err(message) => {
-                responder.fail(request.invocation, request.json, message);
-                responder.commands.entity(entity).despawn();
+                commands.queue(CliFail {
+                    invocation: request.invocation,
+                    json: request.json,
+                    error: message,
+                });
+                commands.entity(entity).despawn();
                 continue;
             }
         };
@@ -241,17 +248,11 @@ fn start_queries(
             let _ = sender.send(outcome);
             wake.0.unpark();
         }));
-        responder
-            .commands
-            .entity(entity)
-            .insert(CliToolTask(receiver));
+        commands.entity(entity).insert(CliToolTask(receiver));
     }
 }
 
-fn poll_executions(
-    mut responder: CliResponder,
-    requests: Query<(Entity, &CliToolCall, &McpExecution)>,
-) {
+fn poll_executions(mut commands: Commands, requests: Query<(Entity, &CliToolCall, &McpExecution)>) {
     for (entity, request, execution) in &requests {
         let outcome = match execution.receiver.try_recv() {
             Some(Ok(value)) => {
@@ -284,30 +285,30 @@ fn poll_executions(
             }
             None => continue,
         };
-        responder
-            .commands
+        commands
             .entity(entity)
             .remove::<(Invocation, Call, McpExecution)>();
         match outcome {
             Ok(outcome) => {
-                responder.commands.entity(entity).insert(CliToolCompleted {
+                commands.entity(entity).insert(CliToolCompleted {
                     text: outcome.text,
                     image: outcome.image,
                     command_ok: outcome.command_ok,
                 });
             }
             Err(error) => {
-                responder.fail(request.invocation, request.json, error);
-                responder.commands.entity(entity).despawn();
+                commands.queue(CliFail {
+                    invocation: request.invocation,
+                    json: request.json,
+                    error,
+                });
+                commands.entity(entity).despawn();
             }
         }
     }
 }
 
-fn poll_tasks(
-    mut responder: CliResponder,
-    mut tasks: Query<(Entity, &CliToolCall, &mut CliToolTask)>,
-) {
+fn poll_tasks(mut commands: Commands, mut tasks: Query<(Entity, &CliToolCall, &mut CliToolTask)>) {
     for (entity, request, mut task) in &mut tasks {
         let outcome = match task.0.try_recv() {
             Ok(outcome) => outcome,
@@ -316,25 +317,29 @@ fn poll_tasks(
                 Err("CLI tool task stopped before producing a response".to_string())
             }
         };
-        responder.commands.entity(entity).remove::<CliToolTask>();
+        commands.entity(entity).remove::<CliToolTask>();
         match outcome {
             Ok(outcome) => {
-                responder.commands.entity(entity).insert(CliToolCompleted {
+                commands.entity(entity).insert(CliToolCompleted {
                     text: outcome.text,
                     image: outcome.image,
                     command_ok: outcome.command_ok,
                 });
             }
             Err(error) => {
-                responder.fail(request.invocation, request.json, error);
-                responder.commands.entity(entity).despawn();
+                commands.queue(CliFail {
+                    invocation: request.invocation,
+                    json: request.json,
+                    error,
+                });
+                commands.entity(entity).despawn();
             }
         }
     }
 }
 
 fn emit_output(
-    mut responder: CliResponder,
+    mut commands: Commands,
     outputs: Query<(Entity, &CliToolCall, &CliRenderedOutput), Added<CliRenderedOutput>>,
 ) {
     for (entity, request, output) in &outputs {
@@ -343,15 +348,18 @@ fn emit_output(
                 if !rendered.is_empty() {
                     println!("{rendered}");
                 }
-                responder
-                    .commands
+                commands
                     .entity(request.invocation)
                     .insert(CliOutcome::default());
             }
             Err(error) => {
-                responder.fail(request.invocation, request.json, error.clone());
+                commands.queue(CliFail {
+                    invocation: request.invocation,
+                    json: request.json,
+                    error: error.clone(),
+                });
             }
         }
-        responder.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
 }

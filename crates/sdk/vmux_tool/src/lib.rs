@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::{Component, Event, Resource, SystemSet};
 pub use cli_bridge::{
-    CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CliToolSet,
-    CompletedCliTool,
+    CliEnvAnchor, CliFail, CliPrepareError, CliPreparedCall, CliRenderedOutput, CliToolCall,
+    CliToolCompleted, CliToolSet, CliToolSpawn, CompletedCliTool,
 };
 pub use execution::{
     AsyncToolExecution, CommandOutput, ExecutionContext, Executor, ToolExecutionFuture,

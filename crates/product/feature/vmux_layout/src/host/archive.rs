@@ -1,13 +1,14 @@
+use std::convert::Infallible;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::system::{Command, SystemState};
 use vmux_contract::WorkspaceKind;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalLaunch;
 use vmux_contract::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
-use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{CreatedAt, PageMetadata, PageOpenRequest, UnixMillis};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -16,15 +17,17 @@ use vmux_feature::settings::SettingsSection;
 use super::command::LayoutRequestSet;
 use crate::TabLayoutSpawnRequest;
 use crate::pane::{Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection};
+use crate::presentation::Retiring;
 use crate::settings::LayoutSettings;
 use crate::space::SpaceHierarchy;
-use crate::stack::{CloseStackRequest, LiveStack};
+use crate::stack::{CloseStackRequest, Stack};
 use crate::tab::{CloseTabRequest, Tab};
 use page_capture::{CapturePage, PageCaptureIntent};
 
 mod page_capture;
 mod reopen;
 mod restore;
+mod tab_capture;
 mod tab_close;
 #[cfg(test)]
 mod tests;
@@ -89,136 +92,139 @@ fn maintain(roots: Populated<(Entity, &CreatedAt), With<topology::Root>>, mut co
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct TabArchiveLayout<'w, 's> {
-    focus: crate::stack::LayoutFocus<'w, 's>,
-    surfaces: crate::hosted_page::StackSurface<'w, 's>,
-    surface_metadata: Query<'w, 's, &'static PageMetadata, With<crate::Browser>>,
-    stack_pages: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static PageMetadata,
-            Option<&'static TerminalLaunch>,
-            Option<&'static LastActivatedAt>,
-            Option<&'static WorkspaceKind>,
-        ),
-        LiveStack,
-    >,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    children_q: Query<'w, 's, &'static Children>,
-    space_hierarchy: SpaceHierarchy<'w, 's>,
-    tabs: Query<'w, 's, (), With<Tab>>,
-    stacks: Query<'w, 's, (), LiveStack>,
-    pane_ids: Query<'w, 's, &'static PaneId>,
-    splits: Query<'w, 's, &'static PaneSplit>,
-    pane_sizes: Query<'w, 's, &'static PaneSize>,
-    panes: Query<'w, 's, (), With<Pane>>,
-    window_hierarchy: crate::window::WindowHierarchy<'w, 's>,
+pub(super) struct CaptureStack {
+    pub(super) stack: Entity,
 }
 
-impl TabArchiveLayout<'_, '_> {
-    pub(super) fn capture_stack(&self, stack: Entity, commands: &mut Commands) {
-        if let Some(request) = self.request_page(stack, false)
+impl Command for CaptureStack {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Ok(Some(request)) = (ResolveArchivePage {
+            stack: self.stack,
+            include_empty: false,
+        })
+        .apply(world)
             && let Ok(intent) = PageCaptureIntent::try_from((&request, UnixMillis::now().0))
         {
-            let op = (
-                vmux_ecs::OperationBundle::named("archive.capture-page"),
-                vmux_ecs::OperationRetained,
-                intent,
-            );
-            let operation = commands.spawn(op).id();
-            commands.trigger(CapturePage { operation });
+            let operation = world
+                .spawn((
+                    vmux_ecs::OperationBundle::named("archive.capture-page"),
+                    vmux_ecs::OperationRetained,
+                    intent,
+                ))
+                .id();
+            world.trigger(CapturePage { operation });
         }
     }
+}
 
-    fn request_page(&self, stack: Entity, include_empty: bool) -> Option<PageArchiveRequest> {
-        let (_, metadata, launch, _, workspace) = self.stack_pages.get(stack).ok()?;
-        let source = self.surfaces.current(stack);
+pub(super) struct ResolveArchivePage {
+    pub(super) stack: Entity,
+    pub(super) include_empty: bool,
+}
+
+impl Command for ResolveArchivePage {
+    type Out = Result<Option<PageArchiveRequest>, Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let stack = self.stack;
+        let Some(metadata) = world
+            .get::<PageMetadata>(stack)
+            .filter(|_| {
+                world.get::<Stack>(stack).is_some() && world.get::<Retiring>(stack).is_none()
+            })
+            .cloned()
+        else {
+            return Ok(None);
+        };
+        let mut state =
+            SystemState::<(crate::hosted_page::StackSurface, SpaceHierarchy)>::new(world);
+        let Ok((surfaces, spaces)) = state.get(world) else {
+            return Ok(None);
+        };
+        let (source, space, space_id) = (
+            surfaces.current(stack),
+            spaces.get(stack),
+            spaces.id(stack).unwrap_or_default(),
+        );
         let metadata = source
-            .and_then(|source| self.surface_metadata.get(source).ok())
+            .filter(|source| world.get::<crate::Browser>(*source).is_some())
+            .and_then(|source| world.get::<PageMetadata>(source).cloned())
             .unwrap_or(metadata);
-        if metadata.url.is_empty() && !include_empty {
-            return None;
+        if metadata.url.is_empty() && !self.include_empty {
+            return Ok(None);
         }
-        let space = self.space_hierarchy.get(stack);
-        let (leaf_pane_id, stack_index, pane_path) = self.pane_path(stack).unwrap_or_default();
-        Some(PageArchiveRequest {
+        let tab_index = space.and_then(|space| {
+            let mut current = stack;
+            let tab = loop {
+                if world.get::<Tab>(current).is_some() {
+                    break current;
+                }
+                current = world.get::<ChildOf>(current)?.parent();
+            };
+            world
+                .get::<Children>(space)?
+                .iter()
+                .filter(|entity| world.get::<Tab>(*entity).is_some())
+                .position(|entity| entity == tab)
+        });
+        let pane_path = (|| -> Option<(String, usize, Vec<PaneStep>)> {
+            let leaf = world.get::<ChildOf>(stack)?.parent();
+            world.get::<Pane>(leaf)?;
+            let leaf_pane_id = world.get::<PaneId>(leaf)?.0.clone();
+            let stack_index = world
+                .get::<Children>(leaf)?
+                .iter()
+                .filter(|entity| {
+                    world.get::<Stack>(*entity).is_some()
+                        && world.get::<Retiring>(*entity).is_none()
+                })
+                .position(|entity| entity == stack)?;
+            let mut steps = Vec::new();
+            let mut current = leaf;
+            loop {
+                let parent = world.get::<ChildOf>(current)?.parent();
+                if world.get::<Tab>(parent).is_some() {
+                    break;
+                }
+                let split = world.get::<PaneSplit>(parent)?;
+                let panes: Vec<Entity> = world
+                    .get::<Children>(parent)?
+                    .iter()
+                    .filter(|entity| world.get::<Pane>(*entity).is_some())
+                    .collect();
+                let child_index = panes.iter().position(|entity| *entity == current)?;
+                let flex_weights = panes
+                    .iter()
+                    .map(|entity| world.get::<PaneSize>(*entity).map_or(1.0, |s| s.flex_grow))
+                    .collect();
+                steps.push(PaneStep {
+                    split_id: world.get::<PaneId>(parent)?.0.clone(),
+                    axis: match split.direction {
+                        PaneSplitDirection::Row => SplitAxis::Row,
+                        PaneSplitDirection::Column => SplitAxis::Column,
+                    },
+                    child_index,
+                    flex_weights,
+                });
+                current = parent;
+            }
+            steps.reverse();
+            Some((leaf_pane_id, stack_index, steps))
+        })();
+        let (leaf_pane_id, stack_index, pane_path) = pane_path.unwrap_or_default();
+        Ok(Some(PageArchiveRequest {
             source,
-            url: metadata.url.clone(),
-            title: metadata.title.clone(),
-            space_id: self.space_hierarchy.id(stack).unwrap_or_default(),
-            launch: launch.cloned(),
-            tab_index: space.and_then(|space| self.tab_index(stack, space)),
+            url: metadata.url,
+            title: metadata.title,
+            space_id,
+            launch: world.get::<TerminalLaunch>(stack).cloned(),
+            tab_index,
             leaf_pane_id,
             stack_index,
             pane_path,
-            workspace: workspace.copied(),
-        })
-    }
-
-    fn tab_index(&self, stack: Entity, space: Entity) -> Option<usize> {
-        let mut current = stack;
-        let tab = loop {
-            if self.tabs.contains(current) {
-                break current;
-            }
-            current = self.child_of.get(current).ok()?.parent();
-        };
-        self.children_q
-            .get(space)
-            .ok()?
-            .iter()
-            .filter(|entity| self.tabs.contains(*entity))
-            .position(|entity| entity == tab)
-    }
-
-    fn pane_path(&self, stack: Entity) -> Option<(String, usize, Vec<PaneStep>)> {
-        let leaf = self.child_of.get(stack).ok()?.parent();
-        if !self.panes.contains(leaf) {
-            return None;
-        }
-        let leaf_pane_id = self.pane_ids.get(leaf).ok()?.0.clone();
-        let stack_index = self
-            .children_q
-            .get(leaf)
-            .ok()?
-            .iter()
-            .filter(|entity| self.stacks.contains(*entity))
-            .position(|entity| entity == stack)?;
-        let mut steps = Vec::new();
-        let mut current = leaf;
-        loop {
-            let parent = self.child_of.get(current).ok()?.parent();
-            if self.tabs.contains(parent) {
-                break;
-            }
-            let split = self.splits.get(parent).ok()?;
-            let panes: Vec<Entity> = self
-                .children_q
-                .get(parent)
-                .ok()?
-                .iter()
-                .filter(|entity| self.panes.contains(*entity))
-                .collect();
-            let child_index = panes.iter().position(|entity| *entity == current)?;
-            let flex_weights = panes
-                .iter()
-                .map(|entity| self.pane_sizes.get(*entity).map_or(1.0, |s| s.flex_grow))
-                .collect();
-            steps.push(PaneStep {
-                split_id: self.pane_ids.get(parent).ok()?.0.clone(),
-                axis: match split.direction {
-                    PaneSplitDirection::Row => SplitAxis::Row,
-                    PaneSplitDirection::Column => SplitAxis::Column,
-                },
-                child_index,
-                flex_weights,
-            });
-            current = parent;
-        }
-        steps.reverse();
-        Some((leaf_pane_id, stack_index, steps))
+            workspace: world.get::<WorkspaceKind>(stack).copied(),
+        }))
     }
 }

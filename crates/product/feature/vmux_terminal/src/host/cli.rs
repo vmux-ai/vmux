@@ -7,11 +7,11 @@ use serde_json::{Map, Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_api::target::TargetSpec;
 use vmux_api::terminal_keys::SendKeysInput;
-use vmux_ecs::HostShell;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
+use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{
-    CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool,
-    ExecutionContext, Executor,
+    CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall, CliToolCompleted,
+    CliToolSpawn, CompletedCliTool, ExecutionContext, Executor, Invocation,
 };
 
 use super::daemon_send::DaemonTerminalSend;
@@ -160,24 +160,33 @@ impl From<TerminalSendPayload> for Value {
 fn route_run(
     invocations: Populated<(Entity, &CliInvocation, &AgentTerminalRun), Added<AgentTerminalRun>>,
     env: Res<TerminalEnvConfig>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         if command.terminal.is_some() && command.target.is_some() {
-            responder.fail(
-                entity,
-                json,
-                "terminal run accepts either --terminal or --target, not both".into(),
-            );
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "terminal run accepts either --terminal or --target, not both".into(),
+            });
             continue;
         }
         if let Some(raw_target) = command.target.as_deref()
             && let Err(error) = TargetSpec::parse(raw_target)
         {
-            responder.fail(entity, json, error.to_string());
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: error.to_string(),
+            });
             continue;
         }
         let mut args = Map::new();
@@ -198,15 +207,6 @@ fn route_run(
             args.insert("focus".into(), json!(true));
         }
         let timeout = command.timeout.unwrap_or(600);
-        let request = responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile.clone(),
-            "run",
-            Value::Object(args),
-        );
         let shell = env
             .shell
             .as_deref()
@@ -214,80 +214,114 @@ fn route_run(
             .filter(|value| !value.is_empty())
             .unwrap_or_default()
             .to_string();
-        responder.commands.entity(request).insert((
+        let mut request = commands.spawn((
+            CliToolCall {
+                invocation: entity,
+                command: invocation.command.clone(),
+                json: prepared.json,
+                profile: prepared.profile.clone(),
+                out_path: None,
+            },
+            Name::new("run"),
+            JsonArguments(Value::Object(args)),
+            Invocation,
             ExecutionContext {
                 run_block_timeout: Duration::from_secs(timeout),
-                profile,
+                profile: prepared.profile,
             },
             HostShell(shell),
         ));
+        if let Some(anchor) = prepared.anchor {
+            request.insert(ProcessAnchor(anchor));
+        }
     }
 }
 
 fn route_read(
     invocations: Populated<(Entity, &CliInvocation, &AgentTerminalRead), Added<AgentTerminalRead>>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json_out, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         if command.terminal.is_some() && command.target.is_some() {
-            responder.fail(
-                entity,
-                json_out,
-                "terminal read accepts either TERMINAL_ID or --target, not both".into(),
-            );
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "terminal read accepts either TERMINAL_ID or --target, not both".into(),
+            });
             continue;
         }
         let (key, value) = if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json_out, error.to_string());
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error: error.to_string(),
+                });
                 continue;
             }
             ("target", raw_target.to_string())
         } else if let Some(terminal_id) = command.terminal.clone() {
             ("terminal", terminal_id)
         } else {
-            responder.fail(
-                entity,
-                json_out,
-                "terminal read requires a terminal ID or --target".into(),
-            );
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "terminal read requires a terminal ID or --target".into(),
+            });
             continue;
         };
         let flags = match CaptureFlags::try_from((key, value, command)) {
             Ok(flags) => flags,
             Err(error) => {
-                responder.fail(entity, json_out, error);
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error,
+                });
                 continue;
             }
         };
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json_out,
-            anchor,
-            profile,
-            "read_terminal",
-            Value::from(flags),
-        );
+        commands.queue(CliToolSpawn {
+            invocation: entity,
+            command: invocation.command.clone(),
+            prepared,
+            tool: "read_terminal".into(),
+            arguments: Value::from(flags),
+            fallback: false,
+        });
     }
 }
 
 fn route_send(
     invocations: Populated<(Entity, &CliInvocation, &CliSend), Added<CliSend>>,
     executor: Executor,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json_out, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         let payload = match TerminalSendPayload::try_from(command) {
             Ok(payload) => payload,
             Err(error) => {
-                responder.fail(entity, json_out, error);
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error,
+                });
                 continue;
             }
         };
@@ -295,7 +329,11 @@ fn route_send(
             let spec = match TargetSpec::parse(raw_target) {
                 Ok(spec) => spec,
                 Err(error) => {
-                    responder.fail(entity, json_out, error.to_string());
+                    commands.queue(CliFail {
+                        invocation: entity,
+                        json: prepared.json,
+                        error: error.to_string(),
+                    });
                     continue;
                 }
             };
@@ -311,8 +349,8 @@ fn route_send(
                     terminal: None,
                     target: Some(raw_target.to_string()),
                     daemon_query,
-                    anchor,
-                    profile: profile.clone(),
+                    anchor: prepared.anchor,
+                    profile: prepared.profile.clone(),
                 })
         } else {
             command
@@ -326,33 +364,32 @@ fn route_send(
                         terminal: Some(pid_str.clone()),
                         target: None,
                         daemon_query: pid_str,
-                        anchor,
-                        profile: profile.clone(),
+                        anchor: prepared.anchor,
+                        profile: prepared.profile.clone(),
                     }
                 })
         };
         if let Some(execution) = daemon_execution {
-            responder.commands.spawn((
+            commands.spawn((
                 CliToolCall {
                     invocation: entity,
                     command: invocation.command.clone(),
-                    json: json_out,
-                    profile,
+                    json: prepared.json,
+                    profile: prepared.profile,
                     out_path: None,
                 },
                 executor.spawn(execution.execute()),
             ));
             continue;
         }
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json_out,
-            anchor,
-            profile,
-            "terminal_send",
-            Value::from(payload),
-        );
+        commands.queue(CliToolSpawn {
+            invocation: entity,
+            command: invocation.command.clone(),
+            prepared,
+            tool: "terminal_send".into(),
+            arguments: Value::from(payload),
+            fallback: false,
+        });
     }
 }
 

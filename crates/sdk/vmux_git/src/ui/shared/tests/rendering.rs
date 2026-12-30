@@ -318,9 +318,10 @@ fn file_selection_scrolls_smoothly_and_can_select_the_same_file_again() {
     dom.render_immediate_to_vec();
     let mut reveal = probe.0.borrow().unwrap();
     dom.runtime().in_scope(ScopeId::ROOT, || {
-        reveal
-            .write()
-            .request("second.rs".to_string(), ScrollBehavior::Smooth)
+        let mut target = reveal.write();
+        target.target = "second.rs".to_string();
+        target.revision = target.revision.wrapping_add(1).max(1);
+        target.behavior = ScrollBehavior::Smooth;
     });
     let selected = dom.render_immediate_to_vec();
     assert!(requests.0.borrow().is_empty());
@@ -348,9 +349,10 @@ fn file_selection_scrolls_smoothly_and_can_select_the_same_file_again() {
     dom.render_immediate_to_vec();
     assert_eq!(requests.1.borrow().len(), 1);
     dom.runtime().in_scope(ScopeId::ROOT, || {
-        reveal
-            .write()
-            .request("second.rs".to_string(), ScrollBehavior::Smooth)
+        let mut target = reveal.write();
+        target.target = "second.rs".to_string();
+        target.revision = target.revision.wrapping_add(1).max(1);
+        target.behavior = ScrollBehavior::Smooth;
     });
     dom.render_immediate_to_vec();
     assert_eq!(requests.1.borrow().len(), 2);
