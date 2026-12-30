@@ -3,9 +3,10 @@ use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
 use std::process::Output;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_job::CancelToken;
 
 use crate::environment::Environment;
@@ -94,7 +95,7 @@ impl TryFrom<(ReadDirectory, CancelToken)> for Payload<Vec<(PathBuf, Metadata)>>
     }
 }
 
-pub(crate) type DirectoryCursor = Arc<Mutex<Option<fs::ReadDir>>>;
+pub(crate) type DirectoryCursor = Arc<AsyncChannel<fs::ReadDir>>;
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -119,61 +120,53 @@ impl TryFrom<(ReadDirectoryBatch, CancelToken)> for Payload<DirectoryBatchValue>
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        let cursor = match job.cursor {
-            Some(cursor) => cursor,
-            None => {
-                let reader =
-                    fs::read_dir(&job.path).map_err(|error| Failure::message(error.to_string()))?;
-                Arc::new(Mutex::new(Some(reader)))
-            }
+        let mut reader = match job.cursor {
+            Some(cursor) => match cursor.try_recv() {
+                Some(reader) => reader,
+                None => {
+                    return Ok(Self(DirectoryBatchValue {
+                        path: job.path,
+                        entries: Vec::new(),
+                        next: None,
+                    }));
+                }
+            },
+            None => fs::read_dir(&job.path).map_err(|error| Failure::message(error.to_string()))?,
         };
         let target = job.batch.max(1);
         let mut observed = Vec::with_capacity(target.min(DEFAULT_DIRECTORY_BATCH));
         let mut eof = false;
-        {
-            let mut guard = cursor
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let Some(reader) = guard.as_mut() else {
-                return Ok(Self(DirectoryBatchValue {
-                    path: job.path,
-                    entries: observed,
-                    next: None,
-                }));
-            };
-            while observed.len() < target {
-                if cancel.is_canceled() {
-                    *guard = None;
-                    return Err(Failure::message("Storage IO canceled"));
+        while observed.len() < target {
+            if cancel.is_canceled() {
+                return Err(Failure::message("Storage IO canceled"));
+            }
+            match reader.next() {
+                Some(Ok(entry)) => {
+                    let path = entry.path();
+                    let metadata = fs::symlink_metadata(&path)
+                        .map_err(|error| Failure::message(error.to_string()))?;
+                    observed.push((path, metadata));
                 }
-                match reader.next() {
-                    Some(Ok(entry)) => {
-                        let path = entry.path();
-                        let metadata = match fs::symlink_metadata(&path) {
-                            Ok(metadata) => metadata,
-                            Err(error) => {
-                                *guard = None;
-                                return Err(Failure::message(error.to_string()));
-                            }
-                        };
-                        observed.push((path, metadata));
-                    }
-                    Some(Err(error)) => {
-                        *guard = None;
-                        return Err(Failure::message(error.to_string()));
-                    }
-                    None => {
-                        *guard = None;
-                        eof = true;
-                        break;
-                    }
+                Some(Err(error)) => {
+                    return Err(Failure::message(error.to_string()));
+                }
+                None => {
+                    eof = true;
+                    break;
                 }
             }
         }
+        let next = if eof {
+            None
+        } else {
+            let (sender, receiver) = ChannelSender::bounded(1);
+            let _ = sender.send(reader);
+            Some(Arc::new(receiver))
+        };
         Ok(Self(DirectoryBatchValue {
             path: job.path,
             entries: observed,
-            next: if eof { None } else { Some(cursor) },
+            next,
         }))
     }
 }

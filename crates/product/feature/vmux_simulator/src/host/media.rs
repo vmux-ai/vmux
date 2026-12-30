@@ -1,7 +1,6 @@
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{self, Child};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -63,12 +62,12 @@ impl Plugin for SimulatorMediaPlugin {
 #[derive(Component)]
 pub(super) struct SimulatorRecordingState {
     pub(super) output_path: String,
-    pub(super) handle: Arc<Mutex<Option<Child>>>,
+    pub(super) handle: Option<Child>,
 }
 
 impl Drop for SimulatorRecordingState {
     fn drop(&mut self) {
-        let Some(mut child) = self.handle.lock().ok().and_then(|mut guard| guard.take()) else {
+        let Some(mut child) = self.handle.take() else {
             return;
         };
         let mut stop = move || {
@@ -144,9 +143,9 @@ fn on_recording_state_added(trigger: On<Add<SimulatorRecordingState>>, mut comma
 
 fn on_record_toggle(
     trigger: On<UiEvent<SimulatorRecordToggleRequest>>,
-    devices: Query<(
+    mut devices: Query<(
         &SimulatorDevice,
-        Option<&SimulatorRecordingState>,
+        Option<&mut SimulatorRecordingState>,
         Has<RecordStartPending>,
     )>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
@@ -154,15 +153,14 @@ fn on_record_toggle(
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok((device, recording, start_pending)) = devices.get(entity) else {
+    let Ok((device, recording, start_pending)) = devices.get_mut(entity) else {
         return;
     };
-    if let Some(active) = recording {
+    if let Some(mut active) = recording {
         commands.entity(entity).try_remove::<RecordStartPending>();
-        let Some(child) = active.handle.lock().ok().and_then(|mut guard| guard.take()) else {
+        let Some(child) = active.handle.take() else {
             return;
         };
-        let handle = Arc::new(Mutex::new(Some(child)));
         let saved = active.output_path.clone();
         let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
@@ -173,10 +171,7 @@ fn on_record_toggle(
                 udid,
             },
             MediaUiSavedPath(saved.clone()),
-            PendingStopRecording {
-                handle,
-                verify_output: Some(PathBuf::from(&saved)),
-            },
+            PendingStopRecording::from((Some(child), Some(PathBuf::from(&saved)))),
         ));
         if let Some(wake) = wake.as_ref() {
             wake.0.wake_by_ref();
@@ -194,7 +189,7 @@ fn on_record_toggle(
         Ok(child) => {
             commands.entity(entity).insert(SimulatorRecordingState {
                 output_path: path.to_string_lossy().into_owned(),
-                handle: Arc::new(Mutex::new(Some(child))),
+                handle: Some(child),
             });
         }
         Err(error) => {

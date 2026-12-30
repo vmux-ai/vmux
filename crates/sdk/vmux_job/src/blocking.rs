@@ -220,14 +220,10 @@ where
     ) -> Result<Self, SpawnError> {
         let sender = pool.sender.as_ref().ok_or(SpawnError::Unavailable)?;
         let retry_wake = notify_on_full.then(|| wake.clone()).flatten();
-        let state = Arc::new(Mutex::new(None));
+        let (output, receiver) = mpsc::sync_channel(1);
         let canceled = Arc::new(AtomicBool::new(false));
         let finished = Arc::new(AtomicBool::new(false));
-        let (output, worker_canceled, worker_finished) = (
-            Arc::clone(&state),
-            Arc::clone(&canceled),
-            Arc::clone(&finished),
-        );
+        let (worker_canceled, worker_finished) = (Arc::clone(&canceled), Arc::clone(&finished));
         let work: Work = Box::new(move || {
             let _completion = TaskCompletion {
                 finished: worker_finished,
@@ -239,10 +235,8 @@ where
             }
             let token = CancelToken(Some(Arc::clone(&worker_canceled)));
             let result = catch_unwind(AssertUnwindSafe(move || run(token)));
-            if let Ok(mut slot) = output.lock()
-                && !worker_canceled.load(Ordering::Acquire)
-            {
-                *slot = Some(result);
+            if !worker_canceled.load(Ordering::Acquire) {
+                let _ = output.send(result);
             }
         });
         let result = {
@@ -270,7 +264,10 @@ where
         };
         match result {
             Ok(()) => Ok(Self {
-                guard: BlockingTaskGuard { state, canceled },
+                guard: BlockingTaskGuard {
+                    receiver: Mutex::new(receiver),
+                    canceled,
+                },
                 finished,
             }),
             Err(mpsc::TrySendError::Full(_)) => Err(SpawnError::Full),
@@ -319,15 +316,15 @@ impl Drop for TaskCompletion {
 }
 
 struct BlockingTaskGuard<T> {
-    state: Arc<Mutex<Option<thread::Result<T>>>>,
+    receiver: Mutex<mpsc::Receiver<thread::Result<T>>>,
     canceled: Arc<AtomicBool>,
 }
 
 impl<T> Drop for BlockingTaskGuard<T> {
     fn drop(&mut self) {
         self.canceled.store(true, Ordering::Release);
-        if let Ok(mut state) = self.state.lock() {
-            state.take();
+        if let Ok(receiver) = self.receiver.get_mut() {
+            let _ = receiver.try_recv();
         }
     }
 }
@@ -347,13 +344,13 @@ impl<T> BlockingTask<T> {
     }
 
     pub fn poll(&mut self) -> Option<thread::Result<T>> {
-        self.guard.state.lock().ok()?.take()
+        self.guard.receiver.get_mut().ok()?.try_recv().ok()
     }
 
     pub fn cancel(&mut self) {
         self.guard.canceled.store(true, Ordering::Release);
-        if let Ok(mut state) = self.guard.state.lock() {
-            state.take();
+        if let Ok(receiver) = self.guard.receiver.get_mut() {
+            let _ = receiver.try_recv();
         }
     }
 }

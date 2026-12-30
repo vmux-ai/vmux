@@ -5,7 +5,7 @@ use crate::mcp_config::{McpConfigLoaded, McpConfigWritten};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
-use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
+use vmux_ecs::{Active, EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
 use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
 use vmux_tool::Store;
@@ -46,8 +46,6 @@ enum Stage {
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct RemoveSet;
-#[derive(Component)]
-pub(super) struct Active;
 #[derive(Component)]
 struct PhaseState(Phase);
 enum Phase {

@@ -7,8 +7,9 @@ use vmux_ui::components::prompt::{
     ConversationPrompt, PromptOption, PromptSelection, PromptSelectionChange,
 };
 use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::hooks::{UiStateBinding, send};
+use vmux_ui::hooks::{UiStateBinding, send, use_theme};
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::LineIcon;
 
 use super::setup::Identity;
 use crate::onboarding::{AgentOption, OnboardingConnect, OnboardingUiState};
@@ -16,7 +17,7 @@ use vmux_ui::components::choice::ChoiceKey;
 
 #[component]
 pub(super) fn Onboarding() -> Element {
-    vmux_ui::hooks::use_theme();
+    use_theme();
     let state = UiStateBinding::<OnboardingUiState>::use_context()
         .state
         .read()
@@ -188,7 +189,7 @@ fn AgentSelector(state: OnboardingUiState) -> Element {
     };
     let action = Some(rsx! { ComposerButton {
         action_title: confirm_label.clone(), label: Some(confirm_label),
-        icon: Some(vmux_ui::icon::LineIcon::Play), icon_class: "[&_path]:fill-current".to_string(),
+        icon: Some(LineIcon::Play), icon_class: "[&_path]:fill-current".to_string(),
         enabled: enabled && !pending,
         on_action: move |_| { if enabled && !pending { let _ = send(&OnboardingConnect { agent_id: choice() }); } },
     } });
@@ -268,13 +269,16 @@ impl From<(&OnboardingUiState, &str)> for Candidates {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dioxus::core::{AttributeValue, Mutation, VirtualDom};
+    use dioxus::core::{AttributeValue, ElementId, Mutation, Mutations, VirtualDom};
     use dioxus_html::{
         Code, EventData, Location, Modifiers, SerializedFormData, SerializedHtmlEventConverter,
         SerializedKeyboardData, SerializedMouseData,
     };
+    use rkyv::rancor;
     use std::{cell::RefCell, rc::Rc};
     use vmux_api::BinEvent;
+    use vmux_ui::components::composer::PROMPT_INPUT_ID;
+    use vmux_ui::components::starter_prompts::StarterPrompt;
     use vmux_ui::transport::{HostBinding, PageHost};
 
     #[derive(Default)]
@@ -296,7 +300,7 @@ mod tests {
     struct Fixture {
         dom: VirtualDom,
         host: Rc<Host>,
-        initial: dioxus::core::Mutations,
+        initial: Mutations,
     }
 
     impl Fixture {
@@ -326,7 +330,7 @@ mod tests {
             Self { dom, host, initial }
         }
 
-        fn element(&self, name: &str, label: &str) -> dioxus::core::ElementId {
+        fn element(&self, name: &str, label: &str) -> ElementId {
             self.initial
                 .edits
                 .iter()
@@ -346,12 +350,12 @@ mod tests {
             let events = self.host.0.borrow();
             assert_eq!(events.len(), 1);
             assert_eq!(events[0].0, OnboardingConnect::id());
-            rkyv::from_bytes::<OnboardingConnect, rkyv::rancor::Error>(&events[0].1)
+            rkyv::from_bytes::<OnboardingConnect, rancor::Error>(&events[0].1)
                 .unwrap()
                 .agent_id
         }
 
-        fn press(&mut self, element: dioxus::core::ElementId, key: Key, code: Code) {
+        fn press(&mut self, element: ElementId, key: Key, code: Code) {
             let keyboard = SerializedKeyboardData::new(
                 key,
                 code,
@@ -368,7 +372,7 @@ mod tests {
             self.dom.render_immediate_to_vec();
         }
 
-        fn click(&mut self, element: dioxus::core::ElementId) {
+        fn click(&mut self, element: ElementId) {
             self.dom.runtime().handle_event(
                 "click",
                 Event::new(
@@ -380,7 +384,7 @@ mod tests {
             self.dom.render_immediate_to_vec();
         }
 
-        fn choose(&mut self, element: dioxus::core::ElementId) {
+        fn choose(&mut self, element: ElementId) {
             self.dom.runtime().handle_event(
                 "change",
                 Event::new(
@@ -397,7 +401,7 @@ mod tests {
             self.dom.render_immediate_to_vec();
         }
 
-        fn search(&mut self, element: dioxus::core::ElementId, value: &str) {
+        fn search(&mut self, element: ElementId, value: &str) {
             self.dom.runtime().handle_event(
                 "input",
                 Event::new(
@@ -434,7 +438,7 @@ mod tests {
             .unwrap();
         assert!(input.contains(" disabled"));
         assert!(html.contains("role=\"radiogroup\""));
-        for prompt in vmux_ui::components::starter_prompts::StarterPrompt::all() {
+        for prompt in StarterPrompt::all() {
             assert!(!html.contains(&prompt.text()));
         }
         assert!(!html.contains(&translate("onboarding-workspace-question")));
@@ -463,7 +467,7 @@ mod tests {
             .next()
             .unwrap();
         assert!(input.contains(" disabled"));
-        let input = fixture.element("id", vmux_ui::components::composer::PROMPT_INPUT_ID);
+        let input = fixture.element("id", PROMPT_INPUT_ID);
         fixture.press(input, Key::Enter, Code::Enter);
         assert!(fixture.host.0.borrow().is_empty());
         let search = fixture.element("aria-label", &translate("onboarding-search-agents"));

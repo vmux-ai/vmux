@@ -18,7 +18,6 @@ crates/product/feature/vmux_acp/src/host/acp/tests.rs|18
 crates/product/feature/vmux_acp/src/host/approval.rs|6
 crates/product/feature/vmux_acp/src/host/attachment.rs|6
 crates/product/feature/vmux_acp/src/host/credentials.rs|16
-crates/product/feature/vmux_acp/src/host/external/vibe.rs|6
 crates/product/feature/vmux_acp/src/host/navigation.rs|26
 crates/product/feature/vmux_acp/src/host/navigation/open.rs|14
 crates/product/feature/vmux_acp/src/host/navigation/tests.rs|33
@@ -38,7 +37,6 @@ crates/product/feature/vmux_editor/src/host/lsp/manager/lines.rs|1
 crates/product/feature/vmux_editor/src/host/lsp/manager/offers.rs|1
 crates/product/feature/vmux_editor/src/host/lsp/manager/reporting.rs|6
 crates/product/feature/vmux_editor/src/host/lsp/manager/tests/diagnostics.rs|6
-crates/product/feature/vmux_editor/src/host/lsp/manager_page.rs|8
 crates/product/feature/vmux_editor/src/host/markdown.rs|1
 crates/product/feature/vmux_editor/src/host/preview.rs|16
 crates/product/feature/vmux_extension/src/core.rs|5
@@ -61,7 +59,6 @@ crates/product/feature/vmux_knowledge/src/graph/index.rs|2
 crates/product/feature/vmux_knowledge/src/graph/tests.rs|8
 crates/product/feature/vmux_knowledge/src/host/agent.rs|8
 crates/product/feature/vmux_knowledge/src/host/bridge.rs|6
-crates/product/feature/vmux_layout/src/host/cef.rs|2
 crates/product/feature/vmux_service/src/host/cli/attach.rs|6
 crates/product/feature/vmux_service/src/host/cli/daemon_client.rs|6
 crates/product/feature/vmux_service/src/host/cli/session.rs|22
@@ -114,7 +111,6 @@ crates/product/feature/vmux_session/src/mutation.rs|2
 crates/product/feature/vmux_session/src/preferences.rs|1
 crates/product/feature/vmux_session/src/ui.rs|11
 crates/product/feature/vmux_session/src/ui/conversation.rs|1
-crates/product/feature/vmux_session/src/ui/onboarding.rs|10
 crates/product/feature/vmux_terminal/src/host/pipe_pane.rs|3
 crates/product/feature/vmux_terminal/src/host/plugin/lifecycle.rs|2
 crates/product/feature/vmux_terminal/src/host/plugin/tests.rs|1
@@ -143,8 +139,6 @@ crates/sdk/vmux_dx/src/demo/storage/jobs.rs|10
 crates/sdk/vmux_dx/src/package/workflow/frontend.rs|6
 crates/sdk/vmux_dx/src/package/workflow/helper_app.rs|4
 crates/sdk/vmux_dx/src/storage_runtime/discovery.rs|1
-crates/sdk/vmux_dx/src/tooling/steps.rs|1
-crates/sdk/vmux_dx/src/workflow.rs|5
 crates/sdk/vmux_ecs/src/page.rs|5
 crates/sdk/vmux_ecs/src/page/tests.rs|17
 crates/sdk/vmux_ecs/src/page_location.rs|2

@@ -1,4 +1,3 @@
-crates/sdk/vmux_mcp/src/connection/remove.rs|Active
 crates/sdk/vmux_mcp/src/storage.rs|LocalFs
 crates/sdk/vmux_project/src/registration/model.rs|Archived
 crates/sdk/vmux_tool/src/storage/local_fs.rs|LocalFs

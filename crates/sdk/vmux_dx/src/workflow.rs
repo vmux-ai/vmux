@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, HashMap};
+use std::env;
 use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::result;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 use vmux_path::BoundedFile;
 
@@ -93,7 +95,7 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
                 continue;
             }
         };
-        let Some(selector) = vmux_ecs::cli::CliArgValue::from((invocation, "name")).0 else {
+        let Some(selector) = CliArgValue::from((invocation, "name")).0 else {
             commands
                 .entity(entity)
                 .insert(CliOutcome(Err("Missing workflow name".into())));
@@ -102,7 +104,7 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
         let LoadedWorkflowDag(wf_name, jobs) = match LoadedWorkflowDag::try_from((
             root.as_path(),
             selector,
-            vmux_ecs::cli::CliArgValue::from((invocation, "job")).0,
+            CliArgValue::from((invocation, "job")).0,
         )) {
             Ok(plan) => plan,
             Err(error) => {
@@ -291,10 +293,10 @@ struct WorkflowRoot(PathBuf);
 impl TryFrom<&CliInvocation> for WorkflowRoot {
     type Error = String;
 
-    fn try_from(invocation: &CliInvocation) -> std::result::Result<Self, Self::Error> {
-        match vmux_ecs::cli::CliArgOsValue::from((invocation, "root")).0 {
+    fn try_from(invocation: &CliInvocation) -> result::Result<Self, Self::Error> {
+        match CliArgOsValue::from((invocation, "root")).0 {
             Some(path) => Ok(Self(PathBuf::from(path))),
-            None => std::env::current_dir()
+            None => env::current_dir()
                 .map(Self)
                 .map_err(|error| error.to_string()),
         }

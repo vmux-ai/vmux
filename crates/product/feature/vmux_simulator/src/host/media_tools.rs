@@ -1,8 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::path::{Path, PathBuf};
-use std::process;
-use std::sync::{Arc, Mutex};
+use std::process::{self, Child};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -14,6 +13,7 @@ use super::media_jobs::{
     CONSOLE_LOG_TIMEOUT, MAX_LOG_STDERR_BYTES, MAX_LOG_STDOUT_BYTES, PendingBoundedCommand,
     PendingScreenshot, PendingStopRecording, PendingVisualDiff, UI_CONFIG_TIMEOUT,
 };
+use super::tool::SimulatorPathCheck;
 use super::{
     Axe, SimulatorControlResponse, SimulatorDevice, SimulatorScreenshotRequest,
     SimulatorScreenshotResponse, SimulatorToolHandleSet, ViewSelector,
@@ -193,19 +193,22 @@ fn capture_screenshot(
 fn control_recording(
     mut requests: MessageReader<SimulatorRecordVideoRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
-    attachments: Query<(Entity, &SimulatorDevice, Option<&SimulatorRecordingState>)>,
+    mut attachments: Query<(
+        Entity,
+        &SimulatorDevice,
+        Option<&mut SimulatorRecordingState>,
+    )>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
-    let mut started_this_tick = HashMap::new();
-    let mut stopped_this_tick: HashSet<Entity> = HashSet::new();
+    let mut started: HashMap<Entity, (String, Child)> = HashMap::new();
+    let mut stopped: HashSet<Entity> = HashSet::new();
     let mut responses = Vec::new();
     for request in requests.read() {
         let request_id = request.request_id;
-        let Some((entity, device, recording)) = ViewSelector(active)
-            .select(attachments.iter().map(|(e, _, _)| e))
-            .and_then(|entity| attachments.get(entity).ok())
+        let selected = ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e));
+        let Some((entity, device, mut rec)) = selected.and_then(|e| attachments.get_mut(e).ok())
         else {
             responses.push(SimulatorControlResponse {
                 request_id,
@@ -213,50 +216,47 @@ fn control_recording(
             });
             continue;
         };
-        let active_rec = (!stopped_this_tick.contains(&entity))
-            .then(|| recording.map(|r| (r.output_path.clone(), Arc::clone(&r.handle))))
-            .flatten();
+        let live_rec = !stopped.contains(&entity);
         if request.start {
-            let result = if let Some(existing) = started_this_tick
-                .get(&entity)
-                .map(|(p, _): &(String, _)| p.clone())
-                .or_else(|| active_rec.map(|(p, _)| p))
-            {
+            let existing = started.get(&entity).map(|(p, _)| p.as_str()).or_else(|| {
+                rec.as_deref()
+                    .filter(|_| live_rec)
+                    .map(|r| r.output_path.as_str())
+            });
+            let result = if let Some(existing) = existing {
                 Ok(format!("already recording to {existing}"))
             } else {
-                request
-                    .output
-                    .as_deref()
-                    .map(|raw| {
-                        String::try_from(super::tool::SimulatorPathCheck {
-                            raw,
-                            field: "simulator_record_video.output",
-                            roots: None,
-                        })
-                        .map(PathBuf::from)
+                let path = match request.output.as_deref() {
+                    Some(raw) => String::try_from(SimulatorPathCheck {
+                        raw,
+                        field: "simulator_record_video.output",
+                        roots: None,
                     })
-                    .transpose()
-                    .and_then(|opt| {
-                        let path =
-                            opt.unwrap_or_else(|| PathBuf::from(TempMediaPath("recording", "mp4")));
-                        let child = SimctlStartRecordingFn::from(SimctlProcess(Path::new(
-                            "xcrun",
-                        )))(&device.udid, &path)?;
-                        let saved = path.to_string_lossy().into_owned();
-                        let handle = Arc::new(Mutex::new(Some(child)));
-                        started_this_tick.insert(entity, (saved.clone(), Arc::clone(&handle)));
-                        stopped_this_tick.remove(&entity);
-                        commands.entity(entity).insert(SimulatorRecordingState {
-                            output_path: saved.clone(),
-                            handle,
-                        });
-                        Ok(format!("recording started: {saved}"))
-                    })
+                    .map(PathBuf::from),
+                    None => Ok(PathBuf::from(TempMediaPath("recording", "mp4"))),
+                };
+                path.and_then(|path| {
+                    let child = SimctlStartRecordingFn::from(SimctlProcess(Path::new("xcrun")))(
+                        &device.udid,
+                        &path,
+                    )?;
+                    let saved = path.to_string_lossy().into_owned();
+                    started.insert(entity, (saved.clone(), child));
+                    stopped.remove(&entity);
+                    Ok(format!("recording started: {saved}"))
+                })
             };
             responses.push(SimulatorControlResponse { request_id, result });
-        } else if let Some((saved, handle)) = started_this_tick.remove(&entity).or(active_rec) {
-            stopped_this_tick.insert(entity);
-            let child = handle.lock().ok().and_then(|mut guard| guard.take());
+        } else if let Some((saved, child)) = started
+            .remove(&entity)
+            .map(|(s, c)| (s, Some(c)))
+            .or_else(|| {
+                rec.as_mut()
+                    .filter(|_| live_rec)
+                    .map(|r| (r.output_path.clone(), r.handle.take()))
+            })
+        {
+            stopped.insert(entity);
             commands.entity(entity).remove::<SimulatorRecordingState>();
             commands.spawn((
                 OperationBundle::named("simulator-tool-stop-recording"),
@@ -264,10 +264,7 @@ fn control_recording(
                     request_id,
                     saved: saved.clone(),
                 },
-                PendingStopRecording {
-                    handle: Arc::new(Mutex::new(child)),
-                    verify_output: Some(PathBuf::from(&saved)),
-                },
+                PendingStopRecording::from((child, Some(PathBuf::from(&saved)))),
             ));
             if let Some(wake) = wake.as_ref() {
                 wake.0.wake_by_ref();
@@ -278,6 +275,12 @@ fn control_recording(
                 result: Err("no simulator recording is active".to_string()),
             });
         }
+    }
+    for (entity, (output_path, child)) in started {
+        commands.entity(entity).insert(SimulatorRecordingState {
+            output_path,
+            handle: Some(child),
+        });
     }
     responses
 }
@@ -309,7 +312,7 @@ fn request_visual_diff(
             });
             continue;
         };
-        let validated = String::try_from(super::tool::SimulatorPathCheck {
+        let validated = String::try_from(SimulatorPathCheck {
             raw: &request.baseline,
             field: "simulator_visual_diff.baseline",
             roots: None,
@@ -319,7 +322,7 @@ fn request_visual_diff(
                 .current
                 .as_deref()
                 .map(|raw| {
-                    String::try_from(super::tool::SimulatorPathCheck {
+                    String::try_from(SimulatorPathCheck {
                         raw,
                         field: "simulator_visual_diff.current",
                         roots: None,
@@ -331,7 +334,7 @@ fn request_visual_diff(
                 .diff_output
                 .as_deref()
                 .map(|raw| {
-                    String::try_from(super::tool::SimulatorPathCheck {
+                    String::try_from(SimulatorPathCheck {
                         raw,
                         field: "simulator_visual_diff.diff_output",
                         roots: None,

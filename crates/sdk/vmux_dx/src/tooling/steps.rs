@@ -1,4 +1,5 @@
 use std::ffi::{OsStr, OsString};
+use std::time::Instant;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -323,9 +324,7 @@ fn compile(
                     checkout.target.clone().into_os_string(),
                 ];
                 let _ = &mut argv;
-                commands
-                    .entity(entity)
-                    .insert(Compiling(std::time::Instant::now()));
+                commands.entity(entity).insert(Compiling(Instant::now()));
                 commands.spawn((
                     Io,
                     Owner(entity),

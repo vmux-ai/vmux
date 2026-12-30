@@ -58,12 +58,12 @@ impl Drop for ActiveSimulatorTask {
 struct SimulatorReplyGuard {
     id: u64,
     current: Arc<AtomicU64>,
-    reply: Arc<Mutex<Option<AssetReply>>>,
+    reply: Option<AssetReply>,
 }
 
 impl Drop for SimulatorReplyGuard {
     fn drop(&mut self) {
-        if let Some(reply) = self.reply.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(reply) = self.reply.take() {
             let reason = if self.current.load(Ordering::Acquire) == self.id {
                 "simulator frame queue full"
             } else {
@@ -100,14 +100,13 @@ impl SimulatorFrameProxy {
             })
             .unwrap_or_default();
         let id = previous.wrapping_add(1).max(1);
-        let slot = Arc::new(Mutex::new(Some(reply)));
-        let guard = SimulatorReplyGuard {
+        let mut guard = SimulatorReplyGuard {
             id,
             current: self.current_job.clone(),
-            reply: Arc::clone(&slot),
+            reply: Some(reply),
         };
         if let Some(task) = self.pool.0.spawn(None, move || {
-            let Some(reply) = guard.reply.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            let Some(reply) = guard.reply.take() else {
                 return;
             };
             if guard.current.load(Ordering::Acquire) != guard.id {
@@ -138,8 +137,6 @@ impl SimulatorFrameProxy {
                 .unwrap_or_else(|e| e.into_inner())
                 .replace(task);
             drop(previous_task);
-        } else if let Some(reply) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            reply.fail("simulator frame queue full");
         }
     }
 }

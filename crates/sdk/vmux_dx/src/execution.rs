@@ -7,7 +7,9 @@ use std::io::{self, Read, Write};
 use std::process::ExitStatus;
 use std::process::{Command, Output, Stdio};
 #[cfg(any(feature = "development", test))]
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(any(feature = "development", test))]
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
 use crate::Result;
@@ -53,24 +55,24 @@ impl Execution {
             .stderr(Stdio::piped());
         let mut child = self.command.spawn()?;
         let mut group = crate::platform::TrackedSignalGroup::from(child.id()).0;
-        let tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(120)));
+        let sequence = Arc::new(AtomicU64::new(0));
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
-        let out_tail = Arc::clone(&tail);
-        let out_handle = thread::spawn(move || ProgressStream::from((stdout, out_tail)));
-        let err_tail = Arc::clone(&tail);
-        let err_handle = thread::spawn(move || ProgressStream::from((stderr, err_tail)));
+        let out_seq = Arc::clone(&sequence);
+        let out_handle = thread::spawn(move || ProgressStream::from((stdout, out_seq)).0);
+        let err_handle = thread::spawn(move || ProgressStream::from((stderr, sequence)).0);
         let status = group.wait(&mut child, true, &self.cancel);
-        let _ = out_handle.join();
-        let _ = err_handle.join();
+        let mut lines: Vec<(u64, String)> =
+            out_handle.join().unwrap_or_default().into_iter().collect();
+        lines.extend(err_handle.join().unwrap_or_default());
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         let status = status?;
         if !status.success() {
-            if let Ok(lines) = tail.lock()
-                && !lines.is_empty()
-            {
-                let _ =
-                    FailureTailSet::from((ProgressFeed::global(), lines.iter().cloned().collect()));
+            if !lines.is_empty() {
+                lines.sort_by_key(|(index, _)| *index);
+                let start = lines.len().saturating_sub(120);
+                let tail = lines.drain(start..).map(|(_, line)| line).collect();
+                let _ = FailureTailSet::from((ProgressFeed::global(), tail));
             }
             return Err(Failure::status(status).into());
         }
@@ -128,15 +130,13 @@ impl Execution {
 }
 
 #[cfg(any(feature = "development", test))]
-type ProgressTail = Arc<Mutex<VecDeque<String>>>;
+struct ProgressStream(VecDeque<(u64, String)>);
 
 #[cfg(any(feature = "development", test))]
-struct ProgressStream(());
-
-#[cfg(any(feature = "development", test))]
-impl<R: Read> From<(R, ProgressTail)> for ProgressStream {
-    fn from((mut stream, tail): (R, ProgressTail)) -> Self {
+impl<R: Read> From<(R, Arc<AtomicU64>)> for ProgressStream {
+    fn from((mut stream, sequence): (R, Arc<AtomicU64>)) -> Self {
         const MAX_LINE_BYTES: usize = 8192;
+        let mut buf = VecDeque::with_capacity(120);
         let mut raw = Vec::new();
         let mut discarding = false;
         let mut chunk = [0u8; 8192];
@@ -153,13 +153,15 @@ impl<R: Read> From<(R, ProgressTail)> for ProgressStream {
                     let text = decoded.trim_end_matches('\r');
                     if let Some(visible) =
                         Option::<String>::from(CargoLineObserver(ProgressFeed::global(), text))
-                        && let Ok(mut buf) = tail.lock()
                     {
                         for line in visible.lines() {
                             if buf.len() >= 120 {
                                 buf.pop_front();
                             }
-                            buf.push_back(line.to_owned());
+                            buf.push_back((
+                                sequence.fetch_add(1, Ordering::Relaxed),
+                                line.to_owned(),
+                            ));
                         }
                     }
                     raw.clear();
@@ -178,17 +180,16 @@ impl<R: Read> From<(R, ProgressTail)> for ProgressStream {
             let text = decoded.trim_end_matches('\r');
             if let Some(visible) =
                 Option::<String>::from(CargoLineObserver(ProgressFeed::global(), text))
-                && let Ok(mut buf) = tail.lock()
             {
                 for line in visible.lines() {
                     if buf.len() >= 120 {
                         buf.pop_front();
                     }
-                    buf.push_back(line.to_owned());
+                    buf.push_back((sequence.fetch_add(1, Ordering::Relaxed), line.to_owned()));
                 }
             }
         }
-        Self(())
+        Self(buf)
     }
 }
 

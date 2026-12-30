@@ -1,6 +1,7 @@
 use std::fs::File;
-use std::io::{BufReader, Write};
+use std::io::{self, BufReader, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::time::{Duration, UNIX_EPOCH};
 
 use vmux_contract::session::{ProviderSession, history::Received};
@@ -19,7 +20,7 @@ impl Reader {
         root: &Path,
         sid: &str,
         readers: &super::NativeReaders,
-        spawn: impl FnOnce(&Path, &[&str]) -> std::io::Result<std::process::Child>,
+        spawn: impl FnOnce(&Path, &[&str]) -> io::Result<Child>,
     ) -> Result<super::conversation::ReadResult, String> {
         if !bool::from(super::conversation::SessionFileId(sid)) {
             return Err("invalid session history identifier".into());
@@ -124,12 +125,12 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
     fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
         let root = match reader.sessions.canonicalize() {
             Ok(root) => root,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
         let entries = match DirectoryEntries::try_from(root.as_path()) {
             Ok(DirectoryEntries(entries)) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
         };
         let mut sessions = Vec::new();
@@ -247,6 +248,8 @@ impl TryFrom<(File, &Path)> for VibeMeta {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     struct Fixture {
@@ -266,8 +269,8 @@ mod tests {
 
         fn write(&self, path: &str, content: &str) {
             let path = self.path().join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, content).unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
         }
     }
 
