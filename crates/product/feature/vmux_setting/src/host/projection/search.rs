@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::schema::{SectionSpec, SettingsPath, SettingsSchema};
+use crate::schema::{FieldSpec, SectionSpec, SettingsPath, SettingsSchema};
 
 pub(super) struct SectionSearchText(pub(super) String);
 
@@ -43,7 +43,9 @@ impl From<(&Value, &str, &SettingsSchema)> for SearchValueTokens {
                     if !path.is_empty() {
                         tokens.push(path.to_lowercase());
                     }
-                    if let Some(spec) = SettingsPath::from(path.as_str()).find_in(&schema.fields) {
+                    if let Some(spec) =
+                        Option::<&FieldSpec>::from(SettingsPath(path.as_str(), &schema.fields))
+                    {
                         for text in [
                             spec.label.as_deref(),
                             spec.description.as_deref(),

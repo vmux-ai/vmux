@@ -170,6 +170,6 @@ mod tests {
             SimulatorInputModifiedKeyRequest::try_from(("F13", modifiers)),
             Err(())
         );
-        assert_eq!(modifiers.hid_codes(), vec![225, 227]);
+        assert_eq!(Vec::<u8>::from(modifiers), vec![225, 227]);
     }
 }

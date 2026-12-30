@@ -41,7 +41,7 @@ impl PageDom {
             snapshots.clone(),
             None,
         )));
-        let contexts = instance.provide_to(&dom);
+        let contexts = crate::instance::Contexts::from((instance, &dom));
         Self {
             dom,
             component: app,
@@ -67,7 +67,9 @@ impl PageDom {
             self.snapshots.capture();
             let (c, s, h) = (self.component, self.snapshots.clone(), self.host.clone());
             self.dom = VirtualDom::from(PageMountConfig::from((c, Renderer::Html, s, h)));
-            self.contexts.provide_to(&self.dom);
+            for provide in self.contexts.0.borrow().iter() {
+                provide(&self.dom);
+            }
         }
         self.rebuilt = true;
         self.mutations = MutationState::default();
@@ -100,7 +102,7 @@ impl PageDom {
     }
 
     pub fn update_instance(&mut self, instance: Instance) {
-        self.contexts = instance.provide_to(&self.dom);
+        self.contexts = crate::instance::Contexts::from((instance, &self.dom));
         self.dom.mark_all_dirty();
     }
 

@@ -229,12 +229,12 @@ pub(crate) struct SettingsLoadOutcome {
     pub(crate) needs_migration: bool,
 }
 
-impl SettingsLoadOutcome {
-    pub(crate) fn parse(
-        registry: &SettingsRegistry,
-        defaults: &Map<String, Value>,
-        source: &str,
-    ) -> Result<Self, String> {
+impl TryFrom<(&SettingsRegistry, &Map<String, Value>, &str)> for SettingsLoadOutcome {
+    type Error = String;
+
+    fn try_from(
+        (registry, defaults, source): (&SettingsRegistry, &Map<String, Value>, &str),
+    ) -> Result<Self, Self::Error> {
         let raw = RawRonFields::try_from(source)?;
         let needs_migration = registry
             .entries

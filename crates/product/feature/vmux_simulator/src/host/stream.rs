@@ -28,8 +28,12 @@ pub struct StreamServer {
     pub(super) active: AtomicBool,
 }
 
-impl StreamServer {
-    pub fn new(axe: &Axe, device: SimulatorDevice, pixels: Option<(u32, u32)>) -> io::Result<Self> {
+impl TryFrom<(&Axe, SimulatorDevice, Option<(u32, u32)>)> for StreamServer {
+    type Error = io::Error;
+
+    fn try_from(
+        (axe, device, pixels): (&Axe, SimulatorDevice, Option<(u32, u32)>),
+    ) -> Result<Self, Self::Error> {
         let axe = axe.path.clone();
         let layout = BgraFrameLayout::try_from(pixels.ok_or_else(|| {
             io::Error::new(
@@ -682,6 +686,6 @@ mod tests {
             name: "Test".into(),
             version: None,
         };
-        assert!(StreamServer::new(&axe, device, Some((120, 240))).is_err());
+        assert!(StreamServer::try_from((&axe, device, Some((120, 240)))).is_err());
     }
 }

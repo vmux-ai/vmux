@@ -248,11 +248,10 @@ struct Reported(bool);
 #[derive(Component)]
 struct NativeTask<T: Component>(Task<Result<T, String>>);
 
-impl<T: Component> NativeTask<T> {
-    fn spawn(
-        work: impl Future<Output = Result<T, String>> + Send + 'static,
-        wake: Option<Waker>,
-    ) -> Self {
+impl<T: Component, F: Future<Output = Result<T, String>> + Send + 'static> From<(F, Option<Waker>)>
+    for NativeTask<T>
+{
+    fn from((work, wake): (F, Option<Waker>)) -> Self {
         Self(IoTaskPool::get().spawn(async move {
             let output = work.await;
             if let Some(wake) = wake {
@@ -308,9 +307,12 @@ fn admit(
         };
         let matches = attached.is_some_and(|current| current.0 == route)
             || device.is_some_and(|device| {
-                route.version().is_none_or(|version| {
+                route.version.as_ref().is_none_or(|version| {
                     device.version.as_ref() == Some(version)
-                        && route.device_name().is_none_or(|name| name == device.name)
+                        && route
+                            .device_name
+                            .as_deref()
+                            .is_none_or(|name| name == device.name)
                 })
             });
         if matches && (pending.is_some() || failed || device.is_some()) {

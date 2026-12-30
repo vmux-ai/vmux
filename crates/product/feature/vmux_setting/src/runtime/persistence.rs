@@ -201,7 +201,7 @@ fn load_settings(world: &mut World) {
             {
                 *hash = LastSelfWriteHash::from(source.as_bytes());
             }
-            match SettingsLoadOutcome::parse(&registry, &defaults, &source) {
+            match SettingsLoadOutcome::try_from((&registry, &defaults, source.as_str())) {
                 Ok(outcome) => {
                     values = outcome.values;
                     extra_ron = outcome.extra_ron;
@@ -347,7 +347,7 @@ fn reload_settings_on_change(world: &mut World) -> EcsResult {
         .next()
         .cloned()
         .unwrap_or_default();
-    let outcome = SettingsLoadOutcome::parse(&registry, &defaults, &text)
+    let outcome = SettingsLoadOutcome::try_from((&registry, &defaults, text.as_str()))
         .context("Settings reload failed (parse error)")
         .warn()?;
     info!("Settings reloaded from {}", path.display());

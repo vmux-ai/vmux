@@ -1,11 +1,14 @@
+use std::time::Duration;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_flag::snapshot::Document;
 use vmux_http::Method;
+use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
 
-use crate::feature_flags::administration::{self, Snapshot};
+use crate::feature_flags::administration;
 
 use super::{Audit, AuditOutcome, Inspect, InspectOutcome, Load, SnapshotOutcome, SubmittedOwner};
 
@@ -58,7 +61,36 @@ fn submit_inspect(
             move |_| {
                 let result = (|| {
                     let path = format!("/v1/flags/snapshot?environment={}", client.environment);
-                    let bytes = client.request(Method::GET, &path, None)?;
+                    let url = client.url.join(&path).map_err(|error| error.to_string())?;
+                    let http = Client::new(ClientConfig {
+                        redirect: RedirectPolicy::None,
+                        connect_timeout: Duration::from_secs(3),
+                        timeout: Duration::from_secs(8),
+                        ..Default::default()
+                    })
+                    .map_err(|error| error.to_string())?;
+                    let mut request = ClientRequest::new(Method::GET, url);
+                    if let Some(credential) = &client.bearer {
+                        request = request
+                            .bearer_auth(credential)
+                            .map_err(|error| error.to_string())?;
+                    }
+                    let response = http.send(request).map_err(|error| error.to_string())?;
+                    let status = response.status();
+                    let bytes = response
+                        .read_bounded(2 * 1024 * 1024, "Feature response")
+                        .map_err(|error| error.to_string())?;
+                    if !status.is_success() {
+                        let detail = match serde_json::from_slice::<administration::Refusal>(&bytes)
+                        {
+                            Ok(refusal) => refusal.message,
+                            Err(_) => String::from_utf8_lossy(&bytes).into_owned(),
+                        };
+                        return Err(format!(
+                            "HTTP {status}: {}",
+                            detail.chars().take(512).collect::<String>()
+                        ));
+                    }
                     Document::try_from(bytes.as_slice())
                 })();
                 InspectOutcome(Some(result))
@@ -110,12 +142,13 @@ fn submit_load(
             entity,
             Lane::Long,
             move |_| {
-                let result = (|| {
-                    let path = client.path("/v1/flags/administration", "");
-                    let bytes = client.request(Method::GET, &path, None)?;
-                    Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
-                })();
-                SnapshotOutcome(Some(result))
+                let path = if client.schema == 1 {
+                    "/v1/flags/administration".to_string()
+                } else {
+                    format!("/v1/flag-environments/{}", client.environment)
+                };
+                let url = client.url.join(&path).map_err(|error| error.to_string());
+                SnapshotOutcome::from((&client, Method::GET, url, None))
             },
         ))
         .0
@@ -167,12 +200,45 @@ fn submit_audit(
             Lane::Long,
             move |_| {
                 let result = (|| {
-                    let mut path = client.path("/v1/flags/audit", "/audit");
+                    let mut path = if client.schema == 1 {
+                        "/v1/flags/audit".to_string()
+                    } else {
+                        format!("/v1/flag-environments/{}/audit", client.environment)
+                    };
                     path.push_str(&format!("?limit={}", request.limit));
                     if let Some(before) = request.before {
                         path.push_str(&format!("&before={before}"));
                     }
-                    let bytes = client.request(Method::GET, &path, None)?;
+                    let url = client.url.join(&path).map_err(|error| error.to_string())?;
+                    let http = Client::new(ClientConfig {
+                        redirect: RedirectPolicy::None,
+                        connect_timeout: Duration::from_secs(3),
+                        timeout: Duration::from_secs(8),
+                        ..Default::default()
+                    })
+                    .map_err(|error| error.to_string())?;
+                    let mut req = ClientRequest::new(Method::GET, url);
+                    if let Some(credential) = &client.bearer {
+                        req = req
+                            .bearer_auth(credential)
+                            .map_err(|error| error.to_string())?;
+                    }
+                    let response = http.send(req).map_err(|error| error.to_string())?;
+                    let status = response.status();
+                    let bytes = response
+                        .read_bounded(2 * 1024 * 1024, "Feature response")
+                        .map_err(|error| error.to_string())?;
+                    if !status.is_success() {
+                        let detail = match serde_json::from_slice::<administration::Refusal>(&bytes)
+                        {
+                            Ok(refusal) => refusal.message,
+                            Err(_) => String::from_utf8_lossy(&bytes).into_owned(),
+                        };
+                        return Err(format!(
+                            "HTTP {status}: {}",
+                            detail.chars().take(512).collect::<String>()
+                        ));
+                    }
                     administration::AuditPage::try_from((
                         bytes.as_slice(),
                         client.environment.as_str(),

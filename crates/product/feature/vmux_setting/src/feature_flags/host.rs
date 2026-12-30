@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
+use vmux_ecs::{Revision, UiIpcEventPlugin, UiStatePlugin};
 use vmux_job::JobSet;
 
 use super::administration::{AuditPage, Capabilities, Publication, Publish, Rollback, Snapshot};
@@ -147,20 +147,6 @@ struct Draft {
     reviewed: Option<u64>,
 }
 
-impl Draft {
-    fn local(page: Entity, base: u64) -> impl Bundle {
-        (
-            Name::new(uuid::Uuid::new_v4().to_string()),
-            Revision(0),
-            ChildOf(page),
-            Self {
-                base,
-                reviewed: None,
-            },
-        )
-    }
-}
-
 #[derive(Component)]
 struct RollbackAttempt {
     endpoint: Entity,
@@ -178,36 +164,6 @@ struct Pending {
     configuration: [u8; 32],
     preserve: bool,
     read_only: bool,
-}
-
-impl Pending {
-    fn read(page: Entity, endpoint: Entity, context: &Context) -> impl Bundle {
-        (
-            OperationBundle::named("feature.inspect"),
-            ChildOf(page),
-            Self {
-                endpoint,
-                generation: context.generation,
-                configuration: context.configuration,
-                preserve: true,
-                read_only: true,
-            },
-        )
-    }
-
-    fn write(page: Entity, endpoint: Entity, context: &Context) -> impl Bundle {
-        (
-            OperationBundle::named("feature.admin"),
-            ChildOf(page),
-            Self {
-                endpoint,
-                generation: context.generation,
-                configuration: context.configuration,
-                preserve: false,
-                read_only: false,
-            },
-        )
-    }
 }
 
 #[derive(Message)]

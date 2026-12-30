@@ -28,11 +28,6 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn answers_for(&self, url: &str) -> bool {
-        vmux_api::RoutePattern::new(self.url, self.owns_subtree).matches(url)
-            || vmux_api::RoutePattern::new(self.document_url(), self.owns_subtree).matches(url)
-    }
-
     pub fn preserves_dom_for(&self, next: &Self) -> bool {
         ptr::eq(self, next)
             || (self.document_url() == next.document_url()
@@ -104,12 +99,6 @@ impl Page {
             });
         }
         self
-    }
-
-    pub fn register_contract(&self, app: &mut bevy_app::App) {
-        if let Some(install) = self.contract {
-            install(app);
-        }
     }
 
     pub const fn without_favicon(mut self) -> Self {
@@ -300,20 +289,6 @@ mod tests {
 
     fn second() -> dioxus_core::Element {
         dioxus_core::VNode::empty()
-    }
-
-    #[test]
-    fn a_subtree_page_answers_below_its_url_without_reaching_a_sibling() {
-        let list = Page::pane("vmux://agents/", first).titled("Agents");
-        let chat = Page::pane("vmux://sessions/", first)
-            .titled("Sessions")
-            .owning_subtree();
-
-        assert!(chat.answers_for("vmux://sessions/"));
-        assert!(chat.answers_for("vmux://sessions/claude/sess-7"));
-        assert!(!chat.answers_for("vmux://agents/"));
-        assert!(list.answers_for("vmux://agents/"));
-        assert!(!list.answers_for("vmux://agents/anything"));
     }
 
     #[test]

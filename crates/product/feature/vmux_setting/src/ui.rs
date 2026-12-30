@@ -2,8 +2,7 @@ use std::rc::Rc;
 
 use crate::event::SettingsFilterRequest;
 use crate::state::{
-    SettingsFlagsUiState, SettingsRenderField, SettingsRenderFieldId, SettingsRenderItem,
-    SettingsRenderItemId, SettingsSection, SettingsUiState,
+    SettingsFlagsUiState, SettingsRenderField, SettingsRenderItem, SettingsSection, SettingsUiState,
 };
 use dioxus::prelude::*;
 use fields::RenderFields;
@@ -39,32 +38,6 @@ struct SettingsRenderCatalog {
     items: Rc<Vec<SettingsRenderItem>>,
 }
 
-impl SettingsRenderCatalog {
-    fn section_icon(id: &str) -> BuiltinIcon {
-        match id {
-            "appearance" => BuiltinIcon::Sparkles,
-            "layout" => BuiltinIcon::Layers,
-            "agent" => BuiltinIcon::Brain,
-            "shortcuts" => BuiltinIcon::Keyboard,
-            "terminal" => BuiltinIcon::Terminal,
-            "browser" => BuiltinIcon::Globe,
-            "editor" => BuiltinIcon::Code,
-            "recording" => BuiltinIcon::Activity,
-            "spaces" => BuiltinIcon::Planet,
-            "labs" => BuiltinIcon::Puzzle,
-            _ => BuiltinIcon::Settings,
-        }
-    }
-
-    fn field(&self, id: SettingsRenderFieldId) -> Option<SettingsRenderField> {
-        self.fields.get(id.0 as usize).cloned()
-    }
-
-    fn item(&self, id: SettingsRenderItemId) -> Option<SettingsRenderItem> {
-        self.items.get(id.0 as usize).cloned()
-    }
-}
-
 #[component]
 pub fn Page() -> Element {
     use_theme();
@@ -88,8 +61,8 @@ pub fn Page() -> Element {
         });
     let show_flags =
         (flags_state.total_count > 0 || !flags_state.rows.is_empty()) && flags_matches_top_query;
-    let navigation = SettingsSectionNavigation::use_state(state, flags_signal);
-    let active_section = navigation.navigation.active;
+    let (navigation, measure) = use_settings_section_navigation(state, flags_signal);
+    let active_section = navigation.active;
 
     let catalog = SettingsRenderCatalog {
         fields: Rc::new(fields),
@@ -97,28 +70,42 @@ pub fn Page() -> Element {
     };
     let mut section_entries = sections
         .iter()
-        .map(|section| (section.id.clone(), section.title.clone()))
+        .map(|section| {
+            let icon = match section.id.as_str() {
+                "appearance" => BuiltinIcon::Sparkles,
+                "layout" => BuiltinIcon::Layers,
+                "agent" => BuiltinIcon::Brain,
+                "shortcuts" => BuiltinIcon::Keyboard,
+                "terminal" => BuiltinIcon::Terminal,
+                "browser" => BuiltinIcon::Globe,
+                "editor" => BuiltinIcon::Code,
+                "recording" => BuiltinIcon::Activity,
+                "spaces" => BuiltinIcon::Planet,
+                "labs" => BuiltinIcon::Puzzle,
+                _ => BuiltinIcon::Settings,
+            };
+            (section.id.clone(), section.title.clone(), icon)
+        })
         .collect::<Vec<_>>();
     if show_flags {
-        section_entries.push(("labs".to_string(), flags_title.clone()));
+        section_entries.push(("labs".to_string(), flags_title.clone(), BuiltinIcon::Puzzle));
     }
     let current_section = section_entries
         .iter()
-        .find(|(id, _)| *id == active_section())
+        .find(|(id, _, _)| *id == active_section())
         .or_else(|| section_entries.first())
         .cloned();
     let section_options = section_entries
         .iter()
-        .map(|(id, title)| AddressOption {
+        .map(|(id, title, icon)| AddressOption {
             label: title.clone(),
-            icon: Some(SettingsRenderCatalog::section_icon(id)),
+            icon: Some(*icon),
             intent: Some(AddressIntent::Section { id: id.clone() }),
             ..Default::default()
         })
         .collect::<Vec<_>>();
     let mut address = PageAddress::default();
-    if let Some((id, title)) = current_section {
-        let icon = SettingsRenderCatalog::section_icon(&id);
+    if let Some((id, title, icon)) = current_section {
         address.fixed.push(AddressCrumb {
             entry: AddressOption {
                 label: title,
@@ -138,7 +125,7 @@ pub fn Page() -> Element {
                 state: address,
                 onintent: move |intent| {
                     if let AddressIntent::Section { id } = intent {
-                        navigation.select(id);
+                        navigation.select(id.clone(), id);
                     }
                 },
             }
@@ -159,7 +146,7 @@ pub fn Page() -> Element {
                 }),
                 sidebar: rsx! {
                     nav { class: "flex flex-col gap-0.5 px-2 py-3",
-                        for (id, title) in &section_entries {
+                        for (id, title, icon) in &section_entries {
                             ManagerSidebarItem {
                                 key: "{id}",
                                 label: title.clone(),
@@ -167,10 +154,10 @@ pub fn Page() -> Element {
                                 count: 0,
                                 show_count: false,
                                 text_class: "text-sm".to_string(),
-                                builtin_icon: Some(SettingsRenderCatalog::section_icon(id)),
+                                builtin_icon: Some(*icon),
                                 onclick: {
                                     let id = id.clone();
-                                    move |_| navigation.select(id.clone())
+                                    move |_| navigation.select(id.clone(), id.clone())
                                 },
                             }
                         }
@@ -180,9 +167,9 @@ pub fn Page() -> Element {
                     div {
                         id: SETTINGS_SCROLL_ID,
                         class: "min-h-0 min-w-0 flex-1 overflow-y-auto",
-                        onmounted: move |_| navigation.measure(),
-                        onscroll: move |_| navigation.measure(),
-                        onresize: move |_| navigation.measure(),
+                        onmounted: move |_| measure.call(()),
+                        onscroll: move |_| measure.call(()),
+                        onresize: move |_| measure.call(()),
                         div { class: "mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-6 lg:px-10",
                             if sections.is_empty() && !show_flags {
                                 if query.is_empty() {
@@ -252,86 +239,74 @@ fn SectionView(index: usize, section: SettingsSection, catalog: SettingsRenderCa
     }
 }
 
-#[derive(Clone, Copy)]
-struct SettingsSectionNavigation {
-    section_ids: Memo<Vec<String>>,
-    navigation: SectionNavigation,
-    measuring: Signal<bool>,
-    pending: Signal<bool>,
-}
-
-impl SettingsSectionNavigation {
-    fn use_state(state: Signal<SettingsUiState>, flags: Signal<SettingsFlagsUiState>) -> Self {
-        let section_ids = use_memo(move || {
-            let mut ids = Vec::new();
-            for section in &state.read().sections {
-                ids.push(section.id.clone());
-            }
-            let flags_state = flags.read();
-            if flags_state.total_count > 0 || !flags_state.rows.is_empty() {
-                ids.push("labs".to_string());
-            }
-            ids
-        });
-        let navigation = Self {
-            section_ids,
-            navigation: SectionNavigation::use_state(),
-            measuring: use_signal(|| false),
-            pending: use_signal(|| false),
-        };
-        let location = use_ui_state::<PageLocationUiState>().state;
-        use_effect(move || {
-            let fragment = location.read().fragment.clone();
-            let ids = section_ids.read();
-            if ids.contains(&fragment) {
-                navigation.navigation.receive(&fragment, fragment.clone());
-            }
-        });
-        use_versioned_effect(
-            move || {
-                let reveal = (navigation.navigation.reveal)();
-                if reveal.target.is_empty() {
-                    return None;
-                }
-                Some((reveal.revision, (reveal.target, reveal.behavior)))
-            },
-            move |(target, behavior)| {
-                ScrollIntoView::section(SETTINGS_SCROLL_ID, &target, behavior);
-            },
-        );
-        use_effect(move || {
-            section_ids.read();
-            navigation.measure();
-        });
-        navigation
-    }
-
-    fn select(self, id: String) {
-        self.navigation.select(id.clone(), id);
-    }
-
-    fn measure(mut self) {
-        if *self.measuring.peek() {
-            self.pending.set(true);
+fn use_settings_section_navigation(
+    state: Signal<SettingsUiState>,
+    flags: Signal<SettingsFlagsUiState>,
+) -> (SectionNavigation, Callback<()>) {
+    let section_ids = use_memo(move || {
+        let mut ids = Vec::new();
+        for section in &state.read().sections {
+            ids.push(section.id.clone());
+        }
+        let flags_state = flags.read();
+        if flags_state.total_count > 0 || !flags_state.rows.is_empty() {
+            ids.push("labs".to_string());
+        }
+        ids
+    });
+    let navigation = SectionNavigation::use_state();
+    let mut measuring = use_signal(|| false);
+    let mut pending = use_signal(|| false);
+    let measure = use_callback(move |()| {
+        if *measuring.peek() {
+            pending.set(true);
             return;
         }
-        self.measuring.set(true);
-        let ids = (self.section_ids)();
+        measuring.set(true);
         spawn(async move {
-            let section = ScrollIntoView::section_at_top(SETTINGS_SCROLL_ID).await;
-            self.measuring.set(false);
-            if (self.section_ids)() == ids
-                && let Some(index) = section
-                && let Some(id) = ids.get(index as usize)
-            {
-                self.navigation.follow(id.clone(), id.clone());
-            }
-            if *self.pending.peek() {
-                self.pending.set(false);
-                self.measure();
+            loop {
+                let ids = section_ids();
+                let section = ScrollIntoView::section_at_top(SETTINGS_SCROLL_ID).await;
+                if section_ids() == ids
+                    && let Some(index) = section
+                    && let Some(id) = ids.get(index as usize)
+                {
+                    navigation.follow(id.clone(), id.clone());
+                }
+                if *pending.peek() {
+                    pending.set(false);
+                    continue;
+                }
+                measuring.set(false);
+                break;
             }
         });
-    }
+    });
+    let location = use_ui_state::<PageLocationUiState>().state;
+    use_effect(move || {
+        let fragment = location.read().fragment.clone();
+        let ids = section_ids.read();
+        if ids.contains(&fragment) {
+            navigation.receive(&fragment, fragment.clone());
+        }
+    });
+    use_versioned_effect(
+        move || {
+            let reveal = (navigation.reveal)();
+            if reveal.target.is_empty() {
+                return None;
+            }
+            Some((reveal.revision, (reveal.target, reveal.behavior)))
+        },
+        move |(target, behavior)| {
+            ScrollIntoView::section(SETTINGS_SCROLL_ID, &target, behavior);
+        },
+    );
+    use_effect(move || {
+        section_ids.read();
+        measure.call(());
+    });
+    (navigation, measure)
 }
 
 #[cfg(all(test, feature = "host"))]

@@ -35,9 +35,30 @@ impl CoreSimulatorKeyboardHelper {
         if !SUPPORTS_CORE_SIMULATOR {
             return;
         }
-        let Some(request) = Self::from_args() else {
+        let mut arguments = env::args().skip(1);
+        if arguments.next().as_deref() != Some("--vmux-core-simulator-keyboard") {
             return;
-        };
+        }
+        let request = (|| -> Result<Self, String> {
+            let Some(udid) = arguments.next() else {
+                return Err("CoreSimulator keyboard helper requires a device".to_string());
+            };
+            let enabled = match arguments.next().as_deref() {
+                Some("enabled") => true,
+                Some("disabled") => false,
+                _ => {
+                    return Err(
+                        "CoreSimulator keyboard helper requires a keyboard state".to_string()
+                    );
+                }
+            };
+            if arguments.next().is_some() {
+                return Err(
+                    "CoreSimulator keyboard helper received unexpected arguments".to_string(),
+                );
+            }
+            Ok(Self { udid, enabled })
+        })();
         let result = request.and_then(|helper| {
             HardwareKeyboardConfigured::try_from((helper.udid.as_str(), helper.enabled)).map(|_| ())
         });
@@ -48,41 +69,6 @@ impl CoreSimulatorKeyboardHelper {
                 process::exit(1);
             }
         }
-    }
-
-    fn request(&self) -> Result<(), String> {
-        KeyboardHelperProcess {
-            udid: &self.udid,
-            enabled: self.enabled,
-        }
-        .run()
-    }
-
-    fn from_args() -> Option<Result<Self, String>> {
-        let mut arguments = env::args().skip(1);
-        if arguments.next().as_deref() != Some("--vmux-core-simulator-keyboard") {
-            return None;
-        }
-        let Some(udid) = arguments.next() else {
-            return Some(Err(
-                "CoreSimulator keyboard helper requires a device".to_string()
-            ));
-        };
-        let enabled = match arguments.next().as_deref() {
-            Some("enabled") => true,
-            Some("disabled") => false,
-            _ => {
-                return Some(Err(
-                    "CoreSimulator keyboard helper requires a keyboard state".to_string(),
-                ));
-            }
-        };
-        if arguments.next().is_some() {
-            return Some(Err(
-                "CoreSimulator keyboard helper received unexpected arguments".to_string(),
-            ));
-        }
-        Some(Ok(Self { udid, enabled }))
     }
 }
 
@@ -105,9 +91,11 @@ fn initialize_hardware_keyboard(
 ) {
     let entity = trigger.event_target();
     if !attempts.contains(entity) {
-        commands
-            .entity(entity)
-            .try_insert(HardwareKeyboardState::disabling());
+        commands.entity(entity).try_insert(HardwareKeyboardState {
+            enabled: true,
+            requested: VecDeque::from([false]),
+            pending: None,
+        });
     }
 }
 
@@ -165,23 +153,16 @@ fn update_hardware_keyboard(
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let udid = device.udid.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let result = CoreSimulatorKeyboardHelper { udid, enabled }.request();
+            let result = Result::from(KeyboardHelperProcess {
+                udid: &udid,
+                enabled,
+            });
             if let Some(wake) = wake {
                 wake.wake();
             }
             result
         });
         state.pending = Some(HardwareKeyboardTask { enabled, task });
-    }
-}
-
-impl HardwareKeyboardState {
-    fn disabling() -> Self {
-        Self {
-            enabled: true,
-            requested: VecDeque::from([false]),
-            pending: None,
-        }
     }
 }
 

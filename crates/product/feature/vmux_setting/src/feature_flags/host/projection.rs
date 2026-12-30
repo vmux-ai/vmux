@@ -181,15 +181,15 @@ fn adopt(
         context.capabilities = snapshot.capabilities.clone();
         context.error.clear();
         context.audit_before =
-            (snapshot.capabilities.audit && snapshot.history.len() == 128 && summary.typed)
-                .then(|| {
-                    snapshot
-                        .history
-                        .first()
-                        .map(|p| p.revision)
-                        .filter(|&r| r > 1)
-                })
-                .flatten();
+            if snapshot.capabilities.audit && snapshot.history.len() == 128 && summary.typed {
+                snapshot
+                    .history
+                    .first()
+                    .map(|p| p.revision)
+                    .filter(|&r| r > 1)
+            } else {
+                None
+            };
         let mut values = snapshot.flags.clone();
         if let Some(draft) = &snapshot.draft {
             values.extend(draft.flags.clone());
@@ -211,7 +211,16 @@ fn adopt(
                 Draft::from(draft),
             ));
         } else if !local.is_empty() {
-            commands.spawn(Draft::local(received.page, snapshot.revision));
+            let draft = Draft {
+                base: snapshot.revision,
+                reviewed: None,
+            };
+            commands.spawn((
+                Name::new(uuid::Uuid::new_v4().to_string()),
+                Revision(0),
+                ChildOf(received.page),
+                draft,
+            ));
         }
         for publication in &snapshot.history {
             commands.spawn((
@@ -220,22 +229,27 @@ fn adopt(
                 History(publication.clone()),
             ));
         }
-        if let Some(attempt) = attempt
-            && (snapshot.revision != attempt.0.base_revision
-                || snapshot
-                    .history
-                    .iter()
-                    .any(|p| p.operation_id == attempt.0.operation_id)
-                || snapshot.draft.as_ref().is_none_or(|d| {
-                    d.id != attempt.0.draft_id
-                        || d.revision != attempt.0.expected_revision
-                        || d.base_revision != attempt.0.base_revision
-                }))
-        {
+        if attempt.is_some_and(|attempt| *attempt != *snapshot) {
             commands
                 .entity(received.page)
                 .remove::<PublicationAttempt>();
         }
+    }
+}
+
+impl PartialEq<Snapshot> for PublicationAttempt {
+    fn eq(&self, snapshot: &Snapshot) -> bool {
+        let a = &self.0;
+        snapshot.revision == a.base_revision
+            && !snapshot
+                .history
+                .iter()
+                .any(|p| p.operation_id == a.operation_id)
+            && snapshot.draft.as_ref().is_some_and(|d| {
+                d.id == a.draft_id
+                    && d.revision == a.expected_revision
+                    && d.base_revision == a.base_revision
+            })
     }
 }
 
@@ -312,7 +326,7 @@ fn emit(
                 let default = env_defaults.and_then(|map| map.get(name.as_str()));
                 state
                     .flags
-                    .push(FlagRowBuilder(name, flag, default, input).build());
+                    .push(FlagRow::from(FlagRowBuilder(name, flag, default, input)));
             }
             if draft_info.is_none()
                 && let (Some(name), Some(rev), Some(draft)) =
@@ -411,10 +425,10 @@ struct FlagRowBuilder<'a>(
     Option<String>,
 );
 
-impl FlagRowBuilder<'_> {
-    fn build(self) -> FlagRow {
-        let Self(name, flag, default, configuration_input) = self;
-        FlagRow {
+impl From<FlagRowBuilder<'_>> for FlagRow {
+    fn from(builder: FlagRowBuilder<'_>) -> Self {
+        let FlagRowBuilder(name, flag, default, configuration_input) = builder;
+        Self {
             key: name.as_str().into(),
             published: flag
                 .published

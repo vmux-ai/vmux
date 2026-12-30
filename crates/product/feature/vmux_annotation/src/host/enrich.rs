@@ -82,14 +82,6 @@ impl From<NormalizedUrl<'_>> for String {
     }
 }
 
-impl NormalizedUrl<'_> {
-    pub(super) fn matches(self, other: &str) -> bool {
-        let left = String::from(self);
-        let right = String::from(NormalizedUrl(other));
-        !left.is_empty() && left == right
-    }
-}
-
 #[derive(Component, Clone, Debug)]
 struct PendingDomEnrich {
     request_id: [u8; 16],
@@ -106,31 +98,33 @@ struct PendingHoverSnapshot {
 #[derive(Resource, Default)]
 struct EnrichSequence(u64);
 
-pub(super) struct HoverHitQuery<'a> {
+pub(super) struct HoverHitQuery<'a, I> {
     pub(super) cached_url: &'a str,
     pub(super) url: &'a str,
     pub(super) x_bp: u16,
     pub(super) y_bp: u16,
+    pub(super) nodes: I,
 }
 
-impl HoverHitQuery<'_> {
-    pub(super) fn pick<'a>(
-        self,
-        nodes: impl IntoIterator<Item = &'a CachedDomNode>,
-    ) -> Option<AnnotationHoverTarget> {
-        if !NormalizedUrl(self.cached_url).matches(self.url) {
+impl<'a, I> From<HoverHitQuery<'a, I>> for Option<AnnotationHoverTarget>
+where
+    I: IntoIterator<Item = &'a CachedDomNode>,
+{
+    fn from(query: HoverHitQuery<'a, I>) -> Self {
+        let cached = String::from(NormalizedUrl(query.cached_url));
+        if cached.is_empty() || cached != String::from(NormalizedUrl(query.url)) {
             return None;
         }
         let mut best: Option<(u32, &CachedDomNode)> = None;
-        for node in nodes {
+        for node in query.nodes {
             let x1 = node.x_bp.saturating_add(node.width_bp);
             let y1 = node.y_bp.saturating_add(node.height_bp);
             if node.width_bp == 0
                 || node.height_bp == 0
-                || self.x_bp < node.x_bp
-                || self.x_bp > x1
-                || self.y_bp < node.y_bp
-                || self.y_bp > y1
+                || query.x_bp < node.x_bp
+                || query.x_bp > x1
+                || query.y_bp < node.y_bp
+                || query.y_bp > y1
             {
                 continue;
             }
@@ -142,7 +136,7 @@ impl HoverHitQuery<'_> {
         }
         let (_, node) = best?;
         Some(AnnotationHoverTarget {
-            url: self.url.to_string(),
+            url: query.url.to_string(),
             ref_id: node.ref_id,
             css_selector: format!("[data-vmux-ref='{}']", node.ref_id),
             role: node.role.clone(),
@@ -287,7 +281,7 @@ fn apply(
     mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
-    let now = WallTimestamp(SystemTime::now()).secs();
+    let now = u64::from(WallTimestamp(SystemTime::now()));
     for response in responses.read() {
         let rid = response.request_id;
         let enrich = if let Some((e, _)) = pending_hover.iter().find(|(_, i)| i.request_id == rid) {
@@ -324,21 +318,23 @@ fn apply(
             None => None,
         };
         let hit = target.and_then(|(url, x_bp, y_bp)| {
-            HoverHitQuery {
+            Option::<AnnotationHoverTarget>::from(HoverHitQuery {
                 cached_url: &cache.url,
                 url,
                 x_bp,
                 y_bp,
-            }
-            .pick(&nodes)
+                nodes: &nodes,
+            })
         });
+        let normalized_snapshot = String::from(NormalizedUrl(&snapshot_url));
         if let Some((id, ..)) = enrich {
             if let Some(hit) = hit
                 && let Some(mut record) = records.iter_mut().find(|r| r.item.id == id)
                 && let AnnotationAnchor::VisualRegion {
                     url, title, region, ..
                 } = record.item.anchor.clone()
-                && NormalizedUrl(&snapshot_url).matches(&url)
+                && !normalized_snapshot.is_empty()
+                && normalized_snapshot == String::from(NormalizedUrl(&url))
             {
                 let dom_path = if hit.accessible_name.is_empty() {
                     hit.role.clone()
@@ -520,13 +516,13 @@ mod tests {
             last_pointer: None,
         };
         assert!(
-            HoverHitQuery {
+            Option::<AnnotationHoverTarget>::from(HoverHitQuery {
                 cached_url: &cache.url,
                 url: &url,
                 x_bp: 5000,
                 y_bp: 5000,
-            }
-            .pick(&nodes)
+                nodes: &nodes,
+            })
             .is_none()
         );
     }

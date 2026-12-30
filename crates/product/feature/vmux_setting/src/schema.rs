@@ -83,30 +83,12 @@ pub(super) enum SettingsOptionsSource {
     Locale,
 }
 
-pub(crate) struct SettingsPath(String);
+pub(crate) struct SettingsPath<'a>(pub(crate) &'a str, pub(crate) &'a [FieldSpec]);
 
-impl SettingsPath {
-    pub(crate) fn find_in<'a>(&self, fields: &'a [FieldSpec]) -> Option<&'a FieldSpec> {
-        if let Some(field) = fields.iter().find(|field| field.path == self.0) {
-            return Some(field);
-        }
-        let path_segments = self.0.split('.').collect::<Vec<_>>();
-        fields.iter().find(|field| {
-            let pattern = Self::from(field.path.as_str());
-            let pattern_segments = pattern.0.split('.').collect::<Vec<_>>();
-            pattern_segments.len() == path_segments.len()
-                && pattern_segments
-                    .iter()
-                    .zip(&path_segments)
-                    .all(|(segment, actual)| *segment == "*" || segment == actual)
-        })
-    }
-}
-
-impl From<&str> for SettingsPath {
-    fn from(path: &str) -> Self {
-        let mut normalized = String::with_capacity(path.len());
-        let mut chars = path.chars().peekable();
+impl<'a> From<SettingsPath<'a>> for Option<&'a FieldSpec> {
+    fn from(lookup: SettingsPath<'a>) -> Self {
+        let mut normalized = String::with_capacity(lookup.0.len());
+        let mut chars = lookup.0.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch != '[' {
                 normalized.push(ch);
@@ -123,7 +105,36 @@ impl From<&str> for SettingsPath {
                 normalized.push_str(&digits);
             }
         }
-        Self(normalized)
+        if let Some(field) = lookup.1.iter().find(|field| field.path == normalized) {
+            return Some(field);
+        }
+        let path_segments = normalized.split('.').collect::<Vec<_>>();
+        lookup.1.iter().find(|field| {
+            let mut pattern = String::with_capacity(field.path.len());
+            let mut pattern_chars = field.path.chars().peekable();
+            while let Some(ch) = pattern_chars.next() {
+                if ch != '[' {
+                    pattern.push(ch);
+                    continue;
+                }
+                let mut digits = String::new();
+                while let Some(digit) = pattern_chars.next_if(char::is_ascii_digit) {
+                    digits.push(digit);
+                }
+                if !digits.is_empty() && pattern_chars.next_if_eq(&']').is_some() {
+                    pattern.push_str("[]");
+                } else {
+                    pattern.push('[');
+                    pattern.push_str(&digits);
+                }
+            }
+            let pattern_segments = pattern.split('.').collect::<Vec<_>>();
+            pattern_segments.len() == path_segments.len()
+                && pattern_segments
+                    .iter()
+                    .zip(&path_segments)
+                    .all(|(segment, actual)| *segment == "*" || segment == actual)
+        })
     }
 }
 
@@ -149,16 +160,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            SettingsPath::from("agent.acp[2].command")
-                .find_in(&schema.fields)
+            Option::<&FieldSpec>::from(SettingsPath("agent.acp[2].command", &schema.fields))
                 .unwrap()
                 .label
                 .as_deref(),
             Some("Command")
         );
         assert_eq!(
-            SettingsPath::from("spaces.personal.startup_url")
-                .find_in(&schema.fields)
+            Option::<&FieldSpec>::from(SettingsPath("spaces.personal.startup_url", &schema.fields))
                 .unwrap()
                 .label
                 .as_deref(),

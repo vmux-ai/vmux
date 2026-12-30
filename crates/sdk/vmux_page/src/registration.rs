@@ -29,9 +29,13 @@ pub struct PagePlugin {
 
 impl Plugin for PagePlugin {
     fn build(&self, app: &mut App) {
-        self.page.register_contract(app);
+        if let Some(install) = self.page.contract {
+            install(app);
+        }
         for alias in &self.aliases {
-            alias.register_contract(app);
+            if let Some(install) = alias.contract {
+                install(app);
+            }
         }
         for dependency in &self.dependencies {
             dependency(app);
@@ -46,10 +50,12 @@ impl Plugin for PagePlugin {
             .map(|register| register(app.world_mut()));
         let mut entries = Vec::with_capacity(1 + self.aliases.len());
         let mut register_page = |page: &'static Page| {
-            let id = app
-                .world_mut()
-                .non_send_mut::<PageCatalog>()
-                .register(page, self.instance);
+            let id = {
+                let mut catalog = app.world_mut().non_send_mut::<PageCatalog>();
+                let id = PageRegistrationId(catalog.registrations.len());
+                catalog.registrations.push((page, self.instance));
+                id
+            };
             let slot = {
                 let mut catalog = app.world_mut().non_send_mut::<PageComponentCatalog>();
                 let slot = catalog.registered.len();

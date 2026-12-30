@@ -51,7 +51,7 @@ fn sync_bounds(
         let next = if let Some(node) =
             computed.filter(|node| !vmux_flex::NodeRect::from(*node).is_empty())
         {
-            PageBounds::from_computed(node)
+            PageBounds::from(node)
         } else {
             let Some(window) = windows
                 .target(child_of, is_root)
@@ -59,7 +59,7 @@ fn sync_bounds(
             else {
                 continue;
             };
-            PageBounds::from_window(window)
+            PageBounds::from(window)
         };
         if *bounds != next {
             *bounds = next;

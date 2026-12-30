@@ -1,5 +1,5 @@
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
@@ -97,167 +97,92 @@ struct PendingCapture {
 #[derive(Resource, Default)]
 struct CaptureSequence(u64);
 
-struct RegionCrop<'a>(&'a VisualRegion);
+struct RegionCrop<'a>(&'a VisualRegion, Size);
 
-impl RegionCrop<'_> {
-    fn pane_rect(image: Size, inset: AnnotationViewportInset, scale: f32) -> CropRect {
-        let img_w = image.width as f32;
-        let img_h = image.height as f32;
-        let scale = scale.max(1.0);
-        let ox = (inset.left_px.max(0.0) * scale).min(img_w);
-        let oy = (inset.top_px.max(0.0) * scale).min(img_h);
-        let rx = (inset.right_px.max(0.0) * scale).min(img_w);
-        let by = (inset.bottom_px.max(0.0) * scale).min(img_h);
-        let w = (img_w - ox - rx).max(1.0);
-        let h = (img_h - oy - by).max(1.0);
-        CropRect::clamp(ox, oy, w, h, image)
-    }
-
-    fn local_crop(self, pane: Size) -> CropRect {
+impl From<RegionCrop<'_>> for CropRect {
+    fn from(crop: RegionCrop<'_>) -> Self {
+        let pane = crop.1;
         let w = pane.width as f32;
         let h = pane.height as f32;
-        if self.0.width_bp == 0 && self.0.height_bp == 0 {
-            let cx = (f32::from(self.0.x_bp.min(10_000)) / 10_000.0) * w;
-            let cy = (f32::from(self.0.y_bp.min(10_000)) / 10_000.0) * h;
+        if crop.0.width_bp == 0 && crop.0.height_bp == 0 {
+            let cx = (f32::from(crop.0.x_bp.min(10_000)) / 10_000.0) * w;
+            let cy = (f32::from(crop.0.y_bp.min(10_000)) / 10_000.0) * h;
             let box_w = (w * 0.24).max(120.0);
             let box_h = (h * 0.18).max(90.0);
-            return CropRect::clamp(cx - box_w * 0.5, cy - box_h * 0.5, box_w, box_h, pane);
+            return Self::clamp(cx - box_w * 0.5, cy - box_h * 0.5, box_w, box_h, pane);
         }
         let pad_x = w * 0.04;
         let pad_y = h * 0.04;
-        let left = (f32::from(self.0.x_bp.min(10_000)) / 10_000.0) * w - pad_x;
-        let top = (f32::from(self.0.y_bp.min(10_000)) / 10_000.0) * h - pad_y;
-        let box_w = (f32::from(self.0.width_bp.min(10_000)) / 10_000.0) * w + pad_x * 2.0;
-        let box_h = (f32::from(self.0.height_bp.min(10_000)) / 10_000.0) * h + pad_y * 2.0;
-        CropRect::clamp(left, top, box_w, box_h, pane)
+        let left = (f32::from(crop.0.x_bp.min(10_000)) / 10_000.0) * w - pad_x;
+        let top = (f32::from(crop.0.y_bp.min(10_000)) / 10_000.0) * h - pad_y;
+        let box_w = (f32::from(crop.0.width_bp.min(10_000)) / 10_000.0) * w + pad_x * 2.0;
+        let box_h = (f32::from(crop.0.height_bp.min(10_000)) / 10_000.0) * h + pad_y * 2.0;
+        Self::clamp(left, top, box_w, box_h, pane)
     }
 }
 
 struct ContextMarkerPainter<'a> {
+    img: RgbaImage,
     region: &'a VisualRegion,
     number: u32,
 }
 
-impl ContextMarkerPainter<'_> {
-    fn render_and_save(
-        &self,
-        raw_png: &[u8],
-        annotation_id: &str,
-        output_dir: &Path,
-    ) -> Option<(String, String)> {
-        let decoded = image::load_from_memory_with_format(raw_png, ImageFormat::Png)
-            .ok()?
-            .to_rgba8();
-        let (pw, ph) = decoded.dimensions();
-        if pw == 0 || ph == 0 {
-            return None;
-        }
-        let crop_rect = RegionCrop(self.region).local_crop(Size::from((pw, ph)));
-        let tight =
-            imageops::crop_imm(&decoded, crop_rect.x, crop_rect.y, crop_rect.w, crop_rect.h)
-                .to_image();
-        let mut annotated = decoded;
-        self.paint(&mut annotated);
-        let safe_id: String = annotation_id
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '_'
+impl From<ContextMarkerPainter<'_>> for RgbaImage {
+    fn from(mut painter: ContextMarkerPainter<'_>) -> Self {
+        let (w, h) = painter.img.dimensions();
+        let (iw, ih) = (w as i32, h as i32);
+        let x0 =
+            ((f32::from(painter.region.x_bp.min(10_000)) / 10_000.0) * w as f32).round() as i32;
+        let y0 =
+            ((f32::from(painter.region.y_bp.min(10_000)) / 10_000.0) * h as f32).round() as i32;
+        if painter.region.width_bp > 0 && painter.region.height_bp > 0 {
+            let bw = ((f32::from(painter.region.width_bp.min(10_000)) / 10_000.0) * w as f32)
+                .round()
+                .max(8.0) as i32;
+            let bh = ((f32::from(painter.region.height_bp.min(10_000)) / 10_000.0) * h as f32)
+                .round()
+                .max(8.0) as i32;
+            for t in 0..3 {
+                for px in (x0 - t)..=(x0 + bw + t) {
+                    for py in [y0 - t, y0 + bh + t] {
+                        if px >= 0 && px < iw && py >= 0 && py < ih {
+                            painter.img.put_pixel(px as u32, py as u32, ACCENT);
+                        }
+                    }
                 }
-            })
-            .collect();
-        let crop_path = output_dir.join(format!("{safe_id}-crop.png"));
-        let context_path = output_dir.join(format!("{safe_id}-context.png"));
-        for (img, path) in [(&tight, &crop_path), (&annotated, &context_path)] {
-            let size = Size::from((Size::from((img.width(), img.height())), MAX_CONTEXT_EDGE));
-            let dynimg = DynamicImage::ImageRgba8(img.clone());
-            let scaled = if (size.width, size.height) == (img.width(), img.height()) {
-                dynimg
-            } else {
-                dynimg.resize_exact(size.width, size.height, FilterType::Lanczos3)
-            };
-            let mut buf = Cursor::new(Vec::new());
-            scaled.write_to(&mut buf, ImageFormat::Png).ok()?;
-            vmux_path::AtomicFile::write_with_mode(path, &buf.into_inner(), 0o644).ok()?;
-        }
-        Some((
-            crop_path.to_string_lossy().into_owned(),
-            context_path.to_string_lossy().into_owned(),
-        ))
-    }
-
-    fn paint(&self, img: &mut RgbaImage) {
-        let (w, h) = img.dimensions();
-        let x0 = ((f32::from(self.region.x_bp.min(10_000)) / 10_000.0) * w as f32).round() as i32;
-        let y0 = ((f32::from(self.region.y_bp.min(10_000)) / 10_000.0) * h as f32).round() as i32;
-        let mut raster = PixelRasterizer(img);
-        if self.region.width_bp > 0 && self.region.height_bp > 0 {
-            let bw = ((f32::from(self.region.width_bp.min(10_000)) / 10_000.0) * w as f32)
-                .round()
-                .max(8.0) as i32;
-            let bh = ((f32::from(self.region.height_bp.min(10_000)) / 10_000.0) * h as f32)
-                .round()
-                .max(8.0) as i32;
-            raster.rect(x0, y0, bw, bh, 3, ACCENT);
+                for py in (y0 - t)..=(y0 + bh + t) {
+                    for px in [x0 - t, x0 + bw + t] {
+                        if px >= 0 && px < iw && py >= 0 && py < ih {
+                            painter.img.put_pixel(px as u32, py as u32, ACCENT);
+                        }
+                    }
+                }
+            }
         }
         let radius = (w.min(h) / 36).clamp(11, 22) as i32;
-        raster.circle(x0, y0, radius + 2, BADGE_RING);
-        raster.circle(x0, y0, radius, ACCENT);
-        raster.number(x0, y0, self.number, (radius / 8).max(1));
-    }
-}
-
-struct PixelRasterizer<'a>(&'a mut RgbaImage);
-
-impl PixelRasterizer<'_> {
-    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, thick: i32, color: Rgba<u8>) {
-        let (iw, ih) = (self.0.width() as i32, self.0.height() as i32);
-        for t in 0..thick {
-            for px in (x - t)..=(x + w + t) {
-                for py in [y - t, y + h + t] {
-                    if px >= 0 && px < iw && py >= 0 && py < ih {
-                        self.0.put_pixel(px as u32, py as u32, color);
-                    }
-                }
-            }
-            for py in (y - t)..=(y + h + t) {
-                for px in [x - t, x + w + t] {
-                    if px >= 0 && px < iw && py >= 0 && py < ih {
-                        self.0.put_pixel(px as u32, py as u32, color);
+        for (r, color) in [(radius + 2, BADGE_RING), (radius, ACCENT)] {
+            let r2 = r * r;
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx * dx + dy * dy <= r2 {
+                        let (px, py) = (x0 + dx, y0 + dy);
+                        if px >= 0 && px < iw && py >= 0 && py < ih {
+                            painter.img.put_pixel(px as u32, py as u32, color);
+                        }
                     }
                 }
             }
         }
-    }
-
-    fn circle(&mut self, cx: i32, cy: i32, r: i32, color: Rgba<u8>) {
-        let (iw, ih) = (self.0.width() as i32, self.0.height() as i32);
-        let r2 = r * r;
-        for dy in -r..=r {
-            for dx in -r..=r {
-                if dx * dx + dy * dy <= r2 {
-                    let (px, py) = (cx + dx, cy + dy);
-                    if px >= 0 && px < iw && py >= 0 && py < ih {
-                        self.0.put_pixel(px as u32, py as u32, color);
-                    }
-                }
-            }
-        }
-    }
-
-    fn number(&mut self, cx: i32, cy: i32, number: u32, scale: i32) {
-        let text = number.to_string();
+        let scale = (radius / 8).max(1);
+        let text = painter.number.to_string();
         let glyphs: Vec<usize> = text
             .bytes()
             .filter_map(|b| b.checked_sub(b'0').map(usize::from))
             .filter(|&d| d < 10)
             .collect();
         let total_w = (glyphs.len() as i32 * 6 - 1).max(0) * scale;
-        let start_x = cx - total_w / 2;
-        let start_y = cy - (7 * scale) / 2;
-        let (iw, ih) = (self.0.width() as i32, self.0.height() as i32);
+        let start_x = x0 - total_w / 2;
+        let start_y = y0 - (7 * scale) / 2;
         for (idx, digit) in glyphs.into_iter().enumerate() {
             let gx = start_x + (idx as i32 * 6) * scale;
             for (row, bits) in DIGITS_5X7[digit].iter().enumerate() {
@@ -270,13 +195,14 @@ impl PixelRasterizer<'_> {
                             let px = gx + col * scale + sx;
                             let py = start_y + row as i32 * scale + sy;
                             if px >= 0 && px < iw && py >= 0 && py < ih {
-                                self.0.put_pixel(px as u32, py as u32, BADGE_RING);
+                                painter.img.put_pixel(px as u32, py as u32, BADGE_RING);
                             }
                         }
                     }
                 }
             }
         }
+        painter.img
     }
 }
 
@@ -316,7 +242,19 @@ fn enqueue(
         .copied()
         .or_else(|| fallback_insets.iter().next().copied())
         .unwrap_or_default();
-    let pane_crop = RegionCrop::pane_rect(size, viewport_inset, scale_f32);
+    let img_w = size.width as f32;
+    let img_h = size.height as f32;
+    let ox = (viewport_inset.left_px.max(0.0) * scale_f32).min(img_w);
+    let oy = (viewport_inset.top_px.max(0.0) * scale_f32).min(img_h);
+    let rx = (viewport_inset.right_px.max(0.0) * scale_f32).min(img_w);
+    let by = (viewport_inset.bottom_px.max(0.0) * scale_f32).min(img_h);
+    let pane_crop = CropRect::clamp(
+        ox,
+        oy,
+        (img_w - ox - rx).max(1.0),
+        (img_h - oy - by).max(1.0),
+        size,
+    );
     let output_dir = state
         .store_root
         .clone()
@@ -370,11 +308,52 @@ fn apply(
             continue;
         };
         let fallback_crop = PathBuf::from(&captured.path).to_string_lossy().into_owned();
-        let rendered = ContextMarkerPainter {
-            region: &region,
-            number,
-        }
-        .render_and_save(&captured.png, &annotation_id, &output_dir);
+        let rendered = (|| -> Option<(String, String)> {
+            let decoded = image::load_from_memory_with_format(&captured.png, ImageFormat::Png)
+                .ok()?
+                .to_rgba8();
+            let (pw, ph) = decoded.dimensions();
+            if pw == 0 || ph == 0 {
+                return None;
+            }
+            let crop_rect = CropRect::from(RegionCrop(&region, Size::from((pw, ph))));
+            let tight =
+                imageops::crop_imm(&decoded, crop_rect.x, crop_rect.y, crop_rect.w, crop_rect.h)
+                    .to_image();
+            let annotated = RgbaImage::from(ContextMarkerPainter {
+                img: decoded,
+                region: &region,
+                number,
+            });
+            let safe_id: String = annotation_id
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let crop_path = output_dir.join(format!("{safe_id}-crop.png"));
+            let context_path = output_dir.join(format!("{safe_id}-context.png"));
+            for (img, path) in [(&tight, &crop_path), (&annotated, &context_path)] {
+                let size = Size::from((Size::from((img.width(), img.height())), MAX_CONTEXT_EDGE));
+                let dynimg = DynamicImage::ImageRgba8(img.clone());
+                let scaled = if (size.width, size.height) == (img.width(), img.height()) {
+                    dynimg
+                } else {
+                    dynimg.resize_exact(size.width, size.height, FilterType::Lanczos3)
+                };
+                let mut buf = Cursor::new(Vec::new());
+                scaled.write_to(&mut buf, ImageFormat::Png).ok()?;
+                vmux_path::AtomicFile::write_with_mode(path, &buf.into_inner(), 0o644).ok()?;
+            }
+            Some((
+                crop_path.to_string_lossy().into_owned(),
+                context_path.to_string_lossy().into_owned(),
+            ))
+        })();
         let (crop_path, context_path) = match rendered {
             Some((crop, context)) => (crop, Some(context)),
             None => (fallback_crop, None),
@@ -402,6 +381,7 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use vmux_api::annotation::AnnotationCreateRequest;
     use vmux_capture::screenshots::CapturedScreenshot;
     use vmux_ecs::UiEvent;
@@ -417,19 +397,9 @@ mod tests {
             crop_path: None,
             context_path: None,
         };
-        let pin_crop = RegionCrop(&pin).local_crop(image);
+        let pin_crop = CropRect::from(RegionCrop(&pin, image));
         assert_eq!(pin_crop.w, 240);
         assert_eq!(pin_crop.h, 144);
-
-        let inset = AnnotationViewportInset {
-            left_px: 200.0,
-            top_px: 50.0,
-            right_px: 0.0,
-            bottom_px: 0.0,
-        };
-        let pane = RegionCrop::pane_rect(image, inset, 1.0);
-        assert_eq!(pane.x, 200);
-        assert_eq!(pane.y, 50);
 
         let edge_box = VisualRegion {
             x_bp: 9000,
@@ -439,7 +409,7 @@ mod tests {
             crop_path: None,
             context_path: None,
         };
-        let box_crop = RegionCrop(&edge_box).local_crop(image);
+        let box_crop = CropRect::from(RegionCrop(&edge_box, image));
         assert!(box_crop.x + box_crop.w <= image.width);
         assert!(box_crop.y + box_crop.h <= image.height);
     }

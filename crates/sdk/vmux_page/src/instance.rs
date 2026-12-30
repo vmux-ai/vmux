@@ -26,10 +26,12 @@ impl Instance {
             scope.provide(value);
         })))
     }
+}
 
-    pub(crate) fn provide_to(self, dom: &VirtualDom) -> Contexts {
-        let contexts = Contexts::default();
-        if let Some(provide) = self.0 {
+impl From<(Instance, &VirtualDom)> for Contexts {
+    fn from((instance, dom): (Instance, &VirtualDom)) -> Self {
+        let contexts = Self::default();
+        if let Some(provide) = instance.0 {
             provide(PageScope(dom, &contexts));
         }
         contexts
@@ -37,15 +39,7 @@ impl Instance {
 }
 
 #[derive(Default)]
-pub(crate) struct Contexts(RefCell<Vec<Replay>>);
-
-impl Contexts {
-    pub(crate) fn provide_to(&self, dom: &VirtualDom) {
-        for provide in self.0.borrow().iter() {
-            provide(dom);
-        }
-    }
-}
+pub(crate) struct Contexts(pub(crate) RefCell<Vec<Replay>>);
 
 pub struct PageScope<'a>(&'a VirtualDom, &'a Contexts);
 

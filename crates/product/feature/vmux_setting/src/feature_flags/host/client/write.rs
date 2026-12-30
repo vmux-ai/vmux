@@ -6,7 +6,7 @@ use vmux_ecs::{Operation, OperationState};
 use vmux_http::Method;
 use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
 
-use crate::feature_flags::administration::{self, Snapshot};
+use crate::feature_flags::administration;
 use vmux_flag::flag::LegacyBoolean;
 
 use super::{Discard, Publish, Review, Rollback, Save, SnapshotOutcome, SubmittedOwner};
@@ -67,38 +67,67 @@ fn submit_save(
             entity,
             Lane::Long,
             move |_| {
-                let result = (|| {
-                    let body = if client.schema == 1 {
-                        let mut changes = BTreeMap::new();
-                        for (key, configuration) in &request.changes {
-                            changes.insert(
-                                key.clone(),
-                                LegacyBoolean::try_from(configuration)
-                                    .map_err(|_| "features-typed-unavailable")?
-                                    .0,
-                            );
-                        }
-                        serde_json::to_vec(&administration::Save {
-                            operation_id: String::new(),
-                            draft_id: request.draft_id.clone(),
-                            expected_revision: request.expected_revision,
-                            base_revision: request.base_revision,
-                            changes,
-                        })
-                    } else {
-                        serde_json::to_vec(&request)
+                let body = if client.schema == 1 {
+                    let mut changes = BTreeMap::new();
+                    for (key, configuration) in &request.changes {
+                        let Ok(value) = LegacyBoolean::try_from(configuration) else {
+                            return SnapshotOutcome(Some(Err("features-typed-unavailable".into())));
+                        };
+                        changes.insert(key.clone(), value.0);
                     }
-                    .map_err(|error| error.to_string())?;
-                    let url = client.draft_url("/v1/flags/draft", &request.draft_id)?;
-                    let method = if client.schema == 1 {
-                        Method::POST
+                    serde_json::to_vec(&administration::Save {
+                        operation_id: String::new(),
+                        draft_id: request.draft_id.clone(),
+                        expected_revision: request.expected_revision,
+                        base_revision: request.base_revision,
+                        changes,
+                    })
+                } else {
+                    serde_json::to_vec(&request)
+                }
+                .map_err(|error| error.to_string());
+                let body = match body {
+                    Ok(body) => body,
+                    Err(error) => return SnapshotOutcome(Some(Err(error))),
+                };
+                let valid_id = !request.draft_id.is_empty()
+                    && request.draft_id.len() <= 128
+                    && !matches!(request.draft_id.as_str(), "." | "..")
+                    && request.draft_id.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                    });
+                let url = if !valid_id {
+                    Err("invalid draft identifier".into())
+                } else if client.schema == 1 {
+                    client
+                        .url
+                        .join("/v1/flags/draft")
+                        .map_err(|error| error.to_string())
+                } else {
+                    let mut url = client.url.clone();
+                    let updated = if let Ok(mut segments) = url.path_segments_mut() {
+                        segments.clear();
+                        segments.push("v1");
+                        segments.push("flag-environments");
+                        segments.push(&client.environment);
+                        segments.push("drafts");
+                        segments.push(&request.draft_id);
+                        true
                     } else {
-                        Method::PUT
+                        false
                     };
-                    let bytes = client.request_url(method, url, Some(body))?;
-                    Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
-                })();
-                SnapshotOutcome(Some(result))
+                    if updated {
+                        Ok(url)
+                    } else {
+                        Err("invalid administration endpoint url".into())
+                    }
+                };
+                let method = if client.schema == 1 {
+                    Method::POST
+                } else {
+                    Method::PUT
+                };
+                SnapshotOutcome::from((&client, method, url, Some(body)))
             },
         ))
         .0
@@ -149,16 +178,20 @@ fn submit_review(
             entity,
             Lane::Long,
             move |_| {
-                let result = (|| {
-                    if client.schema == 1 {
-                        request.operation_id.clear();
-                    }
-                    let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-                    let path = client.path("/v1/flags/review", "/review");
-                    let bytes = client.request(Method::POST, &path, Some(body))?;
-                    Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
-                })();
-                SnapshotOutcome(Some(result))
+                if client.schema == 1 {
+                    request.operation_id.clear();
+                }
+                let body = match serde_json::to_vec(&request) {
+                    Ok(body) => body,
+                    Err(error) => return SnapshotOutcome(Some(Err(error.to_string()))),
+                };
+                let path = if client.schema == 1 {
+                    "/v1/flags/review".to_string()
+                } else {
+                    format!("/v1/flag-environments/{}/review", client.environment)
+                };
+                let url = client.url.join(&path).map_err(|error| error.to_string());
+                SnapshotOutcome::from((&client, Method::POST, url, Some(body)))
             },
         ))
         .0
@@ -209,13 +242,17 @@ fn submit_publish(
             entity,
             Lane::Long,
             move |_| {
-                let result = (|| {
-                    let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-                    let path = client.path("/v1/flags/publish", "/publish");
-                    let bytes = client.request(Method::POST, &path, Some(body))?;
-                    Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
-                })();
-                SnapshotOutcome(Some(result))
+                let body = match serde_json::to_vec(&request) {
+                    Ok(body) => body,
+                    Err(error) => return SnapshotOutcome(Some(Err(error.to_string()))),
+                };
+                let path = if client.schema == 1 {
+                    "/v1/flags/publish".to_string()
+                } else {
+                    format!("/v1/flag-environments/{}/publish", client.environment)
+                };
+                let url = client.url.join(&path).map_err(|error| error.to_string());
+                SnapshotOutcome::from((&client, Method::POST, url, Some(body)))
             },
         ))
         .0
@@ -266,21 +303,51 @@ fn submit_discard(
             entity,
             Lane::Long,
             move |_| {
-                let result = (|| {
-                    if client.schema == 1 {
-                        request.operation_id.clear();
-                    }
-                    let url = client.draft_url("/v1/flags/discard", &request.draft_id)?;
-                    let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-                    let method = if client.schema == 1 {
-                        Method::POST
+                if client.schema == 1 {
+                    request.operation_id.clear();
+                }
+                let body = match serde_json::to_vec(&request) {
+                    Ok(body) => body,
+                    Err(error) => return SnapshotOutcome(Some(Err(error.to_string()))),
+                };
+                let valid_id = !request.draft_id.is_empty()
+                    && request.draft_id.len() <= 128
+                    && !matches!(request.draft_id.as_str(), "." | "..")
+                    && request.draft_id.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                    });
+                let url = if !valid_id {
+                    Err("invalid draft identifier".into())
+                } else if client.schema == 1 {
+                    client
+                        .url
+                        .join("/v1/flags/discard")
+                        .map_err(|error| error.to_string())
+                } else {
+                    let mut url = client.url.clone();
+                    let updated = if let Ok(mut segments) = url.path_segments_mut() {
+                        segments.clear();
+                        segments.push("v1");
+                        segments.push("flag-environments");
+                        segments.push(&client.environment);
+                        segments.push("drafts");
+                        segments.push(&request.draft_id);
+                        true
                     } else {
-                        Method::DELETE
+                        false
                     };
-                    let bytes = client.request_url(method, url, Some(body))?;
-                    Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
-                })();
-                SnapshotOutcome(Some(result))
+                    if updated {
+                        Ok(url)
+                    } else {
+                        Err("invalid administration endpoint url".into())
+                    }
+                };
+                let method = if client.schema == 1 {
+                    Method::POST
+                } else {
+                    Method::DELETE
+                };
+                SnapshotOutcome::from((&client, method, url, Some(body)))
             },
         ))
         .0
@@ -331,13 +398,17 @@ fn submit_rollback(
             entity,
             Lane::Long,
             move |_| {
-                let result = (|| {
-                    let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-                    let path = client.path("/v1/flags/rollback", "/rollback");
-                    let bytes = client.request(Method::POST, &path, Some(body))?;
-                    Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
-                })();
-                SnapshotOutcome(Some(result))
+                let body = match serde_json::to_vec(&request) {
+                    Ok(body) => body,
+                    Err(error) => return SnapshotOutcome(Some(Err(error.to_string()))),
+                };
+                let path = if client.schema == 1 {
+                    "/v1/flags/rollback".to_string()
+                } else {
+                    format!("/v1/flag-environments/{}/rollback", client.environment)
+                };
+                let url = client.url.join(&path).map_err(|error| error.to_string());
+                SnapshotOutcome::from((&client, Method::POST, url, Some(body)))
             },
         ))
         .0

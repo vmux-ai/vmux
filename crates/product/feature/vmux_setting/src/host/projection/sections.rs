@@ -44,15 +44,26 @@ pub(super) struct SectionProjector<'a> {
     pub(super) items_out: Vec<SettingsRenderItem>,
 }
 
-impl<'a> SectionProjector<'a> {
-    pub(super) fn build_state(
-        settings: &Map<String, Value>,
-        baseline: &Map<String, Value>,
-        schema: &SettingsSchema,
-        status: &UpdateCheckStatus,
-        locale: &Locale,
-        view: &SettingsViewState,
-    ) -> SettingsUiState {
+impl
+    From<(
+        &Map<String, Value>,
+        &Map<String, Value>,
+        &SettingsSchema,
+        &UpdateCheckStatus,
+        &Locale,
+        &SettingsViewState,
+    )> for SettingsUiState
+{
+    fn from(
+        (settings, baseline, schema, status, locale, view): (
+            &Map<String, Value>,
+            &Map<String, Value>,
+            &SettingsSchema,
+            &UpdateCheckStatus,
+            &Locale,
+            &SettingsViewState,
+        ),
+    ) -> Self {
         let defaults = Value::Object(baseline.clone());
         let mut projector = SectionProjector {
             settings,
@@ -64,30 +75,32 @@ impl<'a> SectionProjector<'a> {
             fields_out: Vec::new(),
             items_out: Vec::new(),
         };
-        let mut sections = projector.project_sections();
+        let mut sections = Vec::from(&mut projector);
         let query = view.query.trim().to_lowercase();
         if !query.is_empty() {
             sections.retain(|section| section.search_text.contains(&query));
         }
-        SettingsUiState {
+        Self {
             query: view.query.clone(),
             sections,
             fields: projector.fields_out,
             items: projector.items_out,
         }
     }
+}
 
-    pub(super) fn project_sections(&mut self) -> Vec<SettingsSection> {
+impl From<&mut SectionProjector<'_>> for Vec<SettingsSection> {
+    fn from(projector: &mut SectionProjector<'_>) -> Self {
         let mut sections = Vec::new();
         let mut consumed = HashSet::new();
-        for spec in &self.schema.sections {
+        for spec in &projector.schema.sections {
             if let Some(section) =
-                SchemaSectionProjection::from((&mut *self, spec, &mut consumed)).0
+                SchemaSectionProjection::from((&mut *projector, spec, &mut consumed)).0
             {
                 sections.push(section);
             }
         }
-        sections.extend(UnclaimedSectionList::from((self, &consumed)).0);
+        sections.extend(UnclaimedSectionList::from((projector, &consumed)).0);
         sections
     }
 }

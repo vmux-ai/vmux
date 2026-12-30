@@ -22,7 +22,7 @@ pub(super) fn RenderFields(
     rsx! {
         div { class: "flex flex-col divide-y divide-border",
             for field_id in fields {
-                if let Some(field) = catalog.field(field_id) {
+                if let Some(field) = catalog.fields.get(field_id.0 as usize).cloned() {
                     FieldView {
                         key: "{field.path}",
                         field,
@@ -297,7 +297,10 @@ fn BindingRow(index: usize, row: SettingsBindingRow) -> Element {
 
 #[component]
 fn ArrayBody(items: Vec<SettingsRenderItemId>, catalog: SettingsRenderCatalog) -> Element {
-    let Some(first) = items.first().and_then(|id| catalog.item(*id)) else {
+    let Some(first) = items
+        .first()
+        .and_then(|id| catalog.items.get(id.0 as usize).cloned())
+    else {
         return rsx! {
             div { class: "px-3 py-4 text-center text-xs text-muted-foreground",
                 {translate("settings-empty")}
@@ -308,7 +311,9 @@ fn ArrayBody(items: Vec<SettingsRenderItemId>, catalog: SettingsRenderCatalog) -
         return rsx! {
             div { class: "flex flex-col gap-1",
                 for (index, item_id) in items.into_iter().enumerate() {
-                    if let Some(SettingsRenderItem::Value { text }) = catalog.item(item_id) {
+                    if let Some(SettingsRenderItem::Value { text }) =
+                        catalog.items.get(item_id.0 as usize).cloned()
+                    {
                         div { key: "{index}", class: "border-b border-foreground/[0.06] px-1 py-1.5 font-mono text-[11px] text-foreground last:border-b-0",
                             "{text}"
                         }
@@ -320,7 +325,9 @@ fn ArrayBody(items: Vec<SettingsRenderItemId>, catalog: SettingsRenderCatalog) -
     rsx! {
         div { class: "flex flex-col gap-3",
             for (index, item_id) in items.into_iter().enumerate() {
-                if let Some(SettingsRenderItem::Object { title, fields }) = catalog.item(item_id) {
+                if let Some(SettingsRenderItem::Object { title, fields }) =
+                    catalog.items.get(item_id.0 as usize).cloned()
+                {
                     ArrayItemCard { key: "{index}", title, fields, catalog: catalog.clone() }
                 }
             }
