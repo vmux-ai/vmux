@@ -14,7 +14,7 @@ use super::Scope;
 use super::Staging;
 use super::Verify;
 use super::Witness;
-use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter, ReplyRow};
+use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter};
 use super::state::Complete;
 use super::state::Failed;
 use super::state::Owner;
@@ -83,9 +83,9 @@ impl bevy_app::Plugin for DeliverPlugin {
 
 fn verify_desktop(
     mut requests: Query<(Entity, &Scope, &mut Phase, &Bundle, Has<Verify>), ActiveRequest>,
-    paths: Query<ReplyRow<PathMetadata>, With<Received>>,
-    files: Query<ReplyRow<FileBytes>, With<Received>>,
-    hashes: Query<ReplyRow<Fingerprint>, With<Received>>,
+    paths: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
+    files: Query<(Entity, &Owner, &Purpose, &FileBytes), With<Received>>,
+    hashes: Query<(Entity, &Owner, &Purpose, &Fingerprint), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
     mut commands: Commands,
@@ -167,10 +167,10 @@ fn verify_desktop(
 }
 
 fn extract_certificate(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    directories: Query<ReplyRow<TemporaryDirectory>, With<Received>>,
+    directories: Query<(Entity, &Owner, &Purpose, &TemporaryDirectory), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
@@ -225,7 +225,7 @@ fn cleanup_keychain(
         With<Desktop>,
     >,
     guards: Query<(&CleanupPhase, Option<&RecoveryFailure>), With<KeychainScope>>,
-    paths: Query<ReplyRow<PathMetadata>, With<Received>>,
+    paths: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     flights: Query<(&Witness, &Flight)>,
     mut commands: Commands,
@@ -390,7 +390,7 @@ fn publish_desktop(
         )>,
     >,
     contexts: Query<(&Checkout, Option<&Lease>)>,
-    entries: Query<ReplyRow<DirectoryEntries>, With<Received>>,
+    entries: Query<(Entity, &Owner, &Purpose, &DirectoryEntries), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {

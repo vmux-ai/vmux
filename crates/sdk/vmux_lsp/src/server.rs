@@ -108,10 +108,8 @@ pub struct StopServer {
 #[derive(Component)]
 struct Starting(Entity);
 
-type RootChanges = (With<Root>, Changed<Cwd>);
-
 fn reset(
-    roots: Populated<(Entity, Ref<Cwd>), RootChanges>,
+    roots: Populated<(Entity, Ref<Cwd>), (With<Root>, Changed<Cwd>)>,
     servers: Query<(Entity, &ChildOf), With<Server>>,
     mut commands: Commands,
 ) {
@@ -243,11 +241,9 @@ fn accept(
     }
 }
 
-type StartingServers = (With<Server>, With<Starting>);
-
 fn finish(
     mut completed: Populated<(Entity, &LaunchTicket, &mut ServerCompleted, &OperationState)>,
-    servers: Query<(&ServerKey, &ChildOf, &Starting), StartingServers>,
+    servers: Query<(&ServerKey, &ChildOf, &Starting), (With<Server>, With<Starting>)>,
     roots: Query<&Cwd, With<Root>>,
     mut commands: Commands,
 ) {

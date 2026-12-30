@@ -13,16 +13,36 @@ use super::{
     OperationSet, Session, ValidatedOffer,
 };
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum OperationPhase {
+    Hello,
+    Offer,
+    Withdraw,
+}
+
 pub(super) struct OperationPlugin;
 
 impl bevy_app::Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (hello, ApplyDeferred, offer, ApplyDeferred, withdraw)
+            (
+                OperationPhase::Hello,
+                OperationPhase::Offer,
+                OperationPhase::Withdraw,
+            )
                 .chain()
                 .in_set(OperationSet),
-        );
+        )
+        .add_systems(
+            Update,
+            (hello, ApplyDeferred).chain().in_set(OperationPhase::Hello),
+        )
+        .add_systems(
+            Update,
+            (offer, ApplyDeferred).chain().in_set(OperationPhase::Offer),
+        )
+        .add_systems(Update, withdraw.in_set(OperationPhase::Withdraw));
     }
 }
 

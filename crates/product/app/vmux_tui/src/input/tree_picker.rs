@@ -1,17 +1,12 @@
 use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_layout::pane::{DismissDisplayPanesRequest, SelectPaneIndexRequest};
-use vmux_layout::tab::{JumpToNodeRequest, RenameTabRequest};
+use vmux_layout::tab::JumpToNodeRequest;
 
 use crate::framework::TuiKeyEvent;
 use crate::input::{CsiInput, RawKeyInput};
-use crate::session::{FindWindowModal, RenameTabModal, TreePickerModal, TuiDisplay};
-use crate::world::{
-    FindWindowEntry, PowerOverlayState, TreeEntry, TreeEntryKind, WorkspaceTreeQuery,
-    WorkspaceWindowQuery,
-};
+use crate::session::{FindWindowModal, TreePickerModal};
+use crate::world::{FindWindowEntry, TreeEntry, TreeEntryKind};
 
 #[derive(Clone, Copy)]
 struct ModalKeyInput<'a>(&'a [u8]);
@@ -97,10 +92,10 @@ impl From<TreeToggle<'_>> for () {
 }
 
 #[derive(Clone, Copy)]
-struct TreePickerStep {
-    consumed: usize,
-    close: bool,
-    jump: Option<JumpToNodeRequest>,
+pub(crate) struct TreePickerStep {
+    pub(crate) consumed: usize,
+    pub(crate) close: bool,
+    pub(crate) jump: Option<JumpToNodeRequest>,
 }
 
 impl From<(&[u8], &mut TreePickerModal, &[TreeEntry])> for TreePickerStep {
@@ -198,10 +193,10 @@ impl From<(&[u8], &mut TreePickerModal, &[TreeEntry])> for TreePickerStep {
 }
 
 #[derive(Clone, Copy)]
-struct FindWindowStep {
-    consumed: usize,
-    close: bool,
-    jump: Option<JumpToNodeRequest>,
+pub(crate) struct FindWindowStep {
+    pub(crate) consumed: usize,
+    pub(crate) close: bool,
+    pub(crate) jump: Option<JumpToNodeRequest>,
 }
 
 impl From<(&[u8], &mut FindWindowModal, &[FindWindowEntry])> for FindWindowStep {
@@ -292,10 +287,10 @@ impl From<(&[u8], &mut FindWindowModal, &[FindWindowEntry])> for FindWindowStep 
 }
 
 #[derive(Clone, Copy)]
-struct RenameTabStep {
-    consumed: usize,
-    close: bool,
-    commit: bool,
+pub(crate) struct RenameTabStep {
+    pub(crate) consumed: usize,
+    pub(crate) close: bool,
+    pub(crate) commit: bool,
 }
 
 impl From<(&[u8], &mut String)> for RenameTabStep {
@@ -339,87 +334,5 @@ impl From<(&[u8], &mut String)> for RenameTabStep {
             close,
             commit,
         }
-    }
-}
-
-#[derive(SystemParam)]
-pub(crate) struct PowerModalInput<'w, 's> {
-    power: PowerOverlayState<'w, 's>,
-    select_pane_index: MessageWriter<'w, SelectPaneIndexRequest>,
-    dismiss_display_panes: MessageWriter<'w, DismissDisplayPanesRequest>,
-    rename_tabs: Query<'w, 's, (Entity, &'static mut RenameTabModal)>,
-    tree_pickers: Query<'w, 's, (Entity, &'static mut TreePickerModal)>,
-    find_windows: Query<'w, 's, (Entity, &'static mut FindWindowModal)>,
-    commands: Commands<'w, 's>,
-}
-
-impl PowerModalInput<'_, '_> {
-    pub(crate) fn handle(&mut self, bytes: &[u8], display: &mut TuiDisplay) -> Option<usize> {
-        if self.power.active_display_panes().is_some() {
-            let (byte, consumed) = match Option::<(u8, usize)>::from(CsiInput(bytes)) {
-                Some(decoded) => decoded,
-                None => match Option::<usize>::from(CsiInput(bytes)) {
-                    Some(len) => (0, len),
-                    None => (*bytes.first()?, 1),
-                },
-            };
-            if byte.is_ascii_digit() {
-                self.select_pane_index.write(SelectPaneIndexRequest {
-                    index: usize::from(byte - b'0'),
-                });
-            } else {
-                self.dismiss_display_panes.write(DismissDisplayPanesRequest);
-            }
-            display.full_clear = true;
-            return Some(consumed);
-        }
-        if let Ok((entity, mut modal)) = self.rename_tabs.single_mut() {
-            let step = RenameTabStep::from((bytes, &mut modal.draft));
-            if step.commit {
-                let trimmed = modal.draft.trim().to_owned();
-                if !trimmed.is_empty() {
-                    self.commands.write_message(RenameTabRequest {
-                        tab: Some(modal.tab.to_bits().to_string()),
-                        name: Some(trimmed),
-                    });
-                }
-            }
-            if step.close {
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-            }
-            display.full_clear = true;
-            return Some(step.consumed);
-        }
-        if let Ok((entity, mut modal)) = self.tree_pickers.single_mut() {
-            let entries = Vec::<TreeEntry>::from(WorkspaceTreeQuery(&self.power, &modal.collapsed));
-            let step = TreePickerStep::from((bytes, &mut *modal, entries.as_slice()));
-            if let Some(jump) = step.jump {
-                self.commands.write_message(jump);
-            }
-            if step.close {
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-            }
-            display.full_clear = true;
-            return Some(step.consumed);
-        }
-        if let Ok((entity, mut modal)) = self.find_windows.single_mut() {
-            let entries = Vec::<FindWindowEntry>::from(WorkspaceWindowQuery(
-                &self.power,
-                modal.query.as_str(),
-            ));
-            let step = FindWindowStep::from((bytes, &mut *modal, entries.as_slice()));
-            if let Some(jump) = step.jump {
-                self.commands.write_message(jump);
-            }
-            if step.close {
-                self.commands.entity(entity).try_despawn();
-                display.modal_closed = true;
-            }
-            display.full_clear = true;
-            return Some(step.consumed);
-        }
-        None
     }
 }

@@ -2,10 +2,12 @@ use super::Bundle;
 use super::DecideStep;
 use super::Identifier;
 use super::Mach;
+use super::Scope;
 use super::SignTarget;
 use super::Signed;
 use super::Signing;
 use super::queries::{CaptureRequest, IoRequest};
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
@@ -39,13 +41,13 @@ impl bevy_app::Plugin for CodesignPlugin {
 }
 
 fn scan_signatures(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<&Checkout>,
     bundles: Query<&Bundle>,
     directories: Query<(Entity, &Cwd, &ChildOf), (With<Signing>, Without<Scanned>)>,
     started: Query<(), With<SignaturesStarted>>,
-    entries: Query<super::queries::ReplyRow<DirectoryEntries>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    entries: Query<(Entity, &Owner, &Purpose, &DirectoryEntries), With<super::state::Received>>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -128,12 +130,12 @@ fn scan_signatures(
 struct SignaturesStarted;
 
 fn inspect_signatures(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     files: Query<(Entity, &Cwd, &ChildOf), With<Mach>>,
-    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<super::state::Received>>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -236,14 +238,14 @@ fn inspect_signatures(
 }
 
 fn sign(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     targets: Query<
         (Entity, &Cwd, &Identifier, &Order, &ChildOf),
         (With<SignTarget>, Without<Signed>),
     >,
-    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<super::state::Received>>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {

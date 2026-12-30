@@ -210,14 +210,16 @@ struct Poll {
 #[derive(Component)]
 struct Observation(RunState);
 
-type RootData = (
-    Entity,
-    &'static mut Stage,
-    &'static Endpoint,
-    &'static Requested,
-    &'static Deadline,
-    &'static mut Sequence,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct RootData {
+    entity: Entity,
+    stage: &'static mut Stage,
+    endpoint: &'static Endpoint,
+    requested: &'static Requested,
+    deadline: &'static Deadline,
+    sequence: &'static mut Sequence,
+}
 
 #[derive(QueryData)]
 struct EntryView {
@@ -235,12 +237,13 @@ struct EntryView {
     parent: &'static ChildOf,
 }
 
-type ObservationRow = (
-    Option<&'static Observation>,
-    Option<&'static ReadError>,
-    Option<&'static Poll>,
-    Option<&'static Failure>,
-);
+#[derive(QueryData)]
+struct ObservationRow {
+    observation: Option<&'static Observation>,
+    read_error: Option<&'static ReadError>,
+    poll: Option<&'static Poll>,
+    failure: Option<&'static Failure>,
+}
 
 #[derive(Clone, Copy)]
 struct RetryableReadError(bool);

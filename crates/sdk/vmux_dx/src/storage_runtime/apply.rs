@@ -71,13 +71,15 @@ fn collect_removals(
     metadata_receipts: Query<(Entity, &Root, &Purpose, &PathMetadata)>,
     mut commands: Commands,
 ) {
-    for (entity, _, captured, phase) in &mut requests {
-        if *phase != Phase::Removing {
+    for request in &mut requests {
+        if *request.phase != Phase::Removing {
             continue;
         }
-        let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
+        let entity = request.entity;
+        let Ok(fact) = facts.get(request.captured.root) else {
             continue;
         };
+        let checkout = fact.checkout;
         for (receipt, root, purpose, _) in &done_receipts {
             if root.0 != entity {
                 continue;
@@ -192,9 +194,10 @@ fn remove(
         if *phase != Phase::Removing || pending.iter().any(|root| root.0 == entity) {
             continue;
         }
-        let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let checkout = fact.checkout;
         let apply = match request.kind {
             RequestKind::Clean => request.apply,
             RequestKind::Preflight | RequestKind::Finish => true,

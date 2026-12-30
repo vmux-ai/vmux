@@ -118,7 +118,7 @@ fn push(
         return;
     };
     let cef_e = target.entity;
-    let Some(host_window) = projection.layout.hierarchy.get(cef_e) else {
+    let Some(host_window) = projection.hierarchy.get(cef_e) else {
         return;
     };
     let default_settings = LayoutSettings::default();
@@ -129,7 +129,7 @@ fn push(
         .map(LayoutWindowPadding::from_node)
         .unwrap_or_else(|| LayoutWindowPadding::from(settings));
     let header_open = header_q.iter().any(|(entity, is_open, _)| {
-        is_open && projection.layout.hierarchy.get(entity) == Some(host_window)
+        is_open && projection.hierarchy.get(entity) == Some(host_window)
     });
     let (window_width_px, zen, url_bar_hidden, peek) = windows
         .get(host_window)
@@ -144,7 +144,7 @@ fn push(
         })
         .unwrap_or((0.0, false, false, ZenPeek::default()));
     let header_offsets = header_q.iter().find_map(|(entity, _, computed)| {
-        if projection.layout.hierarchy.get(entity) == Some(host_window) {
+        if projection.hierarchy.get(entity) == Some(host_window) {
             LayoutFixedOffsets::from_node(computed?, window_width_px)
         } else {
             None
@@ -154,7 +154,7 @@ fn push(
     let mut side_sheet_width = ClampedSideSheetWidth::from(settings.side_sheet.width).0;
     for (entity, position, is_open, node) in &side_sheet_q {
         if *position != SideSheetPosition::Left
-            || projection.layout.hierarchy.get(entity) != Some(host_window)
+            || projection.hierarchy.get(entity) != Some(host_window)
         {
             continue;
         }

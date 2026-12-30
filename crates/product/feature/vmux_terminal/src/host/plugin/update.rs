@@ -43,6 +43,12 @@ use crate::{ProcessExited, RetainOnProcessExit, Terminal};
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ServiceSyncSet;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TerminalUpdatePhase {
+    Prepare,
+    Dispatch,
+}
+
 pub(super) struct TerminalUpdatePlugin;
 
 impl Plugin for TerminalUpdatePlugin {
@@ -58,11 +64,23 @@ impl Plugin for TerminalUpdatePlugin {
         .add_message::<CommandLifecycleEvent>()
         .add_message::<OscTitleChanged>()
         .add_message::<vmux_contract::notify::BellReceived>()
+        .configure_sets(
+            Update,
+            (
+                (TerminalUpdatePhase::Prepare, TerminalUpdatePhase::Dispatch)
+                    .chain()
+                    .in_set(ServiceSyncSet),
+                TerminalUpdatePhase::Dispatch
+                    .after(ServiceMessageSet)
+                    .in_set(DomainSet::Command),
+            ),
+        )
         .add_systems(
             Update,
             (
-                publish_service_status,
-                resolve_pending_cwd,
+                (publish_service_status, resolve_pending_cwd)
+                    .chain()
+                    .in_set(TerminalUpdatePhase::Prepare),
                 (
                     (
                         recover_on_service_reconnect,
@@ -76,11 +94,8 @@ impl Plugin for TerminalUpdatePlugin {
                     apply_process_exits,
                     apply_service_errors,
                 )
-                    .after(ServiceMessageSet)
-                    .in_set(DomainSet::Command),
-            )
-                .chain()
-                .in_set(ServiceSyncSet),
+                    .in_set(TerminalUpdatePhase::Dispatch),
+            ),
         );
     }
 }
@@ -408,10 +423,7 @@ fn apply_process_exits(
         if let Ok((mut mode, mut copy_mode, mut shortcut, mut mouse)) =
             terminal_states.get_mut(entity)
         {
-            *mode = TerminalMode::default();
-            *copy_mode = TerminalCopyMode::default();
-            *shortcut = TerminalShortcutState::default();
-            *mouse = TerminalMouseState::default();
+            (*mode, *copy_mode, *shortcut, *mouse) = Default::default();
         }
         let Ok((_, _, child_of, retain_on_exit)) = terminals.get(entity) else {
             continue;

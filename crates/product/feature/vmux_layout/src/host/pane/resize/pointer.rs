@@ -430,23 +430,22 @@ impl ResizeDrag<'_, '_> {
             }
             .max(1.0);
             let delta = (position - drag.start_position) / pair_length * pair_grow;
-            let (previous_grow, next_grow) = super::command::PaneSizer::clamped_pair(
-                drag.previous_grow,
-                drag.next_grow,
-                delta,
-                pair_length,
+            let min = 60.0 / pair_length.max(1.0) * pair_grow;
+            let (mut p, mut n) = (
+                (drag.previous_grow + delta).max(min),
+                (drag.next_grow - delta).max(min),
             );
-            if let Ok(mut node) = self.nodes.get_mut(drag.previous) {
-                node.flex_grow = previous_grow;
+            let adj = p + n;
+            if adj > 0.0 {
+                (p, n) = (p / adj * pair_grow, n / adj * pair_grow);
             }
-            if let Ok(mut node) = self.nodes.get_mut(drag.next) {
-                node.flex_grow = next_grow;
-            }
-            if let Ok(mut size) = self.panes.get_mut(drag.previous) {
-                size.flex_grow = previous_grow;
-            }
-            if let Ok(mut size) = self.panes.get_mut(drag.next) {
-                size.flex_grow = next_grow;
+            for (target, grow) in [(drag.previous, p), (drag.next, n)] {
+                if let Ok(mut node) = self.nodes.get_mut(target) {
+                    node.flex_grow = grow;
+                }
+                if let Ok(mut size) = self.panes.get_mut(target) {
+                    size.flex_grow = grow;
+                }
             }
             return true;
         }

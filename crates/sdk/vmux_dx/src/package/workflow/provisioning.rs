@@ -10,7 +10,7 @@ use super::Password;
 use super::Scope;
 use super::SigningDirectory;
 use super::Staging;
-use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter, ReplyRow};
+use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter};
 use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
@@ -40,7 +40,7 @@ impl bevy_app::Plugin for ProvisioningPlugin {
 
 fn create_staging(
     mut requests: Query<(Entity, &Scope, &mut Phase, Option<&Name>), ActiveRequest>,
-    directories: Query<ReplyRow<TemporaryDirectory>, With<Received>>,
+    directories: Query<(Entity, &Owner, &Purpose, &TemporaryDirectory), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
     mut commands: Commands,
@@ -94,8 +94,8 @@ fn create_staging(
 }
 
 fn provision_keychain(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
-    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     contexts: Query<(CheckoutSettings, Option<&Lease>)>,
     mut commands: Commands,
@@ -169,8 +169,8 @@ fn provision_keychain(
 
 fn prepare_certificate(
     mut requests: Query<(Entity, &Scope, &mut Phase, Option<&GuardRef>), ActiveRequest>,
-    directories: Query<ReplyRow<TemporaryDirectory>, With<Received>>,
-    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    directories: Query<(Entity, &Owner, &Purpose, &TemporaryDirectory), With<Received>>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
     mut commands: Commands,

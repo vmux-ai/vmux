@@ -119,7 +119,7 @@ impl NativeRunner<'_, '_> {
             if self
                 .operations
                 .get(captured.root)
-                .is_ok_and(|(_, _, _, _, _, state)| *state == OperationState::Running)
+                .is_ok_and(|row| *row.state == OperationState::Running)
             {
                 self.commands
                     .entity(captured.root)
@@ -131,18 +131,18 @@ impl NativeRunner<'_, '_> {
             }
             return false;
         }
-        let Ok((_, _, _storage, lease, executable, _)) = self.operations.get(captured.root) else {
+        let Ok(row) = self.operations.get(captured.root) else {
             return false;
         };
         let checkout = checkout.clone();
         let mut environment = settings.0.clone();
-        if let Some(executable) = executable {
+        if let Some(executable) = row.executable {
             environment.set(
                 "VMUX_DX_PROVIDER_EXECUTABLE",
                 executable.path.as_path().as_os_str(),
             );
         }
-        let lease = lease.map(|lease| lease.0.clone());
+        let lease = row.lease.map(|lease| lease.0.clone());
         let sender = self.mailbox.sender.clone();
         let tool_path_tx = self.mailbox.tool_path_tx.clone();
         let artifacts_tx = self.mailbox.artifacts_tx.clone();

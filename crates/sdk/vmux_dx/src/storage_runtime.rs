@@ -377,13 +377,13 @@ fn report_storage(
         if *phase != Phase::Reporting {
             continue;
         }
-        let Ok((_, _, storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
         let Ok(capacity) = capacities.get(entity) else {
             continue;
         };
-        let policy = &storage.policy;
+        let policy = &fact.storage.policy;
         match request.kind {
             RequestKind::Preflight => {
                 if capacity.0 < policy.minimum {

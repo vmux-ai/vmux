@@ -20,25 +20,50 @@ use vmux_ecs::{JobWake, Order, UiEvent};
 
 pub(super) struct RegistrationPollDeadline;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum LifecyclePhase {
+    Reconcile,
+    Toggle,
+    Pair,
+}
+
 pub(super) struct RemoteLifecyclePlugin;
 
 impl Plugin for RemoteLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<RegistrationPollDeadline>::default())
             .add_observer(request)
+            .configure_sets(
+                Update,
+                (
+                    LifecyclePhase::Reconcile,
+                    LifecyclePhase::Toggle,
+                    LifecyclePhase::Pair,
+                )
+                    .chain()
+                    .in_set(RemoteUpdateSet::Lifecycle),
+            )
+            .add_systems(
+                Update,
+                (reconcile, apply_exposure_saved)
+                    .chain()
+                    .in_set(LifecyclePhase::Reconcile),
+            )
+            .add_systems(
+                Update,
+                (begin_enable, disable)
+                    .chain()
+                    .in_set(LifecyclePhase::Toggle),
+            )
             .add_systems(
                 Update,
                 (
-                    reconcile,
-                    apply_exposure_saved,
-                    begin_enable,
-                    disable,
                     apply_prepared_pairing,
                     poll_registration,
                     apply_queried_pairing,
                 )
                     .chain()
-                    .in_set(RemoteUpdateSet::Lifecycle),
+                    .in_set(LifecyclePhase::Pair),
             );
     }
 }

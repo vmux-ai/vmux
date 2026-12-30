@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_reflect::prelude::*;
 use bevy_transform::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
@@ -30,9 +29,11 @@ impl Plugin for PresetPlugin {
         .add_plugins(WorkspaceStoredPlugin::<TabLayoutPreset>::default())
         .add_message::<ApplyLayoutPresetRequest>()
         .add_message::<NextLayoutPresetRequest>()
+        .add_message::<RebuildPreset>()
         .add_systems(
             Update,
-            apply
+            (select, rebuild)
+                .chain()
                 .in_set(LayoutRequestSet::Handle)
                 .in_set(ArrangementSet),
         );
@@ -76,114 +77,19 @@ pub struct ApplyLayoutPresetRequest {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NextLayoutPresetRequest;
 
-#[derive(SystemParam)]
-struct PresetBuilder<'w, 's> {
-    children: Query<'w, 's, &'static Children>,
-    splits: Query<'w, 's, (), With<PaneSplit>>,
-    settings: Query<'w, 's, &'static crate::settings::LayoutSettings>,
-    commands: Commands<'w, 's>,
+#[derive(Message, Clone, Copy)]
+struct RebuildPreset {
+    tab: Entity,
+    preset: PaneLayoutPreset,
 }
 
-impl PresetBuilder<'_, '_> {
-    fn spawn_split(&mut self, parent: Entity, direction: PaneSplitDirection, gap: f32) -> Entity {
-        let mut node = super::PaneSplitNode::from((direction, 1.0, gap)).0;
-        node.min_height = Val::Px(0.0);
-        self.commands
-            .spawn((
-                Pane,
-                PaneSplit { direction },
-                PaneSize { flex_grow: 1.0 },
-                Transform::default(),
-                Visibility::default(),
-                node,
-                LastActivatedAt::now(),
-                ChildOf(parent),
-            ))
-            .id()
-    }
-
-    fn attach_leaf(&mut self, leaf: Entity, parent: Entity, flex_grow: f32) {
-        self.commands.entity(leaf).insert((
-            ChildOf(parent),
-            PaneSize { flex_grow },
-            Node {
-                flex_grow,
-                flex_basis: Val::Px(0.0),
-                align_items: AlignItems::Stretch,
-                justify_content: JustifyContent::Stretch,
-                ..Default::default()
-            },
-        ));
-    }
-
-    fn rebuild(&mut self, tab: Entity, leaves: &[Entity], preset: PaneLayoutPreset) {
-        let gap = self
-            .settings
-            .iter()
-            .next()
-            .map_or(crate::event::PANE_GAP_PX, |s| s.pane.gap);
-        match preset {
-            PaneLayoutPreset::EvenHorizontal | PaneLayoutPreset::EvenVertical => {
-                let dir = if preset == PaneLayoutPreset::EvenHorizontal {
-                    PaneSplitDirection::Row
-                } else {
-                    PaneSplitDirection::Column
-                };
-                let root = self.spawn_split(tab, dir, gap);
-                for &leaf in leaves {
-                    self.attach_leaf(leaf, root, 1.0);
-                }
-            }
-            PaneLayoutPreset::MainHorizontal | PaneLayoutPreset::MainVertical => {
-                let (primary, secondary) = if preset == PaneLayoutPreset::MainHorizontal {
-                    (PaneSplitDirection::Column, PaneSplitDirection::Row)
-                } else {
-                    (PaneSplitDirection::Row, PaneSplitDirection::Column)
-                };
-                let root = self.spawn_split(tab, primary, gap);
-                self.attach_leaf(leaves[0], root, 1.5);
-                if leaves.len() == 2 {
-                    self.attach_leaf(leaves[1], root, 1.0);
-                } else {
-                    let group = self.spawn_split(root, secondary, gap);
-                    for &leaf in &leaves[1..] {
-                        self.attach_leaf(leaf, group, 1.0);
-                    }
-                }
-            }
-            PaneLayoutPreset::Tiled => {
-                let cols = (leaves.len() as f32).sqrt().ceil() as usize;
-                let rows = leaves.len().div_ceil(cols);
-                let dir = if rows <= 1 {
-                    PaneSplitDirection::Row
-                } else {
-                    PaneSplitDirection::Column
-                };
-                let root = self.spawn_split(tab, dir, gap);
-                for chunk in leaves.chunks(cols) {
-                    if rows <= 1 || chunk.len() == 1 {
-                        for &leaf in chunk {
-                            self.attach_leaf(leaf, root, 1.0);
-                        }
-                    } else {
-                        let row = self.spawn_split(root, PaneSplitDirection::Row, gap);
-                        for &leaf in chunk {
-                            self.attach_leaf(leaf, row, 1.0);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn apply(
+fn select(
     mut apply_requests: MessageReader<ApplyLayoutPresetRequest>,
     mut next_requests: MessageReader<NextLayoutPresetRequest>,
     active_tab: ActiveTabParam,
-    focus: LayoutFocus,
     presets: Query<&TabLayoutPreset>,
-    mut builder: PresetBuilder,
+    mut rebuilds: MessageWriter<RebuildPreset>,
+    mut commands: Commands,
 ) {
     let mut requested: Option<PaneLayoutPreset> = None;
     let mut current = active_tab
@@ -206,37 +112,112 @@ fn apply(
         requested = Some(next);
         current = Some(next);
     }
-    let Some(preset) = requested else {
-        return;
-    };
-    let Some(tab) = active_tab.get() else {
-        return;
-    };
-    builder
-        .commands
-        .entity(tab)
-        .insert(TabLayoutPreset { preset });
-    let leaves = focus.leaves(tab);
-    if leaves.len() <= 1 {
-        return;
+    if let (Some(preset), Some(tab)) = (requested, active_tab.get()) {
+        commands.entity(tab).insert(TabLayoutPreset { preset });
+        rebuilds.write(RebuildPreset { tab, preset });
     }
-    builder.commands.entity(tab).remove::<Zoomed>();
-    let mut old_splits = Vec::new();
-    let mut stack = vec![tab];
-    while let Some(node) = stack.pop() {
-        let Ok(list) = builder.children.get(node) else {
+}
+
+fn rebuild(
+    mut rebuilds: PopulatedMessageReader<RebuildPreset>,
+    focus: LayoutFocus,
+    nodes: Query<(Option<&Children>, Has<PaneSplit>)>,
+    settings: Query<&crate::settings::LayoutSettings>,
+    mut commands: Commands,
+) {
+    let gap = settings
+        .iter()
+        .next()
+        .map_or(crate::event::PANE_GAP_PX, |s| s.pane.gap);
+    for &RebuildPreset { tab, preset } in rebuilds.read() {
+        let leaves = focus.leaves(tab);
+        if leaves.len() <= 1 {
             continue;
-        };
-        for child in list.iter() {
-            if builder.splits.contains(child) {
-                old_splits.push(child);
-                stack.push(child);
+        }
+        commands.entity(tab).remove::<Zoomed>();
+        let (mut old_splits, mut stack) = (Vec::new(), vec![tab]);
+        while let Some(node) = stack.pop() {
+            if let Ok((Some(list), _)) = nodes.get(node) {
+                for child in list.iter() {
+                    if nodes.get(child).is_ok_and(|(_, is_split)| is_split) {
+                        old_splits.push(child);
+                        stack.push(child);
+                    }
+                }
             }
         }
-    }
-    builder.rebuild(tab, &leaves, preset);
-    for old_split in old_splits {
-        builder.commands.entity(old_split).despawn();
+        let (root_dir, groups): (
+            PaneSplitDirection,
+            Vec<(Option<PaneSplitDirection>, Vec<(Entity, f32)>)>,
+        ) = match preset {
+            PaneLayoutPreset::EvenHorizontal | PaneLayoutPreset::EvenVertical => (
+                if preset == PaneLayoutPreset::EvenHorizontal {
+                    PaneSplitDirection::Row
+                } else {
+                    PaneSplitDirection::Column
+                },
+                vec![(None, leaves.iter().map(|&l| (l, 1.0)).collect())],
+            ),
+            PaneLayoutPreset::MainHorizontal | PaneLayoutPreset::MainVertical => {
+                let (p, s) = if preset == PaneLayoutPreset::MainHorizontal {
+                    (PaneSplitDirection::Column, PaneSplitDirection::Row)
+                } else {
+                    (PaneSplitDirection::Row, PaneSplitDirection::Column)
+                };
+                let rest: Vec<_> = leaves[1..].iter().map(|&l| (l, 1.0)).collect();
+                if leaves.len() == 2 {
+                    (p, vec![(None, vec![(leaves[0], 1.5), (leaves[1], 1.0)])])
+                } else {
+                    (p, vec![(None, vec![(leaves[0], 1.5)]), (Some(s), rest)])
+                }
+            }
+            PaneLayoutPreset::Tiled => {
+                let cols = (leaves.len() as f32).sqrt().ceil() as usize;
+                let rows = leaves.len().div_ceil(cols);
+                let dir = if rows <= 1 {
+                    PaneSplitDirection::Row
+                } else {
+                    PaneSplitDirection::Column
+                };
+                let groups = leaves
+                    .chunks(cols)
+                    .map(|c| {
+                        let sub = (rows > 1 && c.len() > 1).then_some(PaneSplitDirection::Row);
+                        (sub, c.iter().map(|&l| (l, 1.0)).collect())
+                    })
+                    .collect();
+                (dir, groups)
+            }
+        };
+        let spawn_split =
+            |commands: &mut Commands, parent: Entity, direction: PaneSplitDirection| {
+                let mut node = super::PaneSplitNode::from((direction, 1.0, gap)).0;
+                node.min_height = Val::Px(0.0);
+                let split = (Pane, PaneSplit { direction }, PaneSize { flex_grow: 1.0 });
+                let visual = (Transform::default(), Visibility::default(), node);
+                commands
+                    .spawn((split, visual, LastActivatedAt::now(), ChildOf(parent)))
+                    .id()
+            };
+        let root = spawn_split(&mut commands, tab, root_dir);
+        for (sub_dir, members) in groups {
+            let parent = sub_dir.map_or(root, |dir| spawn_split(&mut commands, root, dir));
+            for (leaf, flex_grow) in members {
+                let node = Node {
+                    flex_grow,
+                    flex_basis: Val::Px(0.0),
+                    align_items: AlignItems::Stretch,
+                    justify_content: JustifyContent::Stretch,
+                    ..Default::default()
+                };
+                commands
+                    .entity(leaf)
+                    .insert((ChildOf(parent), PaneSize { flex_grow }, node));
+            }
+        }
+        for old_split in old_splits {
+            commands.entity(old_split).despawn();
+        }
     }
 }
 

@@ -82,6 +82,12 @@ impl Drop for Lifetime {
     }
 }
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum ServiceUpdatePhase {
+    Connect,
+    Launch,
+}
+
 impl Plugin for ServicePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
@@ -96,6 +102,10 @@ impl Plugin for ServicePlugin {
             Startup,
             (start, ApplyDeferred, register, launch_detached).chain(),
         )
+        .configure_sets(
+            Update,
+            (ServiceUpdatePhase::Connect, ServiceUpdatePhase::Launch).chain(),
+        )
         .add_systems(
             Update,
             (
@@ -103,11 +113,15 @@ impl Plugin for ServicePlugin {
                 reconnect_disconnected,
                 finish_connection,
                 start_connection,
-                ApplyDeferred,
-                register,
-                launch_detached,
             )
-                .chain(),
+                .chain()
+                .in_set(ServiceUpdatePhase::Connect),
+        )
+        .add_systems(
+            Update,
+            (ApplyDeferred, register, launch_detached)
+                .chain()
+                .in_set(ServiceUpdatePhase::Launch),
         )
         .configure_sets(Last, vmux_store::AutoSaveSet::Flush.before(ShutdownSet))
         .add_systems(

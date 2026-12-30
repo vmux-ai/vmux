@@ -14,7 +14,7 @@ pub(crate) use keys::{CsiInput, RawKeyInput};
 #[cfg(feature = "runtime")]
 pub(crate) use mouse::TuiMouseInputPlugin;
 #[cfg(feature = "runtime")]
-pub(crate) use tree_picker::PowerModalInput;
+pub(crate) use tree_picker::{FindWindowStep, RenameTabStep, TreePickerStep};
 
 #[cfg(feature = "runtime")]
 mod buffer_picker;

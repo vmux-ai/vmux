@@ -7,7 +7,7 @@ use super::Manifest;
 use super::Scope;
 use super::Title;
 use super::Version;
-use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter, ReplyRow};
+use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter};
 use super::state::CargoPhase;
 use super::state::Optional;
 use super::state::Owner;
@@ -46,7 +46,7 @@ impl bevy_app::Plugin for SetupPlugin {
 }
 
 fn prepare_desktop(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
     cargo: Query<&CargoPhase>,
     desktops: Query<&Desktop>,
     contexts: Query<CheckoutSettings>,
@@ -144,8 +144,8 @@ fn prepare_desktop(
 
 fn configure_desktop(
     mut requests: Query<(Entity, &Scope, &mut Phase, &Desktop, Option<&Fast>), ActiveRequest>,
-    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
-    files: Query<ReplyRow<FileBytes>, With<Received>>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<Received>>,
+    files: Query<(Entity, &Owner, &Purpose, &FileBytes), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     mut contexts: Query<(&Checkout, &mut Settings)>,
     mut commands: Commands,

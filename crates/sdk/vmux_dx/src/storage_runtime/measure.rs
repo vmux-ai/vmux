@@ -125,13 +125,14 @@ fn collect_usage(
     captures: Query<&Capture>,
     mut commands: Commands,
 ) {
-    for (entity, _request, captured, phase) in &mut requests {
-        if *phase != Phase::Usage {
+    for request in &mut requests {
+        if *request.phase != Phase::Usage {
             continue;
         }
-        let Ok((_checkout, _settings, _storage, _)) = facts.get(captured.root) else {
+        let entity = request.entity;
+        if facts.get(request.captured.root).is_err() {
             continue;
-        };
+        }
         let _received = false;
         for (receipt, owner, purpose, output) in &output_receipts {
             if owner.0 != entity
@@ -240,9 +241,10 @@ fn usage(
         if *phase != Phase::Usage {
             continue;
         }
-        let Ok((checkout, settings, storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let (checkout, settings, storage) = (fact.checkout, fact.settings, fact.storage);
         if pending.iter().any(|(root, _)| root.0 == entity) {
             continue;
         }
@@ -398,9 +400,10 @@ fn locks(
         if *phase != Phase::Locks {
             continue;
         }
-        let Ok((_, _, storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let storage = fact.storage;
         if !pruning
             && !incremental.is_some_and(|usage| usage.0 > storage.policy.incremental_limit)
             && !deps.is_some_and(|usage| usage.0 > storage.policy.deps_limit)

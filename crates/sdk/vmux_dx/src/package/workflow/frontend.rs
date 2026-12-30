@@ -5,7 +5,7 @@ use super::DecideStep;
 use super::Scope;
 use super::Verify;
 use super::Web;
-use super::queries::{ActiveRequest, CopyRequest, IoRequest, PendingFilter, ReplyRow};
+use super::queries::{ActiveRequest, CopyRequest, IoRequest, PendingFilter};
 use super::state::Complete;
 use super::state::Directory;
 use super::state::Expected;
@@ -36,27 +36,39 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use vmux_ecs::Cwd;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum FrontendPhase {
+    Scan,
+    Verify,
+}
+
 pub(super) struct FrontendPlugin;
 
 impl bevy_app::Plugin for FrontendPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                prepare_web,
-                (scan_web, scan_directories).chain(),
-                hash_web,
-                verify_web,
-                copy_binaries,
-            )
+            (FrontendPhase::Scan, FrontendPhase::Verify)
                 .chain()
                 .in_set(DecideStep::Frontend),
+        )
+        .add_systems(
+            Update,
+            (prepare_web, scan_web, scan_directories)
+                .chain()
+                .in_set(FrontendPhase::Scan),
+        )
+        .add_systems(
+            Update,
+            (hash_web, verify_web, copy_binaries)
+                .chain()
+                .in_set(FrontendPhase::Verify),
         );
     }
 }
 
 fn prepare_web(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
     verifications: Query<&Verify>,
     webs: Query<&Web>,
     before: Query<&Before>,
@@ -147,8 +159,8 @@ fn prepare_web(
 
 fn scan_web(
     mut requests: Query<(Entity, &Scope, &mut Phase, &Source), ActiveRequest>,
-    required: Query<ReplyRow<PathMetadata>, With<Received>>,
-    stamps: Query<ReplyRow<FileBytes>, With<Received>>,
+    required: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
+    stamps: Query<(Entity, &Owner, &Purpose, &FileBytes), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
@@ -223,7 +235,7 @@ fn scan_web(
 
 fn scan_directories(
     mut requests: Query<(Entity, &Scope, &mut Phase), (ActiveRequest, With<Source>)>,
-    entries: Query<ReplyRow<DirectoryEntries>, With<Received>>,
+    entries: Query<(Entity, &Owner, &Purpose, &DirectoryEntries), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     directories: Query<(Entity, &Cwd, &ChildOf), (With<Directory>, Without<Scanned>)>,
     mut commands: Commands,
@@ -287,7 +299,7 @@ fn scan_directories(
 struct Actual;
 
 fn hash_web(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
     files: Query<(Entity, &Cwd, &Owner), With<File>>,
     mut commands: Commands,
 ) {
@@ -313,7 +325,7 @@ fn hash_web(
 
 fn verify_web(
     mut requests: Query<(Entity, &Scope, &mut Phase, Has<Binaries>, Has<Before>), ActiveRequest>,
-    hashes: Query<ReplyRow<Fingerprint>, With<Received>>,
+    hashes: Query<(Entity, &Owner, &Purpose, &Fingerprint), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     files: Query<(Entity, &Cwd, &Owner, &Expected), With<File>>,
     actual: Query<(&Cwd, &Owner), With<Actual>>,
@@ -364,7 +376,7 @@ fn verify_web(
 }
 
 fn copy_binaries(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
     binaries: Query<(), With<Binaries>>,
     contexts: Query<CheckoutSettings>,
     pending: Query<&Owner, PendingFilter>,

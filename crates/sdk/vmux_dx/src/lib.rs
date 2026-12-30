@@ -433,15 +433,16 @@ pub(crate) struct IncomingFilter {
     _standalone: Without<doctor::StandaloneDoctor>,
 }
 
+#[derive(QueryData)]
 #[cfg(feature = "development")]
-pub(crate) type InputRow = (
-    &'static Checkout,
-    &'static Settings,
-    &'static Storage,
-    Option<&'static Lease>,
-    Option<&'static workspace::Executable>,
-    &'static OperationState,
-);
+pub(crate) struct InputRow {
+    pub(crate) checkout: &'static Checkout,
+    pub(crate) settings: &'static Settings,
+    pub(crate) storage: &'static Storage,
+    pub(crate) lease: Option<&'static Lease>,
+    pub(crate) executable: Option<&'static workspace::Executable>,
+    pub(crate) state: &'static OperationState,
+}
 
 #[cfg(feature = "development")]
 fn generate_ts_codegen(

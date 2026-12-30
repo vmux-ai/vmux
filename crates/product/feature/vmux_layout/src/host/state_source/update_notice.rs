@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::{UpdateStage, UpdateState};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{CascadeRemovePlugin, UiStateWrite};
 
@@ -9,8 +10,7 @@ use crate::cef::LayoutCef;
 use crate::event::{UpdateCleared, UpdateProgress, UpdateReady};
 use crate::projection::LayoutUiProjectionSet;
 use crate::state::LayoutUiState;
-
-use super::FocusedLayout;
+use crate::window::{FocusedWindow, WindowHierarchy};
 
 pub(super) struct UpdateNoticePlugin;
 
@@ -43,16 +43,35 @@ impl From<&UpdateState> for UpdateNoticeReceipt {
 fn push(
     mut commands: Commands,
     browsers: Option<NonSend<Browsers>>,
-    layout: FocusedLayout,
+    focused: FocusedWindow,
+    hierarchy: WindowHierarchy,
     If(state): If<Single<&UpdateState>>,
-    receipts: Query<(Has<UiIpcReady>, Option<&UpdateNoticeReceipt>), With<LayoutCef>>,
+    receipts: Query<
+        (
+            Entity,
+            Ref<PageReady>,
+            Has<UiIpcReady>,
+            Option<&UpdateNoticeReceipt>,
+        ),
+        With<LayoutCef>,
+    >,
 ) {
-    let Some((cef_e, page_ready_changed)) = layout.get() else {
+    let entity = if hierarchy.is_empty() {
+        receipts.iter().next().map(|(entity, ..)| entity)
+    } else if let Some(window) = focused.entity() {
+        receipts
+            .iter()
+            .find_map(|(entity, ..)| (hierarchy.get(entity) == Some(window)).then_some(entity))
+    } else {
+        None
+    };
+    let Some(cef_e) = entity else {
         return;
     };
-    let Ok((surface_ready, previous)) = receipts.get(cef_e) else {
+    let Ok((_, ready, surface_ready, previous)) = receipts.get(cef_e) else {
         return;
     };
+    let page_ready_changed = ready.is_changed();
     let delivery_ready = surface_ready
         || browsers
             .as_ref()

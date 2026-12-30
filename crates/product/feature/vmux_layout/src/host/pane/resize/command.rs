@@ -1,85 +1,94 @@
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::relationship::Relationship;
 use bevy_math::prelude::*;
+use vmux_api::open_target::PaneDirection;
 use vmux_flex::prelude::*;
 
-use super::super::PaneSplitDirection;
+use super::super::{PaneSplit, PaneSplitDirection};
 use super::{PaneSize, RESIZE_STEP};
 
-#[derive(SystemParam)]
-pub(super) struct PaneSizer<'w, 's> {
-    nodes: Query<'w, 's, &'static mut Node>,
-    pane_sizes: Query<'w, 's, &'static mut PaneSize>,
-    layouts: Query<'w, 's, &'static ComputedNode>,
+pub(super) struct ApplyPaneResize {
+    pub(super) active: Entity,
+    pub(super) direction: Option<PaneDirection>,
 }
 
-impl PaneSizer<'_, '_> {
-    pub(super) fn clamped_pair(
-        pane_grow: f32,
-        sibling_grow: f32,
-        delta: f32,
-        parent_length: f32,
-    ) -> (f32, f32) {
-        const MIN_PANE_PX: f32 = 60.0;
-        let total = pane_grow + sibling_grow;
-        let minimum = MIN_PANE_PX / parent_length.max(1.0) * total;
-        let mut pane = (pane_grow + delta).max(minimum);
-        let mut sibling = (sibling_grow - delta).max(minimum);
-        let adjusted_total = pane + sibling;
-        if adjusted_total > 0.0 {
-            pane = pane / adjusted_total * total;
-            sibling = sibling / adjusted_total * total;
-        }
-        (pane, sibling)
-    }
+impl Command for ApplyPaneResize {
+    type Out = ();
 
-    pub(super) fn equalize(&mut self, children: &[Entity]) {
-        for child in children {
-            if let Ok(mut node) = self.nodes.get_mut(*child) {
-                node.flex_grow = 1.0;
+    fn apply(self, world: &mut World) {
+        let updates: Vec<(Entity, f32)> = match self.direction {
+            None => {
+                let Some(parent) = world.get::<ChildOf>(self.active).map(Relationship::get) else {
+                    return;
+                };
+                if world.get::<PaneSplit>(parent).is_none() {
+                    return;
+                }
+                let Some(children) = world.get::<Children>(parent) else {
+                    return;
+                };
+                children.iter().map(|child| (child, 1.0)).collect()
             }
-            if let Ok(mut size) = self.pane_sizes.get_mut(*child) {
-                size.flex_grow = 1.0;
+            Some(direction) => {
+                let axis = match direction {
+                    PaneDirection::Left | PaneDirection::Right => PaneSplitDirection::Row,
+                    PaneDirection::Top | PaneDirection::Bottom => PaneSplitDirection::Column,
+                };
+                let after = matches!(direction, PaneDirection::Right | PaneDirection::Bottom);
+                let (mut child, mut parent) = (self.active, None);
+                for _ in 0..10 {
+                    let Some(candidate) = world.get::<ChildOf>(child).map(Relationship::get) else {
+                        break;
+                    };
+                    if world
+                        .get::<PaneSplit>(candidate)
+                        .is_some_and(|split| split.direction == axis)
+                    {
+                        parent = Some(candidate);
+                        break;
+                    }
+                    child = candidate;
+                }
+                let Some(parent) = parent else { return };
+                let Some(siblings) = world.get::<Children>(parent) else {
+                    return;
+                };
+                let siblings: Vec<Entity> = siblings.iter().collect();
+                let Some(index) = siblings.iter().position(|e| *e == child) else {
+                    return;
+                };
+                let sibling = if after {
+                    siblings.get(index + 1).copied()
+                } else {
+                    index.checked_sub(1).and_then(|i| siblings.get(i).copied())
+                };
+                let Some(sibling) = sibling else { return };
+                let size = world
+                    .get::<ComputedNode>(parent)
+                    .map_or(Vec2::ZERO, |l| l.size);
+                let len = match axis {
+                    PaneSplitDirection::Row => size.x,
+                    PaneSplitDirection::Column => size.y,
+                };
+                let pane_grow = world.get::<Node>(child).map_or(1.0, |n| n.flex_grow);
+                let sib_grow = world.get::<Node>(sibling).map_or(1.0, |n| n.flex_grow);
+                let total = pane_grow + sib_grow;
+                let (delta, min) = (RESIZE_STEP * total, 60.0 / len.max(1.0) * total);
+                let (mut p, mut s) = ((pane_grow + delta).max(min), (sib_grow - delta).max(min));
+                let adj = p + s;
+                if adj > 0.0 {
+                    (p, s) = (p / adj * total, s / adj * total);
+                }
+                vec![(child, p), (sibling, s)]
             }
-        }
-    }
-
-    pub(super) fn resize_pair(
-        &mut self,
-        parent: Entity,
-        child: Entity,
-        sibling: Entity,
-        axis: PaneSplitDirection,
-    ) {
-        let size = self
-            .layouts
-            .get(parent)
-            .map(|layout| layout.size)
-            .unwrap_or(Vec2::ZERO);
-        let parent_length = match axis {
-            PaneSplitDirection::Row => size.x,
-            PaneSplitDirection::Column => size.y,
         };
-        let pane_grow = self.nodes.get(child).map_or(1.0, |node| node.flex_grow);
-        let sibling_grow = self.nodes.get(sibling).map_or(1.0, |node| node.flex_grow);
-        let total_grow = pane_grow + sibling_grow;
-        let (pane_grow, sibling_grow) = Self::clamped_pair(
-            pane_grow,
-            sibling_grow,
-            RESIZE_STEP * total_grow,
-            parent_length,
-        );
-        if let Ok(mut node) = self.nodes.get_mut(child) {
-            node.flex_grow = pane_grow;
-        }
-        if let Ok(mut node) = self.nodes.get_mut(sibling) {
-            node.flex_grow = sibling_grow;
-        }
-        if let Ok(mut size) = self.pane_sizes.get_mut(child) {
-            size.flex_grow = pane_grow;
-        }
-        if let Ok(mut size) = self.pane_sizes.get_mut(sibling) {
-            size.flex_grow = sibling_grow;
+        for (entity, grow) in updates {
+            if let Some(mut node) = world.get_mut::<Node>(entity) {
+                node.flex_grow = grow;
+            }
+            if let Some(mut size) = world.get_mut::<PaneSize>(entity) {
+                size.flex_grow = grow;
+            }
         }
     }
 }

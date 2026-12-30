@@ -2,7 +2,7 @@ use super::Bundle;
 use super::DecideStep;
 use super::Scope;
 use super::queries::{
-    ActiveRequest, CaptureRequest, CopyRequest, IoRequest, PendingFilter, ReplyRow, WriteRequest,
+    ActiveRequest, CaptureRequest, CopyRequest, IoRequest, PendingFilter, WriteRequest,
 };
 use super::state::Owner;
 use super::state::Phase;
@@ -35,7 +35,7 @@ impl bevy_app::Plugin for HelperAppPlugin {
 }
 
 fn resources(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&Owner, PendingFilter>,
@@ -81,7 +81,7 @@ fn resources(
 }
 
 fn embed_service(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&Owner, PendingFilter>,
@@ -124,10 +124,10 @@ fn embed_service(
 }
 
 fn remove_service(
-    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    metadata: Query<ReplyRow<PathMetadata>, With<Received>>,
+    metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
@@ -198,8 +198,8 @@ struct RemoveService;
 
 fn configure_service(
     mut requests: Query<(Entity, &Scope, &mut Phase, &Bundle, Has<RemoveService>), ActiveRequest>,
-    files: Query<ReplyRow<FileBytes>, With<Received>>,
-    metadata: Query<ReplyRow<PathMetadata>, With<Received>>,
+    files: Query<(Entity, &Owner, &Purpose, &FileBytes), With<Received>>,
+    metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
     mut commands: Commands,

@@ -63,9 +63,10 @@ fn evict(
         if *phase != Phase::Select {
             continue;
         }
-        let Ok((_, _, storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let storage = fact.storage;
         if !pruning && let Some(usage) = incremental {
             let mut total = usage.0;
             let mut ordered = Vec::new();
@@ -135,9 +136,10 @@ fn select(
         if *phase != Phase::Select {
             continue;
         }
-        let Ok((checkout, settings, _storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let (checkout, settings) = (fact.checkout, fact.settings);
         if !choosing {
             commands.entity(entity).insert(Choosing);
             if matches!(request.kind, RequestKind::Finish if request.profile.as_deref() == Some("local"))
@@ -219,9 +221,10 @@ fn collect_deps(
         if *phase != Phase::Select {
             continue;
         }
-        let Ok((_checkout, _settings, storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let storage = fact.storage;
         let batch_size = batch
             .map(|batch| batch.0)
             .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
@@ -319,9 +322,10 @@ fn select_caches(
         if *phase != Phase::Select {
             continue;
         }
-        let Ok((_checkout, _settings, storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let storage = fact.storage;
         let batch_size = batch
             .map(|batch| batch.0)
             .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
@@ -402,9 +406,10 @@ fn retain_apps(
         if *phase != Phase::Select {
             continue;
         }
-        let Ok((_checkout, _settings, storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let storage = fact.storage;
         if matches!(request.kind, RequestKind::Finish if request.profile.as_deref() == Some("local"))
             && tagged
         {

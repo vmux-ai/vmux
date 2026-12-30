@@ -2,6 +2,7 @@ use std::path::Path;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use vmux_api::ProcessId;
 use vmux_api::protocol::ProcessInfo;
 
@@ -251,23 +252,20 @@ fn mouse_wheel(
 
 fn scroll_window(
     mut requests: Single<&mut RuntimeInbox<runtime::ScrollWindowRequest>>,
-    mut processes: Query<SelectionProcessData>,
+    mut processes: Query<SelectionProcess>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let result = match processes
-            .iter_mut()
-            .find(|(_, id, ..)| **id == request.process_id)
-        {
+        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
-                let emu = emulator.0.get();
-                if let Ok(mut vp) = viewports.get_mut(entity) {
+            Some(mut p) => {
+                let emu = p.emulator.0.get();
+                if let Ok(mut vp) = viewports.get_mut(p.entity) {
                     vp.following = request.follow;
                     vp.view_top = request.top_row;
                     vp.win_hashes.clear();
                     vp.last_win = None;
-                    ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                    ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, &p.updates.0);
                 }
                 Ok(())
             }
@@ -397,34 +395,33 @@ fn snapshot(
     }
 }
 
-type SelectionProcessData = (
-    Entity,
-    &'static ProcessId,
-    &'static ProcessSize,
-    &'static ProcessUpdates,
-    &'static mut ProcessEmulator,
-    &'static mut ProcessSelection,
-    &'static ProcessCopyMode,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct SelectionProcess {
+    entity: Entity,
+    id: &'static ProcessId,
+    size: &'static ProcessSize,
+    updates: &'static ProcessUpdates,
+    emulator: &'static mut ProcessEmulator,
+    selection: &'static mut ProcessSelection,
+    copy_mode: &'static ProcessCopyMode,
+}
 
 fn set_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::SetSelectionRequest>>,
-    mut processes: Query<SelectionProcessData>,
+    mut processes: Query<SelectionProcess>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let result = match processes
-            .iter_mut()
-            .find(|(_, id, ..)| **id == request.process_id)
-        {
+        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
-                let (cols, rows) = (size.cols, size.rows);
-                *selection =
+            Some(mut p) => {
+                let (cols, rows) = (p.size.cols, p.size.rows);
+                *p.selection =
                     ProcessSelection::from((SelectionBounds { cols, rows }, request.range));
-                let emu = emulator.0.get();
-                if let Ok(mut vp) = viewports.get_mut(entity) {
-                    ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                let emu = p.emulator.0.get();
+                if let Ok(mut vp) = viewports.get_mut(p.entity) {
+                    ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, &p.updates.0);
                 }
                 Ok(())
             }
@@ -435,26 +432,23 @@ fn set_selection(
 
 fn extend_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::ExtendSelectionRequest>>,
-    mut processes: Query<SelectionProcessData>,
+    mut processes: Query<SelectionProcess>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let result = match processes
-            .iter_mut()
-            .find(|(_, id, ..)| **id == request.process_id)
-        {
+        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
-                let (cols, rows) = (size.cols, size.rows);
-                *selection = ProcessSelection::from((
+            Some(mut p) => {
+                let (cols, rows) = (p.size.cols, p.size.rows);
+                *p.selection = ProcessSelection::from((
                     SelectionBounds { cols, rows },
-                    selection.0.take(),
+                    p.selection.0.take(),
                     request.col,
                     request.row,
                 ));
-                let emu = emulator.0.get();
-                if let Ok(mut vp) = viewports.get_mut(entity) {
-                    ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                let emu = p.emulator.0.get();
+                if let Ok(mut vp) = viewports.get_mut(p.entity) {
+                    ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, &p.updates.0);
                 }
                 Ok(())
             }
@@ -465,23 +459,21 @@ fn extend_selection(
 
 fn select_word(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectWordRequest>>,
-    mut processes: Query<SelectionProcessData>,
+    mut processes: Query<SelectionProcess>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let result = match processes
-            .iter_mut()
-            .find(|(_, id, ..)| **id == request.process_id)
-        {
+        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
-                let emu = emulator.0.get();
+            Some(mut p) => {
+                let emu = p.emulator.0.get();
                 if let Some(range) =
                     Option::from(CellSelection::Word(request.col, request.row, emu))
                 {
-                    selection.0 = Some(range);
-                    if let Ok(mut vp) = viewports.get_mut(entity) {
-                        ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                    p.selection.0 = Some(range);
+                    if let Ok(mut vp) = viewports.get_mut(p.entity) {
+                        let upd = &p.updates.0;
+                        ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, upd);
                     }
                 }
                 Ok(())
@@ -493,21 +485,19 @@ fn select_word(
 
 fn select_line(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectLineRequest>>,
-    mut processes: Query<SelectionProcessData>,
+    mut processes: Query<SelectionProcess>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let result = match processes
-            .iter_mut()
-            .find(|(_, id, ..)| **id == request.process_id)
-        {
+        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
-                let emu = emulator.0.get();
+            Some(mut p) => {
+                let emu = p.emulator.0.get();
                 if let Some(range) = Option::from(CellSelection::Line(request.row, emu)) {
-                    selection.0 = Some(range);
-                    if let Ok(mut vp) = viewports.get_mut(entity) {
-                        ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                    p.selection.0 = Some(range);
+                    if let Ok(mut vp) = viewports.get_mut(p.entity) {
+                        let upd = &p.updates.0;
+                        ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, upd);
                     }
                 }
                 Ok(())

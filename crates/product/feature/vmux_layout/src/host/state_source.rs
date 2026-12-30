@@ -113,29 +113,6 @@ impl<'a>
     }
 }
 
-#[derive(SystemParam)]
-pub struct FocusedLayout<'w, 's> {
-    focused: FocusedWindow<'w, 's>,
-    layouts: Query<'w, 's, (Entity, Ref<'static, PageReady>), With<LayoutCef>>,
-    pub hierarchy: WindowHierarchy<'w, 's>,
-}
-
-impl FocusedLayout<'_, '_> {
-    pub fn get(&self) -> Option<(Entity, bool)> {
-        let entity = if self.hierarchy.is_empty() {
-            self.layouts.iter().next().map(|(entity, _)| entity)
-        } else if let Some(window) = self.focused.entity() {
-            self.layouts.iter().find_map(|(entity, _)| {
-                (self.hierarchy.get(entity) == Some(window)).then_some(entity)
-            })
-        } else {
-            None
-        }?;
-        let (_, ready) = self.layouts.get(entity).ok()?;
-        Some((entity, ready.is_changed()))
-    }
-}
-
 fn spawn_revision(mut commands: Commands) {
     commands.spawn((
         Name::new("Page state revision"),
@@ -148,13 +125,16 @@ fn spawn_revision(mut commands: Commands) {
 pub struct LayoutProjection<'w, 's, T: Send + Sync + 'static> {
     pub commands: Commands<'w, 's>,
     browsers: Option<NonSend<'w, Browsers>>,
-    pub layout: FocusedLayout<'w, 's>,
+    focused: FocusedWindow<'w, 's>,
+    pub hierarchy: WindowHierarchy<'w, 's>,
     revision: Single<'w, 's, &'static StateRevision>,
     receipts: Query<
         'w,
         's,
         (
+            Entity,
             Ref<'static, LayoutCef>,
+            Ref<'static, PageReady>,
             Has<UiIpcReady>,
             Option<&'static ProjectionReceipt<T>>,
         ),
@@ -182,8 +162,16 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
         revision: u64,
         force: bool,
     ) -> Option<ProjectionTarget> {
-        let (entity, ready_changed) = self.layout.get()?;
-        let (owner, surface_ready, receipt) = self.receipts.get(entity).ok()?;
+        let entity = if self.hierarchy.is_empty() {
+            self.receipts.iter().next().map(|(entity, ..)| entity)
+        } else if let Some(window) = self.focused.entity() {
+            self.receipts.iter().find_map(|(entity, ..)| {
+                (self.hierarchy.get(entity) == Some(window)).then_some(entity)
+            })
+        } else {
+            None
+        }?;
+        let (_, owner, ready, surface_ready, receipt) = self.receipts.get(entity).ok()?;
         let delivery_ready = surface_ready
             || self
                 .browsers
@@ -192,7 +180,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
         if !delivery_ready {
             return None;
         }
-        let page_ready_changed = ready_changed || owner.is_added();
+        let page_ready_changed = ready.is_changed() || owner.is_added();
         if !force
             && !page_ready_changed
             && receipt.is_some_and(|receipt| receipt.revision == revision)
@@ -211,7 +199,7 @@ impl<T: Send + Sync + 'static> LayoutProjection<'_, '_, T> {
             .receipts
             .get(target.entity)
             .ok()
-            .and_then(|(_, _, receipt)| receipt);
+            .and_then(|(_, _, _, _, receipt)| receipt);
         let changed =
             target.page_ready_changed || previous.is_none_or(|previous| previous.body != body);
         self.commands
