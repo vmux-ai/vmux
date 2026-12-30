@@ -94,25 +94,27 @@ struct NativeKeyboardTransport {
     queue: NativeKeyboardQueue,
 }
 
-impl NativeKeyboardQueue {
-    fn enqueue(&self, event: &NSEvent) -> bool {
+impl TryFrom<(&NativeKeyboardQueue, &NSEvent)> for KeyboardPress {
+    type Error = ();
+
+    fn try_from((queue, event): (&NativeKeyboardQueue, &NSEvent)) -> Result<Self, Self::Error> {
         let pointer = event as *const NSEvent as usize;
-        let mut mailbox = self.0.borrow_mut();
+        let mut mailbox = queue.0.borrow_mut();
         let now = Instant::now();
         mailbox
             .forwarded
             .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
         if mailbox.forwarded.remove(&pointer).is_some() {
-            return false;
+            return Err(());
         }
         let key_down = event.r#type() == NSEventType::KeyDown;
         let busy = !mailbox.held.is_empty() || !mailbox.forwarded.is_empty();
         if !key_down && !busy {
-            return false;
+            return Err(());
         }
         let hint = mailbox.hint.as_ref();
         if hint.is_none() && !busy {
-            return false;
+            return Err(());
         }
         let input = if key_down {
             MacosKeyEvent::from(event).0
@@ -131,7 +133,7 @@ impl NativeKeyboardQueue {
                         .is_some_and(|combo| hint.keys.contains(combo))
             });
         if !interested {
-            return false;
+            return Err(());
         }
         let stream = hint.map(|hint| hint.stream).unwrap_or(Entity::PLACEHOLDER);
         if mailbox.held.len() + mailbox.forwarded.len() >= 256 {
@@ -139,16 +141,16 @@ impl NativeKeyboardQueue {
             mailbox.held.clear();
             mailbox.forwarded.clear();
             mailbox.overflowed = true;
-            return false;
+            return Err(());
         }
         let Some(retained) = (unsafe { Retained::retain(event as *const NSEvent as *mut NSEvent) })
         else {
-            return false;
+            return Err(());
         };
         mailbox.next = mailbox.next.wrapping_add(1).max(1);
         let token = mailbox.next;
         mailbox.held.insert(token, (stream, retained));
-        mailbox.pending.push_back(KeyboardPress {
+        Ok(KeyboardPress {
             stream,
             token,
             key_down,
@@ -156,33 +158,19 @@ impl NativeKeyboardQueue {
             input,
             observed_at: Instant::now(),
             overflowed: false,
-        });
-        true
+        })
     }
+}
 
-    fn reset(&self) {
-        let mut mailbox = self.0.borrow_mut();
-        mailbox.hint = None;
-        mailbox
-            .pending
-            .retain(|packet| !packet.key_down || packet.stream == Entity::PLACEHOLDER);
-        mailbox.held.retain(|_, (stream, event)| {
-            *stream == Entity::PLACEHOLDER || event.r#type() != NSEventType::KeyDown
-        });
-        mailbox.overflowed = false;
-    }
-
-    fn close(&self) {
-        self.reset();
+impl Drop for NativeKeyboardTransport {
+    fn drop(&mut self) {
         let monitor = {
-            let mut mailbox = self.0.borrow_mut();
-            let now = Instant::now();
-            mailbox
-                .forwarded
-                .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
-            if !mailbox.held.is_empty() || !mailbox.forwarded.is_empty() {
-                return;
-            }
+            let mut mailbox = self.queue.0.borrow_mut();
+            mailbox.hint = None;
+            mailbox.pending.clear();
+            mailbox.held.clear();
+            mailbox.forwarded.clear();
+            mailbox.overflowed = false;
             mailbox.monitor.take()
         };
         if let Some(monitor) = monitor {
@@ -190,18 +178,6 @@ impl NativeKeyboardQueue {
                 NSEvent::removeMonitor(&monitor);
             }
         }
-    }
-}
-
-impl Drop for NativeKeyboardTransport {
-    fn drop(&mut self) {
-        {
-            let mut mailbox = self.queue.0.borrow_mut();
-            mailbox.pending.clear();
-            mailbox.held.clear();
-            mailbox.forwarded.clear();
-        }
-        self.queue.close();
     }
 }
 
@@ -239,7 +215,29 @@ fn retire(transport: NonSend<NativeKeyboardTransport>, streams: Query<(), With<K
         .as_ref()
         .map(|hint| hint.stream);
     if owner.is_none_or(|owner| !streams.contains(owner)) {
-        transport.queue.close();
+        let monitor = {
+            let mut mailbox = transport.queue.0.borrow_mut();
+            mailbox.hint = None;
+            mailbox
+                .pending
+                .retain(|packet| !packet.key_down || packet.stream == Entity::PLACEHOLDER);
+            mailbox.held.retain(|_, (stream, event)| {
+                *stream == Entity::PLACEHOLDER || event.r#type() != NSEventType::KeyDown
+            });
+            mailbox.overflowed = false;
+            let now = Instant::now();
+            mailbox
+                .forwarded
+                .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
+            (mailbox.held.is_empty() && mailbox.forwarded.is_empty())
+                .then(|| mailbox.monitor.take())
+                .flatten()
+        };
+        if let Some(monitor) = monitor {
+            unsafe {
+                NSEvent::removeMonitor(&monitor);
+            }
+        }
     }
 }
 
@@ -294,27 +292,51 @@ fn publish(
         return;
     };
     for hint in hints.read() {
-        let different_stream = transport
-            .queue
-            .0
-            .borrow()
-            .hint
-            .as_ref()
-            .is_some_and(|old| old.stream != hint.stream);
-        if different_stream {
-            transport.queue.close();
-        }
-        {
+        let (old_monitor, has_monitor) = {
             let mut mailbox = transport.queue.0.borrow_mut();
+            let old_monitor = if mailbox
+                .hint
+                .as_ref()
+                .is_some_and(|old| old.stream != hint.stream)
+            {
+                mailbox
+                    .pending
+                    .retain(|packet| !packet.key_down || packet.stream == Entity::PLACEHOLDER);
+                mailbox.held.retain(|_, (stream, event)| {
+                    *stream == Entity::PLACEHOLDER || event.r#type() != NSEventType::KeyDown
+                });
+                mailbox.overflowed = false;
+                let now = Instant::now();
+                mailbox
+                    .forwarded
+                    .retain(|_, (at, _)| now.saturating_duration_since(*at) < FORWARDED_TTL);
+                (mailbox.held.is_empty() && mailbox.forwarded.is_empty())
+                    .then(|| mailbox.monitor.take())
+                    .flatten()
+            } else {
+                None
+            };
             mailbox.hint = Some(hint.clone());
-            if mailbox.monitor.is_some() {
-                continue;
+            (old_monitor, mailbox.monitor.is_some())
+        };
+        if let Some(monitor) = old_monitor {
+            unsafe {
+                NSEvent::removeMonitor(&monitor);
             }
+        }
+        if has_monitor {
+            continue;
         }
         let queue = transport.queue.clone();
         let proxy = (**proxy).clone();
         let block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
-            let consumed = queue.enqueue(unsafe { event.as_ref() });
+            let consumed = match KeyboardPress::try_from((&queue, unsafe { event.as_ref() })) {
+                Ok(press) => {
+                    queue.0.borrow_mut().pending.push_back(press);
+                    true
+                }
+                Err(()) => false,
+            };
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
             if consumed {
                 ptr::null_mut()
@@ -421,6 +443,7 @@ mod tests {
     use std::collections::HashSet;
 
     use bevy_ecs::prelude::World;
+    use bevy_ecs::system::RunSystemOnce;
 
     use super::*;
 
@@ -452,7 +475,13 @@ mod tests {
                 0x04,
             )
             .unwrap();
-            self.queue.enqueue(&event)
+            match KeyboardPress::try_from((&self.queue, &*event)) {
+                Ok(press) => {
+                    self.queue.0.borrow_mut().pending.push_back(press);
+                    true
+                }
+                Err(()) => false,
+            }
         }
 
         fn drain(&self) -> Vec<KeyboardPress> {
@@ -483,12 +512,15 @@ mod tests {
             keys: HashSet::new(),
             all_keys: true,
         });
+        world.insert_non_send(NativeKeyboardTransport {
+            queue: events.queue.clone(),
+        });
         assert!(events.press(NSEventType::KeyDown));
         assert!(events.press(NSEventType::KeyUp));
         world.despawn(stream);
-        events.queue.reset();
+        world.run_system_once(retire).unwrap();
         assert!(events.press(NSEventType::KeyDown));
-        events.queue.reset();
+        world.run_system_once(retire).unwrap();
         let packets = events.drain();
         assert_eq!(packets.len(), 2);
         assert!(!packets[0].key_down);

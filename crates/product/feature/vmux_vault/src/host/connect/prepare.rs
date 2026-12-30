@@ -425,13 +425,12 @@ fn submit_resolve_url(
 ) {
     for (entity, mode, wake) in &ops {
         let repository = mode.0.trim();
-        let spec = RemoteRepositorySpec(repository);
         let waker = wake
             .0
             .as_ref()
             .or(job_wake.as_deref().map(|w| &w.0))
             .unwrap_or(Waker::noop());
-        if !spec.is_valid() {
+        let Ok(spec) = RemoteRepositorySpec::try_from(repository) else {
             commands
                 .entity(entity)
                 .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
@@ -440,8 +439,8 @@ fn submit_resolve_url(
                 )));
             waker.wake_by_ref();
             continue;
-        }
-        if spec.is_direct_url() {
+        };
+        if spec.direct_url {
             commands
                 .entity(entity)
                 .remove::<ConnectResolveUrl>()
@@ -479,9 +478,10 @@ fn drain_resolve_url(
         if !op.canceling {
             let resolved = result.and_then(ProcessOutcome::text).and_then(|url| {
                 let trimmed = url.trim();
-                let spec = RemoteRepositorySpec(trimmed);
-                (spec.is_valid() && spec.is_direct_url())
-                    .then(|| trimmed.to_string())
+                RemoteRepositorySpec::try_from(trimmed)
+                    .ok()
+                    .filter(|spec| spec.direct_url)
+                    .map(|_| trimmed.to_string())
                     .ok_or_else(|| "invalid Vault repository specification".to_string())
             });
             match resolved {

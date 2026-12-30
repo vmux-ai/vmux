@@ -64,16 +64,6 @@ impl ProcessOutcome {
             Err("command terminated by signal".to_string())
         }
     }
-
-    pub(crate) fn is_remote_change_refusal(&self) -> bool {
-        if self.success {
-            return false;
-        }
-        let combined = format!("{}\n{}", self.stderr, self.stdout).to_ascii_lowercase();
-        combined.contains("non-fast-forward")
-            || combined.contains("fetch first")
-            || combined.contains("cannot lock ref")
-    }
 }
 
 impl From<Option<&JobWake>> for VaultWake {

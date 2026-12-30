@@ -276,12 +276,17 @@ fn expand_ron_fields(
     mut commands: Commands,
 ) {
     for (entity, owner_entry, field) in &fields {
-        let resolved = if super::RonValueMatch(field.local.as_ref()).matches(field.remote.as_ref())
+        let resolved = if super::RonValueMatch(field.local.as_ref())
+            == super::RonValueMatch(field.remote.as_ref())
         {
             Some(field.local.clone())
-        } else if super::RonValueMatch(field.local.as_ref()).matches(field.baseline.as_ref()) {
+        } else if super::RonValueMatch(field.local.as_ref())
+            == super::RonValueMatch(field.baseline.as_ref())
+        {
             Some(field.remote.clone())
-        } else if super::RonValueMatch(field.remote.as_ref()).matches(field.baseline.as_ref()) {
+        } else if super::RonValueMatch(field.remote.as_ref())
+            == super::RonValueMatch(field.baseline.as_ref())
+        {
             Some(field.local.clone())
         } else {
             None

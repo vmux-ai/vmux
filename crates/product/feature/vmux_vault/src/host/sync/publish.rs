@@ -308,42 +308,48 @@ fn drain_push(
             Ok(outcome) if outcome.success => {
                 commands.entity(entity).insert(SyncWriteLocalState);
             }
-            Ok(outcome) if outcome.is_remote_change_refusal() => {
-                if attempt.0 < 2 {
-                    let valid = !canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire))
-                        && namespaces
-                            .get(target.entity())
-                            .is_ok_and(|generation| generation.value == accepted.0)
-                        && loan
-                            .and_then(|loan| loan.owner.zip(loan.generation))
-                            .is_none_or(|(owner, expected)| {
-                                keys.get(owner)
-                                    .is_ok_and(|current| current.value == expected)
-                            });
-                    if !valid {
-                        commands.entity(entity).insert(SyncCanceling);
+            Ok(outcome) => {
+                let combined =
+                    format!("{}\n{}", outcome.stderr, outcome.stdout).to_ascii_lowercase();
+                let remote_refusal = combined.contains("non-fast-forward")
+                    || combined.contains("fetch first")
+                    || combined.contains("cannot lock ref");
+                if remote_refusal {
+                    if attempt.0 < 2 {
+                        let valid = !canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire))
+                            && namespaces
+                                .get(target.entity())
+                                .is_ok_and(|generation| generation.value == accepted.0)
+                            && loan
+                                .and_then(|loan| loan.owner.zip(loan.generation))
+                                .is_none_or(|(owner, expected)| {
+                                    keys.get(owner)
+                                        .is_ok_and(|current| current.value == expected)
+                                });
+                        if !valid {
+                            commands.entity(entity).insert(SyncCanceling);
+                        } else {
+                            attempt.0 += 1;
+                            commands.entity(entity).insert(SyncFetch);
+                        }
                     } else {
-                        attempt.0 += 1;
-                        commands.entity(entity).insert(SyncFetch);
+                        commands
+                            .entity(entity)
+                            .remove::<(RepoClaim, SyncKeyLoan)>()
+                            .insert(VaultOperationOutcome(Err(
+                                "Vault remote kept changing during sync".to_string(),
+                            )));
                     }
                 } else {
+                    let error = outcome
+                        .text()
+                        .err()
+                        .unwrap_or_else(|| "Vault push failed".to_string());
                     commands
                         .entity(entity)
                         .remove::<(RepoClaim, SyncKeyLoan)>()
-                        .insert(VaultOperationOutcome(Err(
-                            "Vault remote kept changing during sync".to_string(),
-                        )));
+                        .insert(VaultOperationOutcome(Err(error)));
                 }
-            }
-            Ok(outcome) => {
-                let error = outcome
-                    .text()
-                    .err()
-                    .unwrap_or_else(|| "Vault push failed".to_string());
-                commands
-                    .entity(entity)
-                    .remove::<(RepoClaim, SyncKeyLoan)>()
-                    .insert(VaultOperationOutcome(Err(error)));
             }
             Err(error) => {
                 commands

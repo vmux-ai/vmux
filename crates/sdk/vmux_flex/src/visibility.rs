@@ -6,9 +6,3 @@ pub enum Visibility {
     Visible,
     Hidden,
 }
-
-impl Visibility {
-    pub fn hidden(hidden: bool) -> Self {
-        if hidden { Self::Hidden } else { Self::Visible }
-    }
-}

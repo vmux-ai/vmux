@@ -189,7 +189,6 @@ crates/product/feature/vmux_extension/src/store.rs|ExtensionStore|13
 crates/product/feature/vmux_extension/src/webstore.rs|ChromeWebStore|1
 crates/product/feature/vmux_history/src/ui.rs|HistoryTimeline|3
 crates/product/feature/vmux_history/src/ui.rs|HistoryVirtualPlan|1
-crates/product/feature/vmux_input/src/platform/macos.rs|NativeKeyboardQueue|3
 crates/product/feature/vmux_input/src/pointer/inbox.rs|PointerMailbox|7
 crates/product/feature/vmux_input/src/pointer/inbox.rs|PointerOrigin|1
 crates/product/feature/vmux_input/src/wheel.rs|WheelQueue|1
@@ -377,8 +376,7 @@ crates/product/feature/vmux_simulator/src/host/device.rs|Axe|1
 crates/product/feature/vmux_simulator/src/host/input/keyboard.rs|AxeKeyboardStep|4
 crates/product/feature/vmux_simulator/src/url.rs|SimulatorRoute|1
 crates/product/feature/vmux_space/src/host/restored.rs|Snapshot|1
-crates/product/feature/vmux_space/src/host/store/hydration.rs|DecodeSnapshot|1
-crates/product/feature/vmux_space/src/host/store/hydration.rs|StoreFiles|6
+crates/product/feature/vmux_space/src/host/store/hydration.rs|StoreFiles|3
 crates/product/feature/vmux_space/src/host/store/snapshot.rs|SnapshotWriter|1
 crates/product/feature/vmux_space/src/host/workspace/candidates.rs|ExistingWorktreeCandidates|3
 crates/product/feature/vmux_space/src/settings/access.rs|SpaceProjectRecord|1
@@ -403,13 +401,9 @@ crates/product/feature/vmux_terminal/src/settings.rs|TerminalTheme|2
 crates/product/feature/vmux_terminal/src/ui/surface.rs|RowSelection|1
 crates/product/feature/vmux_terminal/src/ui/surface.rs|SpanCursorRange|1
 crates/product/feature/vmux_terminal/src/ui/surface/row.rs|TerminalExcerpt|2
-crates/product/feature/vmux_vault/src/host/connect.rs|RemoteRepositorySpec|2
 crates/product/feature/vmux_vault/src/host/key.rs|NativeCallPoll|1
-crates/product/feature/vmux_vault/src/host/key.rs|PendingKeyOutcome|1
 crates/product/feature/vmux_vault/src/host/operation.rs|VaultOperationOutput|1
-crates/product/feature/vmux_vault/src/host/process.rs|ProcessOutcome|3
-crates/product/feature/vmux_vault/src/host/reconcile.rs|RonValueMatch|1
-crates/product/feature/vmux_vault/src/host/sync/inspect.rs|VaultRepoPath|1
+crates/product/feature/vmux_vault/src/host/process.rs|ProcessOutcome|2
 crates/product/feature/vmux_vault/src/storage.rs|VaultStorage|2
 crates/product/feature/vmux_vault/src/storage/keys.rs|NativeKeyAccess|1
 crates/product/feature/vmux_vault/src/storage/process.rs|BareFolderInit|1
@@ -865,7 +859,6 @@ crates/sdk/vmux_flag/src/serde_map.rs|UniqueMap|1
 crates/sdk/vmux_flex/src/computed.rs|ComputedNode|1
 crates/sdk/vmux_flex/src/computed.rs|NodeRect|9
 crates/sdk/vmux_flex/src/node.rs|UiRect|1
-crates/sdk/vmux_flex/src/visibility.rs|Visibility|1
 crates/sdk/vmux_git/src/core/command.rs|GitCommand|12
 crates/sdk/vmux_git/src/core/parse.rs|ParsedStatuses|3
 crates/sdk/vmux_git/src/core/repository.rs|GitRepositoryCmd|7
@@ -1354,7 +1347,7 @@ crates/sdk/vmux_ui/src/tui/theme/title.rs|Theme|2
 crates/sdk/vmux_ui/src/tui/theme/truncate.rs|Theme|1
 crates/sdk/vmux_vm/src/batch.rs|Runtime|2
 crates/sdk/vmux_vm/src/client.rs|EngineClient|9
-crates/sdk/vmux_vm/src/client/preparation.rs|Owner|5
+crates/sdk/vmux_vm/src/client/preparation.rs|Owner|4
 crates/sdk/vmux_vm/src/client/preparation.rs|Preparation|4
 crates/sdk/vmux_vm/src/control.rs|GuestControl|2
 crates/sdk/vmux_vm/src/docker.rs|Client|7

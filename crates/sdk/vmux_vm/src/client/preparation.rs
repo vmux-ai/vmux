@@ -19,8 +19,17 @@ pub struct Owner {
 
 impl Owner {
     pub fn new(scope: PathBuf) -> Self {
+        let mut normalized = None;
+        for ancestor in scope.ancestors() {
+            if let Ok(resolved) = ancestor.canonicalize()
+                && let Ok(suffix) = scope.strip_prefix(ancestor)
+            {
+                normalized = Some(resolved.join(suffix));
+                break;
+            }
+        }
         Self {
-            scope: Self::normalize(scope),
+            scope: normalized.unwrap_or(scope),
             cancelled: Arc::new(AtomicBool::new(false)),
             lifetime: None,
         }
@@ -32,17 +41,6 @@ impl Owner {
             cancelled: Arc::new(AtomicBool::new(false)),
             lifetime: Some(self.lifetime.as_ref().unwrap_or(&self.cancelled).clone()),
         }
-    }
-
-    fn normalize(scope: PathBuf) -> PathBuf {
-        for ancestor in scope.ancestors() {
-            if let Ok(resolved) = ancestor.canonicalize()
-                && let Ok(suffix) = scope.strip_prefix(ancestor)
-            {
-                return resolved.join(suffix);
-            }
-        }
-        scope
     }
 
     pub fn cancel(&self) {

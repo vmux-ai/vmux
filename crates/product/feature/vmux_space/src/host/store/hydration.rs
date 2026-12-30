@@ -9,7 +9,6 @@ use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
 use bevy_ecs::resource::IsResource;
 use bevy_ecs::system::Command;
-use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::DynamicWorld;
 use bevy_world_serialization::serde::WorldDeserializer;
 use serde::de::DeserializeSeed;
@@ -48,40 +47,36 @@ impl Command for DecodeSnapshot {
     type Out = ();
 
     fn apply(mut self, world: &mut World) {
-        let snapshot = {
-            let registry = world.resource::<AppTypeRegistry>().read();
-            let mut assets = world.resource::<AssetServer>().clone();
-            self.snapshot(&registry, &mut assets)
+        let bytes = match self.source.take() {
+            Some(source) => Ok(source.into_bytes()),
+            None => StoreBytes::try_from(self.path.as_path())
+                .map(|bytes| bytes.0)
+                .map_err(|error| error.to_string()),
+        };
+        let snapshot = match bytes {
+            Ok(bytes) => {
+                let registry = world.resource::<AppTypeRegistry>().read();
+                let mut assets = world.resource::<AssetServer>().clone();
+                match ron::Deserializer::from_bytes(&bytes) {
+                    Ok(mut deserializer) => match (WorldDeserializer {
+                        type_registry: &registry,
+                        load_from_path: &mut assets,
+                    })
+                    .deserialize(&mut deserializer)
+                    {
+                        Ok(snapshot) => Snapshot(snapshot).recover(),
+                        Err(error) => Err(error.to_string()),
+                    },
+                    Err(error) => Err(error.to_string()),
+                }
+            }
+            Err(error) => Err(error),
         };
         world.trigger(DecodedSnapshot {
             target: self.target,
             path: self.path,
             snapshot: Some(snapshot),
         });
-    }
-}
-
-impl DecodeSnapshot {
-    fn snapshot(
-        &mut self,
-        registry: &TypeRegistry,
-        assets: &mut AssetServer,
-    ) -> Result<DynamicWorld, String> {
-        let bytes = match self.source.take() {
-            Some(source) => source.into_bytes(),
-            None => StoreBytes::try_from(self.path.as_path())
-                .map(|bytes| bytes.0)
-                .map_err(|error| error.to_string())?,
-        };
-        let mut deserializer =
-            ron::Deserializer::from_bytes(&bytes).map_err(|error| error.to_string())?;
-        let snapshot = WorldDeserializer {
-            type_registry: registry,
-            load_from_path: assets,
-        }
-        .deserialize(&mut deserializer)
-        .map_err(|error| error.to_string())?;
-        Snapshot(snapshot).recover()
     }
 }
 
@@ -248,7 +243,41 @@ fn restore_failed(
         request.path,
         request.error
     );
-    let failure = StoreFiles(&request.path).preserve_restore_failure();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let backup = request
+        .path
+        .with_extension(format!("ron.restore-failed-{stamp}"));
+    let copy_result = StoreBytes::try_from(request.path.as_path()).and_then(|StoreBytes(body)| {
+        AtomicFile::write(&backup, &body)?;
+        let version = StoreFiles(&request.path).version_path();
+        match StoreBytes::try_from(version.as_path()) {
+            Ok(StoreBytes(version)) => {
+                let mut backup_version = backup.as_os_str().to_os_string();
+                backup_version.push(".version");
+                AtomicFile::write(PathBuf::from(backup_version), &version)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    });
+    let failure = match copy_result {
+        Ok(()) => {
+            tracing::warn!("Preserved failed workspace restore at {backup:?}");
+            RestoreFailure {
+                backup: Some(backup),
+            }
+        }
+        Err(error) => {
+            tracing::warn!(
+                "Unable to back up failed workspace restore from {:?}: {error}",
+                request.path
+            );
+            RestoreFailure { backup: None }
+        }
+    };
     match &failure.backup {
         Some(backup) => {
             commands.queue(Warning {
@@ -297,48 +326,6 @@ pub(super) struct RestoreFailure {
 pub(super) struct StoreFiles<'a>(pub(super) &'a Path);
 
 impl StoreFiles<'_> {
-    fn preserve_restore_failure(&self) -> RestoreFailure {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let backup = self.0.with_extension(format!("ron.restore-failed-{stamp}"));
-        match self.copy_restore_backup(&backup) {
-            Ok(()) => {
-                tracing::warn!("Preserved failed workspace restore at {backup:?}");
-                RestoreFailure {
-                    backup: Some(backup),
-                }
-            }
-            Err(error) => {
-                tracing::warn!(
-                    "Unable to back up failed workspace restore from {:?}: {error}",
-                    self.0
-                );
-                RestoreFailure { backup: None }
-            }
-        }
-    }
-
-    fn copy_restore_backup(&self, backup: &Path) -> io::Result<()> {
-        let body = StoreBytes::try_from(self.0)?.0;
-        AtomicFile::write(backup, &body)?;
-        let version = self.version_path();
-        match StoreBytes::try_from(version.as_path()) {
-            Ok(StoreBytes(version)) => {
-                AtomicFile::write(StoreFiles(backup).backup_version_path(), &version)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-        }
-    }
-
-    pub(super) fn backup_version_path(&self) -> PathBuf {
-        let mut path = self.0.as_os_str().to_os_string();
-        path.push(".version");
-        PathBuf::from(path)
-    }
-
     pub(super) fn version_path(&self) -> PathBuf {
         self.0
             .parent()

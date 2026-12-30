@@ -226,7 +226,9 @@ fn reads(
             continue;
         }
         if observing && locked {
-            commands.entity(entity).insert(PendingKeyOutcome::locked());
+            commands
+                .entity(entity)
+                .insert(PendingKeyOutcome(Err(LOCKED.to_string())));
             continue;
         }
         if let Some(&job) = spawned_jobs.get(&owner) {
