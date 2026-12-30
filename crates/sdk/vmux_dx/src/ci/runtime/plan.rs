@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -44,7 +44,7 @@ pub(super) enum PlanStep {
     Materialize,
 }
 
-#[derive(Component)]
+#[derive(Component, Default)]
 #[require(Phase)]
 pub(super) struct Plan {
     pub(super) repository: String,
@@ -202,6 +202,23 @@ impl TryFrom<&str> for WorkspaceVersion {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct UrlSegment<'a>(pub(super) &'a str);
+
+impl From<UrlSegment<'_>> for String {
+    fn from(segment: UrlSegment<'_>) -> Self {
+        let mut encoded = String::with_capacity(segment.0.len());
+        for byte in segment.0.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+                encoded.push(byte as char);
+            } else {
+                let _ = write!(encoded, "%{byte:02X}");
+            }
+        }
+        encoded
+    }
+}
+
 impl fmt::Display for Plan {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -227,14 +244,16 @@ pub(super) enum Phase {
     Printed,
 }
 
-pub(super) type PlanRow = (
-    Entity,
-    &'static Context,
-    &'static Settings,
-    &'static mut Plan,
-    &'static mut Phase,
-    &'static mut Sequence,
-);
+#[derive(bevy_ecs::query::QueryData)]
+#[query_data(mutable)]
+pub(super) struct PlanRow {
+    pub(super) entity: Entity,
+    pub(super) context: &'static Context,
+    pub(super) settings: &'static Settings,
+    pub(super) plan: &'static mut Plan,
+    pub(super) phase: &'static mut Phase,
+    pub(super) sequence: &'static mut Sequence,
+}
 
 #[derive(Component)]
 struct PrintSlot;
@@ -255,70 +274,70 @@ struct BeforeWorkflowSlot;
 struct AfterWorkflowSlot;
 
 fn presentation_start(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
-        if *phase != Phase::Presentation {
+    for mut row in &mut plans {
+        if *row.phase != Phase::Presentation {
             continue;
         }
         let file = ".github/workflows/ci.yml";
         commands.spawn(IoRequest::from((
-            entity,
-            &mut *sequence,
+            row.entity,
+            &mut *row.sequence,
             Capture::git(
-                &context.root,
-                &settings.0,
+                &row.context.root,
+                &row.settings.0,
                 &[
                     "diff",
                     "--name-only",
                     "--no-renames",
                     "-z",
-                    &plan.base,
-                    &plan.tree,
+                    &row.plan.base,
+                    &row.plan.tree,
                     "--",
                 ],
             ),
             ChangedSlot,
         )));
         commands.spawn(IoRequest::from((
-            entity,
-            &mut *sequence,
+            row.entity,
+            &mut *row.sequence,
             Capture::git(
-                &context.root,
-                &settings.0,
-                &["ls-tree", &plan.base, "--", file],
+                &row.context.root,
+                &row.settings.0,
+                &["ls-tree", &row.plan.base, "--", file],
             ),
             BeforeModeSlot,
         )));
         commands.spawn(IoRequest::from((
-            entity,
-            &mut *sequence,
+            row.entity,
+            &mut *row.sequence,
             Capture::git(
-                &context.root,
-                &settings.0,
-                &["ls-tree", &plan.tree, "--", file],
+                &row.context.root,
+                &row.settings.0,
+                &["ls-tree", &row.plan.tree, "--", file],
             ),
             AfterModeSlot,
         )));
         commands.spawn(IoRequest::from((
-            entity,
-            &mut *sequence,
+            row.entity,
+            &mut *row.sequence,
             Capture::git(
-                &context.root,
-                &settings.0,
-                &["show", &format!("{}:{file}", plan.base)],
+                &row.context.root,
+                &row.settings.0,
+                &["show", &format!("{}:{file}", row.plan.base)],
             ),
             BeforeWorkflowSlot,
         )));
         commands.spawn(IoRequest::from((
-            entity,
-            &mut *sequence,
+            row.entity,
+            &mut *row.sequence,
             Capture::git(
-                &context.root,
-                &settings.0,
-                &["show", &format!("{}:{file}", plan.tree)],
+                &row.context.root,
+                &row.settings.0,
+                &["show", &format!("{}:{file}", row.plan.tree)],
             ),
             AfterWorkflowSlot,
         )));
-        *phase = Phase::Comparing;
+        *row.phase = Phase::Comparing;
     }
 }
 
@@ -330,50 +349,51 @@ fn presentation_compare(
     before_workflow_slot_captured: Query<ReadRow<Captured>, ReadFilter<BeforeWorkflowSlot>>,
     after_workflow_slot_captured: Query<ReadRow<Captured>, ReadFilter<AfterWorkflowSlot>>,
 ) {
-    for (entity, _, _, mut plan, mut phase, _) in &mut plans {
-        if *phase != Phase::Comparing {
+    for mut row in &mut plans {
+        if *row.phase != Phase::Comparing {
             continue;
         }
-        let Some(changed) = LatestRead::from((&changed_slot_captured, entity))
+        let Some(changed) = LatestRead::from((&changed_slot_captured, row.entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(before_mode) = LatestRead::from((&before_mode_slot_captured, entity))
+        let Some(before_mode) = LatestRead::from((&before_mode_slot_captured, row.entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(after_mode) = LatestRead::from((&after_mode_slot_captured, entity))
+        let Some(after_mode) = LatestRead::from((&after_mode_slot_captured, row.entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(before) = LatestRead::from((&before_workflow_slot_captured, entity))
+        let Some(before) = LatestRead::from((&before_workflow_slot_captured, row.entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(after) = LatestRead::from((&after_workflow_slot_captured, entity))
+        let Some(after) = LatestRead::from((&after_workflow_slot_captured, row.entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        plan.presentation_only = changed.is_ok_and(|value| value == ".github/workflows/ci.yml\0")
+        row.plan.presentation_only = changed
+            .is_ok_and(|value| value == ".github/workflows/ci.yml\0")
             && before_mode.is_ok_and(|value| value.starts_with("100644 blob "))
             && after_mode.is_ok_and(|value| value.starts_with("100644 blob "));
-        if plan.presentation_only {
-            plan.presentation_only = match (before, after) {
+        if row.plan.presentation_only {
+            row.plan.presentation_only = match (before, after) {
                 (Ok(before), Ok(after)) => EquivalentWorkflow::from((before, after)).0,
                 _ => false,
             };
         }
-        *phase = Phase::Emit;
+        *row.phase = Phase::Emit;
     }
 }
 
@@ -382,19 +402,21 @@ fn emit(
     print_slot_written: Query<ReadRow<Written>, ReadFilter<PrintSlot>>,
     mut commands: Commands,
 ) {
-    for (entity, _, _, plan, mut phase, mut sequence) in &mut plans {
-        if *phase == Phase::Emit {
+    for mut row in &mut plans {
+        if *row.phase == Phase::Emit {
             commands.spawn(IoEmit::from((
-                entity,
-                &mut *sequence,
-                Print(plan.to_string().into_bytes()),
+                row.entity,
+                &mut *row.sequence,
+                Print(row.plan.to_string().into_bytes()),
                 PrintSlot,
             )));
-            *phase = Phase::Printed;
-        } else if *phase == Phase::Printed
-            && LatestRead::from((&print_slot_written, entity)).0.is_some()
+            *row.phase = Phase::Printed;
+        } else if *row.phase == Phase::Printed
+            && LatestRead::from((&print_slot_written, row.entity))
+                .0
+                .is_some()
         {
-            commands.entity(entity).insert(Completed(Ok(0)));
+            commands.entity(row.entity).insert(Completed(Ok(0)));
         }
     }
 }

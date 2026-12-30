@@ -7,11 +7,16 @@ use crate::Settings;
 use crate::repository::Checkout;
 use crate::storage::Storage;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_ecs::OperationState;
 
 pub(super) type RequestRow = (Entity, &'static Spec, &'static Captured, &'static mut Phase);
 
-pub(super) type ActiveRequest = (Without<Complete>, Without<Failed>);
+#[derive(QueryFilter)]
+pub(super) struct ActiveRequest {
+    _complete: Without<Complete>,
+    _failed: Without<Failed>,
+}
 
 pub(super) type FactRow = (
     &'static Checkout,

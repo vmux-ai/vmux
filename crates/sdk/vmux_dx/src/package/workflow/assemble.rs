@@ -30,18 +30,31 @@ use std::ffi::OsString;
 
 pub(super) struct AssemblePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AssemblePhase {
+    Packager,
+    Postprocess,
+}
+
 impl bevy_app::Plugin for AssemblePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                (execute_packager, run_packager).chain(),
-                title_desktop,
-                postprocess_desktop,
-                inspect_desktop,
-            )
+            (AssemblePhase::Packager, AssemblePhase::Postprocess)
                 .chain()
                 .in_set(DecideStep::Assemble),
+        )
+        .add_systems(
+            Update,
+            (execute_packager, run_packager)
+                .chain()
+                .in_set(AssemblePhase::Packager),
+        )
+        .add_systems(
+            Update,
+            (title_desktop, postprocess_desktop, inspect_desktop)
+                .chain()
+                .in_set(AssemblePhase::Postprocess),
         );
     }
 }

@@ -14,6 +14,12 @@ use crate::execution::Failure;
 
 pub(super) struct DrainPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ReleasePhase {
+    Reap,
+    Finish,
+}
+
 impl bevy_app::Plugin for DrainPlugin {
     fn build(&self, app: &mut App) {
         if app
@@ -27,19 +33,23 @@ impl bevy_app::Plugin for DrainPlugin {
                 .spawn((Name::new("Debug cleanup queue"), CleanupQueue::default()));
         }
         app.add_systems(Update, (admit, ApplyDeferred).chain().in_set(Stage::Admit))
-            .add_systems(
+            .configure_sets(
                 Update,
-                (
-                    release,
-                    receive_cleanups,
-                    reap,
-                    collect_reaped,
-                    released,
-                    forget_cleanups,
-                    finish,
-                )
+                (ReleasePhase::Reap, ReleasePhase::Finish)
                     .chain()
                     .in_set(Stage::Release),
+            )
+            .add_systems(
+                Update,
+                (release, receive_cleanups, reap, collect_reaped)
+                    .chain()
+                    .in_set(ReleasePhase::Reap),
+            )
+            .add_systems(
+                Update,
+                (released, forget_cleanups, finish)
+                    .chain()
+                    .in_set(ReleasePhase::Finish),
             );
     }
 }

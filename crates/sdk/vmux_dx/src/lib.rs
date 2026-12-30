@@ -418,16 +418,17 @@ pub(crate) type IncomingRow = (
     Option<&'static Checkout>,
 );
 
+#[derive(bevy_ecs::query::QueryFilter)]
 #[cfg(feature = "development")]
-pub(crate) type IncomingFilter = (
-    Without<Accepted>,
-    Without<CliOutcome>,
-    Without<tooling::Waiting>,
-    Without<Admitting>,
-    Without<intake::Preparing>,
-    Without<doctor::DoctorProbeSnapshot>,
-    Without<doctor::StandaloneDoctor>,
-);
+pub(crate) struct IncomingFilter {
+    _accepted: Without<Accepted>,
+    _outcome: Without<CliOutcome>,
+    _waiting: Without<tooling::Waiting>,
+    _admitting: Without<Admitting>,
+    _preparing: Without<intake::Preparing>,
+    _probe: Without<doctor::DoctorProbeSnapshot>,
+    _standalone: Without<doctor::StandaloneDoctor>,
+}
 
 #[cfg(feature = "development")]
 pub(crate) type InputRow = (

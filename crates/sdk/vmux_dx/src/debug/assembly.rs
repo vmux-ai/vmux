@@ -1,52 +1,43 @@
-use super::Complete;
-use super::DecideStep;
-use super::Failed;
-use super::IoRequest;
-use super::Owner;
-use super::Root;
-use super::Sequence;
-use super::queries::ActiveRequest;
-use super::queries::Facts;
-use super::queries::Layout;
-use super::queries::RequestRow;
-use super::requests::Bundle;
-use super::requests::BundlePhase;
-use super::requests::Signature;
-use super::requests::SignaturePhase;
-use super::state::CopyFrom;
-use super::state::Destination;
-use super::state::Draft;
-use super::state::Input;
-use super::state::Linking;
-use super::state::Rpath;
-use super::state::Sources;
-use super::state::StdlibSlot;
-use crate::debug::jobs::CaptureOutput;
-use crate::debug::jobs::CopyFile;
-use crate::execution::Failure;
-use bevy_app::App;
-use bevy_app::Update;
+use std::ffi::{OsStr, OsString};
+
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use std::ffi::OsStr;
-use std::ffi::OsString;
-use vmux_ecs::JobWake;
-use vmux_ecs::Order;
+use vmux_ecs::{JobWake, Order};
+
+use super::queries::{ActiveRequest, Facts, Layout, RequestRow};
+use super::requests::{Bundle, BundlePhase, Signature, SignaturePhase};
+use super::state::{CopyFrom, Destination, Draft, Input, Linking, Rpath, Sources, StdlibSlot};
+use super::{Complete, DecideStep, Failed, IoRequest, Owner, Root, Sequence};
+use crate::debug::jobs::{CaptureOutput, CopyFile};
+use crate::execution::Failure;
 
 pub(super) struct AssemblyPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AssemblyPhase {
+    Service,
+    Desktop,
+}
+
 impl bevy_app::Plugin for AssemblyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                copy_resources,
-                configure_service,
-                bundle_service,
-                bundle_wait,
-                bundle_desktop,
-            )
+            (AssemblyPhase::Service, AssemblyPhase::Desktop)
                 .chain()
                 .in_set(DecideStep::Assembly),
+        )
+        .add_systems(
+            Update,
+            (copy_resources, configure_service, bundle_service)
+                .chain()
+                .in_set(AssemblyPhase::Service),
+        )
+        .add_systems(
+            Update,
+            (bundle_wait, bundle_desktop)
+                .chain()
+                .in_set(AssemblyPhase::Desktop),
         );
     }
 }

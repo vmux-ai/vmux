@@ -14,19 +14,31 @@ use crate::ci::runtime::io::process::{Captured, CapturedText};
 
 pub(super) struct MaterializePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MaterializePhase {
+    Prepare,
+    Commit,
+}
+
 impl bevy_app::Plugin for MaterializePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                checkout_start,
-                checkout_tree,
-                checkout_date,
-                checkout_commit,
-                checkout_finish,
-            )
+            (MaterializePhase::Prepare, MaterializePhase::Commit)
                 .chain()
                 .in_set(PlanStep::Materialize),
+        )
+        .add_systems(
+            Update,
+            (checkout_start, checkout_tree, checkout_date)
+                .chain()
+                .in_set(MaterializePhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (checkout_commit, checkout_finish)
+                .chain()
+                .in_set(MaterializePhase::Commit),
         );
     }
 }

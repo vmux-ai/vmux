@@ -19,15 +19,31 @@ use crate::execution::Failure;
 
 pub(super) struct SeedPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum SeedPhase {
+    Inspect,
+    Apply,
+}
+
 impl bevy_app::Plugin for SeedPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                scan, versions, hashes, key, inspect, record, finish, restore,
-            )
+            (SeedPhase::Inspect, SeedPhase::Apply)
                 .chain()
                 .in_set(Step::Seed),
+        )
+        .add_systems(
+            Update,
+            (scan, versions, hashes, key)
+                .chain()
+                .in_set(SeedPhase::Inspect),
+        )
+        .add_systems(
+            Update,
+            (inspect, record, finish, restore)
+                .chain()
+                .in_set(SeedPhase::Apply),
         );
     }
 }

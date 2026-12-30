@@ -1,58 +1,41 @@
-use super::Artifact;
-use super::Cache;
-use super::Captured;
-use super::Choosing;
-use super::Current;
-use super::DecideStep;
-use super::DepFile;
-use super::DepsBuffer;
-use super::DepsUsage;
-use super::Expanded;
-use super::Failed;
-use super::Increment;
-use super::IncrementalUsage;
-use super::Lock;
-use super::Metadata;
-use super::Phase;
-use super::Profile;
-use super::Protected;
-use super::Pruning;
-use super::Purpose;
-use super::PurposeKind;
-use super::Received;
-use super::RequestKind;
-use super::Root;
-use super::ScanBatch;
-use super::Spec;
-use super::StorageIoJob;
-use super::StorageRuntimePlugin;
-use super::Tagged;
-use super::Usage;
+use std::ffi::OsStr;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::{Cwd, Selected};
+
+use super::{
+    Artifact, Cache, Captured, Choosing, Current, DecideStep, DepFile, DepsBuffer, DepsUsage,
+    Expanded, Failed, Increment, IncrementalUsage, Lock, Metadata, Phase, Profile, Protected,
+    Pruning, Purpose, PurposeKind, Received, RequestKind, Root, ScanBatch, Spec, StorageIoJob,
+    StorageRuntimePlugin, Tagged, Usage,
+};
 use crate::execution::Failure;
 use crate::policy::Policy;
-use crate::storage_runtime::jobs::Capture;
-use crate::storage_runtime::jobs::DirectoryBatch;
-use crate::storage_runtime::jobs::Io;
-use crate::storage_runtime::jobs::ToolOutput;
-use bevy_app::App;
-use bevy_app::Update;
-use bevy_ecs::prelude::*;
-use std::ffi::OsStr;
-use vmux_ecs::Cwd;
-use vmux_ecs::Selected;
+use crate::storage_runtime::jobs::{Capture, DirectoryBatch, Io, ToolOutput};
 
 pub(super) struct CleanupPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum CleanupPhase {
+    Evict,
+    Select,
+}
+
 impl bevy_app::Plugin for CleanupPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                evict,
-                (select, collect_deps, select_caches, retain_apps).chain(),
-            )
+            (CleanupPhase::Evict, CleanupPhase::Select)
                 .chain()
                 .in_set(DecideStep::Cleanup),
+        )
+        .add_systems(Update, evict.in_set(CleanupPhase::Evict))
+        .add_systems(
+            Update,
+            (select, collect_deps, select_caches, retain_apps)
+                .chain()
+                .in_set(CleanupPhase::Select),
         );
     }
 }

@@ -15,20 +15,31 @@ use crate::tooling::jobs::{Acquire, CreateDirectory, Handoff, Lock, SourceKey};
 
 pub(super) struct StepsPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AdvancePhase {
+    Observe,
+    Build,
+}
+
 impl bevy_app::Plugin for StepsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                observe_input,
-                observe_compiler,
-                prepare_input,
-                check,
-                compile,
-                handoff,
-            )
+            (AdvancePhase::Observe, AdvancePhase::Build)
                 .chain()
                 .in_set(DecideStep::Advance),
+        )
+        .add_systems(
+            Update,
+            (observe_input, observe_compiler, prepare_input)
+                .chain()
+                .in_set(AdvancePhase::Observe),
+        )
+        .add_systems(
+            Update,
+            (check, compile, handoff)
+                .chain()
+                .in_set(AdvancePhase::Build),
         );
     }
 }
