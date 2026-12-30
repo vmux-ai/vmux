@@ -118,7 +118,7 @@ fn configure_release(
     if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
         && let Ok(mut policy) = override_policies.single_mut()
     {
-        *policy = vmux_flag::OverridePolicy::development();
+        *policy = vmux_flag::OverridePolicy::DEVELOPMENT;
     }
     let mut environment = "production".to_string();
     let mut endpoint = Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").ok();

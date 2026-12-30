@@ -69,18 +69,14 @@ fn cleanup_request<In: Component>(
 }
 
 pub(super) struct Writer {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     lock: Mutex<File>,
 }
 
+#[cfg(all(test, feature = "http"))]
 impl Writer {
-    #[cfg(all(test, feature = "http"))]
     pub(super) fn pause(&self) -> MutexGuard<'_, File> {
         self.lock.lock().unwrap()
-    }
-
-    pub(super) fn temporary(&self, operation: Uuid) -> PathBuf {
-        self.path.with_extension(format!("{operation}.tmp"))
     }
 }
 
@@ -271,7 +267,10 @@ fn submit_write(
                         .lock
                         .lock()
                         .map_err(|_| io::Error::other("feature writer lock is poisoned"))?;
-                    let temporary = job.writer.temporary(job.operation);
+                    let temporary = job
+                        .writer
+                        .path
+                        .with_extension(format!("{}.tmp", job.operation));
                     let mut file = CreatedNewFile::try_from(temporary.as_path())?.0;
                     created = true;
                     file.write_all(&job.bytes)?;
@@ -306,7 +305,11 @@ fn submit_write(
                 WriteOutcome(Some(Written {
                     stage,
                     temporary: if created && stage == Stage::NotInstalled {
-                        Some(job.writer.temporary(job.operation))
+                        Some(
+                            job.writer
+                                .path
+                                .with_extension(format!("{}.tmp", job.operation)),
+                        )
                     } else {
                         None
                     },
@@ -451,7 +454,10 @@ fn submit_cleanup(
                         .lock
                         .lock()
                         .map_err(|_| io::Error::other("feature writer lock is poisoned"))?;
-                    let temporary = job.writer.temporary(job.operation);
+                    let temporary = job
+                        .writer
+                        .path
+                        .with_extension(format!("{}.tmp", job.operation));
                     match FileRemoved::try_from(temporary.as_path()) {
                         Ok(_) => BoundedFile::sync_directory(
                             job.writer.path.parent().unwrap_or(Path::new(".")),
@@ -567,7 +573,13 @@ pub(super) mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(fs::read(&path).unwrap(), &*candidate);
-        assert!(!opened.writer.temporary(operation).exists());
+        assert!(
+            !opened
+                .writer
+                .path
+                .with_extension(format!("{operation}.tmp"))
+                .exists()
+        );
     }
 
     #[test]
@@ -595,7 +607,12 @@ pub(super) mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"previous");
         assert_eq!(
             result.temporary.as_ref(),
-            Some(&opened.writer.temporary(operation))
+            Some(
+                &opened
+                    .writer
+                    .path
+                    .with_extension(format!("{operation}.tmp"))
+            )
         );
         run_blocking::<_, CleanupOutcome>(Cleanup {
             writer: opened.writer.clone(),
@@ -604,7 +621,13 @@ pub(super) mod tests {
         .0
         .unwrap()
         .unwrap();
-        assert!(!opened.writer.temporary(operation).exists());
+        assert!(
+            !opened
+                .writer
+                .path
+                .with_extension(format!("{operation}.tmp"))
+                .exists()
+        );
         let retried = run_blocking::<_, WriteOutcome>(Write {
             writer: opened.writer.clone(),
             operation,

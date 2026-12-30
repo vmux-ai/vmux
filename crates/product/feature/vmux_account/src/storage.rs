@@ -1,7 +1,7 @@
 #[cfg(feature = "release-flags")]
 pub(crate) use identity::InstallationIdentityFile;
 #[cfg(feature = "local")]
-pub(crate) use local::{LocalAccountStorage, PreparedProfileDirectory, ProfileDirectoryCreator};
+pub(crate) use local::{LocalAccountStorage, PreparedProfileDirectory};
 
 #[cfg(feature = "release-flags")]
 mod identity;

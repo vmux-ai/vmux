@@ -177,6 +177,7 @@ struct PollState {
     requires_authorization: bool,
 }
 
+#[derive(Clone, Copy)]
 struct PollDelay(u64);
 
 impl From<(&PollState, u64)> for PollDelay {

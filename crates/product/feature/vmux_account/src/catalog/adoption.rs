@@ -146,8 +146,12 @@ fn reconcile(
                 continue;
             }
             let label = name
-                .and_then(|name| crate::profile::ProfileName(name.as_str()).validate().ok())
-                .unwrap_or_else(|| crate::profile::ProfileName(&directory.0).label());
+                .and_then(|name| String::try_from(crate::profile::ProfileName(name.as_str())).ok())
+                .unwrap_or_else(|| {
+                    Name::from(crate::profile::ProfileName(&directory.0))
+                        .as_str()
+                        .to_string()
+                });
             let entity = commands
                 .spawn(crate::profile::ProfileBundle::from((
                     scope,
@@ -165,7 +169,7 @@ fn reconcile(
             continue;
         }
         if !selected {
-            let label = crate::profile::ProfileName(&selection.0).label();
+            let label = Name::from(crate::profile::ProfileName(&selection.0));
             let entity = commands
                 .spawn(crate::profile::ProfileBundle::from((
                     scope,

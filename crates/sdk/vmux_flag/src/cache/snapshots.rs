@@ -13,6 +13,7 @@ use super::{
 use crate::cache_document::{Envelope, SavedSnapshot};
 use crate::flag::Source;
 use crate::runtime::{Lease, Now};
+use crate::snapshot::ValidDocument;
 use crate::{Generation, Provider};
 
 pub(super) struct SnapshotsPlugin;
@@ -41,7 +42,7 @@ fn observe(
         if generation.0 != received.generation
             || revision.0 != received.document.revision
             || !lease.available
-            || lease.fingerprint != received.document.fingerprint()
+            || lease.fingerprint != <[u8; 32]>::from(&received.document)
         {
             continue;
         }
@@ -64,9 +65,12 @@ fn receive(
     for request in requests.read() {
         if !stores.get(request.store).is_ok_and(|failed| !failed)
             || request.identity.is_empty()
-            || !request
-                .document
-                .is_valid(&request.document.environment, now)
+            || ValidDocument::try_from((
+                &request.document,
+                request.document.environment.as_str(),
+                now,
+            ))
+            .is_err()
         {
             continue;
         }
@@ -83,7 +87,7 @@ fn receive(
         if let Some((entity, save)) = pending {
             if request.document.revision < save.document.revision
                 || request.document.revision == save.document.revision
-                    && (request.document.fingerprint() != save.document.fingerprint()
+                    && (<[u8; 32]>::from(&request.document) != <[u8; 32]>::from(&save.document)
                         || request.document.issued_at < save.document.issued_at)
             {
                 continue;
@@ -137,7 +141,8 @@ fn prepare(
                 && snapshot.document.environment == save.document.environment
                 && (snapshot.document.revision > save.document.revision
                     || snapshot.document.revision == save.document.revision
-                        && (snapshot.document.fingerprint() != save.document.fingerprint()
+                        && (<[u8; 32]>::from(&snapshot.document)
+                            != <[u8; 32]>::from(&save.document)
                             || snapshot.document.issued_at > save.document.issued_at))
         }) {
             commands.entity(entity).despawn();

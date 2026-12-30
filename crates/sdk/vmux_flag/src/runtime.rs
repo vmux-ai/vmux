@@ -7,10 +7,10 @@ pub use vmux_api::flag::FlagDeclarations;
 use vmux_ecs::Revision;
 
 use crate::flag::{
-    Configuration, Context, ContextFailure, Decision, Declaration, Details, OfflinePolicy,
-    Retention, Snapshot, Source, Value,
+    Configuration, Context, ContextFailure, Decision, Details, OfflinePolicy, Retention, Snapshot,
+    Source, Value,
 };
-use crate::snapshot::Document;
+use crate::snapshot::{Document, ValidDocument};
 
 pub struct RuntimePlugin;
 
@@ -98,26 +98,6 @@ pub struct Definition {
     pub scope: Entity,
 }
 
-impl Definition {
-    pub fn bundle(
-        provider: Entity,
-        source: Entity,
-        index: usize,
-        scope: Entity,
-        declaration: &Declaration,
-    ) -> impl Bundle {
-        (
-            Self {
-                source,
-                index,
-                scope,
-            },
-            Name::new(declaration.key.clone()),
-            ChildOf(provider),
-        )
-    }
-}
-
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Current(pub bool);
 
@@ -172,13 +152,11 @@ pub struct DevelopmentOverride(pub Value);
 
 #[derive(Component, Default, PartialEq, Eq)]
 pub struct OverridePolicy {
-    pub(crate) allowed: bool,
+    pub allowed: bool,
 }
 
 impl OverridePolicy {
-    pub fn development() -> Self {
-        Self { allowed: true }
-    }
+    pub const DEVELOPMENT: Self = Self { allowed: true };
 }
 
 #[derive(Component, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -240,7 +218,7 @@ fn accept(
         if generation.0 != input.generation {
             continue;
         }
-        if !input.document.is_valid(environment.as_str(), now.0)
+        if ValidDocument::try_from((&input.document, environment.as_str(), now.0)).is_err()
             || !matches!(input.source, Source::Cloud | Source::Cache)
         {
             commands.entity(input.provider).insert(Failure);
@@ -249,7 +227,7 @@ fn accept(
         if input.document.revision < revision.0 {
             continue;
         }
-        let fingerprint = input.document.fingerprint();
+        let fingerprint = <[u8; 32]>::from(&input.document);
         if input.document.revision == revision.0
             && (fingerprint != lease.fingerprint
                 || input.document.issued_at < lease.issued_at
@@ -394,8 +372,8 @@ fn evaluate(
             }
         }
         let retention = match declaration.offline {
-            OfflinePolicy::Default => Retention::absent(),
-            OfflinePolicy::RetainOff => retained.copied().unwrap_or(Retention::restoring()),
+            OfflinePolicy::Default => Retention::ABSENT,
+            OfflinePolicy::RetainOff => retained.copied().unwrap_or(Retention::RESTORING),
         };
         let development_override = overrides
             .allowed

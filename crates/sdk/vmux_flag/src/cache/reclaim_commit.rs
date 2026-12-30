@@ -88,7 +88,7 @@ fn admit_clear(
         let final_plan = match envelope.clear.as_mut() {
             Some(journal) => {
                 journal.admitted = true;
-                Plan::capture(envelope)
+                Plan::try_from(envelope)
             }
             None => Err("clear proposal has no journal".into()),
         };
@@ -165,7 +165,7 @@ fn apply_clear(
             commands.entity(clear.record).despawn();
             commands
                 .entity(clear.evaluation)
-                .try_insert(Retention::absent());
+                .try_insert(Retention::ABSENT);
             accepted.write(RetentionCleared {
                 evaluation: clear.evaluation,
                 operation: plan

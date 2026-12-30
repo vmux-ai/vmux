@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use vmux_ecs::record::Receipt;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
@@ -11,7 +11,7 @@ use vmux_job::{
 };
 
 use super::db::AccountDb;
-use crate::storage::{LocalAccountStorage, PreparedProfileDirectory, ProfileDirectoryCreator};
+use crate::storage::{LocalAccountStorage, PreparedProfileDirectory};
 #[cfg(feature = "profile-sync")]
 use crate::sync_runtime::store::{SyncDb, SyncTx};
 use crate::{Commit, WriteFailure, WriteRequest};
@@ -77,82 +77,18 @@ pub(super) struct WriteOwner(pub(super) Option<Entity>);
 #[derive(Component)]
 pub(super) struct WriteOutcome(pub(super) Option<Result<Commit, WriteFailure>>);
 
-#[cfg(feature = "profile-sync")]
-struct SyncWriteRecord {
-    outbound: Option<crate::sync::Pending>,
-    scope: Option<crate::sync::ExpectedScope>,
-    checkpoint: Option<crate::sync::CheckpointChange>,
-    target_id: uuid::Uuid,
-    revision: u64,
-}
+impl TryFrom<(Transaction<'_>, &WriteRequest, EncodedRecords, &CancelToken)> for Commit {
+    type Error = WriteFailure;
 
-#[cfg(feature = "profile-sync")]
-impl SyncWriteRecord {
-    fn apply(self, tx: &rusqlite::Transaction<'_>) -> Result<(), WriteFailure> {
-        let sync_tx = SyncTx(tx);
-        if let Some(outbound) = &self.outbound {
-            sync_tx.enqueue(outbound).map_err(WriteFailure::Storage)?;
-        }
-        let Some((scope, change)) = self.scope.as_ref().zip(self.checkpoint.as_ref()) else {
-            return Ok(());
-        };
-        if let Some(operation) = change.resolves {
-            let pending = sync_tx
-                .entry(&scope.origin, operation)
-                .map_err(WriteFailure::Storage)?
-                .ok_or_else(|| WriteFailure::Storage("Profile conflict changed".into()))?;
-            let conflict_rev = pending.conflict.as_ref().map_or(0, |r| r.revision);
-            if !pending.conflicted
-                || pending.profile_id != self.target_id
-                || conflict_rev != change.remote_revision
-            {
-                return Err(WriteFailure::Storage("Profile conflict changed".into()));
-            }
-        }
-        tx.execute(
-            "delete from profile_outbox where profile_id=?1 and server=?2 and account_id=?3 and json_extract(value,'$.local_revision') <= ?4",
-            params![
-                self.target_id.to_string(),
-                scope.origin.server,
-                scope.origin.account.to_string(),
-                change.through_local_revision
-            ],
-        )
-        .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-        sync_tx
-            .checkpoint(
-                &scope.origin,
-                self.target_id,
-                change.remote_revision,
-                self.revision,
-                change.deleted,
-            )
-            .map_err(WriteFailure::Storage)
-    }
-}
-
-struct AccountWriter {
-    db: AccountDb,
-    request: WriteRequest,
-}
-
-impl AccountWriter {
-    fn commit(
-        mut self,
-        cancel: &CancelToken,
-        prepare_dir: impl FnOnce() -> Result<PreparedProfileDirectory, WriteFailure>,
-    ) -> Result<Commit, WriteFailure> {
-        self.db.ensure_schema().map_err(WriteFailure::Storage)?;
-        #[cfg(feature = "profile-sync")]
-        SyncDb::create_tables(&self.db.0).map_err(WriteFailure::Storage)?;
-        let tx = self
-            .db
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-        if let Some(replayed) = AccountDb::replay_operation(&tx, &self.request)? {
-            return Ok(replayed);
-        }
+    fn try_from(
+        (tx, request, encoded, cancel): (
+            Transaction<'_>,
+            &WriteRequest,
+            EncodedRecords,
+            &CancelToken,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let EncodedRecords { entries, receipt } = encoded;
         let current = tx
             .query_row(
                 "select generation from store_meta where id = 1",
@@ -160,15 +96,13 @@ impl AccountWriter {
                 |row| row.get::<_, u64>(0),
             )
             .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-        if current != self.request.generation {
+        if current != request.generation {
             return Err(WriteFailure::Conflict);
         }
         let generation = current
             .checked_add(1)
             .filter(|v| *v <= i64::MAX as u64)
             .ok_or_else(|| WriteFailure::Storage("account store generation exhausted".into()))?;
-        let EncodedRecords { entries, receipt } = EncodedRecords::try_from(&self.request)?;
-        let mut directory = prepare_dir()?;
         tx.execute("delete from records", [])
             .map_err(|e| WriteFailure::Storage(e.to_string()))?;
         for (id, value) in entries {
@@ -186,8 +120,8 @@ impl AccountWriter {
         tx.execute(
             "insert into operations (id, intent, generation, receipt) values (?1, ?2, ?3, ?4)",
             params![
-                self.request.operation_id.to_string(),
-                self.request.intent,
+                request.operation_id.to_string(),
+                request.intent,
                 generation,
                 value
             ],
@@ -202,18 +136,50 @@ impl AccountWriter {
             return Err(WriteFailure::Storage("account IO canceled".into()));
         }
         #[cfg(feature = "profile-sync")]
-        SyncWriteRecord {
-            outbound: self.request.outbound,
-            scope: self.request.scope,
-            checkpoint: self.request.checkpoint,
-            target_id: self.request.target_id,
-            revision: receipt.revision,
+        {
+            let sync_tx = SyncTx(&tx);
+            if let Some(outbound) = &request.outbound {
+                sync_tx.enqueue(outbound).map_err(WriteFailure::Storage)?;
+            }
+            if let Some((scope, change)) = request.scope.as_ref().zip(request.checkpoint.as_ref()) {
+                if let Some(operation) = change.resolves {
+                    let pending = sync_tx
+                        .entry(&scope.origin, operation)
+                        .map_err(WriteFailure::Storage)?
+                        .ok_or_else(|| WriteFailure::Storage("Profile conflict changed".into()))?;
+                    let conflict_rev = pending.conflict.as_ref().map_or(0, |r| r.revision);
+                    if !pending.conflicted
+                        || pending.profile_id != request.target_id
+                        || conflict_rev != change.remote_revision
+                    {
+                        return Err(WriteFailure::Storage("Profile conflict changed".into()));
+                    }
+                }
+                let target_id = request.target_id.to_string();
+                let account = scope.origin.account.to_string();
+                let server = &scope.origin.server;
+                tx.execute(
+                    "delete from profile_outbox where profile_id=?1 and server=?2 and account_id=?3 and json_extract(value,'$.local_revision') <= ?4",
+                    params![target_id, server, account, change.through_local_revision],
+                )
+                .map_err(|e| WriteFailure::Storage(e.to_string()))?;
+                tx.execute(
+                    SyncTx::CHECKPOINT_SQL,
+                    params![
+                        target_id,
+                        server,
+                        account,
+                        change.remote_revision,
+                        receipt.revision,
+                        change.deleted
+                    ],
+                )
+                .map_err(|e| WriteFailure::Storage(e.to_string()))?;
+            }
         }
-        .apply(&tx)?;
         tx.commit()
             .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-        directory.created = None;
-        Ok(Commit {
+        Ok(Self {
             generation,
             receipt,
             replayed: false,
@@ -248,24 +214,53 @@ fn submit(
                     if cancel.is_canceled() {
                         return Err(WriteFailure::Storage("account IO canceled".into()));
                     }
-                    LocalAccountStorage(&data)
-                        .ensure_root()
+                    <()>::try_from(&LocalAccountStorage(&data, &cancel))
                         .map_err(WriteFailure::Storage)?;
                     let conn = Connection::open(data.join("accounts.sqlite"))
                         .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-                    let dir_id = request.directory.clone();
-                    let exclusive = request.exclusive;
-                    let writer = AccountWriter {
-                        db: AccountDb(conn),
-                        request,
-                    };
-                    writer.commit(&cancel, || {
-                        ProfileDirectoryCreator(&data).prepare(
-                            dir_id.as_deref(),
-                            exclusive,
-                            &cancel,
+                    let mut db = AccountDb::try_from(conn).map_err(WriteFailure::Storage)?;
+                    #[cfg(feature = "profile-sync")]
+                    db.0.execute_batch(SyncDb::SCHEMA_SQL)
+                        .map_err(|e| WriteFailure::Storage(e.to_string()))?;
+                    let tx =
+                        db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                            .map_err(|e| WriteFailure::Storage(e.to_string()))?;
+                    let previous = tx
+                        .query_row(
+                            "select intent, generation, receipt from operations where id = ?1",
+                            [request.operation_id.to_string()],
+                            |row| {
+                                Ok((
+                                    row.get::<_, String>(0)?,
+                                    row.get::<_, u64>(1)?,
+                                    row.get::<_, String>(2)?,
+                                ))
+                            },
                         )
-                    })
+                        .optional()
+                        .map_err(|error| WriteFailure::Storage(error.to_string()))?;
+                    if let Some((intent, generation, value)) = previous {
+                        if intent != request.intent {
+                            return Err(WriteFailure::Conflict);
+                        }
+                        let receipt: Receipt = serde_json::from_str(&value)
+                            .map_err(|error| WriteFailure::Storage(error.to_string()))?;
+                        return Ok(Commit {
+                            generation,
+                            receipt,
+                            replayed: true,
+                        });
+                    }
+                    let encoded = EncodedRecords::try_from(&request)?;
+                    let mut directory = PreparedProfileDirectory::try_from((
+                        data.as_path(),
+                        request.directory.as_deref(),
+                        request.exclusive,
+                        &cancel,
+                    ))?;
+                    let commit = Commit::try_from((tx, &request, encoded, &cancel))?;
+                    directory.created = None;
+                    Ok(commit)
                 })();
                 WriteOutcome(Some(result))
             },

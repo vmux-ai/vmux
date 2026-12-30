@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::record::{Receipt, Record};
 use vmux_ecs::{Operation, OperationState, WakeOnAddPlugin};
@@ -111,13 +111,19 @@ fn submit_acknowledge(
                     {
                         return Err("receipt does not match the sealed operation".into());
                     }
-                    tx.checkpoint(
-                        &job.origin,
-                        pending.profile_id,
-                        job.receipt.revision,
-                        pending.local_revision,
-                        pending.name.is_none(),
-                    )?;
+                    transaction
+                        .execute(
+                            SyncTx::CHECKPOINT_SQL,
+                            params![
+                                pending.profile_id.to_string(),
+                                job.origin.server,
+                                job.origin.account.to_string(),
+                                job.receipt.revision,
+                                pending.local_revision,
+                                pending.name.is_none()
+                            ],
+                        )
+                        .map_err(|error| error.to_string())?;
                     transaction
                     .execute(
                         "delete from profile_outbox where id=?1 and server=?2 and account_id=?3",
@@ -128,8 +134,25 @@ fn submit_acknowledge(
                         ],
                     )
                     .map_err(|error| error.to_string())?;
-                    let checkpoint = tx
-                        .state(&job.origin, pending.profile_id)?
+                    let checkpoint = transaction
+                        .query_row(
+                            SyncTx::STATE_SQL,
+                            params![
+                                pending.profile_id.to_string(),
+                                job.origin.server,
+                                job.origin.account.to_string()
+                            ],
+                            |row| {
+                                Ok(Checkpoint {
+                                    profile_id: pending.profile_id,
+                                    remote_revision: row.get(0)?,
+                                    local_revision: row.get(1)?,
+                                    deleted: row.get(2)?,
+                                })
+                            },
+                        )
+                        .optional()
+                        .map_err(|error| error.to_string())?
                         .ok_or("Profile checkpoint disappeared")?;
                     transaction.commit().map_err(|error| error.to_string())?;
                     Ok(checkpoint)

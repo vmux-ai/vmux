@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Operation, OperationState, Uuid as Id, WakeOnAddPlugin};
@@ -100,11 +100,20 @@ fn submit_seal(
                         .entry(&job.origin, job.operation)?
                         .ok_or("outbound operation disappeared")?;
                     if pending.base_revision.is_none() {
-                        if tx
-                            .state(&job.origin, pending.profile_id)?
-                            .map_or(0, |state| state.remote_revision)
-                            != job.revision
-                        {
+                        let remote_revision = transaction
+                            .query_row(
+                                SyncTx::STATE_SQL,
+                                params![
+                                    pending.profile_id.to_string(),
+                                    job.origin.server,
+                                    job.origin.account.to_string()
+                                ],
+                                |row| row.get::<_, u64>(0),
+                            )
+                            .optional()
+                            .map_err(|error| error.to_string())?
+                            .unwrap_or(0);
+                        if remote_revision != job.revision {
                             return Err("Profile checkpoint changed before dispatch".into());
                         }
                         pending.base_revision = Some(job.revision);

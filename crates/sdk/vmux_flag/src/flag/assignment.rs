@@ -34,7 +34,7 @@ impl TryFrom<&Assignment> for ValidatedAssignment {
                 return Err("invalid experiment assignment identity".into());
             }
         }
-        assignment.subject.validate()?;
+        <()>::try_from(&assignment.subject)?;
         assignment
             .value
             .validate()

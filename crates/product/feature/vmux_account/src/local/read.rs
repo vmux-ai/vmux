@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -11,8 +11,8 @@ use vmux_job::{
 };
 
 use super::db::AccountDb;
-use crate::Loaded;
 use crate::storage::LocalAccountStorage;
+use crate::{DirectoryObservation, Loaded};
 
 pub(super) struct LocalReadPlugin;
 
@@ -34,12 +34,17 @@ pub(super) struct ReadOwner(pub(super) Option<Entity>);
 #[derive(Component)]
 pub(super) struct ReadOutcome(pub(super) Option<Result<Loaded, String>>);
 
-struct AccountReader(Connection);
+impl TryFrom<(&Path, &CancelToken)> for Loaded {
+    type Error = String;
 
-impl AccountReader {
-    fn load(self, cancel: &CancelToken) -> Result<(u64, Vec<Record>), String> {
-        let mut db = AccountDb(self.0);
-        db.ensure_schema()?;
+    fn try_from((data, cancel): (&Path, &CancelToken)) -> Result<Self, Self::Error> {
+        if cancel.is_canceled() {
+            return Err("account IO canceled".into());
+        }
+        let storage = LocalAccountStorage(data, cancel);
+        <()>::try_from(&storage)?;
+        let conn = Connection::open(data.join("accounts.sqlite")).map_err(|e| e.to_string())?;
+        let mut db = AccountDb::try_from(conn)?;
         let transaction = db.0.transaction().map_err(|error| error.to_string())?;
         let generation = transaction
             .query_row(
@@ -71,7 +76,12 @@ impl AccountReader {
         drop(rows);
         drop(statement);
         transaction.commit().map_err(|error| error.to_string())?;
-        Ok((generation, records))
+        let directories = Vec::<DirectoryObservation>::try_from(storage)?;
+        Ok(Self {
+            generation,
+            records,
+            directories,
+        })
     }
 }
 
@@ -97,23 +107,7 @@ fn submit(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = (|| -> Result<Loaded, String> {
-                    if cancel.is_canceled() {
-                        return Err("account IO canceled".into());
-                    }
-                    let storage = LocalAccountStorage(&data);
-                    storage.ensure_root()?;
-                    let conn = Connection::open(data.join("accounts.sqlite"))
-                        .map_err(|e| e.to_string())?;
-                    let (generation, records) = AccountReader(conn).load(&cancel)?;
-                    let directories = storage.observe_profile_directories(&cancel)?;
-                    Ok(Loaded {
-                        generation,
-                        records,
-                        directories,
-                    })
-                })();
-                ReadOutcome(Some(result))
+                ReadOutcome(Some(Loaded::try_from((data.as_path(), &cancel))))
             },
         ))
         .0

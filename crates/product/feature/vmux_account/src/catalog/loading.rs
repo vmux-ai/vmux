@@ -148,8 +148,12 @@ fn seed(
                 continue;
             }
             let label = name
-                .and_then(|name| crate::profile::ProfileName(name.as_str()).validate().ok())
-                .unwrap_or_else(|| crate::profile::ProfileName(&directory.0).label());
+                .and_then(|name| String::try_from(crate::profile::ProfileName(name.as_str())).ok())
+                .unwrap_or_else(|| {
+                    Name::from(crate::profile::ProfileName(&directory.0))
+                        .as_str()
+                        .to_string()
+                });
             selected |= directory.0 == selection.0;
             entities.push(
                 commands
@@ -164,7 +168,7 @@ fn seed(
             );
         }
         if !selected {
-            let label = crate::profile::ProfileName(&selection.0).label();
+            let label = Name::from(crate::profile::ProfileName(&selection.0));
             entities.push(
                 commands
                     .spawn(crate::profile::ProfileBundle::from((

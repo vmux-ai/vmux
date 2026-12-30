@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::flag::{Assignment, ValidatedAssignment};
-use crate::snapshot::Document;
+use crate::snapshot::{Document, ValidDocument};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,8 +20,8 @@ pub(crate) struct Envelope {
     pub(crate) clear: Option<ClearJournal>,
 }
 
-impl Envelope {
-    pub(crate) fn empty() -> Self {
+impl Default for Envelope {
+    fn default() -> Self {
         Self {
             schema_version: 2,
             sequence: 0,
@@ -72,7 +72,7 @@ impl TryFrom<&Envelope> for ValidEnvelope {
                 &assignment.environment,
                 &assignment.generation,
                 &assignment.flag,
-                assignment.subject.kind.as_str(),
+                <&str>::from(assignment.subject.kind),
                 &assignment.subject.key,
             );
             if !assignments.insert(key) {
@@ -85,7 +85,7 @@ impl TryFrom<&Envelope> for ValidEnvelope {
             if snapshot.identity.is_empty()
                 || snapshot.identity.len() > 256
                 || snapshot.identity.chars().any(char::is_control)
-                || !doc.is_valid(&doc.environment, doc.issued_at)
+                || ValidDocument::try_from((doc, doc.environment.as_str(), doc.issued_at)).is_err()
                 || !snapshots.insert((&doc.environment, &snapshot.identity))
             {
                 return Err("invalid or duplicate cached snapshot partition".into());

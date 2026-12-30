@@ -202,7 +202,12 @@ fn receive_list(
                 });
             continue;
         };
-        if !super::RemoteProfilePage(&entities).accepts(cursor.0, next, origin.account) {
+        if !bool::from(super::RemoteProfilePage {
+            records: &entities,
+            after: cursor.0,
+            next,
+            scope: origin.account,
+        }) {
             commands.entity(entity).despawn();
             commands
                 .entity(root)

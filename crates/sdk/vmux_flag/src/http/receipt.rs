@@ -100,7 +100,7 @@ fn receive(
                     revision: document.revision,
                     issued_at: document.issued_at,
                     valid_until: document.valid_until,
-                    fingerprint: document.fingerprint(),
+                    fingerprint: <[u8; 32]>::from(&document),
                     etag: response.etag,
                     entropy,
                     credential: pending.credential,
@@ -160,7 +160,7 @@ fn validate(
                 receipt.receipt == Some(candidate.receipt)
                     && receipt.generation == candidate.generation
                     && receipt.document.revision == candidate.revision
-                    && receipt.document.fingerprint() == candidate.fingerprint
+                    && <[u8; 32]>::from(&receipt.document) == candidate.fingerprint
                     && receipt.source == Source::Cloud
             })
             && generation.0 == candidate.generation

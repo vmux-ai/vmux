@@ -166,7 +166,7 @@ fn sync_pointer_regions(
             if hierarchy.get(entity) != Some(window) {
                 continue;
             }
-            let hit = CefPointerHitRect::from_row(header, side_sheet, node, rect, visibility, open);
+            let hit = CefPointerHitRect::from((header, side_sheet, node, rect, visibility, open));
             if hit.interactive {
                 regions.rects.push(hit);
             }
@@ -469,10 +469,6 @@ impl RecentBrowserInteraction {
             at: Clock::real().now(),
         }
     }
-
-    pub(crate) fn at(at: Instant) -> Self {
-        Self { at }
-    }
 }
 
 fn track_pointer_interaction(
@@ -494,7 +490,7 @@ fn track_pointer_interaction(
     let Some(stack) = focus.stack else { return };
     if browsers.iter().any(|child_of| child_of.get() == stack) {
         let interaction = match clock.as_deref() {
-            Some(clock) => RecentBrowserInteraction::at(clock.now()),
+            Some(clock) => RecentBrowserInteraction { at: clock.now() },
             None => RecentBrowserInteraction::now(),
         };
         commands.entity(stack).insert(interaction);
@@ -518,7 +514,7 @@ fn track_keyboard_interaction(
     let Some(stack) = focus.stack else { return };
     if browsers.iter().any(|child_of| child_of.get() == stack) {
         let interaction = match clock.as_deref() {
-            Some(clock) => RecentBrowserInteraction::at(clock.now()),
+            Some(clock) => RecentBrowserInteraction { at: clock.now() },
             None => RecentBrowserInteraction::now(),
         };
         commands.entity(stack).insert(interaction);

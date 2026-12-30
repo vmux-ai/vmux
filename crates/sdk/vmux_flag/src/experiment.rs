@@ -5,7 +5,8 @@ use bevy_ecs::prelude::*;
 
 use crate::cache::{AssignmentCapacity, Binding, SaveAssignment, StoreFailure};
 use crate::flag::{
-    Assignment, Class, Configuration, Decision, Details, Lifecycle, Reason, Source, Value,
+    Assignment, Class, Configuration, Decision, Details, Lifecycle, Reason, Source, ValidSnapshot,
+    Value,
 };
 use crate::runtime::{BindingTarget, EvaluatedDecision, EvaluatedFailure, Now};
 use crate::{Definition, Set};
@@ -301,7 +302,7 @@ fn activate(
         let Some(snapshot) = &decision.details.snapshot else {
             continue;
         };
-        if !snapshot.is_valid(now) {
+        if ValidSnapshot::try_from((snapshot, now)).is_err() {
             continue;
         }
         let Ok((parent, assignment)) = assignments.get(selected.0) else {

@@ -59,7 +59,13 @@ fn define(
     commands.spawn((
         AccountCloudToggle,
         crate::flag_registry::BridgedToggle,
-        Definition::bundle(*provider, source, index, *scope, declaration),
+        Definition {
+            source,
+            index,
+            scope: *scope,
+        },
+        Name::new(declaration.key.clone()),
+        ChildOf(*provider),
     ));
 }
 
@@ -152,10 +158,7 @@ mod tests {
                     revision,
                     issued_at: 1000,
                     valid_until: 1100,
-                    flags: BTreeMap::from([(
-                        "account.cloud".into(),
-                        Configuration::boolean(enabled),
-                    )]),
+                    flags: BTreeMap::from([("account.cloud".into(), Configuration::from(enabled))]),
                 },
                 source: Source::Cloud,
             });
@@ -290,7 +293,7 @@ mod tests {
         *world
             .query::<&mut vmux_flag::OverridePolicy>()
             .single_mut(world)
-            .unwrap() = vmux_flag::OverridePolicy::development();
+            .unwrap() = vmux_flag::OverridePolicy::DEVELOPMENT;
         fixture.decision(1, false);
         assert!(!fixture.available());
 

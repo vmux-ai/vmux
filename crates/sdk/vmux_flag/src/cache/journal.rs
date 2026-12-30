@@ -150,7 +150,12 @@ fn send(
                     io.despawn();
                     continue;
                 };
-                if temporary.0 != handle.0.temporary(plan.operation) {
+                if temporary.0
+                    != handle
+                        .0
+                        .path
+                        .with_extension(format!("{}.tmp", plan.operation))
+                {
                     io.despawn();
                     continue;
                 }

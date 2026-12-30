@@ -39,37 +39,6 @@ impl SurfacePresentation {
             && (size.width - frame.width as f64).abs() <= 1.0
             && (size.height - frame.height as f64).abs() <= 1.0
     }
-
-    pub(super) fn settle(self, surface: &WryWebView, retain_visible: bool, pending: bool) -> bool {
-        match self {
-            Self::Hidden => {
-                let _ = surface
-                    .raw
-                    .set_visible(false)
-                    .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
-                true
-            }
-            Self::Visible { frame, opacity, .. } => {
-                let bounds = wry::Rect {
-                    position: LogicalPosition::new(frame.left, frame.top).into(),
-                    size: LogicalSize::new(frame.width, frame.height).into(),
-                };
-                let native = PlatformWebView(&surface.raw);
-                if !Self::frame_matches(frame, native.bounds()) {
-                    let _ = surface
-                        .raw
-                        .set_bounds(bounds)
-                        .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
-                }
-                let settled = Self::frame_matches(frame, native.bounds());
-                let _ = surface
-                    .raw
-                    .set_visible(settled || retain_visible)
-                    .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
-                settled && (!pending || native.presentation_settled(opacity))
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -79,14 +48,25 @@ pub(super) struct AppliedSurfacePresentation {
     pub(super) settled: bool,
 }
 
-impl AppliedSurfacePresentation {
-    pub(super) fn apply_next(
-        previous: Option<Self>,
-        surface: &WryWebView,
-        generation: u64,
-        next: SurfacePresentation,
-        same: bool,
-        pending: bool,
+impl
+    From<(
+        Option<Self>,
+        &WryWebView,
+        u64,
+        SurfacePresentation,
+        bool,
+        bool,
+    )> for AppliedSurfacePresentation
+{
+    fn from(
+        (previous, surface, generation, next, same, pending): (
+            Option<Self>,
+            &WryWebView,
+            u64,
+            SurfacePresentation,
+            bool,
+            bool,
+        ),
     ) -> Self {
         let native_settled = match next {
             SurfacePresentation::Hidden => true,
@@ -104,8 +84,6 @@ impl AppliedSurfacePresentation {
         );
         let settled = if same && previous.is_some_and(|current| current.settled) && native_settled {
             true
-        } else if same {
-            next.settle(surface, retain_visible, pending)
         } else {
             match next {
                 SurfacePresentation::Hidden => {
@@ -116,21 +94,38 @@ impl AppliedSurfacePresentation {
                     true
                 }
                 SurfacePresentation::Visible {
+                    frame,
                     radius,
                     opacity,
                     all_corners,
                     ring,
                     order,
-                    ..
                 } => {
                     let native = PlatformWebView(&surface.raw);
-                    native.set_corner_radius(radius, all_corners);
-                    native.set_focus_ring(ring.width as f64, ring.rgb);
-                    native.set_opacity(opacity);
-                    if let Some(order) = order {
-                        native.order_among_siblings(order);
+                    if !same {
+                        native.set_corner_radius(radius, all_corners);
+                        native.set_focus_ring(ring.width as f64, ring.rgb);
+                        native.set_opacity(opacity);
+                        if let Some(order) = order {
+                            native.order_among_siblings(order);
+                        }
                     }
-                    next.settle(surface, retain_visible, pending)
+                    let bounds = wry::Rect {
+                        position: LogicalPosition::new(frame.left, frame.top).into(),
+                        size: LogicalSize::new(frame.width, frame.height).into(),
+                    };
+                    if !SurfacePresentation::frame_matches(frame, native.bounds()) {
+                        let _ = surface
+                            .raw
+                            .set_bounds(bounds)
+                            .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
+                    }
+                    let settled = SurfacePresentation::frame_matches(frame, native.bounds());
+                    let _ = surface
+                        .raw
+                        .set_visible(settled || retain_visible)
+                        .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
+                    settled && (!pending || native.presentation_settled(opacity))
                 }
             }
         };
@@ -165,56 +160,6 @@ impl CachedNativeFrame {
             && self.frame == frame
             && opacity == 1.0
             && SurfacePresentation::frame_matches(frame, bounds)
-    }
-
-    pub(super) fn is_remembered(
-        cached: Option<Self>,
-        generation: u64,
-        navigation_revision: u64,
-        presentation: SurfacePresentation,
-    ) -> bool {
-        match presentation {
-            SurfacePresentation::Visible {
-                frame,
-                opacity: 1.0,
-                ..
-            } => cached.is_some_and(|entry| {
-                entry.generation == generation
-                    && entry.navigation_revision == navigation_revision
-                    && entry.frame == frame
-            }),
-            _ => true,
-        }
-    }
-
-    pub(super) fn remember(
-        cached: &mut Option<Self>,
-        generation: u64,
-        navigation_revision: u64,
-        presentation: SurfacePresentation,
-        bounds: Option<wry::Rect>,
-        native_settled: bool,
-    ) {
-        let SurfacePresentation::Visible { frame, opacity, .. } = presentation else {
-            return;
-        };
-        if opacity == 1.0
-            && cached.is_some_and(|entry| {
-                entry.generation == generation
-                    && entry.navigation_revision == navigation_revision
-                    && entry.frame == frame
-            })
-        {
-            return;
-        }
-        if opacity != 1.0 || !SurfacePresentation::frame_matches(frame, bounds) || !native_settled {
-            return;
-        }
-        *cached = Some(Self {
-            generation,
-            navigation_revision,
-            frame,
-        });
     }
 }
 

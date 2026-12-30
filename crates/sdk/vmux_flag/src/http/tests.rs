@@ -93,12 +93,14 @@ impl Fixture {
             .id();
         let flag = app
             .world_mut()
-            .spawn(Definition::bundle(
-                provider,
-                source,
-                0,
-                scope,
-                &declarations[0],
+            .spawn((
+                Definition {
+                    source,
+                    index: 0,
+                    scope,
+                },
+                Name::new(declarations[0].key.clone()),
+                ChildOf(provider),
             ))
             .id();
         Self {
@@ -150,7 +152,7 @@ impl Fixture {
             revision,
             issued_at: now,
             valid_until: until,
-            flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(true))]),
+            flags: BTreeMap::from([("account.cloud".into(), Configuration::from(true))]),
         })
         .unwrap()
     }
@@ -407,7 +409,7 @@ fn environment_change_accepts_its_own_revision_sequence() {
         revision: 1,
         issued_at: now,
         valid_until: now + 100,
-        flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(false))]),
+        flags: BTreeMap::from([("account.cloud".into(), Configuration::from(false))]),
     };
     let mut fixture = Fixture::new(vec![
         Server::reply(200, &Fixture::document(5, now + 100), "\"prod5\""),

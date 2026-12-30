@@ -409,7 +409,7 @@ fn receive(
                 continue;
             }
         };
-        let Some(compact) = assertion.compact() else {
+        let Some(compact) = Option::<String>::from(&assertion) else {
             commands
                 .entity(entity)
                 .insert(Rejected(Failure::not_authenticated()));
@@ -558,7 +558,7 @@ mod tests {
         let root = app
             .world_mut()
             .spawn((
-                crate::RootBundle::at(data.clone(), "default"),
+                crate::RootBundle::from((data.clone(), "default")),
                 server.clone(),
                 SecureCredentials,
             ))
@@ -651,7 +651,7 @@ mod tests {
         let root = app
             .world_mut()
             .spawn((
-                crate::RootBundle::at(data.clone(), "default"),
+                crate::RootBundle::from((data.clone(), "default")),
                 server.clone(),
                 SecureCredentials,
             ))

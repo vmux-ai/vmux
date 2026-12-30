@@ -6,6 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::Revision;
 use vmux_flag::Now;
 use vmux_flag::http::{Credential, CredentialSource};
+use vmux_flag::snapshot::ValidDocument;
 use vmux_job::BlockingTaskFailed;
 
 use super::client::{self, Endpoint, EndpointSummary};
@@ -299,9 +300,9 @@ fn inspect(
         };
         match outcome {
             Ok(document)
-                if endpoints
-                    .get(pending.endpoint)
-                    .is_ok_and(|(endpoint, _)| document.is_valid(&endpoint.environment, now)) =>
+                if endpoints.get(pending.endpoint).is_ok_and(|(endpoint, _)| {
+                    ValidDocument::try_from((&document, endpoint.environment.as_str(), now)).is_ok()
+                }) =>
             {
                 let flags = document.flags;
                 received.write(Received {

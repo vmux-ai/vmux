@@ -266,8 +266,10 @@ struct Plan {
     envelope: Envelope,
 }
 
-impl Plan {
-    fn capture(mut envelope: Envelope) -> Result<Self, String> {
+impl TryFrom<Envelope> for Plan {
+    type Error = String;
+
+    fn try_from(mut envelope: Envelope) -> Result<Self, Self::Error> {
         envelope.sequence = envelope
             .sequence
             .checked_add(1)
@@ -344,9 +346,11 @@ impl<'w, 's>
             &Query<'w, 's, StoreRecord, StoreRecordFilter>,
         ),
     ) -> Result<Self, Self::Error> {
-        let mut envelope = Envelope::empty();
-        envelope.sequence = sequence.0;
-        envelope.operation = operation.0;
+        let mut envelope = Envelope {
+            sequence: sequence.0,
+            operation: operation.0,
+            ..Default::default()
+        };
         for record in records {
             if record.owner.parent() != store {
                 continue;

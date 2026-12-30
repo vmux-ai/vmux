@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::schedule::ApplyDeferred;
+use bevy_log::prelude::error;
 use bevy_window::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::HostWindow;
@@ -305,14 +306,14 @@ fn place(
             && previous.is_some_and(|current| {
                 current.generation == item.generation.0 && current.presentation == next
             });
-        let applied = AppliedSurfacePresentation::apply_next(
+        let applied = AppliedSurfacePresentation::from((
             previous,
             surface,
             item.generation.0,
             next,
             same,
             pending,
-        );
+        ));
         item.history.applied = Some(applied);
         if applied.settled {
             item.history.attempt = None;
@@ -343,7 +344,10 @@ fn place(
             ));
             continue;
         }
-        SurfacePresentation::Hidden.settle(surface, false, false);
+        let _ = surface
+            .raw
+            .set_visible(false)
+            .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
         target
             .try_remove::<Deadline<SurfaceSettleDeadline>>()
             .try_insert(SurfaceHandoffFailed);
@@ -421,21 +425,28 @@ fn confirm(
         commands.write_message(NativeSurfaceReused { surface: entity });
     }
     if completed.reusable
-        && !CachedNativeFrame::is_remembered(
-            history.cached,
-            generation.0,
-            surface.navigation_revision(),
-            applied.presentation,
-        )
+        && let SurfacePresentation::Visible {
+            frame,
+            opacity: 1.0,
+            ..
+        } = applied.presentation
     {
-        CachedNativeFrame::remember(
-            &mut history.cached,
-            generation.0,
-            surface.navigation_revision(),
-            applied.presentation,
-            native.bounds(),
-            native.presentation_settled(1.0),
-        );
+        let navigation_revision = surface.navigation_revision();
+        let remembered = history.cached.is_some_and(|entry| {
+            entry.generation == generation.0
+                && entry.navigation_revision == navigation_revision
+                && entry.frame == frame
+        });
+        if !remembered
+            && SurfacePresentation::frame_matches(frame, native.bounds())
+            && native.presentation_settled(1.0)
+        {
+            history.cached = Some(CachedNativeFrame {
+                generation: generation.0,
+                navigation_revision,
+                frame,
+            });
+        }
     }
     if views.replacements.contains_key(&entity)
         && (handoff.is_none() || paint_ready)

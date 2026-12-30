@@ -159,7 +159,10 @@ impl Fixture {
                 ..AccountPlugin::core()
             },
         ));
-        let root = app.world_mut().spawn(RootBundle::at(data, "personal")).id();
+        let root = app
+            .world_mut()
+            .spawn(RootBundle::from((data, "personal")))
+            .id();
         let mut fixture = Self { app, root };
         fixture.ready();
         fixture

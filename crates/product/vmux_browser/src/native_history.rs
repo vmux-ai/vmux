@@ -84,84 +84,41 @@ struct Gesture {
     ended: bool,
 }
 
-impl Gesture {
-    fn scaled_frame(frame: &PaneFrame, scale: f32) -> Option<WindowedFrameRect> {
-        let frame = WindowedFrameRect {
-            left: frame.left * scale,
-            top: frame.top * scale,
-            width: frame.width * scale,
-            height: frame.height * scale,
-        };
-        if !scale.is_finite()
-            || scale <= 0.0
-            || !frame.left.is_finite()
-            || !frame.top.is_finite()
-            || !frame.width.is_finite()
-            || !frame.height.is_finite()
-            || frame.width <= 0.0
-            || frame.height <= 0.0
-        {
-            return None;
-        }
-        Some(frame)
-    }
+impl TryFrom<(Gesture, &NativeWheelInput)> for Gesture {
+    type Error = ();
 
-    fn frame_contains(frame: WindowedFrameRect, position: Vec2) -> bool {
-        position.is_finite()
-            && position.x >= frame.left
-            && position.x < frame.left + frame.width
-            && position.y >= frame.top
-            && position.y < frame.top + frame.height
-    }
-
-    fn record(&mut self, input: &NativeWheelInput) -> bool {
-        if self.ended
-            || !Self::frame_contains(self.frame, input.position)
-            || !input.delta.is_finite()
-        {
-            return false;
+    fn try_from((mut gesture, input): (Gesture, &NativeWheelInput)) -> Result<Self, Self::Error> {
+        let in_frame = input.position.is_finite()
+            && input.position.x >= gesture.frame.left
+            && input.position.x < gesture.frame.left + gesture.frame.width
+            && input.position.y >= gesture.frame.top
+            && input.position.y < gesture.frame.top + gesture.frame.height;
+        if gesture.ended || !in_frame || !input.delta.is_finite() {
+            return Err(());
         }
-        self.last_input = input.at;
+        gesture.last_input = input.at;
         if input.delta == Vec2::ZERO {
-            return true;
+            return Ok(gesture);
         }
-        if self.delta.x != 0.0
+        if gesture.delta.x != 0.0
             && input.delta.x != 0.0
-            && self.delta.x.signum() != input.delta.x.signum()
+            && gesture.delta.x.signum() != input.delta.x.signum()
         {
-            self.delta = Vec2::ZERO;
-            self.eligible_at = None;
+            gesture.delta = Vec2::ZERO;
+            gesture.eligible_at = None;
         }
-        self.delta.x += input.delta.x;
-        self.delta.y += input.delta.y.abs();
-        if self.delta.x.abs() >= 200.0 && self.eligible_at.is_none() {
-            self.eligible_at = Some(input.at);
+        gesture.delta.x += input.delta.x;
+        gesture.delta.y += input.delta.y.abs();
+        if gesture.delta.x.abs() >= 200.0 && gesture.eligible_at.is_none() {
+            gesture.eligible_at = Some(input.at);
         }
-        self.delta.is_finite()
-            && (self.delta.x.abs() + self.delta.y < 12.0
-                || self.delta.y <= self.delta.x.abs() * 0.65)
-    }
-
-    fn matches(
-        &self,
-        surface: Entity,
-        operation: NavigationOperation,
-        at: Instant,
-        processed_at: Instant,
-    ) -> bool {
-        if self.claimed
-            || self.surface != surface
-            || self.eligible_at.is_none_or(|eligible| at < eligible)
-            || at.saturating_duration_since(self.last_input) > Duration::from_millis(300)
-            || processed_at.saturating_duration_since(self.last_input) > Duration::from_millis(300)
-            || self.delta.x.abs() < 200.0
+        if gesture.delta.is_finite()
+            && (gesture.delta.x.abs() + gesture.delta.y < 12.0
+                || gesture.delta.y <= gesture.delta.x.abs() * 0.65)
         {
-            return false;
-        }
-        match operation {
-            NavigationOperation::Back => self.delta.x < 0.0,
-            NavigationOperation::Forward => self.delta.x > 0.0,
-            _ => false,
+            Ok(gesture)
+        } else {
+            Err(())
         }
     }
 }
@@ -218,12 +175,42 @@ fn on_claim(
     let Some(gesture) = state.gesture.as_mut() else {
         return;
     };
+    let scale = window.resolution.scale_factor();
+    let scaled = WindowedFrameRect {
+        left: frame.left * scale,
+        top: frame.top * scale,
+        width: frame.width * scale,
+        height: frame.height * scale,
+    };
+    let valid_scaled = scale.is_finite()
+        && scale > 0.0
+        && scaled.left.is_finite()
+        && scaled.top.is_finite()
+        && scaled.width.is_finite()
+        && scaled.height.is_finite()
+        && scaled.width > 0.0
+        && scaled.height > 0.0;
+    let processed_at = clock.now();
+    let direction_matches = match event.operation {
+        NavigationOperation::Back => gesture.delta.x < 0.0,
+        NavigationOperation::Forward => gesture.delta.x > 0.0,
+        _ => false,
+    };
     if gesture.frame != region.frame
-        || Gesture::scaled_frame(frame, window.resolution.scale_factor()) != Some(region.frame)
+        || !valid_scaled
+        || scaled != region.frame
         || region
             .invalidated_at
             .is_some_and(|invalidated| gesture.started_at <= invalidated)
-        || !gesture.matches(surface, event.operation, event.at, clock.now())
+        || gesture.claimed
+        || gesture.surface != surface
+        || gesture
+            .eligible_at
+            .is_none_or(|eligible| event.at < eligible)
+        || event.at.saturating_duration_since(gesture.last_input) > Duration::from_millis(300)
+        || processed_at.saturating_duration_since(gesture.last_input) > Duration::from_millis(300)
+        || gesture.delta.x.abs() < 200.0
+        || !direction_matches
     {
         return;
     }
@@ -301,9 +288,12 @@ fn receive(
                 let mut target = None;
                 let mut ambiguous = false;
                 for (surface, region) in &regions {
-                    if region.window != window
-                        || !Gesture::frame_contains(region.frame, input.position)
-                    {
+                    let contains = input.position.is_finite()
+                        && input.position.x >= region.frame.left
+                        && input.position.x < region.frame.left + region.frame.width
+                        && input.position.y >= region.frame.top
+                        && input.position.y < region.frame.top + region.frame.height;
+                    if region.window != window || !contains {
                         continue;
                     }
                     if target.is_some() {
@@ -336,7 +326,12 @@ fn receive(
             WheelPhase::Changed => {}
             WheelPhase::End => {
                 if let Some(gesture) = state.gesture.as_mut() {
-                    if !Gesture::frame_contains(gesture.frame, input.position) {
+                    let contains = input.position.is_finite()
+                        && input.position.x >= gesture.frame.left
+                        && input.position.x < gesture.frame.left + gesture.frame.width
+                        && input.position.y >= gesture.frame.top
+                        && input.position.y < gesture.frame.top + gesture.frame.height;
+                    if !contains {
                         state.gesture = None;
                         continue;
                     }
@@ -345,10 +340,8 @@ fn receive(
                 continue;
             }
         }
-        if let Some(gesture) = state.gesture.as_mut()
-            && !gesture.record(input)
-        {
-            state.gesture = None;
+        if let Some(gesture) = state.gesture.take() {
+            state.gesture = Gesture::try_from((gesture, input)).ok();
         }
     }
 }
@@ -383,9 +376,24 @@ fn publish(
         let Ok(owner) = windows.get(window) else {
             continue;
         };
-        let Some(frame) = Gesture::scaled_frame(frame, owner.resolution.scale_factor()) else {
-            continue;
+        let scale = owner.resolution.scale_factor();
+        let frame = WindowedFrameRect {
+            left: frame.left * scale,
+            top: frame.top * scale,
+            width: frame.width * scale,
+            height: frame.height * scale,
         };
+        if !scale.is_finite()
+            || scale <= 0.0
+            || !frame.left.is_finite()
+            || !frame.top.is_finite()
+            || !frame.width.is_finite()
+            || !frame.height.is_finite()
+            || frame.width <= 0.0
+            || frame.height <= 0.0
+        {
+            continue;
+        }
         accepted.push(surface);
         match regions.get_mut(surface) {
             Ok((_, mut region)) => {

@@ -93,7 +93,7 @@ impl
         let mut row = Self::from(declaration);
         if let Some(context) = context {
             row.scope = context.subject.key.clone();
-            row.scope_kind = context.subject.kind.as_str().into();
+            row.scope_kind = <&str>::from(context.subject.kind).into();
             row.context_generation = context.generation;
             for (attribute, value) in &context.attributes {
                 row.context.push(ContextEntry {

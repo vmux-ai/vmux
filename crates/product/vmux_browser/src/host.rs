@@ -30,7 +30,11 @@ pub(crate) struct CefPointerHitCheck<'a>(pub(crate) &'a CefPointerHitRegions, pu
 
 impl From<CefPointerHitCheck<'_>> for bool {
     fn from(CefPointerHitCheck(regions, cursor): CefPointerHitCheck<'_>) -> Self {
-        if regions.rects.iter().any(|rect| rect.contains(cursor)) {
+        if regions
+            .rects
+            .iter()
+            .any(|rect| rect.interactive && NodeRect::from(rect.rect).contains(cursor))
+        {
             return true;
         }
         if regions
@@ -51,14 +55,32 @@ pub(crate) struct CefPointerHitRect {
     pub(crate) interactive: bool,
 }
 
+#[cfg(test)]
 impl CefPointerHitRect {
-    pub(crate) fn from_row(
-        header: Option<&Header>,
-        side_sheet: Option<&SideSheet>,
-        node: &Node,
-        rect: &ComputedNode,
-        visibility: Option<&Visibility>,
-        open: bool,
+    pub(crate) fn contains(self, point: Vec2) -> bool {
+        self.interactive && NodeRect::from(self.rect).contains(point)
+    }
+}
+
+impl
+    From<(
+        Option<&Header>,
+        Option<&SideSheet>,
+        &Node,
+        &ComputedNode,
+        Option<&Visibility>,
+        bool,
+    )> for CefPointerHitRect
+{
+    fn from(
+        (header, side_sheet, node, rect, visibility, open): (
+            Option<&Header>,
+            Option<&SideSheet>,
+            &Node,
+            &ComputedNode,
+            Option<&Visibility>,
+            bool,
+        ),
     ) -> Self {
         let interactive = (header.is_some() || side_sheet.is_some())
             && open
@@ -69,10 +91,6 @@ impl CefPointerHitRect {
             rect: *rect,
             interactive,
         }
-    }
-
-    pub(crate) fn contains(self, point: Vec2) -> bool {
-        self.interactive && NodeRect::from(self.rect).contains(point)
     }
 }
 
@@ -149,8 +167,8 @@ pub(crate) struct PendingNavigationUpdate {
     pub(crate) pending: Option<PendingNavigationSnapshot>,
 }
 
+#[cfg(test)]
 impl PendingNavigationUpdate {
-    #[cfg(test)]
     pub(crate) fn set(
         webview: Entity,
         request_id: [u8; 16],
@@ -167,28 +185,6 @@ impl PendingNavigationUpdate {
                 pane,
                 stack: None,
                 navigation: None,
-            }),
-        }
-    }
-
-    pub(crate) fn for_page_open(
-        webview: Entity,
-        request_id: [u8; 16],
-        started: Duration,
-        pane: Option<String>,
-        stack: Entity,
-        navigation: vmux_ecs::PageOpenId,
-    ) -> Self {
-        Self {
-            webview,
-            pending: Some(PendingNavigationSnapshot {
-                webview,
-                request_id,
-                started,
-                saw_loading: false,
-                pane,
-                stack: Some(stack),
-                navigation: Some(navigation),
             }),
         }
     }

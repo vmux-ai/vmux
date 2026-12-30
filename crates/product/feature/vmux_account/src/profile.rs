@@ -60,20 +60,26 @@ impl From<(Uuid, Uuid, &str, &str, Entity)> for ProfileBundle {
 
 pub(crate) struct ProfileName<'a>(pub &'a str);
 
-impl ProfileName<'_> {
-    pub(crate) fn validate(&self) -> Result<String, Failure> {
-        let name = self.0.trim();
+impl TryFrom<ProfileName<'_>> for String {
+    type Error = Failure;
+
+    fn try_from(profile_name: ProfileName<'_>) -> Result<Self, Self::Error> {
+        let name = profile_name.0.trim();
         if name.is_empty() || name.chars().count() > 256 || name.chars().any(char::is_control) {
             return Err(Failure::invalid_name());
         }
         Ok(name.to_string())
     }
+}
 
-    pub(crate) fn label(&self) -> String {
-        let mut characters = self.0.chars();
+impl From<ProfileName<'_>> for Name {
+    fn from(profile_name: ProfileName<'_>) -> Self {
+        let mut characters = profile_name.0.chars();
         match characters.next() {
-            Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
-            None => "Personal".into(),
+            Some(first) => {
+                Self::new(first.to_uppercase().collect::<String>() + characters.as_str())
+            }
+            None => Self::new("Personal"),
         }
     }
 }

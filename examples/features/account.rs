@@ -113,7 +113,7 @@ fn AccountsPageView() -> Element {
 
 // Spawns the Root entity that triggers LocalPlugin to open the SQLite database.
 fn spawn_account_root(state: Res<AccountDemoState>, mut commands: Commands) {
-    commands.spawn(RootBundle::at(&state.data_dir, "personal"));
+    commands.spawn(RootBundle::from((&state.data_dir, "personal")));
 }
 
 fn handle_create(

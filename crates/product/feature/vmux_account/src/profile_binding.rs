@@ -90,7 +90,7 @@ fn configure(
         default_port
     };
     commands.spawn((
-        RootBundle::at(directories.0.shared_data(), profile.0.id()),
+        RootBundle::from((directories.0.shared_data(), profile.0.id())),
         Active,
         Server { host, port },
     ));

@@ -3,12 +3,29 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
-use crate::sync::{Checkpoint, Origin, Pending};
+use crate::sync::{Origin, Pending};
 
 pub(crate) struct SyncDb(pub(crate) Connection);
 
 impl SyncDb {
     const SCHEMA_BIT: u32 = 2;
+
+    pub(crate) const SCHEMA_SQL: &str = "create table if not exists profile_outbox (
+                sequence integer primary key autoincrement,
+                id text unique not null,
+                profile_id text not null,
+                server text not null,
+                account_id text not null,
+                value text not null
+            );
+            create index if not exists idx_profile_outbox_origin_seq
+                on profile_outbox (server, account_id, sequence);
+            create table if not exists profile_checkpoint (
+                profile_id text not null, server text not null, account_id text not null,
+                remote_revision integer not null, local_revision integer not null,
+                deleted integer not null,
+                primary key (profile_id, server, account_id)
+            );";
 
     pub(crate) fn ensure_schema(&mut self) -> Result<(), String> {
         self.0
@@ -33,7 +50,9 @@ impl SyncDb {
                 .query_row("pragma user_version", [], |row| row.get(0))
                 .map_err(|error| error.to_string())?;
             if current & Self::SCHEMA_BIT == 0 {
-                Self::create_tables(&transaction)?;
+                transaction
+                    .execute_batch(Self::SCHEMA_SQL)
+                    .map_err(|error| error.to_string())?;
                 let next = current | Self::SCHEMA_BIT;
                 transaction
                     .execute_batch(&format!("pragma user_version = {next};"))
@@ -43,34 +62,20 @@ impl SyncDb {
         }
         Ok(())
     }
-
-    pub(crate) fn create_tables(connection: &Connection) -> Result<(), String> {
-        connection
-            .execute_batch(
-                "create table if not exists profile_outbox (
-                sequence integer primary key autoincrement,
-                id text unique not null,
-                profile_id text not null,
-                server text not null,
-                account_id text not null,
-                value text not null
-            );
-            create index if not exists idx_profile_outbox_origin_seq
-                on profile_outbox (server, account_id, sequence);
-            create table if not exists profile_checkpoint (
-                profile_id text not null, server text not null, account_id text not null,
-                remote_revision integer not null, local_revision integer not null,
-                deleted integer not null,
-                primary key (profile_id, server, account_id)
-            );",
-            )
-            .map_err(|error| error.to_string())
-    }
 }
 
 pub(crate) struct SyncTx<'a>(pub(crate) &'a Transaction<'a>);
 
 impl SyncTx<'_> {
+    pub(crate) const CHECKPOINT_SQL: &'static str = "insert into profile_checkpoint (profile_id,server,account_id,remote_revision,local_revision,deleted)
+             values (?1,?2,?3,?4,?5,?6)
+             on conflict(profile_id,server,account_id) do update set
+             remote_revision=max(remote_revision,excluded.remote_revision),
+             local_revision=max(local_revision,excluded.local_revision),
+             deleted=case when excluded.remote_revision >= remote_revision then excluded.deleted else deleted end";
+
+    pub(crate) const STATE_SQL: &'static str = "select remote_revision,local_revision,deleted from profile_checkpoint where profile_id=?1 and server=?2 and account_id=?3";
+
     pub(crate) fn enqueue(&self, pending: &Pending) -> Result<(), String> {
         let value = serde_json::to_string(pending).map_err(|error| error.to_string())?;
         self.0
@@ -87,57 +92,6 @@ impl SyncTx<'_> {
             )
             .map_err(|error| error.to_string())?;
         Ok(())
-    }
-
-    pub(crate) fn checkpoint(
-        &self,
-        origin: &Origin,
-        profile: Uuid,
-        remote: u64,
-        local: u64,
-        deleted: bool,
-    ) -> Result<(), String> {
-        self.0
-            .execute(
-                "insert into profile_checkpoint (profile_id,server,account_id,remote_revision,local_revision,deleted)
-             values (?1,?2,?3,?4,?5,?6)
-             on conflict(profile_id,server,account_id) do update set
-             remote_revision=max(remote_revision,excluded.remote_revision),
-             local_revision=max(local_revision,excluded.local_revision),
-             deleted=case when excluded.remote_revision >= remote_revision then excluded.deleted else deleted end",
-                params![
-                    profile.to_string(),
-                    origin.server,
-                    origin.account.to_string(),
-                    remote,
-                    local,
-                    deleted
-                ],
-            )
-            .map_err(|error| error.to_string())?;
-        Ok(())
-    }
-
-    pub(crate) fn state(
-        &self,
-        origin: &Origin,
-        profile: Uuid,
-    ) -> Result<Option<Checkpoint>, String> {
-        self.0
-            .query_row(
-                "select remote_revision,local_revision,deleted from profile_checkpoint where profile_id=?1 and server=?2 and account_id=?3",
-                params![profile.to_string(), origin.server, origin.account.to_string()],
-                |row| {
-                    Ok(Checkpoint {
-                        profile_id: profile,
-                        remote_revision: row.get(0)?,
-                        local_revision: row.get(1)?,
-                        deleted: row.get(2)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(|error| error.to_string())
     }
 
     pub(crate) fn entry(
@@ -172,6 +126,7 @@ mod tests {
     use vmux_ecs::record::Receipt;
 
     use super::*;
+    use crate::sync::Checkpoint;
     use crate::sync_runtime::inventory::{Inventory, Load, Loaded, run_load_for_test};
     use crate::sync_runtime::settlement::{
         Acknowledge, SaveConflict, run_acknowledge_for_test, run_save_conflict_for_test,
@@ -287,8 +242,18 @@ mod tests {
         fixture.seal(operation, 0).unwrap();
         let mut database = fixture.open();
         let transaction = database.transaction().unwrap();
-        SyncTx(&transaction)
-            .checkpoint(&fixture.origin, profile, 2, 4, true)
+        transaction
+            .execute(
+                SyncTx::CHECKPOINT_SQL,
+                params![
+                    profile.to_string(),
+                    fixture.origin.server,
+                    fixture.origin.account.to_string(),
+                    2u64,
+                    4u64,
+                    true
+                ],
+            )
             .unwrap();
         transaction.commit().unwrap();
         fixture.acknowledge(Receipt {

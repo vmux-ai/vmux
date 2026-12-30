@@ -1,4 +1,3 @@
-use std::io;
 use std::thread;
 
 use bevy_app::prelude::*;
@@ -306,33 +305,33 @@ fn from_page(
 
 struct External(Url);
 
-impl External {
-    fn parse(raw: &str) -> Option<Self> {
-        let parsed = url::Url::parse(raw).ok()?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return None;
-        }
-        Url::parse(raw).ok().map(Self)
-    }
+impl TryFrom<&str> for External {
+    type Error = ();
 
-    fn open(self) -> io::Result<()> {
-        let mut command = ExternalOpenCommand::from(self.0.as_str()).0;
-        let mut child = command.spawn()?;
-        thread::Builder::new()
-            .name("external-browser".into())
-            .spawn(move || {
-                let _ = child.wait();
-            })?;
-        Ok(())
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        let parsed = url::Url::parse(raw).map_err(|_| ())?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(());
+        }
+        Url::parse(raw).map(Self).map_err(|_| ())
     }
 }
 
 fn on_external(trigger: On<UiEvent<OpenExternalBrowserRequest>>) {
-    let Some(external) = External::parse(&trigger.event().payload.url) else {
+    let Ok(external) = External::try_from(trigger.event().payload.url.as_str()) else {
         bevy_log::warn!("external browser refused unsupported URL scheme");
         return;
     };
-    if let Err(error) = external.open() {
+    let mut command = ExternalOpenCommand::from(external.0.as_str()).0;
+    let opened = command.spawn().and_then(|mut child| {
+        thread::Builder::new()
+            .name("external-browser".into())
+            .spawn(move || {
+                let _ = child.wait();
+            })
+            .map(|_| ())
+    });
+    if let Err(error) = opened {
         bevy_log::warn!("external browser could not be opened: {error}");
     }
 }
@@ -343,11 +342,11 @@ mod tests {
 
     #[test]
     fn external_browser_only_accepts_http_and_https_schemes() {
-        assert!(External::parse("https://example.com/path").is_some());
-        assert!(External::parse("http://127.0.0.1:3000/app").is_some());
-        assert!(External::parse("file:///tmp/evil.command").is_none());
-        assert!(External::parse("javascript:alert(1)").is_none());
-        assert!(External::parse("smb://attacker/share").is_none());
-        assert!(External::parse("ssh://host.example").is_none());
+        assert!(External::try_from("https://example.com/path").is_ok());
+        assert!(External::try_from("http://127.0.0.1:3000/app").is_ok());
+        assert!(External::try_from("file:///tmp/evil.command").is_err());
+        assert!(External::try_from("javascript:alert(1)").is_err());
+        assert!(External::try_from("smb://attacker/share").is_err());
+        assert!(External::try_from("ssh://host.example").is_err());
     }
 }

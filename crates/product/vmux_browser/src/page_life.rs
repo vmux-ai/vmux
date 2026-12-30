@@ -115,7 +115,10 @@ fn spawn_popup_stacks(
             .get(ev.webview)
             .ok()
             .map(|meta| meta.url.as_str());
-        if !PopupNavigation::new(source_url, &ev.target_url).is_allowed() {
+        if !bool::from(PopupNavigation {
+            source: source_url,
+            target: &ev.target_url,
+        }) {
             bevy_log::warn!(
                 webview = ?ev.webview,
                 target = %ev.target_url,
@@ -157,17 +160,13 @@ struct PopupNavigation<'a> {
     target: &'a str,
 }
 
-impl<'a> PopupNavigation<'a> {
-    fn new(source: Option<&'a str>, target: &'a str) -> Self {
-        Self { source, target }
-    }
-
-    fn is_allowed(&self) -> bool {
-        let t = self.target.trim().to_ascii_lowercase();
+impl From<PopupNavigation<'_>> for bool {
+    fn from(navigation: PopupNavigation<'_>) -> Self {
+        let t = navigation.target.trim().to_ascii_lowercase();
         if t.starts_with("https://") || t.starts_with("http://") {
             return true;
         }
-        let internal = self
+        let internal = navigation
             .source
             .is_some_and(|url| url.trim().to_ascii_lowercase().starts_with("vmux://"));
         internal
@@ -296,30 +295,33 @@ mod apply_fallback_page_icons_tests {
 
     #[test]
     fn allows_popup_restricts_privileged_schemes_to_vmux_origins() {
-        assert!(
-            PopupNavigation::new(Some("https://example.com"), "https://example.org").is_allowed()
-        );
-        assert!(PopupNavigation::new(Some("vmux://start/"), "vmux://settings/").is_allowed());
-        assert!(
-            !PopupNavigation::new(Some("file:///tmp/evil.html"), "vmux://settings/").is_allowed()
-        );
-        assert!(
-            !PopupNavigation::new(Some("file:///tmp/evil.html"), "file:///etc/passwd").is_allowed()
-        );
-        assert!(
-            !PopupNavigation::new(
-                Some("chrome-extension://abcd/index.html"),
-                "vmux://settings/"
-            )
-            .is_allowed()
-        );
-        assert!(!PopupNavigation::new(Some("vmux://start/"), "javascript:alert(1)").is_allowed());
-        assert!(
-            !PopupNavigation::new(
-                Some("vmux://start/"),
-                "data:text/html,<script>alert(1)</script>"
-            )
-            .is_allowed()
-        );
+        assert!(bool::from(PopupNavigation {
+            source: Some("https://example.com"),
+            target: "https://example.org",
+        }));
+        assert!(bool::from(PopupNavigation {
+            source: Some("vmux://start/"),
+            target: "vmux://settings/",
+        }));
+        assert!(!bool::from(PopupNavigation {
+            source: Some("file:///tmp/evil.html"),
+            target: "vmux://settings/",
+        }));
+        assert!(!bool::from(PopupNavigation {
+            source: Some("file:///tmp/evil.html"),
+            target: "file:///etc/passwd",
+        }));
+        assert!(!bool::from(PopupNavigation {
+            source: Some("chrome-extension://abcd/index.html"),
+            target: "vmux://settings/",
+        }));
+        assert!(!bool::from(PopupNavigation {
+            source: Some("vmux://start/"),
+            target: "javascript:alert(1)",
+        }));
+        assert!(!bool::from(PopupNavigation {
+            source: Some("vmux://start/"),
+            target: "data:text/html,<script>alert(1)</script>",
+        }));
     }
 }

@@ -36,8 +36,10 @@ pub struct LocalCertificate {
     pub(super) fingerprint: String,
 }
 
-impl LocalCertificate {
-    pub fn new(server: &Server, fingerprint: String) -> Result<Self, String> {
+impl TryFrom<(&Server, String)> for LocalCertificate {
+    type Error = String;
+
+    fn try_from((server, fingerprint): (&Server, String)) -> Result<Self, Self::Error> {
         let local = server.host == "localhost"
             || server
                 .host
@@ -151,7 +153,11 @@ fn submit_open(
                 let runtime =
                     Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
                 let opened = runtime.block_on(async {
-                    let canceled = Cancellation(&cancel).wait();
+                    let canceled = async {
+                        while !cancel.is_canceled() {
+                            sleep(Duration::from_millis(10)).await;
+                        }
+                    };
                     tokio::select! {
                         _ = canceled => Err("account connection canceled".to_string()),
                         result = timeout(Duration::from_secs(10), async {
@@ -217,7 +223,11 @@ fn submit_round_trip(
             Lane::Long,
             move |cancel: CancelToken| {
                 let result = job.runtime.block_on(async {
-                    let canceled = Cancellation(&cancel).wait();
+                    let canceled = async {
+                        while !cancel.is_canceled() {
+                            sleep(Duration::from_millis(10)).await;
+                        }
+                    };
                     tokio::select! {
                         _ = canceled => Err("account request canceled".to_string()),
                         result = timeout(Duration::from_secs(10), async {
@@ -238,10 +248,7 @@ fn submit_round_trip(
                                     }
                                     other => other.to_string(),
                                 })?;
-                            if !job.request.accepts(&response) {
-                                return Err("unexpected account response".into());
-                            }
-                            Ok(response)
+                            Response::try_from((&job.request, response)).map_err(str::to_string)
                         }) => result.map_err(|_| "account request timed out".to_string())?,
                     }
                 });
@@ -257,19 +264,6 @@ fn submit_round_trip(
                     OperationState::Running,
                     RoundTripOwner(parent.map(ChildOf::parent)),
                 ));
-        }
-    }
-}
-
-struct Cancellation<'a>(&'a CancelToken);
-
-impl Cancellation<'_> {
-    async fn wait(self) {
-        loop {
-            if self.0.is_canceled() {
-                return;
-            }
-            sleep(Duration::from_millis(10)).await;
         }
     }
 }

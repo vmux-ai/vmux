@@ -102,7 +102,13 @@ fn define(
     commands.spawn((
         ProfileSyncToggle,
         crate::flag_registry::BridgedToggle,
-        Definition::bundle(*provider, source, index, *scope, declaration),
+        Definition {
+            source,
+            index,
+            scope: *scope,
+        },
+        Name::new(declaration.key.clone()),
+        ChildOf(*provider),
     ));
 }
 
