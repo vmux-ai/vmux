@@ -5,7 +5,6 @@ mod plugin;
 mod acp;
 mod approval;
 mod attach;
-mod attach_view;
 mod attachment;
 mod attention;
 mod command;

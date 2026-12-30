@@ -1,15 +1,19 @@
 use bevy_ecs::prelude::*;
-use bevy_math::prelude::*;
-use vmux_ecs::LastActivatedAt;
-use vmux_flex::LogicalComputedNode;
+use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
+use vmux_contract::agent::AgentReply;
+use vmux_ecs::{
+    EntityTarget, EntityTargetOps, LastActivatedAt, PageMetadata, PageOpenId, PageOpenRequest,
+    PageOpenTarget,
+};
 
 use crate::pane::{
     PaneBundle, PaneSplitBundle, PaneSplitDirection, SpawnCounter, SpawnSeq, SplitEntrance,
 };
+use crate::stack::{Stack, StackBundle};
 
-use super::query::PlacementTopology;
+use super::{CreatedStack, Pending, PreviousNavigation, Routed};
 
-const MIN_AUTO_SPLIT_WIDTH: f32 = 960.0;
+pub(super) const MIN_AUTO_SPLIT_WIDTH: f32 = 960.0;
 
 pub(super) struct TouchPane(pub(super) Entity);
 
@@ -114,115 +118,107 @@ impl Command for SplitPane {
     }
 }
 
-impl<'w, 's>
-    TryFrom<(
-        Entity,
-        Entity,
-        Option<PaneSplitDirection>,
-        bool,
-        &PlacementTopology<'w, 's>,
-    )> for SplitPane
-{
-    type Error = ();
+pub(super) struct FinishOpen {
+    pub(super) operation: Entity,
+    pub(super) request_id: Option<[u8; 16]>,
+    pub(super) error: Option<&'static str>,
+    pub(super) focus: Option<(Entity, Entity, Option<Entity>)>,
+}
 
-    fn try_from(
-        (anchor, dst, explicit, horizontal_only, topology): (
-            Entity,
-            Entity,
-            Option<PaneSplitDirection>,
-            bool,
-            &PlacementTopology<'w, 's>,
-        ),
-    ) -> Result<Self, Self::Error> {
-        let direction = explicit.unwrap_or_else(|| {
-            let mut current = dst;
-            let mut scale = Vec2::ONE;
-            let mut size = Vec2::ZERO;
-            for _ in 0..128 {
-                if let Ok(node) = topology.nodes.get(current)
-                    && node.size != Vec2::ZERO
-                {
-                    size = node.size * scale;
-                    break;
+impl Command for FinishOpen {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some((stack, pane, tab)) = self.focus {
+            let now = LastActivatedAt::now();
+            for entity in [Some(stack), Some(pane), tab].into_iter().flatten() {
+                if let Ok(mut target) = world.get_entity_mut(entity) {
+                    target.insert(now);
                 }
-                let Ok(parent) = topology.parents.get(current) else {
-                    break;
-                };
-                let parent = parent.parent();
-                if let Ok(split) = topology.splits.get(parent) {
-                    let mut total = 0.0;
-                    if let Ok(children) = topology.children.get(parent) {
-                        for child in children {
-                            if topology.panes.contains(*child) {
-                                total += topology.weights.get(*child).map_or(1.0, |s| s.flex_grow);
-                            }
-                        }
-                    }
-                    let weight = topology.weights.get(current).map_or(1.0, |s| s.flex_grow);
-                    let factor = if total > 0.0 { weight / total } else { 1.0 };
-                    match split.direction {
-                        PaneSplitDirection::Row => scale.x *= factor,
-                        PaneSplitDirection::Column => scale.y *= factor,
-                    }
-                }
-                current = parent;
-            }
-            if size.x >= size.y {
-                PaneSplitDirection::Row
-            } else {
-                PaneSplitDirection::Column
-            }
-        });
-        if !horizontal_only || direction == PaneSplitDirection::Row {
-            let tab = topology.tab(anchor);
-            let width = if let Some(tab) = tab
-                && let Ok(node) = topology.nodes.get(tab)
-                && LogicalComputedNode::from(node).0.size.x > 0.0
-            {
-                LogicalComputedNode::from(node).0.size.x
-            } else {
-                let mut root = anchor;
-                while let Ok(parent) = topology.parents.get(root) {
-                    let next = parent.parent();
-                    if !topology.panes.contains(next) {
-                        break;
-                    }
-                    root = next;
-                }
-                let root_width = topology
-                    .nodes
-                    .get(root)
-                    .map_or(0.0, |n| LogicalComputedNode::from(n).0.size.x);
-                if root_width <= 0.0 {
-                    0.0
-                } else {
-                    let mut siblings = 0.0;
-                    if let Some(tab) = tab
-                        && let Ok(children) = topology.children.get(tab)
-                    {
-                        for child in children {
-                            if topology.panes.contains(*child)
-                                && let Ok(cn) = topology.nodes.get(*child)
-                            {
-                                siblings += LogicalComputedNode::from(cn).0.size.x;
-                            }
-                        }
-                    }
-                    siblings.max(root_width)
-                }
-            };
-            if width > 0.0 && width < MIN_AUTO_SPLIT_WIDTH {
-                return Err(());
             }
         }
-        Ok(Self {
-            anchor: dst,
-            target: Entity::PLACEHOLDER,
-            direction,
-            stacks: Vec::new(),
-            focus: false,
-            split: topology.is_split(dst),
-            before: false,
-        })
+        if let Some(id) = self.request_id {
+            let reply = AgentReply::new(AgentRequestId(id));
+            world.write_message(match self.error {
+                Some(message) => reply.response(AgentCommandResult::Error(message.into())),
+                None => reply.ok(),
+            });
+        }
+        if let Ok(entity) = world.get_entity_mut(self.operation) {
+            entity.despawn();
+        }
+    }
+}
+
+pub(super) struct RouteOpen {
+    pub(super) operation: Entity,
+    pub(super) stack: Entity,
+    pub(super) previous_navigation: Option<PageOpenId>,
+    pub(super) created: bool,
+    pub(super) new_stack: Option<(Entity, bool)>,
+    pub(super) focus: Option<(Entity, Option<Entity>)>,
+    pub(super) request: Option<(String, Option<[u8; 16]>)>,
+}
+
+impl Command for RouteOpen {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some((pane, focus)) = self.new_stack
+            && let Ok(mut target) = world.get_entity_mut(self.stack)
+        {
+            let activity = focus
+                .then(LastActivatedAt::now)
+                .unwrap_or(LastActivatedAt(0));
+            let url = self
+                .request
+                .as_ref()
+                .map(|(u, _)| u.clone())
+                .unwrap_or_default();
+            target
+                .insert((StackBundle::default(), activity, ChildOf(pane)))
+                .insert(PageMetadata {
+                    url,
+                    ..Default::default()
+                });
+        }
+        if let Some((pane, tab)) = self.focus {
+            let now = LastActivatedAt::now();
+            for entity in [Some(self.stack), Some(pane), tab].into_iter().flatten() {
+                if let Ok(mut target) = world.get_entity_mut(entity) {
+                    target.insert(now);
+                }
+            }
+        }
+        if let Some((url, request_id)) = self.request {
+            world.write_message(PageOpenRequest {
+                target: PageOpenTarget::Stack(self.stack),
+                url,
+                request_id,
+            });
+        }
+        let stale: Vec<Entity> = world
+            .query_filtered::<(Entity, &EntityTarget<Stack>), With<Routed>>()
+            .iter(world)
+            .filter_map(|(previous, target)| {
+                (previous != self.operation && EntityTargetOps(*target).entity() == self.stack)
+                    .then_some(previous)
+            })
+            .collect();
+        for previous in stale {
+            if let Ok(entity) = world.get_entity_mut(previous) {
+                entity.despawn();
+            }
+        }
+        if let Ok(mut entity) = world.get_entity_mut(self.operation) {
+            entity.remove::<Pending>().insert((
+                EntityTarget::<Stack>::new(self.stack),
+                PreviousNavigation(self.previous_navigation),
+                Routed,
+            ));
+            if self.created {
+                entity.insert(CreatedStack);
+            }
+        }
     }
 }

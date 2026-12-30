@@ -25,6 +25,7 @@ use super::{command::LayoutRequestSet, target::SiblingDirection};
 mod command;
 mod input;
 mod picker;
+mod picker_rows;
 #[cfg(test)]
 mod tests;
 

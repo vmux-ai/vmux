@@ -1,15 +1,16 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{EntityTargetOps, JobWake, OperationRetained, OperationState, OperationTarget};
 
 use super::{
-    Accepted, Change, Manifest, Outcome, PackageCompletion, PackageRequester, Published, Stage,
-    Started, Waiting,
+    Accepted, Change, Manifest, Outcome, PackageRequester, Published, Stage, Started, Waiting,
 };
+use crate::observation::ManifestProvider;
 use crate::state::{
     AdoptRequest, ForgetRequest, InstallRequest, OperationKey, UninstallRequest, UpdateRequest,
 };
 use crate::storage::{ReadSpec, WriteSpec};
+use crate::tool_inventory::Registry;
 use crate::{
     InventoryChanged, OperationFailed, OperationFinished, OperationSpec, OperationSucceeded,
     ProviderId, Store, ToolProviderTarget, ToolStoreTarget, ToolsManifest,
@@ -102,7 +103,7 @@ fn retire<R: Clone + Send + Sync + 'static>(
         With<Waiting>,
     >,
     stores: Query<&Store>,
-    providers: Query<&ProviderId, With<crate::observation::ManifestProvider>>,
+    providers: Query<&ProviderId, With<ManifestProvider>>,
 ) where
     OperationKey: From<R>,
 {
@@ -116,9 +117,8 @@ fn retire<R: Clone + Send + Sync + 'static>(
                     && !finished
                     && matches!(state, OperationState::Pending | OperationState::Running)
                     && target.is_some_and(|target| target.entity() == change.store)
-                    && store.is_some_and(|s| vmux_ecs::EntityTargetOps(*s).entity() == change.store)
-                    && provider
-                        .is_some_and(|p| vmux_ecs::EntityTargetOps(*p).entity() == change.provider)
+                    && store.is_some_and(|s| EntityTargetOps(*s).entity() == change.store)
+                    && provider.is_some_and(|p| EntityTargetOps(*p).entity() == change.provider)
                     && stores.get(change.store).ok() == Some(captured)
                     && providers
                         .get(change.provider)
@@ -162,15 +162,12 @@ fn finish<R: Clone + Send + Sync + 'static>(
         ),
         With<Waiting>,
     >,
-    stores: Query<&Store>,
-    providers: Query<&ProviderId, With<crate::observation::ManifestProvider>>,
+    mut stores: Query<(&Store, Option<(&mut Registry, &mut ToolsManifest)>)>,
+    providers: Query<&ProviderId, With<ManifestProvider>>,
     native: Query<&OperationTarget>,
-    mut registry: Query<(
-        &mut crate::tool_inventory::Registry,
-        &Store,
-        &mut ToolsManifest,
-    )>,
-    mut completion: PackageCompletion,
+    mut changed: MessageWriter<InventoryChanged>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) where
     OperationKey: From<R>,
 {
@@ -200,11 +197,9 @@ fn finish<R: Clone + Send + Sync + 'static>(
         let valid = *state == OperationState::Running
             && requester.is_some_and(|(_, state, request, target, provider)| {
                 *state == OperationState::Running
-                    && target
-                        .is_some_and(|s| vmux_ecs::EntityTargetOps(*s).entity() == change.store)
-                    && provider
-                        .is_some_and(|p| vmux_ecs::EntityTargetOps(*p).entity() == change.provider)
-                    && stores.get(change.store).ok() == Some(store)
+                    && target.is_some_and(|s| EntityTargetOps(*s).entity() == change.store)
+                    && provider.is_some_and(|p| EntityTargetOps(*p).entity() == change.provider)
+                    && stores.get(change.store).ok().map(|(s, _)| s) == Some(store)
                     && providers
                         .get(change.provider)
                         .is_ok_and(|p| p.0 == change.id)
@@ -215,19 +210,21 @@ fn finish<R: Clone + Send + Sync + 'static>(
             });
         let success = valid && outcome.is_some_and(|outcome| outcome.0.is_ok());
         if started {
-            for (mut registry, current, mut committed) in &mut registry {
+            for (current, entry) in &mut stores {
                 if current != store {
                     continue;
                 }
-                if success && let Some(manifest) = manifest {
-                    committed.clone_from(&manifest.0);
+                if let Some((mut registry, mut committed)) = entry {
+                    if success && let Some(manifest) = manifest {
+                        committed.clone_from(&manifest.0);
+                    }
+                    registry.dirty = true;
+                    registry.generation = registry.generation.wrapping_add(1);
                 }
-                registry.dirty = true;
-                registry.generation = registry.generation.wrapping_add(1);
             }
         }
         if let Some((_, state, _, _, _)) = requester {
-            let mut requester = completion.commands.entity(package_requester.0);
+            let mut requester = commands.entity(package_requester.0);
             requester.remove::<Waiting>();
             if change.release_requester {
                 requester.remove::<OperationRetained>();
@@ -239,9 +236,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
                 };
                 match result {
                     Ok(()) => {
-                        completion
-                            .changed
-                            .write(InventoryChanged(change.id.clone()));
+                        changed.write(InventoryChanged(change.id.clone()));
                         requester.insert((Published, OperationSucceeded(change.message.clone())));
                     }
                     Err(error) => {
@@ -251,8 +246,8 @@ fn finish<R: Clone + Send + Sync + 'static>(
                 requester.insert(OperationFinished);
             }
         }
-        completion.commands.entity(work).despawn();
-        if let Some(wake) = &completion.wake {
+        commands.entity(work).despawn();
+        if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
     }

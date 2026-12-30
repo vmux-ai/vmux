@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
 use vmux_feature::manifest::{FeatureId, FeatureManifest};
 
 use crate::catalog::Catalog;
@@ -226,60 +225,6 @@ struct ImportRejected(String);
 
 #[derive(Component)]
 struct ImportOutcome(Result<String, String>);
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct ImportWitness<'w, 's> {
-    requests: Query<
-        'w,
-        's,
-        (
-            &'static OperationState,
-            Option<&'static EntityTarget<Store>>,
-            Option<&'static EntityTarget<ProviderId>>,
-            &'static ImportWaiting,
-            Has<crate::OperationFinished>,
-        ),
-        Without<Scan>,
-    >,
-    stores: Query<'w, 's, &'static Store>,
-    providers: Query<
-        'w,
-        's,
-        &'static ProviderId,
-        (
-            With<crate::observation::Handler>,
-            With<crate::observation::PackageProvider>,
-        ),
-    >,
-}
-
-impl ImportWitness<'_, '_> {
-    fn valid(
-        &self,
-        scan: Entity,
-        sink: &ImportSink,
-        captured: &Store,
-        target: Option<&OperationTarget>,
-    ) -> bool {
-        let Ok((state, store, provider, waiting, finished)) = self.requests.get(sink.requester)
-        else {
-            return false;
-        };
-        *state == OperationState::Running
-            && !finished
-            && waiting.scan == scan
-            && store.is_some_and(|store| vmux_ecs::EntityTargetOps(*store).entity() == sink.store)
-            && provider.is_some_and(|provider| {
-                vmux_ecs::EntityTargetOps(*provider).entity() == sink.provider
-            })
-            && target.is_some_and(|target| target.entity() == sink.store)
-            && self.stores.get(sink.store).ok() == Some(captured)
-            && self
-                .providers
-                .get(sink.provider)
-                .is_ok_and(|provider| provider.0 == sink.id)
-    }
-}
 
 impl From<(&Manifest, &Provider)> for ImportOutcome {
     fn from((manifest, provider): (&Manifest, &Provider)) -> Self {

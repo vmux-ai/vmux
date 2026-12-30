@@ -1,21 +1,30 @@
+use std::path::Path;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, OperationError, OperationState, OperationTarget, OperationTargetRevision};
-
-use crate::tab::TabWorktree;
-use crate::worktree::{
-    CheckoutFailed, CheckoutPrepared, CommitCheckout, PreparedCheckout, TabWorktreeReady,
+use vmux_contract::git_url::IsGitPageUrl;
+use vmux_ecs::{
+    Cwd, OperationError, OperationState, OperationTarget, OperationTargetRevision, PageMetadata,
+    UiStateWrite,
 };
+use vmux_git::state::{RepositoryUiState, WorkspaceChanged};
 use vmux_git::worktree::io::{
     BlockingResultData, BlockingResultFilter, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome,
     RunCommandOutcome,
 };
 
+use crate::presentation::Retiring;
+use crate::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
+use crate::worktree::{
+    CheckoutFailed, CheckoutPrepared, CommitCheckout, GeneratedTabName, PreparedCheckout,
+    TabWorktreeReady,
+};
+
 use super::state::{
     CheckoutWork, ErrorObserved, ExecutionDirectory, FailResolution, GitDirectory, MainProject,
-    ObservedBranch, ProjectActivation, ProjectActivationContext, ProjectActivationOutcome,
-    RepositoryRoot, ResolutionError, ResolutionProgress, ResolutionWork, ResolvePhase,
-    ResolvedBase, ResolvedWorkspace, TargetCheckout,
+    ObservedBranch, ProjectActivation, ProjectActivationOutcome, RepositoryRoot, ResolutionError,
+    ResolutionProgress, ResolutionWork, ResolvePhase, ResolvedBase, ResolvedWorkspace,
+    TargetCheckout,
 };
 use super::{ActivationStep, PendingWorkspaceSelection};
 
@@ -169,26 +178,50 @@ fn apply_selection(
         &ResolvedWorkspace,
         &ResolutionProgress,
     )>,
-    mut context: ProjectActivationContext,
+    mut tabs: Query<&mut Tab, Without<Retiring>>,
+    mut commands: Commands,
 ) {
     for (operation, target, selection, progress) in &operations {
         if progress.0 != ResolvePhase::Ready {
             continue;
         }
-        match context.apply(selection.clone(), target.entity()) {
-            Ok(_) => {
-                context
-                    .commands
-                    .entity(operation)
-                    .insert(ResolutionProgress(ResolvePhase::Applied));
+        let tab_entity = target.entity();
+        let Ok(mut tab) = tabs.get_mut(tab_entity) else {
+            commands.entity(operation).insert((
+                ResolutionError("target tab is unavailable".to_string()),
+                ResolutionProgress(ResolvePhase::Failed),
+            ));
+            continue;
+        };
+        tab.startup_dir = Some(selection.startup_dir.clone());
+        if GeneratedTabName::from(tab.name.as_str()).0
+            && let Some(name) = Path::new(&selection.project_dir)
+                .file_name()
+                .and_then(|name| name.to_str())
+            && !name.is_empty()
+        {
+            tab.name = name.to_string();
+        }
+        let mut entity = commands.entity(tab_entity);
+        entity.insert((
+            TabWorkspace {
+                project_dir: selection.project_dir.clone(),
+            },
+            TabDirDecided,
+        ));
+        match selection.worktree.clone() {
+            Some((metadata, ready)) => {
+                entity
+                    .insert((metadata, ready))
+                    .remove::<TabWorktreeUnavailable>();
             }
-            Err(error) => {
-                context.commands.entity(operation).insert((
-                    ResolutionError(error),
-                    ResolutionProgress(ResolvePhase::Failed),
-                ));
+            None => {
+                entity.remove::<(TabWorktree, TabWorktreeReady, TabWorktreeUnavailable)>();
             }
         }
+        commands
+            .entity(operation)
+            .insert(ResolutionProgress(ResolvePhase::Applied));
     }
 }
 
@@ -232,7 +265,9 @@ fn finish_selection(
         Has<ErrorObserved>,
     )>,
     states: Query<&OperationState>,
-    mut context: ProjectActivationContext,
+    child_of: Query<&ChildOf>,
+    pages: Query<(Entity, &PageMetadata)>,
+    mut commands: Commands,
 ) {
     for (operation, target, activation, progress, checkout, selected, error, observed) in
         &operations
@@ -246,8 +281,7 @@ fn finish_selection(
                 Some(OperationState::Succeeded) => selected
                     .map(|selection| Ok((selection.startup_dir.clone(), selection.branch.clone()))),
                 Some(OperationState::Canceled) => {
-                    context
-                        .commands
+                    commands
                         .entity(operation)
                         .insert(ResolutionProgress(ResolvePhase::CancelDrain));
                     continue;
@@ -255,7 +289,7 @@ fn finish_selection(
                 _ => None,
             },
             ResolvePhase::Failed if !observed => {
-                context.commands.entity(operation).insert(ErrorObserved);
+                commands.entity(operation).insert(ErrorObserved);
                 continue;
             }
             ResolvePhase::Failed => {
@@ -275,27 +309,49 @@ fn finish_selection(
         } else {
             OperationState::Failed
         };
-        context
-            .commands
+        commands
             .entity(operation)
             .insert(state)
             .remove::<(ProjectActivation, ResolutionProgress)>();
         if let Err(error) = &result
             && let Ok(error) = OperationError::new(error.clone())
         {
-            context.commands.entity(operation).insert(error);
+            commands.entity(operation).insert(error);
         }
         if let Some(target) = target {
-            context
-                .commands
+            commands
                 .entity(target.entity())
                 .remove::<PendingWorkspaceSelection>();
         }
-        context.publish(
-            ProjectActivationOutcome::from((activation.branch.clone(), result)),
-            activation.webview,
-            target.map(|target| target.entity()),
-        );
+        let outcome = ProjectActivationOutcome::from((activation.branch.clone(), result));
+        let event = WorkspaceChanged {
+            path: outcome.path,
+            branch: outcome.branch,
+            error: outcome.error,
+        };
+        let Some(tab) = target.map(|target| target.entity()) else {
+            commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
+                activation.webview,
+                &event,
+            ));
+            continue;
+        };
+        for (page, metadata) in &pages {
+            if !IsGitPageUrl::from(metadata.url.as_str()).0 {
+                continue;
+            }
+            let mut current = page;
+            loop {
+                if current == tab {
+                    commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(page, &event));
+                    break;
+                }
+                let Ok(parent) = child_of.get(current) else {
+                    break;
+                };
+                current = parent.parent();
+            }
+        }
     }
 }
 

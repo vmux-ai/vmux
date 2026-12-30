@@ -1,15 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_contract::git_url::IsGitPageUrl;
-use vmux_ecs::{OperationBundle, PageMetadata, UiStateWrite};
-use vmux_git::state::{RepositoryUiState, WorkspaceChanged};
+use vmux_ecs::OperationBundle;
 use vmux_git::worktree::CheckoutInfo;
 
-use crate::presentation::Retiring;
-use crate::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
-use crate::worktree::{GeneratedTabName, TabWorktreeReady};
+use crate::tab::TabWorktree;
+use crate::worktree::TabWorktreeReady;
 
 #[derive(Component, Clone)]
 pub(super) struct ResolvedWorkspace {
@@ -191,9 +187,9 @@ pub(super) struct ProjectActivations {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct ProjectActivationOutcome {
-    path: String,
-    branch: String,
-    error: String,
+    pub(super) path: String,
+    pub(super) branch: String,
+    pub(super) error: String,
 }
 
 impl From<(String, Result<(String, String), String>)> for ProjectActivationOutcome {
@@ -210,91 +206,5 @@ impl From<(String, Result<(String, String), String>)> for ProjectActivationOutco
                 error,
             },
         }
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct ProjectActivationContext<'w, 's> {
-    pub(super) tabs: Query<'w, 's, &'static mut Tab, Without<Retiring>>,
-    pub(super) child_of: Query<'w, 's, &'static ChildOf>,
-    pages: Query<'w, 's, (Entity, &'static PageMetadata)>,
-    pub(super) commands: Commands<'w, 's>,
-}
-
-impl ProjectActivationContext<'_, '_> {
-    pub(super) fn publish(
-        &mut self,
-        outcome: ProjectActivationOutcome,
-        webview: Entity,
-        tab: Option<Entity>,
-    ) {
-        let event = WorkspaceChanged {
-            path: outcome.path,
-            branch: outcome.branch,
-            error: outcome.error,
-        };
-        let Some(tab) = tab else {
-            self.commands
-                .trigger(UiStateWrite::<RepositoryUiState>::from_event(
-                    webview, &event,
-                ));
-            return;
-        };
-        for (page, metadata) in &self.pages {
-            if !IsGitPageUrl::from(metadata.url.as_str()).0 {
-                continue;
-            }
-            let mut current = page;
-            loop {
-                if current == tab {
-                    self.commands
-                        .trigger(UiStateWrite::<RepositoryUiState>::from_event(page, &event));
-                    break;
-                }
-                let Ok(parent) = self.child_of.get(current) else {
-                    break;
-                };
-                current = parent.parent();
-            }
-        }
-    }
-
-    pub(super) fn apply(
-        &mut self,
-        selection: ResolvedWorkspace,
-        tab_entity: Entity,
-    ) -> Result<(String, String), String> {
-        let ResolvedWorkspace {
-            startup_dir,
-            project_dir,
-            branch,
-            worktree,
-        } = selection;
-        let mut tab = self
-            .tabs
-            .get_mut(tab_entity)
-            .map_err(|error| error.to_string())?;
-        tab.startup_dir = Some(startup_dir.clone());
-        if GeneratedTabName::from(tab.name.as_str()).0
-            && let Some(name) = Path::new(&project_dir)
-                .file_name()
-                .and_then(|name| name.to_str())
-            && !name.is_empty()
-        {
-            tab.name = name.to_string();
-        }
-        let mut entity = self.commands.entity(tab_entity);
-        entity.insert((TabWorkspace { project_dir }, TabDirDecided));
-        match worktree {
-            Some((metadata, ready)) => {
-                entity
-                    .insert((metadata, ready))
-                    .remove::<TabWorktreeUnavailable>();
-            }
-            None => {
-                entity.remove::<(TabWorktree, TabWorktreeReady, TabWorktreeUnavailable)>();
-            }
-        }
-        Ok((startup_dir, branch))
     }
 }

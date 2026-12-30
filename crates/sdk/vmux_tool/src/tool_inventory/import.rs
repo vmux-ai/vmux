@@ -1,14 +1,32 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
+use bevy_ecs::query::QueryData;
+use vmux_ecs::{
+    EntityTarget, EntityTargetOps, OperationBundle, OperationRetained, OperationState,
+    OperationTarget,
+};
 
 use super::{
-    ImportOutcome, ImportRejected, ImportSink, ImportWaiting, ImportWitness, Manifest, Observed,
-    PendingImport, Registry, Scan, ScanProvider, ScanSnapshot, Stage,
+    ImportOutcome, ImportRejected, ImportSink, ImportWaiting, Manifest, Observed, PendingImport,
+    Registry, Scan, ScanProvider, ScanSnapshot, Stage,
 };
-use crate::state::ToolsSnapshot;
-use crate::storage::{ReadSpec, WriteOutcome, WriteSpec};
-use crate::{ProviderId, Store, ToolsManifest};
+use crate::observation::{Handler, Observation, PackageProvider};
+use crate::package::Published;
+use crate::state::{ImportRequest, ToolsSnapshot};
+use crate::storage::{ReadSpec, StoreLease, WriteOutcome, WriteSpec};
+use crate::{
+    ExternalToolOperation, InventoryChanged, OperationFailed, OperationFinished, OperationSpec,
+    OperationSucceeded, ProviderId, Store, StoreOperation, ToolsManifest,
+};
+
+#[derive(QueryData)]
+struct ImportRequestQuery {
+    state: &'static OperationState,
+    store: Option<&'static EntityTarget<Store>>,
+    provider: Option<&'static EntityTarget<ProviderId>>,
+    waiting: &'static ImportWaiting,
+    finished: Has<OperationFinished>,
+}
 
 pub(super) struct ImportPlugin;
 
@@ -29,28 +47,22 @@ fn route(
     requests: Query<
         (
             Entity,
-            &crate::OperationSpec<crate::state::ImportRequest>,
+            &OperationSpec<ImportRequest>,
             &EntityTarget<ProviderId>,
         ),
         Added<EntityTarget<Store>>,
     >,
-    providers: Query<
-        (),
-        (
-            With<crate::observation::Handler>,
-            With<crate::observation::PackageProvider>,
-        ),
-    >,
+    providers: Query<(), (With<Handler>, With<PackageProvider>)>,
     mut commands: Commands,
 ) {
     for (entity, request, target) in &requests {
         if request.0.value.trim().is_empty()
-            && providers.contains(vmux_ecs::EntityTargetOps(*target).entity())
+            && providers.contains(EntityTargetOps(*target).entity())
         {
             commands
                 .entity(entity)
-                .insert((crate::StoreOperation, PendingImport))
-                .remove::<crate::ExternalToolOperation>();
+                .insert((StoreOperation, PendingImport))
+                .remove::<ExternalToolOperation>();
         }
     }
 }
@@ -66,17 +78,11 @@ fn start(
         (
             With<PendingImport>,
             Without<ImportWaiting>,
-            Without<crate::OperationFinished>,
+            Without<OperationFinished>,
         ),
     >,
     stores: Query<&Store>,
-    providers: Query<
-        &ProviderId,
-        (
-            With<crate::observation::Handler>,
-            With<crate::observation::PackageProvider>,
-        ),
-    >,
+    providers: Query<&ProviderId, (With<Handler>, With<PackageProvider>)>,
     mut commands: Commands,
 ) {
     for (requester, store_target, provider_target, state) in &requests {
@@ -86,12 +92,12 @@ fn start(
         let accepted = match (store_target, provider_target) {
             (Some(store), Some(provider)) => {
                 match (
-                    stores.get(vmux_ecs::EntityTargetOps(*store).entity()),
-                    providers.get(vmux_ecs::EntityTargetOps(*provider).entity()),
+                    stores.get(EntityTargetOps(*store).entity()),
+                    providers.get(EntityTargetOps(*provider).entity()),
                 ) {
                     (Ok(captured), Ok(id)) => Some((
-                        vmux_ecs::EntityTargetOps(*store).entity(),
-                        vmux_ecs::EntityTargetOps(*provider).entity(),
+                        EntityTargetOps(*store).entity(),
+                        EntityTargetOps(*provider).entity(),
                         captured,
                         id,
                     )),
@@ -104,8 +110,8 @@ fn start(
             commands
                 .entity(requester)
                 .insert((
-                    crate::OperationFailed("tool import owner is unavailable".into()),
-                    crate::OperationFinished,
+                    OperationFailed("tool import owner is unavailable".into()),
+                    OperationFinished,
                 ))
                 .remove::<PendingImport>();
             continue;
@@ -120,7 +126,7 @@ fn start(
                 OperationRetained,
                 OperationTarget::new(store_entity),
                 store.clone(),
-                crate::storage::StoreLease { _lease: lease },
+                StoreLease { _lease: lease },
                 ReadSpec { retain_lease: true },
                 Scan {
                     generation: 0,
@@ -164,11 +170,30 @@ fn retire(
         ),
         With<Scan>,
     >,
-    witness: ImportWitness,
+    requests: Query<ImportRequestQuery, Without<Scan>>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId, (With<Handler>, With<PackageProvider>)>,
     mut commands: Commands,
 ) {
     for (entity, sink, store, target, mut state) in &mut scans {
-        if *state == OperationState::Running && !witness.valid(entity, sink, store, target) {
+        if *state != OperationState::Running {
+            continue;
+        }
+        let valid = requests.get(sink.requester).is_ok_and(|req| {
+            *req.state == OperationState::Running
+                && !req.finished
+                && req.waiting.scan == entity
+                && req
+                    .store
+                    .is_some_and(|s| EntityTargetOps(*s).entity() == sink.store)
+                && req
+                    .provider
+                    .is_some_and(|p| EntityTargetOps(*p).entity() == sink.provider)
+                && target.is_some_and(|t| t.entity() == sink.store)
+                && stores.get(sink.store).ok() == Some(store)
+                && providers.get(sink.provider).is_ok_and(|p| p.0 == sink.id)
+        });
+        if !valid {
             *state = OperationState::Canceled;
             commands
                 .entity(entity)
@@ -197,13 +222,29 @@ fn commit(
     >,
     pending: Query<(Entity, &ChildOf, Has<Observed>), With<ScanProvider>>,
     native: Query<&OperationTarget>,
-    owners: Query<&EntityTarget<crate::observation::Observation>>,
-    witness: ImportWitness,
+    owners: Query<&EntityTarget<Observation>>,
+    requests: Query<ImportRequestQuery, Without<Scan>>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId, (With<Handler>, With<PackageProvider>)>,
     mut commands: Commands,
 ) {
     for (entity, sink, manifest, state, target, store, snapshot) in &scans {
-        if *state != OperationState::Running
-            || !witness.valid(entity, sink, store, target)
+        let valid = *state == OperationState::Running
+            && requests.get(sink.requester).is_ok_and(|req| {
+                *req.state == OperationState::Running
+                    && !req.finished
+                    && req.waiting.scan == entity
+                    && req
+                        .store
+                        .is_some_and(|s| EntityTargetOps(*s).entity() == sink.store)
+                    && req
+                        .provider
+                        .is_some_and(|p| EntityTargetOps(*p).entity() == sink.provider)
+                    && target.is_some_and(|t| t.entity() == sink.store)
+                    && stores.get(sink.store).ok() == Some(store)
+                    && providers.get(sink.provider).is_ok_and(|p| p.0 == sink.id)
+            });
+        if !valid
             || pending.iter().any(|(child, parent, observed)| {
                 parent.parent() == entity
                     && (!observed
@@ -212,7 +253,7 @@ fn commit(
                             owner == child
                                 || owners
                                     .get(owner)
-                                    .is_ok_and(|o| vmux_ecs::EntityTargetOps(*o).entity() == child)
+                                    .is_ok_and(|o| EntityTargetOps(*o).entity() == child)
                         }))
             })
         {
@@ -263,60 +304,81 @@ fn drain(
         Has<WriteSpec>,
     )>,
     pending: Query<(Entity, &ChildOf, Has<Observed>), With<ScanProvider>>,
-    native: Query<&OperationTarget>,
-    owners: Query<&EntityTarget<crate::observation::Observation>>,
-    witness: ImportWitness,
-    mut registry: Query<(&mut Registry, &Store, &mut ToolsManifest)>,
-    mut changed: MessageWriter<crate::InventoryChanged>,
+    targets: Query<
+        (Option<&OperationTarget>, Option<&EntityTarget<Observation>>),
+        Or<(With<OperationTarget>, With<EntityTarget<Observation>>)>,
+    >,
+    requests: Query<ImportRequestQuery, Without<Scan>>,
+    mut stores: Query<(&Store, Option<(&mut Registry, &mut ToolsManifest)>)>,
+    providers: Query<&ProviderId, (With<Handler>, With<PackageProvider>)>,
+    mut changed: MessageWriter<InventoryChanged>,
     mut commands: Commands,
 ) {
     for (entity, sink, store, target, state, manifest, outcome, rejection, reading, writing) in
         &scans
     {
-        if reading
-            || writing
-            || pending.iter().any(|(child, parent, observed)| {
-                parent.parent() == entity
-                    && (!observed
-                        || native.iter().any(|t| {
+        let has_pending = pending.iter().any(|(child, parent, observed)| {
+            parent.parent() == entity
+                && (!observed
+                    || targets.iter().any(|(t, _)| {
+                        t.is_some_and(|t| {
                             let owner = t.entity();
                             owner == child
-                                || owners
+                                || targets
                                     .get(owner)
-                                    .is_ok_and(|o| vmux_ecs::EntityTargetOps(*o).entity() == child)
-                        }))
-            })
-        {
+                                    .ok()
+                                    .and_then(|(_, o)| o)
+                                    .is_some_and(|o| EntityTargetOps(*o).entity() == child)
+                        })
+                    }))
+        });
+        if reading || writing || has_pending {
             continue;
         }
-        let valid = *state == OperationState::Running && witness.valid(entity, sink, store, target);
+        let valid = *state == OperationState::Running
+            && requests.get(sink.requester).is_ok_and(|req| {
+                *req.state == OperationState::Running
+                    && !req.finished
+                    && req.waiting.scan == entity
+                    && req
+                        .store
+                        .is_some_and(|s| EntityTargetOps(*s).entity() == sink.store)
+                    && req
+                        .provider
+                        .is_some_and(|p| EntityTargetOps(*p).entity() == sink.provider)
+                    && target.is_some_and(|t| t.entity() == sink.store)
+                    && stores.get(sink.store).ok().map(|(s, _)| s) == Some(store)
+                    && providers.get(sink.provider).is_ok_and(|p| p.0 == sink.id)
+            });
         if valid && outcome.is_none() {
             continue;
         }
-        for (mut registry, current, mut committed) in &mut registry {
+        for (current, entry) in &mut stores {
             if current != store {
                 continue;
             }
-            if valid
-                && outcome.is_some_and(|outcome| outcome.0.is_ok())
-                && let Some(manifest) = manifest
-            {
-                committed.clone_from(&manifest.desired);
+            if let Some((mut registry, mut committed)) = entry {
+                if valid
+                    && outcome.is_some_and(|outcome| outcome.0.is_ok())
+                    && let Some(manifest) = manifest
+                {
+                    committed.clone_from(&manifest.desired);
+                }
+                registry.dirty = true;
+                registry.generation = registry.generation.wrapping_add(1);
             }
-            registry.dirty = true;
-            registry.generation = registry.generation.wrapping_add(1);
         }
-        let Ok((request_state, _, _, waiting, _)) = witness.requests.get(sink.requester) else {
+        let Ok(req) = requests.get(sink.requester) else {
             commands.entity(entity).despawn();
             continue;
         };
-        if waiting.scan != entity {
+        if req.waiting.scan != entity {
             commands.entity(entity).despawn();
             continue;
         }
         let mut requester = commands.entity(sink.requester);
         requester.remove::<(ImportWaiting, PendingImport, OperationRetained)>();
-        if *request_state == OperationState::Running {
+        if *req.state == OperationState::Running {
             let result = match (valid, outcome) {
                 (true, Some(outcome)) => outcome.0.clone(),
                 _ => Err(rejection
@@ -325,17 +387,14 @@ fn drain(
             };
             match result {
                 Ok(message) => {
-                    requester.insert((
-                        crate::package::Published,
-                        crate::OperationSucceeded(message),
-                    ));
-                    changed.write(crate::InventoryChanged(sink.id.clone()));
+                    requester.insert((Published, OperationSucceeded(message)));
+                    changed.write(InventoryChanged(sink.id.clone()));
                 }
                 Err(error) => {
-                    requester.insert(crate::OperationFailed(error));
+                    requester.insert(OperationFailed(error));
                 }
             }
-            requester.insert(crate::OperationFinished);
+            requester.insert(OperationFinished);
         }
         commands.entity(entity).despawn();
     }
