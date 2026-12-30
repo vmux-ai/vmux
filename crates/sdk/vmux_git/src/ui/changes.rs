@@ -270,7 +270,7 @@ fn FileRow(
     let status_label = status.label;
     let status_code = status.code;
     let status_class = status.class;
-    let can_discard = entry.can_discard() && !staged_view;
+    let can_discard = entry.unstaged && entry.status != FileStatus::Untracked && !staged_view;
     let confirming = confirm_discard == entry.path_bytes;
     let section = if staged_view { "staged" } else { "unstaged" };
     let row_id = format!("git-file-{section}-row-{row_index}");

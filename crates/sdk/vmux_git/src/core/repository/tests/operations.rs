@@ -31,11 +31,11 @@ fn query_status(root: &Path, file: &Path) -> Result<GitFileStatus, crate::GitErr
 fn request_path_resolves_display_fallback_and_raw_bytes() {
     let root = Path::new("/tmp/repo");
     assert_eq!(
-        RequestPath::new("src/lib.rs", &[]).resolve(root),
+        RequestPath::from((root, "src/lib.rs", &[][..])).0,
         PathBuf::from("src/lib.rs")
     );
     assert_eq!(
-        RequestPath::new("ignored", b"src/main.rs").resolve(root),
+        RequestPath::from((root, "ignored", b"src/main.rs".as_slice())).0,
         root.join("src/main.rs")
     );
 }
@@ -334,7 +334,12 @@ fn non_utf8_path_round_trips_through_repository_actions() {
         .iter()
         .find(|entry| entry.path_bytes == raw_path)
         .unwrap();
-    let request_path = RequestPath::new(&entry.path, &entry.path_bytes).resolve(repo.path());
+    let request_path = RequestPath::from((
+        repo.path(),
+        entry.path.as_str(),
+        entry.path_bytes.as_slice(),
+    ))
+    .0;
 
     assert_eq!(request_path, file);
     assert!(

@@ -150,6 +150,7 @@ impl
     }
 }
 
+#[derive(Clone, Copy)]
 pub(in crate::host) struct CommitObjectId(pub(in crate::host) bool);
 
 impl From<&str> for CommitObjectId {
@@ -174,6 +175,7 @@ impl From<(&mut PageControllerState, Option<String>)> for AppliedUrlCommit {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(in crate::host) struct AppliedControllerUrl(pub(in crate::host) bool);
 
 impl From<(&mut PageControllerState, &str, crate::RouteCodec)> for AppliedControllerUrl {

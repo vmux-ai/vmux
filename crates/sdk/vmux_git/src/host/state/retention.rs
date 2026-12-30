@@ -133,23 +133,22 @@ pub(in crate::host) struct RetainedPageData {
     branch_files: Option<&'static GitBranchFilesQuery>,
 }
 
-pub(in crate::host) struct RetainedPages<'a, 'w, 's>(
-    pub(in crate::host) &'a mut Query<'w, 's, RetainedPageData>,
-);
+pub(in crate::host) struct RestoredPage {
+    pub(in crate::host) entity: Entity,
+    pub(in crate::host) cached: CachedGitPage,
+    pub(in crate::host) source: Option<PageRepositorySource>,
+    pub(in crate::host) diff: Option<GitDiffQuery>,
+    pub(in crate::host) branch_files: Option<GitBranchFilesQuery>,
+}
 
-impl RetainedPages<'_, '_, '_> {
-    pub(in crate::host) fn restore(
-        &mut self,
-        path: &str,
-    ) -> Option<(
-        Entity,
-        CachedGitPage,
-        Option<PageRepositorySource>,
-        Option<GitDiffQuery>,
-        Option<GitBranchFilesQuery>,
-    )> {
+impl TryFrom<(&mut Query<'_, '_, RetainedPageData>, &str)> for RestoredPage {
+    type Error = ();
+
+    fn try_from(
+        (entries, path): (&mut Query<'_, '_, RetainedPageData>, &str),
+    ) -> Result<Self, Self::Error> {
         let requested = PathBuf::from(PathIdentity::lexical(path));
-        for mut entry in &mut *self.0 {
+        for mut entry in entries.iter_mut() {
             let matches = entry
                 .source
                 .is_none_or(|source| SourceMatch::from((source, path)).0)
@@ -171,18 +170,18 @@ impl RetainedPages<'_, '_, '_> {
             restored.snapshot.fetching = false;
             restored.controller.operations = Default::default();
             entry.touched.0 = Instant::now();
-            return Some((
-                entry.entity,
-                restored,
-                entry.source.cloned(),
-                entry.diff.map(|diff| GitDiffQuery {
+            return Ok(Self {
+                entity: entry.entity,
+                cached: restored,
+                source: entry.source.cloned(),
+                diff: entry.diff.map(|diff| GitDiffQuery {
                     loading: false,
                     ..diff.clone()
                 }),
-                entry.branch_files.cloned(),
-            ));
+                branch_files: entry.branch_files.cloned(),
+            });
         }
-        None
+        Err(())
     }
 }
 

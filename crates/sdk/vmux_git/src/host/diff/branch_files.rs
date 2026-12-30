@@ -108,10 +108,7 @@ fn sync(
             loading: true,
             error: String::new(),
         };
-        state
-            .bypass_change_detection()
-            .snapshot
-            .apply_branch_files_patch(&patch);
+        state.bypass_change_detection().snapshot.extend([&patch]);
         commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
             entity, &patch,
         ));
@@ -125,7 +122,7 @@ fn sync(
             ready: false,
         });
         commands.spawn((
-            GitJob::new(entity),
+            GitJob { webview: entity },
             GitForegroundRead,
             Repository::at(repo_root),
             BranchFilesJob {
@@ -166,10 +163,7 @@ fn load_next(
         loading: false,
         error: String::new(),
     };
-    state
-        .bypass_change_detection()
-        .snapshot
-        .apply_branch_files_patch(&patch);
+    state.bypass_change_detection().snapshot.extend([&patch]);
     commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
         entity, &patch,
     ));
@@ -196,10 +190,7 @@ fn retry(
         loading: false,
         error: String::new(),
     };
-    state
-        .bypass_change_detection()
-        .snapshot
-        .apply_branch_files_patch(&patch);
+    state.bypass_change_detection().snapshot.extend([&patch]);
     commands.trigger(vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(
         entity, &patch,
     ));

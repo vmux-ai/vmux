@@ -173,10 +173,10 @@ impl vmux_api::UiStateProjection<RepositoryUiStatePatch> for RepositoryUiState {
             self.snapshot.message = repository.message;
         }
         if let Some(catalog) = patch.catalog {
-            self.snapshot.apply_catalog_patch(&catalog);
+            self.snapshot.extend([catalog.as_ref()]);
         }
         if let Some(branch_files) = patch.branch_files {
-            self.snapshot.apply_branch_files_patch(&branch_files);
+            self.snapshot.extend([branch_files.as_ref()]);
         }
         if let Some(directory) = patch.directory {
             self.directory = *directory;

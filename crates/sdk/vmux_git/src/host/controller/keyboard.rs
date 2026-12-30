@@ -8,9 +8,9 @@ use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
     AmendRequest, CheckoutCommitRequest, CherryPickRequest, CreateBranchRequest, DiscardRequest,
-    FastForwardRequest, KeyRequest, MergeRequest, PanelSelectRequest, RebaseRequest, RevertRequest,
-    ShortcutHelpRequest, StageAllRequest, StageRequest, StashDropRequest, StashPopRequest,
-    StashPushRequest, UnstageRequest,
+    FastForwardRequest, FileStatus, KeyRequest, MergeRequest, PanelSelectRequest, RebaseRequest,
+    RevertRequest, ShortcutHelpRequest, StageAllRequest, StageRequest, StashDropRequest,
+    StashPopRequest, StashPushRequest, UnstageRequest,
 };
 use crate::state::{BranchPrompt, PageControllerState, Panel, RepositoryUiState, SelectionReveal};
 
@@ -231,7 +231,9 @@ fn apply_file_key(
         }
         "x" if current.operations.discard => {
             let Some(entry) = repository.files.iter().find(|entry| {
-                entry.path_bytes == current.selected_path_bytes && entry.can_discard()
+                entry.path_bytes == current.selected_path_bytes
+                    && entry.unstaged
+                    && entry.status != FileStatus::Untracked
             }) else {
                 return;
             };

@@ -9,7 +9,7 @@ use crate::event::{
     BranchFileSelectRequest, BranchPromptCloseRequest, BranchPromptOpenRequest,
     BranchSelectRequest, BranchSubmitRequest, CommitDraftRequest, CommitRequest,
     CommitSelectRequest, CommitSubmitRequest, CreateBranchRequest, DeleteBranchRequest,
-    DiscardFileRequest, DiscardRequest, FileSelectRequest, StashSelectRequest,
+    DiscardFileRequest, DiscardRequest, FileSelectRequest, FileStatus, StashSelectRequest,
 };
 use crate::state::{BranchCollection, BranchPrompt, PageControllerState, Panel};
 
@@ -208,7 +208,9 @@ fn discard_file_request(
         return;
     };
     let Some(entry) = repository.files.iter().find(|entry| {
-        entry.path_bytes == trigger.event().payload.path_bytes && entry.can_discard()
+        entry.path_bytes == trigger.event().payload.path_bytes
+            && entry.unstaged
+            && entry.status != FileStatus::Untracked
     }) else {
         return;
     };

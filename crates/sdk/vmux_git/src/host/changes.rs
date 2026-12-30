@@ -59,7 +59,7 @@ mod tests {
 
     fn page(app: &mut App, root: &Path, file: &Path) -> Entity {
         let request = RepositoryRequest::at(root.to_string_lossy().into_owned());
-        let mut repository = RepositorySnapshot::loading(&request);
+        let mut repository = RepositorySnapshot::from(&request);
         repository.repo_root = root.to_string_lossy().into_owned();
         repository.path.clone_from(&repository.repo_root);
         repository.files.push(FileEntry {

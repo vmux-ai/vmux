@@ -264,10 +264,7 @@ fn poll_pages(
             progress,
             message,
         };
-        state
-            .bypass_change_detection()
-            .snapshot
-            .apply_catalog_patch(&patch);
+        state.bypass_change_detection().snapshot.extend([&patch]);
         let has_failed = ALL_CATALOGS
             .iter()
             .any(|&catalog| state.snapshot[catalog].failed);

@@ -219,7 +219,7 @@ fn start_requests(
             owner.remove::<(BranchDiffCursor, BranchDiffPriority)>();
         }
         commands.spawn((
-            GitJob::new(entity),
+            GitJob { webview: entity },
             GitForegroundRead,
             Repository::at(target.repo_root),
             job,
@@ -295,7 +295,7 @@ fn start_pending_seek(
         }
         query.loading = true;
         commands.spawn((
-            GitJob::new(entity),
+            GitJob { webview: entity },
             GitForegroundRead,
             Repository::at(query.target.repo_root.clone()),
             job,

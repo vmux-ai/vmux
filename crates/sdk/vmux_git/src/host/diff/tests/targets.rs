@@ -64,7 +64,7 @@ fn a_new_diff_request_replaces_the_queued_request() {
     let queued = app
         .world_mut()
         .spawn((
-            GitJob::new(page),
+            GitJob { webview: page },
             Repository::at(repo.path()),
             DiffJob {
                 path: PathBuf::new(),
@@ -100,7 +100,7 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
     let repo = test_repo::init();
     let repo_root = repo.path().to_path_buf();
     let request = crate::event::RepositoryRequest::at(repo.path().to_string_lossy().into_owned());
-    let mut repository = crate::event::RepositorySnapshot::loading(&request);
+    let mut repository = crate::event::RepositorySnapshot::from(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
     let mut app = App::new();
@@ -166,7 +166,7 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(page),
+            GitJob { webview: page },
             Repository::at(repo_root),
             DiffJob {
                 path: PathBuf::new(),
@@ -203,7 +203,7 @@ fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "file.rs", "fn main() {}\n");
     let request = crate::event::RepositoryRequest::at(repo.path().to_string_lossy().into_owned());
-    let mut repository = crate::event::RepositorySnapshot::loading(&request);
+    let mut repository = crate::event::RepositorySnapshot::from(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
     let target = GitDiffTarget {

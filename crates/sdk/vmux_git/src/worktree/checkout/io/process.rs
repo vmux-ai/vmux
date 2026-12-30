@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::GitError;
+use crate::core::repository::CommandText;
 use crate::storage::{CheckoutRegularFile, CheckoutStorage};
 use crate::worktree::{CheckoutInfo, WorktreeCommand};
 use bevy_app::prelude::*;
@@ -213,7 +214,7 @@ fn submit_run_command(
             &mut commands,
             entity,
             Lane::Process,
-            move |_| RunCommandOutcome(command.run()),
+            move |_| RunCommandOutcome(CommandText::try_from(command).map(|text| text.0)),
         ))
         .0
         {
@@ -244,7 +245,9 @@ fn submit_create(
             Lane::Process,
             move |_| {
                 let guard = job.command.guard.clone();
-                let command = job.command.run().map_err(|error| error.0);
+                let command = CommandText::try_from(job.command)
+                    .map(|text| text.0)
+                    .map_err(|error| error.0);
                 let directory = <(Arc<File>, Metadata)>::try_from(CheckoutStorage(job.destination));
                 drop(guard);
                 CreateOutcome(Created { command, directory })

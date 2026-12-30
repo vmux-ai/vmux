@@ -303,9 +303,11 @@ fn retention_uses_the_accepted_alias_identity_before_page_removal() {
         SystemState::<Query<super::super::state::RetainedPageData>>::new(pages.0.world_mut());
     let mut entries = context.get_mut(pages.0.world_mut()).unwrap();
     assert!(
-        super::super::state::RetainedPages(&mut entries)
-            .restore(&alias.to_string_lossy())
-            .is_none()
+        super::super::state::RestoredPage::try_from((
+            &mut entries,
+            alias.to_string_lossy().as_ref()
+        ))
+        .is_err()
     );
 }
 
@@ -458,8 +460,10 @@ fn rewriting_a_worktree_git_file_refuses_its_retained_page() {
         SystemState::<Query<super::super::state::RetainedPageData>>::new(pages.0.world_mut());
     let mut entries = context.get_mut(pages.0.world_mut()).unwrap();
     assert!(
-        super::super::state::RetainedPages(&mut entries)
-            .restore(&linked.to_string_lossy())
-            .is_none()
+        super::super::state::RestoredPage::try_from((
+            &mut entries,
+            linked.to_string_lossy().as_ref(),
+        ))
+        .is_err()
     );
 }

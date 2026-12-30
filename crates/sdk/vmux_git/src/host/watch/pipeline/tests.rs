@@ -112,7 +112,7 @@ fn presenting_a_page_with_a_pending_repository_load_does_not_queue_another() {
         ))
         .id();
     app.world_mut().spawn((
-        GitJob::new(page),
+        GitJob { webview: page },
         RepositoryJob {
             path: repo.path().to_path_buf(),
             refresh_catalogs: true,

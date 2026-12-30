@@ -17,15 +17,16 @@ pub struct WorktreeCommand {
     pub guard: Option<Arc<File>>,
 }
 
-impl WorktreeCommand {
-    pub fn run(self) -> Result<(String, String, bool), GitError> {
-        let mut arguments = Vec::with_capacity(self.arguments.len());
-        for argument in &self.arguments {
+impl TryFrom<WorktreeCommand> for CommandText {
+    type Error = GitError;
+
+    fn try_from(command: WorktreeCommand) -> Result<Self, Self::Error> {
+        let mut arguments = Vec::with_capacity(command.arguments.len());
+        for argument in &command.arguments {
             arguments.push(argument.as_str());
         }
-        let result = CommandText::try_from((self.directory.as_path(), arguments.as_slice()))
-            .map(|text| text.0);
-        drop(self.guard);
+        let result = Self::try_from((command.directory.as_path(), arguments.as_slice()));
+        drop(command.guard);
         result
     }
 }

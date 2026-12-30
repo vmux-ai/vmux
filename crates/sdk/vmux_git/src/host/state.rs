@@ -8,7 +8,8 @@ use crate::event::{
     GitDiffViewport, GitOperationError, GitOperationResult, RepositoryRequest, RepositorySnapshot,
 };
 use crate::state::{
-    CommandLogEntry, PageControllerState, PageSnapshot, RepositoryPatch, RepositoryUiState,
+    CatalogProgress, CommandLogEntry, PageControllerState, PageSnapshot, RepositoryPatch,
+    RepositoryUiState,
 };
 
 use super::controller::{GitCommitResultSequence, PendingBranchCheckout, SelectionRevealRevision};
@@ -22,7 +23,7 @@ pub(super) use projection::{
 #[cfg(test)]
 pub(super) use retention::CachedGitPage;
 use retention::RetentionPlugin;
-pub(super) use retention::{RetainedPageData, RetainedPages};
+pub(super) use retention::{RestoredPage, RetainedPageData};
 
 mod projection;
 mod retention;
@@ -121,10 +122,25 @@ impl From<(&mut PageSnapshot, RepositorySnapshot, bool)> for RepositoryPatch {
         snapshot.nonce = snapshot.nonce.wrapping_add(1).max(1);
         if same_repository {
             if refresh_catalogs {
-                snapshot.refresh_catalogs();
+                for progress in [
+                    &mut snapshot.local_branches,
+                    &mut snapshot.remote_branches,
+                    &mut snapshot.tags,
+                    &mut snapshot.commits,
+                    &mut snapshot.stashes,
+                ] {
+                    *progress = CatalogProgress {
+                        initialized: progress.initialized,
+                        ..Default::default()
+                    };
+                }
             }
         } else {
-            snapshot.invalidate_catalogs();
+            snapshot.local_branches = CatalogProgress::default();
+            snapshot.remote_branches = CatalogProgress::default();
+            snapshot.tags = CatalogProgress::default();
+            snapshot.commits = CatalogProgress::default();
+            snapshot.stashes = CatalogProgress::default();
         }
         snapshot.loading = false;
         snapshot.message.clear();
@@ -231,7 +247,8 @@ impl
         if current != 0 && (request.request_id == 0 || request.request_id < current) {
             return Self(None);
         }
-        state.snapshot.begin_repository(request);
+        let nonce = state.snapshot.nonce.wrapping_add(1).max(1);
+        state.snapshot = PageSnapshot::from((request, nonce));
         revision.0 = revision.0.wrapping_add(1).max(1);
         Self(Some(revision.0))
     }
@@ -288,7 +305,18 @@ impl
                 event.operation.as_str(),
                 "stage" | "unstage" | "discard" | "stage all" | "hunk"
             ) {
-                state.snapshot.refresh_catalogs();
+                for progress in [
+                    &mut state.snapshot.local_branches,
+                    &mut state.snapshot.remote_branches,
+                    &mut state.snapshot.tags,
+                    &mut state.snapshot.commits,
+                    &mut state.snapshot.stashes,
+                ] {
+                    *progress = CatalogProgress {
+                        initialized: progress.initialized,
+                        ..Default::default()
+                    };
+                }
             }
         } else {
             state.snapshot.message.clone_from(&event.message);

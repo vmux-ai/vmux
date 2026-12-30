@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
-use super::super::custody::{Locations, ResolvedLocation};
+use super::super::custody::Locations;
 use super::super::io::{
     self, BlockingResultData as ResultData, BlockingResultFilter as ResultFilter, InspectOutcome,
 };
@@ -128,9 +129,7 @@ fn inspect_locations(
             continue;
         };
         match (outcome, failed) {
-            (Some(io::InspectOutcome(Ok(Some(metadata)))), _)
-                if lease::IdentityOps(identity).matches(metadata) =>
-            {
+            (Some(io::InspectOutcome(Ok(Some(metadata)))), _) if identity == *metadata => {
                 if locations.found.is_some() {
                     locations.error =
                         Some("checkout move identity exists at multiple locations".into());
@@ -147,9 +146,9 @@ fn inspect_locations(
         if locations.candidates.get(locations.next).is_some() {
             continue;
         }
-        match ResolvedLocation::try_from(&*locations) {
+        match PathBuf::try_from(&*locations) {
             Ok(actual) => {
-                record.path = actual.0;
+                record.path = actual;
                 commands.entity(file).insert(Located);
             }
             Err(error) => {

@@ -100,7 +100,7 @@ fn apply_results(
             }
             if !workspace.is_empty() {
                 commands.spawn((
-                    GitJob::new(webview),
+                    GitJob { webview },
                     RepositoryRequestIdentity::from(Path::new(&workspace)),
                     RepositoryJob {
                         path: workspace.into(),

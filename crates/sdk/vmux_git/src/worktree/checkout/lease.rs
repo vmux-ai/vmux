@@ -61,11 +61,9 @@ impl From<&Metadata> for Identity {
     }
 }
 
-pub(super) struct IdentityOps(pub(super) Identity);
-
-impl IdentityOps {
-    pub(super) fn matches(self, metadata: &Metadata) -> bool {
-        metadata.is_dir() && FileIdentity::from(metadata).0 == Some((self.0.device, self.0.inode))
+impl PartialEq<Metadata> for Identity {
+    fn eq(&self, metadata: &Metadata) -> bool {
+        metadata.is_dir() && FileIdentity::from(metadata).0 == Some((self.device, self.inode))
     }
 }
 
