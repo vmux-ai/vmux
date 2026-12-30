@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::{App, Plugin};
 use bevy_ecs::hierarchy::{ChildOf, Children};
 use bevy_ecs::prelude::{Add, Commands, Component, Entity, EntityEvent, On, Query, Remove, With};
@@ -132,7 +134,7 @@ impl
         if ring.current == next {
             return Self;
         }
-        let previous = std::mem::replace(&mut ring.current, next);
+        let previous = mem::replace(&mut ring.current, next);
         if let Some(old) = previous {
             commands.trigger(FocusLost { entity: old });
         }

@@ -1,3 +1,6 @@
+use std::io;
+use std::thread;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
@@ -312,10 +315,10 @@ impl External {
         Url::parse(raw).ok().map(Self)
     }
 
-    fn open(self) -> std::io::Result<()> {
+    fn open(self) -> io::Result<()> {
         let mut command = ExternalOpenCommand::from(self.0.as_str()).0;
         let mut child = command.spawn()?;
-        std::thread::Builder::new()
+        thread::Builder::new()
             .name("external-browser".into())
             .spawn(move || {
                 let _ = child.wait();

@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
 use vmux_ecs::Uuid as Id;
 use vmux_ecs::time::DeadlineReached;
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_flag::Definition;
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 
@@ -85,10 +86,7 @@ fn define(
     If(provider): If<Single<Entity, With<vmux_flag::ReleaseProvider>>>,
     If(scope): If<Single<Entity, With<vmux_flag::InstallationScope>>>,
     If(source_manifest): If<
-        Single<
-            (Entity, &vmux_feature::manifest::FeatureManifest),
-            With<vmux_feature::manifest::FeatureManifestOwner<crate::Feature>>,
-        >,
+        Single<(Entity, &FeatureManifest), With<FeatureManifestOwner<crate::Feature>>>,
     >,
     mut commands: Commands,
 ) {
@@ -404,11 +402,11 @@ mod tests {
     use std::time::Duration;
 
     use uuid::Uuid;
+    use vmux_ecs::record::Receipt;
+    use vmux_ecs::time::Deadline;
     use vmux_test::Driver;
 
     use super::*;
-    use crate::sync_runtime::Outbound;
-    use vmux_ecs::time::Deadline;
 
     fn sync_app() -> App {
         let mut app = App::new();
@@ -435,7 +433,7 @@ mod tests {
                 server: "https://sync.example".into(),
                 account: Uuid::new_v4(),
             },
-            receipt: vmux_ecs::record::Receipt {
+            receipt: Receipt {
                 operation_id: Uuid::new_v4(),
                 entity_id: Uuid::new_v4(),
                 revision: 1,
@@ -485,11 +483,7 @@ mod tests {
             .entity_mut(root)
             .insert(Enumerated(connection));
 
-        assert!(
-            app.world()
-                .entity(root)
-                .contains::<crate::sync_runtime::DiscoveryDelayed>()
-        );
+        assert!(app.world().entity(root).contains::<DiscoveryDelayed>());
         assert!(!app.world().entity(root).contains::<Delayed>());
 
         app.world_mut().entity_mut(root).insert(Pause {
@@ -501,18 +495,10 @@ mod tests {
         Driver(&mut app).advance(Duration::from_secs(2));
         assert!(!app.world().entity(root).contains::<Delayed>());
         assert!(app.world().entity(root).contains::<Enumerated>());
-        assert!(
-            app.world()
-                .entity(root)
-                .contains::<crate::sync_runtime::DiscoveryDelayed>()
-        );
+        assert!(app.world().entity(root).contains::<DiscoveryDelayed>());
 
         Driver(&mut app).advance(Duration::from_secs(4));
-        assert!(
-            !app.world()
-                .entity(root)
-                .contains::<crate::sync_runtime::DiscoveryDelayed>()
-        );
+        assert!(!app.world().entity(root).contains::<DiscoveryDelayed>());
         assert!(!app.world().entity(root).contains::<Enumerated>());
     }
 }

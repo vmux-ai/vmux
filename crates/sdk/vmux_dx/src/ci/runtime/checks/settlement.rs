@@ -11,8 +11,8 @@ use super::super::{
 };
 use super::{CheckStep, Matrix};
 use crate::Settings;
-use crate::ci::runtime::io::fs::{Publish, Written};
-use crate::ci::runtime::io::process::{Captured, CapturedText};
+use crate::ci::runtime::io::fs::{Location, Publish, Written};
+use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 
 pub(super) struct SettlementPlugin;
 
@@ -155,11 +155,7 @@ fn record_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &["rev-parse", "HEAD^{tree}"],
-            ),
+            Capture::git(&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"]),
             RecordTreeSlot,
         )));
         commands.entity(entity).insert(Record {
@@ -219,10 +215,7 @@ fn record_write(
             entity,
             &mut *sequence,
             Publish {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    "ci-check-inputs.json",
-                ),
+                location: Location::new(&context.root, "ci-check-inputs.json"),
                 bytes,
                 executable: false,
             },

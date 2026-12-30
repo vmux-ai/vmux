@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -20,9 +20,10 @@ use crate::host::connect::{
 };
 use crate::host::key::{
     AcceptedStorage, KeyAdmission, KeyAuthorityPlugin, KeyCanceled, KeyNamespace, KeyPermissions,
-    RepositoryDirectory, VaultNamespace,
+    RepositoryDirectory, VaultKey, VaultNamespace,
 };
 use crate::host::process::{ProcessOutcome, VaultOperationOutcome, VaultWake};
+use crate::storage::keys::port::{KeyOrigin, KeyPortIo};
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyAccess, NativeKeyFixture};
 use crate::storage::{VaultRepositoryPath, VaultStorage};
 
@@ -34,7 +35,7 @@ mod merge;
 struct IsolatedKeyFixture {
     directory: PathBuf,
     fixed_key: Option<Vec<u8>>,
-    stored: std::sync::Mutex<Option<Vec<u8>>>,
+    stored: Mutex<Option<Vec<u8>>>,
 }
 
 impl IsolatedKeyFixture {
@@ -42,7 +43,7 @@ impl IsolatedKeyFixture {
         Arc::new(Self {
             directory,
             fixed_key: Some(vec![byte; 32]),
-            stored: std::sync::Mutex::new(None),
+            stored: Mutex::new(None),
         })
     }
 
@@ -50,7 +51,7 @@ impl IsolatedKeyFixture {
         Arc::new(Self {
             directory,
             fixed_key: None,
-            stored: std::sync::Mutex::new(None),
+            stored: Mutex::new(None),
         })
     }
 
@@ -114,7 +115,7 @@ impl VaultHarness {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
-            vmux_ecs::GenerationPlugin::<crate::host::key::VaultKey>::default(),
+            vmux_ecs::GenerationPlugin::<VaultKey>::default(),
             KeyAuthorityPlugin,
             SyncPlugin,
             ConnectionPlugin,
@@ -165,8 +166,8 @@ impl VaultHarness {
         let (generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
         let gen_value = generation.value;
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (port, ingress) = crate::storage::keys::port::KeyPortIo::open(
-            crate::storage::keys::port::KeyOrigin {
+        let (port, ingress) = KeyPortIo::open(
+            KeyOrigin {
                 operation: op,
                 namespace: self.namespace,
                 generation: gen_value,

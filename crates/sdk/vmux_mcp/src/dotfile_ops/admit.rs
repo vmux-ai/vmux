@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
@@ -204,8 +205,7 @@ fn accept_unit<R: Component>(
     requests: Query<Entity, (With<R>, PendingRequest<R>)>,
     mut commands: Commands,
 ) {
-    let read_only =
-        std::any::TypeId::of::<R>() == std::any::TypeId::of::<DiscoverDotfilePackages>();
+    let read_only = TypeId::of::<R>() == TypeId::of::<DiscoverDotfilePackages>();
     for entity in &requests {
         commands.queue(AdmitDotfile::<R, ()> {
             entity,

@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::task::Waker;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -12,7 +13,8 @@ use vmux_lsp::{EnvConfig, LaunchServer, ServerCompleted, lsp_types};
 
 use crate::lsp::client::ServerClient;
 use crate::lsp::registry::ServerSpec;
-use crate::lsp::server_request::ServerInputSender;
+use crate::lsp::semantic::SemanticToken;
+use crate::lsp::server_request::{ServerInputSender, ServerRequestSet};
 use crate::lsp::uri::FileUri as LspFileUri;
 use crate::lsp::{LintDiagnosticsSender, LspDiagnosticsSender, ServerKey};
 use crate::platform::PlatformEditorPlugin;
@@ -78,7 +80,7 @@ impl Plugin for ManagerPlugin {
         .configure_sets(
             Update,
             (
-                crate::lsp::server_request::ServerRequestSet::Answer.after(DocumentSet),
+                ServerRequestSet::Answer.after(DocumentSet),
                 (DocumentPhase::Sync, DocumentPhase::Status)
                     .chain()
                     .in_set(DocumentSet)
@@ -295,7 +297,7 @@ struct PendingServerStart {
     root: PathBuf,
     diagnostics: LspDiagnosticsSender,
     inputs: ServerInputSender,
-    wake: Option<std::task::Waker>,
+    wake: Option<Waker>,
 }
 
 #[derive(Component)]
@@ -399,7 +401,7 @@ pub(crate) struct LspSynced(pub(crate) uuid::Uuid, pub(crate) i32);
 pub struct LspSemantic {
     pub entity: Entity,
     pub path: PathBuf,
-    pub tokens: Vec<crate::lsp::semantic::SemanticToken>,
+    pub tokens: Vec<SemanticToken>,
     pub origin: Option<LspOrigin>,
 }
 

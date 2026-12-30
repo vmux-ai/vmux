@@ -16,6 +16,7 @@ use vmux_contract::team::TeamProjection;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWrite};
 use vmux_feature::manifest::{AddressOptions, FeatureManifest, WorkflowExecution};
+use vmux_ui::i18n;
 
 use crate::cef::LayoutCef;
 use crate::event::{HeaderState, StackNavigationState};
@@ -277,7 +278,7 @@ fn project_base(
             if key.is_empty() {
                 fallback.to_string()
             } else {
-                vmux_ui::i18n::translate(key)
+                i18n::translate(key)
             }
         };
         let mut workflows = Vec::new();

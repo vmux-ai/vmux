@@ -76,6 +76,7 @@ fn publish(
 mod tests {
     use super::*;
     use bevy_input::keyboard::KeyCode;
+    use rkyv::rancor;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
     use vmux_cef::prelude::Browsers;
     use vmux_feature::command::{Binding, KeyCombo, Modifiers, Shortcut, Source, When};
@@ -109,7 +110,7 @@ mod tests {
             }
             let Ok(frame) = rkyv::from_bytes::<
                 UiStateFrame<KeyClaimsUiState, KeyClaimsUiState>,
-                rkyv::rancor::Error,
+                rancor::Error,
             >(trigger.event().payload.as_ref()) else {
                 rejected.0.push("undecodable payload".to_string());
                 return;

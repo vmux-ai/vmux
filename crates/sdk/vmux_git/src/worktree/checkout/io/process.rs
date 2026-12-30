@@ -1,5 +1,6 @@
 use std::fs::{File, Metadata};
 use std::path::PathBuf;
+use std::process::Output;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -63,9 +64,7 @@ pub(in crate::worktree::checkout) struct References {
 }
 
 #[derive(Component)]
-pub(in crate::worktree::checkout) struct ReferencesOutcome(
-    pub Result<std::process::Output, String>,
-);
+pub(in crate::worktree::checkout) struct ReferencesOutcome(pub Result<Output, String>);
 
 #[derive(Component, Clone)]
 #[component(immutable, on_insert = wake_request)]

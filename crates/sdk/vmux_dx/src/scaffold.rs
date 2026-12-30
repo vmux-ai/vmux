@@ -3,9 +3,10 @@ pub use crate::new::{
     PlannedAppFiles, ScaffoldPlugin, ScaffoldResult, ScaffoldedFile,
 };
 
+use std::env;
 use std::path::{Path, PathBuf};
 
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliInvocation};
 
 use crate::Result;
 use crate::fs_jobs::{CreateDirAll, ReadDir, ReadSymlinkMetadata};
@@ -411,18 +412,18 @@ impl ScaffoldPlan {
     }
 
     pub fn execute_invocation(invocation: &CliInvocation) -> Result<()> {
-        let name = vmux_ecs::cli::CliArgValue::from((invocation, "name"))
+        let name = CliArgValue::from((invocation, "name"))
             .0
             .ok_or("Missing project name; usage: vmux new <name>")?;
         let template = ScaffoldTemplate::parse(
-            vmux_ecs::cli::CliArgValue::from((invocation, "template"))
+            CliArgValue::from((invocation, "template"))
                 .0
                 .unwrap_or("desktop"),
         )?;
-        let parent = vmux_ecs::cli::CliArgOsValue::from((invocation, "path"))
+        let parent = CliArgOsValue::from((invocation, "path"))
             .0
             .map(PathBuf::from)
-            .map_or_else(std::env::current_dir, Ok)?;
+            .map_or_else(env::current_dir, Ok)?;
         let plan = Self::build(&parent, name, template)?;
         plan.write()?;
         println!(

@@ -183,12 +183,15 @@ fn restore_archived(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use vmux_ecs::{
         ArchivedItems, RecentsList, RedoRequest, RestoreLatestArchived, ToastQueue,
         TriggerToastAction, UiEvent, UndoRequest, UndoToast,
     };
     use vmux_test::TempDir;
 
+    use super::super::workflow::selection::SelectionPlugin;
     use super::*;
     use crate::host::VaultWorkflow;
     use crate::state::{VaultConnectionProvider, VaultRepositorySelectRequest};
@@ -243,7 +246,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            std::fs::read_to_string(&secret_path).unwrap(),
+            fs::read_to_string(&secret_path).unwrap(),
             "TOKEN=top-secret\n"
         );
 
@@ -256,7 +259,7 @@ mod tests {
             .write_message(RestoreLatestArchived::<DeletedVaultFile>::default());
         app.update();
         assert_eq!(
-            std::fs::read_to_string(&secret_path).unwrap(),
+            fs::read_to_string(&secret_path).unwrap(),
             "TOKEN=top-secret\n"
         );
     }
@@ -264,10 +267,7 @@ mod tests {
     #[test]
     fn selecting_vault_repositories_updates_lru_recents() {
         let mut app = App::new();
-        app.add_plugins((
-            VaultUndoPlugin,
-            super::super::workflow::selection::SelectionPlugin,
-        ));
+        app.add_plugins((VaultUndoPlugin, SelectionPlugin));
         let webview = app.world_mut().spawn(VaultWorkflow::default()).id();
         app.world_mut()
             .get_mut::<VaultWorkflow>(webview)
@@ -357,7 +357,7 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(
-            std::fs::read_to_string(&secret_path).unwrap(),
+            fs::read_to_string(&secret_path).unwrap(),
             "DATABASE_URL=postgres://local\n"
         );
     }

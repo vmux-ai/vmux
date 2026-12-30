@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -66,7 +67,7 @@ impl fmt::Display for CredentialError {
     }
 }
 
-impl std::error::Error for CredentialError {}
+impl Error for CredentialError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EndpointError {
@@ -85,7 +86,7 @@ impl fmt::Display for EndpointError {
     }
 }
 
-impl std::error::Error for EndpointError {}
+impl Error for EndpointError {}
 
 #[derive(Component, Clone, PartialEq, Eq)]
 #[component(immutable)]

@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
+use vmux_contract::layout::space::{Space, SpaceHierarchy};
 use vmux_ecs::{
     JobWake, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision, TaskPoll,
 };
@@ -47,8 +48,8 @@ fn finish_archives(
     mut completed: PopulatedMessageReader<WriteCompleted>,
     pending: Query<&PendingArchive>,
     mut states: Query<(Entity, &vmux_ecs::PageMetadata, &mut ProjectPageCatalog)>,
-    hierarchy: vmux_contract::layout::space::SpaceHierarchy,
-    collection_views: Query<&vmux_ecs::CollectionView, With<vmux_contract::layout::space::Space>>,
+    hierarchy: SpaceHierarchy,
+    collection_views: Query<&vmux_ecs::CollectionView, With<Space>>,
     mut commands: Commands,
 ) {
     for completed in completed.read() {

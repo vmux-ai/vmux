@@ -491,8 +491,11 @@ pub struct ExecutableFacts {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::fs::OpenOptions;
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::ffi::CString;
+    use std::fs::{self, OpenOptions};
+    use std::os::unix::fs::{OpenOptionsExt, symlink};
+    use std::sync::mpsc;
+    use std::thread;
     use std::time::{Duration, Instant};
 
     fn run_read_file(input: ReadFile) -> Result<FileBytes, String> {
@@ -519,7 +522,7 @@ mod tests {
                 return outcome.0;
             }
             assert!(Instant::now() < deadline, "file read did not finish");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -528,9 +531,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("config.json");
         let bytes = b"{\"key\":\"value\"}\n\0";
-        std::fs::write(&path, bytes).unwrap();
+        fs::write(&path, bytes).unwrap();
         let link = directory.path().join("linked.json");
-        std::os::unix::fs::symlink(&path, &link).unwrap();
+        symlink(&path, &link).unwrap();
         for source in [path.clone(), link] {
             let result = run_read_file(ReadFile {
                 path: source,
@@ -565,15 +568,15 @@ mod tests {
     fn file_reads_refuse_a_fifo_without_waiting_for_a_writer() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("config.json");
-        let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        let (started, starting) = std::sync::mpsc::sync_channel(1);
-        let (completed, completion) = std::sync::mpsc::sync_channel(1);
+        let (started, starting) = mpsc::sync_channel(1);
+        let (completed, completion) = mpsc::sync_channel(1);
         let input = ReadFile {
             path: path.clone(),
             limit: 1024,
         };
-        let reader = std::thread::spawn(move || {
+        let reader = thread::spawn(move || {
             started.send(()).unwrap();
             completed.send(run_read_file(input)).unwrap();
         });
@@ -598,7 +601,7 @@ mod tests {
                             if error.raw_os_error() == Some(libc::ENXIO)
                                 && Instant::now() < deadline =>
                         {
-                            std::thread::sleep(Duration::from_millis(5));
+                            thread::sleep(Duration::from_millis(5));
                         }
                         Err(error) => panic!("FIFO reader cleanup failed: {error}"),
                     }

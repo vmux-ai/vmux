@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
@@ -71,7 +72,7 @@ struct Context {
     local: Uuid,
     remote: Uuid,
     generation: u64,
-    data: std::path::PathBuf,
+    data: PathBuf,
 }
 
 #[derive(Component)]
@@ -518,11 +519,13 @@ fn fail(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Wake, Waker};
+
+    use bevy_ecs::message::Messages;
+
+    use super::*;
 
     struct CountWake(AtomicUsize);
 
@@ -544,7 +547,7 @@ mod tests {
             .add_message::<OpenRequest>()
             .add_message::<SendRequest>()
             .add_message::<PollRequest>()
-            .add_message::<crate::cloud::transport::CloseRequest>()
+            .add_message::<CloseRequest>()
             .insert_resource(JobWake(Waker::from(counter.clone())))
             .add_plugins(RelayAssertionPlugin);
         let server = Server {
@@ -588,7 +591,7 @@ mod tests {
                 },
                 server,
                 Step::Assert,
-                Rejected(crate::Failure::storage("boom".into())),
+                Rejected(Failure::storage("boom".into())),
                 PollReady,
             ))
             .id();
@@ -598,7 +601,7 @@ mod tests {
         assert!(app.world().get::<PollReady>(peer).is_none());
 
         app.world_mut()
-            .resource_mut::<bevy_ecs::message::Messages<PollRequest>>()
+            .resource_mut::<Messages<PollRequest>>()
             .clear();
         counter.0.store(0, Ordering::SeqCst);
         app.world_mut()
@@ -607,7 +610,7 @@ mod tests {
         app.update();
         let scheduled: Vec<(Entity, u64)> = app
             .world()
-            .resource::<bevy_ecs::message::Messages<PollRequest>>()
+            .resource::<Messages<PollRequest>>()
             .iter_current_update_messages()
             .map(|request| (request.entity, request.seconds))
             .collect();
@@ -638,7 +641,7 @@ mod tests {
             .add_message::<OpenRequest>()
             .add_message::<SendRequest>()
             .add_message::<PollRequest>()
-            .add_message::<crate::cloud::transport::CloseRequest>()
+            .add_message::<CloseRequest>()
             .add_plugins(RelayAssertionPlugin);
         let server = Server {
             host: "account.vmux.test".into(),

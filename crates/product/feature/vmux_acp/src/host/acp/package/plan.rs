@@ -1,3 +1,7 @@
+use std::collections::BTreeSet;
+use std::env::consts;
+use std::path::Path;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
@@ -172,7 +176,7 @@ fn node(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        let target = match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "darwin-arm64",
             ("macos", "x86_64") => "darwin-x64",
             ("linux", "aarch64") => "linux-arm64",
@@ -255,8 +259,8 @@ impl ResolvedAgent {
     pub(in crate::host::acp) fn npx(
         distribution: &PackageDist,
         version: Option<&str>,
-        directory: &std::path::Path,
-        npmrc: &std::path::Path,
+        directory: &Path,
+        npmrc: &Path,
     ) -> Self {
         let mut args = vec![
             directory
@@ -301,7 +305,7 @@ fn uv(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        let target = match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "aarch64-apple-darwin",
             ("macos", "x86_64") => "x86_64-apple-darwin",
             ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
@@ -418,7 +422,7 @@ fn retry_staging(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let mut retried = std::collections::BTreeSet::new();
+    let mut retried = BTreeSet::new();
     for (entity, owner) in &staging {
         let Ok(lease) = owners.get(owner.0) else {
             continue;

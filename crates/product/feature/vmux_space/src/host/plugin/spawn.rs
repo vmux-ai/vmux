@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
 use vmux_contract::EffectiveStartupUrl;
@@ -29,8 +31,8 @@ impl Command for SpawnSpace {
     fn apply(self, world: &mut World) {
         let mut spaces = world.query_filtered::<(&SpaceId, Option<&Name>), With<Space>>();
         let name = if self.requested_name.is_empty() {
-            let start = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let start = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.subsec_nanos() as usize)
                 % PLANETS.len();
             (0..PLANETS.len())

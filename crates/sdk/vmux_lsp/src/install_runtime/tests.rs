@@ -4,19 +4,25 @@ use crate::store::{ManagedBinPath, PackageLayout, StoredReceipt};
 use crate::target::PlatformTarget;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Entity, On, Query, Res, Resource, With};
+use flate2::write::GzEncoder;
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
+use std::fs;
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpListener;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 use std::time::{Duration, Instant};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane};
-use vmux_os::installer::http::Get;
+use vmux_os::installer::http::{ArtifactHttpPlugin, Get};
 use vmux_os::installer::temporary::TemporaryDirectory;
 use vmux_test::{JobWake as TestJobWake, TempDir};
-use vmux_tool::io::Execute;
+use vmux_tool::io::{Execute, ObservationIoPlugin, ProcessIoPlugin};
 
 #[derive(Resource)]
 struct MetadataEndpoint(String);
@@ -25,7 +31,7 @@ struct MetadataFixturePlugin;
 
 impl Plugin for MetadataFixturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_os::installer::http::ArtifactHttpPlugin)
+        app.add_plugins(ArtifactHttpPlugin)
             .add_observer(metadata_endpoint);
     }
 }
@@ -45,13 +51,13 @@ fn metadata_endpoint(
 }
 
 struct NativeServer {
-    stop: Arc<std::sync::atomic::AtomicBool>,
-    worker: Option<std::thread::JoinHandle<()>>,
+    stop: Arc<AtomicBool>,
+    worker: Option<thread::JoinHandle<()>>,
 }
 
 impl Drop for NativeServer {
     fn drop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        self.stop.store(true, Ordering::Release);
         self.worker.take().unwrap().join().unwrap();
     }
 }
@@ -59,14 +65,14 @@ impl Drop for NativeServer {
 impl NativeServer {
     fn new(metadata: Vec<u8>, archive: Vec<u8>, listener: TcpListener) -> Self {
         listener.set_nonblocking(true).unwrap();
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
-        let worker = std::thread::spawn(move || {
-            while !stopping.load(std::sync::atomic::Ordering::Acquire) {
+        let worker = thread::spawn(move || {
+            while !stopping.load(Ordering::Acquire) {
                 let (mut stream, _) = match listener.accept() {
                     Ok(connection) => connection,
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(1));
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(1));
                         continue;
                     }
                     Err(error) => panic!("{error}"),
@@ -112,7 +118,7 @@ struct Fixture {
 impl Fixture {
     fn new(failure: &str) -> Self {
         let binary = b"#!/bin/sh\nprintf lsp-installed";
-        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::default());
         encoder.write_all(binary).unwrap();
         let archive = encoder.finish().unwrap();
         let digest = format!("{:x}", Sha256::digest(&archive));
@@ -166,7 +172,7 @@ impl Fixture {
             .insert_resource(MetadataEndpoint(format!("http://{address}/release")))
             .add_plugins((
                 vmux_job::JobsPlugin,
-                vmux_tool::io::ObservationIoPlugin,
+                ObservationIoPlugin,
                 InstallPlugin,
                 MetadataFixturePlugin,
             ));
@@ -280,14 +286,14 @@ fn package_installs_through_native_io_activation_linking_and_cleanup_without_per
     );
     let name = PackageName::try_from("server").unwrap();
     let command = ManagedBinPath::from((&fixture.store, &name)).0.unwrap();
-    let output = std::process::Command::new(command).output().unwrap();
+    let output = Command::new(command).output().unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"lsp-installed");
     let receipt = StoredReceipt::from((&fixture.store, &name)).0.unwrap();
     assert_eq!(receipt.version.as_deref(), Some("1.2.3"));
     assert_eq!(AsRef::<str>::as_ref(&receipt.bin[&name]), "server-bin");
     assert_eq!(
-        std::fs::read_dir(PackageLayout::from(&fixture.store).staging_dir)
+        fs::read_dir(PackageLayout::from(&fixture.store).staging_dir)
             .unwrap()
             .count(),
         0
@@ -299,8 +305,8 @@ fn missing_or_disagreeing_digests_preserve_the_previous_installation() {
     for failure in ["missing-digest", "catalog-digest", "archive-digest"] {
         let mut fixture = Fixture::new(failure);
         let previous = fixture.directory.path().join("packages/server");
-        std::fs::create_dir_all(&previous).unwrap();
-        std::fs::write(previous.join("sentinel"), b"previous installation").unwrap();
+        fs::create_dir_all(&previous).unwrap();
+        fs::write(previous.join("sentinel"), b"previous installation").unwrap();
         fixture.finish();
         assert!(
             fixture
@@ -313,13 +319,13 @@ fn missing_or_disagreeing_digests_preserve_the_previous_installation() {
             "{failure}"
         );
         assert_eq!(
-            std::fs::read(previous.join("sentinel")).unwrap(),
+            fs::read(previous.join("sentinel")).unwrap(),
             b"previous installation",
             "{failure}"
         );
         let layout = PackageLayout::from(&fixture.store);
         assert!(!layout.bin_dir.join("server").exists());
-        assert_eq!(std::fs::read_dir(&layout.staging_dir).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&layout.staging_dir).unwrap().count(), 0);
     }
 }
 
@@ -345,7 +351,7 @@ fn cancellation_retains_temporary_and_lease_until_native_holders_drain() {
         {
             fixture.app.update();
             assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         fixture.app.update();
         native_started.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -425,15 +431,15 @@ fn cancellation_retains_temporary_and_lease_until_native_holders_drain() {
 
 #[derive(Resource)]
 struct ToolchainEndpoint {
-    program: std::path::PathBuf,
-    records: std::path::PathBuf,
+    program: PathBuf,
+    records: PathBuf,
 }
 
 struct ToolchainFixturePlugin;
 
 impl Plugin for ToolchainFixturePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_tool::io::ProcessIoPlugin)
+        app.add_plugins(ProcessIoPlugin)
             .add_observer(toolchain_endpoint);
     }
 }
@@ -475,7 +481,7 @@ impl Fixture {
             .source_id = format!("pkg:{kind}/server@1.2.3");
         let program = fixture.directory.path().join(kind);
         let records = fixture.directory.path().join("invocations.jsonl");
-        std::fs::write(
+        fs::write(
             &program,
             r##"#!/usr/bin/env python3
 import json, os, pathlib, shutil, sys
@@ -508,7 +514,7 @@ root.mkdir(parents=True, exist_ok=True)
         .unwrap();
         #[cfg(unix)]
         {
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
         }
         fixture
             .app
@@ -531,7 +537,7 @@ fn native_toolchain_invocations_preserve_arguments_environment_and_pypi_order() 
             .0;
         assert!(result.is_ok(), "{kind}: {result:?}");
         let records =
-            std::fs::read_to_string(fixture.directory.path().join("invocations.jsonl")).unwrap();
+            fs::read_to_string(fixture.directory.path().join("invocations.jsonl")).unwrap();
         let records: Vec<serde_json::Value> = records
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
@@ -591,11 +597,11 @@ fn native_toolchain_invocations_preserve_arguments_environment_and_pypi_order() 
             ManagedBinPath::from((&fixture.store, &PackageName::try_from("server").unwrap()))
                 .0
                 .unwrap();
-        let output = std::process::Command::new(binary).output().unwrap();
+        let output = Command::new(binary).output().unwrap();
         assert!(output.status.success());
         assert_eq!(output.stdout, b"toolchain-installed");
         assert_eq!(
-            std::fs::read_dir(PackageLayout::from(&fixture.store).staging_dir)
+            fs::read_dir(PackageLayout::from(&fixture.store).staging_dir)
                 .unwrap()
                 .count(),
             0
@@ -606,10 +612,10 @@ fn native_toolchain_invocations_preserve_arguments_environment_and_pypi_order() 
 #[test]
 fn a_failed_second_pypi_command_preserves_the_previous_package() {
     let mut fixture = Fixture::toolchain("pypi");
-    std::fs::write(fixture.directory.path().join("invocations.fail"), "").unwrap();
+    fs::write(fixture.directory.path().join("invocations.fail"), "").unwrap();
     let previous = fixture.directory.path().join("packages/server");
-    std::fs::create_dir_all(&previous).unwrap();
-    std::fs::write(previous.join("sentinel"), b"previous installation").unwrap();
+    fs::create_dir_all(&previous).unwrap();
+    fs::write(previous.join("sentinel"), b"previous installation").unwrap();
     fixture.finish();
     assert!(
         fixture
@@ -621,7 +627,7 @@ fn a_failed_second_pypi_command_preserves_the_previous_package() {
             .is_err()
     );
     assert_eq!(
-        std::fs::read(previous.join("sentinel")).unwrap(),
+        fs::read(previous.join("sentinel")).unwrap(),
         b"previous installation"
     );
     assert!(

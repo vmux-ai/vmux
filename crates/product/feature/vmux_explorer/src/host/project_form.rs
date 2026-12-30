@@ -247,6 +247,12 @@ impl Command for FinishFormFeedback {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use bevy_ecs::system::SystemState;
     use vmux_cef::prelude::Browsers;
     use vmux_project::contract::{ProjectUiState, ProjectView};
 
@@ -259,7 +265,7 @@ mod tests {
     }
 
     impl Form {
-        fn at(root: &std::path::Path, url: &str) -> Self {
+        fn at(root: &Path, url: &str) -> Self {
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -302,16 +308,16 @@ mod tests {
             event.receipt.mark_delivered();
         }
 
-        fn snapshot(&mut self, root: &std::path::Path) -> super::super::project_store::Snapshot {
-            let mut state = bevy_ecs::system::SystemState::<
+        fn snapshot(&mut self, root: &Path) -> super::super::project_store::Snapshot {
+            let mut state = SystemState::<
                 Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
             >::new(self.app.world_mut());
             let registrations = state.get(self.app.world()).unwrap();
             ProjectRegistrations(&registrations).snapshot(root)
         }
 
-        fn resolve(&mut self, root: &std::path::Path, url: &str) -> std::path::PathBuf {
-            let mut state = bevy_ecs::system::SystemState::<
+        fn resolve(&mut self, root: &Path, url: &str) -> PathBuf {
+            let mut state = SystemState::<
                 Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
             >::new(self.app.world_mut());
             let registrations = state.get(self.app.world()).unwrap();
@@ -335,7 +341,7 @@ mod tests {
         }
 
         fn next_provision(&mut self) -> RepositoryProvisionRequest {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let deadline = Instant::now() + Duration::from_secs(3);
             loop {
                 self.app.update();
                 let mut requests = self
@@ -346,10 +352,10 @@ mod tests {
                     return request;
                 }
                 assert!(
-                    std::time::Instant::now() < deadline,
+                    Instant::now() < deadline,
                     "provision request was not dispatched"
                 );
-                std::thread::yield_now();
+                thread::yield_now();
             }
         }
 
@@ -363,7 +369,7 @@ mod tests {
         }
 
         fn outcome(&mut self) -> ProjectFormUiState {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let deadline = Instant::now() + Duration::from_secs(3);
             loop {
                 self.app.update();
                 if let Some(state) = self
@@ -376,11 +382,8 @@ mod tests {
                 {
                     return state.clone();
                 }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "form result was not published"
-                );
-                std::thread::yield_now();
+                assert!(Instant::now() < deadline, "form result was not published");
+                thread::yield_now();
             }
         }
     }
@@ -395,10 +398,10 @@ mod tests {
         let RepositoryProvisionOperation::Clone { destination, .. } = &request.operation else {
             panic!("expected clone");
         };
-        std::fs::create_dir_all(destination.join(".git")).unwrap();
+        fs::create_dir_all(destination.join(".git")).unwrap();
         form.app.world_mut().despawn(form.view);
         form.complete(request, Ok(()));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             form.app.update();
             if form.app.world().get::<vmux_ecs::OperationState>(operation)
@@ -406,11 +409,8 @@ mod tests {
             {
                 break;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "accepted save did not finish"
-            );
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline, "accepted save did not finish");
+            thread::yield_now();
         }
         let snapshot = form.snapshot(root.path());
         assert_eq!(snapshot.projects.len(), 1);
@@ -436,7 +436,7 @@ mod tests {
         };
         assert_eq!(remote, "https://github.com/example/repository.git");
         assert!(form.snapshot(root.path()).projects.is_empty());
-        std::fs::create_dir_all(destination.join(".git")).unwrap();
+        fs::create_dir_all(destination.join(".git")).unwrap();
         form.complete(request, Ok(()));
         let outcome = form.outcome();
         let id = outcome.saved.unwrap();
@@ -460,8 +460,8 @@ mod tests {
     fn failed_clone_keeps_the_previous_project_registration_and_form_error() {
         let root = vmux_test::TempDir::new("vmux-exp-src-host-project-form").unwrap();
         let old = root.path().join("old");
-        std::fs::create_dir_all(old.join(".git")).unwrap();
-        std::fs::write(old.join("work.txt"), "keep").unwrap();
+        fs::create_dir_all(old.join(".git")).unwrap();
+        fs::write(old.join("work.txt"), "keep").unwrap();
         let id = ProjectId("vmux://projects/old".into());
         let mut form = Form::at(root.path(), crate::PROJECTS_ROOT);
         form.submit(
@@ -478,10 +478,7 @@ mod tests {
             form.resolve(root.path(), &id.0),
             old.canonicalize().unwrap()
         );
-        assert_eq!(
-            std::fs::read_to_string(old.join("work.txt")).unwrap(),
-            "keep"
-        );
+        assert_eq!(fs::read_to_string(old.join("work.txt")).unwrap(), "keep");
     }
 
     #[test]
@@ -489,9 +486,9 @@ mod tests {
         let root = vmux_test::TempDir::new("vmux-exp-src-host-project-form").unwrap();
         let old = root.path().join("old");
         let next = vmux_test::TempDir::new("vmux-exp-src-host-project-form").unwrap();
-        std::fs::create_dir_all(old.join(".git")).unwrap();
-        std::fs::create_dir_all(next.path().join(".git")).unwrap();
-        std::fs::write(old.join("work.txt"), "keep").unwrap();
+        fs::create_dir_all(old.join(".git")).unwrap();
+        fs::create_dir_all(next.path().join(".git")).unwrap();
+        fs::write(old.join("work.txt"), "keep").unwrap();
         let id = ProjectId("vmux://projects/old".into());
         let mut form = Form::at(root.path(), &id.0);
         form.app
@@ -511,10 +508,7 @@ mod tests {
             form.resolve(root.path(), &id.0),
             next.path().canonicalize().unwrap()
         );
-        assert_eq!(
-            std::fs::read_to_string(old.join("work.txt")).unwrap(),
-            "keep"
-        );
+        assert_eq!(fs::read_to_string(old.join("work.txt")).unwrap(), "keep");
         form.app.update();
         let state = (form
             .app

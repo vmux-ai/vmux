@@ -1,9 +1,11 @@
+use std::net::IpAddr;
 use std::time::Instant;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::record::Scope;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{EntityTarget, Revision};
 
 use super::{
@@ -183,7 +185,7 @@ fn authorize(
             let local_server = server.host == "localhost"
                 || server
                     .host
-                    .parse::<std::net::IpAddr>()
+                    .parse::<IpAddr>()
                     .is_ok_and(|ip| ip.is_loopback());
             let local_uri = match url.host() {
                 Some(url::Host::Domain(host)) => host == "localhost",
@@ -236,7 +238,7 @@ fn poll(
         ),
         With<Connection>,
     >,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut polls: MessageWriter<PollRequest>,
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,

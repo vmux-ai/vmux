@@ -1,5 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::os::unix::fs::symlink;
 
+use bevy_ecs::system::SystemState;
+use ron::ser;
+use vmux_contract::layout::tab::Tab;
+use vmux_contract::workspace::ProjectContextOpenRequest;
 use vmux_ecs::UiEvent;
 
 use super::*;
@@ -8,13 +14,13 @@ use super::*;
 fn catalog_shows_registered_project_name_and_ignores_unregistered_directories() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-actions").unwrap();
     let directory = root.path().join("directory-name");
-    std::fs::create_dir_all(directory.join(".git")).unwrap();
+    fs::create_dir_all(directory.join(".git")).unwrap();
     let path = directory.canonicalize().unwrap();
-    std::fs::create_dir_all(root.path().join("unregistered/.git")).unwrap();
+    fs::create_dir_all(root.path().join("unregistered/.git")).unwrap();
     let id = "vmux://projects/identity";
     ProjectPage::seed(
         Snapshot {
-            projects: std::collections::BTreeMap::from([(
+            projects: BTreeMap::from([(
                 id.to_string(),
                 vmux_project::Record {
                     name: "Saved name".to_string(),
@@ -50,11 +56,11 @@ fn catalog_shows_registered_project_name_and_ignores_unregistered_directories() 
 fn legacy_project_removal_keeps_files_and_refreshes_the_catalog() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-actions").unwrap();
     let checkout = root.path().join("checkout");
-    std::fs::create_dir_all(checkout.join(".git")).unwrap();
+    fs::create_dir_all(checkout.join(".git")).unwrap();
     let url = ProjectRoute::from_path("vmux", root.path(), &checkout).unwrap();
     ProjectPage::seed(
         Snapshot {
-            projects: std::collections::BTreeMap::from([(
+            projects: BTreeMap::from([(
                 url.clone(),
                 vmux_project::Record {
                     name: "Project".to_string(),
@@ -111,18 +117,18 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
             root.path()
         };
         let checkout = checkout_root.join("checkout");
-        std::fs::create_dir_all(checkout.join(".git")).unwrap();
+        fs::create_dir_all(checkout.join(".git")).unwrap();
         let checkout = checkout.canonicalize().unwrap();
         if imported {
-            std::fs::create_dir(root.path().join("imported")).unwrap();
-            std::os::unix::fs::symlink(&checkout, root.path().join("imported/checkout")).unwrap();
+            fs::create_dir(root.path().join("imported")).unwrap();
+            symlink(&checkout, root.path().join("imported/checkout")).unwrap();
             let relative = PathBuf::from("../..")
                 .join(outside.path().file_name().unwrap())
                 .join("checkout");
-            std::os::unix::fs::symlink(relative, root.path().join("imported/duplicate")).unwrap();
+            symlink(relative, root.path().join("imported/duplicate")).unwrap();
             let unrelated = outside.path().join("unrelated");
-            std::fs::create_dir_all(unrelated.join(".git")).unwrap();
-            std::os::unix::fs::symlink(&unrelated, root.path().join("imported/unrelated")).unwrap();
+            fs::create_dir_all(unrelated.join(".git")).unwrap();
+            symlink(&unrelated, root.path().join("imported/unrelated")).unwrap();
         }
         let url = "vmux://projects/registered";
         let mut snapshot = Snapshot::default();
@@ -136,12 +142,12 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
             },
         );
         let path = root.path().join(".projects.ron");
-        std::fs::write(&path, ron::ser::to_string(&snapshot).unwrap()).unwrap();
+        fs::write(&path, ser::to_string(&snapshot).unwrap()).unwrap();
         let mut page = ProjectPage::at(root.path(), crate::PROJECTS_ROOT);
         page.wait_for_catalog();
         if fail_write {
-            std::fs::remove_file(&path).unwrap();
-            std::fs::create_dir(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
         }
         let operation = page.remove(url);
         if close_page {
@@ -160,7 +166,7 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
                     .get::<vmux_ecs::OperationError>(operation)
                     .is_some()
             );
-            let mut registrations = bevy_ecs::system::SystemState::<
+            let mut registrations = SystemState::<
                 Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
             >::new(page.app.world_mut());
             let current = registrations.get(page.app.world()).unwrap();
@@ -174,8 +180,7 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
                 page.app.world().get::<OperationState>(operation),
                 Some(&OperationState::Succeeded)
             );
-            let persisted: Snapshot =
-                ron::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let persisted: Snapshot = ron::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
             assert!(persisted.projects.is_empty());
             let expected_hidden = if imported {
                 BTreeSet::from([
@@ -332,9 +337,9 @@ fn contextual_project_open_uses_the_owning_repository_and_preserves_new_stack_po
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-actions").unwrap();
     let project = root.path().join("repo");
     let cwd = project.join(".worktrees/task/src");
-    std::fs::create_dir_all(&cwd).unwrap();
-    std::fs::create_dir(project.join(".git")).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&cwd).unwrap();
+    fs::create_dir(project.join(".git")).unwrap();
+    fs::write(
         project.join(".worktrees/task/.git"),
         "gitdir: ../../../.git/worktrees/task\n",
     )
@@ -345,19 +350,17 @@ fn contextual_project_open_uses_the_owning_repository_and_preserves_new_stack_po
         &[("vmux://projects/repo", "Repo", project.as_path())],
     );
     page.app.world_mut().spawn((
-        vmux_contract::layout::tab::Tab {
+        Tab {
             name: "Repo".to_string(),
             startup_dir: Some(cwd.to_string_lossy().into_owned()),
         },
         vmux_ecs::Active,
     ));
 
-    page.app
-        .world_mut()
-        .trigger(vmux_contract::workspace::ProjectContextOpenRequest {
-            force_new: true,
-            open: None,
-        });
+    page.app.world_mut().trigger(ProjectContextOpenRequest {
+        force_new: true,
+        open: None,
+    });
 
     let requests = page
         .app
@@ -376,10 +379,10 @@ fn contextual_project_open_requires_registered_identity() {
         let root = vmux_test::TempDir::new("vmux-exp-project-tests-actions").unwrap();
         let outside = vmux_test::TempDir::new("vmux-exp-project-tests-actions").unwrap();
         let cwd = outside.path().join("src");
-        std::fs::create_dir(&cwd).unwrap();
-        std::fs::create_dir(outside.path().join(".git")).unwrap();
-        std::fs::create_dir(root.path().join("imported")).unwrap();
-        std::os::unix::fs::symlink(outside.path(), root.path().join("imported/external")).unwrap();
+        fs::create_dir(&cwd).unwrap();
+        fs::create_dir(outside.path().join(".git")).unwrap();
+        fs::create_dir(root.path().join("imported")).unwrap();
+        symlink(outside.path(), root.path().join("imported/external")).unwrap();
         let id = "vmux://projects/created-project";
         let mut page = if registered {
             ProjectPage::registered_at(
@@ -391,18 +394,16 @@ fn contextual_project_open_requires_registered_identity() {
             ProjectPage::at(root.path(), crate::PROJECTS_ROOT)
         };
         page.app.world_mut().spawn((
-            vmux_contract::layout::tab::Tab {
+            Tab {
                 name: "Context".into(),
                 startup_dir: Some(cwd.to_string_lossy().into_owned()),
             },
             vmux_ecs::Active,
         ));
-        page.app
-            .world_mut()
-            .trigger(vmux_contract::workspace::ProjectContextOpenRequest {
-                force_new: true,
-                open: None,
-            });
+        page.app.world_mut().trigger(ProjectContextOpenRequest {
+            force_new: true,
+            open: None,
+        });
         let requests = page
             .app
             .world_mut()

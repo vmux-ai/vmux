@@ -1,7 +1,7 @@
+use std::collections::BTreeMap;
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-
-use std::collections::BTreeMap;
 
 use super::{IsolatedKeyFixture, VaultHarness};
 use crate::storage::{INDEX_FILE, MANIFEST_FILE, RemoteManifest, RonMap, VaultRepositoryPath};
@@ -10,11 +10,11 @@ use vmux_test::TempDir;
 #[test]
 fn initialization_commits_only_encrypted_paths_and_content() {
     let root = TempDir::new("vmux-vault-merge").unwrap();
-    std::fs::create_dir_all(root.path().join("knowledge")).unwrap();
-    std::fs::create_dir_all(root.path().join("workspace/project")).unwrap();
-    std::fs::write(root.path().join("settings.ron"), "(secret: true)\n").unwrap();
-    std::fs::write(root.path().join("knowledge/private.md"), "# Private\n").unwrap();
-    std::fs::write(
+    fs::create_dir_all(root.path().join("knowledge")).unwrap();
+    fs::create_dir_all(root.path().join("workspace/project")).unwrap();
+    fs::write(root.path().join("settings.ron"), "(secret: true)\n").unwrap();
+    fs::write(root.path().join("knowledge/private.md"), "# Private\n").unwrap();
+    fs::write(
         root.path().join("workspace/project/secret.txt"),
         "ignored\n",
     )
@@ -31,7 +31,7 @@ fn initialization_commits_only_encrypted_paths_and_content() {
     assert!(tree.lines().any(|p| p.starts_with("objects/")));
     assert!(!tree.contains("settings.ron"));
     assert!(!tree.contains("private.md"));
-    let bytes = std::fs::read(repo.join(INDEX_FILE)).unwrap();
+    let bytes = fs::read(repo.join(INDEX_FILE)).unwrap();
     assert!(!bytes.windows(7).any(|w| w == b"Private"));
     let mut files = BTreeMap::new();
     RemoteManifest::try_from((&VaultRepositoryPath::at(&repo), &[3; 32][..], &mut files)).unwrap();
@@ -44,7 +44,7 @@ fn initialization_commits_only_encrypted_paths_and_content() {
 fn initialization_rejects_unencrypted_staging_files() {
     let root = TempDir::new("vmux-vault-merge").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
-    std::fs::write(repo.join("plaintext.txt"), "secret\n").unwrap();
+    fs::write(repo.join("plaintext.txt"), "secret\n").unwrap();
     let fixture = IsolatedKeyFixture::fixed(root.path().join("keys"), 11);
     let mut harness = VaultHarness::new(root.path(), repo.clone(), fixture);
 
@@ -59,13 +59,13 @@ fn empty_remote_receives_encrypted_initial_and_followup_syncs() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(root.path().join("settings.ron"), "()\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "()\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let fixture = IsolatedKeyFixture::fixed(root.path().join("keys"), 4);
     let mut harness = VaultHarness::new(root.path(), repo.clone(), fixture);
 
     harness.connect_remote(remote.to_str().unwrap()).unwrap();
-    std::fs::write(root.path().join("settings.ron"), "(changed: true)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(changed: true)\n").unwrap();
     harness.sync().unwrap();
 
     assert_eq!(
@@ -83,13 +83,13 @@ fn stale_encrypted_commit_is_discarded_and_regenerated_from_plaintext() {
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     let path = root.path().join("settings.ron");
-    std::fs::write(&path, "(value: 1)\n").unwrap();
+    fs::write(&path, "(value: 1)\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let fixture = IsolatedKeyFixture::fixed(root.path().join("keys"), 15);
     let mut harness = VaultHarness::new(root.path(), repo.clone(), fixture);
     harness.connect_remote(remote.to_str().unwrap()).unwrap();
-    std::fs::write(&path, "(value: 2)\n").unwrap();
-    std::fs::write(repo.join(INDEX_FILE), b"stale encrypted commit").unwrap();
+    fs::write(&path, "(value: 2)\n").unwrap();
+    fs::write(repo.join(INDEX_FILE), b"stale encrypted commit").unwrap();
     VaultHarness::git(&repo, &["add", INDEX_FILE]).unwrap();
     VaultHarness::git(&repo, &["commit", "-m", "Stale local snapshot"]).unwrap();
 
@@ -111,7 +111,7 @@ fn existing_encrypted_vault_merges_non_conflicting_local_files() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
+    fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
     let seed_repo = VaultHarness::prepare_repo(seed.path());
     let mut first = VaultHarness::new(
         seed.path(),
@@ -120,8 +120,8 @@ fn existing_encrypted_vault_merges_non_conflicting_local_files() {
     );
     first.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    std::fs::create_dir_all(root.path().join("knowledge")).unwrap();
-    std::fs::write(root.path().join("knowledge/local.md"), "# Local\n").unwrap();
+    fs::create_dir_all(root.path().join("knowledge")).unwrap();
+    fs::write(root.path().join("knowledge/local.md"), "# Local\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let mut second = VaultHarness::new(
         root.path(),
@@ -131,7 +131,7 @@ fn existing_encrypted_vault_merges_non_conflicting_local_files() {
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
     assert_eq!(
-        std::fs::read_to_string(root.path().join("settings.ron")).unwrap(),
+        fs::read_to_string(root.path().join("settings.ron")).unwrap(),
         "(remote: true)\n"
     );
     let mut files = BTreeMap::new();
@@ -147,7 +147,7 @@ fn existing_encrypted_vault_merges_structured_files_by_key() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
+    fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
     let seed_repo = VaultHarness::prepare_repo(seed.path());
     let mut first = VaultHarness::new(
         seed.path(),
@@ -156,7 +156,7 @@ fn existing_encrypted_vault_merges_structured_files_by_key() {
     );
     first.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    std::fs::write(root.path().join("settings.ron"), "(local: true)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(local: true)\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let mut second = VaultHarness::new(
         root.path(),
@@ -165,7 +165,7 @@ fn existing_encrypted_vault_merges_structured_files_by_key() {
     );
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    let source = std::fs::read_to_string(root.path().join("settings.ron")).unwrap();
+    let source = fs::read_to_string(root.path().join("settings.ron")).unwrap();
     let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
         panic!("settings must remain a RON map");
     };
@@ -186,7 +186,7 @@ fn same_structured_key_prefers_the_local_value() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(first_dir.path().join("settings.ron"), "(value: 1)\n").unwrap();
+    fs::write(first_dir.path().join("settings.ron"), "(value: 1)\n").unwrap();
     let first_repo = VaultHarness::prepare_repo(first_dir.path());
     let mut first = VaultHarness::new(
         first_dir.path(),
@@ -203,15 +203,15 @@ fn same_structured_key_prefers_the_local_value() {
     );
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    std::fs::write(first_dir.path().join("settings.ron"), "(value: 2)\n").unwrap();
+    fs::write(first_dir.path().join("settings.ron"), "(value: 2)\n").unwrap();
     first.sync().unwrap();
-    std::fs::write(second_dir.path().join("settings.ron"), "(value: 3)\n").unwrap();
+    fs::write(second_dir.path().join("settings.ron"), "(value: 3)\n").unwrap();
 
     let result = second.sync().unwrap();
     second.sync().unwrap();
 
     assert!(result.contains("automatic merge"));
-    let source = std::fs::read_to_string(second_dir.path().join("settings.ron")).unwrap();
+    let source = fs::read_to_string(second_dir.path().join("settings.ron")).unwrap();
     let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
         panic!("settings must remain a RON map");
     };
@@ -231,8 +231,8 @@ fn markdown_changes_from_two_devices_merge_automatically() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
-    std::fs::write(
+    fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
+    fs::write(
         first_dir.path().join("knowledge/note.md"),
         "# Note\n\nAlpha\n\nOmega\n",
     )
@@ -253,13 +253,13 @@ fn markdown_changes_from_two_devices_merge_automatically() {
     );
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    std::fs::write(
+    fs::write(
         first_dir.path().join("knowledge/note.md"),
         "# Note\n\nAlpha from first\n\nOmega\n",
     )
     .unwrap();
     first.sync().unwrap();
-    std::fs::write(
+    fs::write(
         second_dir.path().join("knowledge/note.md"),
         "# Note\n\nAlpha\n\nOmega from second\n",
     )
@@ -268,7 +268,7 @@ fn markdown_changes_from_two_devices_merge_automatically() {
     let result = second.sync().unwrap();
     assert!(result.contains("automatic merge"));
     assert_eq!(
-        std::fs::read_to_string(second_dir.path().join("knowledge/note.md")).unwrap(),
+        fs::read_to_string(second_dir.path().join("knowledge/note.md")).unwrap(),
         "# Note\n\nAlpha from first\n\nOmega from second\n"
     );
 }
@@ -280,8 +280,8 @@ fn toml_changes_from_two_devices_merge_by_key() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::create_dir_all(first_dir.path().join("external")).unwrap();
-    std::fs::write(
+    fs::create_dir_all(first_dir.path().join("external")).unwrap();
+    fs::write(
         first_dir.path().join("external/sample.toml"),
         "[values]\nfirst = 1\nsecond = 1\n",
     )
@@ -302,13 +302,13 @@ fn toml_changes_from_two_devices_merge_by_key() {
     );
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    std::fs::write(
+    fs::write(
         first_dir.path().join("external/sample.toml"),
         "[values]\nfirst = 2\nsecond = 1\n",
     )
     .unwrap();
     first.sync().unwrap();
-    std::fs::write(
+    fs::write(
         second_dir.path().join("external/sample.toml"),
         "[values]\nfirst = 1\nsecond = 2\n",
     )
@@ -316,7 +316,7 @@ fn toml_changes_from_two_devices_merge_by_key() {
 
     second.sync().unwrap();
     let merged = toml::from_str::<toml::Value>(
-        &std::fs::read_to_string(second_dir.path().join("external/sample.toml")).unwrap(),
+        &fs::read_to_string(second_dir.path().join("external/sample.toml")).unwrap(),
     )
     .unwrap();
     assert_eq!(merged["values"]["first"].as_integer(), Some(2));
@@ -330,8 +330,8 @@ fn opaque_conflicts_keep_remote_and_create_one_local_copy() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
-    std::fs::write(first_dir.path().join("knowledge/data.bin"), b"baseline").unwrap();
+    fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
+    fs::write(first_dir.path().join("knowledge/data.bin"), b"baseline").unwrap();
     let first_repo = VaultHarness::prepare_repo(first_dir.path());
     let mut first = VaultHarness::new(
         first_dir.path(),
@@ -348,19 +348,19 @@ fn opaque_conflicts_keep_remote_and_create_one_local_copy() {
     );
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    std::fs::write(first_dir.path().join("knowledge/data.bin"), b"remote").unwrap();
+    fs::write(first_dir.path().join("knowledge/data.bin"), b"remote").unwrap();
     first.sync().unwrap();
-    std::fs::write(second_dir.path().join("knowledge/data.bin"), b"local").unwrap();
+    fs::write(second_dir.path().join("knowledge/data.bin"), b"local").unwrap();
 
     let result = second.sync().unwrap();
     second.sync().unwrap();
 
     assert!(result.contains("1 conflicted copy"));
     assert_eq!(
-        std::fs::read(second_dir.path().join("knowledge/data.bin")).unwrap(),
+        fs::read(second_dir.path().join("knowledge/data.bin")).unwrap(),
         b"remote"
     );
-    let copies: Vec<_> = std::fs::read_dir(second_dir.path().join("knowledge"))
+    let copies: Vec<_> = fs::read_dir(second_dir.path().join("knowledge"))
         .unwrap()
         .flatten()
         .filter(|entry| {
@@ -369,7 +369,7 @@ fn opaque_conflicts_keep_remote_and_create_one_local_copy() {
         })
         .collect();
     assert_eq!(copies.len(), 1);
-    assert_eq!(std::fs::read(copies[0].path()).unwrap(), b"local");
+    assert_eq!(fs::read(copies[0].path()).unwrap(), b"local");
 }
 
 #[cfg(unix)]
@@ -380,9 +380,9 @@ fn reconcile_advances_persisted_baseline_before_push_failure() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
-    std::fs::write(first_dir.path().join("settings.ron"), "(a: 1, b: 1)\n").unwrap();
-    std::fs::write(first_dir.path().join("knowledge/old.md"), "old\n").unwrap();
+    fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
+    fs::write(first_dir.path().join("settings.ron"), "(a: 1, b: 1)\n").unwrap();
+    fs::write(first_dir.path().join("knowledge/old.md"), "old\n").unwrap();
     let first_repo = VaultHarness::prepare_repo(first_dir.path());
     let mut first = VaultHarness::new(
         first_dir.path(),
@@ -399,29 +399,29 @@ fn reconcile_advances_persisted_baseline_before_push_failure() {
     );
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    std::fs::write(first_dir.path().join("settings.ron"), "(a: 2, b: 1)\n").unwrap();
+    fs::write(first_dir.path().join("settings.ron"), "(a: 2, b: 1)\n").unwrap();
     first.sync().unwrap();
 
     let hook_path = remote.join("hooks/pre-receive");
-    std::fs::write(
+    fs::write(
         &hook_path,
         "#!/bin/sh\necho 'permission denied' >&2\nexit 1\n",
     )
     .unwrap();
-    std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
 
-    std::fs::create_dir_all(second_dir.path().join("knowledge")).unwrap();
-    std::fs::write(second_dir.path().join("knowledge/local.md"), "local\n").unwrap();
+    fs::create_dir_all(second_dir.path().join("knowledge")).unwrap();
+    fs::write(second_dir.path().join("knowledge/local.md"), "local\n").unwrap();
     assert!(second.sync().is_err());
 
-    std::fs::remove_file(&hook_path).unwrap();
-    std::fs::write(first_dir.path().join("settings.ron"), "(a: 3, b: 1)\n").unwrap();
-    std::fs::remove_file(first_dir.path().join("knowledge/old.md")).unwrap();
+    fs::remove_file(&hook_path).unwrap();
+    fs::write(first_dir.path().join("settings.ron"), "(a: 3, b: 1)\n").unwrap();
+    fs::remove_file(first_dir.path().join("knowledge/old.md")).unwrap();
     first.sync().unwrap();
 
     second.sync().unwrap();
 
-    let source = std::fs::read_to_string(second_dir.path().join("settings.ron")).unwrap();
+    let source = fs::read_to_string(second_dir.path().join("settings.ron")).unwrap();
     let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
         panic!("settings must remain a RON map");
     };
@@ -434,7 +434,7 @@ fn reconcile_advances_persisted_baseline_before_push_failure() {
     assert_eq!(a, 3);
     assert!(!second_dir.path().join("knowledge/old.md").exists());
     assert_eq!(
-        std::fs::read_to_string(second_dir.path().join("knowledge/local.md")).unwrap(),
+        fs::read_to_string(second_dir.path().join("knowledge/local.md")).unwrap(),
         "local\n"
     );
 }
@@ -447,9 +447,9 @@ fn reconcile_advances_in_memory_baseline_across_push_retry() {
     let remote_dir = TempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
-    std::fs::write(first_dir.path().join("settings.ron"), "(a: 1, b: 1)\n").unwrap();
-    std::fs::write(first_dir.path().join("knowledge/old.md"), "old\n").unwrap();
+    fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
+    fs::write(first_dir.path().join("settings.ron"), "(a: 1, b: 1)\n").unwrap();
+    fs::write(first_dir.path().join("knowledge/old.md"), "old\n").unwrap();
     let first_repo = VaultHarness::prepare_repo(first_dir.path());
     let mut first = VaultHarness::new(
         first_dir.path(),
@@ -466,12 +466,12 @@ fn reconcile_advances_in_memory_baseline_across_push_retry() {
     );
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
-    std::fs::write(first_dir.path().join("settings.ron"), "(a: 2, b: 1)\n").unwrap();
+    fs::write(first_dir.path().join("settings.ron"), "(a: 2, b: 1)\n").unwrap();
     first.sync().unwrap();
     let r1_rev = VaultHarness::git(&remote, &["rev-parse", "refs/heads/main"]).unwrap();
 
-    std::fs::write(first_dir.path().join("settings.ron"), "(a: 3, b: 1)\n").unwrap();
-    std::fs::remove_file(first_dir.path().join("knowledge/old.md")).unwrap();
+    fs::write(first_dir.path().join("settings.ron"), "(a: 3, b: 1)\n").unwrap();
+    fs::remove_file(first_dir.path().join("knowledge/old.md")).unwrap();
     first.sync().unwrap();
     let r2_rev = VaultHarness::git(&remote, &["rev-parse", "refs/heads/main"]).unwrap();
 
@@ -485,15 +485,15 @@ fn reconcile_advances_in_memory_baseline_across_push_retry() {
         r2_rev.trim(),
         remote.display()
     );
-    std::fs::write(&hook_path, script).unwrap();
-    std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&hook_path, script).unwrap();
+    fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
 
-    std::fs::create_dir_all(second_dir.path().join("knowledge")).unwrap();
-    std::fs::write(second_dir.path().join("knowledge/local.md"), "local\n").unwrap();
+    fs::create_dir_all(second_dir.path().join("knowledge")).unwrap();
+    fs::write(second_dir.path().join("knowledge/local.md"), "local\n").unwrap();
     second.sync().unwrap();
-    assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "2");
+    assert_eq!(fs::read_to_string(&count_file).unwrap().trim(), "2");
 
-    let source = std::fs::read_to_string(second_dir.path().join("settings.ron")).unwrap();
+    let source = fs::read_to_string(second_dir.path().join("settings.ron")).unwrap();
     let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
         panic!("settings must remain a RON map");
     };
@@ -506,7 +506,7 @@ fn reconcile_advances_in_memory_baseline_across_push_retry() {
     assert_eq!(a, 3);
     assert!(!second_dir.path().join("knowledge/old.md").exists());
     assert_eq!(
-        std::fs::read_to_string(second_dir.path().join("knowledge/local.md")).unwrap(),
+        fs::read_to_string(second_dir.path().join("knowledge/local.md")).unwrap(),
         "local\n"
     );
 }

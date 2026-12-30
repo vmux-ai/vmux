@@ -1,3 +1,5 @@
+use std::env;
+use std::error::Error;
 use std::fmt;
 use std::fs::Metadata;
 use std::io::{ErrorKind, Read, Write};
@@ -105,7 +107,7 @@ fn submit_observe_path(
                     let path = if job.path.is_absolute() {
                         job.path
                     } else {
-                        std::env::current_dir()
+                        env::current_dir()
                             .map_err(|error| error.to_string())?
                             .join(job.path)
                     };
@@ -154,7 +156,7 @@ impl fmt::Display for FileIdentityError {
     }
 }
 
-impl std::error::Error for FileIdentityError {}
+impl Error for FileIdentityError {}
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileIdentity {
@@ -436,6 +438,10 @@ pub struct DirectoryCreated(pub PathBuf);
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
     use super::*;
 
     struct Fixture {
@@ -469,18 +475,15 @@ mod tests {
                     job,
                 ))
                 .id();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 self.app.update();
                 if let Some(result) = self.app.world_mut().entity_mut(entity).take::<Out>() {
                     self.app.world_mut().despawn(entity);
                     return result;
                 }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "native file job did not return"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(1));
+                assert!(Instant::now() < deadline, "native file job did not return");
+                thread::sleep(Duration::from_millis(1));
             }
         }
     }
@@ -490,7 +493,7 @@ mod tests {
         let mut fixture = Fixture::new();
         let source = fixture.directory.path().join("source");
         let target = fixture.directory.path().join("target");
-        std::fs::write(&source, [0, 1, 255, 13, 10]).unwrap();
+        fs::write(&source, [0, 1, 255, 13, 10]).unwrap();
         let identity = FileIdentity::from_metadata(&source.metadata().unwrap()).unwrap();
         fixture
             .run::<CopyFile, CopyFileOutcome>(CopyFile {
@@ -500,7 +503,7 @@ mod tests {
             })
             .0
             .unwrap();
-        assert_eq!(std::fs::read(&target).unwrap(), [0, 1, 255, 13, 10]);
+        assert_eq!(fs::read(&target).unwrap(), [0, 1, 255, 13, 10]);
         assert!(
             fixture
                 .run::<CopyFile, CopyFileOutcome>(CopyFile {
@@ -511,8 +514,8 @@ mod tests {
                 .0
                 .is_err()
         );
-        std::fs::rename(&source, fixture.directory.path().join("original")).unwrap();
-        std::fs::write(&source, b"replacement").unwrap();
+        fs::rename(&source, fixture.directory.path().join("original")).unwrap();
+        fs::write(&source, b"replacement").unwrap();
         let refused = fixture.directory.path().join("refused");
         assert!(
             fixture
@@ -525,7 +528,7 @@ mod tests {
                 .is_err()
         );
         assert!(!refused.exists());
-        assert_eq!(std::fs::read(target).unwrap(), [0, 1, 255, 13, 10]);
+        assert_eq!(fs::read(target).unwrap(), [0, 1, 255, 13, 10]);
     }
 
     #[test]
@@ -533,8 +536,8 @@ mod tests {
         let mut fixture = Fixture::new();
         let source = fixture.directory.path().join("source");
         let target = fixture.directory.path().join("target");
-        std::fs::write(&source, b"original").unwrap();
-        std::fs::write(&target, b"foreign").unwrap();
+        fs::write(&source, b"original").unwrap();
+        fs::write(&target, b"foreign").unwrap();
         let identity = FileIdentity::from_metadata(&source.metadata().unwrap()).unwrap();
         let receipt = PathReceipt::default();
         assert!(
@@ -549,10 +552,10 @@ mod tests {
                 .is_err()
         );
         assert!(!PathReceiptOps(&receipt).changed());
-        assert_eq!(std::fs::read(&target).unwrap(), b"foreign");
-        std::fs::remove_file(&target).unwrap();
-        std::fs::rename(&source, fixture.directory.path().join("held")).unwrap();
-        std::fs::write(&source, b"replacement").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"foreign");
+        fs::remove_file(&target).unwrap();
+        fs::rename(&source, fixture.directory.path().join("held")).unwrap();
+        fs::write(&source, b"replacement").unwrap();
         assert!(
             fixture
                 .run::<MovePath, MovePathOutcome>(MovePath {
@@ -564,7 +567,7 @@ mod tests {
                 .0
                 .is_err()
         );
-        assert_eq!(std::fs::read(source).unwrap(), b"replacement");
+        assert_eq!(fs::read(source).unwrap(), b"replacement");
         assert!(!target.exists());
     }
 }

@@ -1,9 +1,12 @@
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::task::Waker;
 use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use tokio::task::JoinHandle;
+use tokio::time::{sleep, timeout};
 use vmux_ecs::time::DeadlinePlugin;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
@@ -13,7 +16,7 @@ use vmux_job::{
 use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::framing::{FrameStream, RoundTripError};
 use vmux_transport::quic::MessageType;
-use vmux_transport::quic::endpoint::Trust;
+use vmux_transport::quic::endpoint::{QuicAddress, Trust};
 
 use crate::Server;
 use crate::wire::{Request, Response};
@@ -38,7 +41,7 @@ impl LocalCertificate {
         let local = server.host == "localhost"
             || server
                 .host
-                .parse::<std::net::IpAddr>()
+                .parse::<IpAddr>()
                 .is_ok_and(|host| host.is_loopback());
         if !local
             || !(matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
@@ -85,7 +88,7 @@ pub(super) struct Transport {
     pub(super) runtime: Arc<SingleWorkerRuntime>,
     endpoint: quinn::Endpoint,
     pub(super) connection: quinn::Connection,
-    watch: tokio::task::JoinHandle<()>,
+    watch: JoinHandle<()>,
 }
 
 impl Drop for Transport {
@@ -151,8 +154,8 @@ fn submit_open(
                     let canceled = Cancellation(&cancel).wait();
                     tokio::select! {
                         _ = canceled => Err("account connection canceled".to_string()),
-                        result = tokio::time::timeout(Duration::from_secs(10), async {
-                            let address = vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(&job.host, job.port).await.map_err(|error| error.to_string())?;
+                        result = timeout(Duration::from_secs(10), async {
+                            let address = QuicAddress::resolve_preferring_ipv4(&job.host, job.port).await.map_err(|error| error.to_string())?;
                             if job.local_only && !address.ip().is_loopback() { return Err("local Account trust requires a loopback address".into()); }
                             let endpoint = job.trust.endpoint(address).map_err(|error| error.to_string())?;
                             let connection = endpoint.connect(address, &job.host).map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?;
@@ -217,7 +220,7 @@ fn submit_round_trip(
                     let canceled = Cancellation(&cancel).wait();
                     tokio::select! {
                         _ = canceled => Err("account request canceled".to_string()),
-                        result = tokio::time::timeout(Duration::from_secs(10), async {
+                        result = timeout(Duration::from_secs(10), async {
                             let response: Response = FrameStream::SETUP
                                 .round_trip_json(
                                     &job.connection,
@@ -266,7 +269,7 @@ impl Cancellation<'_> {
             if self.0.is_canceled() {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            sleep(Duration::from_millis(10)).await;
         }
     }
 }

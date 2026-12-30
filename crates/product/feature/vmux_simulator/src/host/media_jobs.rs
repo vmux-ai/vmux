@@ -1,7 +1,8 @@
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -144,7 +145,7 @@ fn submit_stop_recording(
                                 }
                                 return Err(format!("simulator recording exited with {status}"));
                             }
-                            Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+                            Ok(None) => thread::sleep(Duration::from_millis(40)),
                             Err(error) => {
                                 return Err(format!(
                                     "could not wait for simulator recording: {error}"
@@ -327,12 +328,12 @@ fn submit_bounded_command(
                     let mut stderr = child.stderr.take();
                     let max_stdout = job.max_stdout;
                     let timeout = job.timeout;
-                    std::thread::scope(|scope| {
+                    thread::scope(|scope| {
                         let stdout_reader = scope.spawn(move || {
                             let mut buf = Vec::new();
                             if let Some(mut pipe) = stdout.take() {
                                 let _ = (&mut pipe).take(max_stdout + 1).read_to_end(&mut buf);
-                                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+                                let _ = io::copy(&mut pipe, &mut io::sink());
                             }
                             buf
                         });
@@ -341,7 +342,7 @@ fn submit_bounded_command(
                             if let Some(mut pipe) = stderr.take() {
                                 let _ =
                                     (&mut pipe).take(MAX_LOG_STDERR_BYTES).read_to_end(&mut buf);
-                                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+                                let _ = io::copy(&mut pipe, &mut io::sink());
                             }
                             buf
                         });
@@ -360,7 +361,7 @@ fn submit_bounded_command(
                                         timeout.as_secs()
                                     ));
                                 }
-                                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+                                Ok(None) => thread::sleep(Duration::from_millis(25)),
                                 Err(error) => {
                                     let _ = ProcessGroupKilled::from(&child);
                                     let _ = child.kill();
@@ -396,6 +397,9 @@ fn submit_bounded_command(
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::os::unix::fs::symlink;
+
     use super::*;
     use vmux_ecs::OperationBundle;
     use vmux_test::{Driver, TempDir};
@@ -428,11 +432,11 @@ mod tests {
         let dir = TempDir::new("vmux-sim-media-test").unwrap();
         let target = dir.write_file("target.bin", b"hello").unwrap();
         let link = dir.join("link.bin");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
+        symlink(&target, &link).unwrap();
         assert!(vmux_path::BoundedFile::read_regular(&link, MAX_MEDIA_READ_BYTES).is_err());
 
         let fifo = dir.join("pipe.bin");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(vmux_path::BoundedFile::read_regular(&fifo, MAX_MEDIA_READ_BYTES).is_err());
     }

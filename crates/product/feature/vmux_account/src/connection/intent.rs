@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
@@ -10,6 +12,8 @@ use super::{
     CancelConnectRequest, CloudAvailable, ConnectRequest, Connection, ConnectionError,
     DisconnectRequest, Disconnecting, Flow, PendingBinding, Phase, RemoteAccount, Server,
 };
+#[cfg(feature = "cloud")]
+use crate::cloud::transport::NativePeer;
 use crate::{Account, Binding, Failure, LinkRequest, Location, MutationCompleted, Root, Set};
 
 pub(super) struct IntentPlugin;
@@ -85,7 +89,7 @@ fn connect(
     >,
     mut commands: Commands,
 ) {
-    let mut started = std::collections::HashSet::new();
+    let mut started = HashSet::new();
     for request in requests.read() {
         let Some((account, id, revision, binding)) = accounts
             .iter()
@@ -130,9 +134,7 @@ fn connect(
             ))
             .id();
         #[cfg(feature = "cloud")]
-        commands
-            .entity(entity)
-            .insert(crate::cloud::transport::NativePeer);
+        commands.entity(entity).insert(NativePeer);
         commands.entity(request.root).remove::<ConnectionError>();
         #[cfg(any(feature = "cloud", all(test, feature = "local")))]
         opens.write(OpenRequest {

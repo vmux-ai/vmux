@@ -12,6 +12,7 @@ use vmux_contract::service::{
     AuthorizedDevice, PollRemoteAuthorizations, RemoteAuthorizationsPolled, RemoteDeviceRevoked,
     RevokeRemoteDevice,
 };
+use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::time::{
     Clock, Deadline, DeadlinePlugin, Throttle, ThrottleDecision, ThrottlePolicy, TrailingThrottle,
 };
@@ -69,7 +70,7 @@ fn copy(
 ) {
     let (state, pairing) = state.into_inner();
     if state.phase == RemotePhase::Enabled {
-        vmux_ecs::clipboard::Clipboard::write(pairing.pairing_url.clone());
+        Clipboard::write(pairing.pairing_url.clone());
     }
 }
 

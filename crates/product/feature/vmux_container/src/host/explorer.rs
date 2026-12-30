@@ -91,10 +91,12 @@ fn project_log_filter_ui(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Barrier};
+    use std::time::Duration;
 
     use bevy_ecs::system::RunSystemOnce;
     use vmux_ecs::OperationBundle;
+    use vmux_ecs::time::TimePlugin;
 
     use super::*;
     use http::RawHttpResponse;
@@ -127,7 +129,7 @@ mod tests {
     fn http_explorer_parses_raw_http_response_into_page_state() {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             vmux_ecs::UiIpcPlugin,
@@ -206,7 +208,7 @@ mod tests {
                 ..Default::default()
             })
             .id();
-        let gate = Arc::new(std::sync::Barrier::new(2));
+        let gate = Arc::new(Barrier::new(2));
         let gate_for_system = Arc::clone(&gate);
         let task_entity = app
             .world_mut()
@@ -249,7 +251,7 @@ mod tests {
         let _ = wakes.try_iter().count();
         gate.wait();
         wakes
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(Duration::from_secs(2))
             .expect("pending HTTP task should fire job wake");
         app.update();
         let state = app.world().get::<HttpExplorerState>(page).unwrap();

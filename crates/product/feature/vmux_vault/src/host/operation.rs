@@ -1,3 +1,4 @@
+use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
@@ -295,7 +296,7 @@ fn drain(
         while let Ok(progress) = task
             .progress
             .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .try_recv()
         {
             if valid
@@ -461,11 +462,18 @@ fn drain_outcomes(
 mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
 
     use bevy_tasks::IoTaskPool;
 
+    use crate::host::connect::ConnectionPlugin;
+    use crate::host::key::{
+        AcceptedStorage, KeyAdmission, KeyAuthorityPlugin, KeyNamespace, VaultKey,
+    };
+    use crate::host::sync::SyncPlugin;
     use crate::state::VaultOperationKind;
     use crate::storage::GeneratedRecoveryKey;
+    use crate::storage::keys::NativeKeyAccess;
     use vmux_test::{Driver, JobWake as TestJobWake, TempDir};
 
     use super::*;
@@ -637,18 +645,18 @@ mod tests {
             .add_message::<vmux_contract::OpenRequest>()
             .add_plugins((
                 vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
-                vmux_ecs::GenerationPlugin::<crate::host::key::VaultKey>::default(),
-                crate::host::key::KeyAuthorityPlugin,
-                crate::host::sync::SyncPlugin,
-                crate::host::connect::ConnectionPlugin,
+                vmux_ecs::GenerationPlugin::<VaultKey>::default(),
+                KeyAuthorityPlugin,
+                SyncPlugin,
+                ConnectionPlugin,
                 OperationPlugin,
             ));
         app.world_mut().spawn((
             VaultRegistry::default(),
-            crate::host::key::KeyNamespace(crate::storage::keys::NativeKeyAccess::current()),
+            KeyNamespace(NativeKeyAccess::current()),
             Generation::<VaultNamespace>::default(),
-            crate::host::key::KeyAdmission::default(),
-            crate::host::key::AcceptedStorage(storage),
+            KeyAdmission::default(),
+            AcceptedStorage(storage),
         ));
         let webview = app
             .world_mut()
@@ -731,7 +739,7 @@ mod tests {
             .id();
 
         Driver(&mut app)
-            .drive_until(std::time::Duration::from_secs(5), |world| {
+            .drive_until(Duration::from_secs(5), |world| {
                 world.get_entity(op).is_err()
             })
             .unwrap();

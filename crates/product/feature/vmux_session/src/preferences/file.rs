@@ -1,10 +1,14 @@
 use std::collections::BTreeMap;
-use std::fs::TryLockError;
+use std::fs::{File, TryLockError};
+#[cfg(test)]
+use std::io;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use serde::de::DeserializeOwned;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
@@ -148,7 +152,7 @@ impl FileJob {
     }
 
     #[cfg(test)]
-    fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+    fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
         BoundedFile::read_regular(path, Self::ONBOARDING_MAX_BYTES)
     }
 }
@@ -217,7 +221,7 @@ struct PreferenceLockRequest<'a> {
 }
 
 struct PreferenceLock {
-    _lock: std::fs::File,
+    _lock: File,
 }
 
 impl TryFrom<PreferenceLockRequest<'_>> for PreferenceLock {
@@ -249,7 +253,7 @@ impl TryFrom<PreferenceLockRequest<'_>> for PreferenceLock {
                 Err(TryLockError::Error(error)) => return Err(error.to_string()),
                 Err(TryLockError::WouldBlock) => {}
             }
-            std::thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
     }
 }
@@ -261,7 +265,7 @@ struct LegacySection<'a> {
 }
 
 impl LegacySection<'_> {
-    fn read<T: serde::de::DeserializeOwned>(&self) -> Result<Option<Option<T>>, String> {
+    fn read<T: DeserializeOwned>(&self) -> Result<Option<Option<T>>, String> {
         match BoundedFile::read_optional_decoded(self.path, self.max_bytes, |bytes| {
             serde_json::from_slice::<T>(bytes)
         }) {
@@ -378,26 +382,30 @@ impl TryFrom<PreferenceMigration> for (StoredSessionPreferences, bool) {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
     fn onboarding_file_read_bounded_rejects_fifo_symlink_and_oversized_files() {
         let dir = vmux_test::TempDir::new("vmux-session-pref-file").unwrap();
         let regular = dir.path().join("session-preferences.ron");
-        std::fs::write(&regular, b"(version: 1)\n").unwrap();
+        fs::write(&regular, b"(version: 1)\n").unwrap();
         assert_eq!(FileJob::read_bounded(&regular).unwrap(), b"(version: 1)\n");
 
         let link = dir.path().join("link.ron");
-        std::os::unix::fs::symlink(&regular, &link).unwrap();
+        symlink(&regular, &link).unwrap();
         assert!(FileJob::read_bounded(&link).is_err());
 
         let fifo = dir.path().join("pipe.ron");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         assert!(FileJob::read_bounded(&fifo).is_err());
 
         let oversized = dir.path().join("huge.ron");
-        std::fs::write(
+        fs::write(
             &oversized,
             vec![b'a'; FileJob::ONBOARDING_MAX_BYTES as usize + 1],
         )

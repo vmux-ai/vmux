@@ -2,7 +2,11 @@
 pub use admin::FeatureFlagsPlugin;
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
-use vmux_flag::http::{Endpoint, HttpPlugin};
+use vmux_api::control::ControlCredentialSet;
+use vmux_flag::cache as flag_cache;
+use vmux_flag::clock::ClockPlugin;
+use vmux_flag::flag::{Attribute, Context, ValidContext, Value};
+use vmux_flag::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAuthorization};
 use vmux_flag::{InstallationScope, ReleaseProvider, RuntimePlugin};
 use vmux_path::EnvText;
 
@@ -57,9 +61,9 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
         }
         app.add_plugins((
             RuntimePlugin,
-            vmux_flag::clock::ClockPlugin,
+            ClockPlugin,
             HttpPlugin,
-            vmux_flag::cache::CachePlugin,
+            flag_cache::CachePlugin,
             identity::IdentityPlugin,
         ))
         .add_systems(Startup, configure_release.in_set(Configured))
@@ -67,8 +71,8 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
             Update,
             bind_cache
                 .after(vmux_flag::Set::Clock)
-                .after(vmux_api::control::ControlCredentialSet)
-                .before(vmux_flag::cache::Bind)
+                .after(ControlCredentialSet)
+                .before(flag_cache::Bind)
                 .before(crate::flag_registry::ContextSync),
         );
         #[cfg(feature = "cloud")]
@@ -134,7 +138,7 @@ fn configure_release(
         .spawn((
             vmux_flag::ProviderBundle::new(&environment),
             ReleaseProvider,
-            vmux_flag::http::RequireAuthorization,
+            RequireAuthorization,
         ))
         .id();
     if let Some(endpoint) = endpoint {
@@ -152,8 +156,8 @@ fn configure_release(
     commands.spawn((
         Name::new("Feature cache"),
         FlagCache,
-        vmux_flag::cache::Store,
-        vmux_flag::cache::Location(path),
+        flag_cache::Store,
+        flag_cache::Location(path),
     ));
 }
 
@@ -164,22 +168,22 @@ fn bind_cache(
                 Entity,
                 &Name,
                 Option<&Endpoint>,
-                Option<&vmux_flag::http::CredentialSource>,
-                Option<&vmux_flag::cache::Binding>,
+                Option<&CredentialSource>,
+                Option<&flag_cache::Binding>,
             ),
             With<ReleaseProvider>,
         >,
     >,
     If(store): If<Single<Entity, With<FlagCache>>>,
-    If(scope): If<Single<(Entity, &vmux_flag::flag::Context), With<InstallationScope>>>,
+    If(scope): If<Single<(Entity, &Context), With<InstallationScope>>>,
     roles: Query<&WriterRole>,
-    credentials: Query<&vmux_flag::http::Credential>,
+    credentials: Query<&Credential>,
     #[cfg(feature = "cloud")] roots: Query<(Entity, &crate::Server), With<crate::Root>>,
     #[cfg(feature = "cloud")] accounts: Query<(&ChildOf, &crate::Binding), With<crate::Account>>,
     mut commands: Commands,
 ) {
     let (scope, context) = scope.into_inner();
-    if vmux_flag::flag::ValidContext::try_from(context).is_err() {
+    if ValidContext::try_from(context).is_err() {
         return;
     }
     let (provider, name, endpoint, source, existing) = provider.into_inner();
@@ -234,14 +238,12 @@ fn bind_cache(
     let (identity, account, workspace) = resolved;
     let mut updated = context.clone();
     for (attribute, value) in [
-        (vmux_flag::flag::Attribute::Account, account),
-        (vmux_flag::flag::Attribute::Workspace, workspace),
+        (Attribute::Account, account),
+        (Attribute::Workspace, workspace),
     ] {
         match value {
             Some(value) => {
-                updated
-                    .attributes
-                    .insert(attribute, vmux_flag::flag::Value::String(value));
+                updated.attributes.insert(attribute, Value::String(value));
             }
             None => {
                 updated.attributes.remove(&attribute);
@@ -252,7 +254,7 @@ fn bind_cache(
         updated.generation = context.generation.saturating_add(1);
         commands.entity(scope).insert(updated);
     }
-    let binding = vmux_flag::cache::Binding {
+    let binding = flag_cache::Binding {
         store: *store,
         identity,
         installation: context.subject.key.clone(),
@@ -264,10 +266,7 @@ fn bind_cache(
 
 #[cfg(feature = "cloud")]
 fn bind_credentials(
-    providers: Populated<
-        (Entity, &Name, Option<&vmux_flag::http::CredentialSource>),
-        With<ReleaseProvider>,
-    >,
+    providers: Populated<(Entity, &Name, Option<&CredentialSource>), With<ReleaseProvider>>,
     If(root): If<Single<Entity, With<crate::Root>>>,
     brokers: Query<(Entity, &ChildOf, &crate::control::ControlBroker)>,
     mut commands: Commands,
@@ -293,9 +292,7 @@ fn bind_credentials(
                 .id()
         });
         if existing.is_none_or(|existing| existing.0 != source) {
-            commands
-                .entity(provider)
-                .insert(vmux_flag::http::CredentialSource(source));
+            commands.entity(provider).insert(CredentialSource(source));
         }
     }
 }
@@ -304,8 +301,6 @@ fn bind_credentials(
 mod cache_context_tests {
     use super::*;
     use vmux_ecs::Revision;
-    use vmux_flag::flag::{Attribute, Context, Value};
-    use vmux_flag::http::{Credential, CredentialSource};
     use vmux_test::TempDir;
 
     #[test]
@@ -333,9 +328,9 @@ mod cache_context_tests {
             identity::Location(directory.path().join("installation-id")),
             Context::installation("10000000-0000-0000-0000-000000000001"),
         ));
-        world.entity_mut(cache).insert(vmux_flag::cache::Location(
-            directory.path().join("daemon.json"),
-        ));
+        world
+            .entity_mut(cache)
+            .insert(flag_cache::Location(directory.path().join("daemon.json")));
         world.entity_mut(provider).remove::<Endpoint>();
         let endpoint = Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
         world.entity_mut(provider).insert(endpoint.clone());
@@ -369,7 +364,7 @@ mod cache_context_tests {
         );
         let first = app
             .world()
-            .get::<vmux_flag::cache::Binding>(provider)
+            .get::<flag_cache::Binding>(provider)
             .unwrap()
             .identity
             .clone();
@@ -394,7 +389,7 @@ mod cache_context_tests {
         );
         assert_ne!(
             app.world()
-                .get::<vmux_flag::cache::Binding>(provider)
+                .get::<flag_cache::Binding>(provider)
                 .unwrap()
                 .identity,
             first
@@ -406,7 +401,7 @@ mod cache_context_tests {
         assert!(!context.attributes.contains_key(&Attribute::Workspace));
         assert_eq!(
             app.world()
-                .get::<vmux_flag::cache::Binding>(provider)
+                .get::<flag_cache::Binding>(provider)
                 .unwrap()
                 .identity,
             "anonymous"

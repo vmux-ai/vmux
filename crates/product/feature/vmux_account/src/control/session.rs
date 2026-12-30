@@ -1,7 +1,9 @@
+use std::time::Instant;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use std::time::Instant;
 use uuid::Uuid;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, OperationBundle, Uuid as Id};
 use vmux_flag::http::Credential;
 
@@ -118,7 +120,7 @@ fn configure(
         (With<Root>, With<SecureCredentials>),
     >,
     accounts: Query<(Entity, &Id, &Binding, Option<&ChildOf>), (With<Account>, Without<Root>)>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut requests: MessageWriter<StoredKeyRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

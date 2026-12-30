@@ -23,6 +23,7 @@ use vmux_api::prompt_media::{
 };
 use vmux_api::space::ProjectBranch;
 use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
+use vmux_ecs::search::State as SearchState;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -261,8 +262,8 @@ fn detach(
         )>();
         page.remove::<(
             search::PaletteSearch,
-            vmux_ecs::search::State<search::CompletionSearch>,
-            vmux_ecs::search::State<search::HistorySearch>,
+            SearchState<search::CompletionSearch>,
+            SearchState<search::HistorySearch>,
             prompt::PalettePrompt,
             branch::PaletteBranch,
             media::PaletteMedia,

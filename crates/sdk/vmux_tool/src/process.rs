@@ -130,6 +130,11 @@ pub struct ProcessOutput(pub Output);
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::fs;
+    use std::thread;
+    use std::time::Instant;
+
     use super::*;
 
     fn run_execute(input: Execute) -> Result<Option<ProcessOutput>, String> {
@@ -149,17 +154,17 @@ mod tests {
                 input,
             ))
             .id();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             app.update();
             if let Some(outcome) = app.world_mut().entity_mut(entity).take::<ExecuteOutcome>() {
                 return outcome.0;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "process execution did not finish"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -170,7 +175,7 @@ mod tests {
     impl EscapedPipe {
         fn new() -> Self {
             let directory = tempfile::tempdir().unwrap();
-            std::fs::write(
+            fs::write(
                 directory.path().join("holder.py"),
                 r#"
 import pathlib, sys, time
@@ -218,14 +223,14 @@ if sys.argv[2] == 'wait':
 
     impl Drop for EscapedPipe {
         fn drop(&mut self) {
-            std::fs::write(self.directory.path().join("stop"), "stop").unwrap();
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            fs::write(self.directory.path().join("stop"), "stop").unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
             while !self.directory.path().join("finished").exists() {
                 assert!(
-                    std::time::Instant::now() < deadline,
+                    Instant::now() < deadline,
                     "escaped fixture process did not finish"
                 );
-                std::thread::sleep(Duration::from_millis(5));
+                thread::sleep(Duration::from_millis(5));
             }
         }
     }
@@ -234,7 +239,7 @@ if sys.argv[2] == 'wait':
     fn process_output_drain_cannot_wait_for_an_escaped_descendant_pipe() {
         for waiting_parent in [false, true] {
             let fixture = EscapedPipe::new();
-            let start = std::time::Instant::now();
+            let start = Instant::now();
             let result = run_execute(fixture.execute(waiting_parent));
             assert!(
                 fixture.directory.path().join("started").exists(),
@@ -282,7 +287,7 @@ if sys.argv[2] == 'wait':
     #[test]
     fn process_environment_is_scoped_to_the_requested_invocation() {
         let directory = tempfile::tempdir().unwrap();
-        let inherited = std::env::var("GOBIN").unwrap_or_else(|_| "unconfigured".into());
+        let inherited = env::var("GOBIN").unwrap_or_else(|_| "unconfigured".into());
         let destination = directory.path().join("installed-command");
         let result = run_execute(Execute {
             program: "python3".into(),
@@ -296,7 +301,7 @@ if sys.argv[2] == 'wait':
         .unwrap()
         .expect("Python fixture executable is required");
         assert!(result.0.status.success());
-        assert_eq!(std::fs::read(destination).unwrap(), b"scoped-install");
+        assert_eq!(fs::read(destination).unwrap(), b"scoped-install");
         let result = run_execute(Execute {
             program: "python3".into(),
             arguments: vec![

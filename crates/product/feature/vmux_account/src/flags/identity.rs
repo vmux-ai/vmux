@@ -1,4 +1,6 @@
+use std::env::consts;
 use std::path::PathBuf;
+use std::str;
 
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
@@ -223,7 +225,7 @@ fn read(
         commands.entity(entity).despawn();
         match result {
             Ok(Some(bytes)) => {
-                let identity = match std::str::from_utf8(&bytes)
+                let identity = match str::from_utf8(&bytes)
                     .ok()
                     .and_then(|text| Uuid::parse_str(text.trim()).ok())
                 {
@@ -245,10 +247,9 @@ fn read(
                         }
                     }
                 }
-                context.attributes.insert(
-                    Attribute::Platform,
-                    Value::String(std::env::consts::OS.into()),
-                );
+                context
+                    .attributes
+                    .insert(Attribute::Platform, Value::String(consts::OS.into()));
                 context.attributes.insert(
                     Attribute::AppVersion,
                     Value::String(env!("CARGO_PKG_VERSION").into()),
@@ -328,10 +329,9 @@ fn created(
                         }
                     }
                 }
-                context.attributes.insert(
-                    Attribute::Platform,
-                    Value::String(std::env::consts::OS.into()),
-                );
+                context
+                    .attributes
+                    .insert(Attribute::Platform, Value::String(consts::OS.into()));
                 context.attributes.insert(
                     Attribute::AppVersion,
                     Value::String(env!("CARGO_PKG_VERSION").into()),
@@ -355,6 +355,8 @@ fn created(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::Path;
     use std::time::Duration;
 
     use vmux_test::{Driver, TempDir};
@@ -367,7 +369,7 @@ mod tests {
     }
 
     impl Fixture {
-        fn new(path: &std::path::Path) -> Self {
+        fn new(path: &Path) -> Self {
             let mut app = App::new();
             app.add_plugins((vmux_job::JobsPlugin, IdentityPlugin));
             let scope = app
@@ -402,7 +404,7 @@ mod tests {
         let path = directory.join("flags/installation-id");
         let first = Fixture::new(&path).settle().unwrap();
         assert!(Uuid::parse_str(&first).is_ok());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), first);
+        assert_eq!(fs::read_to_string(&path).unwrap(), first);
         assert_eq!(Fixture::new(&path).settle().unwrap(), first);
     }
 
@@ -416,7 +418,7 @@ mod tests {
         second.app.update();
         let first = first.settle().unwrap();
         assert_eq!(second.settle().unwrap(), first);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), first);
+        assert_eq!(fs::read_to_string(&path).unwrap(), first);
     }
 
     #[test]
@@ -429,7 +431,7 @@ mod tests {
         assert!(fixture.settle().unwrap_err().contains("corrupt"));
         assert!(fixture.app.world().get::<Context>(fixture.scope).is_none());
         assert_eq!(
-            std::fs::read_to_string(path).unwrap(),
+            fs::read_to_string(path).unwrap(),
             "corrupt previous identity"
         );
     }

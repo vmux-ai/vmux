@@ -362,9 +362,11 @@ mod tests {
     use super::state::*;
     use super::*;
     use crate::Settings;
+    use crate::package::testing::Permit;
     use crate::storage_runtime::jobs::Capture;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::thread;
     use std::time::{Duration, Instant};
     use vmux_ecs::OperationBundle;
     use vmux_ecs::Order;
@@ -373,7 +375,7 @@ mod tests {
 
     #[test]
     fn removing_a_step_drains_its_worker_and_restores_the_independent_keychain() {
-        let _permit = crate::package::testing::Permit::acquire();
+        let _permit = Permit::acquire();
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         fs::create_dir(root.join("bin")).unwrap();
@@ -431,8 +433,7 @@ mod tests {
                 ChildOf(context),
             ))
             .id();
-        let temporary =
-            std::sync::Arc::new(crate::temporary::Temporary::create(&root, "signing").unwrap());
+        let temporary = Arc::new(crate::temporary::Temporary::create(&root, "signing").unwrap());
         let signing = temporary.path().to_owned();
         let guard = app
             .world_mut()
@@ -474,7 +475,7 @@ mod tests {
         while !root.join("started").exists() {
             app.update();
             assert!(Instant::now() < deadline, "native worker did not start");
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         app.world_mut().entity_mut(step).despawn();
         assert!(app.world().get::<CliOutcome>(context).is_none());
@@ -484,7 +485,7 @@ mod tests {
                 break;
             };
             assert!(Instant::now() < deadline, "keychain cleanup did not drain");
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         assert!(matches!(
             app.world().get::<CliOutcome>(context),

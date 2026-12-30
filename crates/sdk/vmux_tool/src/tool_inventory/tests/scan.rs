@@ -1,3 +1,9 @@
+use std::fs;
+use std::sync::{Arc, mpsc};
+use std::task::{Wake, Waker};
+use std::thread;
+use std::time::{Duration, Instant};
+
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, Name, On, Query, Res, With};
 use bevy_tasks::IoTaskPool;
@@ -52,14 +58,11 @@ fn observe_fixture(
         request.observation,
         vmux_job::Lane::Short,
         move |_| {
-            std::fs::write(root.join("started"), "").unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            fs::write(root.join("started"), "").unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
             while root.join("hold").exists() {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "fixture observation timed out"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(2));
+                assert!(Instant::now() < deadline, "fixture observation timed out");
+                thread::sleep(Duration::from_millis(2));
             }
             if root.join("fail").exists() {
                 return FixtureReadOutcome(Err("fixture provider failed".into()));
@@ -142,10 +145,10 @@ impl InventoryFixture {
         IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
         let store = Store::new(directory.path(), directory.path());
-        std::fs::create_dir_all(store.paths.root()).unwrap();
-        std::fs::write(store.paths.manifest_path(), source).unwrap();
+        fs::create_dir_all(store.paths.root()).unwrap();
+        fs::write(store.paths.manifest_path(), source).unwrap();
         if hold {
-            std::fs::write(store.paths.root().join("hold"), "").unwrap();
+            fs::write(store.paths.root().join("hold"), "").unwrap();
         }
         let mut app = App::new();
         app.add_plugins((
@@ -194,26 +197,20 @@ impl InventoryFixture {
     }
 
     fn wait_started(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while !self.directory.path().join("tools/started").exists() {
             self.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "fixture scan did not start"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "fixture scan did not start");
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
     fn drain(&mut self, entity: Entity) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while self.app.world().get_entity(entity).is_ok() {
             self.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "fixture scan did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "fixture scan did not drain");
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -242,17 +239,17 @@ impl InventoryFixture {
 }
 
 struct ScanWake {
-    output: std::sync::mpsc::SyncSender<()>,
+    output: mpsc::SyncSender<()>,
     source: JobWake,
 }
 
-impl std::task::Wake for ScanWake {
-    fn wake(self: std::sync::Arc<Self>) {
+impl Wake for ScanWake {
+    fn wake(self: Arc<Self>) {
         self.source.0.wake_by_ref();
         let _ = self.output.try_send(());
     }
 
-    fn wake_by_ref(self: &std::sync::Arc<Self>) {
+    fn wake_by_ref(self: &Arc<Self>) {
         self.source.0.wake_by_ref();
         let _ = self.output.try_send(());
     }
@@ -263,10 +260,10 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
     let store = Store::new(directory.path(), directory.path());
-    std::fs::create_dir_all(store.paths.root()).unwrap();
-    std::fs::write(store.paths.manifest_path(), "(version: 1)\n").unwrap();
-    std::fs::write(store.paths.root().join("hold"), "").unwrap();
-    let (sender, receiver) = std::sync::mpsc::sync_channel(32);
+    fs::create_dir_all(store.paths.root()).unwrap();
+    fs::write(store.paths.manifest_path(), "(version: 1)\n").unwrap();
+    fs::write(store.paths.root().join("hold"), "").unwrap();
+    let (sender, receiver) = mpsc::sync_channel(32);
     let mut app = App::new();
     app.add_plugins((
         vmux_job::JobsPlugin,
@@ -277,13 +274,11 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
         .world()
         .get_resource::<JobWake>()
         .cloned()
-        .unwrap_or_else(|| JobWake(std::task::Waker::noop().clone()));
-    app.insert_resource(JobWake(std::task::Waker::from(std::sync::Arc::new(
-        ScanWake {
-            output: sender,
-            source,
-        },
-    ))));
+        .unwrap_or_else(|| JobWake(Waker::noop().clone()));
+    app.insert_resource(JobWake(Waker::from(Arc::new(ScanWake {
+        output: sender,
+        source,
+    }))));
     let registry = app
         .world_mut()
         .spawn((
@@ -305,20 +300,20 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
         entity: registry,
         refresh_catalogs: false,
     });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     while !store.paths.root().join("started").exists() {
         app.update();
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(2));
     }
     while receiver.try_recv().is_ok() {}
-    std::fs::remove_file(store.paths.root().join("hold")).unwrap();
+    fs::remove_file(store.paths.root().join("hold")).unwrap();
     while !app.world().get::<Catalog>(registry).unwrap().loaded {
         receiver
-            .recv_timeout(std::time::Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(1))
             .expect("completed observation must wake its continuation");
         app.update();
-        assert!(std::time::Instant::now() < deadline);
+        assert!(Instant::now() < deadline);
     }
     assert!(
         !app.world()
@@ -447,10 +442,10 @@ fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
         }
         fixture.app.update();
         assert!(store.execution.lease().is_none(), "{interruption}");
-        std::fs::remove_file(store.paths.root().join("hold")).unwrap();
+        fs::remove_file(store.paths.root().join("hold")).unwrap();
         fixture.drain(scan);
         assert_eq!(
-            std::fs::read_to_string(store.paths.manifest_path()).unwrap(),
+            fs::read_to_string(store.paths.manifest_path()).unwrap(),
             source,
             "{interruption}"
         );
@@ -475,7 +470,7 @@ fn unreadable_inventory_never_overwrites_configuration_or_claims_managed_package
     fixture.drain(scan);
     let store = fixture.app.world().get::<Store>(fixture.registry).unwrap();
     assert_eq!(
-        std::fs::read_to_string(store.paths.manifest_path()).unwrap(),
+        fs::read_to_string(store.paths.manifest_path()).unwrap(),
         source
     );
     let snapshot = fixture.snapshot();
@@ -497,11 +492,11 @@ fn failed_inventory_providers_cannot_commit_partial_manifest_changes() {
         .get::<Store>(fixture.registry)
         .unwrap()
         .clone();
-    std::fs::write(store.paths.root().join("fail"), "").unwrap();
-    std::fs::remove_file(store.paths.root().join("hold")).unwrap();
+    fs::write(store.paths.root().join("fail"), "").unwrap();
+    fs::remove_file(store.paths.root().join("hold")).unwrap();
     fixture.drain(scan);
     assert_eq!(
-        std::fs::read_to_string(store.paths.manifest_path()).unwrap(),
+        fs::read_to_string(store.paths.manifest_path()).unwrap(),
         source
     );
     assert!(
@@ -524,14 +519,11 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
     for interruption in ["generation", "registry", "provider", "store", "cancel"] {
         let mut fixture = InventoryFixture::new("(version: 1)\n", false, "fixture");
         let scan = fixture.scan();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while fixture.app.world().get::<WriteSpec>(scan).is_none() {
             fixture.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "scan did not request a write"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "scan did not request a write");
+            thread::sleep(Duration::from_millis(2));
         }
         let store = fixture
             .app

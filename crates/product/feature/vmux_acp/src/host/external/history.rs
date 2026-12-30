@@ -2,17 +2,21 @@ use std::collections::HashSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_contract::session::history::{Read as HistoryRead, Versions as HistoryVersions};
+use vmux_contract::layout::surface::SurfaceBlocked;
+use vmux_contract::session::history::{
+    MoreRequest, Page, Read as HistoryRead, Versions as HistoryVersions, Window,
+};
 use vmux_contract::session::surface::{SessionView, SessionViews};
 use vmux_contract::session::{
-    ConversationAppendReceived, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState,
-    Session, SessionDuplicate, SessionId, SnapshotReceived,
+    ConversationAppendReceived, OperationReceived, ProviderKind, ProviderSessionId,
+    ProviderSessionKey, RunState, Session, SessionDuplicate, SessionId, SnapshotReceived,
 };
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{CreatedAt, EntityTarget, Loading, SessionSet};
 use vmux_job::{BlockingRuntime, BlockingTaskAttempt, BlockingTaskPlugin, JobWake, Lane};
 
 pub(super) use self::jobs::{ConversationBeforeJob, ConversationReadJob};
+use super::conversation::ReadResult;
 use super::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
     ConversationReadOutcome, ConversationRevision, ConversationSourceScope, ConversationWatchPaths,
@@ -35,7 +39,7 @@ impl Plugin for HistoryReadPlugin {
         ))
         .add_message::<SnapshotReceived>()
         .add_message::<ConversationAppendReceived>()
-        .add_message::<vmux_contract::session::OperationReceived>()
+        .add_message::<OperationReceived>()
         .configure_sets(
             Update,
             (
@@ -92,7 +96,7 @@ fn reset_source(
                 ConversationFile,
                 ConversationWatchPaths,
                 ConversationRevision,
-                vmux_contract::session::history::Window,
+                Window,
             )>();
         if matches!(state, Some(RunState::Errored)) {
             commands.entity(session).insert(FailedReadRequested);
@@ -101,18 +105,11 @@ fn reset_source(
 }
 
 fn cancel_pages(
-    views: Query<
-        Entity,
-        (
-            With<SessionView>,
-            With<PageReady>,
-            Without<vmux_contract::layout::surface::SurfaceBlocked>,
-        ),
-    >,
+    views: Query<Entity, (With<SessionView>, With<PageReady>, Without<SurfaceBlocked>)>,
     bindings: SessionViews,
-    reads: Query<(Entity, &ChildOf, &vmux_contract::session::history::Page)>,
+    reads: Query<(Entity, &ChildOf, &Page)>,
     targets: Query<&EntityTarget<HistoryRead>>,
-    mut windows: Query<&mut vmux_contract::session::history::Window>,
+    mut windows: Query<&mut Window>,
     mut commands: Commands,
 ) {
     let mut visible = HashSet::new();
@@ -144,15 +141,8 @@ fn cancel_pages(
 }
 
 fn start_reads(
-    mut requests: MessageReader<vmux_contract::session::history::MoreRequest>,
-    views: Query<
-        Entity,
-        (
-            With<SessionView>,
-            With<PageReady>,
-            Without<vmux_contract::layout::surface::SurfaceBlocked>,
-        ),
-    >,
+    mut requests: MessageReader<MoreRequest>,
+    views: Query<Entity, (With<SessionView>, With<PageReady>, Without<SurfaceBlocked>)>,
     bindings: SessionViews,
     mut sessions: Query<
         (
@@ -162,7 +152,7 @@ fn start_reads(
             &ProviderSessionId,
             &CreatedAt,
             &ConversationFile,
-            &mut vmux_contract::session::history::Window,
+            &mut Window,
         ),
         (
             With<Session>,
@@ -207,7 +197,7 @@ fn start_reads(
             continue;
         };
         (window.request_id, window.loading) = (request_id, true);
-        let page = vmux_contract::session::history::Page {
+        let page = Page {
             generation: request.generation,
             request_id,
             before,
@@ -221,14 +211,12 @@ fn start_reads(
             operation,
             Lane::Long,
             move |_| {
-                ConversationReadOutcome(Some(super::conversation::ReadResult::try_from(
-                    ConversationBeforeJob {
-                        source,
-                        path,
-                        boundary: page.before,
-                        known,
-                    },
-                )))
+                ConversationReadOutcome(Some(ReadResult::try_from(ConversationBeforeJob {
+                    source,
+                    path,
+                    boundary: page.before,
+                    known,
+                })))
             },
         ))
         .is_err()

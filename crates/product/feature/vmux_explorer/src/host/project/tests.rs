@@ -1,4 +1,8 @@
 use std::collections::BTreeSet;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bevy_ecs::system::SystemState;
 use vmux_cef::prelude::Browsers;
 
 use vmux_ecs::{OperationState, UiEvent};
@@ -65,10 +69,10 @@ impl ProjectPage {
         app.world_mut().spawn(vmux_profile::ProjectsRoot(
             vmux_profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
         ));
-        let mut registrations = bevy_ecs::system::SystemState::<
+        let mut registrations = SystemState::<
             Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
         >::new(app.world_mut());
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             app.update();
             let current = registrations.get(app.world()).unwrap();
@@ -77,8 +81,8 @@ impl ProjectPage {
                 Ok(false) => {}
                 Err(error) => panic!("project registrations must load: {error}"),
             }
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
         }
         let view = app
             .world_mut()
@@ -134,11 +138,11 @@ impl ProjectPage {
             .query_filtered::<Entity, With<PendingArchive>>()
             .single(self.app.world())
             .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         while self.app.world().get::<PendingArchive>(operation).is_some() {
             self.app.update();
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline);
+            thread::yield_now();
         }
         assert_eq!(
             self.app.world().get::<OperationState>(operation),
@@ -147,7 +151,7 @@ impl ProjectPage {
     }
 
     fn wait_for_operation(&mut self, operation: Entity) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             self.app.update();
             if self
@@ -158,13 +162,13 @@ impl ProjectPage {
             {
                 return;
             }
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
     fn wait_for_catalog(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             self.app.update();
             let ready = self
@@ -182,13 +186,13 @@ impl ProjectPage {
             {
                 return;
             }
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
     fn wait_for_choices(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             self.app.update();
             let ready = self
@@ -203,8 +207,8 @@ impl ProjectPage {
             if ready {
                 return;
             }
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline);
+            thread::yield_now();
         }
     }
 }

@@ -1,5 +1,8 @@
+use std::fs;
+use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, mpsc};
+use std::thread;
 use std::time::Duration;
 
 use bevy_tasks::block_on;
@@ -55,15 +58,15 @@ impl NativeKeyFixture for KeyFiles {
     fn read(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         Self::wait(&self.read_gate)?;
-        std::fs::read(self.directory.join(vault_id))
+        fs::read(self.directory.join(vault_id))
             .map(Zeroizing::new)
             .map_err(|e| e.to_string())
     }
 
     fn observe(&self, vault_id: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-        match std::fs::read(self.directory.join(vault_id)) {
+        match fs::read(self.directory.join(vault_id)) {
             Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -82,7 +85,7 @@ impl NativeKeyFixture for KeyFiles {
         }
         let path = self.directory.join(vault_id);
         let created = !path.exists();
-        std::fs::write(path, key).map_err(|e| e.to_string())?;
+        fs::write(path, key).map_err(|e| e.to_string())?;
         Ok(KeyWriteReceipt { created })
     }
 }
@@ -91,7 +94,7 @@ struct Scenario {
     app: App,
     namespace: Entity,
     _temp: TempDir,
-    callers: Vec<std::thread::JoinHandle<()>>,
+    callers: Vec<thread::JoinHandle<()>>,
 }
 
 impl Scenario {
@@ -165,7 +168,7 @@ impl Scenario {
         call: impl FnOnce(KeyPort) -> Result<T, String> + Send + 'static,
     ) -> mpsc::Receiver<Result<T, String>> {
         let (sender, receiver) = mpsc::channel();
-        self.callers.push(std::thread::spawn(move || {
+        self.callers.push(thread::spawn(move || {
             let _ = sender.send(call(port));
         }));
         receiver
@@ -288,7 +291,7 @@ impl Drop for Scenario {
 #[test]
 fn concurrent_accepted_loads_share_one_native_read() {
     let temp = TempDir::new("vmux-vault-key").unwrap();
-    std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
+    fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
@@ -311,7 +314,7 @@ fn concurrent_accepted_loads_share_one_native_read() {
 #[test]
 fn explicit_lock_refuses_silent_reopening_and_preserves_accepted_loans() {
     let temp = TempDir::new("vmux-vault-key").unwrap();
-    std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
+    fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let mut scenario = Scenario::new(files);
@@ -354,7 +357,7 @@ fn canceled_before_admission_never_reads_native_storage() {
 #[test]
 fn retired_namespace_drains_native_context_before_release() {
     let temp = TempDir::new("vmux-vault-key").unwrap();
-    std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
+    fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let weak = Arc::downgrade(&files);
@@ -412,10 +415,7 @@ fn generated_key_is_published_after_durable_write_only() {
     assert!(scenario.app.world().get::<UnlockedKey>(owner).is_none());
     release.send(()).unwrap();
     let key = scenario.ecs_result(request).unwrap();
-    assert_eq!(
-        std::fs::read(temp.path().join("vault")).unwrap(),
-        key.to_vec()
-    );
+    assert_eq!(fs::read(temp.path().join("vault")).unwrap(), key.to_vec());
     let port = scenario.caller();
     let reply = scenario.request(port, |p| Scenario::observe_port(&p, "vault"));
     assert_eq!(*scenario.result(&reply).unwrap(), *key);
@@ -424,7 +424,7 @@ fn generated_key_is_published_after_durable_write_only() {
 #[test]
 fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
     let temp = TempDir::new("vmux-vault-key").unwrap();
-    std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
+    fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
@@ -473,7 +473,7 @@ fn a_revoked_store_permission_refuses_without_native_write() {
 #[test]
 fn locking_during_native_read_discards_the_late_key() {
     let temp = TempDir::new("vmux-vault-key").unwrap();
-    std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
+    fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
@@ -500,8 +500,8 @@ fn locking_during_native_read_discards_the_late_key() {
 #[test]
 fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
     let temp = TempDir::new("vmux-vault-key").unwrap();
-    std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
-    std::fs::write(temp.path().join("replacement"), vec![8; 32]).unwrap();
+    fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
+    fs::write(temp.path().join("replacement"), vec![8; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
@@ -522,7 +522,7 @@ fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
     release.send(()).unwrap();
     for _ in 0..20 {
         scenario.app.update();
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     let owner = scenario.owner();
     assert_eq!(
@@ -537,7 +537,7 @@ fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
 #[test]
 fn lock_cutoff_refuses_pre_lock_port_even_after_later_unlock() {
     let temp = TempDir::new("vmux-vault-key").unwrap();
-    std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
+    fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let mut scenario = Scenario::new(files);
     let first = scenario.caller();
@@ -557,7 +557,7 @@ fn lock_cutoff_refuses_pre_lock_port_even_after_later_unlock() {
 #[test]
 fn fresh_load_after_lock_waits_for_stale_read_drain_and_succeeds() {
     let temp = TempDir::new("vmux-vault-key").unwrap();
-    std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
+    fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();

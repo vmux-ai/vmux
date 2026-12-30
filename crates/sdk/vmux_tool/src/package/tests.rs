@@ -1,8 +1,17 @@
+use std::fs;
+use std::mem;
 use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::{ExitStatus, Output};
+use std::sync::{Arc, mpsc};
+use std::task::{Wake, Waker};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use bevy_app::prelude::{App, Update};
 use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource};
 use vmux_ecs::OperationBundle;
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobWake, Lane};
 
 use super::*;
@@ -22,15 +31,15 @@ impl ForgetFixture {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::new(directory.path(), directory.path());
         let mut manifest = ToolsManifest::default();
-        manifest = std::mem::take(&mut manifest).with_package("npm", "keep", true);
-        manifest = std::mem::take(&mut manifest).with_package("npm", "remove", true);
+        manifest = mem::take(&mut manifest).with_package("npm", "keep", true);
+        manifest = mem::take(&mut manifest).with_package("npm", "remove", true);
         store.paths.write_manifest(&manifest).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             vmux_feature::RegistryPlugin,
             vmux_job::JobsPlugin,
-            vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             crate::ToolRuntimePlugin,
             crate::npm::NpmToolPlugin,
         ));
@@ -77,7 +86,7 @@ impl ForgetFixture {
     }
 
     fn finish(&mut self, requester: Entity) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             self.app.update();
             let pending = self
@@ -103,10 +112,10 @@ impl ForgetFixture {
                 return;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "package configuration did not drain"
             );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -132,7 +141,7 @@ fn package_forget_commits_configuration_through_the_registered_store_systems() {
 fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners() {
     for interruption in ["cancel", "store", "provider", "requester"] {
         let mut fixture = ForgetFixture::new();
-        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
         let blocker = fixture.store.execution.lease().unwrap();
         let request = fixture.forget();
         fixture.app.update();
@@ -165,7 +174,7 @@ fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners()
         drop(blocker);
         fixture.finish(request);
         assert_eq!(
-            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before,
             "{interruption}"
         );
@@ -180,20 +189,20 @@ fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners()
     }
 }
 
-struct DrainWake(std::sync::mpsc::SyncSender<()>);
+struct DrainWake(mpsc::SyncSender<()>);
 
-impl std::task::Wake for DrainWake {
-    fn wake(self: std::sync::Arc<Self>) {
+impl Wake for DrainWake {
+    fn wake(self: Arc<Self>) {
         let _ = self.0.try_send(());
     }
 
-    fn wake_by_ref(self: &std::sync::Arc<Self>) {
+    fn wake_by_ref(self: &Arc<Self>) {
         let _ = self.0.try_send(());
     }
 }
 
 #[derive(Resource)]
-struct ProbeDirectory(std::path::PathBuf);
+struct ProbeDirectory(PathBuf);
 
 fn capture(
     operations: Query<(Entity, &Execute)>,
@@ -213,27 +222,22 @@ fn capture(
             Lane::Short,
             move |_| {
                 let invocation = serde_json::to_vec(&(command.program, command.arguments)).unwrap();
-                std::fs::write(root.join("invocation.json"), invocation).unwrap();
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                fs::write(root.join("invocation.json"), invocation).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(5);
                 while root.join("hold").exists() {
-                    assert!(
-                        std::time::Instant::now() < deadline,
-                        "package probe was not released"
-                    );
-                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    assert!(Instant::now() < deadline, "package probe was not released");
+                    thread::sleep(Duration::from_millis(2));
                 }
                 let failed = root.join("fail").exists();
-                ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
-                    std::process::Output {
-                        status: std::process::ExitStatus::from_raw(if failed { 256 } else { 0 }),
-                        stdout: Vec::new(),
-                        stderr: if failed {
-                            b"package manager refused the operation".to_vec()
-                        } else {
-                            Vec::new()
-                        },
+                ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(Output {
+                    status: ExitStatus::from_raw(if failed { 256 } else { 0 }),
+                    stdout: Vec::new(),
+                    stderr: if failed {
+                        b"package manager refused the operation".to_vec()
+                    } else {
+                        Vec::new()
                     },
-                ))))
+                }))))
             },
         ))
         .0
@@ -260,10 +264,10 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::new(directory.path(), directory.path());
         let mut manifest = ToolsManifest::default();
-        manifest = std::mem::take(&mut manifest).with_package(provider, "keep", true);
-        manifest = std::mem::take(&mut manifest).with_package("unrelated", "other", true);
+        manifest = mem::take(&mut manifest).with_package(provider, "keep", true);
+        manifest = mem::take(&mut manifest).with_package("unrelated", "other", true);
         store.paths.write_manifest(&manifest).unwrap();
-        std::fs::write(directory.path().join("hold"), "").unwrap();
+        fs::write(directory.path().join("hold"), "").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -302,12 +306,10 @@ impl Fixture {
         }
     }
 
-    fn notifications(&mut self) -> std::sync::mpsc::Receiver<()> {
-        let (wake, events) = std::sync::mpsc::sync_channel(16);
+    fn notifications(&mut self) -> mpsc::Receiver<()> {
+        let (wake, events) = mpsc::sync_channel(16);
         self.app
-            .insert_resource(vmux_ecs::JobWake(std::task::Waker::from(
-                std::sync::Arc::new(DrainWake(wake)),
-            )));
+            .insert_resource(vmux_ecs::JobWake(Waker::from(Arc::new(DrainWake(wake)))));
         events
     }
 
@@ -334,28 +336,25 @@ impl Fixture {
     }
 
     fn wait_started(&mut self, requester: Entity) -> Entity {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while !self.directory.path().join("invocation.json").exists() {
             self.app.update();
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "package process was not accepted"
             );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         self.app.world().get::<Waiting>(requester).unwrap().work
     }
 
     fn drain(&mut self, work: Entity) {
-        std::fs::remove_file(self.directory.path().join("hold")).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        fs::remove_file(self.directory.path().join("hold")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
         while self.app.world().get_entity(work).is_ok() {
             self.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "package work did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "package work did not drain");
+            thread::sleep(Duration::from_millis(2));
         }
     }
 }
@@ -372,7 +371,7 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                 let source = format!(
                     "(version: 1, packages: {{\"{provider}\": [\"alpha\", \"keep\"], \"unrelated\": [\"other\"]}})\n"
                 );
-                std::fs::write(fixture.store.paths.manifest_path(), source).unwrap();
+                fs::write(fixture.store.paths.manifest_path(), source).unwrap();
                 let manifest = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
                 fixture
                     .app
@@ -470,7 +469,7 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
 fn canceled_queued_configuration_never_changes_the_manifest() {
     for adopt in [true, false] {
         let mut fixture = Fixture::new("acp");
-        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
         let lease = fixture.store.execution.lease().unwrap();
         let notices = fixture.notifications();
         let requester = if adopt {
@@ -505,7 +504,7 @@ fn canceled_queued_configuration_never_changes_the_manifest() {
         }
         assert!(fixture.drained(requester));
         assert_eq!(
-            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before
         );
         assert!(!fixture.directory.path().join("invocation.json").exists());
@@ -665,10 +664,10 @@ fn package_process_and_save_failures_preserve_committed_declarations() {
         });
         let work = fixture.wait_started(requester);
         if failure == "process" {
-            std::fs::write(fixture.directory.path().join("fail"), "").unwrap();
+            fs::write(fixture.directory.path().join("fail"), "").unwrap();
         } else {
-            std::fs::remove_file(fixture.store.paths.manifest_path()).unwrap();
-            std::fs::create_dir(fixture.store.paths.manifest_path()).unwrap();
+            fs::remove_file(fixture.store.paths.manifest_path()).unwrap();
+            fs::create_dir(fixture.store.paths.manifest_path()).unwrap();
         }
         fixture.drain(work);
         assert!(

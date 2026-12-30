@@ -10,12 +10,18 @@ use crate::{
 };
 use bevy_ecs::schedule::{NodeId, Schedules, SystemSet};
 use bevy_ecs::system::RunSystemOnce;
-use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
+use vmux_api::command_bar::{
+    CommandBarOpenEvent, CommandBarSizeEvent, CommandBarUiState, CommandBarUiStatePatch,
+};
 use vmux_api::open_target::OpenTarget;
+use vmux_api::protocol::AgentCommandTool;
 use vmux_cef::prelude::BinIpcEventRawChannel;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::launcher::HostsLauncher;
-use vmux_contract::overlay::OverlayState;
+use vmux_contract::overlay::{OverlayShownInline, OverlayState};
+use vmux_contract::workspace::StackCommandSet;
 use vmux_ecs::page::HostsPage;
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageMetadata, UiStateWrite};
 use vmux_ui::i18n::Locale;
 
@@ -29,7 +35,7 @@ fn command_bar_mcp_definitions_are_the_dispatchable_command_set() {
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())
+        .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             CommandBarToggleRequest::try_from(&invocation).is_ok()
@@ -151,8 +157,8 @@ impl RevealFixture {
         app
     }
 
-    fn size_event() -> vmux_api::command_bar::CommandBarSizeEvent {
-        vmux_api::command_bar::CommandBarSizeEvent {
+    fn size_event() -> CommandBarSizeEvent {
+        CommandBarSizeEvent {
             width: 500,
             height: 300,
             shell_left: 0,
@@ -224,7 +230,7 @@ fn hidden_prewarmed_modal_is_not_command_bar_open() {
         &Node,
         &Visibility,
         Has<KeyboardOwner>,
-        Has<vmux_contract::overlay::OverlayShownInline>,
+        Has<OverlayShownInline>,
     ), With<CommandBar>>();
     let open = OverlayState::from_surfaces(query.iter(app.world())).owns_input();
     assert!(!open);
@@ -781,9 +787,9 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandPlugin::default(),
         ControllerPlugin,
@@ -841,9 +847,9 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandPlugin::default(),
     ))
@@ -946,9 +952,9 @@ fn command_bar_open_runs_after_tab_commands() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandPlugin::default(),
     ))
@@ -958,14 +964,9 @@ fn command_bar_open_runs_after_tab_commands() {
     let mut update = schedules.remove(Update).unwrap();
     update.initialize(app.world_mut()).unwrap();
     let graph = update.graph();
-    let tab_command_set = graph
-        .system_sets
-        .get_key(vmux_contract::workspace::StackCommandSet.intern())
-        .unwrap();
+    let tab_command_set = graph.system_sets.get_key(StackCommandSet.intern()).unwrap();
     let read_command_systems = graph.systems_in_set(ReadCommandRequests.intern()).unwrap();
-    let tab_command_systems = graph
-        .systems_in_set(vmux_contract::workspace::StackCommandSet.intern())
-        .unwrap();
+    let tab_command_systems = graph.systems_in_set(StackCommandSet.intern()).unwrap();
     let command_bar_open_system = read_command_systems
         .iter()
         .copied()

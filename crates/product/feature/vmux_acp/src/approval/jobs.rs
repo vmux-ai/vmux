@@ -2,12 +2,14 @@ use std::fs::TryLockError;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{EntityTarget, Operation, OperationBundle, OperationState};
+use vmux_git::worktree::CheckoutInfo;
 use vmux_job::{
     BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
     JobSet, JobWake, Lane,
@@ -176,7 +178,7 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
             }
             match lock.try_lock() {
                 Ok(()) => break,
-                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+                Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
                 Err(TryLockError::Error(error)) => return Err(error.to_string()),
             }
         }
@@ -243,7 +245,7 @@ impl TryFrom<(&ScopeJob, &CancelToken)> for ResolvedScope {
         if cancel.is_canceled() {
             return Err("approval scope resolution canceled".into());
         }
-        let repository = vmux_git::worktree::CheckoutInfo::try_from(job.0.as_path())
+        let repository = CheckoutInfo::try_from(job.0.as_path())
             .ok()
             .map(|checkout| checkout.common_dir);
         let directory = CanonicalPath::try_from(job.0.as_path())
@@ -313,6 +315,8 @@ impl Command for FlushRead {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -320,7 +324,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("approvals.ron");
         let original = b"(by_agent: {\"one\": {\"/scope\": [\"edit\"]}})\n";
-        std::fs::write(&path, original).unwrap();
+        fs::write(&path, original).unwrap();
         let Content::Read { fingerprint, .. } = Content::try_from((
             &FileJob::read(path.clone()),
             Instant::now() + Duration::from_secs(2),
@@ -330,21 +334,21 @@ mod tests {
             panic!("read returned no records");
         };
         let replacement = b"(by_agent: {\"other\": {\"/scope\": [\"run\"]}})\n";
-        std::fs::write(&path, replacement).unwrap();
+        fs::write(&path, replacement).unwrap();
         let result = Content::try_from((
             &FileJob::write(path.clone(), original.to_vec(), fingerprint),
             Instant::now() + Duration::from_secs(2),
             &CancelToken::none(),
         ));
         assert!(result.is_err());
-        assert_eq!(std::fs::read(path).unwrap(), replacement);
+        assert_eq!(fs::read(path).unwrap(), replacement);
     }
 
     #[test]
     fn oversized_input_is_refused_before_decoding_or_replacement() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("approvals.ron");
-        let source = std::fs::File::create(&path).unwrap();
+        let source = fs::File::create(&path).unwrap();
         source.set_len(16 * 1024 * 1024 + 1).unwrap();
         assert!(
             Content::try_from((
@@ -354,7 +358,7 @@ mod tests {
             ))
             .is_err()
         );
-        assert_eq!(std::fs::metadata(path).unwrap().len(), 16 * 1024 * 1024 + 1);
+        assert_eq!(fs::metadata(path).unwrap().len(), 16 * 1024 * 1024 + 1);
     }
 
     #[test]
@@ -362,8 +366,8 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("approvals.ron");
         let original = b"(by_agent: {})\n";
-        std::fs::write(&path, original).unwrap();
-        let lock = std::fs::OpenOptions::new()
+        fs::write(&path, original).unwrap();
+        let lock = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
@@ -381,7 +385,7 @@ mod tests {
             .is_err()
         );
         assert!(start.elapsed() < Duration::from_secs(1));
-        assert_eq!(std::fs::read(path).unwrap(), original);
+        assert_eq!(fs::read(path).unwrap(), original);
     }
 
     #[test]
@@ -389,7 +393,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let legacy = directory.path().join("agent-approvals.json");
         let canonical = directory.path().join("agent-approvals.ron");
-        std::fs::write(&legacy, br#"{"by_agent":{"one":{"/scope":["edit"]}}}"#).unwrap();
+        fs::write(&legacy, br#"{"by_agent":{"one":{"/scope":["edit"]}}}"#).unwrap();
         let Content::Read {
             records,
             fingerprint,

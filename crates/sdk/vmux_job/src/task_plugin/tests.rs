@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::task::{Wake, Waker};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::system::RunSystemOnce;
@@ -65,7 +66,7 @@ fn wait_until(app: &mut App, check: impl Fn(&World) -> bool) {
             return;
         }
         assert!(Instant::now() < deadline, "timed out waiting for task");
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -270,7 +271,7 @@ fn cancellation_group_component_cancels_task_spawned_without_explicit_group() {
     let deadline = Instant::now() + Duration::from_secs(3);
     while !canceled_seen.load(Ordering::Acquire) {
         assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
     app.update();
     assert!(app.world().get::<Computed>(entity).is_none());
@@ -319,7 +320,7 @@ fn despawning_entity_signals_cancel_token_immediately() {
     let deadline = Instant::now() + Duration::from_secs(3);
     while !canceled_seen.load(Ordering::Acquire) {
         assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -463,7 +464,7 @@ fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds()
     let deadline = Instant::now() + Duration::from_secs(3);
     while !first.is_finished() || !second.is_finished() {
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
 }
 

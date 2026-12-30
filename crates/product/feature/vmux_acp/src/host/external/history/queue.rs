@@ -10,6 +10,7 @@ use vmux_job::{BlockingRuntime, BlockingTaskAttempt, JobWake, Lane};
 
 use super::{ConversationReadJob, HistoryPhase};
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
+use crate::host::external::conversation::ReadResult;
 use crate::host::external::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
     ConversationReadOutcome, ConversationRefreshRequested, FailedConversationRead,
@@ -128,19 +129,15 @@ fn initial(
             operation,
             Lane::Long,
             move |_| {
-                ConversationReadOutcome(Some(
-                    crate::host::external::conversation::ReadResult::try_from(
-                        ConversationReadJob {
-                            source,
-                            paths,
-                            vibe_session_root,
-                            cursor,
-                            native,
-                            hint,
-                            known,
-                        },
-                    ),
-                ))
+                ConversationReadOutcome(Some(ReadResult::try_from(ConversationReadJob {
+                    source,
+                    paths,
+                    vibe_session_root,
+                    cursor,
+                    native,
+                    hint,
+                    known,
+                })))
             },
         ))
         .is_err()
@@ -232,19 +229,15 @@ fn failed(
             operation,
             Lane::Long,
             move |_| {
-                ConversationReadOutcome(Some(
-                    crate::host::external::conversation::ReadResult::try_from(
-                        ConversationReadJob {
-                            source,
-                            paths,
-                            vibe_session_root,
-                            cursor,
-                            native,
-                            hint,
-                            known,
-                        },
-                    ),
-                ))
+                ConversationReadOutcome(Some(ReadResult::try_from(ConversationReadJob {
+                    source,
+                    paths,
+                    vibe_session_root,
+                    cursor,
+                    native,
+                    hint,
+                    known,
+                })))
             },
         ))
         .is_err()
@@ -327,19 +320,15 @@ fn refreshes(
             operation,
             Lane::Long,
             move |_| {
-                ConversationReadOutcome(Some(
-                    crate::host::external::conversation::ReadResult::try_from(
-                        ConversationReadJob {
-                            source,
-                            paths,
-                            vibe_session_root,
-                            cursor,
-                            native,
-                            hint,
-                            known,
-                        },
-                    ),
-                ))
+                ConversationReadOutcome(Some(ReadResult::try_from(ConversationReadJob {
+                    source,
+                    paths,
+                    vibe_session_root,
+                    cursor,
+                    native,
+                    hint,
+                    known,
+                })))
             },
         ))
         .is_err()

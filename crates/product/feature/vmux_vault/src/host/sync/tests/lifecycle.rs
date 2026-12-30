@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::Ordering;
+use std::thread;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -36,7 +38,7 @@ fn plaintext_remote_history_is_rejected() {
     VaultHarness::git(seed.path(), &["config", "user.name", "Vmux Test"]).unwrap();
     VaultHarness::git(seed.path(), &["config", "user.email", "vmux@example.com"]).unwrap();
     VaultHarness::git(seed.path(), &["config", "commit.gpgSign", "false"]).unwrap();
-    std::fs::write(seed.path().join("settings.ron"), "()\n").unwrap();
+    fs::write(seed.path().join("settings.ron"), "()\n").unwrap();
     VaultHarness::git(seed.path(), &["add", "--all"]).unwrap();
     VaultHarness::git(seed.path(), &["commit", "-m", "Plaintext"]).unwrap();
     VaultHarness::git(
@@ -66,7 +68,7 @@ fn existing_vault_uses_the_remote_default_branch() {
     let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
+    fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
     let seed_repo = VaultHarness::prepare_repo(seed.path());
     let mut first = VaultHarness::new(
         seed.path(),
@@ -116,7 +118,7 @@ fn cloud_folder_creates_an_encrypted_bare_vault_repository() {
     let root = TempDir::new("vmux-vault-lifecycle").unwrap();
     let cloud = TempDir::new("vmux-vault-lifecycle").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
-    std::fs::write(root.path().join("settings.ron"), "()\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "()\n").unwrap();
     let mut harness = VaultHarness::new(
         root.path(),
         repo.clone(),
@@ -141,15 +143,15 @@ fn cloud_folder_creates_an_encrypted_bare_vault_repository() {
 #[test]
 fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
     let first_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
-    std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
-    std::fs::create_dir_all(first_dir.path().join("tools")).unwrap();
-    std::fs::write(first_dir.path().join("knowledge/private.md"), "# Private\n").unwrap();
-    std::fs::write(
+    fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
+    fs::create_dir_all(first_dir.path().join("tools")).unwrap();
+    fs::write(first_dir.path().join("knowledge/private.md"), "# Private\n").unwrap();
+    fs::write(
         first_dir.path().join("tools.ron"),
         "(version: 1, packages: {\"homebrew-formula\": [\"ripgrep\"]})\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         first_dir.path().join("tools/Brewfile"),
         "brew \"ripgrep\"\n",
     )
@@ -171,7 +173,7 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
         },
     );
     let port = first.app.world().get::<KeyPort>(op).unwrap().clone();
-    let handle = std::thread::spawn(move || recovery.create(generated, &port));
+    let handle = thread::spawn(move || recovery.create(generated, &port));
     Driver(&mut first.app)
         .drive_until(Duration::from_secs(5), |_| handle.is_finished())
         .unwrap();
@@ -197,11 +199,11 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
 
     second.unlock_recovery(&recovery_key).unwrap();
     assert_eq!(
-        std::fs::read_to_string(second_dir.path().join("knowledge/private.md")).unwrap(),
+        fs::read_to_string(second_dir.path().join("knowledge/private.md")).unwrap(),
         "# Private\n"
     );
     assert_eq!(
-        std::fs::read_to_string(second_dir.path().join("tools/Brewfile")).unwrap(),
+        fs::read_to_string(second_dir.path().join("tools/Brewfile")).unwrap(),
         "brew \"ripgrep\"\n"
     );
     assert_eq!(
@@ -224,7 +226,7 @@ fn sync_retries_exactly_twice_on_remote_change_refusal() {
     let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let mut harness = VaultHarness::new(
         root.path(),
@@ -239,28 +241,25 @@ fn sync_retries_exactly_twice_on_remote_change_refusal() {
         "#!/bin/sh\nc=0\nif [ -f '{0}' ]; then c=$(cat '{0}'); fi\nc=$((c+1))\necho $c > '{0}'\nif [ $c -le 2 ]; then echo 'rejected: non-fast-forward' >&2; exit 1; fi\nexit 0\n",
         count_file.display()
     );
-    std::fs::write(&hook_path, script).unwrap();
-    std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&hook_path, script).unwrap();
+    fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
 
-    std::fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
     harness.sync().unwrap();
-    assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "3");
+    assert_eq!(fs::read_to_string(&count_file).unwrap().trim(), "3");
 
     let count_file_fail = remote_dir.path().join("push-count-fail");
     let fail_script = format!(
         "#!/bin/sh\nc=0\nif [ -f '{0}' ]; then c=$(cat '{0}'); fi\nc=$((c+1))\necho $c > '{0}'\necho 'rejected: fetch first' >&2\nexit 1\n",
         count_file_fail.display()
     );
-    std::fs::write(&hook_path, fail_script).unwrap();
-    std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&hook_path, fail_script).unwrap();
+    fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
 
-    std::fs::write(root.path().join("settings.ron"), "(v: 3)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 3)\n").unwrap();
     let error = harness.sync().unwrap_err();
     assert_eq!(error, "Vault remote kept changing during sync");
-    assert_eq!(
-        std::fs::read_to_string(&count_file_fail).unwrap().trim(),
-        "3"
-    );
+    assert_eq!(fs::read_to_string(&count_file_fail).unwrap().trim(), "3");
 }
 
 #[cfg(unix)]
@@ -270,7 +269,7 @@ fn fatal_push_refusal_does_not_retry() {
     let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let mut harness = VaultHarness::new(
         root.path(),
@@ -285,13 +284,13 @@ fn fatal_push_refusal_does_not_retry() {
         "#!/bin/sh\nc=0\nif [ -f '{0}' ]; then c=$(cat '{0}'); fi\nc=$((c+1))\necho $c > '{0}'\necho 'authentication permission denied' >&2\nexit 1\n",
         count_file.display()
     );
-    std::fs::write(&hook_path, script).unwrap();
-    std::fs::set_permissions(&hook_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(&hook_path, script).unwrap();
+    fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
 
-    std::fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
     let error = harness.sync().unwrap_err();
     assert!(error.contains("permission denied"));
-    assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "1");
+    assert_eq!(fs::read_to_string(&count_file).unwrap().trim(), "1");
 }
 
 #[test]
@@ -299,7 +298,7 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
     IoTaskPool::get_or_init(TaskPool::new);
     let root = TempDir::new("vmux-vault-lifecycle").unwrap();
     let target_path = root.path().join("settings.ron");
-    std::fs::write(&target_path, "(v: 1)\n").unwrap();
+    fs::write(&target_path, "(v: 1)\n").unwrap();
     let local_captured = BTreeMap::<String, LocalEntry>::try_from(VaultSync(root.path())).unwrap();
     let baseline = local_captured.clone();
     let mut remote = local_captured.clone();
@@ -307,7 +306,7 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
         "settings.ron".to_string(),
         remote["settings.ron"].with_data(b"(v: 99)\n".to_vec()),
     );
-    std::fs::write(&target_path, "(user_edit: true, long_content: 12345)\n").unwrap();
+    fs::write(&target_path, "(user_edit: true, long_content: 12345)\n").unwrap();
 
     let mut app = App::new();
     app.add_plugins(ReconcilePlugin);
@@ -340,7 +339,7 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
     let result = app.world().get::<ReconcileDone>(session).unwrap().0.clone();
     assert!(result.unwrap_err().contains("changed during sync"));
     assert_eq!(
-        std::fs::read_to_string(&target_path).unwrap(),
+        fs::read_to_string(&target_path).unwrap(),
         "(user_edit: true, long_content: 12345)\n"
     );
 }
@@ -373,7 +372,7 @@ fn stale_origin_compensation_leaves_replacement_origin_intact() {
     VaultHarness::git(seed.path(), &["config", "user.name", "Vmux Test"]).unwrap();
     VaultHarness::git(seed.path(), &["config", "user.email", "vmux@example.com"]).unwrap();
     VaultHarness::git(seed.path(), &["config", "commit.gpgSign", "false"]).unwrap();
-    std::fs::write(seed.path().join("plaintext.txt"), "bad\n").unwrap();
+    fs::write(seed.path().join("plaintext.txt"), "bad\n").unwrap();
     VaultHarness::git(seed.path(), &["add", "--all"]).unwrap();
     VaultHarness::git(seed.path(), &["commit", "-m", "Bad"]).unwrap();
     VaultHarness::git(
@@ -455,7 +454,7 @@ fn durable_local_state_failure_is_never_acknowledged_as_success() {
     let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let mut harness = VaultHarness::new(
         root.path(),
@@ -464,9 +463,9 @@ fn durable_local_state_failure_is_never_acknowledged_as_success() {
     );
     harness.connect_remote(remote.to_str().unwrap()).unwrap();
     let state_path = PathBuf::from(&VaultRepositoryPath::at(&repo));
-    std::fs::remove_file(&state_path).unwrap();
-    std::fs::create_dir(&state_path).unwrap();
-    std::fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
+    fs::remove_file(&state_path).unwrap();
+    fs::create_dir(&state_path).unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
 
     assert!(harness.sync().is_err());
 }
@@ -477,7 +476,7 @@ fn locking_vault_mid_sync_refuses_replacement_and_drains() {
     let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let mut harness = VaultHarness::new(
         root.path(),
@@ -485,7 +484,7 @@ fn locking_vault_mid_sync_refuses_replacement_and_drains() {
         IsolatedKeyFixture::fixed(root.path().join("keys"), 27),
     );
     harness.connect_remote(remote.to_str().unwrap()).unwrap();
-    std::fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
     let op = harness.spawn_sync_op();
     let owner = harness
         .app
@@ -504,7 +503,7 @@ fn concurrent_sync_operations_serialize_on_repo_claim() {
     let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let mut harness = VaultHarness::new(
         root.path(),
@@ -512,7 +511,7 @@ fn concurrent_sync_operations_serialize_on_repo_claim() {
         IsolatedKeyFixture::fixed(root.path().join("keys"), 28),
     );
     harness.connect_remote(remote.to_str().unwrap()).unwrap();
-    std::fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
+    fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();
     let first = harness.spawn_sync_op();
     let second = harness.spawn_sync_op();
     harness.app.update();

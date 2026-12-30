@@ -180,7 +180,7 @@ fn claim_client_operations(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::sync::mpsc;
+    use tokio::sync::{mpsc, oneshot};
 
     struct ClientOperationFixture {
         app: App,
@@ -202,7 +202,7 @@ mod tests {
         }
 
         fn claim(&mut self, id: ClientOpId) -> bool {
-            let (response, mut receiver) = tokio::sync::oneshot::channel();
+            let (response, mut receiver) = oneshot::channel();
             self.app.world_mut().spawn(ClaimClientOperation {
                 id,
                 response: Some(response),
@@ -212,7 +212,7 @@ mod tests {
         }
 
         fn release(&mut self, id: ClientOpId) {
-            let (response, mut receiver) = tokio::sync::oneshot::channel();
+            let (response, mut receiver) = oneshot::channel();
             self.app.world_mut().spawn(ReleaseClientOperation {
                 id,
                 response: Some(response),

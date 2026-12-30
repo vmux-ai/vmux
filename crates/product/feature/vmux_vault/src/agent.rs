@@ -106,6 +106,8 @@ fn send_status_replies(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use crate::host::{VaultRegistry, VaultStatusProjection};
     use bevy_ecs::message::Messages;
@@ -142,7 +144,7 @@ mod tests {
 
         fn publish(&mut self) {
             let observed = crate::storage::VaultStatus {
-                root: std::path::PathBuf::from("/isolated/vault"),
+                root: PathBuf::from("/isolated/vault"),
                 initialized: true,
                 encrypted: true,
                 unlocked: true,
