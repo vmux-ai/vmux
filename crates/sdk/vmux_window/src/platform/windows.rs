@@ -28,7 +28,7 @@ use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance};
 #[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
 use crate::shutdown_signal::ShutdownRequested;
 #[cfg(all(target_os = "windows", feature = "native"))]
-use backdrop::{ColorRef, DwmBackdropPlan, WindowsBackdropInput};
+use backdrop::{ColorRef, DwmBackdropPlan, WindowsBackdropInput, WindowsBuild};
 #[cfg(all(target_os = "windows", feature = "native"))]
 use dwm::{OsVersionInfoW, PersonalizeRegistry, Win32Window};
 
@@ -116,7 +116,7 @@ impl From<PlatformQuery> for NeedsNativeMenuWindow {
 #[cfg(all(target_os = "windows", feature = "native", feature = "menu-native"))]
 impl From<Entity> for NativeMenuWindowHandle {
     fn from(window_entity: Entity) -> Self {
-        Self(Win32Window::from_entity(window_entity).map(|window| window.raw_hwnd()))
+        Self(Win32Window::try_from(window_entity).ok().map(isize::from))
     }
 }
 
@@ -130,21 +130,25 @@ impl From<PlatformQuery> for BackdropEnvConfig {
 #[cfg(all(target_os = "windows", feature = "native"))]
 impl From<&BackdropEnvConfig> for SystemAppearance {
     fn from(_env: &BackdropEnvConfig) -> Self {
-        PersonalizeRegistry::current_user().read_appearance()
+        Self::from(PersonalizeRegistry::default())
     }
 }
 
 #[cfg(all(target_os = "windows", feature = "native"))]
 impl From<WindowBackdropApply<'_>> for BackdropOutcome {
     fn from(request: WindowBackdropApply<'_>) -> Self {
-        let Some(window) = Win32Window::from_entity(request.window_entity) else {
+        let Ok(window) = Win32Window::try_from(request.window_entity) else {
             return Self::Unsupported;
         };
         let plan = DwmBackdropPlan::from(WindowsBackdropInput {
             config: request.config,
-            build: OsVersionInfoW::current_build(),
+            build: WindowsBuild::from(OsVersionInfoW::default()),
             system_appearance: SystemAppearance::from(request.env),
         });
-        window.apply_backdrop(plan, ColorRef::from(request.config.fallback_background))
+        Self::from((
+            window,
+            plan,
+            ColorRef::from(request.config.fallback_background),
+        ))
     }
 }

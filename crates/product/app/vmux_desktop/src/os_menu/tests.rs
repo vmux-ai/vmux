@@ -1,7 +1,7 @@
 use super::entries::LocalizedSubmenu;
 use super::*;
 #[cfg(target_os = "macos")]
-use crate::platform::EditMenuHandles;
+use crate::platform::EditMenuEnabled;
 use bevy_state::app::StatesPlugin;
 use bevy_window::Window;
 #[cfg(target_os = "macos")]
@@ -71,8 +71,8 @@ fn only_a_pane_that_binds_the_chords_takes_the_menu_away_from_the_platform() {
 
     for (intent, binds_chords, want) in cases {
         assert_eq!(
-            EditMenuHandles::items_enabled(intent, binds_chords),
-            want,
+            EditMenuEnabled::from((intent, binds_chords)).0,
+            Some(want),
             "{intent:?} with binds_chords={binds_chords}"
         );
     }

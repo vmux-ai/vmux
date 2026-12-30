@@ -98,27 +98,6 @@ pub struct TrayIconData {
 }
 
 #[cfg(feature = "menu")]
-impl TrayIconData {
-    pub fn from_png(bytes: impl Into<Vec<u8>>) -> Self {
-        Self {
-            png: bytes.into(),
-            rgba: Vec::new(),
-            width: 0,
-            height: 0,
-        }
-    }
-
-    pub fn from_rgba(rgba: Vec<u8>, width: u32, height: u32) -> Self {
-        Self {
-            png: Vec::new(),
-            rgba,
-            width,
-            height,
-        }
-    }
-}
-
-#[cfg(feature = "menu")]
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayConfig {
     pub tooltip: String,
@@ -128,23 +107,7 @@ pub struct TrayConfig {
 }
 
 #[cfg(feature = "menu")]
-impl TrayConfig {
-    pub fn new(tooltip: impl Into<String>) -> Self {
-        Self {
-            tooltip: tooltip.into(),
-            ..Self::default()
-        }
-    }
-
-    pub fn with_icon(mut self, icon: TrayIconData, as_template: bool) -> Self {
-        self.icon = icon;
-        self.icon_as_template = as_template;
-        self
-    }
-}
-
-#[cfg(feature = "menu")]
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayItem {
     pub id: String,
     pub label: String,
@@ -154,25 +117,7 @@ pub struct TrayItem {
 }
 
 #[cfg(feature = "menu")]
-impl TrayItem {
-    pub fn new(id: impl Into<String>, label: impl Into<String>, enabled: bool, order: u32) -> Self {
-        Self {
-            id: id.into(),
-            label: label.into(),
-            enabled,
-            separator_before: false,
-            order,
-        }
-    }
-
-    pub fn with_separator_before(mut self) -> Self {
-        self.separator_before = true;
-        self
-    }
-}
-
-#[cfg(feature = "menu")]
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrayItemUpdate {
     pub id: String,
     pub label: Option<String>,
@@ -180,36 +125,10 @@ pub struct TrayItemUpdate {
 }
 
 #[cfg(feature = "menu")]
-impl TrayItemUpdate {
-    pub fn label(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            label: Some(label.into()),
-            enabled: None,
-        }
-    }
-
-    pub fn enabled(id: impl Into<String>, enabled: bool) -> Self {
-        Self {
-            id: id.into(),
-            label: None,
-            enabled: Some(enabled),
-        }
-    }
-}
-
-#[cfg(feature = "menu")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TrayIconUpdate {
     pub icon: TrayIconData,
     pub as_template: bool,
-}
-
-#[cfg(feature = "menu")]
-impl TrayIconUpdate {
-    pub fn new(icon: TrayIconData, as_template: bool) -> Self {
-        Self { icon, as_template }
-    }
 }
 
 #[cfg(feature = "menu")]
@@ -393,7 +312,10 @@ mod tests {
 
     #[test]
     fn validates_png_and_rgba_tray_icons() {
-        let png_data = TrayIconData::from_png(sample_png());
+        let png_data = TrayIconData {
+            png: sample_png(),
+            ..Default::default()
+        };
         let png = IconImage::try_from(&IconImage {
             png: png_data.png,
             rgba: png_data.rgba,
@@ -405,7 +327,12 @@ mod tests {
         assert!(png.as_template);
         assert_eq!(png.png, sample_png());
 
-        let rgba_data = TrayIconData::from_rgba([224, 38, 38, 255].repeat(16 * 16), 16, 16);
+        let rgba_data = TrayIconData {
+            rgba: [224, 38, 38, 255].repeat(16 * 16),
+            width: 16,
+            height: 16,
+            ..Default::default()
+        };
         let rgba = IconImage::try_from(&IconImage {
             png: rgba_data.png,
             rgba: rgba_data.rgba,
@@ -444,8 +371,15 @@ mod tests {
 
     #[test]
     fn tray_item_selection_and_updates_route_through_ecs() {
-        let config =
-            TrayConfig::new("Sample App").with_icon(TrayIconData::from_png(sample_png()), true);
+        let config = TrayConfig {
+            tooltip: "Sample App".into(),
+            icon: TrayIconData {
+                png: sample_png(),
+                ..Default::default()
+            },
+            icon_as_template: true,
+            ..Default::default()
+        };
 
         let mut app = App::new();
         app.insert_resource(TrayBackend::Headless)
@@ -454,8 +388,20 @@ mod tests {
             .add_systems(
                 Startup,
                 (|mut commands: Commands| {
-                    commands.spawn(TrayItem::new("toggle", "Close Window", true, 0));
-                    commands.spawn(TrayItem::new("quit", "Quit", true, 1).with_separator_before());
+                    commands.spawn(TrayItem {
+                        id: "toggle".into(),
+                        label: "Close Window".into(),
+                        enabled: true,
+                        order: 0,
+                        ..Default::default()
+                    });
+                    commands.spawn(TrayItem {
+                        id: "quit".into(),
+                        label: "Quit".into(),
+                        enabled: true,
+                        separator_before: true,
+                        order: 1,
+                    });
                 })
                 .before(WindowTraySet::Setup),
             )

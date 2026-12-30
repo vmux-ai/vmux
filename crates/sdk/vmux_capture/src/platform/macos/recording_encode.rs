@@ -103,7 +103,11 @@ impl<'a> Extend<&'a CMSampleBuffer> for EncodeState {
 
             if let Some(gif_tx) = self.gif_tx.clone() {
                 let elapsed_ms = Clock::real().elapsed_since(self.start).as_millis() as u64;
-                if GifSampling::new(elapsed_ms, self.last_gif_ms, self.gif_fps).should_sample() {
+                if bool::from(GifSampling {
+                    elapsed_ms,
+                    last_sampled_ms: self.last_gif_ms,
+                    fps: self.gif_fps,
+                }) {
                     self.last_gif_ms = Some(elapsed_ms);
                     if let Ok(bgra) = BgraPixelBuffer::try_from(&*image_buffer)
                         && let Ok(frame) = GifFrame::try_from(GifScaleInput {

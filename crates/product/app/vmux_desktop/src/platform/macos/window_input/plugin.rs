@@ -3,6 +3,8 @@ use std::mem;
 use super::super::window_interaction::{
     TitlebarClicks, WindowFrame, WindowResizeDrag, WindowTitlebarGesture, WindowZoom,
 };
+#[cfg(test)]
+use super::WindowInboxReset;
 use super::WindowInputInbox;
 use super::effects::WindowInputEffectsPlugin;
 use super::gestures::WindowInputGesturesPlugin;
@@ -147,7 +149,7 @@ fn receive(
     mut dismiss: MessageWriter<PopupDismissRequest>,
 ) {
     let windows = windows.iter().collect::<Vec<_>>();
-    let mut mailbox = inbox.mailbox_mut();
+    let mut mailbox = inbox.borrow_mut();
     let deactivated = mem::take(&mut mailbox.deactivated);
     if deactivated {
         dismiss.write_default();
@@ -175,7 +177,7 @@ fn receive(
         if !windows.contains(&queued.window) {
             continue;
         }
-        if let Some(input) = queued.read_input(&mut mailbox.handles) {
+        if let Ok(input) = WindowInput::try_from((queued, &mut mailbox.handles)) {
             inputs.write(input);
         }
     }
@@ -311,11 +313,7 @@ mod tests {
                 .unwrap()
                 .active
         );
-        fixture
-            .app
-            .world()
-            .non_send::<WindowInputInbox>()
-            .cancel_captured();
+        let _ = WindowInboxReset::from((fixture.app.world().non_send::<WindowInputInbox>(), false));
         fixture.app.update();
         assert!(
             !fixture

@@ -26,6 +26,7 @@ pub struct CefRuntimeLayout {
     pub library_search_paths: Vec<PathBuf>,
 }
 
+#[cfg(test)]
 impl CefRuntimeLayout {
     pub fn merged_ld_library_path(&self, existing: Option<&str>) -> Option<String> {
         let runtime_dir = self.runtime_dir.as_deref()?;
@@ -110,10 +111,10 @@ pub struct AppIdentityConfig {
     pub profile_id: Option<String>,
 }
 
-impl AppIdentityConfig {
-    pub fn windows_aumid(&self) -> String {
-        let sanitize = |raw: &str, max_len: usize| -> String {
-            let mut out = String::new();
+impl From<&AppIdentityConfig> for String {
+    fn from(config: &AppIdentityConfig) -> Self {
+        let sanitize = |raw: &str, max_len: usize| -> Self {
+            let mut out = Self::new();
             let mut prev_dot = false;
             for ch in raw.trim().chars() {
                 if ch.is_control() || ch.is_whitespace() {
@@ -135,14 +136,14 @@ impl AppIdentityConfig {
             }
             out
         };
-        if let Some(raw) = self.override_id.as_deref() {
+        if let Some(raw) = config.override_id.as_deref() {
             let clean = sanitize(raw, WINDOWS_MAX_AUMID_LEN);
             if !clean.is_empty() {
                 return clean;
             }
         }
         let mut base = DEFAULT_APP_ID.to_string();
-        if let Some(profile) = self.profile_id.as_deref().map(str::trim)
+        if let Some(profile) = config.profile_id.as_deref().map(str::trim)
             && !profile.is_empty()
             && !profile.eq_ignore_ascii_case("personal")
         {
@@ -154,40 +155,13 @@ impl AppIdentityConfig {
         }
         sanitize(&base, WINDOWS_MAX_AUMID_LEN)
     }
+}
 
-    pub fn windows_aumid_wide(&self) -> Vec<u16> {
-        let mut wide: Vec<u16> = self.windows_aumid().encode_utf16().collect();
+impl From<&AppIdentityConfig> for Vec<u16> {
+    fn from(config: &AppIdentityConfig) -> Self {
+        let mut wide: Self = String::from(config).encode_utf16().collect();
         wide.push(0);
         wide
-    }
-
-    pub fn linux_app_id(&self) -> String {
-        if let Some(raw) = self.override_id.as_deref() {
-            let mut clean = String::new();
-            let mut prev_dot = false;
-            for ch in raw.trim().chars() {
-                if ch.is_control() || ch.is_whitespace() {
-                    continue;
-                }
-                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                    clean.push(ch);
-                    prev_dot = false;
-                } else if ch == '.' && !clean.is_empty() && !prev_dot {
-                    clean.push('.');
-                    prev_dot = true;
-                }
-                if clean.len() >= WINDOWS_MAX_AUMID_LEN {
-                    break;
-                }
-            }
-            while clean.ends_with('.') {
-                clean.pop();
-            }
-            if !clean.is_empty() {
-                return clean;
-            }
-        }
-        DEFAULT_APP_ID.to_string()
     }
 }
 
@@ -196,19 +170,21 @@ pub struct LaunchArgv {
     pub args: Vec<String>,
 }
 
-impl LaunchArgv {
-    pub fn is_cef_subprocess(&self) -> bool {
-        self.args
+impl From<&LaunchArgv> for bool {
+    fn from(argv: &LaunchArgv) -> Self {
+        argv.args
             .iter()
             .skip(1)
             .any(|arg| arg.starts_with("--type="))
     }
+}
 
-    pub fn deep_links(&self) -> Vec<String> {
-        if self.is_cef_subprocess() {
-            return Vec::new();
+impl From<&LaunchArgv> for Vec<String> {
+    fn from(argv: &LaunchArgv) -> Self {
+        if bool::from(argv) {
+            return Self::new();
         }
-        let mut urls = Vec::new();
+        let mut urls = Self::new();
         let mut push_candidate = |raw: &str| {
             let trimmed = raw.trim();
             let unquoted = trimmed
@@ -234,7 +210,7 @@ impl LaunchArgv {
         };
         let mut after_separator = false;
         let mut expect_value = false;
-        for raw in self.args.iter().skip(1) {
+        for raw in argv.args.iter().skip(1) {
             if expect_value {
                 expect_value = false;
                 push_candidate(raw);
@@ -275,88 +251,87 @@ pub struct CefLayoutQuery {
     pub arch: String,
 }
 
-impl CefLayoutQuery {
-    pub fn resolve_windows(&self, is_file: impl Fn(&Path) -> bool) -> CefRuntimeLayout {
-        let mut layout = CefRuntimeLayout::default();
-        layout.extend([(self.cef_path_env.as_deref(), "")]);
-        if let Some(dir) = self.exe_path.as_deref().and_then(Path::parent) {
-            layout.extend([dir.to_path_buf()]);
-            let arch = if self.arch == "aarch64" {
-                "arm64"
-            } else {
-                &self.arch
-            };
-            if !arch.is_empty() {
-                layout.extend([dir.join(format!("cef_windows_{arch}"))]);
+impl<F: Fn(&Path) -> bool> From<(&CefLayoutQuery, &str, F)> for CefRuntimeLayout {
+    fn from((query, target, is_file): (&CefLayoutQuery, &str, F)) -> Self {
+        let mut layout = Self::default();
+        layout.extend([(query.cef_path_env.as_deref(), "")]);
+        if target == "windows" {
+            if let Some(dir) = query.exe_path.as_deref().and_then(Path::parent) {
+                layout.extend([dir.to_path_buf()]);
+                let arch = if query.arch == "aarch64" {
+                    "arm64"
+                } else {
+                    &query.arch
+                };
+                if !arch.is_empty() {
+                    layout.extend([dir.join(format!("cef_windows_{arch}"))]);
+                }
+                layout.extend([dir.join("cef")]);
             }
-            layout.extend([dir.join("cef")]);
+            if query
+                .local_app_data
+                .as_deref()
+                .is_some_and(|v| !v.trim().is_empty())
+            {
+                layout.extend([(query.local_app_data.as_deref(), "Vmux/cef")]);
+            } else {
+                layout.extend([(query.home.as_deref(), "AppData/Local/Vmux/cef")]);
+            }
+            let helpers = [
+                WINDOWS_HELPER_EXE,
+                WINDOWS_CEF_RENDER_EXE,
+                WINDOWS_DESKTOP_EXE,
+            ];
+            return Self::from((
+                layout,
+                query.exe_path.as_deref(),
+                "libcef.dll",
+                helpers.as_slice(),
+                is_file,
+            ));
         }
-        if self
-            .local_app_data
-            .as_deref()
-            .is_some_and(|v| !v.trim().is_empty())
-        {
-            layout.extend([(self.local_app_data.as_deref(), "Vmux/cef")]);
-        } else {
-            layout.extend([(self.home.as_deref(), "AppData/Local/Vmux/cef")]);
-        }
-        let helpers = [
-            WINDOWS_HELPER_EXE,
-            WINDOWS_CEF_RENDER_EXE,
-            WINDOWS_DESKTOP_EXE,
-        ];
-        CefRuntimeLayout::from((
-            layout,
-            self.exe_path.as_deref(),
-            "libcef.dll",
-            helpers.as_slice(),
-            is_file,
-        ))
-    }
-
-    pub fn resolve_linux(&self, is_file: impl Fn(&Path) -> bool) -> CefRuntimeLayout {
-        let mut layout = CefRuntimeLayout::default();
-        layout.extend([(self.cef_path_env.as_deref(), "")]);
-        if let Some(ld) = self.ld_library_path.as_deref() {
+        if let Some(ld) = query.ld_library_path.as_deref() {
             layout.extend(ld.split(':').map(|seg| (Some(seg), "")));
         }
-        if let Some(dir) = self.exe_path.as_deref().and_then(Path::parent) {
+        if let Some(dir) = query.exe_path.as_deref().and_then(Path::parent) {
             layout.extend([dir.to_path_buf()]);
-            if !self.arch.is_empty() {
-                layout.extend([dir.join(format!("cef_linux_{}", self.arch))]);
-                if self.arch == "aarch64" {
+            if !query.arch.is_empty() {
+                layout.extend([dir.join(format!("cef_linux_{}", query.arch))]);
+                if query.arch == "aarch64" {
                     layout.extend([dir.join("cef_linux_arm64")]);
                 }
             }
             layout.extend([dir.join("cef")]);
         }
-        let xdg = self
+        let xdg = query
             .xdg_data_home
             .as_deref()
             .filter(|v| v.trim().starts_with('/'));
         if xdg.is_some_and(|v| !v.trim().is_empty()) {
             layout.extend([(xdg, "vmux/cef")]);
         } else {
-            layout.extend([(self.home.as_deref(), ".local/share/vmux/cef")]);
+            layout.extend([(query.home.as_deref(), ".local/share/vmux/cef")]);
         }
         let helpers = [
             LINUX_HELPER_BIN,
             LINUX_HELPER_DISPLAY_BIN,
             LINUX_CEF_RENDER_BIN,
         ];
-        CefRuntimeLayout::from((
+        Self::from((
             layout,
-            self.exe_path.as_deref(),
+            query.exe_path.as_deref(),
             "libcef.so",
             helpers.as_slice(),
             is_file,
         ))
     }
+}
 
-    pub fn resolve_macos(&self) -> CefRuntimeLayout {
-        let mut layout = CefRuntimeLayout::default();
-        layout.extend([(self.cef_path_env.as_deref(), "")]);
-        if let Some(base) = self
+impl From<&CefLayoutQuery> for CefRuntimeLayout {
+    fn from(query: &CefLayoutQuery) -> Self {
+        let mut layout = Self::default();
+        layout.extend([(query.cef_path_env.as_deref(), "")]);
+        if let Some(base) = query
             .exe_path
             .as_deref()
             .and_then(Path::parent)

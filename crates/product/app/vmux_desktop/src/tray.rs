@@ -83,19 +83,36 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
     } else {
         vmux_profile::Product::name().to_string()
     };
-    let icon = TrayIconData::from_png(vmux_profile::Product::tray_icon());
-    let config = TrayConfig::new(tooltip).with_icon(icon.clone(), true);
+    let icon = TrayIconData {
+        png: vmux_profile::Product::tray_icon().into(),
+        ..Default::default()
+    };
+    let config = TrayConfig {
+        tooltip,
+        icon: icon.clone(),
+        icon_as_template: true,
+        ..Default::default()
+    };
     commands.spawn((Name::new("Tray config"), config));
     if non_release {
         commands.spawn((
             Name::new("Tray item build info"),
-            TrayItem::new(ITEM_BUILD_INFO, build_label, false, 0),
+            TrayItem {
+                id: ITEM_BUILD_INFO.into(),
+                label: build_label,
+                enabled: false,
+                separator_before: false,
+                order: 0,
+            },
         ));
     }
-    let mut toggle = TrayItem::new(ITEM_TOGGLE, locale.translate("tray-close-window"), true, 1);
-    if non_release {
-        toggle = toggle.with_separator_before();
-    }
+    let toggle = TrayItem {
+        id: ITEM_TOGGLE.into(),
+        label: locale.translate("tray-close-window"),
+        enabled: true,
+        separator_before: non_release,
+        order: 1,
+    };
     commands.spawn((
         Name::new("Tray item toggle"),
         toggle,
@@ -106,7 +123,13 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
     ));
     commands.spawn((
         Name::new("Tray item quit"),
-        TrayItem::new(ITEM_QUIT, locale.translate("tray-quit"), true, 5).with_separator_before(),
+        TrayItem {
+            id: ITEM_QUIT.into(),
+            label: locale.translate("tray-quit"),
+            enabled: true,
+            separator_before: true,
+            order: 5,
+        },
         LocalizedTrayItem("tray-quit"),
         CommandDefinition::new(ITEM_QUIT, "Quit", "Tray")
             .hidden()
@@ -173,15 +196,17 @@ fn sync_menu_state(
     } else {
         "tray-open-window"
     };
-    updates.write(TrayItemUpdate::label(
-        ITEM_TOGGLE,
-        locale.0.translate(toggle_key),
-    ));
+    updates.write(TrayItemUpdate {
+        id: ITEM_TOGGLE.into(),
+        label: Some(locale.0.translate(toggle_key)),
+        enabled: None,
+    });
     for (item, message_id) in &localized_items {
-        updates.write(TrayItemUpdate::label(
-            &item.id,
-            locale.0.translate(message_id.0),
-        ));
+        updates.write(TrayItemUpdate {
+            id: item.id.clone(),
+            label: Some(locale.0.translate(message_id.0)),
+            enabled: None,
+        });
     }
 }
 
@@ -238,7 +263,13 @@ mod tests {
             .add_systems(Update, sync_menu_state);
         app.world_mut().spawn(ResolvedLocale(locale.clone()));
         app.world_mut().spawn((
-            TrayItem::new(ITEM_QUIT, "Quit", true, 5),
+            TrayItem {
+                id: ITEM_QUIT.into(),
+                label: "Quit".into(),
+                enabled: true,
+                separator_before: false,
+                order: 5,
+            },
             LocalizedTrayItem("tray-quit"),
         ));
         app.world_mut().spawn(DesktopTrayState {

@@ -15,6 +15,7 @@ use super::{
     RecordingPauseRequest, RecordingResumeRequest, RecordingStartRequest, RecordingStartResponse,
     RecordingStatus, RecordingStopRequest, RecordingStopResponse,
 };
+use crate::platform::CompletionDelivered;
 use crate::{CropRect, Size, Target};
 use capture::RecordingCapturePlugin;
 use delivery::RecordingDeliveryPlugin;
@@ -315,7 +316,7 @@ fn sync_wake(
     };
     for mut ports in &mut runtime {
         ports.wake = Some(waker.clone());
-        ports.completion.set_waker(waker);
+        let _ = CompletionDelivered::from((&ports.completion, waker));
     }
 }
 

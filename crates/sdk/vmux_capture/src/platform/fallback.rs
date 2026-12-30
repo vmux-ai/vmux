@@ -9,6 +9,8 @@ use vmux_ecs::JobWake;
 #[cfg(feature = "screenshots")]
 use vmux_ecs::time::TimeWake;
 
+#[cfg(feature = "recording")]
+use super::RecordingControlApplied;
 #[cfg(feature = "screenshots")]
 use super::ScreenshotDelivered;
 #[cfg(feature = "screenshots")]
@@ -51,15 +53,14 @@ impl Plugin for PlatformCapturePlugin {
 pub(crate) enum RecordingHandle {}
 
 #[cfg(feature = "recording")]
+impl From<(&RecordingHandle, bool)> for RecordingControlApplied {
+    fn from((handle, _paused): (&RecordingHandle, bool)) -> Self {
+        match *handle {}
+    }
+}
+
+#[cfg(feature = "recording")]
 impl RecordingHandle {
-    pub(crate) fn pause(&self) {
-        match *self {}
-    }
-
-    pub(crate) fn resume(&self) {
-        match *self {}
-    }
-
     pub(crate) fn finish(&self) {
         match *self {}
     }

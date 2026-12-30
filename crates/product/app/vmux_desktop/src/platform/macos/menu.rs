@@ -34,57 +34,18 @@ pub(crate) struct EditMenuHandles {
     items: Vec<Retained<NSMenuItem>>,
 }
 
-impl EditMenuHandles {
-    fn current_main_menu() -> Option<Retained<NSMenu>> {
-        let mtm = MainThreadMarker::new()?;
-        NSApplication::sharedApplication(mtm).mainMenu()
-    }
+#[derive(Component, Default)]
+pub(crate) struct EditMenuEnabled(pub(crate) Option<bool>);
 
-    fn collect(main_menu: &NSMenu) -> Vec<Retained<NSMenuItem>> {
-        let selectors: [Sel; 6] = [
-            sel!(undo:),
-            sel!(redo:),
-            sel!(cut:),
-            sel!(copy:),
-            sel!(paste:),
-            sel!(selectAll:),
-        ];
-        let mut items = Vec::new();
-        for top in 0..main_menu.numberOfItems() {
-            let Some(submenu) = main_menu.itemAtIndex(top).and_then(|item| item.submenu()) else {
-                continue;
-            };
-            let mut found = false;
-            for idx in 0..submenu.numberOfItems() {
-                let Some(item) = submenu.itemAtIndex(idx) else {
-                    continue;
-                };
-                if item
-                    .action()
-                    .is_some_and(|selector| selectors.contains(&selector))
-                {
-                    items.push(item);
-                    found = true;
-                }
-            }
-            if found {
-                submenu.setAutoenablesItems(false);
-            }
-        }
-        items
-    }
-
-    pub(crate) fn items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
-        match intent.kind {
+impl From<(HostFocusIntent, bool)> for EditMenuEnabled {
+    fn from((intent, binds_chords): (HostFocusIntent, bool)) -> Self {
+        Self(Some(match intent.kind {
             HostFocusTarget::WinitHost => false,
             HostFocusTarget::HostedPane => !binds_chords,
             HostFocusTarget::Windowed | HostFocusTarget::LayoutView => true,
-        }
+        }))
     }
 }
-
-#[derive(Component, Default)]
-struct EditMenuEnabled(Option<bool>);
 
 fn sync_edit_items(
     mut handles: NonSendMut<EditMenuHandles>,
@@ -98,7 +59,8 @@ fn sync_edit_items(
     let Ok(intent) = intent.single() else {
         return;
     };
-    let current = EditMenuHandles::current_main_menu();
+    let current =
+        MainThreadMarker::new().and_then(|mtm| NSApplication::sharedApplication(mtm).mainMenu());
     let same_menu =
         handles.main_menu.as_deref().map(ptr::from_ref) == current.as_deref().map(ptr::from_ref);
     let refreshed = if !same_menu || handles.items.is_empty() {
@@ -106,7 +68,40 @@ fn sync_edit_items(
         handles.items = handles
             .main_menu
             .as_deref()
-            .map(EditMenuHandles::collect)
+            .map(|main_menu| {
+                let selectors: [Sel; 6] = [
+                    sel!(undo:),
+                    sel!(redo:),
+                    sel!(cut:),
+                    sel!(copy:),
+                    sel!(paste:),
+                    sel!(selectAll:),
+                ];
+                let mut items = Vec::new();
+                for top in 0..main_menu.numberOfItems() {
+                    let Some(submenu) = main_menu.itemAtIndex(top).and_then(|item| item.submenu())
+                    else {
+                        continue;
+                    };
+                    let mut found = false;
+                    for idx in 0..submenu.numberOfItems() {
+                        let Some(item) = submenu.itemAtIndex(idx) else {
+                            continue;
+                        };
+                        if item
+                            .action()
+                            .is_some_and(|selector| selectors.contains(&selector))
+                        {
+                            items.push(item);
+                            found = true;
+                        }
+                    }
+                    if found {
+                        submenu.setAutoenablesItems(false);
+                    }
+                }
+                items
+            })
             .unwrap_or_default();
         last_enabled.0 = None;
         !handles.items.is_empty()
@@ -120,7 +115,9 @@ fn sync_edit_items(
         .then_some(intent.entity)
         .flatten()
         .is_some_and(|pane| chord_panes.contains(pane));
-    let enabled = EditMenuHandles::items_enabled(*intent, binds_chords);
+    let Some(enabled) = EditMenuEnabled::from((*intent, binds_chords)).0 else {
+        return;
+    };
     if !refreshed && last_enabled.0 == Some(enabled) {
         return;
     }

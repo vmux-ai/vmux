@@ -120,25 +120,19 @@ fn start_screenshots(
         let tx = bridge.tx.clone();
         let wake = wake.clone();
         let request_id = req.request_id;
-        let access = ScreenCaptureAccess::MACOS_14;
-        if !access.os_supported() {
+        if let Err(message) = ScreenCaptureReady::try_from((
+            ScreenCaptureAccess::MACOS_14,
+            "screenshot requires macOS 14 or later",
+            PERMISSION_MSG,
+        )) {
             let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
-                ScreenshotResponse::from((request_id, "screenshot requires macOS 14 or later")),
+                ScreenshotResponse::from((request_id, message)),
             ));
             continue;
         }
-        if !access.preflight() {
-            access.request();
-            let _ = ScreenshotDelivered::from((
-                &tx,
-                &wake,
-                ScreenshotResponse::from((request_id, PERMISSION_MSG)),
-            ));
-            continue;
-        }
-        let Some(window_id) = NativeWindow(req.target.window).number() else {
+        let Some(window_id) = Option::<u32>::from(NativeWindow(req.target.window)) else {
             let _ = ScreenshotDelivered::from((
                 &tx,
                 &wake,
@@ -181,7 +175,7 @@ fn start_screenshots(
                     ));
                     return;
                 };
-                capture.clone().capture_window(&window);
+                let _ = ScreenshotDelivered::from((capture.clone(), &*window));
             },
         );
         unsafe {
@@ -209,11 +203,11 @@ fn submit_open_recording(
         let Some(request) = pending.0.take() else {
             continue;
         };
-        let result = RecordingHandle::open(request, ports.completion.clone());
+        let outcome = OpenSubmissionOutcome::from((request, ports.completion.clone()));
         commands
             .entity(entity)
             .remove::<PendingOpen>()
-            .insert(OpenSubmissionOutcome(result));
+            .insert(outcome);
     }
 }
 
@@ -224,32 +218,40 @@ pub(super) struct ScreenCaptureAccess {
 
 impl ScreenCaptureAccess {
     pub(super) const MACOS_14: Self = Self { min_major: 14 };
+}
 
-    pub(super) fn preflight(self) -> bool {
-        unsafe { CGPreflightScreenCaptureAccess() }
-    }
+#[derive(Clone, Copy)]
+pub(super) struct ScreenCaptureReady;
 
-    pub(super) fn request(self) -> bool {
-        unsafe { CGRequestScreenCaptureAccess() }
-    }
+impl TryFrom<(ScreenCaptureAccess, &str, &str)> for ScreenCaptureReady {
+    type Error = String;
 
-    pub(super) fn os_supported(self) -> bool {
+    fn try_from(
+        (access, os_error, permission_error): (ScreenCaptureAccess, &str, &str),
+    ) -> Result<Self, Self::Error> {
         let version = NSOperatingSystemVersion {
-            majorVersion: self.min_major,
+            majorVersion: access.min_major,
             minorVersion: 0,
             patchVersion: 0,
         };
-        NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(version)
+        if !NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(version) {
+            return Err(os_error.to_string());
+        }
+        if !unsafe { CGPreflightScreenCaptureAccess() } {
+            unsafe { CGRequestScreenCaptureAccess() };
+            return Err(permission_error.to_string());
+        }
+        Ok(Self)
     }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct NativeWindow(pub(super) Entity);
 
-impl NativeWindow {
-    pub(super) fn number(self) -> Option<u32> {
+impl From<NativeWindow> for Option<u32> {
+    fn from(native: NativeWindow) -> Self {
         WINIT_WINDOWS.with_borrow(|winit_windows| {
-            let win = winit_windows.get_window(self.0)?;
+            let win = winit_windows.get_window(native.0)?;
             let handle = win.window_handle().ok()?;
             let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
                 return None;
@@ -312,37 +314,34 @@ struct ScreenshotCapture {
 }
 
 #[cfg(feature = "screenshots")]
-impl ScreenshotCapture {
-    fn save(&self, mut rgba: image::RgbaImage) -> ScreenshotResponse {
-        if let Some(c) = self.crop {
+impl From<(&ScreenshotCapture, image::RgbaImage)> for ScreenshotResponse {
+    fn from((capture, mut rgba): (&ScreenshotCapture, image::RgbaImage)) -> Self {
+        if let Some(c) = capture.crop {
             rgba = imageops::crop_imm(&rgba, c.x, c.y, c.w, c.h).to_image();
         }
         if rgba.width() == 0 || rgba.height() == 0 {
-            return ScreenshotResponse::from((self.request_id, "crop region is empty"));
+            return Self::from((capture.request_id, "crop region is empty"));
         }
-        if let Err(e) = fs::create_dir_all(&self.base_dir) {
-            return ScreenshotResponse::from((
-                self.request_id,
-                format!("cannot create {}: {e}", self.base_dir.display()),
+        if let Err(e) = fs::create_dir_all(&capture.base_dir) {
+            return Self::from((
+                capture.request_id,
+                format!("cannot create {}: {e}", capture.base_dir.display()),
             ));
         }
-        let rid: String = self.request_id[..8]
+        let rid: String = capture.request_id[..8]
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        let path = self.base_dir.join(format!(
+        let path = capture.base_dir.join(format!(
             "vmux-{}-{rid}.png",
             CompactMillisStamp(CivilDateTime::from(Local(WallClock)))
         ));
         if let Err(e) = rgba.save(&path) {
-            return ScreenshotResponse::from((
-                self.request_id,
-                format!("cannot save screenshot: {e}"),
-            ));
+            return Self::from((capture.request_id, format!("cannot save screenshot: {e}")));
         }
         match DownscaledPng::try_from((&rgba, MAX_INLINE_EDGE)) {
-            Ok(encoded) => ScreenshotResponse {
-                request_id: self.request_id,
+            Ok(encoded) => Self {
+                request_id: capture.request_id,
                 result: Ok(CapturedScreenshot {
                     path,
                     png: encoded.bytes,
@@ -350,35 +349,38 @@ impl ScreenshotCapture {
                     height: encoded.height,
                 }),
             },
-            Err(e) => ScreenshotResponse::from((self.request_id, e)),
+            Err(e) => Self::from((capture.request_id, e)),
         }
     }
+}
 
-    fn capture_window(self, window: &SCWindow) {
+#[cfg(feature = "screenshots")]
+impl From<(ScreenshotCapture, &SCWindow)> for ScreenshotDelivered {
+    fn from((capture, window): (ScreenshotCapture, &SCWindow)) -> Self {
         let filter = unsafe {
             SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), window)
         };
         let config = unsafe { SCStreamConfiguration::new() };
         unsafe {
-            config.setWidth(self.img_w as usize);
-            config.setHeight(self.img_h as usize);
+            config.setWidth(capture.img_w as usize);
+            config.setHeight(capture.img_h as usize);
             config.setShowsCursor(false);
         }
         let capture_handler = RcBlock::new(move |image: *mut CGImage, _err: *mut NSError| {
             if image.is_null() {
-                let _ = ScreenshotDelivered::from((
-                    &self.tx,
-                    &self.wake,
-                    ScreenshotResponse::from((self.request_id, "capture returned no image")),
+                let _ = Self::from((
+                    &capture.tx,
+                    &capture.wake,
+                    ScreenshotResponse::from((capture.request_id, "capture returned no image")),
                 ));
                 return;
             }
             let image_ref = unsafe { &*image };
             let response = match image::RgbaImage::try_from(CapturedCgImage(image_ref)) {
-                Ok(rgba) => self.save(rgba),
-                Err(e) => ScreenshotResponse::from((self.request_id, e)),
+                Ok(rgba) => ScreenshotResponse::from((&capture, rgba)),
+                Err(e) => ScreenshotResponse::from((capture.request_id, e)),
             };
-            let _ = ScreenshotDelivered::from((&self.tx, &self.wake, response));
+            let _ = Self::from((&capture.tx, &capture.wake, response));
         });
         unsafe {
             SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
@@ -387,5 +389,6 @@ impl ScreenshotCapture {
                 Some(&*capture_handler),
             );
         }
+        Self
     }
 }

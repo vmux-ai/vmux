@@ -15,13 +15,13 @@ use crate::platform::{
 
 pub(super) struct MacWindow(pub(super) Entity);
 
-impl MacWindow {
-    pub(super) fn order_behind_normal(self) -> bool {
+impl From<MacWindow> for bool {
+    fn from(mac_window: MacWindow) -> Self {
         let Some(mtm) = MainThreadMarker::new() else {
             return false;
         };
         WINIT_WINDOWS.with_borrow(|winit_windows| {
-            let Some(winit_window) = winit_windows.get_window(self.0) else {
+            let Some(winit_window) = winit_windows.get_window(mac_window.0) else {
                 return false;
             };
             let Ok(handle) = winit_window.window_handle() else {
@@ -98,7 +98,7 @@ impl From<WindowFrame> for NSRect {
 impl From<Entity> for WindowFocused {
     fn from(window_entity: Entity) -> Self {
         if DesktopEnvConfig::from(()).background {
-            return Self(MacWindow(window_entity).order_behind_normal());
+            return Self(bool::from(MacWindow(window_entity)));
         }
         let Some(mtm) = MainThreadMarker::new() else {
             return Self(false);

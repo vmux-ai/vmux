@@ -172,67 +172,6 @@ impl Default for WakePolicy {
     }
 }
 
-#[derive(Clone, Copy)]
-struct WakeEvaluation {
-    reactive: ReactiveWakePolicy,
-    background_cef_wake_interval: Duration,
-    min_foreground_cef_wake_interval: Duration,
-}
-
-impl From<WakePolicy> for WakeEvaluation {
-    fn from(policy: WakePolicy) -> Self {
-        Self {
-            reactive: policy.reactive,
-            background_cef_wake_interval: policy.background_cef_wake_interval,
-            min_foreground_cef_wake_interval: policy.min_foreground_cef_wake_interval,
-        }
-    }
-}
-
-impl WakeEvaluation {
-    fn foreground_settings(
-        &self,
-        live_resize: bool,
-        pointer_inside_windowed_page: bool,
-    ) -> WinitSettings {
-        WinitSettings::from(ReactiveWakeRequest {
-            policy: self.reactive,
-            mode: ReactiveWakeMode::Foreground {
-                live_resize,
-                pointer_inside_windowed_page,
-            },
-        })
-    }
-
-    fn hidden(&self) -> WinitSettings {
-        WinitSettings::from(ReactiveWakeRequest {
-            policy: self.reactive,
-            mode: ReactiveWakeMode::Hidden,
-        })
-    }
-
-    fn foreground_cef(&self, refresh_rates: impl IntoIterator<Item = Option<u32>>) -> Duration {
-        let display = windowless_frame_interval_from_refresh_millihertz(
-            refresh_rates.into_iter().flatten().max(),
-        );
-        display.max(self.min_foreground_cef_wake_interval)
-    }
-
-    fn cef(
-        &self,
-        all_hidden: bool,
-        any_visible: bool,
-        any_focused: bool,
-        foreground_interval: Duration,
-    ) -> Duration {
-        if all_hidden || !any_visible || !any_focused {
-            self.background_cef_wake_interval
-        } else {
-            foreground_interval
-        }
-    }
-}
-
 fn sync_winit_power_mode(
     policies: Query<&WakePolicy>,
     mut settings: ResMut<WinitSettings>,
@@ -248,7 +187,6 @@ fn sync_winit_power_mode(
     let Ok(policy) = policies.single() else {
         return;
     };
-    let policy = WakeEvaluation::from(*policy);
     let all_hidden = windows.iter().all(|w| !w.visible);
     let any_visible = windows.iter().any(|w| w.visible);
     let any_focused = windows.iter().any(|w| w.visible && w.focused);
@@ -258,22 +196,35 @@ fn sync_winit_power_mode(
     let pointer_inside_windowed_page = pointers.iter().any(|(window, _, regions)| {
         window.focused && regions.is_some_and(|regions| regions.layout || regions.windowed)
     });
-    let next = if all_hidden {
-        policy.hidden()
+    let mode = if all_hidden {
+        ReactiveWakeMode::Hidden
     } else {
-        policy.foreground_settings(live_resize, pointer_inside_windowed_page)
+        ReactiveWakeMode::Foreground {
+            live_resize,
+            pointer_inside_windowed_page,
+        }
     };
+    let next = WinitSettings::from(ReactiveWakeRequest {
+        policy: policy.reactive,
+        mode,
+    });
     if settings.focused_mode != next.focused_mode || settings.unfocused_mode != next.unfocused_mode
     {
         *settings = next;
     }
     if let Some(cef_policy) = wake_policy {
-        cef_policy.set_min_wake_interval(policy.cef(
-            all_hidden,
-            any_visible,
-            any_focused,
-            policy.foreground_cef(monitors.iter().map(|m| m.refresh_rate_millihertz)),
-        ));
+        let display = windowless_frame_interval_from_refresh_millihertz(
+            monitors
+                .iter()
+                .filter_map(|m| m.refresh_rate_millihertz)
+                .max(),
+        );
+        let interval = if all_hidden || !any_visible || !any_focused {
+            policy.background_cef_wake_interval
+        } else {
+            display.max(policy.min_foreground_cef_wake_interval)
+        };
+        cef_policy.set_min_wake_interval(interval);
     }
 }
 
@@ -562,52 +513,81 @@ mod tests {
         }
     }
 
+    fn eval_power_mode(
+        windows: &[(bool, bool)],
+        live_resize: bool,
+        pointer_in_windowed: bool,
+        refresh_mhz: Option<u32>,
+    ) -> (WinitSettings, Duration) {
+        let mut app = App::new();
+        app.insert_resource(WinitSettings::default())
+            .insert_resource(MessageLoopWake::default())
+            .add_systems(Update, sync_winit_power_mode);
+        app.world_mut().spawn(WakePolicy::default());
+        for &(visible, focused) in windows {
+            app.world_mut().spawn((
+                Window {
+                    visible,
+                    focused,
+                    ..Default::default()
+                },
+                vmux_input::WindowGesture { live_resize },
+                vmux_browser::WindowPointerRegions {
+                    layout: pointer_in_windowed,
+                    windowed: false,
+                },
+            ));
+        }
+        if let Some(hz) = refresh_mhz {
+            app.world_mut().spawn(Monitor {
+                name: None,
+                physical_height: 1080,
+                physical_width: 1920,
+                physical_position: Default::default(),
+                refresh_rate_millihertz: Some(hz),
+                scale_factor: 1.0,
+                video_modes: Vec::new(),
+            });
+        }
+        app.update();
+        let world = app.world();
+        (
+            world.resource::<WinitSettings>().clone(),
+            world.resource::<MessageLoopWake>().min_wake_interval(),
+        )
+    }
+
     #[test]
     fn foreground_power_mode_is_reactive_when_focused() {
-        let control = WakeEvaluation::from(WakePolicy::default());
-        let settings = control.foreground_settings(false, false);
-
-        let UpdateMode::Reactive {
-            wait,
-            react_to_device_events,
-            react_to_user_events,
-            react_to_window_events,
-        } = settings.focused_mode
-        else {
-            panic!(
-                "focused mode must be Reactive, got {:?}",
-                settings.focused_mode
-            );
-        };
-        assert_eq!(wait, Duration::from_secs(1));
-        assert!(react_to_user_events);
+        let (settings, _) = eval_power_mode(&[(true, true)], false, false, None);
+        assert_eq!(
+            settings.focused_mode,
+            UpdateMode::Reactive {
+                wait: Duration::from_secs(1),
+                react_to_device_events: false,
+                react_to_user_events: true,
+                react_to_window_events: true,
+            }
+        );
         assert_eq!(
             settings.unfocused_mode,
             UpdateMode::reactive_low_power(Duration::from_secs(1))
         );
-        assert!(!react_to_device_events);
-        assert!(react_to_window_events);
 
-        let UpdateMode::Reactive {
-            wait: resize_wait,
-            react_to_window_events: resize_window,
-            ..
-        } = control.foreground_settings(true, false).focused_mode
-        else {
-            panic!("focused mode must be Reactive");
-        };
-        assert_eq!(resize_wait, Duration::from_millis(16));
-        assert!(!resize_window);
+        let (resize, _) = eval_power_mode(&[(true, true)], true, false, None);
+        assert!(matches!(
+            resize.focused_mode,
+            UpdateMode::Reactive { wait, react_to_window_events: false, .. } if wait == Duration::from_millis(16)
+        ));
 
-        let layout_hover = control.foreground_settings(false, true);
-        let UpdateMode::Reactive {
-            react_to_window_events: layout_window,
-            ..
-        } = layout_hover.focused_mode
-        else {
-            panic!("focused mode must be Reactive");
-        };
-        assert!(!layout_window);
+        let (layout_hover, _) = eval_power_mode(&[(true, true)], false, true, None);
+        assert!(matches!(
+            layout_hover.focused_mode,
+            UpdateMode::Reactive {
+                react_to_window_events: false,
+                ..
+            }
+        ));
     }
 
     #[cfg(target_os = "macos")]
@@ -665,70 +645,39 @@ mod tests {
 
     #[test]
     fn hidden_power_mode_ignores_stale_window_focus() {
-        let settings = WakeEvaluation::from(WakePolicy::default()).hidden();
-
-        assert_eq!(
-            settings.focused_mode,
-            UpdateMode::reactive_low_power(Duration::from_secs(60))
-        );
-        assert_eq!(
-            settings.unfocused_mode,
-            UpdateMode::reactive_low_power(Duration::from_secs(60))
-        );
+        let (settings, _) = eval_power_mode(&[(false, true)], false, false, None);
+        let expected = UpdateMode::reactive_low_power(Duration::from_secs(60));
+        assert_eq!(settings.focused_mode, expected);
+        assert_eq!(settings.unfocused_mode, expected);
     }
 
     #[test]
     fn cef_wake_policy_uses_the_platform_foreground_cap() {
-        let control = WakeEvaluation::from(WakePolicy::default());
-        assert_eq!(
-            control.foreground_cef([Some(60_000)]),
-            MIN_FOREGROUND_CEF_WAKE_INTERVAL
-        );
-        assert_eq!(
-            control.foreground_cef([Some(144_000)]),
-            MIN_FOREGROUND_CEF_WAKE_INTERVAL,
-            "a faster panel must not make the app wake faster"
-        );
+        let fg = |hz| eval_power_mode(&[(true, true)], false, false, Some(hz)).1;
+        assert_eq!(fg(60_000), MIN_FOREGROUND_CEF_WAKE_INTERVAL);
+        assert_eq!(fg(144_000), MIN_FOREGROUND_CEF_WAKE_INTERVAL);
         #[cfg(target_os = "macos")]
-        assert_eq!(
-            control.foreground_cef([Some(20_000)]),
-            MIN_FOREGROUND_CEF_WAKE_INTERVAL
-        );
+        assert_eq!(fg(20_000), MIN_FOREGROUND_CEF_WAKE_INTERVAL);
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(
-            control.foreground_cef([Some(20_000)]),
-            Duration::from_millis(50)
-        );
-        assert!(control.foreground_cef([Some(2_000)]) > MIN_FOREGROUND_CEF_WAKE_INTERVAL);
-        assert_eq!(
-            control.cef(false, true, true, Duration::from_millis(7)),
-            Duration::from_millis(7)
-        );
+        assert_eq!(fg(20_000), Duration::from_millis(50));
+        assert!(fg(2_000) > MIN_FOREGROUND_CEF_WAKE_INTERVAL);
     }
 
     #[test]
     fn cef_wake_policy_throttles_visible_unfocused() {
         assert_eq!(
-            WakeEvaluation::from(WakePolicy::default()).cef(
-                false,
-                true,
-                false,
-                Duration::from_millis(7)
-            ),
+            eval_power_mode(&[(true, false)], false, false, Some(60_000)).1,
             Duration::from_secs(1)
         );
     }
 
     #[test]
     fn cef_wake_policy_throttles_hidden() {
-        let control = WakeEvaluation::from(WakePolicy::default());
+        let one_s = Duration::from_secs(1);
         assert_eq!(
-            control.cef(false, false, true, Duration::from_millis(7)),
-            Duration::from_secs(1)
+            eval_power_mode(&[(false, true)], false, false, Some(60_000)).1,
+            one_s
         );
-        assert_eq!(
-            control.cef(true, true, true, Duration::from_millis(7)),
-            Duration::from_secs(1)
-        );
+        assert_eq!(eval_power_mode(&[], false, false, Some(60_000)).1, one_s);
     }
 }

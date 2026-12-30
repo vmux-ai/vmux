@@ -44,7 +44,7 @@ fn effects(
         {
             continue;
         }
-        let Some(event) = inbox.mailbox_mut().handles.remove(&request.token) else {
+        let Some(event) = inbox.borrow_mut().handles.remove(&request.token) else {
             continue;
         };
         let Some(mtm) = objc2::MainThreadMarker::new() else {
@@ -129,7 +129,7 @@ fn effects(
             }
         }
     }
-    inbox.mailbox_mut().handles.clear();
+    inbox.borrow_mut().handles.clear();
 }
 
 fn publish(
@@ -145,7 +145,7 @@ fn publish(
     >,
     drags: Query<(), With<PaneDrag>>,
 ) {
-    let mut mailbox = inbox.mailbox_mut();
+    let mut mailbox = inbox.borrow_mut();
     mailbox.captured.clear();
     mailbox.windowed.clear();
     mailbox.layout.clear();
@@ -238,5 +238,5 @@ fn publish_drag_regions(
     inbox: NonSend<WindowInputInbox>,
     drag_regions: Query<&vmux_browser::PublishedWindowDragRegions>,
 ) {
-    inbox.mailbox_mut().drag_regions = drag_regions.iter().next().cloned().unwrap_or_default();
+    inbox.borrow_mut().drag_regions = drag_regions.iter().next().cloned().unwrap_or_default();
 }

@@ -7,6 +7,7 @@ use super::{
     Attempt, CaptureStage, CaptureTimeout, CurrentAttempt, Failure, Phase, StartResponded,
     StopIntent, TimedOut,
 };
+use crate::platform::RecordingControlApplied;
 use crate::recording::ports::CaptureHandle;
 use crate::recording::{
     RecordingCancelRequest, RecordingFinishRequest, RecordingPauseRequest, RecordingResumeRequest,
@@ -90,7 +91,7 @@ fn pause(
     if *phase == Phase::Capturing
         && let Some(handle) = handle
     {
-        handle.0.pause();
+        let _ = RecordingControlApplied::from((&handle.0, true));
         *phase = Phase::Paused;
     }
 }
@@ -117,7 +118,7 @@ fn resume(
     if *phase == Phase::Paused
         && let Some(handle) = handle
     {
-        handle.0.resume();
+        let _ = RecordingControlApplied::from((&handle.0, false));
         *phase = Phase::Capturing;
     }
 }

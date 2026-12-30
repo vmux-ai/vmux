@@ -1,4 +1,5 @@
 use std::env::{self, consts};
+use std::path::Path;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -8,7 +9,7 @@ use bevy_winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
 use vmux_cef::prelude::early_exit_if_subprocess;
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogSpec};
 
-use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
+use crate::launch::{AppIdentityConfig, CefLayoutQuery, CefRuntimeLayout, DesktopRuntimeConfig};
 use crate::platform::{
     AfterPanicHook, BeforePanicHook, DesktopEnvConfig, MediaPermissionPromptOutcome,
     MediaPermissionPromptRequest, ProcessDesktopEnv, WindowAppId, WindowFocused,
@@ -42,7 +43,7 @@ impl From<WindowAppId> for Option<String> {
             override_id: DesktopEnvConfig::from(()).app_id,
             profile_id: None,
         };
-        Some(identity.linux_app_id())
+        Some(String::from(&identity))
     }
 }
 
@@ -101,9 +102,9 @@ fn configure(
         arch: consts::ARCH.to_string(),
         ..Default::default()
     };
-    let layout = query.resolve_linux(|path| path.is_file());
+    let layout = CefRuntimeLayout::from((&query, "linux", Path::is_file));
     let config = DesktopRuntimeConfig {
-        app_id: identity.linux_app_id(),
+        app_id: String::from(&identity),
         cef_runtime_dir: layout.runtime_dir,
         cef_subprocess_exe: layout.subprocess_exe,
         cef_library_search_paths: layout.library_search_paths,

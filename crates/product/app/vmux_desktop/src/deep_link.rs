@@ -70,7 +70,7 @@ fn read_launch_args(mut opened: MessageWriter<ExternalUrlOpened>) {
     let argv = crate::launch::LaunchArgv {
         args: env::args().collect(),
     };
-    for url in argv.deep_links() {
+    for url in Vec::<String>::from(&argv) {
         opened.write(ExternalUrlOpened(url));
     }
 }

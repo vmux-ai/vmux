@@ -11,25 +11,17 @@ use crate::Size;
 
 #[derive(Clone, Copy)]
 pub(crate) struct GifSampling {
-    elapsed_ms: u64,
-    last_sampled_ms: Option<u64>,
-    fps: u32,
+    pub(crate) elapsed_ms: u64,
+    pub(crate) last_sampled_ms: Option<u64>,
+    pub(crate) fps: u32,
 }
 
-impl GifSampling {
-    pub(crate) fn new(elapsed_ms: u64, last_sampled_ms: Option<u64>, fps: u32) -> Self {
-        Self {
-            elapsed_ms,
-            last_sampled_ms,
-            fps,
-        }
-    }
-
-    pub(crate) fn should_sample(&self) -> bool {
-        let interval = (1000 / self.fps.max(1)) as u64;
-        match self.last_sampled_ms {
+impl From<GifSampling> for bool {
+    fn from(sampling: GifSampling) -> Self {
+        let interval = (1000 / sampling.fps.max(1)) as u64;
+        match sampling.last_sampled_ms {
             None => true,
-            Some(last) => self.elapsed_ms.saturating_sub(last) >= interval,
+            Some(last) => sampling.elapsed_ms.saturating_sub(last) >= interval,
         }
     }
 }
@@ -82,16 +74,19 @@ pub(crate) struct GifEncoder {
 }
 
 #[cfg(target_os = "macos")]
-impl GifEncoder {
-    pub(crate) fn run<W: Write>(
-        self,
-        open_writer: impl FnOnce() -> io::Result<W>,
-    ) -> Result<(), String> {
+#[derive(Clone, Copy)]
+pub(crate) struct GifEncoded;
+
+#[cfg(target_os = "macos")]
+impl<W: Write, F: FnOnce() -> io::Result<W>> TryFrom<(GifEncoder, F)> for GifEncoded {
+    type Error = String;
+
+    fn try_from((gif_encoder, open_writer): (GifEncoder, F)) -> Result<Self, Self::Error> {
         let mut open_writer = Some(open_writer);
         let mut encoder: Option<gif::Encoder<W>> = None;
         let mut canvas_size: Option<(u32, u32)> = None;
-        let delay = (100 / self.fps.max(1)) as u16;
-        while let Ok(incoming) = self.rx.recv() {
+        let delay = (100 / gif_encoder.fps.max(1)) as u16;
+        while let Ok(incoming) = gif_encoder.rx.recv() {
             let (rgba, width, height) = (incoming.rgba, incoming.width, incoming.height);
             if width == 0 || height == 0 {
                 continue;
@@ -138,7 +133,7 @@ impl GifEncoder {
                 .write_frame(&frame)
                 .map_err(|error| error.to_string())?;
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -161,8 +156,20 @@ mod tests {
 
     #[test]
     fn gif_sampling_respects_fps() {
-        assert!(GifSampling::new(0, None, 12).should_sample());
-        assert!(!GifSampling::new(40, Some(0), 12).should_sample());
-        assert!(GifSampling::new(90, Some(0), 12).should_sample());
+        assert!(bool::from(GifSampling {
+            elapsed_ms: 0,
+            last_sampled_ms: None,
+            fps: 12,
+        }));
+        assert!(!bool::from(GifSampling {
+            elapsed_ms: 40,
+            last_sampled_ms: Some(0),
+            fps: 12,
+        }));
+        assert!(bool::from(GifSampling {
+            elapsed_ms: 90,
+            last_sampled_ms: Some(0),
+            fps: 12,
+        }));
     }
 }

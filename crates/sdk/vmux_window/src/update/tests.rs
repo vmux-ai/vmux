@@ -20,6 +20,28 @@ fn test_app(config: UpdateConfig, policy: UpdatePolicy) -> (App, Clock) {
     (app, clock)
 }
 
+fn config_with(endpoints: &[(&str, &str)], initial_delay: Option<Duration>) -> UpdateConfig {
+    let mut config = UpdateConfig {
+        current_version: "1.0.0".into(),
+        endpoints: endpoints
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect(),
+        ..Default::default()
+    };
+    if let Some(delay) = initial_delay {
+        config.initial_delay = delay;
+    }
+    config
+}
+
+fn status_with(phase: UpdatePhase) -> UpdateStatus {
+    UpdateStatus {
+        phase,
+        ..Default::default()
+    }
+}
+
 #[test]
 fn default_config_checks_after_launch_and_hourly() {
     let config = UpdateConfig::default();
@@ -30,9 +52,10 @@ fn default_config_checks_after_launch_and_hourly() {
 
 #[test]
 fn endpoint_lookup_ignores_missing_and_empty_channels() {
-    let config = UpdateConfig::new("1.0.0")
-        .with_endpoint("stable", "https://example.com/stable.json")
-        .with_endpoint("empty", "");
+    let config = config_with(
+        &[("stable", "https://example.com/stable.json"), ("empty", "")],
+        None,
+    );
     let lookup = |channel: &str| {
         config
             .endpoints
@@ -48,14 +71,14 @@ fn endpoint_lookup_ignores_missing_and_empty_channels() {
 
 #[test]
 fn manual_update_check_bypasses_auto_check_policy() {
-    let config = UpdateConfig::new("1.0.0").with_endpoint("stable", "https://example.com/u");
+    let config = config_with(&[("stable", "https://example.com/u")], None);
     let policy = UpdatePolicy {
         active_channel: "stable".to_string(),
         auto_check: false,
     };
     let (mut app, _) = test_app(config, policy);
     app.update();
-    assert_eq!(update_status(&mut app), UpdateStatus::idle());
+    assert_eq!(update_status(&mut app), UpdateStatus::default());
 
     app.world_mut()
         .resource_mut::<Messages<CheckUpdatesRequest>>()
@@ -64,14 +87,15 @@ fn manual_update_check_bypasses_auto_check_policy() {
             channel: None,
         });
     app.update();
-    assert_eq!(update_status(&mut app), UpdateStatus::checking());
+    assert_eq!(update_status(&mut app), status_with(UpdatePhase::Checking));
 }
 
 #[test]
 fn automatic_update_check_requires_enabled_policy_and_due_deadline() {
-    let disabled_config = UpdateConfig::new("1.0.0")
-        .with_endpoint("stable", "https://example.com/u")
-        .with_initial_delay(Duration::from_secs(5));
+    let disabled_config = config_with(
+        &[("stable", "https://example.com/u")],
+        Some(Duration::from_secs(5)),
+    );
     let (mut disabled_app, disabled_clock) = test_app(
         disabled_config,
         UpdatePolicy {
@@ -82,33 +106,41 @@ fn automatic_update_check_requires_enabled_policy_and_due_deadline() {
     disabled_app.update();
     disabled_clock.advance(Duration::from_secs(10));
     disabled_app.update();
-    assert_eq!(update_status(&mut disabled_app), UpdateStatus::idle());
+    assert_eq!(update_status(&mut disabled_app), UpdateStatus::default());
 
-    let enabled_config = UpdateConfig::new("1.0.0")
-        .with_endpoint("stable", "https://example.com/u")
-        .with_initial_delay(Duration::from_secs(5));
+    let enabled_config = config_with(
+        &[("stable", "https://example.com/u")],
+        Some(Duration::from_secs(5)),
+    );
     let (mut enabled_app, enabled_clock) = test_app(enabled_config, UpdatePolicy::default());
     enabled_app.update();
-    assert_eq!(update_status(&mut enabled_app), UpdateStatus::idle());
+    assert_eq!(update_status(&mut enabled_app), UpdateStatus::default());
 
     enabled_clock.advance(Duration::from_secs(5));
     enabled_app.update();
     enabled_app.update();
-    assert_eq!(update_status(&mut enabled_app), UpdateStatus::checking());
+    assert_eq!(
+        update_status(&mut enabled_app),
+        status_with(UpdatePhase::Checking)
+    );
 }
 
 #[test]
 fn changing_release_channel_checks_immediately() {
-    let config = UpdateConfig::new("1.0.0")
-        .with_endpoint("stable", "https://example.com/stable")
-        .with_endpoint("preview", "https://example.com/preview");
+    let config = config_with(
+        &[
+            ("stable", "https://example.com/stable"),
+            ("preview", "https://example.com/preview"),
+        ],
+        None,
+    );
     let policy = UpdatePolicy {
         active_channel: "stable".to_string(),
         auto_check: false,
     };
     let (mut app, _) = test_app(config, policy);
     app.update();
-    assert_eq!(update_status(&mut app), UpdateStatus::idle());
+    assert_eq!(update_status(&mut app), UpdateStatus::default());
 
     app.world_mut()
         .query::<&mut UpdatePolicy>()
@@ -116,22 +148,25 @@ fn changing_release_channel_checks_immediately() {
         .expect("single UpdatePolicy")
         .active_channel = "preview".to_string();
     app.update();
-    assert_eq!(update_status(&mut app), UpdateStatus::checking());
+    assert_eq!(update_status(&mut app), status_with(UpdatePhase::Checking));
 }
 
 #[test]
 fn missing_endpoint_marks_status_unavailable() {
-    let config = UpdateConfig::new("1.0.0").with_endpoint("stable", "");
+    let config = config_with(&[("stable", "")], None);
     let (mut app, _) = test_app(config, UpdatePolicy::default());
 
     app.update();
 
-    assert_eq!(update_status(&mut app), UpdateStatus::unavailable());
+    assert_eq!(
+        update_status(&mut app),
+        status_with(UpdatePhase::Unavailable)
+    );
 }
 
 #[test]
 fn progress_and_completion_channels_drive_status_transitions() {
-    let config = UpdateConfig::new("1.0.0").with_endpoint("stable", "https://example.com/u");
+    let config = config_with(&[("stable", "https://example.com/u")], None);
     let policy = UpdatePolicy {
         active_channel: "stable".to_string(),
         auto_check: false,
@@ -139,19 +174,21 @@ fn progress_and_completion_channels_drive_status_transitions() {
     let (mut app, _) = test_app(config, policy);
     app.update();
 
+    let downloading = UpdateStatus {
+        phase: UpdatePhase::Downloading,
+        version: Some("2.0.0".into()),
+        downloaded: 50,
+        total: 100,
+        error: None,
+    };
     {
         let mut query = app.world_mut().query::<&mut UpdateChecker>();
         let mut checker = query.single_mut(app.world_mut()).unwrap();
         checker.in_flight = true;
-        let _ = checker
-            .sender
-            .send(UpdateStatus::downloading("2.0.0".into(), 50, 100));
+        let _ = checker.sender.send(downloading.clone());
     }
     app.update();
-    assert_eq!(
-        update_status(&mut app),
-        UpdateStatus::downloading("2.0.0".into(), 50, 100)
-    );
+    assert_eq!(update_status(&mut app), downloading);
 
     {
         let entity = app
@@ -160,9 +197,11 @@ fn progress_and_completion_channels_drive_status_transitions() {
             .single(app.world())
             .unwrap();
         let checker = app.world().get::<UpdateChecker>(entity).unwrap();
-        let _ = checker
-            .sender
-            .send(UpdateStatus::installing("2.0.0".into()));
+        let _ = checker.sender.send(UpdateStatus {
+            phase: UpdatePhase::Installing,
+            version: Some("2.0.0".into()),
+            ..Default::default()
+        });
         app.world_mut()
             .entity_mut(entity)
             .insert(InstallOutcome("2.0.0".into()));
@@ -170,7 +209,11 @@ fn progress_and_completion_channels_drive_status_transitions() {
     app.update();
     assert_eq!(
         update_status(&mut app),
-        UpdateStatus::ready_to_restart("2.0.0".into())
+        UpdateStatus {
+            phase: UpdatePhase::ReadyToRestart,
+            version: Some("2.0.0".into()),
+            ..Default::default()
+        }
     );
     let mut query = app.world_mut().query::<&UpdateChecker>();
     let checker = query.single(app.world()).unwrap();
@@ -180,7 +223,7 @@ fn progress_and_completion_channels_drive_status_transitions() {
 
 #[test]
 fn failure_and_up_to_date_clear_in_flight_without_marking_done() {
-    let config = UpdateConfig::new("1.0.0").with_endpoint("stable", "https://example.com/u");
+    let config = config_with(&[("stable", "https://example.com/u")], None);
     let policy = UpdatePolicy {
         active_channel: "stable".to_string(),
         auto_check: false,
@@ -208,7 +251,7 @@ fn failure_and_up_to_date_clear_in_flight_without_marking_done() {
         ));
     }
     app.update();
-    assert_eq!(update_status(&mut app), UpdateStatus::up_to_date());
+    assert_eq!(update_status(&mut app), status_with(UpdatePhase::UpToDate));
 
     {
         app.world_mut()
@@ -222,7 +265,11 @@ fn failure_and_up_to_date_clear_in_flight_without_marking_done() {
     app.update();
     assert_eq!(
         update_status(&mut app),
-        UpdateStatus::failed("network down".into())
+        UpdateStatus {
+            phase: UpdatePhase::Failed,
+            error: Some("network down".into()),
+            ..Default::default()
+        }
     );
     let mut query = app.world_mut().query::<&UpdateChecker>();
     let checker = query.single(app.world()).unwrap();
@@ -232,9 +279,10 @@ fn failure_and_up_to_date_clear_in_flight_without_marking_done() {
 
 #[test]
 fn automatic_poll_arms_deadline_only_when_enabled() {
-    let config = UpdateConfig::new("1.0.0")
-        .with_endpoint("stable", "https://example.com/u")
-        .with_initial_delay(Duration::from_secs(5));
+    let config = config_with(
+        &[("stable", "https://example.com/u")],
+        Some(Duration::from_secs(5)),
+    );
     let (mut app, clock) = test_app(config, UpdatePolicy::default());
 
     app.update();
@@ -256,9 +304,10 @@ fn automatic_poll_arms_deadline_only_when_enabled() {
 
 #[test]
 fn channel_change_resets_done_and_force_request_checks_override_channel() {
-    let config = UpdateConfig::new("1.0.0")
-        .with_endpoint("stable", "https://example.com/stable")
-        .with_endpoint("preview", "");
+    let config = config_with(
+        &[("stable", "https://example.com/stable"), ("preview", "")],
+        None,
+    );
     let policy = UpdatePolicy {
         active_channel: "stable".to_string(),
         auto_check: false,
@@ -278,16 +327,20 @@ fn channel_change_resets_done_and_force_request_checks_override_channel() {
             channel: Some("preview".into()),
         });
     app.update();
-    assert_eq!(update_status(&mut app), UpdateStatus::unavailable());
+    assert_eq!(
+        update_status(&mut app),
+        status_with(UpdatePhase::Unavailable)
+    );
     let mut query = app.world_mut().query::<&UpdateChecker>();
     assert!(!query.single(app.world()).unwrap().done);
 }
 
 #[test]
 fn channel_change_during_in_flight_check_survives_install_completion() {
-    let config = UpdateConfig::new("1.0.0")
-        .with_endpoint("stable", "https://example.com/stable")
-        .with_endpoint("preview", "");
+    let config = config_with(
+        &[("stable", "https://example.com/stable"), ("preview", "")],
+        None,
+    );
     let policy = UpdatePolicy {
         active_channel: "stable".to_string(),
         auto_check: false,
@@ -319,7 +372,10 @@ fn channel_change_during_in_flight_check_survives_install_completion() {
     }
     app.update();
 
-    assert_eq!(update_status(&mut app), UpdateStatus::unavailable());
+    assert_eq!(
+        update_status(&mut app),
+        status_with(UpdatePhase::Unavailable)
+    );
     let mut query = app.world_mut().query::<&UpdateChecker>();
     let checker = query.single(app.world()).unwrap();
     assert!(!checker.done);

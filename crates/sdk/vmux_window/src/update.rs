@@ -130,35 +130,6 @@ impl Default for UpdateConfig {
     }
 }
 
-impl UpdateConfig {
-    pub fn new(current_version: impl Into<String>) -> Self {
-        Self {
-            current_version: current_version.into(),
-            ..Self::default()
-        }
-    }
-
-    pub fn with_endpoint(mut self, channel: impl Into<String>, url: impl Into<String>) -> Self {
-        self.endpoints.insert(channel.into(), url.into());
-        self
-    }
-
-    pub fn with_pubkey(mut self, pubkey: impl Into<String>) -> Self {
-        self.pubkey = pubkey.into();
-        self
-    }
-
-    pub fn with_initial_delay(mut self, initial_delay: Duration) -> Self {
-        self.initial_delay = initial_delay;
-        self
-    }
-
-    pub fn with_poll_interval(mut self, poll_interval: Duration) -> Self {
-        self.poll_interval = poll_interval;
-        self
-    }
-}
-
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct UpdatePolicy {
     pub active_channel: String,
@@ -194,67 +165,6 @@ pub struct UpdateStatus {
     pub downloaded: u64,
     pub total: u64,
     pub error: Option<String>,
-}
-
-impl UpdateStatus {
-    pub fn idle() -> Self {
-        Self::default()
-    }
-
-    pub fn checking() -> Self {
-        Self {
-            phase: UpdatePhase::Checking,
-            ..Self::default()
-        }
-    }
-
-    pub fn downloading(version: String, downloaded: u64, total: u64) -> Self {
-        Self {
-            phase: UpdatePhase::Downloading,
-            version: Some(version),
-            downloaded,
-            total,
-            error: None,
-        }
-    }
-
-    pub fn installing(version: String) -> Self {
-        Self {
-            phase: UpdatePhase::Installing,
-            version: Some(version),
-            ..Self::default()
-        }
-    }
-
-    pub fn ready_to_restart(version: String) -> Self {
-        Self {
-            phase: UpdatePhase::ReadyToRestart,
-            version: Some(version),
-            ..Self::default()
-        }
-    }
-
-    pub fn up_to_date() -> Self {
-        Self {
-            phase: UpdatePhase::UpToDate,
-            ..Self::default()
-        }
-    }
-
-    pub fn failed(error: String) -> Self {
-        Self {
-            phase: UpdatePhase::Failed,
-            error: Some(error),
-            ..Self::default()
-        }
-    }
-
-    pub fn unavailable() -> Self {
-        Self {
-            phase: UpdatePhase::Unavailable,
-            ..Self::default()
-        }
-    }
 }
 
 struct UpdatePollDeadline;

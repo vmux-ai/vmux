@@ -7,7 +7,8 @@ use vmux_browser::{DragPointQuery, PublishedWindowDragRegions};
 use vmux_input::{PointerCapture, PointerState, PointerTransition, WindowGesture};
 
 use super::super::window_interaction::{
-    TitlebarClick, TitlebarClicks, WindowFrame, WindowResizeDrag, WindowTitlebarGesture, WindowZoom,
+    ResizeEdges, TitlebarClick, TitlebarClickCount, TitlebarClicks, WindowFrame, WindowResizeDrag,
+    WindowTitlebarGesture, WindowZoom,
 };
 use super::plugin::{
     WindowEffect, WindowGestureFinished, WindowInput, WindowInputKind, WindowInputPhase,
@@ -27,12 +28,13 @@ impl TryFrom<&WindowInput> for WindowResizeDrag {
     type Error = ();
 
     fn try_from(input: &WindowInput) -> Result<Self, Self::Error> {
-        let edges = input.frame.resize_edges(
+        let edges = ResizeEdges::from((
+            input.frame,
             input.cursor.x as f64,
             input.cursor.y as f64,
             WindowFrame::GRIP_PX,
-        );
-        if input.fullscreen || !edges.any() {
+        ));
+        if input.fullscreen || !bool::from(edges) {
             return Err(());
         }
         Ok(Self {
@@ -110,10 +112,11 @@ fn gestures(
                     x: input.position.x,
                     y: input.position.y,
                 };
-                let count = click.count_in(&mut w.clicks.0, input.interval, 8.0);
-                let kind = WindowTitlebarGesture::resolve(count, input.preference.as_deref());
+                let count =
+                    TitlebarClickCount::from((click, &mut w.clicks.0, input.interval, 8.0)).0;
+                let kind = WindowTitlebarGesture::from((count, input.preference.as_deref()));
                 let frame = (kind == WindowTitlebarGesture::Zoom)
-                    .then(|| WindowFrame::toggle_zoom(input.frame, input.screen, &mut w.zoom.0));
+                    .then(|| WindowFrame::from((input.frame, input.screen, &mut w.zoom.0)));
                 w.capture.claim.claim(input.window, MouseButton::Left);
                 w.capture.consumed.extend(token);
                 if kind == WindowTitlebarGesture::Drag {
@@ -132,13 +135,14 @@ fn gestures(
                     w.native_drag.0 = None;
                 }
                 if w.resize.active {
-                    let frame = w.resize.frame.resized(
+                    let frame = WindowFrame::from((
+                        w.resize.frame,
                         w.resize.edges,
                         input.cursor.x as f64 - w.resize.cursor_x,
                         input.cursor.y as f64 - w.resize.cursor_y,
                         w.resize.min_width,
                         w.resize.min_height,
-                    );
+                    ));
                     if up {
                         w.resize.active = false;
                         w.capture.claim.release(MouseButton::Left);

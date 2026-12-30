@@ -6,48 +6,43 @@ use crate::DesktopPlatformPlugin;
 
 #[test]
 fn windows_aumid_defaults_and_sanitizes_overrides_and_profiles() {
-    assert_eq!(AppIdentityConfig::default().windows_aumid(), DEFAULT_APP_ID);
+    assert_eq!(String::from(&AppIdentityConfig::default()), DEFAULT_APP_ID);
     assert_eq!(
-        AppIdentityConfig {
+        String::from(&AppIdentityConfig {
             override_id: None,
             profile_id: Some("personal".to_string()),
-        }
-        .windows_aumid(),
+        }),
         "ai.vmux.Vmux"
     );
     assert_eq!(
-        AppIdentityConfig {
+        String::from(&AppIdentityConfig {
             override_id: None,
             profile_id: Some("work-team".to_string()),
-        }
-        .windows_aumid(),
+        }),
         "ai.vmux.Vmux.work-team"
     );
     assert_eq!(
-        AppIdentityConfig {
+        String::from(&AppIdentityConfig {
             override_id: Some("  ..ai.vmux..Custom App\n.. ".to_string()),
             profile_id: Some("ignored".to_string()),
-        }
-        .windows_aumid(),
+        }),
         "ai.vmux.CustomApp"
     );
     assert_eq!(
-        AppIdentityConfig {
+        String::from(&AppIdentityConfig {
             override_id: Some("   ...   ".to_string()),
             profile_id: None,
-        }
-        .windows_aumid(),
+        }),
         DEFAULT_APP_ID
     );
-    let oversized = AppIdentityConfig {
+    let oversized = String::from(&AppIdentityConfig {
         override_id: Some(format!("{}.tail", "a".repeat(WINDOWS_MAX_AUMID_LEN))),
         profile_id: None,
-    }
-    .windows_aumid();
+    });
     assert!(oversized.len() <= WINDOWS_MAX_AUMID_LEN);
     assert!(!oversized.ends_with('.'));
 
-    let wide = AppIdentityConfig::default().windows_aumid_wide();
+    let wide = Vec::<u16>::from(&AppIdentityConfig::default());
     assert_eq!(wide.last(), Some(&0));
     assert_eq!(
         String::from_utf16(&wide[..wide.len() - 1]).unwrap(),
@@ -57,29 +52,26 @@ fn windows_aumid_defaults_and_sanitizes_overrides_and_profiles() {
 
 #[test]
 fn linux_app_id_normalizes_reverse_dns_identifiers() {
-    assert_eq!(AppIdentityConfig::default().linux_app_id(), DEFAULT_APP_ID);
+    assert_eq!(String::from(&AppIdentityConfig::default()), DEFAULT_APP_ID);
     assert_eq!(
-        AppIdentityConfig {
+        String::from(&AppIdentityConfig {
             override_id: Some("ai.vmux.Vmux-Dev".to_string()),
             profile_id: None,
-        }
-        .linux_app_id(),
+        }),
         "ai.vmux.Vmux-Dev"
     );
     assert_eq!(
-        AppIdentityConfig {
+        String::from(&AppIdentityConfig {
             override_id: Some("  \t..ai..vmux.App\r\n.. ".to_string()),
             profile_id: None,
-        }
-        .linux_app_id(),
+        }),
         "ai.vmux.App"
     );
     assert_eq!(
-        AppIdentityConfig {
+        String::from(&AppIdentityConfig {
             override_id: Some("\0\n  ".to_string()),
             profile_id: None,
-        }
-        .linux_app_id(),
+        }),
         DEFAULT_APP_ID
     );
 }
@@ -102,9 +94,9 @@ fn launch_argv_extracts_cli_deep_links_across_forms_and_rejects_subprocesses() {
             "vmux://vm/docker/containers".to_string(),
         ],
     };
-    assert!(!argv.is_cef_subprocess());
+    assert!(!bool::from(&argv));
     assert_eq!(
-        argv.deep_links(),
+        Vec::<String>::from(&argv),
         vec![
             "vmux://run?prompt=hello".to_string(),
             "VMUX://open?url=https://vmux.ai".to_string(),
@@ -120,8 +112,8 @@ fn launch_argv_extracts_cli_deep_links_across_forms_and_rejects_subprocesses() {
             "vmux://run?prompt=should-not-emit".to_string(),
         ],
     };
-    assert!(subprocess.is_cef_subprocess());
-    assert!(subprocess.deep_links().is_empty());
+    assert!(bool::from(&subprocess));
+    assert!(Vec::<String>::from(&subprocess).is_empty());
 }
 
 #[test]
@@ -139,7 +131,7 @@ fn windows_cef_layout_discovers_runtime_and_helper_in_priority_order() {
         arch: "x86_64".to_string(),
         ..Default::default()
     };
-    let layout = query.resolve_windows(|path| files.contains(path));
+    let layout = CefRuntimeLayout::from((&query, "windows", |path: &Path| files.contains(path)));
     assert_eq!(layout.runtime_dir, Some(explicit_dir.clone()));
     assert_eq!(layout.subprocess_exe, Some(helper));
     assert_eq!(layout.library_search_paths.first(), Some(&explicit_dir));
@@ -153,7 +145,9 @@ fn windows_cef_layout_discovers_runtime_and_helper_in_priority_order() {
         arch: "aarch64".to_string(),
         ..Default::default()
     };
-    let arm_layout = arm_query.resolve_windows(|path| fallback_files.contains(path));
+    let arm_layout = CefRuntimeLayout::from((&arm_query, "windows", |path: &Path| {
+        fallback_files.contains(path)
+    }));
     assert_eq!(
         arm_layout.runtime_dir,
         Some(PathBuf::from("/opt/vmux/cef_windows_arm64"))
@@ -166,7 +160,9 @@ fn windows_cef_layout_discovers_runtime_and_helper_in_priority_order() {
 
     let local_app_dll = PathBuf::from("/Users/alice/AppData/Local/Vmux/cef/libcef.dll");
     let local_files: HashSet<PathBuf> = [local_app_dll].into_iter().collect();
-    let local_layout = arm_query.resolve_windows(|path| local_files.contains(path));
+    let local_layout = CefRuntimeLayout::from((&arm_query, "windows", |path: &Path| {
+        local_files.contains(path)
+    }));
     assert_eq!(
         local_layout.runtime_dir,
         Some(PathBuf::from("/Users/alice/AppData/Local/Vmux/cef"))
@@ -190,20 +186,22 @@ fn linux_cef_layout_discovers_ld_library_path_sibling_arch_and_xdg_data_home() {
         arch: "x86_64".to_string(),
         ..Default::default()
     };
-    let layout = query.resolve_linux(|path| ld_files.contains(path));
+    let layout = CefRuntimeLayout::from((&query, "linux", |path: &Path| ld_files.contains(path)));
     assert_eq!(layout.runtime_dir, Some(ld_dir.clone()));
     assert_eq!(layout.subprocess_exe, Some(helper));
     assert_eq!(layout.library_search_paths.first(), Some(&ld_dir));
 
     let arch_dir = PathBuf::from("/usr/lib/vmux/cef_linux_x86_64");
     let arch_files: HashSet<PathBuf> = [arch_dir.join("libcef.so")].into_iter().collect();
-    let arch_layout = query.resolve_linux(|path| arch_files.contains(path));
+    let arch_layout =
+        CefRuntimeLayout::from((&query, "linux", |path: &Path| arch_files.contains(path)));
     assert_eq!(arch_layout.runtime_dir, Some(arch_dir));
     assert_eq!(arch_layout.subprocess_exe, Some(exe.clone()));
 
     let xdg_dir = PathBuf::from("/home/alice/.xdg-data/vmux/cef");
     let xdg_files: HashSet<PathBuf> = [xdg_dir.join("libcef.so")].into_iter().collect();
-    let xdg_layout = query.resolve_linux(|path| xdg_files.contains(path));
+    let xdg_layout =
+        CefRuntimeLayout::from((&query, "linux", |path: &Path| xdg_files.contains(path)));
     assert_eq!(xdg_layout.runtime_dir, Some(xdg_dir));
 
     let relative_xdg_query = CefLayoutQuery {
@@ -215,7 +213,9 @@ fn linux_cef_layout_discovers_ld_library_path_sibling_arch_and_xdg_data_home() {
     };
     let home_dir = PathBuf::from("/home/alice/.local/share/vmux/cef");
     let home_files: HashSet<PathBuf> = [home_dir.join("libcef.so")].into_iter().collect();
-    let home_layout = relative_xdg_query.resolve_linux(|path| home_files.contains(path));
+    let home_layout = CefRuntimeLayout::from((&relative_xdg_query, "linux", |path: &Path| {
+        home_files.contains(path)
+    }));
     assert_eq!(home_layout.runtime_dir, Some(home_dir));
 }
 

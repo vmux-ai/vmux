@@ -139,13 +139,12 @@ impl TryFrom<RelaunchRequest<'_>> for SpawnedRelaunch {
     type Error = String;
 
     fn try_from(request: RelaunchRequest<'_>) -> Result<Self, Self::Error> {
-        UnixRelaunch {
+        <()>::try_from(UnixRelaunch {
             exe: request.exe,
             profile: request.profile,
             data_dir: request.data_dir,
             dyld_library_path: request.dyld_library_path,
-        }
-        .spawn()?;
+        })?;
         Ok(Self(()))
     }
 }
@@ -156,13 +155,10 @@ where
     F: FnOnce() + Send + 'static,
 {
     fn from(request: ShutdownSignalRequest<F>) -> Self {
-        Self(Box::pin(
-            UnixShutdownSignal {
-                sender: request.sender,
-                wake: request.wake,
-            }
-            .run(),
-        ))
+        Self::from(UnixShutdownSignal {
+            sender: request.sender,
+            wake: request.wake,
+        })
     }
 }
 

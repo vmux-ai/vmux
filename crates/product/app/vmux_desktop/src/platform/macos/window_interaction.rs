@@ -10,55 +10,63 @@ pub(super) struct WindowFrame {
 
 impl WindowFrame {
     pub(super) const GRIP_PX: f64 = 8.0;
+}
 
-    pub(super) fn resize_edges(self, cursor_x: f64, cursor_y: f64, grip: f64) -> ResizeEdges {
-        let right = self.x + self.width;
-        let top = self.y + self.height;
-        let within_x = cursor_x >= self.x - grip && cursor_x <= right + grip;
-        let within_y = cursor_y >= self.y - grip && cursor_y <= top + grip;
-        ResizeEdges {
-            left: within_y && (cursor_x - self.x).abs() <= grip,
+impl From<(WindowFrame, f64, f64, f64)> for ResizeEdges {
+    fn from((frame, cursor_x, cursor_y, grip): (WindowFrame, f64, f64, f64)) -> Self {
+        let right = frame.x + frame.width;
+        let top = frame.y + frame.height;
+        let within_x = cursor_x >= frame.x - grip && cursor_x <= right + grip;
+        let within_y = cursor_y >= frame.y - grip && cursor_y <= top + grip;
+        Self {
+            left: within_y && (cursor_x - frame.x).abs() <= grip,
             right: within_y && (cursor_x - right).abs() <= grip,
-            bottom: within_x && (cursor_y - self.y).abs() <= grip,
+            bottom: within_x && (cursor_y - frame.y).abs() <= grip,
             top: within_x && (cursor_y - top).abs() <= grip,
         }
     }
+}
 
-    pub(super) fn resized(
-        self,
-        edges: ResizeEdges,
-        delta_x: f64,
-        delta_y: f64,
-        min_width: f64,
-        min_height: f64,
+impl From<(WindowFrame, ResizeEdges, f64, f64, f64, f64)> for WindowFrame {
+    fn from(
+        (origin, edges, delta_x, delta_y, min_width, min_height): (
+            WindowFrame,
+            ResizeEdges,
+            f64,
+            f64,
+            f64,
+            f64,
+        ),
     ) -> Self {
-        let mut frame = self;
+        let mut frame = origin;
         if edges.left {
-            let right = self.x + self.width;
-            frame.x = self.x + delta_x;
-            frame.width = self.width - delta_x;
+            let right = origin.x + origin.width;
+            frame.x = origin.x + delta_x;
+            frame.width = origin.width - delta_x;
             if frame.width < min_width {
                 frame.width = min_width;
                 frame.x = right - min_width;
             }
         } else if edges.right {
-            frame.width = (self.width + delta_x).max(min_width);
+            frame.width = (origin.width + delta_x).max(min_width);
         }
         if edges.bottom {
-            let top = self.y + self.height;
-            frame.y = self.y + delta_y;
-            frame.height = self.height - delta_y;
+            let top = origin.y + origin.height;
+            frame.y = origin.y + delta_y;
+            frame.height = origin.height - delta_y;
             if frame.height < min_height {
                 frame.height = min_height;
                 frame.y = top - min_height;
             }
         } else if edges.top {
-            frame.height = (self.height + delta_y).max(min_height);
+            frame.height = (origin.height + delta_y).max(min_height);
         }
         frame
     }
+}
 
-    pub(super) fn toggle_zoom(current: Self, zoomed: Self, slot: &mut Option<Self>) -> Self {
+impl From<(WindowFrame, WindowFrame, &mut Option<WindowFrame>)> for WindowFrame {
+    fn from((current, zoomed, slot): (WindowFrame, WindowFrame, &mut Option<WindowFrame>)) -> Self {
         let slop = 1.0_f64;
         let matches = (current.x - zoomed.x).abs() <= slop
             && (current.y - zoomed.y).abs() <= slop
@@ -83,9 +91,9 @@ pub(super) struct ResizeEdges {
     pub(super) top: bool,
 }
 
-impl ResizeEdges {
-    pub(super) fn any(self) -> bool {
-        self.left || self.right || self.bottom || self.top
+impl From<ResizeEdges> for bool {
+    fn from(edges: ResizeEdges) -> Self {
+        edges.left || edges.right || edges.bottom || edges.top
     }
 }
 
@@ -108,8 +116,8 @@ pub(super) enum WindowTitlebarGesture {
     Ignore,
 }
 
-impl WindowTitlebarGesture {
-    pub(super) fn resolve(click_count: isize, double_click_action: Option<&str>) -> Self {
+impl From<(isize, Option<&str>)> for WindowTitlebarGesture {
+    fn from((click_count, double_click_action): (isize, Option<&str>)) -> Self {
         if click_count < 2 {
             return Self::Drag;
         }
@@ -119,23 +127,36 @@ impl WindowTitlebarGesture {
             _ => Self::Zoom,
         }
     }
+}
 
-    pub(super) fn motion_should_wake(
-        dragging: bool,
-        over_windowed_page: bool,
-        was_over_windowed_page: bool,
-        key_window: bool,
-        page_changed: bool,
-    ) -> bool {
-        dragging || page_changed || !over_windowed_page || !was_over_windowed_page || !key_window
+#[derive(Clone, Copy)]
+pub(super) struct InputShouldWake(pub(super) bool);
+
+impl From<(bool, bool, bool, bool, bool)> for InputShouldWake {
+    fn from(
+        (dragging, over_windowed_page, was_over_windowed_page, key_window, page_changed): (
+            bool,
+            bool,
+            bool,
+            bool,
+            bool,
+        ),
+    ) -> Self {
+        Self(
+            dragging
+                || page_changed
+                || !over_windowed_page
+                || !was_over_windowed_page
+                || !key_window,
+        )
     }
+}
 
-    pub(super) fn scroll_should_wake(
-        layout_pointer_inside: bool,
-        sampled_over_windowed_page: bool,
-        native_webview: bool,
-    ) -> bool {
-        !native_webview && (layout_pointer_inside || !sampled_over_windowed_page)
+impl From<(bool, bool, bool)> for InputShouldWake {
+    fn from(
+        (layout_pointer_inside, sampled_over_windowed_page, native_webview): (bool, bool, bool),
+    ) -> Self {
+        Self(!native_webview && (layout_pointer_inside || !sampled_over_windowed_page))
     }
 }
 
@@ -146,22 +167,27 @@ pub(super) struct TitlebarClick {
     pub(super) y: f32,
 }
 
-impl TitlebarClick {
-    pub(super) fn count_in(self, slot: &mut Option<Self>, interval: f64, slop_px: f32) -> isize {
+#[derive(Clone, Copy)]
+pub(super) struct TitlebarClickCount(pub(super) isize);
+
+impl From<(TitlebarClick, &mut Option<TitlebarClick>, f64, f32)> for TitlebarClickCount {
+    fn from(
+        (click, slot, interval, slop_px): (TitlebarClick, &mut Option<TitlebarClick>, f64, f32),
+    ) -> Self {
         let Some(earlier) = *slot else {
-            *slot = Some(self);
-            return 1;
+            *slot = Some(click);
+            return Self(1);
         };
-        let repeats = self.at >= earlier.at
-            && self.at - earlier.at <= interval
-            && (self.x - earlier.x).abs() <= slop_px
-            && (self.y - earlier.y).abs() <= slop_px;
+        let repeats = click.at >= earlier.at
+            && click.at - earlier.at <= interval
+            && (click.x - earlier.x).abs() <= slop_px
+            && (click.y - earlier.y).abs() <= slop_px;
         if !repeats {
-            *slot = Some(self);
-            return 1;
+            *slot = Some(click);
+            return Self(1);
         }
         *slot = None;
-        2
+        Self(2)
     }
 }
 
@@ -177,23 +203,15 @@ mod tests {
 
     #[test]
     fn native_pane_drag_wakes_while_ordinary_pointer_motion_stays_asleep() {
-        assert!(WindowTitlebarGesture::motion_should_wake(
-            true, true, true, true, false
-        ));
-        assert!(!WindowTitlebarGesture::motion_should_wake(
-            false, true, true, true, false
-        ));
-        assert!(WindowTitlebarGesture::motion_should_wake(
-            false, true, true, true, true
-        ));
+        assert!(InputShouldWake::from((true, true, true, true, false)).0);
+        assert!(!InputShouldWake::from((false, true, true, true, false)).0);
+        assert!(InputShouldWake::from((false, true, true, true, true)).0);
         for (over, previous, key) in [
             (false, true, true),
             (true, false, true),
             (true, true, false),
         ] {
-            assert!(WindowTitlebarGesture::motion_should_wake(
-                false, over, previous, key, false
-            ));
+            assert!(InputShouldWake::from((false, over, previous, key, false)).0);
         }
     }
 
@@ -207,7 +225,7 @@ mod tests {
         };
 
         assert_eq!(
-            frame.resize_edges(100.0, 100.0, 8.0),
+            ResizeEdges::from((frame, 100.0, 100.0, 8.0)),
             ResizeEdges {
                 left: true,
                 bottom: true,
@@ -215,7 +233,7 @@ mod tests {
             }
         );
         assert_eq!(
-            frame.resize_edges(900.0, 700.0, 8.0),
+            ResizeEdges::from((frame, 900.0, 700.0, 8.0)),
             ResizeEdges {
                 right: true,
                 top: true,
@@ -223,13 +241,13 @@ mod tests {
             }
         );
         assert_eq!(
-            frame.resize_edges(500.0, 100.0, 8.0),
+            ResizeEdges::from((frame, 500.0, 100.0, 8.0)),
             ResizeEdges {
                 bottom: true,
                 ..Default::default()
             }
         );
-        assert!(!frame.resize_edges(500.0, 400.0, 8.0).any());
+        assert!(!bool::from(ResizeEdges::from((frame, 500.0, 400.0, 8.0))));
     }
 
     #[test]
@@ -247,7 +265,7 @@ mod tests {
         };
 
         assert_eq!(
-            frame.resized(edges, 50.0, 50.0, 200.0, 120.0),
+            WindowFrame::from((frame, edges, 50.0, 50.0, 200.0, 120.0)),
             WindowFrame {
                 x: 150.0,
                 y: 150.0,
@@ -256,7 +274,7 @@ mod tests {
             }
         );
         assert_eq!(
-            frame.resized(edges, 750.0, 550.0, 200.0, 120.0),
+            WindowFrame::from((frame, edges, 750.0, 550.0, 200.0, 120.0)),
             WindowFrame {
                 x: 700.0,
                 y: 580.0,
@@ -278,10 +296,7 @@ mod tests {
             (true, false, true, false),
             (true, true, true, false),
         ] {
-            assert_eq!(
-                WindowTitlebarGesture::scroll_should_wake(layout, windowed, native),
-                wake
-            );
+            assert_eq!(InputShouldWake::from((layout, windowed, native)).0, wake);
         }
     }
 
@@ -301,9 +316,9 @@ mod tests {
         let third = TitlebarClick { at: 10.3, ..again };
 
         let counts = [
-            first.count_in(&mut clicks, 0.5, 8.0),
-            again.count_in(&mut clicks, 0.5, 8.0),
-            third.count_in(&mut clicks, 0.5, 8.0),
+            TitlebarClickCount::from((first, &mut clicks, 0.5, 8.0)).0,
+            TitlebarClickCount::from((again, &mut clicks, 0.5, 8.0)).0,
+            TitlebarClickCount::from((third, &mut clicks, 0.5, 8.0)).0,
         ];
 
         assert_eq!(counts, [1, 2, 1]);
@@ -317,21 +332,26 @@ mod tests {
             y: 20.0,
         };
         let mut late = None;
-        first.count_in(&mut late, 0.5, 8.0);
+        let _ = TitlebarClickCount::from((first, &mut late, 0.5, 8.0));
         assert_eq!(
-            TitlebarClick { at: 10.9, ..first }.count_in(&mut late, 0.5, 8.0),
+            TitlebarClickCount::from((TitlebarClick { at: 10.9, ..first }, &mut late, 0.5, 8.0)).0,
             1
         );
 
         let mut far = None;
-        first.count_in(&mut far, 0.5, 8.0);
+        let _ = TitlebarClickCount::from((first, &mut far, 0.5, 8.0));
         assert_eq!(
-            TitlebarClick {
-                at: 10.2,
-                x: 440.0,
-                ..first
-            }
-            .count_in(&mut far, 0.5, 8.0),
+            TitlebarClickCount::from((
+                TitlebarClick {
+                    at: 10.2,
+                    x: 440.0,
+                    ..first
+                },
+                &mut far,
+                0.5,
+                8.0
+            ))
+            .0,
             1
         );
     }
@@ -339,23 +359,23 @@ mod tests {
     #[test]
     fn a_second_click_on_the_titlebar_follows_the_system_double_click_action() {
         assert_eq!(
-            WindowTitlebarGesture::resolve(1, Some("Minimize")),
+            WindowTitlebarGesture::from((1, Some("Minimize"))),
             WindowTitlebarGesture::Drag
         );
         assert_eq!(
-            WindowTitlebarGesture::resolve(2, Some("Minimize")),
+            WindowTitlebarGesture::from((2, Some("Minimize"))),
             WindowTitlebarGesture::Miniaturize
         );
         assert_eq!(
-            WindowTitlebarGesture::resolve(2, Some("None")),
+            WindowTitlebarGesture::from((2, Some("None"))),
             WindowTitlebarGesture::Ignore
         );
         assert_eq!(
-            WindowTitlebarGesture::resolve(2, Some("Maximize")),
+            WindowTitlebarGesture::from((2, Some("Maximize"))),
             WindowTitlebarGesture::Zoom
         );
         assert_eq!(
-            WindowTitlebarGesture::resolve(2, None),
+            WindowTitlebarGesture::from((2, None)),
             WindowTitlebarGesture::Zoom
         );
     }
@@ -369,11 +389,12 @@ mod tests {
             y: 20.0,
         };
 
-        first.count_in(&mut clicks, 0.5, 8.0);
+        let _ = TitlebarClickCount::from((first, &mut clicks, 0.5, 8.0));
         clicks = None;
 
         assert_eq!(
-            TitlebarClick { at: 10.2, ..first }.count_in(&mut clicks, 0.5, 8.0),
+            TitlebarClickCount::from((TitlebarClick { at: 10.2, ..first }, &mut clicks, 0.5, 8.0))
+                .0,
             1
         );
     }
@@ -394,8 +415,8 @@ mod tests {
         };
         let mut zoom = None;
 
-        let zoomed = WindowFrame::toggle_zoom(windowed, visible, &mut zoom);
-        let restored = WindowFrame::toggle_zoom(zoomed, visible, &mut zoom);
+        let zoomed = WindowFrame::from((windowed, visible, &mut zoom));
+        let restored = WindowFrame::from((zoomed, visible, &mut zoom));
 
         assert_eq!(zoomed, visible);
         assert_eq!(restored, windowed);
@@ -421,10 +442,10 @@ mod tests {
             ..visible
         };
         let mut zoom = None;
-        WindowFrame::toggle_zoom(windowed, visible, &mut zoom);
+        let _ = WindowFrame::from((windowed, visible, &mut zoom));
 
-        let rezoomed = WindowFrame::toggle_zoom(moved, visible, &mut zoom);
-        let restored = WindowFrame::toggle_zoom(rezoomed, visible, &mut zoom);
+        let rezoomed = WindowFrame::from((moved, visible, &mut zoom));
+        let restored = WindowFrame::from((rezoomed, visible, &mut zoom));
 
         assert_eq!(rezoomed, visible);
         assert_eq!(restored, moved);

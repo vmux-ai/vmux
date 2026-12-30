@@ -21,8 +21,10 @@ pub struct ChapterTrack {
     pub chapters: Vec<ChapterMark>,
 }
 
-impl ChapterTrack {
-    pub fn from_chapters_json(raw: &str) -> Result<Self, serde_json::Error> {
+impl TryFrom<&str> for ChapterTrack {
+    type Error = serde_json::Error;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
         serde_json::from_str(raw)
     }
 }
@@ -137,17 +139,24 @@ impl fmt::Display for DemoAssertionError {
 
 impl Error for DemoAssertionError {}
 
-impl DemoAssertion {
-    pub fn verify(&self, outcome: &DemoStepOutcome) -> Result<(), DemoAssertionError> {
-        if self.forbid_errors && !outcome.errors.is_empty() {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DemoAssertionPassed;
+
+impl TryFrom<(&DemoAssertion, &DemoStepOutcome)> for DemoAssertionPassed {
+    type Error = DemoAssertionError;
+
+    fn try_from(
+        (assertion, outcome): (&DemoAssertion, &DemoStepOutcome),
+    ) -> Result<Self, Self::Error> {
+        if assertion.forbid_errors && !outcome.errors.is_empty() {
             return Err(DemoAssertionError::UnexpectedErrors(outcome.errors.clone()));
         }
-        if let Some(tool) = self.require_tool.as_deref()
+        if let Some(tool) = assertion.require_tool.as_deref()
             && !outcome.invoked_tools.iter().any(|item| item == tool)
         {
             return Err(DemoAssertionError::MissingTool(tool.to_string()));
         }
-        if let Some(route) = self.require_route.as_deref()
+        if let Some(route) = assertion.require_route.as_deref()
             && outcome.active_route != route
         {
             return Err(DemoAssertionError::RouteMismatch {
@@ -155,12 +164,12 @@ impl DemoAssertion {
                 actual: outcome.active_route.clone(),
             });
         }
-        if let Some(text) = self.require_text.as_deref()
+        if let Some(text) = assertion.require_text.as_deref()
             && !outcome.visible_text.contains(text)
         {
             return Err(DemoAssertionError::MissingVisibleText(text.to_string()));
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -266,7 +275,7 @@ mod tests {
         let json = ChaptersJson::try_from(&track)
             .expect("serialize chapters")
             .0;
-        let parsed = ChapterTrack::from_chapters_json(&json).expect("deserialize chapters");
+        let parsed = ChapterTrack::try_from(json.as_str()).expect("deserialize chapters");
         assert_eq!(parsed, track);
 
         let vtt = WebVtt {
@@ -295,10 +304,13 @@ mod tests {
             visible_text: "# Laptop Shortlist".into(),
             errors: Vec::new(),
         };
-        assert_eq!(assertion.verify(&outcome), Ok(()));
+        assert_eq!(
+            DemoAssertionPassed::try_from((&assertion, &outcome)),
+            Ok(DemoAssertionPassed)
+        );
 
         outcome.errors.push("timeout".into());
-        assert!(assertion.verify(&outcome).is_err());
+        assert!(DemoAssertionPassed::try_from((&assertion, &outcome)).is_err());
     }
 
     #[test]

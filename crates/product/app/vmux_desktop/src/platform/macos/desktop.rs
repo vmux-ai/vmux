@@ -3,7 +3,7 @@ use std::env::{self, consts};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
-use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
+use crate::launch::{AppIdentityConfig, CefLayoutQuery, CefRuntimeLayout, DesktopRuntimeConfig};
 use crate::platform::DesktopEnvConfig;
 
 #[cfg(feature = "native-glass")]
@@ -26,18 +26,16 @@ fn configure(
     existing: Query<Entity, With<DesktopRuntimeConfig>>,
     mut commands: Commands,
 ) {
-    let layout = CefLayoutQuery {
+    let layout = CefRuntimeLayout::from(&CefLayoutQuery {
         exe_path: env::current_exe().ok(),
         cef_path_env: env.cef_path.clone(),
         arch: consts::ARCH.to_string(),
         ..Default::default()
-    }
-    .resolve_macos();
-    let app_id = AppIdentityConfig {
+    });
+    let app_id = String::from(&AppIdentityConfig {
         override_id: env.app_id.clone(),
         profile_id: None,
-    }
-    .linux_app_id();
+    });
     let config = DesktopRuntimeConfig {
         app_id,
         cef_runtime_dir: layout.runtime_dir,
