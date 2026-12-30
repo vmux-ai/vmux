@@ -104,15 +104,6 @@ impl vmux_api::UiStateProjection<SessionCatalogUiStatePatch> for SessionCatalogU
     }
 }
 
-impl SessionCatalogUiState {
-    pub fn session(&self, id: &str) -> Option<&SessionSummary> {
-        self.catalog
-            .sessions
-            .iter()
-            .find(|session| session.id == id)
-    }
-}
-
 #[vmux_api::ui_state(Default, Eq, version = 4)]
 pub struct SessionDetailUiState {
     pub session: Option<SessionSummary>,

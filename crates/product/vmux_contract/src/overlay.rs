@@ -74,10 +74,6 @@ impl OverlayState {
     pub fn is_shown(self) -> bool {
         matches!(self, Self::Shown)
     }
-
-    pub fn is_revealing(self) -> bool {
-        matches!(self, Self::Revealing)
-    }
 }
 
 #[cfg(test)]
@@ -122,7 +118,6 @@ mod tests {
     fn closed_owns_nothing() {
         assert!(!OverlayState::Closed.owns_input());
         assert!(!OverlayState::Closed.is_shown());
-        assert!(!OverlayState::Closed.is_revealing());
     }
 
     #[test]

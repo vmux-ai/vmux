@@ -193,28 +193,6 @@ pub struct Record<'a> {
 }
 
 impl Record<'_> {
-    pub fn snapshot(&self) -> ProviderSession {
-        ProviderSession {
-            kind: self.kind.0.clone(),
-            sid: self.id.0.clone(),
-            agent: self.agent.0.clone(),
-            agent_name: self
-                .agent_name
-                .map_or_else(String::new, |name| name.as_str().to_string()),
-            name: self.name.as_str().to_string(),
-            description: self.description.0.clone(),
-            cwd: self.cwd.0.to_string_lossy().into_owned(),
-            created_at: self.created_at.0,
-            updated_at: self.updated_at.0,
-            conversation_title: self.conversation_title.0.clone(),
-            last_prompt: self.last_prompt.0.clone(),
-            archive: self.archive_observed_at.map(|at| match self.archived_at {
-                Some(_) => ArchiveState::Archived(at.0),
-                None => ArchiveState::Active(at.0),
-            }),
-        }
-    }
-
     pub fn source_updated_at(&self) -> i64 {
         self.updated_at
             .0

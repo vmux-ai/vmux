@@ -34,8 +34,8 @@ pub struct Mutation {
     pub archived_at: Option<i64>,
 }
 
-impl Mutation {
-    fn empty(kind: MutationKind) -> Self {
+impl From<MutationKind> for Mutation {
+    fn from(kind: MutationKind) -> Self {
         Self {
             kind,
             creation: None,
@@ -47,25 +47,27 @@ impl Mutation {
             archived_at: None,
         }
     }
+}
 
+impl Mutation {
     pub fn create(creation: Creation) -> Self {
         Self {
             creation: Some(creation),
-            ..Self::empty(MutationKind::Create)
+            ..Self::from(MutationKind::Create)
         }
     }
 
     pub fn rename(name: String) -> Self {
         Self {
             name: Some(name),
-            ..Self::empty(MutationKind::Rename)
+            ..Self::from(MutationKind::Rename)
         }
     }
 
     pub fn describe(description: String) -> Self {
         Self {
             description: Some(description),
-            ..Self::empty(MutationKind::Describe)
+            ..Self::from(MutationKind::Describe)
         }
     }
 
@@ -73,14 +75,14 @@ impl Mutation {
         Self {
             name: Some(title),
             description: Some(description),
-            ..Self::empty(MutationKind::Summarize)
+            ..Self::from(MutationKind::Summarize)
         }
     }
 
     pub fn change_workspace(cwd: PathBuf) -> Self {
         Self {
             cwd: Some(cwd),
-            ..Self::empty(MutationKind::ChangeWorkspace)
+            ..Self::from(MutationKind::ChangeWorkspace)
         }
     }
 
@@ -88,21 +90,21 @@ impl Mutation {
         Self {
             agent: Some(agent),
             cwd: Some(cwd),
-            ..Self::empty(MutationKind::BindAgent)
+            ..Self::from(MutationKind::BindAgent)
         }
     }
 
     pub fn change_stage(stage: StageId) -> Self {
         Self {
             stage: Some(stage),
-            ..Self::empty(MutationKind::ChangeStage)
+            ..Self::from(MutationKind::ChangeStage)
         }
     }
 
     pub fn archive(archived_at: Option<i64>) -> Self {
         Self {
             archived_at,
-            ..Self::empty(MutationKind::Archive)
+            ..Self::from(MutationKind::Archive)
         }
     }
 }

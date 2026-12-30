@@ -83,20 +83,18 @@ pub struct Profiles(Vec<Entity>);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
     pub kind: FailureKind,
-    detail: Option<String>,
+    pub detail: Option<String>,
+}
+
+impl From<FailureKind> for Failure {
+    fn from(kind: FailureKind) -> Self {
+        Self { kind, detail: None }
+    }
 }
 
 impl Failure {
-    fn new(kind: FailureKind) -> Self {
-        Self { kind, detail: None }
-    }
-
     pub fn kind(&self) -> FailureKind {
         self.kind
-    }
-
-    pub fn detail(&self) -> Option<&str> {
-        self.detail.as_deref()
     }
 
     pub fn storage(detail: String) -> Self {
@@ -107,43 +105,43 @@ impl Failure {
     }
 
     pub fn invalid_name() -> Self {
-        Self::new(FailureKind::InvalidName)
+        Self::from(FailureKind::InvalidName)
     }
 
     pub fn unknown_profile() -> Self {
-        Self::new(FailureKind::UnknownProfile)
+        Self::from(FailureKind::UnknownProfile)
     }
 
     pub fn not_ready() -> Self {
-        Self::new(FailureKind::NotReady)
+        Self::from(FailureKind::NotReady)
     }
 
     pub fn conflict() -> Self {
-        Self::new(FailureKind::Conflict)
+        Self::from(FailureKind::Conflict)
     }
 
     pub fn invalid_store() -> Self {
-        Self::new(FailureKind::InvalidStore)
+        Self::from(FailureKind::InvalidStore)
     }
 
     pub fn account_mismatch() -> Self {
-        Self::new(FailureKind::AccountMismatch)
+        Self::from(FailureKind::AccountMismatch)
     }
 
     pub fn not_linked() -> Self {
-        Self::new(FailureKind::NotLinked)
+        Self::from(FailureKind::NotLinked)
     }
 
     pub fn not_authenticated() -> Self {
-        Self::new(FailureKind::NotAuthenticated)
+        Self::from(FailureKind::NotAuthenticated)
     }
 
     pub fn authorization_expired() -> Self {
-        Self::new(FailureKind::AuthorizationExpired)
+        Self::from(FailureKind::AuthorizationExpired)
     }
 
     pub fn access_denied() -> Self {
-        Self::new(FailureKind::AccessDenied)
+        Self::from(FailureKind::AccessDenied)
     }
 }
 

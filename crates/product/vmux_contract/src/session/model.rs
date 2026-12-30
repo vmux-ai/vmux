@@ -114,30 +114,22 @@ impl LiveViewPolicy {
             browser: false,
         }
     }
-
-    pub const fn live() -> Self {
-        Self {
-            terminal: true,
-            editor: true,
-            browser: true,
-        }
-    }
 }
 
 pub struct LiveViewPolicyOps(pub LiveViewPolicy);
 
 impl LiveViewPolicyOps {
-    pub const fn is_live(self) -> bool {
-        self.0.terminal || self.0.editor || self.0.browser
-    }
-
     pub const fn toggle_row(self, index: usize) -> Option<LiveViewPolicy> {
         match index {
             0 => {
-                if self.is_live() {
+                if self.0.terminal || self.0.editor || self.0.browser {
                     Some(LiveViewPolicy::quiet())
                 } else {
-                    Some(LiveViewPolicy::live())
+                    Some(LiveViewPolicy {
+                        terminal: true,
+                        editor: true,
+                        browser: true,
+                    })
                 }
             }
             1 => Some(LiveViewPolicy {

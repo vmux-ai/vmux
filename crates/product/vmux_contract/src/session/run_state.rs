@@ -70,16 +70,6 @@ pub enum FailureKind {
 }
 
 impl Failure<'_> {
-    pub fn is_model_error(&self) -> bool {
-        let message = self.0.to_ascii_lowercase();
-        message.contains("invalid_model")
-            || message.contains("invalid model")
-            || message.contains("team_model_access_denied")
-            || message.contains("model_not_found")
-            || message.contains("model not found")
-            || message.contains("not available for this api key")
-    }
-
     pub fn provider_message(&self) -> Option<String> {
         let start = self.0.find('{')?;
         let end = self.0.rfind('}')?;
@@ -98,24 +88,34 @@ impl Failure<'_> {
     }
 
     pub fn needs_credentials(&self) -> bool {
-        if self.is_model_error() {
-            return false;
-        }
         let message = self.0.to_ascii_lowercase();
-        message.contains("authentication")
-            || message.contains("api key")
-            || message.contains("unauthorized")
-            || message.contains("401")
+        let model_error = message.contains("invalid_model")
+            || message.contains("invalid model")
+            || message.contains("team_model_access_denied")
+            || message.contains("model_not_found")
+            || message.contains("model not found")
+            || message.contains("not available for this api key");
+        !model_error
+            && (message.contains("authentication")
+                || message.contains("api key")
+                || message.contains("unauthorized")
+                || message.contains("401"))
     }
 
     pub fn kind(&self) -> FailureKind {
         if self.in_use() {
             return FailureKind::Busy;
         }
-        if self.is_model_error() {
+        let message = self.0.to_ascii_lowercase();
+        if message.contains("invalid_model")
+            || message.contains("invalid model")
+            || message.contains("team_model_access_denied")
+            || message.contains("model_not_found")
+            || message.contains("model not found")
+            || message.contains("not available for this api key")
+        {
             return FailureKind::Other;
         }
-        let message = self.0.to_ascii_lowercase();
         if message.contains("no rollout found") || message.contains("thread not found") {
             return FailureKind::MissingHistory;
         }
