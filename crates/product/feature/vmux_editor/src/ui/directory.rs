@@ -67,7 +67,7 @@ pub(super) fn PreviewPane(preview: Option<FilePreviewItem>) -> Element {
                         _ => kind.clone(),
                     }}
                 }
-                div { "{ByteSizeFormat(*size).text()}" }
+                div { "{ByteSizeFormat(*size)}" }
                 if !modified.is_empty() {
                     div { class: "opacity-70", "{modified}" }
                 }

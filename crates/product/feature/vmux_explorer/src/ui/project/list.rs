@@ -41,8 +41,8 @@ pub(super) fn ProjectList(
     let controls = use_collection_controller::<ProjectFilter>(ManagerView::from(ViewPreference(
         collection_view,
     )));
-    let filters = controls.filters();
-    let presentation = ProjectPresentation::new(&entries, &controls.query(), &filters);
+    let filters = (controls.filters)();
+    let presentation = ProjectPresentation::new(&entries, &(controls.query)(), &filters);
     rsx! {
         ManagerPage {
             WorkspaceLayout {
@@ -68,15 +68,15 @@ pub(super) fn ProjectList(
                     } else if presentation.entries.is_empty() {
                         ManagerEmpty {
                             title: translate("agent-project-none"),
-                            detail: controls.query(),
+                            detail: (controls.query)(),
                         }
                     } else {
-                        ManagerCollection { view: controls.view(), grid_size: ManagerGridSize::Comfortable,
+                        ManagerCollection { view: (controls.view)(), grid_size: ManagerGridSize::Comfortable,
                             for entry in presentation.entries {
                                 ProjectItem {
                                     key: "project-{entry.path}",
                                     entry: entry.clone(),
-                                    view: controls.view(),
+                                    view: (controls.view)(),
                                 }
                             }
                         }
@@ -92,24 +92,29 @@ pub(super) fn ProjectList(
 fn ProjectManagerActions(
     entries: Vec<ProjectEntry>,
     presentation: ProjectPresentation,
-    controls: CollectionController<ProjectFilter>,
+    mut controls: CollectionController<ProjectFilter>,
     pending: bool,
 ) -> Element {
     let mut toolbar = Vec::new();
     for (index, filter) in presentation.selected_filters.iter().enumerate() {
         toolbar.push(
-            ToolbarControl::button(filter.label.clone(), move |_| controls.remove_filter(index))
-                .icon(LineIcon::X)
-                .text(),
+            ToolbarControl::button(filter.label.clone(), move |_| {
+                let mut filters = controls.filters.write();
+                if index < filters.len() {
+                    filters.remove(index);
+                }
+            })
+            .icon(LineIcon::X)
+            .text(),
         );
     }
     if !entries.is_empty() {
         toolbar.extend(ToolbarControl::view(
-            controls.view(),
+            (controls.view)(),
             translate("tools-view-list"),
             translate("tools-view-grid"),
             move |view| {
-                controls.set_view(view);
+                controls.view.set(view);
                 let request: ProjectCollectionViewRequest = ViewPreference::from(view).into();
                 let _ = send(&request);
             },
@@ -124,27 +129,33 @@ fn ProjectManagerActions(
 fn ProjectSearch(
     entries: Vec<ProjectEntry>,
     presentation: ProjectPresentation,
-    controls: CollectionController<ProjectFilter>,
+    mut controls: CollectionController<ProjectFilter>,
 ) -> Element {
     rsx! {
         ManagerFilterSearch {
-            value: controls.query(),
+            value: (controls.query)(),
             placeholder: translate("layout-projects"),
             filter_open: presentation.filter_requested,
-            onsearch: move |query| controls.set_query(query),
+            onsearch: move |query| controls.query.set(query),
             onkeydown: move |event: KeyboardEvent| {
-                if event.key() == Key::Backspace && controls.query().is_empty() {
-                    controls.pop_filter();
+                if event.key() == Key::Backspace && (controls.query)().is_empty() {
+                    controls.filters.write().pop();
                 }
             },
-            on_filter_toggle: move |_| controls.toggle_filter(),
-            on_filter_dismiss: move |_| controls.dismiss_filter(),
+            on_filter_toggle: move |_| {
+                if (controls.query)().starts_with('#') {
+                    controls.query.set(String::new());
+                } else {
+                    controls.query.set("#".to_string());
+                }
+            },
+            on_filter_dismiss: move |_| controls.query.set(String::new()),
             ProjectFilterMenu {
                 entries,
                 needle: presentation.filter_needle,
                 onselect: move |filter| {
-                    controls.update_filters(|filters| ProjectFilter::select(filters, Some(filter)));
-                    controls.dismiss_filter();
+                    ProjectFilter::select(&mut controls.filters.write(), Some(filter));
+                    controls.query.set(String::new());
                 },
             }
         }
@@ -154,9 +165,9 @@ fn ProjectSearch(
 #[component]
 fn ProjectCategories(
     entries: Vec<ProjectEntry>,
-    controls: CollectionController<ProjectFilter>,
+    mut controls: CollectionController<ProjectFilter>,
 ) -> Element {
-    let selected = ProjectFilter::selected(&controls.filters());
+    let selected = ProjectFilter::selected(&(controls.filters)());
     let filter = ProjectFilter::Archived;
     rsx! {
         if filter.count(&entries) > 0 {
@@ -166,9 +177,7 @@ fn ProjectCategories(
                 selected: selected == Some(filter),
                 icon: LineIcon::Archive,
                 onclick: move |_| {
-                    controls.update_filters(|filters| {
-                        ProjectFilter::select(filters, Some(filter));
-                    });
+                    ProjectFilter::select(&mut controls.filters.write(), Some(filter));
                 },
             }
         }

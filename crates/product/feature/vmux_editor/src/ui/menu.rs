@@ -32,7 +32,14 @@ pub(super) fn CodeActionMenu(titles: Vec<String>, selected: u32, top: f64, left:
             style: "left:{left}px;top:{top}px;",
             onkeydown: move |event| {
                 event.stop_propagation();
-                let Some(intent) = ListKeyNav::wrapping(len, chosen).intent(&event.key()) else {
+                let Ok(intent) = ListNavIntent::try_from((
+                    ListKeyNav {
+                        len,
+                        selected: chosen,
+                        wrap: true,
+                    },
+                    &event.key(),
+                )) else {
                     return;
                 };
                 event.prevent_default();
