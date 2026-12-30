@@ -140,7 +140,7 @@ fn prepare_assignment(
             continue;
         }
         envelope.assignments.push(assign.0.clone());
-        let plan = match Plan::capture(envelope) {
+        let plan = match Plan::try_from(envelope) {
             Ok(plan) => plan,
             Err(error) => {
                 commands.entity(store).insert(StoreFailure(error));
@@ -265,7 +265,7 @@ fn prepare_retirement(
                 || assignment.flag != request.flag
                 || assignment.generation != request.generation
         });
-        let plan = match Plan::capture(envelope) {
+        let plan = match Plan::try_from(envelope) {
             Ok(plan) => plan,
             Err(error) => {
                 commands.entity(request.store).insert(StoreFailure(error));

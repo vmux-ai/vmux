@@ -23,8 +23,8 @@ pub struct Configuration {
     pub experiment_generation: Option<String>,
 }
 
-impl Configuration {
-    pub fn constant(value: Value) -> Self {
+impl From<Value> for Configuration {
+    fn from(value: Value) -> Self {
         Self {
             value,
             variant: None,
@@ -32,8 +32,10 @@ impl Configuration {
             experiment_generation: None,
         }
     }
+}
 
-    pub fn boolean(value: bool) -> Self {
+impl From<bool> for Configuration {
+    fn from(value: bool) -> Self {
         Self {
             value: Value::Boolean(value),
             variant: None,
@@ -301,7 +303,7 @@ struct RolloutBucket(u16);
 impl From<(&Rollout, &str, &Subject)> for RolloutBucket {
     fn from((rollout, key, subject): (&Rollout, &str, &Subject)) -> Self {
         let mut hash = Sha256::new();
-        for field in [key, &rollout.salt, subject.kind.as_str(), &subject.key] {
+        for field in [key, &rollout.salt, <&str>::from(subject.kind), &subject.key] {
             hash.update((field.len() as u64).to_be_bytes());
             hash.update(field.as_bytes());
         }
@@ -314,7 +316,7 @@ struct RolloutMatch(bool);
 
 impl From<(&Rollout, &str, &Subject)> for RolloutMatch {
     fn from((rollout, key, subject): (&Rollout, &str, &Subject)) -> Self {
-        if ValidRollout::try_from(rollout).is_err() || subject.validate().is_err() {
+        if ValidRollout::try_from(rollout).is_err() || <()>::try_from(subject).is_err() {
             return Self(false);
         }
         Self(RolloutBucket::from((rollout, key, subject)).0 < rollout.percent)

@@ -137,7 +137,7 @@ impl Server {
 
     fn rollback_snapshot(enabled: bool, operation_id: String) -> Snapshot {
         let revision = if enabled { 2 } else { 3 };
-        let flags = BTreeMap::from([("published.flag".into(), Configuration::boolean(enabled))]);
+        let flags = BTreeMap::from([("published.flag".into(), Configuration::from(enabled))]);
         Snapshot {
             schema_version: 2,
             environment: "development".into(),
@@ -158,10 +158,7 @@ impl Server {
                     revision: 1,
                     actor: "operator".into(),
                     created_at: 1,
-                    flags: BTreeMap::from([(
-                        "published.flag".into(),
-                        Configuration::boolean(false),
-                    )]),
+                    flags: BTreeMap::from([("published.flag".into(), Configuration::from(false))]),
                 },
                 Publication {
                     operation_id: operation_id.clone(),
@@ -216,7 +213,7 @@ impl Server {
                         created_at: revision,
                         flags: BTreeMap::from([(
                             "published.flag".into(),
-                            Configuration::boolean(revision >= 3),
+                            Configuration::from(revision >= 3),
                         )]),
                     });
                 }
@@ -233,7 +230,7 @@ impl Server {
                         },
                         flags: BTreeMap::from([(
                             "published.flag".into(),
-                            Configuration::boolean(true),
+                            Configuration::from(true),
                         )]),
                         draft: Some(administration::Draft {
                             id: "editable".into(),
@@ -242,7 +239,7 @@ impl Server {
                             reviewed_revision: None,
                             flags: BTreeMap::from([(
                                 "published.flag".into(),
-                                Configuration::boolean(false),
+                                Configuration::from(false),
                             )]),
                         }),
                         history: publications,
@@ -470,12 +467,14 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
         .world_mut()
         .spawn(FlagContext::installation("inspection-fixture"))
         .id();
-    fixture.app.world_mut().spawn(vmux_flag::Definition::bundle(
-        fixture.endpoint,
-        source,
-        0,
-        scope,
-        &DeclaredFeature::MANIFEST.manifest().flags[0],
+    fixture.app.world_mut().spawn((
+        vmux_flag::Definition {
+            source,
+            index: 0,
+            scope,
+        },
+        Name::new(DeclaredFeature::MANIFEST.manifest().flags[0].key.clone()),
+        ChildOf(fixture.endpoint),
     ));
     fixture.wait_for_request(&server);
     server.release.send(()).unwrap();
@@ -567,16 +566,13 @@ fn publication_refresh_unblocks_edits_only_after_the_reviewed_draft_is_retired()
                     review: true,
                     publish: true,
                 },
-                flags: BTreeMap::from([("published.flag".into(), Configuration::boolean(true))]),
+                flags: BTreeMap::from([("published.flag".into(), Configuration::from(true))]),
                 draft: draft_id.map(|id| administration::Draft {
                     id: id.into(),
                     revision,
                     base_revision: 1,
                     reviewed_revision: None,
-                    flags: BTreeMap::from([(
-                        "published.flag".into(),
-                        Configuration::boolean(true),
-                    )]),
+                    flags: BTreeMap::from([("published.flag".into(), Configuration::from(true))]),
                 }),
                 history: Vec::new(),
             },
@@ -628,7 +624,7 @@ fn an_unrelated_snapshot_cannot_acknowledge_a_saved_draft() {
         draft_id: "intended-draft".into(),
         expected_revision: 0,
         base_revision: 1,
-        changes: BTreeMap::from([("published.flag".into(), Configuration::boolean(false))]),
+        changes: BTreeMap::from([("published.flag".into(), Configuration::from(false))]),
     };
     let mut context = fixture
         .app

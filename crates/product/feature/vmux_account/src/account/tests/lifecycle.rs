@@ -242,7 +242,7 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
             revision: 1,
             issued_at: 1000,
             valid_until: 1100,
-            flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(true))]),
+            flags: BTreeMap::from([("account.cloud".into(), Configuration::from(true))]),
         },
         source: Source::Cloud,
     });
@@ -270,7 +270,7 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
             revision: 2,
             issued_at: 1000,
             valid_until: 1100,
-            flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(false))]),
+            flags: BTreeMap::from([("account.cloud".into(), Configuration::from(false))]),
         },
         source: Source::Cloud,
     });

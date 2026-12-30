@@ -1,6 +1,7 @@
 use super::*;
 use crate::flag::{
-    Attribute, Class, Condition, Lifecycle, Operator, Rule, Subject, SubjectKind, ValueType,
+    Attribute, Class, Condition, Declaration, Lifecycle, Operator, RetentionStatus, Rule, Subject,
+    SubjectKind, ValueType,
 };
 
 fn fixture_declarations() -> Vec<Declaration> {
@@ -93,12 +94,14 @@ impl Fixture {
     fn bind(&mut self, index: usize, scope: Entity) -> Entity {
         self.app
             .world_mut()
-            .spawn(Definition::bundle(
-                self.provider,
-                self.source,
-                index,
-                scope,
-                &self.declarations[index],
+            .spawn((
+                Definition {
+                    source: self.source,
+                    index,
+                    scope,
+                },
+                Name::new(self.declarations[index].key.clone()),
+                ChildOf(self.provider),
             ))
             .id()
     }
@@ -130,12 +133,14 @@ impl Fixture {
             .id();
         let flag = app
             .world_mut()
-            .spawn(Definition::bundle(
-                provider,
-                source,
-                0,
-                scope,
-                &declarations[0],
+            .spawn((
+                Definition {
+                    source,
+                    index: 0,
+                    scope,
+                },
+                Name::new(declarations[0].key.clone()),
+                ChildOf(provider),
             ))
             .id();
         app.world_mut().write_message(Tick(1000));
@@ -161,7 +166,7 @@ impl Fixture {
                 revision,
                 issued_at: 1000,
                 valid_until: 1100,
-                flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(enabled))]),
+                flags: BTreeMap::from([("account.cloud".into(), Configuration::from(enabled))]),
             },
             source: Source::Cloud,
         });
@@ -418,7 +423,7 @@ fn a_retention_scope_blocks_default_on_until_restore_and_rejects_enable_override
     *world
         .query::<&mut OverridePolicy>()
         .single_mut(world)
-        .unwrap() = OverridePolicy::development();
+        .unwrap() = OverridePolicy::DEVELOPMENT;
     let live = fixture.bind(1, fixture.scope);
     fixture.app.update();
     assert!(
@@ -433,7 +438,7 @@ fn a_retention_scope_blocks_default_on_until_restore_and_rejects_enable_override
         .app
         .world_mut()
         .entity_mut(live)
-        .insert(Retention::absent());
+        .insert(Retention::ABSENT);
     fixture.app.update();
     assert!(
         fixture
@@ -443,11 +448,13 @@ fn a_retention_scope_blocks_default_on_until_restore_and_rejects_enable_override
             .unwrap()
             .value
     );
-    fixture
-        .app
-        .world_mut()
-        .entity_mut(live)
-        .insert((Retention::off(7), DevelopmentOverride(Value::Boolean(true))));
+    fixture.app.world_mut().entity_mut(live).insert((
+        Retention {
+            status: RetentionStatus::Off,
+            revision: Some(7),
+        },
+        DevelopmentOverride(Value::Boolean(true)),
+    ));
     fixture.app.update();
     assert!(
         !fixture
@@ -461,7 +468,7 @@ fn a_retention_scope_blocks_default_on_until_restore_and_rejects_enable_override
         .app
         .world_mut()
         .entity_mut(live)
-        .insert(Retention::failed());
+        .insert(Retention::FAILED);
     fixture.app.update();
     assert!(
         !fixture
@@ -533,7 +540,7 @@ fn application_policy_restricts_overrides_to_development_composition() {
     *world
         .query::<&mut OverridePolicy>()
         .single_mut(world)
-        .unwrap() = OverridePolicy::development();
+        .unwrap() = OverridePolicy::DEVELOPMENT;
     fixture.app.update();
     assert!(fixture.enabled());
     let world = fixture.app.world_mut();
@@ -621,7 +628,7 @@ fn changed_context_and_stale_failures_cannot_publish_old_results() {
             revision: 2,
             issued_at: 1000,
             valid_until: 1100,
-            flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(true))]),
+            flags: BTreeMap::from([("account.cloud".into(), Configuration::from(true))]),
         },
         source: Source::Cloud,
     });
@@ -641,12 +648,14 @@ fn late_definitions_adopt_current_values_and_missing_keys_use_defaults() {
     let late = fixture
         .app
         .world_mut()
-        .spawn(Definition::bundle(
-            fixture.provider,
-            fixture.source,
-            0,
-            fixture.scope,
-            &fixture.declarations[0],
+        .spawn((
+            Definition {
+                source: fixture.source,
+                index: 0,
+                scope: fixture.scope,
+            },
+            Name::new(fixture.declarations[0].key.clone()),
+            ChildOf(fixture.provider),
         ))
         .id();
     fixture.app.update();
@@ -684,7 +693,7 @@ fn invalid_namespace_does_not_replace_accepted_content() {
             revision: 2,
             issued_at: 1000,
             valid_until: 1100,
-            flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(true))]),
+            flags: BTreeMap::from([("account.cloud".into(), Configuration::from(true))]),
         },
         source: Source::Cloud,
     });
@@ -714,7 +723,7 @@ fn same_frame_cache_restore_does_not_downgrade_equal_cloud_lease() {
         revision: 3,
         issued_at: 1000,
         valid_until: 1200,
-        flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(true))]),
+        flags: BTreeMap::from([("account.cloud".into(), Configuration::from(true))]),
     };
     fixture.app.world_mut().write_message(Receive {
         receipt: Some(receipt_entity),

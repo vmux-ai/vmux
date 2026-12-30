@@ -171,7 +171,7 @@ mod composition_tests {
         ));
         let root = app
             .world_mut()
-            .spawn(vmux_account::RootBundle::at(data.path(), "personal"))
+            .spawn(vmux_account::RootBundle::from((data.path(), "personal")))
             .id();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -444,7 +444,7 @@ mod account_tests {
                         valid_until: now + 600,
                         flags: BTreeMap::from([(
                             "account.cloud".into(),
-                            Configuration::boolean(decision),
+                            Configuration::from(decision),
                         )]),
                     },
                     source: Source::Cloud,

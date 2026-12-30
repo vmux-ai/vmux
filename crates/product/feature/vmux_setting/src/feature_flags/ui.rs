@@ -509,8 +509,8 @@ mod tests {
             flags: vec![
                 FlagRow {
                     key: "visible.flag".into(),
-                    published_configuration: Some(Configuration::boolean(false).to_string()),
-                    configuration: Configuration::boolean(true).to_string(),
+                    published_configuration: Some(Configuration::from(false).to_string()),
+                    configuration: Configuration::from(true).to_string(),
                     published: Some(false),
                     proposed: true,
                     changed: true,
@@ -518,8 +518,8 @@ mod tests {
                 },
                 FlagRow {
                     key: "other.flag".into(),
-                    published_configuration: Some(Configuration::boolean(true).to_string()),
-                    configuration: Configuration::boolean(false).to_string(),
+                    published_configuration: Some(Configuration::from(true).to_string()),
+                    configuration: Configuration::from(false).to_string(),
                     published: Some(true),
                     proposed: false,
                     changed: true,

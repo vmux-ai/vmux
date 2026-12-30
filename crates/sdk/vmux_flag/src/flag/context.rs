@@ -38,7 +38,7 @@ impl TryFrom<&Context> for ValidContext {
     type Error = String;
 
     fn try_from(context: &Context) -> Result<Self, Self::Error> {
-        context.subject.validate()?;
+        <()>::try_from(&context.subject)?;
         for (attribute, value) in &context.attributes {
             ValidAttribute::try_from((*attribute, value))?;
         }
@@ -53,9 +53,14 @@ pub struct Subject {
     pub key: String,
 }
 
-impl Subject {
-    pub(super) fn validate(&self) -> Result<(), String> {
-        if self.key.is_empty() || self.key.len() > 256 || self.key.chars().any(char::is_control) {
+impl TryFrom<&Subject> for () {
+    type Error = String;
+
+    fn try_from(subject: &Subject) -> Result<Self, Self::Error> {
+        if subject.key.is_empty()
+            || subject.key.len() > 256
+            || subject.key.chars().any(char::is_control)
+        {
             return Err("invalid targeting subject".into());
         }
         Ok(())
@@ -73,15 +78,15 @@ pub enum SubjectKind {
     Session,
 }
 
-impl SubjectKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Installation => "installation",
-            Self::Device => "device",
-            Self::Account => "account",
-            Self::Workspace => "workspace",
-            Self::Project => "project",
-            Self::Session => "session",
+impl From<SubjectKind> for &'static str {
+    fn from(kind: SubjectKind) -> Self {
+        match kind {
+            SubjectKind::Installation => "installation",
+            SubjectKind::Device => "device",
+            SubjectKind::Account => "account",
+            SubjectKind::Workspace => "workspace",
+            SubjectKind::Project => "project",
+            SubjectKind::Session => "session",
         }
     }
 }

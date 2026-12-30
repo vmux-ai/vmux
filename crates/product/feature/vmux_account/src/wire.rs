@@ -59,16 +59,22 @@ pub(crate) struct WireAssertion {
 }
 
 #[cfg(feature = "cloud")]
-impl WireAssertion {
-    pub(crate) fn compact(&self) -> Option<String> {
-        if self.claims.is_empty()
-            || self.signature.is_empty()
-            || !self.claims.bytes().all(|byte| byte.is_ascii_hexdigit())
-            || !self.signature.bytes().all(|byte| byte.is_ascii_hexdigit())
+impl From<&WireAssertion> for Option<String> {
+    fn from(assertion: &WireAssertion) -> Self {
+        if assertion.claims.is_empty()
+            || assertion.signature.is_empty()
+            || !assertion
+                .claims
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+            || !assertion
+                .signature
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
         {
             return None;
         }
-        Some(format!("a1.{}.{}", self.claims, self.signature))
+        Some(format!("a1.{}.{}", assertion.claims, assertion.signature))
     }
 }
 
@@ -128,43 +134,44 @@ pub(crate) enum Response {
 }
 
 #[cfg(feature = "cloud")]
-impl Request {
-    pub(crate) fn accepts(&self, response: &Response) -> bool {
-        match response {
-            Response::Busy
-            | Response::Failed
-            | Response::Malformed
-            | Response::NotAuthenticated => true,
-            _ => match self {
-                Self::AuthorizeDevice => matches!(response, Response::DeviceAuthorization { .. }),
-                Self::Token { .. } => matches!(
+impl TryFrom<(&Request, Self)> for Response {
+    type Error = &'static str;
+
+    fn try_from((request, response): (&Request, Self)) -> Result<Self, Self::Error> {
+        let accepted = match response {
+            Self::Busy | Self::Failed | Self::Malformed | Self::NotAuthenticated => true,
+            _ => match request {
+                Request::AuthorizeDevice => matches!(response, Self::DeviceAuthorization { .. }),
+                Request::Token { .. } => matches!(
                     response,
-                    Response::AuthorizationPending
-                        | Response::SlowDown
-                        | Response::ExpiredToken
-                        | Response::AccessDenied
-                        | Response::SignedIn { .. }
+                    Self::AuthorizationPending
+                        | Self::SlowDown
+                        | Self::ExpiredToken
+                        | Self::AccessDenied
+                        | Self::SignedIn { .. }
                 ),
-                Self::RegisterDevice { .. } => matches!(
+                Request::RegisterDevice { .. } => {
+                    matches!(response, Self::DeviceRegistered | Self::RegistrationRefused)
+                }
+                Request::Challenge { .. } => matches!(response, Self::Challenge { .. }),
+                Request::Authenticate { .. } => matches!(response, Self::Authenticated),
+                Request::Account => matches!(response, Self::Account { .. }),
+                Request::Assertion => matches!(response, Self::Asserted { .. }),
+                Request::ControlAccess { .. } => matches!(
                     response,
-                    Response::DeviceRegistered | Response::RegistrationRefused
+                    Self::ControlAccess { .. } | Self::ControlRefused | Self::ControlUnavailable
                 ),
-                Self::Challenge { .. } => matches!(response, Response::Challenge { .. }),
-                Self::Authenticate { .. } => matches!(response, Response::Authenticated),
-                Self::Account => matches!(response, Response::Account { .. }),
-                Self::Assertion => matches!(response, Response::Asserted { .. }),
-                Self::ControlAccess { .. } => matches!(
+                Request::Profiles { .. } => matches!(response, Self::Entities { .. }),
+                Request::ChangeProfile(_) => matches!(
                     response,
-                    Response::ControlAccess { .. }
-                        | Response::ControlRefused
-                        | Response::ControlUnavailable
-                ),
-                Self::Profiles { .. } => matches!(response, Response::Entities { .. }),
-                Self::ChangeProfile(_) => matches!(
-                    response,
-                    Response::Committed(_) | Response::Conflict { .. } | Response::ProfileRefused
+                    Self::Committed(_) | Self::Conflict { .. } | Self::ProfileRefused
                 ),
             },
+        };
+        if accepted {
+            Ok(response)
+        } else {
+            Err("unexpected account response")
         }
     }
 }

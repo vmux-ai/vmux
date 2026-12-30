@@ -74,7 +74,7 @@ fn create(
 ) -> Vec<MutationCompleted> {
     let mut failures = Vec::new();
     for request in requests.read() {
-        let name = crate::profile::ProfileName(&request.name).validate();
+        let name = String::try_from(crate::profile::ProfileName(&request.name));
         let order = if request.operation_id.is_nil() {
             Err(Failure::invalid_name())
         } else if operations.iter().any(|(op, owner)| {
@@ -128,7 +128,7 @@ fn rename(
 ) -> Vec<MutationCompleted> {
     let mut failures = Vec::new();
     for request in requests.read() {
-        let name = crate::profile::ProfileName(&request.name).validate();
+        let name = String::try_from(crate::profile::ProfileName(&request.name));
         let order = if request.operation_id.is_nil() {
             Err(Failure::invalid_name())
         } else if operations.iter().any(|(op, owner)| {
@@ -205,7 +205,7 @@ fn import_profile(
             )));
             continue;
         }
-        let name = crate::profile::ProfileName(&request.name).validate();
+        let name = String::try_from(crate::profile::ProfileName(&request.name));
         let order = if request.operation_id.is_nil() {
             Err(Failure::invalid_name())
         } else if operations
@@ -261,7 +261,7 @@ fn remote_rename(
     let mut failures = Vec::new();
     for request in requests.read() {
         let id = Id(request.operation_id.to_string());
-        let name = crate::profile::ProfileName(&request.name).validate();
+        let name = String::try_from(crate::profile::ProfileName(&request.name));
         let order = if request.operation_id.is_nil() {
             Err(Failure::invalid_name())
         } else if operations

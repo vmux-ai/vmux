@@ -276,23 +276,28 @@ fn refresh_session(
     }
 }
 
-struct RemoteProfilePage<'a>(&'a [Record]);
+struct RemoteProfilePage<'a> {
+    records: &'a [Record],
+    after: Option<Uuid>,
+    next: Option<Uuid>,
+    scope: Uuid,
+}
 
-impl RemoteProfilePage<'_> {
-    fn accepts(&self, after: Option<Uuid>, next: Option<Uuid>, scope: Uuid) -> bool {
-        if self.0.len() > 16 {
+impl From<RemoteProfilePage<'_>> for bool {
+    fn from(page: RemoteProfilePage<'_>) -> Self {
+        if page.records.len() > 16 {
             return false;
         }
-        let mut previous = after;
-        for record in self.0 {
+        let mut previous = page.after;
+        for record in page.records {
             if previous.is_some_and(|previous| record.id <= previous)
-                || RemoteProfileRecord(record).name(scope).is_err()
+                || RemoteProfileRecord(record).name(page.scope).is_err()
             {
                 return false;
             }
             previous = Some(record.id);
         }
-        next.is_none() || self.0.len() == 16 && next == previous
+        page.next.is_none() || page.records.len() == 16 && page.next == previous
     }
 }
 

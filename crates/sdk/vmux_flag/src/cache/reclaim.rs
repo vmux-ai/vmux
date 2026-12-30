@@ -18,7 +18,7 @@ use crate::flag::{
 };
 use crate::http::{Authentication, Credential, CredentialSource};
 use crate::runtime::{Lease, Now};
-use crate::snapshot::Document;
+use crate::snapshot::{Document, ValidDocument};
 use crate::{Definition, FlagDeclarations, Generation, Provider};
 
 pub(super) struct ReclaimPlugin;
@@ -198,7 +198,8 @@ impl<'w1, 's1, 'w2, 's2, 'w3, 's3>
             .filter(|d| d.offline == OfflinePolicy::RetainOff)
             .ok_or(())?;
         let document = Document::from((provider, env, rev, lease, configurations));
-        let config = (document.is_valid(env, now) && document.fingerprint() == lease.fingerprint)
+        let config = (ValidDocument::try_from((&document, env, now)).is_ok()
+            && <[u8; 32]>::from(&document) == lease.fingerprint)
             .then(|| document.flags.get(&decl.key))
             .flatten()
             .ok_or(())?;
@@ -215,7 +216,7 @@ impl<'w1, 's1, 'w2, 's2, 'w3, 's3>
             Some(config),
             Some(&snap),
             None,
-            Retention::absent(),
+            Retention::ABSENT,
             now,
         ))
         .map_err(|_| ())?;
@@ -380,7 +381,7 @@ fn prepare_clear(
             identity: clear.approval.identity.clone(),
             document: clear.approval.document.clone(),
         });
-        match Plan::capture(envelope) {
+        match Plan::try_from(envelope) {
             Ok(plan) => {
                 commands.entity(entity).insert(plan);
                 commands.entity(store).insert(Writing(entity));

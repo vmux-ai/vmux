@@ -53,8 +53,14 @@ fn define(
     };
     commands.spawn((
         Live,
-        Definition::bundle(provider, source, index, scope, declaration),
-        Retention::restoring(),
+        Definition {
+            source,
+            index,
+            scope,
+        },
+        Name::new(declaration.key.clone()),
+        ChildOf(provider),
+        Retention::RESTORING,
     ));
 }
 
@@ -195,10 +201,7 @@ mod tests {
                     revision,
                     issued_at: 1000,
                     valid_until: 1100,
-                    flags: BTreeMap::from([(
-                        "remote.live".into(),
-                        Configuration::boolean(enabled),
-                    )]),
+                    flags: BTreeMap::from([("remote.live".into(), Configuration::from(enabled))]),
                 },
             });
             self.app.update();
@@ -269,7 +272,7 @@ mod tests {
         *world
             .query::<&mut vmux_flag::OverridePolicy>()
             .single_mut(world)
-            .unwrap() = vmux_flag::OverridePolicy::development();
+            .unwrap() = vmux_flag::OverridePolicy::DEVELOPMENT;
         restored
             .app
             .world_mut()
@@ -300,7 +303,7 @@ mod tests {
                 revision: 1,
                 issued_at: 1000,
                 valid_until: 1100,
-                flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(false))]),
+                flags: BTreeMap::from([("remote.live".into(), Configuration::from(false))]),
             },
         });
         fixture.app.update();

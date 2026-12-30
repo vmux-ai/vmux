@@ -14,8 +14,8 @@ use super::{
 };
 use crate::cache_document::{Envelope, OffRecord};
 use crate::flag::{
-    Configuration, Context, Decision, OfflinePolicy, Retention, Snapshot, Source, SubjectKind,
-    Value,
+    Configuration, Context, Decision, OfflinePolicy, Retention, RetentionStatus, Snapshot, Source,
+    SubjectKind, Value,
 };
 use crate::runtime::{Lease, Now};
 use crate::{Definition, FlagDeclarations, Generation, Provider};
@@ -100,7 +100,7 @@ fn detect(
             Some(configuration),
             Some(&snapshot),
             None,
-            Retention::absent(),
+            Retention::ABSENT,
             now,
         )) else {
             continue;
@@ -192,9 +192,10 @@ fn memory(
                 DurableRevision(0),
             ));
         }
-        commands
-            .entity(evaluation)
-            .insert(Retention::off(effective_revision));
+        commands.entity(evaluation).insert(Retention {
+            status: RetentionStatus::Off,
+            revision: Some(effective_revision),
+        });
         if durable >= batch_revision || !queued.insert(key) {
             continue;
         }

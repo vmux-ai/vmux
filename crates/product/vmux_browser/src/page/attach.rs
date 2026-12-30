@@ -66,8 +66,8 @@ pub(super) struct ErrorPageAttachment {
     url: String,
 }
 
-impl ErrorPageAttachment {
-    pub(super) fn failed(stack: Entity, url: &str, message: &str) -> Self {
+impl From<(Entity, &str, &str)> for ErrorPageAttachment {
+    fn from((stack, url, message): (Entity, &str, &str)) -> Self {
         Self {
             stack,
             title_message_id: FAILED_TO_LOAD.to_string(),
@@ -115,15 +115,17 @@ fn classify_unclaimed(
 ) {
     for (entity, task, error, deferred_once) in &tasks {
         if let Some(error) = error {
-            commands.entity(entity).insert(ErrorPageAttachment::failed(
+            commands.entity(entity).insert(ErrorPageAttachment::from((
                 task.stack,
-                &task.url,
-                &error.message,
-            ));
+                task.url.as_str(),
+                error.message.as_str(),
+            )));
         } else if VmuxRoute::parse(&task.url).is_some_and(|route| route.is_host("error")) {
-            commands.entity(entity).insert(ErrorPageAttachment::failed(
-                task.stack, &task.url, &task.url,
-            ));
+            commands.entity(entity).insert(ErrorPageAttachment::from((
+                task.stack,
+                task.url.as_str(),
+                task.url.as_str(),
+            )));
         } else if VmuxRoute::parse(&task.url).is_some() {
             if deferred_once.is_none() {
                 commands.entity(entity).insert(PageOpenFallbackDeferred);
@@ -143,7 +145,7 @@ fn classify_unclaimed(
         } else if !NavigationUrlPolicy(&task.url).is_allowed() {
             let message = format!("disallowed URL scheme '{}'", task.url);
             commands.entity(entity).insert((
-                ErrorPageAttachment::failed(task.stack, &task.url, &message),
+                ErrorPageAttachment::from((task.stack, task.url.as_str(), message.as_str())),
                 PageOpenError { message },
             ));
         } else {

@@ -137,7 +137,7 @@ fn ordered_rules_skip_missing_context_and_select_the_first_matching_variant() {
                     Some(&configuration),
                     Some(&fixture.snapshot),
                     None,
-                    Retention::absent(),
+                    Retention::ABSENT,
                     1000,
                 )
                 .unwrap(),
@@ -153,7 +153,7 @@ fn explicit_retirement_uses_the_final_default_without_clearing_a_retained_disabl
     let mut fixture = Fixture::new(Value::Boolean(true));
     fixture.declaration.lifecycle = Lifecycle::Retired;
     fixture.declaration.expiry = Some("2027-06-01T00:00:00Z".into());
-    let configuration = Configuration::boolean(false);
+    let configuration = Configuration::from(false);
     let decision = fixture
         .declaration
         .decide(
@@ -161,7 +161,7 @@ fn explicit_retirement_uses_the_final_default_without_clearing_a_retained_disabl
             Some(&configuration),
             Some(&fixture.snapshot),
             Some(&Value::Boolean(false)),
-            Retention::absent(),
+            Retention::ABSENT,
             1000,
         )
         .unwrap();
@@ -175,7 +175,10 @@ fn explicit_retirement_uses_the_final_default_without_clearing_a_retained_disabl
             None,
             None,
             Some(&Value::Boolean(true)),
-            Retention::off(9),
+            Retention {
+                status: RetentionStatus::Off,
+                revision: Some(9),
+            },
             1000,
         )
         .unwrap();
@@ -227,7 +230,7 @@ fn version_and_numeric_rules_use_typed_context_without_coercion() {
                 Some(&configuration),
                 Some(&fixture.snapshot),
                 None,
-                Retention::absent(),
+                Retention::ABSENT,
                 1000,
             )
             .unwrap(),
@@ -246,7 +249,7 @@ fn version_and_numeric_rules_use_typed_context_without_coercion() {
                 Some(&configuration),
                 Some(&fixture.snapshot),
                 None,
-                Retention::absent(),
+                Retention::ABSENT,
                 1000,
             )
             .unwrap(),
@@ -262,7 +265,7 @@ fn version_and_numeric_rules_use_typed_context_without_coercion() {
                 Some(&configuration),
                 Some(&fixture.snapshot),
                 None,
-                Retention::absent(),
+                Retention::ABSENT,
                 1000,
             )
             .unwrap(),
@@ -301,7 +304,7 @@ fn all_value_types_evaluate_and_cast_without_number_or_boolean_coercion() {
                 Some(&configuration),
                 Some(&fixture.snapshot),
                 None,
-                Retention::absent(),
+                Retention::ABSENT,
                 1000,
             )
             .unwrap();
@@ -333,27 +336,13 @@ fn all_value_types_evaluate_and_cast_without_number_or_boolean_coercion() {
     let fixture = Fixture::new(Value::String("true".into()));
     let decision = fixture
         .declaration
-        .decide(
-            &fixture.context,
-            None,
-            None,
-            None,
-            Retention::absent(),
-            1000,
-        )
+        .decide(&fixture.context, None, None, None, Retention::ABSENT, 1000)
         .unwrap();
     assert!(Decision::<bool>::try_from(decision).is_err());
     let fixture = Fixture::new(Value::Float(1.0));
     let mut decision = fixture
         .declaration
-        .decide(
-            &fixture.context,
-            None,
-            None,
-            None,
-            Retention::absent(),
-            1000,
-        )
+        .decide(&fixture.context, None, None, None, Retention::ABSENT, 1000)
         .unwrap();
     assert!(Decision::<i64>::try_from(decision.clone()).is_err());
     decision.value = Value::Float(f64::INFINITY);
@@ -364,14 +353,7 @@ fn all_value_types_evaluate_and_cast_without_number_or_boolean_coercion() {
     let fixture = Fixture::new(Value::Integer(1));
     let decision = fixture
         .declaration
-        .decide(
-            &fixture.context,
-            None,
-            None,
-            None,
-            Retention::absent(),
-            1000,
-        )
+        .decide(&fixture.context, None, None, None, Retention::ABSENT, 1000)
         .unwrap();
     assert!(Decision::<f64>::try_from(decision).is_err());
 }
@@ -394,7 +376,7 @@ fn cache_expiry_and_override_keep_decision_source_and_captured_context() {
                 Some(&configuration),
                 Some(&fixture.snapshot),
                 None,
-                Retention::absent(),
+                Retention::ABSENT,
                 1000,
             )
             .unwrap(),
@@ -410,7 +392,7 @@ fn cache_expiry_and_override_keep_decision_source_and_captured_context() {
                 Some(&configuration),
                 Some(&fixture.snapshot),
                 None,
-                Retention::absent(),
+                Retention::ABSENT,
                 1200,
             )
             .unwrap(),
@@ -426,7 +408,7 @@ fn cache_expiry_and_override_keep_decision_source_and_captured_context() {
                 Some(&configuration),
                 Some(&fixture.snapshot),
                 Some(&Value::Boolean(true)),
-                Retention::absent(),
+                Retention::ABSENT,
                 1000,
             )
             .unwrap(),
@@ -444,7 +426,7 @@ fn cache_expiry_and_override_keep_decision_source_and_captured_context() {
                 Some(&configuration),
                 Some(&fixture.snapshot),
                 Some(&Value::String("false".into())),
-                Retention::absent(),
+                Retention::ABSENT,
                 1000,
             )
             .unwrap(),
@@ -461,7 +443,7 @@ fn cache_expiry_and_override_keep_decision_source_and_captured_context() {
                 None,
                 None,
                 Some(&Value::Boolean(false)),
-                Retention::absent(),
+                Retention::ABSENT,
                 1000,
             )
             .unwrap(),
@@ -484,9 +466,12 @@ fn unreadable_or_retained_off_blocks_defaults_overrides_and_expired_declarations
         experiment_generation: None,
     };
     for retention in [
-        Retention::restoring(),
-        Retention::off(12),
-        Retention::failed(),
+        Retention::RESTORING,
+        Retention {
+            status: RetentionStatus::Off,
+            revision: Some(12),
+        },
+        Retention::FAILED,
     ] {
         for now in [1000, 1200] {
             for publication in [None, Some(&configuration)] {
@@ -512,14 +497,7 @@ fn unreadable_or_retained_off_blocks_defaults_overrides_and_expired_declarations
     let first_run = Decision::<bool>::try_from(
         fixture
             .declaration
-            .decide(
-                &fixture.context,
-                None,
-                None,
-                None,
-                Retention::absent(),
-                1000,
-            )
+            .decide(&fixture.context, None, None, None, Retention::ABSENT, 1000)
             .unwrap(),
     )
     .unwrap();

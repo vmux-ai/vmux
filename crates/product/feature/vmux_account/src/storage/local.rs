@@ -7,27 +7,32 @@ use vmux_job::CancelToken;
 use crate::platform::RegularReadFlags;
 use crate::{DirectoryObservation, WriteFailure};
 
-pub(crate) struct LocalAccountStorage<'a>(pub(crate) &'a Path);
+pub(crate) struct LocalAccountStorage<'a>(pub(crate) &'a Path, pub(crate) &'a CancelToken);
 
 impl LocalAccountStorage<'_> {
     const MAX_NAME: u64 = 8192;
+}
 
-    pub(crate) fn ensure_root(&self) -> Result<(), String> {
-        fs::create_dir_all(self.0).map_err(|error| error.to_string())
+impl TryFrom<&LocalAccountStorage<'_>> for () {
+    type Error = String;
+
+    fn try_from(storage: &LocalAccountStorage<'_>) -> Result<Self, Self::Error> {
+        fs::create_dir_all(storage.0).map_err(|error| error.to_string())
     }
+}
 
-    pub(crate) fn observe_profile_directories(
-        &self,
-        cancel: &CancelToken,
-    ) -> Result<Vec<DirectoryObservation>, String> {
-        let mut directories = Vec::new();
-        let entries = match fs::read_dir(self.0.join("profiles")) {
+impl TryFrom<LocalAccountStorage<'_>> for Vec<DirectoryObservation> {
+    type Error = String;
+
+    fn try_from(storage: LocalAccountStorage<'_>) -> Result<Self, Self::Error> {
+        let mut directories = Self::new();
+        let entries = match fs::read_dir(storage.0.join("profiles")) {
             Ok(entries) => Some(entries),
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             Err(error) => return Err(error.to_string()),
         };
         for entry in entries.into_iter().flatten() {
-            if cancel.is_canceled() {
+            if storage.1.is_canceled() {
                 return Err("account IO canceled".into());
             }
             let entry = entry.map_err(|error| error.to_string())?;
@@ -47,58 +52,62 @@ impl LocalAccountStorage<'_> {
             if id.starts_with('.') || vmux_profile::Profile::named(&id).id() != id {
                 continue;
             }
-            let name = Self::read_display_name(&entry.path().join("display_name"))?;
+            let name_path = entry.path().join("display_name");
+            let name = match fs::symlink_metadata(&name_path) {
+                Ok(meta) => {
+                    if !meta.is_file()
+                        || meta.file_type().is_symlink()
+                        || meta.len() > LocalAccountStorage::MAX_NAME
+                    {
+                        return Err("invalid legacy profile name file".into());
+                    }
+                    let mut options = OpenOptions::new();
+                    options.read(true);
+                    let _ = RegularReadFlags::from(&mut options);
+                    match options.open(&name_path) {
+                        Ok(file) => {
+                            let opened = file.metadata().map_err(|error| error.to_string())?;
+                            if !opened.file_type().is_file()
+                                || opened.len() > LocalAccountStorage::MAX_NAME
+                            {
+                                return Err("invalid legacy profile name file".into());
+                            }
+                            let mut bytes = Vec::with_capacity(opened.len() as usize);
+                            Read::read_to_end(
+                                &mut Read::take(file, LocalAccountStorage::MAX_NAME + 1),
+                                &mut bytes,
+                            )
+                            .map_err(|error| error.to_string())?;
+                            if bytes.len() as u64 > LocalAccountStorage::MAX_NAME {
+                                return Err("invalid legacy profile name file".into());
+                            }
+                            Some(String::from_utf8(bytes).map_err(|error| error.to_string())?)
+                        }
+                        Err(error) if error.kind() == ErrorKind::NotFound => None,
+                        Err(error) => return Err(error.to_string()),
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => None,
+                Err(error) => return Err(error.to_string()),
+            };
             directories.push(DirectoryObservation { id, name });
         }
         Ok(directories)
     }
-
-    fn read_display_name(path: &Path) -> Result<Option<String>, String> {
-        match fs::symlink_metadata(path) {
-            Ok(meta) => {
-                if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > Self::MAX_NAME {
-                    return Err("invalid legacy profile name file".into());
-                }
-                let mut options = OpenOptions::new();
-                options.read(true);
-                let _ = RegularReadFlags::from(&mut options);
-                match options.open(path) {
-                    Ok(file) => {
-                        let opened = file.metadata().map_err(|error| error.to_string())?;
-                        if !opened.file_type().is_file() || opened.len() > Self::MAX_NAME {
-                            return Err("invalid legacy profile name file".into());
-                        }
-                        let mut bytes = Vec::with_capacity(opened.len() as usize);
-                        Read::read_to_end(&mut Read::take(file, Self::MAX_NAME + 1), &mut bytes)
-                            .map_err(|error| error.to_string())?;
-                        if bytes.len() as u64 > Self::MAX_NAME {
-                            return Err("invalid legacy profile name file".into());
-                        }
-                        Ok(Some(
-                            String::from_utf8(bytes).map_err(|error| error.to_string())?,
-                        ))
-                    }
-                    Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-                    Err(error) => Err(error.to_string()),
-                }
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.to_string()),
-        }
-    }
 }
 
-pub(crate) struct ProfileDirectoryCreator<'a>(pub(crate) &'a Path);
+pub(crate) struct PreparedProfileDirectory {
+    pub(crate) created: Option<PathBuf>,
+}
 
-impl ProfileDirectoryCreator<'_> {
-    pub(crate) fn prepare(
-        &self,
-        dir_id: Option<&str>,
-        exclusive: bool,
-        cancel: &CancelToken,
-    ) -> Result<PreparedProfileDirectory, WriteFailure> {
+impl TryFrom<(&Path, Option<&str>, bool, &CancelToken)> for PreparedProfileDirectory {
+    type Error = WriteFailure;
+
+    fn try_from(
+        (base, dir_id, exclusive, cancel): (&Path, Option<&str>, bool, &CancelToken),
+    ) -> Result<Self, Self::Error> {
         let Some(id) = dir_id else {
-            return Ok(PreparedProfileDirectory { created: None });
+            return Ok(Self { created: None });
         };
         let valid = !id.is_empty()
             && id
@@ -112,11 +121,11 @@ impl ProfileDirectoryCreator<'_> {
         if cancel.is_canceled() {
             return Err(WriteFailure::Storage("account IO canceled".into()));
         }
-        let root = self.0.join("profiles");
+        let root = base.join("profiles");
         fs::create_dir_all(&root).map_err(|error| WriteFailure::Storage(error.to_string()))?;
         let path = root.join(id);
         match fs::create_dir(&path) {
-            Ok(()) => Ok(PreparedProfileDirectory {
+            Ok(()) => Ok(Self {
                 created: Some(path),
             }),
             Err(error) if error.kind() == ErrorKind::AlreadyExists && !exclusive => {
@@ -124,7 +133,7 @@ impl ProfileDirectoryCreator<'_> {
                     .symlink_metadata()
                     .map_err(|error| WriteFailure::Storage(error.to_string()))?;
                 if meta.is_dir() && !meta.file_type().is_symlink() {
-                    Ok(PreparedProfileDirectory { created: None })
+                    Ok(Self { created: None })
                 } else {
                     Err(WriteFailure::Storage("invalid profile directory".into()))
                 }
@@ -133,10 +142,6 @@ impl ProfileDirectoryCreator<'_> {
             Err(error) => Err(WriteFailure::Storage(error.to_string())),
         }
     }
-}
-
-pub(crate) struct PreparedProfileDirectory {
-    pub(crate) created: Option<PathBuf>,
 }
 
 impl Drop for PreparedProfileDirectory {

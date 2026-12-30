@@ -61,7 +61,7 @@ impl Plugin for RemoteDemoPlugin {
         .add_systems(Update, (flush_snapshot, publish_remote).chain());
         let world = app.world_mut();
         if let Ok(mut policy) = world.query::<&mut OverridePolicy>().single_mut(world) {
-            *policy = OverridePolicy::development();
+            *policy = OverridePolicy::DEVELOPMENT;
         }
     }
 }
@@ -172,7 +172,7 @@ fn flush_snapshot(
             revision,
             issued_at: 1000 + revision,
             valid_until: 2000 + revision,
-            flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(enabled))]),
+            flags: BTreeMap::from([("remote.live".into(), Configuration::from(enabled))]),
         },
     });
     state.status = format!("Pushed cloud snapshot rev {revision}: remote.live = {enabled}");

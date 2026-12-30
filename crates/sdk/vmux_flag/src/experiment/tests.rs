@@ -81,22 +81,26 @@ impl Fixture {
             .id();
         let evaluation = app
             .world_mut()
-            .spawn(Definition::bundle(
-                provider,
-                source,
-                0,
-                scope,
-                &declarations[0],
+            .spawn((
+                Definition {
+                    source,
+                    index: 0,
+                    scope,
+                },
+                Name::new(declarations[0].key.clone()),
+                ChildOf(provider),
             ))
             .id();
         let live = app
             .world_mut()
-            .spawn(Definition::bundle(
-                provider,
-                source,
-                1,
-                scope,
-                &declarations[1],
+            .spawn((
+                Definition {
+                    source,
+                    index: 1,
+                    scope,
+                },
+                Name::new(declarations[1].key.clone()),
+                ChildOf(provider),
             ))
             .id();
         app.world_mut().write_message(Tick(1000));
@@ -298,7 +302,7 @@ fn assignment_capacity_preserves_live_retention_and_retirement_recovers_only_ina
             issued_at: 1000,
             valid_until: 1100,
             flags: BTreeMap::from([
-                ("remote.live".into(), Configuration::boolean(false)),
+                ("remote.live".into(), Configuration::from(false)),
                 (
                     "experiment.navigation".into(),
                     Configuration {

@@ -53,17 +53,26 @@ pub struct Snapshot {
     pub source: Source,
 }
 
-impl Snapshot {
-    pub fn is_valid(&self, now: u64) -> bool {
-        now > 0
-            && !self.environment.is_empty()
-            && self.environment.len() <= 64
-            && self.revision > 0
-            && self.issued_at <= now
-            && self.valid_until > now
-            && self.valid_until > self.issued_at
-            && self.valid_until - self.issued_at <= 3600
-            && matches!(self.source, Source::Cloud | Source::Cache)
+pub struct ValidSnapshot;
+
+impl TryFrom<(&Snapshot, u64)> for ValidSnapshot {
+    type Error = ();
+
+    fn try_from((snapshot, now): (&Snapshot, u64)) -> Result<Self, Self::Error> {
+        if now > 0
+            && !snapshot.environment.is_empty()
+            && snapshot.environment.len() <= 64
+            && snapshot.revision > 0
+            && snapshot.issued_at <= now
+            && snapshot.valid_until > now
+            && snapshot.valid_until > snapshot.issued_at
+            && snapshot.valid_until - snapshot.issued_at <= 3600
+            && matches!(snapshot.source, Source::Cloud | Source::Cache)
+        {
+            Ok(Self)
+        } else {
+            Err(())
+        }
     }
 }
 
@@ -99,35 +108,29 @@ pub enum Source {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "ecs", derive(Component))]
 pub struct Retention {
-    status: RetentionStatus,
-    revision: Option<u64>,
+    pub status: RetentionStatus,
+    pub revision: Option<u64>,
+}
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self::ABSENT
+    }
 }
 
 impl Retention {
-    pub fn absent() -> Self {
-        Self {
-            status: RetentionStatus::Absent,
-            revision: None,
-        }
-    }
-    pub fn restoring() -> Self {
-        Self {
-            status: RetentionStatus::Restoring,
-            revision: None,
-        }
-    }
-    pub fn failed() -> Self {
-        Self {
-            status: RetentionStatus::Failed,
-            revision: None,
-        }
-    }
-    pub fn off(revision: u64) -> Self {
-        Self {
-            status: RetentionStatus::Off,
-            revision: Some(revision),
-        }
-    }
+    pub const ABSENT: Self = Self {
+        status: RetentionStatus::Absent,
+        revision: None,
+    };
+    pub const RESTORING: Self = Self {
+        status: RetentionStatus::Restoring,
+        revision: None,
+    };
+    pub const FAILED: Self = Self {
+        status: RetentionStatus::Failed,
+        revision: None,
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +167,7 @@ impl
     ) -> Result<Self, Self::Error> {
         declaration.validate()?;
         let mut decision = Self::from((declaration, context, snapshot));
-        if declaration.offline == OfflinePolicy::RetainOff && retention != Retention::absent() {
+        if declaration.offline == OfflinePolicy::RetainOff && retention != Retention::ABSENT {
             decision.value = Value::Boolean(false);
             decision.details.source = Source::Retained;
             decision.details.reason = match retention.status {
@@ -199,12 +202,12 @@ impl
         let (Some(configuration), Some(snapshot)) = (configuration, snapshot) else {
             match (configuration, snapshot) {
                 (None, None) => {}
-                (None, Some(snapshot)) if snapshot.is_valid(now) => {}
+                (None, Some(snapshot)) if ValidSnapshot::try_from((snapshot, now)).is_ok() => {}
                 _ => decision.details.reason = Reason::ProviderUnavailable,
             }
             return Ok(decision);
         };
-        if !snapshot.is_valid(now) {
+        if ValidSnapshot::try_from((snapshot, now)).is_err() {
             decision.details.reason = Reason::ProviderUnavailable;
             return Ok(decision);
         }

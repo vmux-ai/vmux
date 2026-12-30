@@ -2,7 +2,6 @@ use std::mem;
 
 use bevy_app::prelude::*;
 use bevy_ecs::archetype::ArchetypeId;
-use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
@@ -62,53 +61,81 @@ pub(crate) struct PageClaim {
     archetype: ArchetypeId,
     instance_present: bool,
     host_window: Option<Entity>,
+    priority: (u8, usize),
 }
 
-impl PageClaim {
-    fn priority(entity: EntityRef<'_>, registration: PageRegistration) -> Option<(u8, usize)> {
-        match registration.placement {
-            PagePlacement::Layout => {
-                if !entity.contains::<LayoutCef>() {
-                    return None;
-                }
-            }
-            PagePlacement::Pane | PagePlacement::Modal => {
-                if !entity.contains::<HostsPage>() || entity.contains::<LayoutCef>() {
-                    return None;
-                }
-                let metadata = entity.get::<PageMetadata>()?;
-                let answered = match registration.claim {
-                    Some(claim) => entity.contains_id(claim),
-                    None => {
-                        RoutePattern::new(registration.url, registration.owns_subtree)
-                            .matches(&metadata.url)
-                            || RoutePattern::new(
-                                registration.document_url,
-                                registration.owns_subtree,
-                            )
-                            .matches(&metadata.url)
+impl TryFrom<(EntityRef<'_>, &[PageRegistration], Option<Entity>)> for PageClaim {
+    type Error = ();
+
+    fn try_from(
+        (entity, registrations, host_window): (EntityRef<'_>, &[PageRegistration], Option<Entity>),
+    ) -> Result<Self, Self::Error> {
+        let mut selected: Option<(PageRegistration, (u8, usize))> = None;
+        for &registration in registrations {
+            match registration.placement {
+                PagePlacement::Layout => {
+                    if !entity.contains::<LayoutCef>() {
+                        continue;
                     }
-                };
-                if !answered {
-                    return None;
+                }
+                PagePlacement::Pane | PagePlacement::Modal => {
+                    if !entity.contains::<HostsPage>() || entity.contains::<LayoutCef>() {
+                        continue;
+                    }
+                    let Some(metadata) = entity.get::<PageMetadata>() else {
+                        continue;
+                    };
+                    let answered = match registration.claim {
+                        Some(claim) => entity.contains_id(claim),
+                        None => {
+                            RoutePattern::new(registration.url, registration.owns_subtree)
+                                .matches(&metadata.url)
+                                || RoutePattern::new(
+                                    registration.document_url,
+                                    registration.owns_subtree,
+                                )
+                                .matches(&metadata.url)
+                        }
+                    };
+                    if !answered {
+                        continue;
+                    }
                 }
             }
+            let priority = match entity
+                .get::<PageMetadata>()
+                .map(|metadata| metadata.url.as_str())
+            {
+                None => (3, registration.url.len()),
+                Some(url) if url == registration.url => (2, registration.url.len()),
+                Some(url)
+                    if RoutePattern::new(registration.url, registration.owns_subtree)
+                        .matches(url)
+                        || RoutePattern::new(
+                            registration.document_url,
+                            registration.owns_subtree,
+                        )
+                        .matches(url) =>
+                {
+                    (1, registration.url.len())
+                }
+                Some(_) => (3, registration.url.len()),
+            };
+            if selected.is_none_or(|(_, current)| current < priority) {
+                selected = Some((registration, priority));
+            }
         }
-        let Some(url) = entity
-            .get::<PageMetadata>()
-            .map(|metadata| metadata.url.as_str())
-        else {
-            return Some((3, registration.url.len()));
-        };
-        if url == registration.url {
-            return Some((2, registration.url.len()));
-        }
-        if RoutePattern::new(registration.url, registration.owns_subtree).matches(url)
-            || RoutePattern::new(registration.document_url, registration.owns_subtree).matches(url)
-        {
-            return Some((1, registration.url.len()));
-        }
-        Some((3, registration.url.len()))
+        let (registration, priority) = selected.ok_or(())?;
+        let instance_present = registration
+            .instance_component
+            .is_some_and(|component| entity.contains_id(component));
+        Ok(Self {
+            registration,
+            archetype: entity.archetype().id(),
+            instance_present,
+            host_window,
+            priority,
+        })
     }
 }
 
@@ -123,87 +150,9 @@ pub(crate) struct PageDiscovery {
 }
 
 impl PageDiscovery {
-    fn refresh_registrations(&mut self, registrations: impl Iterator<Item = PageRegistration>) {
-        self.registrations.clear();
-        self.registrations.extend(registrations);
-        self.claims.clear();
-    }
-
     pub(crate) fn retry(&mut self, entity: Entity) {
         self.claims.remove(&entity);
         self.retry.insert(entity);
-    }
-
-    fn claim(
-        &mut self,
-        candidate: EntityRef<'_>,
-        host_window: Option<Entity>,
-        force: bool,
-        last_run: Tick,
-        this_run: Tick,
-    ) -> Option<(PageRegistration, (u8, usize), bool)> {
-        let entity = candidate.id();
-        let archetype = candidate.archetype().id();
-        let metadata_changed = candidate
-            .get_ref::<PageMetadata>()
-            .is_some_and(|metadata| metadata.is_changed());
-        let handoff_changed = candidate
-            .get_ref::<SurfaceHandoff>()
-            .is_some_and(|handoff| handoff.is_changed());
-        if !force
-            && !metadata_changed
-            && !handoff_changed
-            && let Some(claim) = self.claims.get(&entity)
-            && claim.archetype == archetype
-            && !(claim.registration.instance_reactive
-                && claim
-                    .registration
-                    .instance_component
-                    .and_then(|component| candidate.get_change_ticks_by_id(component))
-                    .is_some_and(|ticks| ticks.is_changed(last_run, this_run)))
-        {
-            return None;
-        }
-        let previous = self.claims.get(&entity).copied();
-        let mut selected = None;
-        for registration in &self.registrations {
-            let Some(priority) = PageClaim::priority(candidate, *registration) else {
-                continue;
-            };
-            if selected
-                .as_ref()
-                .is_none_or(|(_, current)| *current < priority)
-            {
-                selected = Some((*registration, priority));
-            }
-        }
-        match selected {
-            Some((registration, priority)) => {
-                let instance_present = registration
-                    .instance_component
-                    .is_some_and(|component| candidate.contains_id(component));
-                let changed = previous.is_none_or(|claim| {
-                    (claim.registration.id, claim.registration.placement)
-                        != (registration.id, registration.placement)
-                        || claim.instance_present != instance_present
-                        || claim.host_window != host_window
-                });
-                self.claims.insert(
-                    entity,
-                    PageClaim {
-                        registration,
-                        archetype,
-                        instance_present,
-                        host_window,
-                    },
-                );
-                return Some((registration, priority, changed));
-            }
-            None => {
-                self.claims.remove(&entity);
-            }
-        }
-        None
     }
 }
 
@@ -262,7 +211,11 @@ fn begin_discovery(
             .any(|registration| registration.is_changed())
         || registration_removed;
     if registrations_changed {
-        discovery.refresh_registrations(registrations.iter().map(|value| *value));
+        discovery.registrations.clear();
+        discovery
+            .registrations
+            .extend(registrations.iter().map(|value| *value));
+        discovery.claims.clear();
     }
     let presentation_changed = presentations.iter().next().is_some();
     let host_tree_removed =
@@ -400,19 +353,44 @@ fn discover_claims(
             };
             current = parent;
         }
-        let claimed = discovery.claim(
-            candidate,
-            host_window,
-            forced.contains(&entity),
-            last_run,
-            this_run,
-        );
-        if let Some((registration, priority, changed)) = claimed {
+        let unchanged = !forced.contains(&entity)
+            && !candidate
+                .get_ref::<PageMetadata>()
+                .is_some_and(|m| m.is_changed())
+            && !candidate
+                .get_ref::<SurfaceHandoff>()
+                .is_some_and(|h| h.is_changed())
+            && discovery.claims.get(&entity).is_some_and(|claim| {
+                claim.archetype == candidate.archetype().id()
+                    && !(claim.registration.instance_reactive
+                        && claim
+                            .registration
+                            .instance_component
+                            .and_then(|c| candidate.get_change_ticks_by_id(c))
+                            .is_some_and(|t| t.is_changed(last_run, this_run)))
+            });
+        if unchanged {
+            continue;
+        }
+        let previous = discovery.claims.get(&entity).copied();
+        if let Ok(claim) =
+            PageClaim::try_from((candidate, discovery.registrations.as_slice(), host_window))
+        {
+            let changed = previous.is_none_or(|prev| {
+                (prev.registration.id, prev.registration.placement)
+                    != (claim.registration.id, claim.registration.placement)
+                    || prev.instance_present != claim.instance_present
+                    || prev.host_window != claim.host_window
+            });
+            discovery.claims.insert(entity, claim);
             discovery
                 .wanted
-                .push((entity, registration, priority, changed));
-        } else if !discovery.claims.contains_key(&entity) && candidate.contains::<HostedSurface>() {
-            discovery.released.push(entity);
+                .push((entity, claim.registration, claim.priority, changed));
+        } else {
+            discovery.claims.remove(&entity);
+            if candidate.contains::<HostedSurface>() {
+                discovery.released.push(entity);
+            }
         }
     }
     if full_scan {

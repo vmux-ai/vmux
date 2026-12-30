@@ -16,87 +16,93 @@ pub struct Document {
     pub flags: BTreeMap<String, Configuration>,
 }
 
-impl Document {
-    #[cfg(any(feature = "ecs", test))]
-    pub(crate) fn fingerprint(&self) -> [u8; 32] {
+#[cfg(any(feature = "ecs", test))]
+impl From<&Document> for [u8; 32] {
+    fn from(document: &Document) -> Self {
         let mut digest = Sha256::new();
-        for (key, configuration) in &self.flags {
+        for (key, configuration) in &document.flags {
             digest.update((key.len() as u64).to_be_bytes());
             digest.update(key.as_bytes());
             let value = serde_json::to_value(configuration).expect("validated flag configuration");
-            Self::hash_json(&value, &mut digest);
+            let mut stack: Vec<(Option<&str>, &serde_json::Value)> = vec![(None, &value)];
+            while let Some((entry_key, current)) = stack.pop() {
+                if let Some(entry_key) = entry_key {
+                    digest.update((entry_key.len() as u64).to_be_bytes());
+                    digest.update(entry_key.as_bytes());
+                }
+                match current {
+                    serde_json::Value::Null => digest.update([0]),
+                    serde_json::Value::Bool(flag) => digest.update([1, u8::from(*flag)]),
+                    serde_json::Value::Number(number) => {
+                        let text = number.to_string();
+                        digest.update([2]);
+                        digest.update((text.len() as u64).to_be_bytes());
+                        digest.update(text.as_bytes());
+                    }
+                    serde_json::Value::String(text) => {
+                        digest.update([3]);
+                        digest.update((text.len() as u64).to_be_bytes());
+                        digest.update(text.as_bytes());
+                    }
+                    serde_json::Value::Array(values) => {
+                        digest.update([4]);
+                        digest.update((values.len() as u64).to_be_bytes());
+                        for item in values.iter().rev() {
+                            stack.push((None, item));
+                        }
+                    }
+                    serde_json::Value::Object(values) => {
+                        let mut entries = values.iter().collect::<Vec<_>>();
+                        entries.sort_by_key(|(left, _)| *left);
+                        digest.update([5]);
+                        digest.update((entries.len() as u64).to_be_bytes());
+                        for (field, item) in entries.into_iter().rev() {
+                            stack.push((Some(field.as_str()), item));
+                        }
+                    }
+                }
+            }
         }
         digest.finalize().into()
     }
+}
 
-    #[cfg(any(feature = "ecs", test))]
-    fn hash_json(value: &serde_json::Value, digest: &mut Sha256) {
-        match value {
-            serde_json::Value::Null => digest.update([0]),
-            serde_json::Value::Bool(value) => digest.update([1, u8::from(*value)]),
-            serde_json::Value::Number(value) => {
-                let value = value.to_string();
-                digest.update([2]);
-                digest.update((value.len() as u64).to_be_bytes());
-                digest.update(value.as_bytes());
-            }
-            serde_json::Value::String(value) => {
-                digest.update([3]);
-                digest.update((value.len() as u64).to_be_bytes());
-                digest.update(value.as_bytes());
-            }
-            serde_json::Value::Array(values) => {
-                digest.update([4]);
-                digest.update((values.len() as u64).to_be_bytes());
-                for value in values {
-                    Self::hash_json(value, digest);
-                }
-            }
-            serde_json::Value::Object(values) => {
-                let mut entries = values.iter().collect::<Vec<_>>();
-                entries.sort_by_key(|(left, _)| *left);
-                digest.update([5]);
-                digest.update((entries.len() as u64).to_be_bytes());
-                for (key, value) in entries {
-                    digest.update((key.len() as u64).to_be_bytes());
-                    digest.update(key.as_bytes());
-                    Self::hash_json(value, digest);
-                }
-            }
-        }
-    }
+pub struct ValidDocument;
 
-    pub fn is_valid(&self, environment: &str, now: u64) -> bool {
+impl TryFrom<(&Document, &str, u64)> for ValidDocument {
+    type Error = ();
+
+    fn try_from((document, environment, now): (&Document, &str, u64)) -> Result<Self, Self::Error> {
         if now == 0
-            || self.environment.is_empty()
-            || self.environment.len() > 64
-            || !matches!(self.schema_version, 1 | 2)
-            || self.environment != environment
-            || self.revision == 0
-            || self.issued_at > now
-            || self.valid_until <= now
-            || self.valid_until <= self.issued_at
-            || self.valid_until - self.issued_at > 3600
-            || self.flags.len() > 128
+            || document.environment.is_empty()
+            || document.environment.len() > 64
+            || !matches!(document.schema_version, 1 | 2)
+            || document.environment != environment
+            || document.revision == 0
+            || document.issued_at > now
+            || document.valid_until <= now
+            || document.valid_until <= document.issued_at
+            || document.valid_until - document.issued_at > 3600
+            || document.flags.len() > 128
         {
-            return false;
+            return Err(());
         }
-        for (key, configuration) in &self.flags {
+        for (key, configuration) in &document.flags {
             if key.is_empty()
                 || key.len() > 128
                 || !key.bytes().all(|byte| {
                     byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
                 })
             {
-                return false;
+                return Err(());
             }
             if ValidConfiguration::try_from(configuration).is_err()
-                || self.schema_version == 1 && LegacyBoolean::try_from(configuration).is_err()
+                || document.schema_version == 1 && LegacyBoolean::try_from(configuration).is_err()
             {
-                return false;
+                return Err(());
             }
         }
-        true
+        Ok(Self)
     }
 }
 
@@ -117,7 +123,7 @@ impl TryFrom<&[u8]> for Document {
 
 impl Serialize for Document {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let wire = WireDocument::new(self).map_err(ser::Error::custom)?;
+        let wire = WireDocument::try_from(self).map_err(ser::Error::custom)?;
         wire.serialize(serializer)
     }
 }
@@ -163,8 +169,10 @@ struct WireDocument {
     flags: BTreeMap<String, WireFlag>,
 }
 
-impl WireDocument {
-    fn new(document: &Document) -> Result<Self, String> {
+impl TryFrom<&Document> for WireDocument {
+    type Error = String;
+
+    fn try_from(document: &Document) -> Result<Self, Self::Error> {
         let mut flags = BTreeMap::new();
         for (key, configuration) in &document.flags {
             let flag = match document.schema_version {
@@ -201,7 +209,7 @@ impl TryFrom<(u32, WireFlag)> for Configuration {
 
     fn try_from((schema, value): (u32, WireFlag)) -> Result<Self, Self::Error> {
         let configuration = match (schema, value) {
-            (1, WireFlag::Boolean(value)) => Self::boolean(value),
+            (1, WireFlag::Boolean(value)) => Self::from(value),
             (2, WireFlag::Typed(configuration)) => configuration,
             _ => return Err("flag value does not match its wire schema".into()),
         };
@@ -221,9 +229,9 @@ mod tests {
         let first = Document::try_from(legacy.as_bytes()).unwrap();
         let second = Document::try_from(typed.as_bytes()).unwrap();
         assert_eq!(first.flags, second.flags);
-        assert_eq!(first.fingerprint(), second.fingerprint());
-        assert!(first.is_valid("production", 1000));
-        assert!(second.is_valid("production", 1000));
+        assert_eq!(<[u8; 32]>::from(&first), <[u8; 32]>::from(&second));
+        assert!(ValidDocument::try_from((&first, "production", 1000)).is_ok());
+        assert!(ValidDocument::try_from((&second, "production", 1000)).is_ok());
         let roundtrip = serde_json::to_value(&first).unwrap();
         assert_eq!(
             roundtrip,
@@ -253,11 +261,11 @@ mod tests {
             }
         }"#;
         let document = Document::try_from(source.as_bytes()).unwrap();
-        assert!(document.is_valid("development", 1000));
+        assert!(ValidDocument::try_from((&document, "development", 1000)).is_ok());
         let bytes = serde_json::to_vec(&document).unwrap();
         let restored = Document::try_from(bytes.as_slice()).unwrap();
         assert_eq!(restored, document);
-        assert_eq!(restored.fingerprint(), document.fingerprint());
+        assert_eq!(<[u8; 32]>::from(&restored), <[u8; 32]>::from(&document));
         let encoded: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(
             encoded["flags"]["c.integer"]["value"]["Integer"].as_i64(),
@@ -265,7 +273,7 @@ mod tests {
         );
         let mut changed = document.clone();
         changed.flags.get_mut("b.string").unwrap().rules.reverse();
-        assert_ne!(changed.fingerprint(), document.fingerprint());
+        assert_ne!(<[u8; 32]>::from(&changed), <[u8; 32]>::from(&document));
     }
 
     #[test]
@@ -299,16 +307,16 @@ mod tests {
     fn unsupported_expired_or_unbounded_documents_never_become_valid() {
         let source = r#"{"schema_version":1,"environment":"production","revision":1,"issued_at":1000,"valid_until":1100,"flags":{"account.cloud":true}}"#;
         let document = Document::try_from(source.as_bytes()).unwrap();
-        assert!(document.is_valid("production", 1000));
-        assert!(!document.is_valid("staging", 1000));
-        assert!(!document.is_valid("production", 1100));
-        assert!(!document.is_valid("production", 999));
+        assert!(ValidDocument::try_from((&document, "production", 1000)).is_ok());
+        assert!(ValidDocument::try_from((&document, "staging", 1000)).is_err());
+        assert!(ValidDocument::try_from((&document, "production", 1100)).is_err());
+        assert!(ValidDocument::try_from((&document, "production", 999)).is_err());
         for (field, value) in [("revision", 0), ("valid_until", 4601)] {
             let mut invalid: serde_json::Value = serde_json::from_str(source).unwrap();
             invalid[field] = value.into();
             let invalid =
                 Document::try_from(serde_json::to_vec(&invalid).unwrap().as_slice()).unwrap();
-            assert!(!invalid.is_valid("production", 1000));
+            assert!(ValidDocument::try_from((&invalid, "production", 1000)).is_err());
         }
         assert!(Document::try_from(vec![b' '; 65537].as_slice()).is_err());
         assert!(

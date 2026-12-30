@@ -142,7 +142,7 @@ fn page_ready(
             {
                 defaults.insert(
                     name.as_str().to_string(),
-                    Configuration::constant(declaration.default.clone()),
+                    Configuration::from(declaration.default.clone()),
                 );
             }
         }

@@ -8,7 +8,10 @@ pub use assignment::Assignment;
 #[cfg(feature = "cache")]
 pub(crate) use assignment::ValidatedAssignment;
 pub use context::{Attribute, Context, ContextFailure, Subject, SubjectKind, ValidContext};
-pub use decision::{CastError, Decision, Details, Reason, Retention, Snapshot, Source};
+pub use decision::{
+    CastError, Decision, Details, Reason, Retention, RetentionStatus, Snapshot, Source,
+    ValidSnapshot,
+};
 pub use targeting::{
     Condition, Configuration, LegacyBoolean, Operator, Rollout, Rule, ValidConfiguration,
 };

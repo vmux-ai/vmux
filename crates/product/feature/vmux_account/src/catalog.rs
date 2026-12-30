@@ -31,8 +31,8 @@ pub struct RootBundle {
     pub order: Order,
 }
 
-impl RootBundle {
-    pub fn at(data: impl Into<PathBuf>, active: &str) -> Self {
+impl<P: Into<PathBuf>> From<(P, &str)> for RootBundle {
+    fn from((data, active): (P, &str)) -> Self {
         Self {
             root: Root,
             name: Name::new("Account store"),

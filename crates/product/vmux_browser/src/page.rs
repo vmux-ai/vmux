@@ -152,7 +152,11 @@ fn recover_renderers(
                 "CEF renderer terminated repeatedly (status {}, code {}): {}",
                 event.status, event.error_code, event.error
             );
-            commands.spawn(ErrorPageAttachment::failed(parent.parent(), url, &message));
+            commands.spawn(ErrorPageAttachment::from((
+                parent.parent(),
+                url,
+                message.as_str(),
+            )));
             continue;
         }
         if let Some(retry_at) = retry_at {
@@ -268,14 +272,18 @@ fn respond_open_tasks(
             let pane = stack_entry
                 .and_then(|(_, child_of)| child_of)
                 .map(|child_of| child_of.get().to_bits().to_string());
-            commands.write_message(PendingNavigationUpdate::for_page_open(
+            commands.write_message(PendingNavigationUpdate {
                 webview,
-                request_id,
-                await_snapshot.started,
-                pane,
-                task.stack,
-                task.id,
-            ));
+                pending: Some(PendingNavigationSnapshot {
+                    webview,
+                    request_id,
+                    started: await_snapshot.started,
+                    saw_loading: false,
+                    pane,
+                    stack: Some(task.stack),
+                    navigation: Some(task.id),
+                }),
+            });
             commands.entity(entity).despawn();
         } else if now.saturating_sub(await_snapshot.started) >= Duration::from_secs(10) {
             let outcome = if VmuxRoute::parse(&task.url).is_some()

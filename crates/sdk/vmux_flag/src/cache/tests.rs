@@ -163,22 +163,26 @@ impl Fixture {
             .id();
         let normal = app
             .world_mut()
-            .spawn(Definition::bundle(
-                provider,
-                source,
-                0,
-                scope,
-                &declarations[0],
+            .spawn((
+                Definition {
+                    source,
+                    index: 0,
+                    scope,
+                },
+                Name::new(declarations[0].key.clone()),
+                ChildOf(provider),
             ))
             .id();
         let live = app
             .world_mut()
-            .spawn(Definition::bundle(
-                provider,
-                source,
-                1,
-                scope,
-                &declarations[1],
+            .spawn((
+                Definition {
+                    source,
+                    index: 1,
+                    scope,
+                },
+                Name::new(declarations[1].key.clone()),
+                ChildOf(provider),
             ))
             .id();
         app.world_mut().write_message(Tick(1000));
@@ -236,7 +240,7 @@ impl Fixture {
             revision,
             issued_at: 1000,
             valid_until: 1100,
-            flags: BTreeMap::from([("normal".into(), Configuration::boolean(enabled))]),
+            flags: BTreeMap::from([("normal".into(), Configuration::from(enabled))]),
         }
     }
 
@@ -254,7 +258,7 @@ impl Fixture {
                 revision,
                 issued_at: 1000,
                 valid_until: 1100,
-                flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(false))]),
+                flags: BTreeMap::from([("remote.live".into(), Configuration::from(false))]),
             },
         });
         self.idle();
@@ -273,7 +277,7 @@ impl Fixture {
             revision,
             issued_at: now,
             valid_until: now + 600,
-            flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(true))]),
+            flags: BTreeMap::from([("remote.live".into(), Configuration::from(true))]),
         })
         .unwrap();
         let server = Server::new(vec![Server::reply(200, &body, "\"clear\"")]);
@@ -481,7 +485,7 @@ fn pending_clear_restart_keeps_off_before_authority_loss_can_be_repaired() {
     *world
         .query::<&mut crate::OverridePolicy>()
         .single_mut(world)
-        .unwrap() = crate::OverridePolicy::development();
+        .unwrap() = crate::OverridePolicy::DEVELOPMENT;
     restored
         .app
         .world_mut()
@@ -538,7 +542,7 @@ fn a_newer_off_during_clear_stays_closed_and_keeps_the_newest_durable_disable() 
             revision: 8,
             issued_at: now,
             valid_until: now + 600,
-            flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(false))]),
+            flags: BTreeMap::from([("remote.live".into(), Configuration::from(false))]),
         },
     });
     fixture.app.update();
@@ -776,7 +780,7 @@ fn expired_snapshot_and_changed_identity_do_not_clear_a_durable_disable() {
             revision: 9,
             issued_at: 1000,
             valid_until: 1100,
-            flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(true))]),
+            flags: BTreeMap::from([("remote.live".into(), Configuration::from(true))]),
         },
     });
     fixture.app.update();
@@ -839,12 +843,14 @@ fn a_type_error_default_false_cannot_be_saved_as_a_cloud_disable() {
     let evaluation = fixture
         .app
         .world_mut()
-        .spawn(Definition::bundle(
-            fixture.provider,
-            source,
-            2,
-            scope,
-            declaration,
+        .spawn((
+            Definition {
+                source,
+                index: 2,
+                scope,
+            },
+            Name::new(declaration.key.clone()),
+            ChildOf(fixture.provider),
         ))
         .id();
     fixture.ready().unwrap();
@@ -867,7 +873,7 @@ fn a_type_error_default_false_cannot_be_saved_as_a_cloud_disable() {
             valid_until: 1100,
             flags: BTreeMap::from([(
                 "retained.default-off".into(),
-                Configuration::constant(Value::String("malformed boolean".into())),
+                Configuration::from(Value::String("malformed boolean".into())),
             )]),
         },
     });
@@ -913,7 +919,7 @@ fn accepted_cloud_off_closes_immediately_and_survives_expired_offline_restart() 
                 revision: 6,
                 issued_at: 1000,
                 valid_until: 1100,
-                flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(false))]),
+                flags: BTreeMap::from([("remote.live".into(), Configuration::from(false))]),
             },
         });
         fixture.app.update();
@@ -976,7 +982,7 @@ fn accepted_cloud_off_closes_immediately_and_survives_expired_offline_restart() 
             revision: 7,
             issued_at: 1200,
             valid_until: 1300,
-            flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(true))]),
+            flags: BTreeMap::from([("remote.live".into(), Configuration::from(true))]),
         },
     });
     restored.app.update();

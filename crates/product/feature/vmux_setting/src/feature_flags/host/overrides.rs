@@ -108,7 +108,7 @@ fn apply(
     let mut target = None;
     if policy
         .single()
-        .is_ok_and(|policy| *policy == OverridePolicy::development())
+        .is_ok_and(|policy| *policy == OverridePolicy::DEVELOPMENT)
     {
         for (entity, definition, parent) in &evaluations {
             let Ok(context) = contexts.get(definition.scope) else {
@@ -173,7 +173,7 @@ fn clear(
     let mut target = None;
     if policy
         .single()
-        .is_ok_and(|policy| *policy == OverridePolicy::development())
+        .is_ok_and(|policy| *policy == OverridePolicy::DEVELOPMENT)
     {
         for (entity, definition, parent) in &evaluations {
             let Ok(context) = contexts.get(definition.scope) else {
@@ -229,7 +229,7 @@ fn retire(
     let request = &trigger.event().payload;
     let allowed = policy
         .single()
-        .is_ok_and(|policy| *policy == OverridePolicy::development())
+        .is_ok_and(|policy| *policy == OverridePolicy::DEVELOPMENT)
         && sources.iter().any(|declarations| {
             declarations
                 .0

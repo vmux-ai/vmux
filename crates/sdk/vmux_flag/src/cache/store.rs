@@ -10,8 +10,9 @@ use super::{
 };
 use crate::FlagDeclarations;
 use crate::cache_document::Envelope;
-use crate::flag::{Context, OfflinePolicy, Retention, Source, SubjectKind};
+use crate::flag::{Context, OfflinePolicy, Retention, RetentionStatus, Source, SubjectKind};
 use crate::runtime::{Lease, Now};
+use crate::snapshot::ValidDocument;
 use crate::{Definition, Generation, Provider, Receive, Set};
 
 pub(super) struct StorePlugin;
@@ -115,7 +116,7 @@ fn opened(
         commands.entity(store).insert(Handle(opened.writer));
         let envelope = match opened.bytes {
             Some(bytes) => Envelope::try_from(bytes.as_slice()),
-            None => Ok(Envelope::empty()),
+            None => Ok(Envelope::default()),
         };
         let envelope = match envelope {
             Ok(envelope) => envelope,
@@ -184,7 +185,7 @@ fn restore(
                 continue;
             }
             if let Ok(document) = crate::snapshot::Document::try_from(artifact.bytes.as_slice())
-                && document.is_valid(environment.as_str(), now)
+                && ValidDocument::try_from((&document, environment.as_str(), now)).is_ok()
             {
                 received.write(Receive {
                     receipt: None,
@@ -231,24 +232,27 @@ fn retention(
                         && context.subject.key == binding.installation
                         && crate::flag::ValidContext::try_from(context).is_ok()
                 }) {
-                    Retention::failed()
+                    Retention::FAILED
                 } else {
-                    let mut status = Retention::absent();
+                    let mut status = Retention::ABSENT;
                     for (flag, namespace, installation, revision, owner) in &records {
                         if owner.parent() == binding.store
                             && flag.as_str() == declaration.key
                             && namespace.0 == environment.as_str()
                             && installation.0 == binding.installation
                         {
-                            status = Retention::off(revision.0);
+                            status = Retention {
+                                status: RetentionStatus::Off,
+                                revision: Some(revision.0),
+                            };
                             break;
                         }
                     }
                     status
                 }
             }
-            Ok((_, true)) | Err(_) => Retention::failed(),
-            _ => Retention::restoring(),
+            Ok((_, true)) | Err(_) => Retention::FAILED,
+            _ => Retention::RESTORING,
         };
         if existing != Some(&status) {
             commands.entity(entity).insert(status);

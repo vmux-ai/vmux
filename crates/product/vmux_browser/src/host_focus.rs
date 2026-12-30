@@ -112,14 +112,6 @@ impl HostFocusIntent {
             entity: None,
         }
     }
-
-    fn for_active(active_webview: Option<Entity>, is_hosted: bool) -> Self {
-        match active_webview {
-            Some(webview) if is_hosted => Self::hosted_pane(webview),
-            Some(webview) => Self::windowed(webview),
-            None => Self::winit_host(),
-        }
-    }
 }
 
 fn compute_intent(
@@ -191,7 +183,11 @@ fn compute_intent(
             })
         });
         let is_hosted = active.is_some_and(|webview| hosted.contains(webview));
-        HostFocusIntent::for_active(active, is_hosted)
+        match active {
+            Some(webview) if is_hosted => HostFocusIntent::hosted_pane(webview),
+            Some(webview) => HostFocusIntent::windowed(webview),
+            None => HostFocusIntent::winit_host(),
+        }
     };
     if **intent != next {
         **intent = next;

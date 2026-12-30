@@ -71,7 +71,7 @@ fn sync_defaults(
             .or_default()
             .insert(
                 name.as_str().to_string(),
-                Configuration::constant(declaration.default.clone()),
+                Configuration::from(declaration.default.clone()),
             );
     }
     cache.0 = by_env;
