@@ -10,6 +10,7 @@ use vmux_api::open_target::OpenTarget;
 use vmux_ecs::UiStateWrite;
 use vmux_ui::i18n::Locale;
 
+use super::super::palette::{PaletteQuery, QueryOpensAtEndFn};
 use super::ControllerSet;
 use crate::host::snapshot::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
@@ -233,7 +234,7 @@ fn project_open(
     payload.picker_typed = event.picker_typed;
     payload.picker_numbered = event.picker_numbered;
     payload.caret_at_end =
-        super::super::palette::PaletteQuery(&payload.url).opens_at_end(payload.picker.as_ref());
+        QueryOpensAtEndFn::from(PaletteQuery(&payload.url))(payload.picker.as_ref());
     payload.picks.clone_from(&event.picks);
     commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
         event.layout,

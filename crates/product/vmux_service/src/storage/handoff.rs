@@ -1,5 +1,6 @@
+use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -58,16 +59,16 @@ impl TryFrom<(&Path, &Path, Duration)> for RuntimeShutdown {
 
     fn try_from((socket, lock, timeout): (&Path, &Path, Duration)) -> io::Result<Self> {
         let deadline = Instant::now() + timeout;
-        let Some(lock) = ServiceFs(lock).open_nonblocking_lock()? else {
+        let Some(lock) = Option::<File>::try_from(ServiceFs(lock))? else {
             let _ = SocketShutdownSent::try_from(SocketShutdown { socket, deadline })?;
             return Ok(Self);
         };
-        if !ServiceLockFile(&lock).is_file()? {
+        if !lock.metadata()?.is_file() {
             return Err(io::Error::other("invalid service lock"));
         }
         let _ = SocketShutdownSent::try_from(SocketShutdown { socket, deadline })?;
         loop {
-            if ServiceLockFile(&lock).try_lock_and_unlock()? {
+            if bool::try_from(ServiceLockFile(&lock))? {
                 return Ok(Self);
             }
             if Instant::now() >= deadline {
@@ -91,7 +92,7 @@ impl TryFrom<(&Path, &str, Instant)> for BuildServicesShutdown {
             return Ok(Self);
         }
         let prefix = format!("vmux-{build}");
-        for path in ServiceFs(directory).read_dir_paths()? {
+        for path in Vec::<PathBuf>::try_from(ServiceFs(directory))? {
             if path.extension().and_then(|extension| extension.to_str()) != Some("sock") {
                 continue;
             }

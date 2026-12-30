@@ -146,7 +146,7 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
     type Error = RegistrationError;
 
     fn try_from((backend, binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
-        for step in backend.registration_steps() {
+        for step in backend.as_ref() {
             if matches!(step, RegistrationStep::EnsureLaunchAgent) {
                 let spec = WindowsStartupSpec::from((
                     ServicePaths::build_profile(),

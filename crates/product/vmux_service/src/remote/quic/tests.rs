@@ -60,6 +60,7 @@ pub(crate) mod live {
     use std::net::{Ipv4Addr, SocketAddr};
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
+    use std::task::Waker;
     use std::thread;
     use std::time::Instant;
 
@@ -80,7 +81,7 @@ pub(crate) mod live {
     use super::spawn_with_identity;
     use crate::RemoteAuthorizationStore;
     use crate::remote::authorization::{AuthorizationAuthorityBundle, RemoteAuthPlugin};
-    use crate::storage::authorization::AuthenticateDevice;
+    use crate::storage::authorization::{AuthenticateDevice, RevokeDeviceFn};
     use crate::wake::ServiceWake;
 
     pub(crate) struct ClosedRemote;
@@ -118,13 +119,13 @@ pub(crate) mod live {
         fn start() -> Self {
             let directory = vmux_test::TempDir::new("vmux-svc-quic").unwrap();
             let authorization_store =
-                RemoteAuthorizationStore::new(directory.join("authorizations.ron"));
+                RemoteAuthorizationStore::from(directory.join("authorizations.ron"));
             crate::RemoteAuthorizationStoreIo(&authorization_store)
                 .ensure()
                 .unwrap();
             let (wake, mut wake_inbox) = mpsc::unbounded_channel();
             let (authorizations, auth_receivers) =
-                RemoteAuthorizations::open_with_waker(ServiceWake::waker(wake));
+                RemoteAuthorizations::open_with_waker(Waker::from(ServiceWake(wake)));
             let authorization_runtime = (
                 AuthorizationAuthorityBundle::from(authorization_store.path.clone()),
                 auth_receivers,
@@ -153,7 +154,7 @@ pub(crate) mod live {
             });
             let (session_wake, _) = mpsc::unbounded_channel();
             let (session_senders, _) =
-                SessionSenders::open_with_waker(ServiceWake::waker(session_wake.clone()));
+                SessionSenders::open_with_waker(Waker::from(ServiceWake(session_wake.clone())));
             let sessions = SessionPublisher::from((session_senders, session_wake));
             let state = RemoteState {
                 device_id: DeviceId::new(uuid::Uuid::new_v4().to_string()),
@@ -251,9 +252,8 @@ pub(crate) mod live {
         }
 
         async fn pair(&self, client_id: &DeviceId) -> (quinn::Connection, String) {
-            let pairing_token = crate::RemoteAuthorizationStoreIo(&self.authorization_store)
-                .pairing_token()
-                .unwrap();
+            let io = crate::RemoteAuthorizationStoreIo(&self.authorization_store);
+            let pairing_token = String::try_from(&io).unwrap();
             let (connection, accepted) = self
                 .connect(client_id, ClientCredential::Pairing(pairing_token))
                 .await
@@ -497,9 +497,10 @@ pub(crate) mod live {
         let (connection, _) = harness.pair(&client).await;
 
         assert!(
-            crate::RemoteAuthorizationStoreIo(&harness.authorization_store)
-                .revoke(&client)
-                .unwrap()
+            RevokeDeviceFn::from(&crate::RemoteAuthorizationStoreIo(
+                &harness.authorization_store
+            ))(&client)
+            .unwrap()
         );
         let closed = time::timeout(Duration::from_secs(5), connection.closed())
             .await
@@ -543,17 +544,17 @@ pub(crate) mod live {
         server_task.await.expect("server task");
 
         let socket = TunnelSocket::new(control.clone());
-        let inner = InnerEndpoint::open(socket, &identity).expect("inner endpoint");
+        let inner = InnerEndpoint::try_from((socket, &identity)).expect("inner endpoint");
         let directory = vmux_test::TempDir::new("vmux-svc-quic-stop").expect("tempdir");
-        let store = RemoteAuthorizationStore::new(directory.join("authorizations.ron"));
+        let store = RemoteAuthorizationStore::from(directory.join("authorizations.ron"));
         crate::RemoteAuthorizationStoreIo(&store)
             .ensure()
             .expect("ensure store");
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (authorizations, _runtime) =
-            RemoteAuthorizations::open_with_waker(ServiceWake::waker(wake.clone()));
+            RemoteAuthorizations::open_with_waker(Waker::from(ServiceWake(wake.clone())));
         let (session_senders, _channels) =
-            SessionSenders::open_with_waker(ServiceWake::waker(wake.clone()));
+            SessionSenders::open_with_waker(Waker::from(ServiceWake(wake.clone())));
         let sessions = SessionPublisher::from((session_senders, wake));
         let state = RemoteState {
             device_id: DeviceId::new("desk-stop-test"),
@@ -566,7 +567,7 @@ pub(crate) mod live {
 
         let accept_task = tokio::spawn(async move {
             let _lease = RegistrationLease::from(&state.sessions);
-            inner.accept(state, liveness_rx, control).await;
+            AcceptEndpointFn::from(&inner)(state, liveness_rx, control).await;
         });
 
         let until = Instant::now() + Duration::from_secs(2);

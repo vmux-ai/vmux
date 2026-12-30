@@ -48,13 +48,14 @@ fn snapshot(
     let mut outcomes = Vec::new();
     for (entity, pending, _) in &requests {
         let response = if pending.conformance_enabled {
-            serde_json::to_value(*model)
-                .map_err(|error| ExtensionApiError::new("serialization_failed", error.to_string()))
+            serde_json::to_value(*model).map_err(|error| {
+                ExtensionApiError::from(("serialization_failed", error.to_string()))
+            })
         } else {
-            Err(ExtensionApiError::new(
+            Err(ExtensionApiError::from((
                 "unsupported_api",
                 "reserved conformance API is disabled",
-            ))
+            )))
         };
         outcomes.push((entity, response));
     }
@@ -84,14 +85,14 @@ fn reply(
         commands.entity(entity).despawn();
         let request_id = pending.request.request_id.clone();
         let response = match &outcome.0 {
-            Ok(result) => BridgeServerMessage::Response(ApiResponse::success(
+            Ok(result) => BridgeServerMessage::Response(ApiResponse::from((
                 request_id.clone(),
                 result.clone(),
-            )),
-            Err(error) => BridgeServerMessage::Response(ApiResponse::failure(
+            ))),
+            Err(error) => BridgeServerMessage::Response(ApiResponse::from((
                 request_id.clone(),
                 error.clone(),
-            )),
+            ))),
         };
         let mut count = 0;
         let mut oldest: Option<(u64, Entity)> = None;

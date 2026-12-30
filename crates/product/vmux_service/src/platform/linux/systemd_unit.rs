@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use vmux_profile::{GIT_HASH, Product};
 
 use crate::storage::pairing::{ProcessServiceEnv, ServiceEnvConfig};
-use crate::storage::service::ServiceFs;
+use crate::storage::service::{ServiceFs, ServiceWriteFn};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ServiceUnitError {
@@ -48,29 +48,26 @@ pub(super) struct ServiceUnitSpec {
     pub(super) log_path: PathBuf,
 }
 
-impl ServiceUnitSpec {
-    pub(super) fn for_profile(profile: &str, binary: &Path, log_path: &Path) -> Self {
+impl From<(&str, &Path, &Path)> for ServiceUnitSpec {
+    fn from((profile, binary, log_path): (&str, &Path, &Path)) -> Self {
         let description = match profile {
             "release" => Product::service_name().to_string(),
             other => format!("{} ({other})", Product::service_name()),
         };
+        let base = Product::config_name();
+        let unit_name = match profile {
+            "release" => format!("{base}-service.service"),
+            "local" => format!("{base}-service-{GIT_HASH}.service"),
+            other => format!("{base}-service-{other}.service"),
+        };
         Self {
-            unit_name: Self::unit_name_for_profile(profile),
+            unit_name,
             description,
             binary: binary.to_path_buf(),
             args: Vec::new(),
             profile: profile.to_string(),
             environment: Vec::new(),
             log_path: log_path.to_path_buf(),
-        }
-    }
-
-    pub(super) fn unit_name_for_profile(profile: &str) -> String {
-        let base = Product::config_name();
-        match profile {
-            "release" => format!("{base}-service.service"),
-            "local" => format!("{base}-service-{GIT_HASH}.service"),
-            other => format!("{base}-service-{other}.service"),
         }
     }
 }
@@ -270,8 +267,10 @@ impl TryFrom<(Option<&OsStr>, Option<&OsStr>)> for SystemdUserDir {
     }
 }
 
-impl SystemdUserDir {
-    pub(super) fn current() -> io::Result<Self> {
+impl TryFrom<()> for SystemdUserDir {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         let home = vmux_path::UserHome::current().map(PathBuf::from);
         let xdg_config_home = ServiceEnvConfig::from(ProcessServiceEnv).xdg_config_home;
         Self::try_from((
@@ -279,39 +278,37 @@ impl SystemdUserDir {
             home.as_deref().map(Path::as_os_str),
         ))
     }
+}
 
-    pub(super) fn unit_path(&self, unit_name: &str) -> PathBuf {
-        self.0.join(unit_name)
+pub(super) struct SystemdUnitFile(pub(super) PathBuf);
+
+pub(super) type ReconcileUnitFn<'a> = Box<dyn FnOnce(&ServiceUnit) -> io::Result<bool> + 'a>;
+
+impl<'a> From<&'a SystemdUnitFile> for ReconcileUnitFn<'a> {
+    fn from(file: &'a SystemdUnitFile) -> Self {
+        Box::new(move |unit| {
+            let current = match String::try_from(ServiceFs(&file.0)) {
+                Ok(content) => Some(content),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error),
+            };
+            if current.as_deref() == Some(unit.as_ref()) {
+                return Ok(false);
+            }
+            if let Some(parent) = file.0.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            ServiceWriteFn::from(ServiceFs(&file.0))(unit.as_ref().as_bytes())?;
+            Ok(true)
+        })
     }
 }
 
-pub(super) struct SystemdUnitFile {
-    path: PathBuf,
-}
+impl TryFrom<&SystemdUnitFile> for bool {
+    type Error = io::Error;
 
-impl SystemdUnitFile {
-    pub(super) fn new(path: PathBuf) -> Self {
-        Self { path }
-    }
-
-    pub(super) fn reconcile(&self, unit: &ServiceUnit) -> io::Result<bool> {
-        let current = match ServiceFs(&self.path).read_to_string() {
-            Ok(content) => Some(content),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
-        if current.as_deref() == Some(unit.as_ref()) {
-            return Ok(false);
-        }
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        ServiceFs(&self.path).write(unit.as_ref())?;
-        Ok(true)
-    }
-
-    pub(super) fn remove(&self) -> io::Result<bool> {
-        match ServiceFs(&self.path).remove_file() {
+    fn try_from(file: &SystemdUnitFile) -> io::Result<Self> {
+        match <()>::try_from(ServiceFs(&file.0)) {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error),
@@ -330,14 +327,14 @@ mod tests {
     #[test]
     fn unit_name_and_generation_match_profile_sections() {
         assert_eq!(
-            ServiceUnitSpec::unit_name_for_profile("release"),
+            ServiceUnitSpec::from(("release", Path::new("/"), Path::new("/"))).unit_name,
             format!("{}-service.service", Product::config_name())
         );
         assert_eq!(
-            ServiceUnitSpec::unit_name_for_profile("dev"),
+            ServiceUnitSpec::from(("dev", Path::new("/"), Path::new("/"))).unit_name,
             format!("{}-service-dev.service", Product::config_name())
         );
-        let local_name = ServiceUnitSpec::unit_name_for_profile("local");
+        let local_name = ServiceUnitSpec::from(("local", Path::new("/"), Path::new("/"))).unit_name;
         assert!(local_name.starts_with(&format!("{}-service-", Product::config_name())));
         assert!(local_name.ends_with(".service"));
         assert_ne!(
@@ -345,11 +342,11 @@ mod tests {
             format!("{}-service-local.service", Product::config_name())
         );
 
-        let spec = ServiceUnitSpec::for_profile(
+        let spec = ServiceUnitSpec::from((
             "dev",
             Path::new("/usr/local/bin/vmux_service"),
             Path::new("/tmp/vmux-dev.log"),
-        );
+        ));
         let unit = ServiceUnit::try_from(&spec).expect("valid unit");
         let text = unit.as_ref();
         assert!(text.contains("[Unit]\n"));
@@ -368,11 +365,11 @@ mod tests {
 
     #[test]
     fn exec_start_and_directives_escape_spaces_quotes_backslashes_dollars_and_specifiers() {
-        let mut spec = ServiceUnitSpec::for_profile(
+        let mut spec = ServiceUnitSpec::from((
             "dev",
             Path::new("/opt/Vmux \"Lab\"/bin/vmux_service"),
             Path::new("/var/log/100%vmux.log"),
-        );
+        ));
         spec.description = "Vmux 100% Daemon".to_string();
         spec.args = vec![
             "--dir".to_string(),
@@ -395,11 +392,11 @@ mod tests {
 
     #[test]
     fn spec_rejects_invalid_paths_unit_names_env_keys_and_control_characters() {
-        let base = ServiceUnitSpec::for_profile(
+        let base = ServiceUnitSpec::from((
             "dev",
             Path::new("/usr/bin/vmux_service"),
             Path::new("/tmp/vmux.log"),
-        );
+        ));
 
         let mut bad = base.clone();
         bad.unit_name = "../escape.service".to_string();
@@ -453,7 +450,7 @@ mod tests {
         .unwrap();
         assert_eq!(xdg.0, PathBuf::from("/custom/xdg/systemd/user"));
         assert_eq!(
-            xdg.unit_path("vmux-service.service"),
+            xdg.0.join("vmux-service.service"),
             PathBuf::from("/custom/xdg/systemd/user/vmux-service.service")
         );
 
@@ -479,7 +476,7 @@ mod tests {
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
 
         if env::var_os("HOME").is_some() || env::var_os("XDG_CONFIG_HOME").is_some() {
-            let current = SystemdUserDir::current().unwrap();
+            let current = SystemdUserDir::try_from(()).unwrap();
             assert!(current.0.ends_with(Path::new("systemd/user")));
         }
     }
@@ -489,35 +486,35 @@ mod tests {
         let directory = vmux_test::TempDir::new("vmux-svc-systemd").unwrap();
         let unit_dir =
             SystemdUserDir::try_from((Some(directory.path().as_os_str()), None)).unwrap();
-        let spec_v1 = ServiceUnitSpec::for_profile(
+        let spec_v1 = ServiceUnitSpec::from((
             "dev",
             Path::new("/opt/v1/vmux_service"),
             Path::new("/tmp/vmux-dev.log"),
-        );
+        ));
         let unit_v1 = ServiceUnit::try_from(&spec_v1).unwrap();
-        let path = unit_dir.unit_path(&spec_v1.unit_name);
-        let file = SystemdUnitFile::new(path.clone());
+        let path = unit_dir.0.join(&spec_v1.unit_name);
+        let file = SystemdUnitFile(path.clone());
 
-        assert!(file.reconcile(&unit_v1).unwrap());
+        assert!(ReconcileUnitFn::from(&file)(&unit_v1).unwrap());
         assert_eq!(fs::read_to_string(&path).unwrap(), unit_v1.as_ref());
 
         let mtime_before = fs::metadata(&path).unwrap().modified().unwrap();
         thread::sleep(Duration::from_millis(10));
-        assert!(!file.reconcile(&unit_v1).unwrap());
+        assert!(!ReconcileUnitFn::from(&file)(&unit_v1).unwrap());
         let mtime_after = fs::metadata(&path).unwrap().modified().unwrap();
         assert_eq!(mtime_before, mtime_after);
 
-        let spec_v2 = ServiceUnitSpec::for_profile(
+        let spec_v2 = ServiceUnitSpec::from((
             "dev",
             Path::new("/opt/v2/vmux_service"),
             Path::new("/tmp/vmux-dev.log"),
-        );
+        ));
         let unit_v2 = ServiceUnit::try_from(&spec_v2).unwrap();
-        assert!(file.reconcile(&unit_v2).unwrap());
+        assert!(ReconcileUnitFn::from(&file)(&unit_v2).unwrap());
         assert_eq!(fs::read_to_string(&path).unwrap(), unit_v2.as_ref());
 
-        assert!(file.remove().unwrap());
+        assert!(bool::try_from(&file).unwrap());
         assert!(!path.exists());
-        assert!(!file.remove().unwrap());
+        assert!(!bool::try_from(&file).unwrap());
     }
 }

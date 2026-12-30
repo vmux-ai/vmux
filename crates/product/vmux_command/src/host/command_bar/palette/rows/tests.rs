@@ -2,7 +2,9 @@ use super::super::PaletteContributionRows;
 use super::super::dispatch::PaletteDispatchPlugin;
 use super::files::PaletteFileCompletions;
 use super::matching::PaletteSearchInput;
-use super::mode::{PaletteOpenSpec, PaletteQuery};
+use super::mode::{
+    OpenSpecModeFn, PaletteOpenSpec, PaletteQuery, QueryOpensAtEndFn, QueryOpensTypedUrlFn,
+};
 use super::*;
 use crate::CommandPaletteSurface;
 use bevy_app::App;
@@ -148,8 +150,8 @@ fn slash_token_is_a_bare_name_and_never_a_path() {
 
 #[test]
 fn prompt_rejects_navigation_and_commands() {
-    assert!(PaletteQuery("fix the failing test").is_prompt());
-    assert!(PaletteQuery("codex").is_prompt());
+    assert!(bool::from(PaletteQuery("fix the failing test")));
+    assert!(bool::from(PaletteQuery("codex")));
     for query in [
         "https://example.com",
         "example.com",
@@ -161,28 +163,32 @@ fn prompt_rejects_navigation_and_commands() {
         "> close tab",
         "@main.rs",
     ] {
-        assert!(!PaletteQuery(query).is_prompt(), "{query}");
+        assert!(!bool::from(PaletteQuery(query)), "{query}");
     }
 }
 
 #[test]
 fn typed_url_open_requires_in_place_without_navigation() {
-    assert!(
-        PaletteQuery("https://example.com")
-            .opens_typed_url_on_enter(Some(OpenTarget::InPlace), false)
-    );
-    assert!(
-        !PaletteQuery("https://example.com")
-            .opens_typed_url_on_enter(Some(OpenTarget::InPlace), true)
-    );
-    assert!(!PaletteQuery("> close").opens_typed_url_on_enter(Some(OpenTarget::InPlace), false));
-    assert!(!PaletteQuery("@main.rs").opens_typed_url_on_enter(Some(OpenTarget::InPlace), false));
+    assert!(QueryOpensTypedUrlFn::from(PaletteQuery(
+        "https://example.com"
+    ))(Some(OpenTarget::InPlace), false));
+    assert!(!QueryOpensTypedUrlFn::from(PaletteQuery(
+        "https://example.com"
+    ))(Some(OpenTarget::InPlace), true));
+    assert!(!QueryOpensTypedUrlFn::from(PaletteQuery("> close"))(
+        Some(OpenTarget::InPlace),
+        false
+    ));
+    assert!(!QueryOpensTypedUrlFn::from(PaletteQuery("@main.rs"))(
+        Some(OpenTarget::InPlace),
+        false
+    ));
 }
 
 #[test]
 fn web_rows_project_synchronous_builtin_icons() {
-    let search = PaletteRow::navigate("question".to_string(), false).display;
-    let url = PaletteRow::navigate("example.com".to_string(), true).display;
+    let search = PaletteRow::from(("question".to_string(), false)).display;
+    let url = PaletteRow::from(("example.com".to_string(), true)).display;
     let engine = PaletteRow::from((&RowsFixture::engine("google"), "question")).display;
 
     assert_eq!(search.icon, PageIcon::Builtin(BuiltinIcon::Search));
@@ -378,15 +384,15 @@ fn asserted_picker_outranks_typed_prefixes_and_seeded_prefix_opens_at_end() {
     });
     for typed in [">", ":", "~/etc", "example.com", "how do i", ""] {
         assert_eq!(
-            PaletteOpenSpec(&open.0).mode(typed),
+            OpenSpecModeFn::from(PaletteOpenSpec(&open.0))(typed),
             PaletteMode::Picking(asserted.clone())
         );
     }
     for seed in [":", ">", "/", "@"] {
-        assert!(PaletteQuery(seed).opens_at_end(None));
+        assert!(QueryOpensAtEndFn::from(PaletteQuery(seed))(None));
     }
     for seed in ["https://example.com", "", ":w"] {
-        assert!(!PaletteQuery(seed).opens_at_end(None));
+        assert!(!QueryOpensAtEndFn::from(PaletteQuery(seed))(None));
     }
 }
 
@@ -580,7 +586,7 @@ fn start_surface_stays_empty_until_typed_and_leads_with_selected_agent_for_prose
         prose_draft.query.as_str(),
     ));
     assert_eq!(
-        prose.items[0].prompt_target_url(),
+        Option::<&str>::from(&prose.items[0]),
         Some("vmux://sessions/?agent=codex")
     );
     assert_eq!(prose.items[0].display.title, "Ask Codex");

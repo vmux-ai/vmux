@@ -89,13 +89,14 @@ fn remove(
             .filter(|(we, wid, ..)| wid.0 != id && !removed.contains(we))
             .flat_map(|(.., tabs)| tabs.0.iter().copied())
             .collect();
-        let caller_id = pending.request.caller_context.extension_id();
+        let caller_id = pending.request.caller_context.as_ref();
         let target = windows.iter().find_map(|(we, wid, _, _, owner, ..)| {
             (wid.0 == id && !removed.contains(&we) && owner.is_some_and(|o| o.0 == caller_id))
                 .then_some(we)
         });
         let Some(target) = target else {
-            let err = ExtensionApiError::new("window_not_found", "extension window is unavailable");
+            let err =
+                ExtensionApiError::from(("window_not_found", "extension window is unavailable"));
             commands.entity(entity).insert(ExtensionResponse(Err(err)));
             continue;
         };

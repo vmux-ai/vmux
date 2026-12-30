@@ -58,12 +58,12 @@ fn decode<T: ExtensionMethod>(
                 None | Some(Value::Null) => Value::Object(Map::new()),
                 Some(Value::Object(map)) => Value::Object(map.clone()),
                 Some(_) => {
-                    commands
-                        .entity(entity)
-                        .insert(ExtensionResponse(Err(ExtensionApiError::new(
+                    commands.entity(entity).insert(ExtensionResponse(Err(
+                        ExtensionApiError::from((
                             T::INVALID_ARGUMENT_CODE,
                             "options argument must be an object",
-                        ))));
+                        )),
+                    )));
                     continue;
                 }
             }
@@ -93,10 +93,10 @@ fn decode<T: ExtensionMethod>(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(ExtensionResponse(Err(ExtensionApiError::new(
+                    .insert(ExtensionResponse(Err(ExtensionApiError::from((
                         T::INVALID_ARGUMENT_CODE,
                         error.to_string(),
-                    ))));
+                    )))));
             }
         }
     }

@@ -39,11 +39,16 @@ mod macos;
 mod unix;
 
 #[cfg(feature = "host")]
-pub(crate) struct BridgeListener(TokioTcpListener);
+pub(crate) struct BridgeListener {
+    listener: TokioTcpListener,
+    pub(crate) endpoint: String,
+}
 
 #[cfg(feature = "host")]
-impl BridgeListener {
-    pub(crate) fn bind_loopback() -> Result<(Self, String), String> {
+impl TryFrom<()> for BridgeListener {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
         let endpoint = format!(
             "ws://{}",
@@ -53,7 +58,7 @@ impl BridgeListener {
             .set_nonblocking(true)
             .map_err(|error| error.to_string())?;
         let listener = TokioTcpListener::from_std(listener).map_err(|error| error.to_string())?;
-        Ok((Self(listener), endpoint))
+        Ok(Self { listener, endpoint })
     }
 }
 
@@ -64,7 +69,7 @@ impl<'a> IntoFuture for &'a BridgeListener {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let (stream, _) = self.0.accept().await?;
+            let (stream, _) = self.listener.accept().await?;
             Ok(BridgeStream::from(stream))
         })
     }

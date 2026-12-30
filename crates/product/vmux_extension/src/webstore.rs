@@ -20,12 +20,16 @@ impl TryFrom<&str> for ChromeWebStore {
     }
 }
 
-impl ChromeWebStore {
-    pub fn crx_url(&self, prodversion: &str) -> String {
-        format!(
-            "https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&prodversion={prodversion}&x=id%3D{}%26installsource%3Dondemand%26uc",
-            self.0
-        )
+pub type CrxUrlFn<'a> = Box<dyn FnOnce(&str) -> String + 'a>;
+
+impl<'a> From<&'a ChromeWebStore> for CrxUrlFn<'a> {
+    fn from(store: &'a ChromeWebStore) -> Self {
+        Box::new(move |prodversion| {
+            format!(
+                "https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&prodversion={prodversion}&x=id%3D{}%26installsource%3Dondemand%26uc",
+                store.0
+            )
+        })
     }
 }
 
@@ -71,7 +75,8 @@ mod tests {
 
     #[test]
     fn builds_crx_url() {
-        let url = ChromeWebStore("cjpalhdlnbpafiamejdnhcphjbkeiagm".into()).crx_url("120.0.0.0");
+        let store = ChromeWebStore("cjpalhdlnbpafiamejdnhcphjbkeiagm".into());
+        let url = CrxUrlFn::from(&store)("120.0.0.0");
         assert!(url.contains("id%3Dcjpalhdlnbpafiamejdnhcphjbkeiagm"));
         assert!(url.contains("prodversion=120.0.0.0"));
         assert!(url.contains("acceptformat=crx2,crx3"));

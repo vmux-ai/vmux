@@ -64,7 +64,7 @@ fn get_last_focused(
     mut commands: Commands,
 ) {
     for (entity, pending, method) in &requests {
-        let caller_id = pending.request.caller_context.extension_id();
+        let caller_id = pending.request.caller_context.as_ref();
         let own_focused = || {
             windows
                 .iter()
@@ -115,7 +115,7 @@ fn get_all(
     let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let options = &method.0;
-        let caller_id = pending.request.caller_context.extension_id();
+        let caller_id = pending.request.caller_context.as_ref();
         let mut ordered: Vec<_> = windows
             .iter()
             .filter(|(_, _, _, _, owner, ..)| owner.is_some_and(|owner| owner.0 == caller_id))

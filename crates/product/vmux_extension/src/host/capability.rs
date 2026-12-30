@@ -102,13 +102,13 @@ impl From<(&CapabilityMatrix, &crate::protocol::ApiRequest)>
                 && entry.member == request.method
                 && entry.kind == CapabilityKind::Method
         }) else {
-            return Self::new(
+            return Self::from((
                 "unsupported_api",
                 format!(
                     "{member} is not listed for Chromium {} on {platform}",
                     matrix.chromium_major
                 ),
-            );
+            ));
         };
         let (code, status) = match &capability.status {
             CapabilityStatus::Untested => ("unsupported_api", "Untested".to_string()),
@@ -118,13 +118,13 @@ impl From<(&CapabilityMatrix, &crate::protocol::ApiRequest)>
             CapabilityStatus::Native => ("native_api_not_bridged", "Native".to_string()),
             CapabilityStatus::Bridged => ("bridge_handler_missing", "Bridged".to_string()),
         };
-        Self::new(
+        Self::from((
             code,
             format!(
                 "{member} is {status} for Chromium {} on {platform}",
                 matrix.chromium_major
             ),
-        )
+        ))
     }
 }
 

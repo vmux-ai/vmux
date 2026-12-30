@@ -4,13 +4,13 @@ use bevy_ecs::prelude::Component;
 use collect::PaletteRowRequest;
 use files::PalettePages;
 use item_rows::PaletteComposerInput;
-use mode::PaletteOpenSpec;
-pub(crate) use mode::PaletteQuery;
-use prompts::PalettePromptInput;
+use mode::{OpenSpecModeFn, OpenSpecPlaceholderFn, PaletteOpenSpec};
+pub(crate) use mode::{PaletteQuery, QueryOpensAtEndFn, QueryOpensTypedUrlFn};
+use prompts::{PalettePromptInput, PrependTargetsFn};
 use url::form_urlencoded;
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarPick, CommandBarResultItem, CommandPaletteComposer,
-    CommandPaletteProjection, PaletteMode, ProviderHealth,
+    CommandPaletteProjection, PaletteGlyph, PaletteMode, ProviderHealth,
 };
 use vmux_api::{PageIcon, VmuxRoute};
 use vmux_ui::i18n::translate;
@@ -60,24 +60,25 @@ pub(super) struct PaletteRow {
     pub(super) is_url: bool,
 }
 
-impl PaletteRow {
-    pub(super) fn navigate(url: String, is_url: bool) -> Self {
-        Self::from((url, is_url))
+impl<'a> From<&'a PaletteRow> for Option<&'a str> {
+    fn from(row: &'a PaletteRow) -> Self {
+        (row.kind == PaletteRowKind::Page && row.prompt_target).then_some(row.display.url.as_str())
     }
+}
 
-    pub(super) fn prompt_target_url(&self) -> Option<&str> {
-        (self.kind == PaletteRowKind::Page && self.prompt_target)
-            .then_some(self.display.url.as_str())
-    }
+pub(super) type PromptTargetMatchesFn<'a> = Box<dyn FnOnce(&str) -> bool + 'a>;
 
-    pub(super) fn prompt_target_matches(&self, query: &str) -> bool {
-        if self.kind != PaletteRowKind::Page || !self.prompt_target {
-            return false;
-        }
-        let search_lower = query.trim().to_lowercase();
-        !search_lower.is_empty()
-            && (self.page_title.to_lowercase().contains(&search_lower)
-                || self.display.url.to_lowercase().contains(&search_lower))
+impl<'a> From<&'a PaletteRow> for PromptTargetMatchesFn<'a> {
+    fn from(row: &'a PaletteRow) -> Self {
+        Box::new(move |query| {
+            if row.kind != PaletteRowKind::Page || !row.prompt_target {
+                return false;
+            }
+            let search_lower = query.trim().to_lowercase();
+            !search_lower.is_empty()
+                && (row.page_title.to_lowercase().contains(&search_lower)
+                    || row.display.url.to_lowercase().contains(&search_lower))
+        })
     }
 }
 
@@ -103,14 +104,14 @@ impl From<(&PaletteOpen, &PaletteDraftInput, &PaletteSnapshot, &str)> for Palett
     ) -> Self {
         let state = &opened.0;
         let is_start = draft.surface.is_start();
-        let mode = PaletteOpenSpec(state).mode(query);
-        let prompt_targets = PalettePages(&state.pages).prompt_targets("");
+        let mode = OpenSpecModeFn::from(PaletteOpenSpec(state))(query);
+        let prompt_targets = Vec::<PaletteRow>::from(PalettePages(&state.pages, ""));
         let offline_only = state.prompt_context.offline_only;
         let default_target = prompt_targets
             .iter()
             .find(|item| {
                 (!offline_only || item.page_is_local)
-                    && item.prompt_target_url() == Some(draft.target_url.as_str())
+                    && Option::<&str>::from(*item) == Some(draft.target_url.as_str())
             })
             .cloned()
             .or_else(|| {
@@ -123,7 +124,7 @@ impl From<(&PaletteOpen, &PaletteDraftInput, &PaletteSnapshot, &str)> for Palett
                     prompt_targets.first().cloned()
                 }
             });
-        let prompt_mode = matches!(mode, PaletteMode::Search) && PaletteQuery(query).is_prompt();
+        let prompt_mode = matches!(mode, PaletteMode::Search) && bool::from(PaletteQuery(query));
         let start_prompt_mode = is_start && prompt_mode;
 
         let mut items = Vec::<PaletteRow>::from(PaletteRowRequest {
@@ -143,15 +144,13 @@ impl From<(&PaletteOpen, &PaletteDraftInput, &PaletteSnapshot, &str)> for Palett
                 .filter(|item| !offline_only || item.page_is_local)
                 .cloned()
                 .collect();
-            PalettePromptInput::prepend_targets(
-                &mut items,
-                default_target.as_ref(),
-                &visible_targets,
-                query,
-            );
+            PrependTargetsFn::from(PalettePromptInput {
+                pages: &state.pages,
+                search_engines: &state.search_engines,
+            })(&mut items, default_target.as_ref(), &visible_targets, query);
         } else if prompt_mode
             && let Some(target) = default_target.as_ref()
-            && !target.prompt_target_matches(query)
+            && !PromptTargetMatchesFn::from(target)(query)
         {
             let at = items
                 .iter()
@@ -163,8 +162,8 @@ impl From<(&PaletteOpen, &PaletteDraftInput, &PaletteSnapshot, &str)> for Palett
         }
         for item in &mut items {
             let show_hint = prompt_mode
-                && item.prompt_target_url().is_some()
-                && !item.prompt_target_matches(query);
+                && Option::<&str>::from(&*item).is_some()
+                && !PromptTargetMatchesFn::from(&*item)(query);
             if item.kind == PaletteRowKind::Page && item.prompt_hint != show_hint {
                 item.prompt_hint = show_hint;
                 if show_hint {
@@ -210,6 +209,20 @@ pub(super) struct PaletteProjectionInput<'a> {
     pub(super) surface: CommandPaletteSurface,
 }
 
+impl From<&PaletteRow> for PaletteGlyph {
+    fn from(item: &PaletteRow) -> Self {
+        match item.kind {
+            PaletteRowKind::Command | PaletteRowKind::Slash | PaletteRowKind::Pick => Self::Command,
+            PaletteRowKind::File | PaletteRowKind::Disabled => Self::Path,
+            PaletteRowKind::Stack | PaletteRowKind::History => Self::Url,
+            PaletteRowKind::Navigate if item.is_url => Self::Url,
+            PaletteRowKind::Navigate | PaletteRowKind::Page | PaletteRowKind::Search => {
+                Self::Search
+            }
+        }
+    }
+}
+
 impl From<PaletteProjectionInput<'_>> for (CommandPaletteProjection, CommandPaletteComposer) {
     fn from(input: PaletteProjectionInput<'_>) -> Self {
         let selected = input.selected.min(input.items.len().saturating_sub(1));
@@ -218,7 +231,7 @@ impl From<PaletteProjectionInput<'_>> for (CommandPaletteProjection, CommandPale
         let effective_target = input
             .items
             .get(selected)
-            .filter(|item| item.prompt_target_url().is_some())
+            .filter(|item| Option::<&str>::from(*item).is_some())
             .or(input.default_target);
         let composer = CommandPaletteComposer::from(PaletteComposerInput {
             state: input.state,
@@ -263,14 +276,33 @@ impl From<PaletteProjectionInput<'_>> for (CommandPaletteProjection, CommandPale
             .iter()
             .map(|item| item.display.clone())
             .collect();
+        let glyph = if matches!(input.mode, PaletteMode::Picking(_)) && !input.numbered {
+            None
+        } else if let Some(item) = navigating {
+            Some(PaletteGlyph::from(item))
+        } else {
+            match input.mode {
+                PaletteMode::Command | PaletteMode::Ex | PaletteMode::Slash => {
+                    Some(PaletteGlyph::Command)
+                }
+                PaletteMode::Path => Some(PaletteGlyph::Path),
+                PaletteMode::Url => Some(PaletteGlyph::Url),
+                PaletteMode::Search => Some(PaletteGlyph::Search),
+                PaletteMode::Picking(_) if input.numbered => Some(PaletteGlyph::Search),
+                PaletteMode::Picking(_) => None,
+            }
+        };
         let projection = CommandPaletteProjection {
             query: input.query.to_string(),
             rows,
             selected: selected as u32,
             navigating: input.navigating,
             row_text,
-            placeholder: PaletteOpenSpec(input.state).placeholder(input.mode, input.surface),
-            glyph: PaletteRowKind::glyph(navigating, input.mode, input.numbered),
+            placeholder: OpenSpecPlaceholderFn::from(PaletteOpenSpec(input.state))(
+                input.mode,
+                input.surface,
+            ),
+            glyph,
             numbered: input.numbered,
             numbered_count: 0,
             context_label: input.state.context_label.clone(),

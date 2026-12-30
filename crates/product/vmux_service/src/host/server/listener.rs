@@ -7,29 +7,11 @@ use tokio::sync::mpsc;
 use tokio::time;
 
 pub(crate) struct Listener {
-    listener: UnixListener,
-    connections: mpsc::UnboundedSender<UnixStream>,
-    wake: mpsc::UnboundedSender<()>,
-    shutdown: mpsc::Receiver<()>,
-    exit: mpsc::Sender<()>,
-}
-
-impl Listener {
-    pub(crate) fn new(
-        listener: UnixListener,
-        connections: mpsc::UnboundedSender<UnixStream>,
-        wake: mpsc::UnboundedSender<()>,
-        shutdown: mpsc::Receiver<()>,
-        exit: mpsc::Sender<()>,
-    ) -> Self {
-        Self {
-            listener,
-            connections,
-            wake,
-            shutdown,
-            exit,
-        }
-    }
+    pub(crate) listener: UnixListener,
+    pub(crate) connections: mpsc::UnboundedSender<UnixStream>,
+    pub(crate) wake: mpsc::UnboundedSender<()>,
+    pub(crate) shutdown: mpsc::Receiver<()>,
+    pub(crate) exit: mpsc::Sender<()>,
 }
 
 impl IntoFuture for Listener {

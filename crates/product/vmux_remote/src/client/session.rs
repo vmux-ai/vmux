@@ -130,7 +130,7 @@ mod tests {
     use crate::client::connection::{ActiveConnectionHandle, ConnectionSource};
     use crate::client::io::{
         ConnectionHandle, OpenStreamJob, OpenStreamReceipt, ReadStreamEventJob, StreamCancel,
-        StreamHandle,
+        StreamCancelFuture, StreamHandle,
     };
     use crate::client::runtime::RuntimeHandle;
     use crate::client::stream::{SessionStreams, StreamSession};
@@ -231,12 +231,9 @@ mod tests {
         runtime.update();
         let rt = Builder::new_current_thread().enable_time().build().unwrap();
         let notified = rt.block_on(async {
-            time::timeout(
-                Duration::from_millis(50),
-                StreamHandle::wait_stream_cancel(&cancel),
-            )
-            .await
-            .is_ok()
+            time::timeout(Duration::from_millis(50), StreamCancelFuture::from(&cancel))
+                .await
+                .is_ok()
         });
         assert!(
             notified,

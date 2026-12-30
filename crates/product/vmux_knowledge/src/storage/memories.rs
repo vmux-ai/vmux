@@ -10,35 +10,36 @@ pub struct MemoriesDir(pub(super) PathBuf);
 impl MemoriesDir {
     const MAX_MEMORY_BYTES: u64 = 256 * 1024;
     const MAX_TOTAL_BYTES: usize = 2 * 1024 * 1024;
+}
 
-    pub fn into_path(self) -> PathBuf {
-        self.0
+impl From<MemoriesDir> for PathBuf {
+    fn from(dir: MemoriesDir) -> Self {
+        dir.0
     }
+}
 
-    pub fn prompt(&self) -> String {
-        let files = Vec::<PathBuf>::from(MarkdownTree(&self.0));
+impl From<&MemoriesDir> for String {
+    fn from(dir: &MemoriesDir) -> Self {
+        let files = Vec::<PathBuf>::from(MarkdownTree(&dir.0));
         if files.is_empty() {
-            return String::new();
+            return Self::new();
         }
 
-        let mut prompt = String::from(
+        let mut prompt = Self::from(
             "vmux Knowledge memories are user-owned context migrated from local agents. Use them as background context. Explicit current instructions and repository guidance win, and memories are not a source for current external facts.\n",
         );
         let mut embedded = 0usize;
         for path in files {
-            let remaining = Self::MAX_TOTAL_BYTES.saturating_sub(embedded);
+            let remaining = MemoriesDir::MAX_TOTAL_BYTES.saturating_sub(embedded);
             if remaining == 0 {
                 break;
             }
-            let limit = (remaining as u64).min(Self::MAX_MEMORY_BYTES);
+            let limit = (remaining as u64).min(MemoriesDir::MAX_MEMORY_BYTES);
             let Ok(body) = vmux_path::BoundedFile::read_regular_to_string(&path, limit) else {
                 continue;
             };
             embedded += body.len();
-            let label = path
-                .strip_prefix(&self.0)
-                .unwrap_or(&path)
-                .to_string_lossy();
+            let label = path.strip_prefix(&dir.0).unwrap_or(&path).to_string_lossy();
             prompt.push_str("\n<vmux-knowledge-memory path=\"");
             prompt.push_str(&label);
             prompt.push_str("\">\n");
@@ -113,13 +114,15 @@ impl From<(PathBuf, &KnowledgeEnvConfig)> for ExternalMemories {
     }
 }
 
-impl ExternalMemories {
-    pub(super) fn import(&self) -> io::Result<usize> {
-        vmux_path::SecurePath::ensure_private_dir(&self.destination)?;
+impl TryFrom<&ExternalMemories> for usize {
+    type Error = io::Error;
+
+    fn try_from(memories: &ExternalMemories) -> io::Result<Self> {
+        vmux_path::SecurePath::ensure_private_dir(&memories.destination)?;
 
         let mut imported = 0;
-        let claude_destination = self.destination.join("claude").join("projects");
-        if let Ok(entries) = fs::read_dir(&self.claude_projects) {
+        let claude_destination = memories.destination.join("claude").join("projects");
+        if let Ok(entries) = fs::read_dir(&memories.claude_projects) {
             for entry in entries.flatten() {
                 let Ok(file_type) = entry.file_type() else {
                     continue;
@@ -127,19 +130,19 @@ impl ExternalMemories {
                 if file_type.is_symlink() || !file_type.is_dir() {
                     continue;
                 }
-                imported += usize::try_from(MemoryTree {
+                imported += Self::try_from(MemoryTree {
                     source: entry.path().join("memory"),
                     destination: claude_destination.join(entry.file_name()),
                 })?;
             }
         }
-        imported += usize::try_from(MemoryTree {
-            source: self.codex_memories.clone(),
-            destination: self.destination.join("codex").join("local"),
+        imported += Self::try_from(MemoryTree {
+            source: memories.codex_memories.clone(),
+            destination: memories.destination.join("codex").join("local"),
         })?;
-        imported += usize::try_from(MemoryTree {
-            source: self.codex_extensions.clone(),
-            destination: self.destination.join("codex").join("extensions"),
+        imported += Self::try_from(MemoryTree {
+            source: memories.codex_extensions.clone(),
+            destination: memories.destination.join("codex").join("extensions"),
         })?;
         Ok(imported)
     }

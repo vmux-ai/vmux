@@ -302,23 +302,23 @@ impl TryFrom<(&Value, u32)> for ManifestPermissions {
             host_permissions.extend(
                 permissions
                     .extract_if(.., |permission| {
-                        ExtensionMatchPattern::is_candidate(permission)
+                        permission == "<all_urls>" || permission.contains("://")
                     })
                     .collect::<Vec<_>>(),
             );
             optional_host_permissions.extend(
                 optional_permissions
                     .extract_if(.., |permission| {
-                        ExtensionMatchPattern::is_candidate(permission)
+                        permission == "<all_urls>" || permission.contains("://")
                     })
                     .collect::<Vec<_>>(),
             );
         } else if permissions
             .iter()
-            .any(|permission| ExtensionMatchPattern::is_candidate(permission))
+            .any(|permission| permission == "<all_urls>" || permission.contains("://"))
             || optional_permissions
                 .iter()
-                .any(|permission| ExtensionMatchPattern::is_candidate(permission))
+                .any(|permission| permission == "<all_urls>" || permission.contains("://"))
         {
             return Err("manifest version 3 host patterns must use host_permissions fields".into());
         }
@@ -326,7 +326,7 @@ impl TryFrom<(&Value, u32)> for ManifestPermissions {
             .iter()
             .chain(optional_host_permissions.iter())
         {
-            ExtensionMatchPattern::parse(pattern)?;
+            ExtensionMatchPattern::try_from(pattern.as_str())?;
         }
         host_permissions.sort();
         host_permissions.dedup();

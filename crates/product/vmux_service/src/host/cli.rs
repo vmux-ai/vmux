@@ -309,12 +309,10 @@ struct StatusInfo {
 impl From<()> for StatusInfo {
     fn from((): ()) -> Self {
         let live = ServiceStartWait::from(()).0;
-        let pid = ServiceFs(&ServicePaths::current().pid())
-            .read_to_string()
+        let pid = String::try_from(ServiceFs(&ServicePaths::current().pid()))
             .ok()
             .and_then(|value| value.trim().parse().ok());
-        let identity_short = ServiceFs(&ServicePaths::current().identity())
-            .read_to_string()
+        let identity_short = String::try_from(ServiceFs(&ServicePaths::current().identity()))
             .ok()
             .map(|value| {
                 let mut hash: u64 = 5381;

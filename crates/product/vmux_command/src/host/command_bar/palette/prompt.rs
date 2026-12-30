@@ -1,4 +1,4 @@
-use super::{OpenVersion, PaletteContext, PaletteDraftInput, PaletteSnapshot};
+use super::{OpenVersion, OpenVersionAcceptFn, PaletteContext, PaletteDraftInput, PaletteSnapshot};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
@@ -70,7 +70,7 @@ fn update(
     >,
 ) {
     for (_, context, mut prompt, mut snapshot, mut input) in &mut palettes {
-        let Some(opened) = prompt.open.accept(context.open_id) else {
+        let Some(opened) = OpenVersionAcceptFn::from(&mut prompt.open)(context.open_id) else {
             continue;
         };
         if opened {

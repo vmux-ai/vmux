@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::future::IntoFuture;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(test)]
@@ -336,10 +337,11 @@ impl TryFrom<(&str, Vec<BridgeRegistration>, Option<AsyncRuntime>)> for Extensio
             .map(|registration| (registration.extension_id, registration.authorization))
             .collect::<HashMap<_, _>>();
         let runtime = runtime.unwrap_or_default();
-        let (listener, endpoint) = {
+        let listener = {
             let _guard = runtime.handle.enter();
-            BridgeListener::bind_loopback()?
+            BridgeListener::try_from(())?
         };
+        let endpoint = listener.endpoint.clone();
         let (inbound_tx, inbound_rx) =
             ChannelSender::bounded(ExtensionBridgeServer::MAX_INBOUND_MESSAGES);
         let inbound_tx = BridgeInboundQueue::from(inbound_tx);
@@ -353,6 +355,7 @@ impl TryFrom<(&str, Vec<BridgeRegistration>, Option<AsyncRuntime>)> for Extensio
         let task_sessions = Arc::clone(&sessions.0);
         let accept_task = runtime.handle.spawn(
             BridgeAcceptLoop {
+                listener,
                 identities: task_identities,
                 inbound_tx,
                 sessions: task_sessions,
@@ -361,7 +364,7 @@ impl TryFrom<(&str, Vec<BridgeRegistration>, Option<AsyncRuntime>)> for Extensio
                 unauthenticated_connections,
                 next_session_id,
             }
-            .run(listener),
+            .into_future(),
         );
         Ok(Self {
             endpoint,

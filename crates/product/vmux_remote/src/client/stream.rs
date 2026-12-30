@@ -116,11 +116,11 @@ fn cancel_stale(
             continue;
         }
         if let Some(mut open_handle) = handle.0.take() {
-            open_handle.stop();
+            let _ = bool::from(&mut open_handle);
         }
         for (read, cancel) in &reads {
             if read.owner == entity {
-                StreamHandle::cancel_stream(cancel);
+                let _ = bool::from(cancel);
             }
         }
         commands.entity(entity).despawn();

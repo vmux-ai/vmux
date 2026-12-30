@@ -8,7 +8,7 @@ use bevy_ecs::prelude::Component;
 use vmux_profile::{Product, ServicePaths};
 
 use crate::storage::file::{CanonicalRemotePath, RemoteFileMetadata};
-use crate::storage::service::ServiceFs;
+use crate::storage::service::{ServiceFs, ServiceWriteFn};
 
 #[derive(Component, Clone, Debug, Eq, PartialEq)]
 pub struct DaemonBinary(pub PathBuf);
@@ -89,8 +89,10 @@ impl TryFrom<&Path> for DaemonIdentity {
 
 impl DaemonIdentity {
     pub fn record(binary: &DaemonBinary) -> io::Result<()> {
-        ServiceFs(&ServicePaths::current().identity())
-            .write(Self::try_from(binary.0.as_path())?.as_ref())
+        let identity = Self::try_from(binary.0.as_path())?;
+        ServiceWriteFn::from(ServiceFs(&ServicePaths::current().identity()))(
+            identity.as_ref().as_bytes(),
+        )
     }
 }
 

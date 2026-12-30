@@ -59,7 +59,7 @@ impl From<SidebarPanesSection<'_>> for () {
                     ));
                 }
                 let active = pane.is_active && stack.is_active;
-                let clean_title = SanitizedTerminalText(&stack.title).clean();
+                let clean_title = String::from(SanitizedTerminalText(&stack.title));
                 let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(4));
                 if active {
                     let label = format!("{} {}", theme.primary("▍"), theme.bold(&fitted_title));

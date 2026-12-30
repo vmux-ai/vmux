@@ -12,52 +12,50 @@ pub enum ReplaceOutcome {
     AlreadyDead,
 }
 
-pub(crate) struct RunningDaemon(i32);
+pub(crate) struct RunningDaemon(pub(crate) i32);
 
 impl RunningDaemon {
     const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
     const SIGTERM_GRACE: Duration = Duration::from_millis(500);
+}
 
-    pub(crate) fn new(pid: i32) -> Self {
-        Self(pid)
+impl From<&RunningDaemon> for bool {
+    fn from(daemon: &RunningDaemon) -> Self {
+        ProcessAlive::from(daemon.0).0
     }
+}
 
-    pub(super) fn is_alive(&self) -> bool {
-        ProcessAlive::from(self.0).0
-    }
-
-    pub(crate) fn replace<F>(&self, send_shutdown: F) -> ReplaceOutcome
-    where
-        F: FnOnce() -> io::Result<()>,
-    {
-        if !self.is_alive() {
-            return ReplaceOutcome::AlreadyDead;
+impl<F: FnOnce() -> io::Result<()>> From<(&RunningDaemon, F)> for ReplaceOutcome {
+    fn from((daemon, send_shutdown): (&RunningDaemon, F)) -> Self {
+        if !bool::from(daemon) {
+            return Self::AlreadyDead;
         }
         let wait_for_exit = |deadline: Instant| {
             while Instant::now() < deadline {
-                if !self.is_alive() {
+                if !bool::from(daemon) {
                     return true;
                 }
                 thread::sleep(Duration::from_millis(25));
             }
-            !self.is_alive()
+            !bool::from(daemon)
         };
 
-        if send_shutdown().is_ok() && wait_for_exit(Instant::now() + Self::SHUTDOWN_GRACE) {
-            tracing::info!(pid = self.0, "old daemon exited via Shutdown handshake");
-            return ReplaceOutcome::GracefulShutdown;
+        if send_shutdown().is_ok() && wait_for_exit(Instant::now() + RunningDaemon::SHUTDOWN_GRACE)
+        {
+            tracing::info!(pid = daemon.0, "old daemon exited via Shutdown handshake");
+            return Self::GracefulShutdown;
         }
 
-        tracing::warn!(pid = self.0, "Shutdown timed out, escalating to SIGTERM");
-        let _ = ProcessTerminated::try_from(self.0);
-        if wait_for_exit(Instant::now() + Self::SIGTERM_GRACE) {
-            return ReplaceOutcome::SigtermExit;
+        tracing::warn!(pid = daemon.0, "Shutdown timed out, escalating to SIGTERM");
+        let _ = ProcessTerminated::try_from(daemon.0);
+        if wait_for_exit(Instant::now() + RunningDaemon::SIGTERM_GRACE) {
+            return Self::SigtermExit;
         }
 
-        tracing::warn!(pid = self.0, "SIGTERM timed out, escalating to SIGKILL");
-        let _ = ProcessKilled::try_from(self.0);
+        tracing::warn!(pid = daemon.0, "SIGTERM timed out, escalating to SIGKILL");
+        let _ = ProcessKilled::try_from(daemon.0);
         let _ = wait_for_exit(Instant::now() + Duration::from_millis(500));
-        ReplaceOutcome::SigkillExit
+        Self::SigkillExit
     }
 }
 
@@ -70,20 +68,20 @@ mod tests {
     #[test]
     fn already_dead_pid_returns_alreadydead() {
         let mut pid = 999_999;
-        while RunningDaemon::new(pid).is_alive() {
+        while bool::from(&RunningDaemon(pid)) {
             pid -= 1;
         }
-        let outcome = RunningDaemon::new(pid).replace(|| Ok(()));
+        let outcome = ReplaceOutcome::from((&RunningDaemon(pid), || Ok(())));
         assert_eq!(outcome, ReplaceOutcome::AlreadyDead);
     }
 
     #[test]
     fn rejects_non_process_pids() {
         for pid in [-1, 0, 1] {
-            assert!(!RunningDaemon::new(pid).is_alive());
+            assert!(!bool::from(&RunningDaemon(pid)));
             assert!(ProcessTerminated::try_from(pid).is_err());
             assert_eq!(
-                RunningDaemon::new(pid).replace(|| Ok(())),
+                ReplaceOutcome::from((&RunningDaemon(pid), || Ok(()))),
                 ReplaceOutcome::AlreadyDead
             );
         }
@@ -108,10 +106,10 @@ mod tests {
     fn graceful_shutdown_when_send_succeeds_and_pid_exits() {
         let pid = RunningDaemon::spawn_test_sleep();
 
-        let outcome = RunningDaemon::new(pid).replace(|| {
+        let outcome = ReplaceOutcome::from((&RunningDaemon(pid), || {
             let _ = ProcessTerminated::try_from(pid);
             Ok(())
-        });
+        }));
         assert_eq!(outcome, ReplaceOutcome::GracefulShutdown);
     }
 
@@ -119,12 +117,12 @@ mod tests {
     fn escalates_to_sigterm_when_shutdown_send_fails() {
         let pid = RunningDaemon::spawn_test_sleep();
 
-        let outcome = RunningDaemon::new(pid).replace(|| {
+        let outcome = ReplaceOutcome::from((&RunningDaemon(pid), || {
             Err(io::Error::new(
                 io::ErrorKind::ConnectionRefused,
                 "no socket",
             ))
-        });
+        }));
         assert_eq!(outcome, ReplaceOutcome::SigtermExit);
     }
 }

@@ -9,7 +9,7 @@ use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet};
 use vmux_ecs::{Dirty, JobWake, TaskPoll};
 
 use crate::storage::{
-    EnsuredVault, EnsuredVaultRepository, KnowledgeEnvConfig, ProcessKnowledgeEnv,
+    AgentConfigPaths, EnsuredVault, EnsuredVaultRepository, KnowledgeEnvConfig, ProcessKnowledgeEnv,
 };
 use crate::{
     KnowledgeGraphPlugin, KnowledgeIndex, KnowledgeVault, LiveKnowledge, MaterializeKnowledge,
@@ -65,7 +65,7 @@ fn initialize(env: Res<KnowledgeEnvConfig>, mut commands: Commands) {
     if let Err(error) = EnsuredVaultRepository::try_from(io) {
         tracing::warn!("knowledge Git initialization failed: {error}");
     }
-    if let Err(error) = crate::storage::AgentConfigPaths::sync_vault(&vault, &env) {
+    if let Err(error) = AgentConfigPaths::try_from((&vault, &*env)) {
         tracing::warn!("external agent Knowledge sync failed: {error}");
     }
     commands
@@ -110,7 +110,7 @@ fn start(
     let root = vault.root.clone();
     let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
+        let result = RawSnapshot::try_from(root.as_path()).map_err(|error| error.to_string());
         if let Some(wake) = wake {
             wake.wake();
         }

@@ -19,7 +19,7 @@ impl From<NavigatorEntryFormat<'_>> for String {
         let (entry_name, _, is_dir) = fmt.entry;
         let theme = fmt.theme;
         let suffix = if *is_dir { "/" } else { "" };
-        let clean_name = SanitizedTerminalText(entry_name).clean();
+        let clean_name = String::from(SanitizedTerminalText(entry_name));
         let name = Theme::truncate_ellipsis(
             &format!("{clean_name}{suffix}"),
             fmt.width.saturating_sub(3),
@@ -74,7 +74,7 @@ impl From<NavigatorFooterCanvas<'_>> for () {
             NavigatorMode::PickProject => "Add Project",
             NavigatorMode::PickSettingPath { .. } => "Select Path",
         };
-        let clean_filter = SanitizedTerminalText(&nav.filter).clean();
+        let clean_filter = String::from(SanitizedTerminalText(&nav.filter));
         let filter_tag = if nav.filtering {
             format!(" /{clean_filter}_")
         } else if !clean_filter.is_empty() {
@@ -87,7 +87,7 @@ impl From<NavigatorFooterCanvas<'_>> for () {
             .saturating_sub(mode_label.len() + filter_tag.len() + right.len() + 8)
             .max(8);
         let dir_raw = nav.current_dir.to_string_lossy();
-        let clean_dir = SanitizedTerminalText(&dir_raw).clean();
+        let clean_dir = String::from(SanitizedTerminalText(&dir_raw));
         let dir_text = Theme::fit_title(&clean_dir, path_budget);
         let raw_title = format!(" ⌕ {mode_label} · {dir_text}{filter_tag} ");
         let max_title = inner_w.saturating_sub(1 + Theme::display_width(right));

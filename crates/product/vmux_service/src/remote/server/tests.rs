@@ -54,7 +54,7 @@ impl Fixture {
                 ExitSignal(exit),
                 Executor(Handle::current()),
                 vmux_transport::Wake(wake),
-                TrustedDesktop::for_binary(&binary).unwrap(),
+                TrustedDesktop::try_from(binary.as_path()).unwrap(),
             ))
             .id();
         app.update();

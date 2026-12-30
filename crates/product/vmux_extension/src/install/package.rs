@@ -19,7 +19,7 @@ use vmux_path::{BoundedFile, DirectoryTreeCreated, DirectoryTreeRemoved};
 use crate::crx::{CrxArchive, UnpackCrx, VerifiedCrxKey};
 use crate::download::DownloadRequest;
 use crate::manifest::ResolvedManifestName;
-use crate::webstore::ChromeWebStore;
+use crate::webstore::{ChromeWebStore, CrxUrlFn};
 use crate::{ExtensionManifest, store};
 
 #[derive(Component, Clone)]
@@ -109,7 +109,7 @@ impl TryFrom<ResolveInstallRequest<'_>> for ResolvedInstall {
         IoTaskPool::get_or_init(TaskPool::new);
         let staging = Arc::new(StagingDirectory(staging));
         let crx_path = staging.0.join("download.crx");
-        let download_url = store_id.crx_url("120.0.0.0");
+        let download_url = CrxUrlFn::from(&store_id)("120.0.0.0");
         Ok(Self {
             id: store_id.0,
             profile: request.profile,

@@ -89,7 +89,11 @@ fn toggle(
         )));
         return;
     }
-    let current_grants = entry.grants_for(&profile);
+    let current_grants = entry
+        .approved_grants
+        .get(&profile)
+        .cloned()
+        .unwrap_or_default();
     if request.enabled
         && !GrantsCovered::from((
             &current_grants,
@@ -189,7 +193,7 @@ fn pin(
         )));
         return;
     }
-    if entry.pinned_for(&profile) != request.0 {
+    if entry.profile_pinned.get(&profile).copied().unwrap_or(false) != request.0 {
         entry.profile_pinned.insert(profile, request.0);
     }
     let result = <()>::try_from(&next).map(|()| next);

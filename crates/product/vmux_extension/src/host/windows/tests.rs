@@ -83,7 +83,7 @@ impl Fixture {
             .app
             .world_mut()
             .spawn(ExtensionCall {
-                extension_id: request.caller_context.extension_id().to_string(),
+                extension_id: request.caller_context.as_ref().to_string(),
                 session_id: 1,
                 request: request.clone(),
                 authorization: authorization.clone(),

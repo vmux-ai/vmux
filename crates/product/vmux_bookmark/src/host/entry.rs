@@ -103,20 +103,22 @@ fn toggle(
     }
 }
 
-pub(super) struct BookmarkUrlCheck<'a>(pub(super) &'a str);
+pub(super) struct BookmarkUrlCheck(pub(super) bool);
 
-impl BookmarkUrlCheck<'_> {
-    pub(super) fn is_allowed(&self) -> bool {
-        let trimmed = self.0.trim();
+impl From<&str> for BookmarkUrlCheck {
+    fn from(url: &str) -> Self {
+        let trimmed = url.trim();
         if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
-            return false;
+            return Self(false);
         }
         let Some((scheme, _)) = trimmed.split_once("://") else {
-            return false;
+            return Self(false);
         };
-        ["http", "https", "vmux", "file", "git"]
-            .iter()
-            .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+        Self(
+            ["http", "https", "vmux", "file", "git"]
+                .iter()
+                .any(|allowed| scheme.eq_ignore_ascii_case(allowed)),
+        )
     }
 }
 
@@ -136,7 +138,7 @@ fn add(
         .max()
         .map_or(0, |order| order + 1);
     for request in reader.read() {
-        if !BookmarkUrlCheck(&request.metadata.url).is_allowed() {
+        if !BookmarkUrlCheck::from(request.metadata.url.as_str()).0 {
             continue;
         }
         let folder_entity = request.folder.as_ref().and_then(|folder_uuid| {
@@ -409,7 +411,7 @@ fn pin_url(
         .max()
         .map_or(0, |order| order + 1);
     for request in reader.read() {
-        if !BookmarkUrlCheck(&request.metadata.url).is_allowed() {
+        if !BookmarkUrlCheck::from(request.metadata.url.as_str()).0 {
             continue;
         }
         if let Some((entity, _)) = pinned

@@ -309,7 +309,7 @@ fn spawn_post_connect_reads(trigger: On<SpawnPostConnectReads>, mut commands: Co
 
 fn schedule_close(trigger: On<CloseConnectionRequest>, mut commands: Commands) {
     let handle = trigger.event().0.clone();
-    handle.seal();
+    let _ = bool::from(&handle);
     commands.spawn((
         OperationBundle::named("mobile.connection.close").running(),
         OperationRetained,

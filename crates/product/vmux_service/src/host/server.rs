@@ -9,7 +9,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use vmux_api::control::ControlCredentialSet;
 use vmux_contract::service::{Operations, Protocols, Remote};
-use vmux_ecs::{AsyncTaskHandle, AsyncTaskOutcome};
+use vmux_ecs::{AsyncTaskHandle, AsyncTaskOutcome, SequenceCounter};
 use vmux_process::{Runtime, RuntimeHandle, Service};
 use vmux_transport::{Executor, Register, Wake};
 
@@ -19,7 +19,7 @@ use crate::platform::EffectiveUid;
 use crate::remote::authorization::{
     AuthorizationAuthorityBundle, RemoteAuthorizationStore, RemoteAuthorizations,
 };
-use crate::remote::client_operation::ClientOperations;
+use crate::remote::client_operation::{ClientOperationOrder, ClientOperations};
 use crate::remote::server::ObservationSource;
 use crate::wake::ServiceWake;
 use connection::{Connection, ConnectionRuntime};
@@ -93,14 +93,19 @@ fn prepare(
 ) {
     for (entity, wake, configured) in &daemons {
         if !configured {
-            commands.entity(entity).insert(TrustedDesktop::current());
+            commands.entity(entity).insert(TrustedDesktop::default());
         }
         let (processes, process_runtime) = Runtime::new(wake.0.clone());
-        let (client_operations, client_operation_runtime) = ClientOperations::new(wake.0.clone());
+        let (client_operations, client_operation_receivers) =
+            ClientOperations::open_with_waker(Waker::from(ServiceWake(wake.0.clone())));
+        let client_operation_runtime = (
+            client_operation_receivers,
+            SequenceCounter::<ClientOperationOrder>::default(),
+        );
         let (authorizations, auth_receivers) =
-            RemoteAuthorizations::open_with_waker(ServiceWake::waker(wake.0.clone()));
+            RemoteAuthorizations::open_with_waker(Waker::from(ServiceWake(wake.0.clone())));
         let authorization_runtime = (
-            AuthorizationAuthorityBundle::from(RemoteAuthorizationStore::current().path),
+            AuthorizationAuthorityBundle::from(RemoteAuthorizationStore::default().path),
             auth_receivers,
         );
         commands.entity(entity).insert((
@@ -128,13 +133,13 @@ fn start(
         let started_at = StartedAt(Instant::now());
         let (connections, connection_inbox) = mpsc::unbounded_channel();
         let (shutdown, shutdown_inbox) = mpsc::channel(1);
-        let listener = ListenerDriver::new(
+        let listener = ListenerDriver {
             listener,
             connections,
-            wake.0.clone(),
-            shutdown_inbox,
-            exit.0.clone(),
-        );
+            wake: wake.0.clone(),
+            shutdown: shutdown_inbox,
+            exit: exit.0.clone(),
+        };
         let task = executor.0.spawn(listener.into_future());
         commands
             .entity(entity)

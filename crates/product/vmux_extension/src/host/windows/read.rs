@@ -70,8 +70,8 @@ impl<'a>
             &ExtensionModel,
         ),
     ) -> Self {
-        let ext = caller.extension_id();
-        if let Some(caller_url) = caller.url()
+        let ext = caller.as_ref();
+        if let Some(caller_url) = Option::<&str>::from(caller)
             && let Some(id) = windows
                 .iter()
                 .filter(|(_, _, urls, owner)| {
@@ -124,14 +124,14 @@ impl<'a>
                 .0
                 .map(Self)
                 .ok_or_else(|| {
-                    ExtensionApiError::new("window_not_found", "current window is unavailable")
+                    ExtensionApiError::from(("window_not_found", "current window is unavailable"))
                 });
         }
         if id < 0 {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "windowId is invalid",
-            ));
+            )));
         }
         Ok(Self(id))
     }
@@ -219,7 +219,7 @@ impl Command for ReadWindowResponse {
         let Ok((model, mut windows)) = state.get_mut(world) else {
             return;
         };
-        let not_found = |msg| ExtensionApiError::new("window_not_found", msg);
+        let not_found = |msg| ExtensionApiError::from(("window_not_found", msg));
         let populate = self
             .options
             .as_ref()
@@ -235,7 +235,7 @@ impl Command for ReadWindowResponse {
         let resolved = if let Some(entity) = target_entity
             && let Ok((_, _, snapshot, urls, owner, popup_url, mut tabs)) = windows.get_mut(entity)
         {
-            if !owner.is_some_and(|owner| owner.0 == self.request.caller_context.extension_id()) {
+            if !owner.is_some_and(|owner| owner.0 == self.request.caller_context.as_ref()) {
                 Err(not_found("extension window is unavailable"))
             } else {
                 tabs.0 = RefreshedVirtualTabs::from((
@@ -333,10 +333,10 @@ fn get(
             {
                 Ok(id)
             } else if id >= FIRST_VIRTUAL_WINDOW_ID && id < sequence.0 {
-                Err(ExtensionApiError::new(
+                Err(ExtensionApiError::from((
                     "window_not_found",
                     "extension window is unavailable",
-                ))
+                )))
             } else {
                 Ok(model
                     .windows
@@ -401,10 +401,10 @@ fn get_current(
             None => {
                 commands
                     .entity(entity)
-                    .insert(ExtensionResponse(Err(ExtensionApiError::new(
+                    .insert(ExtensionResponse(Err(ExtensionApiError::from((
                         "window_not_found",
                         "current window is unavailable",
-                    ))));
+                    )))));
             }
         }
     }

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationBundle, OperationState};
@@ -39,14 +41,22 @@ pub(super) struct Clock(pub(super) u64);
 #[derive(Component)]
 pub(super) struct Queued(pub(super) u64);
 
-impl Queued {
-    pub(super) fn bundle(ticket: Ticket, directory: std::path::PathBuf, order: u64) -> impl Bundle {
-        (
-            Cwd(directory),
-            OperationBundle::named("extension.file"),
-            Self(order),
-            Lease(ticket),
-        )
+#[derive(Bundle)]
+pub(super) struct QueuedBundle {
+    cwd: Cwd,
+    operation: OperationBundle,
+    queued: Queued,
+    lease: Lease,
+}
+
+impl From<(Ticket, PathBuf, u64)> for QueuedBundle {
+    fn from((ticket, directory, order): (Ticket, PathBuf, u64)) -> Self {
+        Self {
+            cwd: Cwd(directory),
+            operation: OperationBundle::named("extension.file"),
+            queued: Queued(order),
+            lease: Lease(ticket),
+        }
     }
 }
 
@@ -61,7 +71,7 @@ pub(super) struct PendingSubmission;
 
 #[derive(Component, Clone)]
 pub(super) struct ReadJob {
-    pub(super) directory: std::path::PathBuf,
+    pub(super) directory: PathBuf,
     pub(super) request: LoadRequest,
 }
 
@@ -70,7 +80,7 @@ pub(super) struct ReadOutcome(pub(super) Result<Index, String>);
 
 #[derive(Component, Clone)]
 pub(super) struct WriteJob {
-    pub(super) directory: std::path::PathBuf,
+    pub(super) directory: PathBuf,
     pub(super) request: WriteTaskRequest,
 }
 
@@ -79,7 +89,7 @@ pub(super) struct WriteOutcome(pub(super) Result<(), String>);
 
 #[derive(Component, Clone)]
 pub(super) struct CleanupJob {
-    pub(super) directory: std::path::PathBuf,
+    pub(super) directory: PathBuf,
     pub(super) request: CleanupRequest,
 }
 
@@ -88,7 +98,7 @@ pub(super) struct CleanupOutcome(pub(super) Result<(), String>);
 
 #[derive(Component, Clone)]
 pub(super) struct MaterializeJob {
-    pub(super) directory: std::path::PathBuf,
+    pub(super) directory: PathBuf,
     pub(super) request: MaterializeRequest,
 }
 

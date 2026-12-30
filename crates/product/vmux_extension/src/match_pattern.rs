@@ -20,12 +20,10 @@ enum Host {
     Empty,
 }
 
-impl ExtensionMatchPattern {
-    pub fn is_candidate(value: &str) -> bool {
-        value == "<all_urls>" || value.contains("://")
-    }
+impl TryFrom<&str> for ExtensionMatchPattern {
+    type Error = String;
 
-    pub fn parse(pattern: &str) -> Result<Self, String> {
+    fn try_from(pattern: &str) -> Result<Self, Self::Error> {
         if pattern == "<all_urls>" {
             return Ok(Self {
                 scheme: Scheme::AllUrls,
@@ -71,8 +69,10 @@ impl ExtensionMatchPattern {
             path: path.into(),
         })
     }
+}
 
-    pub fn matches(&self, url: &url::Url) -> bool {
+impl PartialEq<url::Url> for ExtensionMatchPattern {
+    fn eq(&self, url: &url::Url) -> bool {
         let scheme_matches = match &self.scheme {
             Scheme::AllUrls => matches!(url.scheme(), "http" | "https" | "file" | "ftp"),
             Scheme::HttpAndHttps => matches!(url.scheme(), "http" | "https"),
@@ -130,18 +130,17 @@ mod tests {
 
     #[test]
     fn validates_and_matches_extension_patterns() {
-        let pattern = ExtensionMatchPattern::parse("https://*.example.com/path/*").unwrap();
-        assert!(pattern.matches(&url::Url::parse("https://login.example.com/path/x").unwrap()));
-        assert!(!pattern.matches(&url::Url::parse("https://example.org/path/x").unwrap()));
-        assert!(ExtensionMatchPattern::parse("<all_urls>").is_ok());
-        assert!(ExtensionMatchPattern::parse("https://*evil.com/*").is_err());
-        assert!(ExtensionMatchPattern::parse("javascript://example.com/*").is_err());
-        assert!(ExtensionMatchPattern::parse("https://example.com").is_err());
+        let pattern = ExtensionMatchPattern::try_from("https://*.example.com/path/*").unwrap();
+        assert!(pattern == url::Url::parse("https://login.example.com/path/x").unwrap());
+        assert!(pattern != url::Url::parse("https://example.org/path/x").unwrap());
+        assert!(ExtensionMatchPattern::try_from("<all_urls>").is_ok());
+        assert!(ExtensionMatchPattern::try_from("https://*evil.com/*").is_err());
+        assert!(ExtensionMatchPattern::try_from("javascript://example.com/*").is_err());
+        assert!(ExtensionMatchPattern::try_from("https://example.com").is_err());
 
-        let query_pattern = ExtensionMatchPattern::parse("https://example.com/search?q=*").unwrap();
-        assert!(
-            query_pattern.matches(&url::Url::parse("https://example.com/search?q=vmux").unwrap())
-        );
-        assert!(!query_pattern.matches(&url::Url::parse("https://example.com/search").unwrap()));
+        let query_pattern =
+            ExtensionMatchPattern::try_from("https://example.com/search?q=*").unwrap();
+        assert!(query_pattern == url::Url::parse("https://example.com/search?q=vmux").unwrap());
+        assert!(query_pattern != url::Url::parse("https://example.com/search").unwrap());
     }
 }

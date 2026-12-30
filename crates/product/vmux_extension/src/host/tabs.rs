@@ -132,10 +132,10 @@ fn get(
                 request: &pending.request,
                 authorization: &pending.authorization,
             })),
-            None => Err(ExtensionApiError::new(
+            None => Err(ExtensionApiError::from((
                 "no_such_tab",
                 format!("No tab with id: {}.", method.tab_id),
-            )),
+            ))),
         };
         outcomes.push((entity, response));
     }
@@ -163,13 +163,13 @@ fn create(
                 policy: vmux_contract::OpenPolicy::ReplaceStartup,
             }),
             Some(url) => {
-                let extension_id = pending.request.caller_context.extension_id();
+                let extension_id = pending.request.caller_context.as_ref();
                 let parsed = url::Url::parse(url)
                     .or_else(|_| {
                         url::Url::parse(&format!("chrome-extension://{extension_id}/"))?.join(url)
                     })
                     .map_err(|_| {
-                        ExtensionApiError::new("invalid_url", "extension page URL is invalid")
+                        ExtensionApiError::from(("invalid_url", "extension page URL is invalid"))
                     });
                 parsed.and_then(|parsed| match parsed.scheme() {
                     "http" | "https" => Ok(vmux_contract::OpenRequest {
@@ -182,10 +182,10 @@ fn create(
                             policy: vmux_contract::OpenPolicy::ReplaceStartup,
                         })
                     }
-                    _ => Err(ExtensionApiError::new(
+                    _ => Err(ExtensionApiError::from((
                         "invalid_url",
                         "extension page URL uses an unsupported scheme",
-                    )),
+                    ))),
                 })
             }
         };
@@ -249,8 +249,8 @@ struct UrlMatch(bool);
 impl From<(&UrlFilter, &str)> for UrlMatch {
     fn from((filter, url): (&UrlFilter, &str)) -> Self {
         for pattern in &filter.patterns {
-            if let Ok(parsed) = ExtensionMatchPattern::parse(pattern) {
-                if url::Url::parse(url).is_ok_and(|url| parsed.matches(&url)) {
+            if let Ok(parsed) = ExtensionMatchPattern::try_from(pattern.as_str()) {
+                if url::Url::parse(url).is_ok_and(|url| parsed == url) {
                     return Self(true);
                 }
                 continue;
@@ -600,7 +600,7 @@ mod tests {
         let host_perm = BridgeAuthorization {
             permissions: HashSet::new(),
             host_permissions: vec![
-                ExtensionMatchPattern::parse("https://accounts.google.com/*").unwrap(),
+                ExtensionMatchPattern::try_from("https://accounts.google.com/*").unwrap(),
             ],
             conformance: false,
         };

@@ -268,10 +268,10 @@ impl TryFrom<Credentials> for QuicSession {
     }
 }
 
-impl QuicSession {
-    pub(crate) fn seal(&self) {
-        self.sealed.store(true, Ordering::Release);
-        if let Ok(mut slot) = self.connection.try_lock()
+impl From<&QuicSession> for bool {
+    fn from(session: &QuicSession) -> Self {
+        session.sealed.store(true, Ordering::Release);
+        if let Ok(mut slot) = session.connection.try_lock()
             && let Some(dialled) = slot.take()
         {
             dialled
@@ -280,7 +280,9 @@ impl QuicSession {
             dialled
                 .control
                 .close(CloseCode::Normal.as_u32().into(), b"replaced");
+            return true;
         }
+        false
     }
 }
 
@@ -356,9 +358,12 @@ pub(crate) struct Subscription {
     pub(super) opened: bool,
 }
 
-impl Subscription {
-    pub(super) fn stop(&mut self) {
-        let _ = self.recv.stop(CloseCode::Normal.as_u32().into());
+impl From<&mut Subscription> for bool {
+    fn from(subscription: &mut Subscription) -> Self {
+        subscription
+            .recv
+            .stop(CloseCode::Normal.as_u32().into())
+            .is_ok()
     }
 }
 
@@ -445,7 +450,7 @@ mod tests {
             };
             let session = QuicSession::try_from(credentials).unwrap();
             let held = session.connection.lock().await;
-            session.seal();
+            let _ = bool::from(&session);
             assert!(session.sealed.load(Ordering::Acquire));
 
             let drain_session = session.clone();

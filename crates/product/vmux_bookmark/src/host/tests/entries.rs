@@ -89,7 +89,10 @@ fn bookmark_entities_are_not_space_save_entities() {
         metadata: metadata("A"),
         folder: None,
     });
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     assert_eq!(fixture.count::<With<Save>>(), 0);
     assert_eq!(fixture.count::<With<SaveEntity>>(), 0);
 }
@@ -289,7 +292,10 @@ fn remove_bookmark_keeps_pin() {
 #[test]
 fn add_into_folder_sets_childof() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let fid = fixture.folder_uuid();
     fixture.send(AddRequest {
         metadata: metadata("A"),
@@ -301,9 +307,15 @@ fn add_into_folder_sets_childof() {
 #[test]
 fn folders_can_be_nested() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("Work"));
+    fixture.send(CreateFolderRequest {
+        name: "Work".into(),
+        parent: None,
+    });
     let (parent, parent_uuid) = fixture.folder_named("Work");
-    fixture.send(CreateFolderRequest::child("PRs", parent_uuid));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: Some(parent_uuid),
+    });
     let (child, _) = fixture.folder_named("PRs");
     assert_eq!(fixture.world().get::<ChildOf>(child).unwrap().get(), parent);
 }
@@ -311,9 +323,15 @@ fn folders_can_be_nested() {
 #[test]
 fn moving_folder_rejects_descendant_cycle() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("Work"));
+    fixture.send(CreateFolderRequest {
+        name: "Work".into(),
+        parent: None,
+    });
     let (parent, parent_uuid) = fixture.folder_named("Work");
-    fixture.send(CreateFolderRequest::child("PRs", parent_uuid.clone()));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: Some(parent_uuid.clone()),
+    });
     let (_, child_uuid) = fixture.folder_named("PRs");
     fixture.send(MoveFolderRequest {
         uuid: parent_uuid,
@@ -325,9 +343,15 @@ fn moving_folder_rejects_descendant_cycle() {
 #[test]
 fn removing_nested_folder_reparents_children_to_parent() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("Work"));
+    fixture.send(CreateFolderRequest {
+        name: "Work".into(),
+        parent: None,
+    });
     let (parent, parent_uuid) = fixture.folder_named("Work");
-    fixture.send(CreateFolderRequest::child("PRs", parent_uuid));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: Some(parent_uuid),
+    });
     let (_, child_uuid) = fixture.folder_named("PRs");
     fixture.send(AddRequest {
         metadata: metadata("A"),
@@ -352,7 +376,10 @@ fn add_existing_bookmark_moves_it_into_folder() {
         metadata: metadata("A"),
         folder: None,
     });
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let fid = fixture.folder_uuid();
     fixture.send(AddRequest {
         metadata: metadata("A updated"),
@@ -366,7 +393,10 @@ fn add_existing_bookmark_moves_it_into_folder() {
 #[test]
 fn add_existing_bookmark_without_folder_preserves_parent() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let fid = fixture.folder_uuid();
     fixture.send(AddRequest {
         metadata: metadata("A"),
@@ -397,7 +427,10 @@ fn rename_updates_bookmark_title() {
 #[test]
 fn move_reparents_bookmark_and_returns_it_to_root() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let fid = fixture.folder_uuid();
     fixture.send(AddRequest {
         metadata: metadata("A"),
@@ -416,7 +449,10 @@ fn move_reparents_bookmark_and_returns_it_to_root() {
 #[test]
 fn remove_folder_reparents_children_to_top_level() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let fid = fixture.folder_uuid();
     fixture.send(AddRequest {
         metadata: metadata("A"),
@@ -430,7 +466,10 @@ fn remove_folder_reparents_children_to_top_level() {
 #[test]
 fn toggle_folder_adds_then_removes_collapsed() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let fid = fixture.folder_uuid();
     fixture.send(ToggleFolderRequest { uuid: fid.clone() });
     assert_eq!(fixture.count::<With<Collapsed>>(), 1);
@@ -441,7 +480,10 @@ fn toggle_folder_adds_then_removes_collapsed() {
 #[test]
 fn pin_keeps_bookmark_in_its_folder() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let folder = fixture.folder_uuid();
     fixture.send(AddRequest {
         metadata: metadata("A"),
@@ -464,7 +506,10 @@ fn pin_keeps_bookmark_in_its_folder() {
 #[test]
 fn pin_url_promotes_existing_bookmark_without_duplication() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let folder = fixture.folder_uuid();
     fixture.send(AddRequest {
         metadata: metadata("A"),
@@ -507,7 +552,10 @@ fn move_pin_adds_it_to_a_folder_without_unpinning() {
     fixture.send(PinUrlRequest {
         metadata: metadata("A"),
     });
-    fixture.send(CreateFolderRequest::root("PRs"));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: None,
+    });
     let folder = fixture.folder_uuid();
     let uuid = fixture.pin_uuid();
     fixture.send(MovePinRequest {

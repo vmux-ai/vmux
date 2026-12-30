@@ -212,10 +212,10 @@ impl TryFrom<ValidWindowState<'_>> for () {
         if matches!(state, "normal" | "minimized" | "maximized" | "fullscreen") {
             Ok(())
         } else {
-            Err(ExtensionApiError::new(
+            Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "window state is invalid",
-            ))
+            )))
         }
     }
 }
@@ -233,10 +233,10 @@ impl TryFrom<WindowUpdatePatch<'_>> for () {
                 .height
                 .is_some_and(|height| height == 0 || height > MAX_WINDOW_DIMENSION)
         {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "window width and height must be between 1 and 16384",
-            ));
+            )));
         }
         let Some(state) = patch.state.as_deref() else {
             return Ok(());
@@ -248,22 +248,22 @@ impl TryFrom<WindowUpdatePatch<'_>> for () {
                 || patch.width.is_some()
                 || patch.height.is_some())
         {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "window bounds cannot be combined with this state",
-            ));
+            )));
         }
         if state == "minimized" && patch.focused == Some(true) {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "a minimized window cannot be focused",
-            ));
+            )));
         }
         if matches!(state, "fullscreen" | "maximized") && patch.focused == Some(false) {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "a fullscreen or maximized window cannot be unfocused",
-            ));
+            )));
         }
         Ok(())
     }

@@ -71,16 +71,6 @@ pub struct ContainerEntry {
     pub ports: Vec<ContainerPort>,
 }
 
-impl ContainerEntry {
-    pub fn running(&self) -> bool {
-        matches!(self.state.as_str(), "running" | "restarting" | "paused")
-    }
-
-    pub fn transitioning(&self) -> bool {
-        matches!(self.state.as_str(), "starting" | "stopping" | "restarting")
-    }
-}
-
 #[vmux_api::contract(Default, Eq)]
 pub struct ContainerPort {
     pub host: u16,

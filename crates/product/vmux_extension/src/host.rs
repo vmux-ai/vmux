@@ -272,10 +272,20 @@ fn project_access(
             else {
                 continue;
             };
-            if !entry.enabled_for(&profile.0) || entry.source_hash != runtime.source_hash {
+            if !entry
+                .profile_enabled
+                .get(&profile.0)
+                .copied()
+                .unwrap_or(false)
+                || entry.source_hash != runtime.source_hash
+            {
                 continue;
             }
-            let grants = entry.grants_for(&profile.0);
+            let grants = entry
+                .approved_grants
+                .get(&profile.0)
+                .cloned()
+                .unwrap_or_default();
             let mut permissions = HashSet::new();
             for permission in &grants.permissions {
                 if runtime.granted_permissions.contains(permission) {
@@ -288,7 +298,7 @@ fn project_access(
                 if !runtime.granted_host_permissions.contains(permission) {
                     continue;
                 }
-                match ExtensionMatchPattern::parse(permission) {
+                match ExtensionMatchPattern::try_from(permission.as_str()) {
                     Ok(permission) => host_permissions.push(permission),
                     Err(_) => {
                         valid = false;
@@ -329,7 +339,7 @@ mod tests {
     use super::runtime::PreparedRuntime;
     use super::*;
     use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
-    use crate::{CorePlugin, Root, Seed, Ticket, Toggle, WriteCompleted, WriteTaskRequest};
+    use crate::{CorePlugin, Root, Seed, Ticket, ToggleBundle, WriteCompleted, WriteTaskRequest};
     use vmux_api::extension::{ExtToggleRequest, ExtUninstallRequest};
     use vmux_ecs::time::TimePlugin;
 
@@ -494,7 +504,7 @@ mod tests {
             "personal".into(),
             entry,
         )));
-        fixture.apply(Toggle::bundle(
+        fixture.apply(ToggleBundle::from((
             fixture.ticket.clone(),
             "personal".into(),
             ExtToggleRequest {
@@ -502,7 +512,7 @@ mod tests {
                 enabled: true,
                 approve_permissions: true,
             },
-        ));
+        )));
         assert!(fixture.authorization().is_none());
     }
 

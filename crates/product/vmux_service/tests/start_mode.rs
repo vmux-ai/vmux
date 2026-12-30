@@ -2,7 +2,7 @@ use std::env;
 use std::path::PathBuf;
 
 use vmux_service::DaemonBinary;
-use vmux_service::registry::Backend;
+use vmux_service::registry::{Backend, RequiresRegistrationFn};
 
 #[test]
 fn start_mode_depends_on_profile_bundle_and_inherited_environment() {
@@ -27,8 +27,9 @@ fn start_mode_depends_on_profile_bundle_and_inherited_environment() {
         ("release", &plain_binary, false),
     ] {
         let binary = DaemonBinary::from(exe.as_path());
+        let backend = Backend::from(&binary);
 
-        assert_eq!(Backend::requires_registration(&binary, profile), expected);
+        assert_eq!(RequiresRegistrationFn::from(&backend)(profile), expected);
     }
     let bundled = DaemonBinary::from(main_app.as_path());
     for (name, value) in [
@@ -37,7 +38,8 @@ fn start_mode_depends_on_profile_bundle_and_inherited_environment() {
         ("VMUX_PROFILE", "work"),
     ] {
         unsafe { env::set_var(name, value) };
-        assert!(!Backend::requires_registration(&bundled, "release"));
+        let backend = Backend::from(&bundled);
+        assert!(!RequiresRegistrationFn::from(&backend)("release"));
         unsafe { env::remove_var(name) };
     }
     for (name, value) in variables.into_iter().zip(previous) {

@@ -11,6 +11,7 @@ pub use crate::storage::handoff::RuntimeHandoff;
 pub use cli::ServiceCliPlugin;
 pub use daemon::{DaemonBinary, DaemonIdentity};
 pub use launch_agent::LaunchAgent;
+pub(crate) use launch_agent::PlistXmlFn;
 pub use vmux_profile::{RemotePaths, ServicePaths};
 
 pub mod bundle;

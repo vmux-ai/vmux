@@ -49,13 +49,13 @@ impl From<StackIconLookup<'_>> for PageIcon {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct PalettePages<'a>(pub(super) &'a [CommandBarPage]);
+pub(super) struct PalettePages<'a>(pub(super) &'a [CommandBarPage], pub(super) &'a str);
 
-impl PalettePages<'_> {
-    pub(super) fn prompt_targets(self, query: &str) -> Vec<PaletteRow> {
+impl From<PalettePages<'_>> for Vec<PaletteRow> {
+    fn from(PalettePages(pages, query): PalettePages<'_>) -> Self {
         let search_lower = query.trim().to_lowercase();
         let targets: Vec<&CommandBarPage> =
-            self.0.iter().filter(|page| page.prompt_target).collect();
+            pages.iter().filter(|page| page.prompt_target).collect();
         let matches: Vec<&CommandBarPage> = targets
             .iter()
             .copied()

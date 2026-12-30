@@ -15,7 +15,9 @@ use crate::world::{
 };
 
 use super::buffer_picker::{BufferPickerRenderer, PasteBufferRow};
-use super::tree_picker::{FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas};
+use super::tree_picker::{
+    DrawDisplayPanesFn, DrawRenameTabFn, FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas,
+};
 use super::{FramePass, HitMap, TuiRenderSet};
 
 pub(super) struct RenderOverlaysPlugin;
@@ -54,39 +56,40 @@ fn compose_power(
             .iter()
             .map(|(entity, pane)| (entity, pane.rect, pane.focused))
             .collect();
-        OverlayFrameCanvas {
+        DrawDisplayPanesFn::from(OverlayFrameCanvas {
             out: &mut pass.content,
             theme,
-        }
-        .draw_display_panes(&pane_ids, &rects);
+        })(&pane_ids, &rects);
     }
     if let Some(modal) = tree_pickers.iter().next() {
         let entries = Vec::<TreeEntry>::from(WorkspaceTreeQuery(&state, &modal.collapsed));
-        TreePickerCanvas {
+        () = <()>::from(TreePickerCanvas {
             out: &mut pass.content,
             ws,
             theme,
-        }
-        .draw(modal.selected, &entries);
+            selected: modal.selected,
+            entries: &entries,
+        });
         pass.has_overlay = true;
     }
     if let Some(modal) = find_windows.iter().next() {
         let entries =
             Vec::<FindWindowEntry>::from(WorkspaceWindowQuery(&state, modal.query.as_str()));
-        FindWindowCanvas {
+        () = <()>::from(FindWindowCanvas {
             out: &mut pass.content,
             ws,
             theme,
-        }
-        .draw(&modal.query, modal.selected, &entries);
+            query: &modal.query,
+            selected: modal.selected,
+            entries: &entries,
+        });
         pass.has_overlay = true;
     }
     if let Some(modal) = rename_tabs.iter().next() {
-        OverlayFrameCanvas {
+        DrawRenameTabFn::from(OverlayFrameCanvas {
             out: &mut pass.content,
             theme,
-        }
-        .draw_rename_tab(ws, &modal.draft);
+        })(ws, &modal.draft);
         pass.has_overlay = true;
     }
 }

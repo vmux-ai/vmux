@@ -16,10 +16,10 @@ impl TryFrom<(&str, bool)> for UrlTargets {
                 .ok()
                 .filter(|u| matches!(u.scheme(), "http" | "https" | "ws" | "wss" | "ftp" | "file"))
                 .ok_or_else(|| {
-                    ExtensionApiError::new(
+                    ExtensionApiError::from((
                         "host_permission_denied",
                         "extension request target URL is not permitted",
-                    )
+                    ))
                 })
         };
         if !is_domain {
@@ -32,10 +32,10 @@ impl TryFrom<(&str, bool)> for UrlTargets {
                 ch.is_control() || matches!(ch, '/' | '\\' | '@' | ':' | '?' | '#' | ' ' | '\t')
             });
         if invalid {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "host_permission_denied",
                 "extension request target domain is not permitted",
-            ));
+            )));
         }
         Ok(Self(vec![
             parse_url(&format!("https://{host}/"))?,
@@ -56,7 +56,7 @@ impl TryFrom<&Value> for TargetCollector {
         let mut urls = Vec::new();
         let mut tab_ids = Vec::new();
         let mut stack = vec![(root, 0usize)];
-        let err = |code, msg| ExtensionApiError::new(code, msg);
+        let err = |code, msg| ExtensionApiError::from((code, msg));
         let push_urls = |urls: &mut Vec<Url>, raw: &str, is_domain: bool| {
             for parsed in UrlTargets::try_from((raw, is_domain))?.0 {
                 if urls.len() >= 16 {
@@ -181,34 +181,34 @@ impl TryFrom<(&ExtensionModel, &ApiRequest)> for TargetCollector {
             tab_ids.push(tab_id);
         }
         if tab_ids.len() > 16 {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_request",
                 "too many target tabs",
-            ));
+            )));
         }
         for tab_id in &tab_ids {
             let Some(tab) = i32::try_from(*tab_id)
                 .ok()
                 .and_then(|id| model.tabs.iter().find(|tab| tab.id == id))
             else {
-                return Err(ExtensionApiError::new(
+                return Err(ExtensionApiError::from((
                     "host_permission_denied",
                     "extension request target tab is unavailable",
-                ));
+                )));
             };
             let url = Url::parse(&tab.url).map_err(|_| {
-                ExtensionApiError::new(
+                ExtensionApiError::from((
                     "host_permission_denied",
                     "extension request target tab URL is unavailable",
-                )
+                ))
             })?;
             urls.push(url);
         }
         if urls.len() > 32 {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_request",
                 "too many target URLs",
-            ));
+            )));
         }
         Ok(Self { urls, tab_ids })
     }

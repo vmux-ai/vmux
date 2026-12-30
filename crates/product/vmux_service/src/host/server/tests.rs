@@ -55,7 +55,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
             ExitSignal(exit),
             Executor(Handle::current()),
             Wake(wake),
-            TrustedDesktop::for_binary(&binary).unwrap(),
+            TrustedDesktop::try_from(binary.as_path()).unwrap(),
         ));
         app.update();
         let (release, held) = oneshot::channel();
@@ -209,7 +209,14 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
         admitted: false,
     };
     let listener = tokio::spawn(
-        ListenerDriver::new(listener, connections, wake, shutdown_inbox, exit).into_future(),
+        ListenerDriver {
+            listener,
+            connections,
+            wake,
+            shutdown: shutdown_inbox,
+            exit,
+        }
+        .into_future(),
     );
     let mut clients = JoinSet::new();
     loop {

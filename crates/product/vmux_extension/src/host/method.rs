@@ -102,14 +102,14 @@ fn reject_unsupported(
             continue;
         }
         let error = if request.namespace == super::broker::CONFORMANCE_NAMESPACE {
-            ExtensionApiError::new("unsupported_api", "reserved conformance API is disabled")
+            ExtensionApiError::from(("unsupported_api", "reserved conformance API is disabled"))
         } else if let Some(matrix) = matrix.as_deref() {
             ExtensionApiError::from((*matrix, request))
         } else {
-            ExtensionApiError::new(
+            ExtensionApiError::from((
                 "unsupported_api",
                 format!("{}.{} is not supported", request.namespace, request.method),
-            )
+            ))
         };
         commands
             .entity(entity)

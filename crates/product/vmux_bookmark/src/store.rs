@@ -100,11 +100,11 @@ pub(super) struct BookmarkFilter {
 )]
 pub(super) struct BookmarkStore;
 
-struct BookmarkFile<'a>(&'a Path);
+impl TryFrom<&Path> for ApplyBookmarkLoad {
+    type Error = io::Error;
 
-impl BookmarkFile<'_> {
-    fn load(&self) -> io::Result<LoadWorldSnapshot<BookmarkFilter>> {
-        let mut source = vmux_path::BoundedFile::read_regular_to_string(self.0, 16 * 1024 * 1024)?;
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let mut source = vmux_path::BoundedFile::read_regular_to_string(path, 16 * 1024 * 1024)?;
         for (legacy, current) in [
             (
                 "vmux_desktop::bookmark_persistence::OfferedBookmarkDefaults",
@@ -127,64 +127,27 @@ impl BookmarkFile<'_> {
             );
             source = normalized;
         }
-        Ok(LoadWorldSnapshot::<BookmarkFilter>::from((
-            self.0.to_path_buf(),
+        Ok(Self(LoadWorldSnapshot::<BookmarkFilter>::from((
+            path.to_path_buf(),
             source,
-        )))
+        ))))
     }
 }
 
 struct LegacyBookmarkScene(String);
 
-impl LegacyBookmarkScene {
-    fn section_bounds(text: &str, label: &str) -> Option<(usize, usize)> {
-        let after = text.find(label)? + label.len();
-        let open = after + text.get(after..)?.find('{')?;
-        let close = Self::matching_delimiter(text, open, '{', '}')?;
-        Some((open, close))
-    }
-
-    fn matching_delimiter(text: &str, open: usize, open_ch: char, close_ch: char) -> Option<usize> {
-        let mut depth = 0usize;
-        let mut quoted = false;
-        let mut escaped = false;
-        for (offset, ch) in text.get(open..)?.char_indices() {
-            if quoted {
-                if escaped {
-                    escaped = false;
-                } else if ch == '\\' {
-                    escaped = true;
-                } else if ch == '"' {
-                    quoted = false;
-                }
-                continue;
-            }
-            if ch == '"' {
-                quoted = true;
-            } else if ch == open_ch {
-                depth += 1;
-            } else if ch == close_ch {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(open + offset);
-                }
-            }
-        }
-        None
-    }
-
-    fn next_entity_id(entities_body: &str) -> u64 {
+impl From<&LegacyBookmarkScene> for u64 {
+    fn from(entities: &LegacyBookmarkScene) -> Self {
+        let body = entities.0.as_str();
         let (mut max_id, mut depth, mut quoted, mut escaped) = (0u64, 0usize, false, false);
-        let mut chars = entities_body.char_indices().peekable();
+        let mut chars = body.char_indices().peekable();
         while let Some((index, ch)) = chars.next() {
             if quoted {
-                if escaped {
-                    escaped = false;
-                } else if ch == '\\' {
-                    escaped = true;
-                } else if ch == '"' {
-                    quoted = false;
-                }
+                (escaped, quoted) = if escaped {
+                    (false, true)
+                } else {
+                    (ch == '\\', ch != '"')
+                };
                 continue;
             }
             match ch {
@@ -193,19 +156,14 @@ impl LegacyBookmarkScene {
                 '}' | ')' | ']' => depth = depth.saturating_sub(1),
                 c if depth == 0 && c.is_ascii_digit() => {
                     let mut end = index + c.len_utf8();
-                    while let Some(&(next_index, next_ch)) = chars.peek() {
-                        if !next_ch.is_ascii_digit() {
-                            break;
-                        }
-                        end = next_index + next_ch.len_utf8();
+                    while let Some(&(ni, nc)) = chars.peek().filter(|(_, nc)| nc.is_ascii_digit()) {
+                        end = ni + nc.len_utf8();
                         chars.next();
                     }
-                    if entities_body
+                    if body
                         .get(end..)
-                        .is_some_and(|rest| rest.trim_start().starts_with(':'))
-                        && let Some(id) = entities_body
-                            .get(index..end)
-                            .and_then(|digits| digits.parse::<u64>().ok())
+                        .is_some_and(|r| r.trim_start().starts_with(':'))
+                        && let Some(id) = body.get(index..end).and_then(|d| d.parse::<u64>().ok())
                     {
                         max_id = max_id.max(id);
                     }
@@ -219,65 +177,84 @@ impl LegacyBookmarkScene {
 
 impl From<LegacyBookmarkScene> for String {
     fn from(scene: LegacyBookmarkScene) -> Self {
+        let matching_delimiter = |text: &str, open: usize, open_ch: char, close_ch: char| {
+            let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
+            for (offset, ch) in text.get(open..)?.char_indices() {
+                if quoted {
+                    (escaped, quoted) = if escaped {
+                        (false, true)
+                    } else {
+                        (ch == '\\', ch != '"')
+                    };
+                    continue;
+                }
+                if ch == '"' {
+                    quoted = true;
+                } else if ch == open_ch {
+                    depth += 1;
+                } else if ch == close_ch {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(open + offset);
+                    }
+                }
+            }
+            None
+        };
+        let section_bounds = |text: &str, label: &str| {
+            let after = text.find(label)? + label.len();
+            let open = after + text.get(after..)?.find('{')?;
+            Some((open, matching_delimiter(text, open, '{', '}')?))
+        };
         let mut source = scene.0;
-        let Some((res_open, res_close)) =
-            LegacyBookmarkScene::section_bounds(&source, "resources:")
-        else {
+        let Some((res_open, res_close)) = section_bounds(&source, "resources:") else {
             return source;
         };
         let key = "\"vmux_bookmark::OfferedBookmarkDefaults\"";
         let Some(key_start) = source
             .get(res_open + 1..res_close)
-            .and_then(|body| body.find(key))
-            .map(|offset| res_open + 1 + offset)
+            .and_then(|b| b.find(key))
+            .map(|o| res_open + 1 + o)
         else {
             return source;
         };
         let after_key = key_start + key.len();
         let Some(val_open) = source
             .get(after_key..res_close)
-            .and_then(|tail| tail.find(':'))
-            .and_then(|colon| {
-                let after_colon = after_key + colon + 1;
+            .and_then(|t| t.find(':'))
+            .and_then(|c| {
+                let after_colon = after_key + c + 1;
                 source
                     .get(after_colon..res_close)?
                     .find('(')
-                    .map(|paren| after_colon + paren)
+                    .map(|p| after_colon + p)
             })
         else {
             return source;
         };
-        let Some(val_close) = LegacyBookmarkScene::matching_delimiter(&source, val_open, '(', ')')
+        let Some(val_close) =
+            matching_delimiter(&source, val_open, '(', ')').filter(|&c| c < res_close)
         else {
             return source;
         };
-        if val_close >= res_close {
-            return source;
-        }
         let Some(value) = source.get(val_open..=val_close).map(str::to_string) else {
             return source;
         };
         let mut entry_end = val_close + 1;
-        if let Some(trailing) = source.get(entry_end..res_close) {
-            for (offset, ch) in trailing.char_indices() {
-                if ch.is_whitespace() {
-                    continue;
-                }
-                if ch == ',' {
-                    entry_end += offset + 1;
-                }
-                break;
-            }
+        if let Some((offset, ',')) = source
+            .get(entry_end..res_close)
+            .and_then(|t| t.char_indices().find(|(_, ch)| !ch.is_whitespace()))
+        {
+            entry_end += offset + 1;
         }
         source.replace_range(key_start..entry_end, "");
-        let Some((ent_open, ent_close)) = LegacyBookmarkScene::section_bounds(&source, "entities:")
-        else {
+        let Some((ent_open, ent_close)) = section_bounds(&source, "entities:") else {
             return source;
         };
         let Some(entities_body) = source.get(ent_open + 1..ent_close) else {
             return source;
         };
-        let entity_id = LegacyBookmarkScene::next_entity_id(entities_body);
+        let entity_id = u64::from(&LegacyBookmarkScene(entities_body.to_string()));
         let entry = format!(
             "\n        {entity_id}: (\n            components: {{\n                \"vmux_bookmark::OfferedBookmarkDefaults\": {value},\n            }},\n        ),"
         );
@@ -323,7 +300,7 @@ fn load_bookmarks_on_startup(
         commands.trigger(SeedBookmarkDefaults);
         return;
     }
-    let load = match BookmarkFile(&path.0).load() {
+    let load = match ApplyBookmarkLoad::try_from(path.0.as_path()) {
         Ok(load) => load,
         Err(error) => {
             error!(path = %path.0.display(), %error, "bookmark load failed");
@@ -338,7 +315,7 @@ fn load_bookmarks_on_startup(
     };
     state.phase = vmux_store::Phase::Materialize;
     commands.entity(*store).insert(Loading);
-    commands.queue(ApplyBookmarkLoad(load));
+    commands.queue(load);
 }
 
 fn seed_defaults(

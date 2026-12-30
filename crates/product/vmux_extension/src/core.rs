@@ -120,29 +120,43 @@ pub struct Toggle {
     approve_permissions: bool,
 }
 
-impl Toggle {
-    pub fn bundle(ticket: Ticket, profile: String, request: ExtToggleRequest) -> impl Bundle {
-        (
-            PendingBundle::from((ticket, profile, "extension.toggle")),
-            Self {
+#[derive(Bundle)]
+pub struct ToggleBundle {
+    pending: PendingBundle,
+    toggle: Toggle,
+    id: Id,
+}
+
+impl From<(Ticket, String, ExtToggleRequest)> for ToggleBundle {
+    fn from((ticket, profile, request): (Ticket, String, ExtToggleRequest)) -> Self {
+        Self {
+            pending: PendingBundle::from((ticket, profile, "extension.toggle")),
+            toggle: Toggle {
                 enabled: request.enabled,
                 approve_permissions: request.approve_permissions,
             },
-            Id(request.id),
-        )
+            id: Id(request.id),
+        }
     }
 }
 
 #[derive(Component)]
 pub struct Pin(bool);
 
-impl Pin {
-    pub fn bundle(ticket: Ticket, profile: String, request: ExtPinRequest) -> impl Bundle {
-        (
-            PendingBundle::from((ticket, profile, "extension.pin")),
-            Self(request.pinned),
-            Id(request.id),
-        )
+#[derive(Bundle)]
+pub struct PinBundle {
+    pending: PendingBundle,
+    pin: Pin,
+    id: Id,
+}
+
+impl From<(Ticket, String, ExtPinRequest)> for PinBundle {
+    fn from((ticket, profile, request): (Ticket, String, ExtPinRequest)) -> Self {
+        Self {
+            pending: PendingBundle::from((ticket, profile, "extension.pin")),
+            pin: Pin(request.pinned),
+            id: Id(request.id),
+        }
     }
 }
 
@@ -286,14 +300,18 @@ impl From<(&Index, &str, &[String])> for ProjectedExtensionsUiState {
         let mut extensions = Vec::new();
         let mut enabled_ids = Vec::new();
         for entry in &index.entries {
-            if entry.enabled_for(profile) {
+            let enabled = entry.profile_enabled.get(profile).copied().unwrap_or(false);
+            if enabled {
                 enabled_ids.push(entry.id.clone());
             }
             if !entry.profile_enabled.contains_key(profile) {
                 continue;
             }
-            let enabled = entry.enabled_for(profile);
-            let grants = entry.grants_for(profile);
+            let grants = entry
+                .approved_grants
+                .get(profile)
+                .cloned()
+                .unwrap_or_default();
             extensions.push(ExtRow {
                 id: entry.id.clone(),
                 name: entry.name.clone(),
@@ -301,7 +319,7 @@ impl From<(&Index, &str, &[String])> for ProjectedExtensionsUiState {
                 icon: entry.icon.clone(),
                 popup: entry.popup.clone(),
                 enabled,
-                pinned: entry.pinned_for(profile),
+                pinned: entry.profile_pinned.get(profile).copied().unwrap_or(false),
                 needs_approval: !GrantsCovered::from((
                     &grants,
                     entry.permissions.as_slice(),

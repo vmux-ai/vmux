@@ -7,30 +7,32 @@ use crate::event::{
     ContainerStopRequest, ContainerUiState,
 };
 
-impl ContainerUiState {
-    pub(super) fn vm_state(&self) -> &'static str {
-        if self.stopping || self.phase == "stopping" {
+impl From<&ContainerUiState> for &'static str {
+    fn from(state: &ContainerUiState) -> Self {
+        if state.stopping || state.phase == "stopping" {
             return "stopping";
         }
-        if self.starting || self.phase == "created" {
+        if state.starting || state.phase == "created" {
             return "starting";
         }
-        if self.phase == "failed" {
+        if state.phase == "failed" {
             return "dead";
         }
-        if self.running && !self.ready && self.phase != "ready" {
+        if state.running && !state.ready && state.phase != "ready" {
             return "starting";
         }
-        if self.running {
+        if state.running {
             return "running";
         }
         "exited"
     }
+}
 
-    pub(super) fn available(&self) -> bool {
-        (self.ready || (self.running && self.phase == "ready"))
-            && !self.stopping
-            && self.phase != "stopping"
+impl From<&ContainerUiState> for bool {
+    fn from(state: &ContainerUiState) -> Self {
+        (state.ready || (state.running && state.phase == "ready"))
+            && !state.stopping
+            && state.phase != "stopping"
     }
 }
 
@@ -41,49 +43,28 @@ pub(super) struct Controls {
     pub(super) error: Signal<String>,
 }
 
-impl Controls {
-    pub(super) fn current() -> Self {
-        use_context()
-    }
-
-    pub(super) fn snapshot(self) -> ContainerUiState {
-        let mut snapshot = (self.state)();
-        if let Some(pending) = (self.pending)() {
-            snapshot = ContainerUiState::from((snapshot, &pending));
+impl From<Controls> for ContainerUiState {
+    fn from(controls: Controls) -> Self {
+        let mut snapshot = (controls.state)();
+        if let Some(pending) = (controls.pending)() {
+            snapshot = Self::from((snapshot, &pending));
         }
-        if !(self.error)().is_empty() {
-            snapshot.error = (self.error)();
+        if !(controls.error)().is_empty() {
+            snapshot.error = (controls.error)();
         }
         snapshot
     }
+}
 
-    pub(super) fn request(mut self, intent: Intent) {
-        let replace = matches!(intent, Intent::Stop) && self.starting();
-        if !replace && (self.pending.peek().is_some() || self.state.peek().busy) {
-            return;
+impl From<(Controls, Intent)> for Controls {
+    fn from((mut controls, intent): (Controls, Intent)) -> Self {
+        if let Intent::Containers { ids, .. } = &intent
+            && ids.is_empty()
+        {
+            return controls;
         }
-        self.error.set(String::new());
-        match Pending::try_from((self.state.peek().control_revision, intent)) {
-            Ok(pending) => self.pending.set(Some(pending)),
-            Err(error) => {
-                self.pending.set(None);
-                self.error.set(error.to_string());
-            }
-        }
-    }
-
-    pub(super) fn engine_busy(self) -> bool {
-        self.state.read().busy
-            || self
-                .pending
-                .read()
-                .as_ref()
-                .is_some_and(|pending| matches!(pending.intent, Intent::Start | Intent::Stop))
-    }
-
-    pub(super) fn starting(self) -> bool {
-        self.state.read().starting
-            || self.pending.read().as_ref().is_some_and(|pending| {
+        let starting = controls.state.read().starting
+            || controls.pending.read().as_ref().is_some_and(|pending| {
                 matches!(
                     pending.intent,
                     Intent::Start
@@ -92,14 +73,20 @@ impl Controls {
                             ..
                         }
                 )
-            })
-    }
-
-    pub(super) fn containers(self, ids: Vec<String>, operation: ContainerChangeOperation) {
-        if ids.is_empty() {
-            return;
+            });
+        let replace = matches!(intent, Intent::Stop) && starting;
+        if !replace && (controls.pending.peek().is_some() || controls.state.peek().busy) {
+            return controls;
         }
-        self.request(Intent::Containers { ids, operation });
+        controls.error.set(String::new());
+        match Pending::try_from((controls.state.peek().control_revision, intent)) {
+            Ok(pending) => controls.pending.set(Some(pending)),
+            Err(error) => {
+                controls.pending.set(None);
+                controls.error.set(error.to_string());
+            }
+        }
+        controls
     }
 }
 
@@ -146,7 +133,7 @@ impl From<(ContainerUiState, &Pending)> for ContainerUiState {
                 Intent::Start => snapshot.ready,
                 Intent::Stop => !snapshot.running,
                 Intent::Containers { .. } => {
-                    !snapshot.available()
+                    !bool::from(&snapshot)
                         || (snapshot.inventory_ready
                             && snapshot.inventory_error.is_empty()
                             && snapshot.inventory_revision == snapshot.engine_revision)
@@ -167,7 +154,7 @@ impl From<(ContainerUiState, &Pending)> for ContainerUiState {
                 snapshot.stopping = true;
             }
             Intent::Containers { ids, operation } => {
-                if *operation == ContainerChangeOperation::Start && !snapshot.available() {
+                if *operation == ContainerChangeOperation::Start && !bool::from(&snapshot) {
                     snapshot.starting = true;
                 }
                 if *operation == ContainerChangeOperation::Remove {
@@ -178,7 +165,9 @@ impl From<(ContainerUiState, &Pending)> for ContainerUiState {
                     if !ids.contains(&entry.id) {
                         continue;
                     }
-                    if *operation == ContainerChangeOperation::Start && entry.running() {
+                    if *operation == ContainerChangeOperation::Start
+                        && matches!(entry.state.as_str(), "running" | "restarting" | "paused")
+                    {
                         continue;
                     }
                     entry.state = match operation {

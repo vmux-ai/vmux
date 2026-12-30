@@ -12,7 +12,7 @@ use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
-use crate::event::{ContainerEntry, ContainerInspectRequest, ContainerPort};
+use crate::event::{ContainerEntry, ContainerInspectRequest, ContainerPort, ContainerUiState};
 use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState, LogHighlightPattern};
 
 use super::controls::Controls;
@@ -20,7 +20,7 @@ use super::navigation::Level;
 
 #[component]
 pub(super) fn Overview(level: Level) -> Element {
-    let snapshot = Controls::current().snapshot();
+    let snapshot = ContainerUiState::from(use_context::<Controls>());
     let loaded = !snapshot.data_directory.is_empty();
     rsx! {
         div { class: "min-h-0 flex-1 overflow-auto px-4 py-5",
@@ -34,7 +34,7 @@ pub(super) fn Overview(level: Level) -> Element {
                 }
                 dl { class: "space-y-5",
                     Info { label: translate("container-status"),
-                        if loaded { StateLabel { state: snapshot.vm_state().to_string() } }
+                        if loaded { StateLabel { state: <&str>::from(&snapshot).to_string() } }
                         else { div { class: "h-4 w-20 animate-pulse rounded bg-muted/40" } }
                     }
                     if level == Level::Vm {
@@ -70,8 +70,8 @@ pub(super) fn Details(
     panel: String,
     onselect: EventHandler<String>,
 ) -> Element {
-    let controls = Controls::current();
-    let snapshot = controls.snapshot();
+    let controls = use_context::<Controls>();
+    let snapshot = ContainerUiState::from(controls);
     let group = selection.strip_prefix("project:").map(str::to_string);
     let mut members = Vec::new();
     for entry in entries {
@@ -84,7 +84,7 @@ pub(super) fn Details(
     }
     rsx! {
         if panel == "logs" && group.is_none() {
-            if !snapshot.available() {
+            if !bool::from(&snapshot) {
                 Empty { title: translate("container-service-not-running"), description: String::new() }
             } else {
                 ContainerLogsPanel {

@@ -1,31 +1,16 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use vmux_api::session::ClientOpId;
 use vmux_ecs::SequenceCounter;
 use vmux_ecs::channel::SpawnSender;
 use vmux_transport::service::RemoteOperationHandle;
-
-use crate::wake::ServiceWake;
 
 #[vmux_ecs::channels]
 #[derive(Clone)]
 pub(crate) struct ClientOperations {
     claims: SpawnSender<ClaimClientOperation>,
     releases: SpawnSender<ReleaseClientOperation>,
-}
-
-impl ClientOperations {
-    pub(crate) fn new(wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {
-        let (senders, receivers) = Self::open_with_waker(ServiceWake::waker(wake));
-        (
-            senders,
-            (
-                SequenceCounter::<ClientOperationOrder>::default(),
-                receivers,
-            ),
-        )
-    }
 }
 
 impl From<ClientOperations> for RemoteOperationHandle {
@@ -179,6 +164,8 @@ fn claim_client_operations(
 
 #[cfg(test)]
 mod tests {
+    use std::task::Waker;
+
     use super::*;
     use tokio::sync::{mpsc, oneshot};
 
@@ -190,11 +177,15 @@ mod tests {
     impl ClientOperationFixture {
         fn new() -> Self {
             let (wake, _wake_inbox) = mpsc::unbounded_channel();
-            let (operations, runtime) = ClientOperations::new(wake);
+            let (operations, receivers) =
+                ClientOperations::open_with_waker(Waker::from(crate::wake::ServiceWake(wake)));
             let mut app = App::new();
             app.add_plugins(ClientOperationPlugin);
-            app.world_mut()
-                .spawn((Name::new("remote client operations"), runtime));
+            app.world_mut().spawn((
+                Name::new("remote client operations"),
+                SequenceCounter::<ClientOperationOrder>::default(),
+                receivers,
+            ));
             Self {
                 app,
                 _operations: operations,

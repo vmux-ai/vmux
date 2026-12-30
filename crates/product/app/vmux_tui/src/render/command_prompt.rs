@@ -50,7 +50,7 @@ impl From<EditablePromptInput<'_>> for String {
     fn from(source: EditablePromptInput<'_>) -> Self {
         let theme = source.theme;
         let p = theme.palette();
-        let clean = SanitizedTerminalText(source.input).clean();
+        let clean = String::from(SanitizedTerminalText(source.input));
         let chars: Vec<char> = clean.chars().collect();
         let cursor = source.cursor.min(chars.len());
         let before: String = chars[..cursor].iter().collect();
@@ -99,7 +99,7 @@ impl From<PromptLineFormat<'_>> for String {
         let theme = format.theme;
         let p = theme.palette();
         let line = if let Some(error) = format.modal.error.as_deref() {
-            let clean = SanitizedTerminalText(error).clean();
+            let clean = String::from(SanitizedTerminalText(error));
             format!(
                 "{} {}",
                 theme.fg_bg_bold(p.bg, p.red, " ! "),
@@ -107,7 +107,7 @@ impl From<PromptLineFormat<'_>> for String {
             )
         } else if format.modal.input.is_empty() {
             if let Some(notice) = format.modal.notice.as_deref() {
-                let clean = SanitizedTerminalText(notice).clean();
+                let clean = String::from(SanitizedTerminalText(notice));
                 format!(
                     "{} {}",
                     theme.fg_bg_bold(p.bg, p.primary, " : "),

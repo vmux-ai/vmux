@@ -63,11 +63,32 @@ fn reconcile_associations(
         }
     }
     for (profile, enabled) in &entry.profile_enabled {
+        let pinned = entry.profile_pinned.get(profile).copied().unwrap_or(false);
+        let grants = entry
+            .approved_grants
+            .get(profile)
+            .cloned()
+            .unwrap_or_default();
         let changed = previous.is_none_or(|previous| {
             !previous.profile_enabled.contains_key(profile)
-                || previous.enabled_for(profile) != *enabled
-                || previous.pinned_for(profile) != entry.pinned_for(profile)
-                || previous.grants_for(profile) != entry.grants_for(profile)
+                || previous
+                    .profile_enabled
+                    .get(profile)
+                    .copied()
+                    .unwrap_or(false)
+                    != *enabled
+                || previous
+                    .profile_pinned
+                    .get(profile)
+                    .copied()
+                    .unwrap_or(false)
+                    != pinned
+                || previous
+                    .approved_grants
+                    .get(profile)
+                    .cloned()
+                    .unwrap_or_default()
+                    != grants
         });
         let (association, previous_revision, _) = profiles.remove(profile).unwrap_or_else(|| {
             let id = commands
@@ -77,13 +98,13 @@ fn reconcile_associations(
         });
         let rev = if changed { revision } else { previous_revision };
         let mut assoc = commands.entity(association);
-        assoc.insert((Installed, Grants(entry.grants_for(profile)), rev));
+        assoc.insert((Installed, Grants(grants), rev));
         if *enabled {
             assoc.insert(Enabled);
         } else {
             assoc.remove::<Enabled>();
         }
-        if entry.pinned_for(profile) {
+        if pinned {
             assoc.insert(Pin);
         } else {
             assoc.remove::<Pin>();

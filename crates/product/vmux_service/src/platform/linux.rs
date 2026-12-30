@@ -80,7 +80,7 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
     type Error = RegistrationError;
 
     fn try_from((backend, binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
-        for step in backend.registration_steps() {
+        for step in backend.as_ref() {
             if matches!(step, RegistrationStep::EnsureLaunchAgent) {
                 let agent = SystemdAgent::from(ServicePaths::build_profile());
                 let _ = SystemdRunning::try_from((&agent, binary.0.as_path()))

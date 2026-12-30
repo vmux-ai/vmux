@@ -1,3 +1,4 @@
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -10,45 +11,75 @@ pub struct LaunchAgent {
     profile: String,
 }
 
-impl LaunchAgent {
-    pub fn current() -> Self {
-        Self::for_profile(ServicePaths::build_profile())
+impl Default for LaunchAgent {
+    fn default() -> Self {
+        Self::from(ServicePaths::build_profile())
     }
+}
 
-    pub fn for_profile(profile: impl Into<String>) -> Self {
+impl From<&str> for LaunchAgent {
+    fn from(profile: &str) -> Self {
         Self {
-            profile: profile.into(),
+            profile: profile.to_string(),
         }
     }
+}
 
-    pub fn profile(&self) -> &str {
+impl From<String> for LaunchAgent {
+    fn from(profile: String) -> Self {
+        Self { profile }
+    }
+}
+
+impl AsRef<str> for LaunchAgent {
+    fn as_ref(&self) -> &str {
         &self.profile
     }
+}
 
-    pub fn label(&self) -> String {
+impl fmt::Display for LaunchAgent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let product = Product::service_id();
         match self.profile.as_str() {
-            "release" => product.into(),
-            "local" => format!("{product}.{GIT_HASH}"),
-            profile => format!("{product}.{profile}"),
+            "release" => f.write_str(product),
+            "local" => write!(f, "{product}.{GIT_HASH}"),
+            profile => write!(f, "{product}.{profile}"),
         }
     }
+}
 
-    pub fn plist_path(&self) -> io::Result<PathBuf> {
+impl TryFrom<&LaunchAgent> for PathBuf {
+    type Error = io::Error;
+
+    fn try_from(agent: &LaunchAgent) -> io::Result<Self> {
         let home = vmux_path::UserHome::current().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 "HOME environment variable is not set",
             )
         })?;
-        Ok(PathBuf::from(home)
+        Ok(Self::from(home)
             .join("Library/LaunchAgents")
-            .join(format!("{}.plist", self.label())))
+            .join(format!("{agent}.plist")))
     }
+}
 
-    pub fn plist_xml(&self, binary_path: &Path, log_path: &Path) -> String {
-        format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
+pub(crate) type PlistXmlFn<'a> = Box<dyn FnOnce(&Path, &Path) -> String + 'a>;
+
+impl<'a> From<&'a LaunchAgent> for PlistXmlFn<'a> {
+    fn from(agent: &'a LaunchAgent) -> Self {
+        Box::new(move |binary_path, log_path| {
+            let plist_string = |value: &str| {
+                value
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
+                    .replace('\'', "&apos;")
+            };
+            let label = format!("{agent}");
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -81,20 +112,12 @@ impl LaunchAgent {
 </dict>
 </plist>
 "#,
-            label = Self::plist_string(&self.label()),
-            binary = Self::plist_string(&binary_path.to_string_lossy()),
-            log = Self::plist_string(&log_path.to_string_lossy()),
-            profile = Self::plist_string(self.profile()),
-        )
-    }
-
-    fn plist_string(value: &str) -> String {
-        value
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;")
-            .replace('\'', "&apos;")
+                label = plist_string(&label),
+                binary = plist_string(&binary_path.to_string_lossy()),
+                log = plist_string(&log_path.to_string_lossy()),
+                profile = plist_string(agent.as_ref()),
+            )
+        })
     }
 }
 
@@ -105,22 +128,16 @@ mod tests {
 
     #[test]
     fn launchd_label_includes_profile() {
-        assert_eq!(
-            LaunchAgent::for_profile("dev").label(),
-            "ai.vmux.service.dev"
-        );
-        assert_eq!(
-            LaunchAgent::for_profile("release").label(),
-            "ai.vmux.service"
-        );
-        let local = LaunchAgent::for_profile("local").label();
+        assert_eq!(LaunchAgent::from("dev").to_string(), "ai.vmux.service.dev");
+        assert_eq!(LaunchAgent::from("release").to_string(), "ai.vmux.service");
+        let local = LaunchAgent::from("local").to_string();
         assert!(local.starts_with("ai.vmux.service."));
         assert_ne!(local, "ai.vmux.service.local");
     }
 
     #[test]
     fn plist_path_lives_in_user_launchagents() {
-        let path = LaunchAgent::for_profile("dev").plist_path().unwrap();
+        let path = PathBuf::try_from(&LaunchAgent::from("dev")).unwrap();
         let path = path.to_string_lossy();
         assert!(path.contains("Library/LaunchAgents"));
         assert!(path.ends_with("ai.vmux.service.dev.plist"));
@@ -132,11 +149,9 @@ mod tests {
         let binary =
             PathBuf::from("/Applications/Atlas & \"Lab\" <dev>.app/Contents/MacOS/Atlas Service");
         let log = PathBuf::from("/tmp/Atlas & \"Lab\" <dev>.log");
+        let agent = LaunchAgent::from("dev");
         let plist = directory
-            .write_file(
-                "service.plist",
-                LaunchAgent::for_profile("dev").plist_xml(&binary, &log),
-            )
+            .write_file("service.plist", PlistXmlFn::from(&agent)(&binary, &log))
             .unwrap();
         let output = Command::new("python3")
             .arg("-c")
@@ -155,7 +170,8 @@ mod tests {
 
     #[test]
     fn generated_plist_contains_label_binary_log_profile() {
-        let xml = LaunchAgent::for_profile("dev").plist_xml(
+        let agent = LaunchAgent::from("dev");
+        let xml = PlistXmlFn::from(&agent)(
             &PathBuf::from("/usr/local/bin/vmux_service"),
             &PathBuf::from("/tmp/vmux-dev.log"),
         );

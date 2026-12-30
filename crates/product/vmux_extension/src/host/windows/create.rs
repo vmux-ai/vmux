@@ -89,7 +89,7 @@ fn create(
     let mut spawned = HashMap::<String, usize>::new();
     let mut spawned_focused: Option<(Entity, VirtualWindowSnapshot)> = None;
     for (entity, pending, method) in &requests {
-        let extension_id = pending.request.caller_context.extension_id();
+        let extension_id = pending.request.caller_context.as_ref();
         let count = windows
             .iter()
             .filter(|(_, owner)| owner.is_some_and(|o| o.0 == extension_id))

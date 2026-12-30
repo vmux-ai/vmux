@@ -35,7 +35,7 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
     let mut app = store_app();
     app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     app.world_mut().spawn(OfferedBookmarkDefaults::default());
-    let load = BookmarkFile(&path).load().unwrap();
+    let load = ApplyBookmarkLoad::try_from(path.as_path()).unwrap().0;
     app.world_mut().commands().queue(ApplyBookmarkLoad(load));
     Driver(&mut app).update_n(2);
     let mut pins = app
@@ -226,7 +226,7 @@ fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
     app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
     app.world_mut().spawn(BookmarkDefaults::default());
     app.world_mut().spawn(OfferedBookmarkDefaults::default());
-    let load = BookmarkFile(&path).load().unwrap();
+    let load = ApplyBookmarkLoad::try_from(path.as_path()).unwrap().0;
     app.world_mut().commands().queue(ApplyBookmarkLoad(load));
     app.update();
     let mut bookmarks = app
@@ -616,7 +616,7 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         ))
         .id();
     app.world_mut().get_mut::<State>(store).unwrap().phase = vmux_store::Phase::Materialize;
-    let load = BookmarkFile(&path).load().unwrap();
+    let load = ApplyBookmarkLoad::try_from(path.as_path()).unwrap().0;
     app.world_mut().commands().queue(ApplyBookmarkLoad(load));
     app.update();
 
@@ -714,7 +714,7 @@ fn legacy_resource_offered_defaults_migrates_to_component_entity_on_load() {
     let path = directory.write_file("bookmarks.ron", body).unwrap();
     let mut app = store_app();
     app.add_plugins(SchemaPlugin::<BookmarkStore>::default());
-    let load = BookmarkFile(&path).load().unwrap();
+    let load = ApplyBookmarkLoad::try_from(path.as_path()).unwrap().0;
     app.world_mut().commands().queue(ApplyBookmarkLoad(load));
     Driver(&mut app).update_n(2);
     let offered = app

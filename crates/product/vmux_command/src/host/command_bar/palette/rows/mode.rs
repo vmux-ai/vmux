@@ -12,7 +12,7 @@ pub(crate) struct PaletteQuery<'a>(pub(crate) &'a str);
 
 impl From<PaletteQuery<'_>> for Option<String> {
     fn from(query: PaletteQuery<'_>) -> Self {
-        if !query.only_files() {
+        if !query.0.trim_start().starts_with('@') {
             return None;
         }
         let trimmed = query.0.trim().strip_prefix('@')?.trim_start();
@@ -51,46 +51,9 @@ impl<'a> From<PaletteQuery<'a>> for Option<(&'a str, &'a str)> {
     }
 }
 
-impl<'a> PaletteQuery<'a> {
-    pub(crate) fn opens_at_end(self, asserted: Option<&CommandBarPicker>) -> bool {
-        if asserted.is_none() && self.0.trim() == "@" {
-            return true;
-        }
-        let mode = PaletteMode::from(ModeInput {
-            query: self.0,
-            asserted: asserted.cloned(),
-            slash_commands: &[],
-        });
-        let prefix = match mode {
-            PaletteMode::Ex => ":",
-            PaletteMode::Command => ">",
-            PaletteMode::Path | PaletteMode::Slash => "/",
-            PaletteMode::Search | PaletteMode::Url | PaletteMode::Picking(_) => "",
-        };
-        !prefix.is_empty() && self.0 == prefix
-    }
-
-    pub(crate) fn parse_ex_line(self) -> Option<String> {
-        let body = self.0.strip_prefix(':')?.trim();
-        (!body.is_empty()).then(|| body.to_string())
-    }
-
-    pub(crate) fn only_files(self) -> bool {
-        self.0.trim_start().starts_with('@')
-    }
-
-    #[cfg(test)]
-    pub(crate) fn parse_completion_query(self) -> Option<String> {
-        Option::from(self)
-    }
-
-    #[cfg(test)]
-    pub(super) fn slash_token(self) -> Option<(&'a str, &'a str)> {
-        Option::from(self)
-    }
-
-    pub(crate) fn is_prompt(self) -> bool {
-        let query = self.0.trim();
+impl From<PaletteQuery<'_>> for bool {
+    fn from(query: PaletteQuery<'_>) -> Self {
+        let query = query.0.trim();
         !query.is_empty()
             && !query.starts_with('@')
             && !query.starts_with('>')
@@ -100,19 +63,56 @@ impl<'a> PaletteQuery<'a> {
                 || query.starts_with("./")
                 || query.starts_with("../"))
     }
+}
 
-    pub(crate) fn opens_typed_url_on_enter(
-        self,
-        open_target: Option<OpenTarget>,
-        navigating: bool,
-    ) -> bool {
-        let query = self.0.trim();
-        matches!(open_target, Some(OpenTarget::InPlace))
-            && !navigating
-            && !query.is_empty()
-            && !query.starts_with('@')
-            && !self.0.trim_start().starts_with('>')
-            && NavigationText::new(query).looks_like_url()
+pub(crate) type QueryOpensAtEndFn<'a> = Box<dyn FnOnce(Option<&CommandBarPicker>) -> bool + 'a>;
+
+impl<'a> From<PaletteQuery<'a>> for QueryOpensAtEndFn<'a> {
+    fn from(query: PaletteQuery<'a>) -> Self {
+        Box::new(move |asserted| {
+            if asserted.is_none() && query.0.trim() == "@" {
+                return true;
+            }
+            let mode = PaletteMode::from(ModeInput {
+                query: query.0,
+                asserted: asserted.cloned(),
+                slash_commands: &[],
+            });
+            let prefix = match mode {
+                PaletteMode::Ex => ":",
+                PaletteMode::Command => ">",
+                PaletteMode::Path | PaletteMode::Slash => "/",
+                PaletteMode::Search | PaletteMode::Url | PaletteMode::Picking(_) => "",
+            };
+            !prefix.is_empty() && query.0 == prefix
+        })
+    }
+}
+
+pub(crate) type QueryOpensTypedUrlFn<'a> = Box<dyn FnOnce(Option<OpenTarget>, bool) -> bool + 'a>;
+
+impl<'a> From<PaletteQuery<'a>> for QueryOpensTypedUrlFn<'a> {
+    fn from(query: PaletteQuery<'a>) -> Self {
+        Box::new(move |open_target, navigating| {
+            let trimmed = query.0.trim();
+            matches!(open_target, Some(OpenTarget::InPlace))
+                && !navigating
+                && !trimmed.is_empty()
+                && !trimmed.starts_with('@')
+                && !query.0.trim_start().starts_with('>')
+                && NavigationText::new(trimmed).looks_like_url()
+        })
+    }
+}
+
+#[cfg(test)]
+impl<'a> PaletteQuery<'a> {
+    pub(crate) fn parse_completion_query(self) -> Option<String> {
+        Option::from(self)
+    }
+
+    pub(super) fn slash_token(self) -> Option<(&'a str, &'a str)> {
+        Option::from(self)
     }
 }
 
@@ -194,31 +194,42 @@ impl<'a> From<AgentModesLookup<'a, '_>> for Option<&'a AgentModes> {
 #[derive(Clone, Copy)]
 pub(super) struct PaletteOpenSpec<'a>(pub(super) &'a CommandBarOpenEvent);
 
-impl PaletteOpenSpec<'_> {
-    pub(super) fn mode(self, query: &str) -> PaletteMode {
-        PaletteMode::from(ModeInput {
-            query,
-            asserted: self.0.picker.clone(),
-            slash_commands: &self.0.prompt_context.slash_commands,
+pub(super) type OpenSpecModeFn<'a> = Box<dyn FnOnce(&str) -> PaletteMode + 'a>;
+
+impl<'a> From<PaletteOpenSpec<'a>> for OpenSpecModeFn<'a> {
+    fn from(spec: PaletteOpenSpec<'a>) -> Self {
+        Box::new(move |query| {
+            PaletteMode::from(ModeInput {
+                query,
+                asserted: spec.0.picker.clone(),
+                slash_commands: &spec.0.prompt_context.slash_commands,
+            })
         })
     }
+}
 
-    pub(super) fn placeholder(self, mode: &PaletteMode, surface: CommandPaletteSurface) -> String {
-        if matches!(mode, PaletteMode::Picking(_)) {
-            return self.0.picker_placeholder.clone();
-        }
-        if matches!(mode, PaletteMode::Ex) {
-            return translate("command-ex-placeholder");
-        }
-        match surface {
-            CommandPaletteSurface::Start => translate("command-search-ask"),
-            CommandPaletteSurface::Modal => {
-                if matches!(self.0.target, Some(OpenTarget::InNewStack)) {
-                    translate("command-new-tab-placeholder")
-                } else {
-                    translate("command-placeholder")
+pub(super) type OpenSpecPlaceholderFn<'a> =
+    Box<dyn FnOnce(&PaletteMode, CommandPaletteSurface) -> String + 'a>;
+
+impl<'a> From<PaletteOpenSpec<'a>> for OpenSpecPlaceholderFn<'a> {
+    fn from(spec: PaletteOpenSpec<'a>) -> Self {
+        Box::new(move |mode, surface| {
+            if matches!(mode, PaletteMode::Picking(_)) {
+                return spec.0.picker_placeholder.clone();
+            }
+            if matches!(mode, PaletteMode::Ex) {
+                return translate("command-ex-placeholder");
+            }
+            match surface {
+                CommandPaletteSurface::Start => translate("command-search-ask"),
+                CommandPaletteSurface::Modal => {
+                    if matches!(spec.0.target, Some(OpenTarget::InNewStack)) {
+                        translate("command-new-tab-placeholder")
+                    } else {
+                        translate("command-placeholder")
+                    }
                 }
             }
-        }
+        })
     }
 }

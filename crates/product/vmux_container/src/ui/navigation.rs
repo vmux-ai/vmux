@@ -16,12 +16,12 @@ pub(super) struct Group {
     pub(super) entries: Vec<ContainerEntry>,
 }
 
-pub(super) struct Catalog<'a>(pub(super) &'a [ContainerEntry]);
+pub(super) struct Catalog(pub(super) Vec<Group>);
 
-impl Catalog<'_> {
-    pub(super) fn groups(&self) -> Vec<Group> {
+impl From<&[ContainerEntry]> for Catalog {
+    fn from(entries: &[ContainerEntry]) -> Self {
         let mut grouped = BTreeMap::<String, Vec<ContainerEntry>>::new();
-        for entry in self.0 {
+        for entry in entries {
             grouped
                 .entry(entry.project.clone())
                 .or_default()
@@ -38,7 +38,7 @@ impl Catalog<'_> {
                 entries,
             });
         }
-        groups
+        Self(groups)
     }
 }
 
@@ -49,20 +49,22 @@ pub(super) enum Level {
     Containers,
 }
 
-impl Level {
-    pub(super) fn icon(self) -> BuiltinIcon {
-        match self {
-            Self::Vm => BuiltinIcon::Computer,
-            Self::Docker => BuiltinIcon::Docker,
-            Self::Containers => BuiltinIcon::Containers,
+impl From<Level> for BuiltinIcon {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::Vm => Self::Computer,
+            Level::Docker => Self::Docker,
+            Level::Containers => Self::Containers,
         }
     }
+}
 
-    pub(super) fn label(self) -> String {
-        translate(match self {
-            Self::Vm => "container-vm",
-            Self::Docker => "container-engine",
-            Self::Containers => "container-title",
+impl From<Level> for String {
+    fn from(level: Level) -> Self {
+        translate(match level {
+            Level::Vm => "container-vm",
+            Level::Docker => "container-engine",
+            Level::Containers => "container-title",
         })
     }
 }

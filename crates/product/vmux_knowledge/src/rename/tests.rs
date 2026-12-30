@@ -60,7 +60,7 @@ impl RenameFixture {
         app.world_mut().flush();
         app.world_mut().trigger(MaterializeKnowledge {
             entity: owner,
-            snapshot: RawSnapshot::capture(&root).unwrap(),
+            snapshot: RawSnapshot::try_from(root.as_path()).unwrap(),
         });
         app.world_mut().flush();
         app.world_mut().trigger(PrepareKnowledgeRename {
@@ -231,7 +231,7 @@ fn rename_rewrites_relative_markdown_links_and_preserves_formatted_labels_and_ex
     .unwrap();
     fixture.app.world_mut().trigger(MaterializeKnowledge {
         entity: fixture.owner,
-        snapshot: RawSnapshot::capture(&root).unwrap(),
+        snapshot: RawSnapshot::try_from(root.as_path()).unwrap(),
     });
     fixture.app.world_mut().flush();
     fixture.new = root.join("archive/renamed.md");
@@ -270,7 +270,7 @@ fn rename_updates_reference_definitions_once_and_keeps_extension_on_collision() 
     .unwrap();
     fixture.app.world_mut().trigger(MaterializeKnowledge {
         entity: fixture.owner,
-        snapshot: RawSnapshot::capture(&root).unwrap(),
+        snapshot: RawSnapshot::try_from(root.as_path()).unwrap(),
     });
     fixture.app.world_mut().flush();
     fixture.old = root.join("projects/alpha.md");
@@ -292,7 +292,7 @@ fn rename_updates_reference_definitions_once_and_keeps_extension_on_collision() 
     let draft_new = root.join("archive/final.markdown");
     fixture.app.world_mut().trigger(MaterializeKnowledge {
         entity: fixture.owner,
-        snapshot: RawSnapshot::capture(&root).unwrap(),
+        snapshot: RawSnapshot::try_from(root.as_path()).unwrap(),
     });
     fixture.app.world_mut().flush();
     fixture.old = draft_old;

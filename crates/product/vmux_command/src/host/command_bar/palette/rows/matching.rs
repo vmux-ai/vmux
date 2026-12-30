@@ -38,7 +38,7 @@ impl From<SearchQuery<'_>> for Vec<PaletteRow> {
     fn from(SearchQuery { input, query }: SearchQuery<'_>) -> Self {
         let q = query.trim();
         if q.is_empty() {
-            let mut items = vec![PaletteRow::navigate(String::new(), false)];
+            let mut items = vec![PaletteRow::from((String::new(), false))];
             for tab in input.tabs {
                 if !tab.is_active {
                     items.push(PaletteRow::from((
@@ -97,10 +97,10 @@ impl From<SearchQuery<'_>> for Vec<PaletteRow> {
             )));
         }
         if !search.is_empty() {
-            items.push(PaletteRow::navigate(
+            items.push(PaletteRow::from((
                 search.to_string(),
                 NavigationText::new(search).looks_like_url(),
-            ));
+            )));
         }
         items
     }

@@ -92,7 +92,13 @@ mod tests {
         <()>::try_from(WriteIndex(FileStore(store.as_ref()), &idx)).unwrap();
         let loaded = Index::try_from(&store).unwrap();
         assert_eq!(loaded.entries.len(), 1);
-        assert!(loaded.entries[0].enabled_for("personal"));
+        assert!(
+            loaded.entries[0]
+                .profile_enabled
+                .get("personal")
+                .copied()
+                .unwrap_or(false)
+        );
     }
 
     #[test]
@@ -119,8 +125,14 @@ mod tests {
         let entry = &index.entries[0];
 
         assert!(index.migrated);
-        assert!(entry.enabled_for("personal"));
-        assert!(!entry.enabled_for("work"));
+        assert!(
+            entry
+                .profile_enabled
+                .get("personal")
+                .copied()
+                .unwrap_or(false)
+        );
+        assert!(!entry.profile_enabled.get("work").copied().unwrap_or(false));
         assert!(!entry.enabled);
     }
 }

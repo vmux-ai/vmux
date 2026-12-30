@@ -60,8 +60,10 @@ impl From<&Credentials> for Option<Endpoint> {
     }
 }
 
-impl Credentials {
-    pub(crate) fn parse(input: &str) -> Result<Self, String> {
+impl TryFrom<&str> for Credentials {
+    type Error = String;
+
+    fn try_from(input: &str) -> Result<Self, Self::Error> {
         let link = PairingLink::parse(input).map_err(|error| match error {
             PairingLinkError::MissingUrl => translate("mobile-url-paste-full"),
             PairingLinkError::InvalidUrl => translate("mobile-url-invalid"),
@@ -79,17 +81,19 @@ impl Credentials {
             device: link.device,
         })
     }
+}
 
-    pub(crate) fn pairing_url(&self) -> String {
-        let Some(ClientCredential::Pairing(pairing_token)) = &self.credential else {
-            return String::new();
+impl From<&Credentials> for String {
+    fn from(credentials: &Credentials) -> Self {
+        let Some(ClientCredential::Pairing(pairing_token)) = &credentials.credential else {
+            return Self::new();
         };
         let link = PairingLink {
-            base_url: self.base_url.clone(),
-            relay_token: self.relay_token.clone(),
+            base_url: credentials.base_url.clone(),
+            relay_token: credentials.relay_token.clone(),
             pairing_token: pairing_token.clone(),
-            fingerprint: self.fingerprint.clone(),
-            device: self.device.clone(),
+            fingerprint: credentials.fingerprint.clone(),
+            device: credentials.device.clone(),
         };
         vmux_transport::PairingWebUrl::try_from(&link)
             .map(|url| url.0)
@@ -106,13 +110,14 @@ mod tests {
     fn a_pairing_link_carries_the_certificate_fingerprint() {
         let expected = "c620a502885ddf230420184cc3a1b190792c14c1049ab76a6a63596054a1025e";
 
-        let pasted = Credentials::parse(&format!(
-            "https://mac.example.ts.net/#token=secret&fp={expected}"
-        ))
+        let pasted = Credentials::try_from(
+            format!("https://mac.example.ts.net/#token=secret&fp={expected}").as_str(),
+        )
         .unwrap();
-        let deep_link = Credentials::parse(&format!(
-            "vmux://pair?base=https%3A%2F%2Fmac.example.ts.net&token=secret&fp={expected}"
-        ))
+        let deep_link = Credentials::try_from(
+            format!("vmux://pair?base=https%3A%2F%2Fmac.example.ts.net&token=secret&fp={expected}")
+                .as_str(),
+        )
         .unwrap();
 
         assert_eq!(pasted.fingerprint, expected);
@@ -126,7 +131,8 @@ mod tests {
 
     #[test]
     fn a_link_without_a_fingerprint_parses_but_cannot_be_dialled() {
-        let credentials = Credentials::parse("https://mac.example.ts.net/#token=secret").unwrap();
+        let credentials =
+            Credentials::try_from("https://mac.example.ts.net/#token=secret").unwrap();
 
         assert!(credentials.fingerprint.is_empty());
         assert_eq!(credentials.relay_token, "secret");
@@ -146,7 +152,7 @@ mod tests {
             fingerprint: "c620a502885ddf230420184cc3a1b190".to_string(),
             device: "device-1".to_string(),
         };
-        let parsed = Credentials::parse(&original.pairing_url()).unwrap();
+        let parsed = Credentials::try_from(String::from(&original).as_str()).unwrap();
 
         assert_eq!(parsed.base_url, original.base_url);
         assert_eq!(parsed.relay_token, original.relay_token);
@@ -160,7 +166,7 @@ mod tests {
     #[test]
     fn parses_pairing_url() {
         let credentials =
-            Credentials::parse("paste into Vmux: https://mac.example.ts.net/#token=secret")
+            Credentials::try_from("paste into Vmux: https://mac.example.ts.net/#token=secret")
                 .unwrap();
 
         assert_eq!(credentials.base_url, "https://mac.example.ts.net");
@@ -176,7 +182,7 @@ mod tests {
 
     #[test]
     fn parses_pairing_deep_link() {
-        let credentials = Credentials::parse(
+        let credentials = Credentials::try_from(
             "vmux://pair?base=https%3A%2F%2Fmac.example.ts.net%3A54821&token=secret",
         )
         .unwrap();
@@ -194,7 +200,7 @@ mod tests {
     #[test]
     fn pairing_url_preserves_relay_path() {
         let credentials =
-            Credentials::parse("http://localhost:8787/r/device-1/#token=secret").unwrap();
+            Credentials::try_from("http://localhost:8787/r/device-1/#token=secret").unwrap();
 
         assert_eq!(credentials.base_url, "http://localhost:8787/r/device-1");
         assert_eq!(credentials.relay_token, "secret");

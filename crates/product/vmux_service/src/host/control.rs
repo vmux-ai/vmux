@@ -1,5 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use tokio::sync::mpsc;
 use uuid::Uuid;
 use vmux_api::control::{
     ControlCredentialSet, ControlReady, CredentialOffer, CredentialOutcome, CredentialReply,
@@ -8,6 +9,7 @@ use vmux_contract::service::Protocols;
 use vmux_ecs::{OperationBundle, Revision};
 use vmux_flag::http::{Credential, CredentialSource, Endpoint};
 use vmux_flag::{InstallationScope, ReleaseProvider, Set};
+use vmux_transport::service::ServiceProtocolHandle;
 use vmux_transport::{Register, Wake};
 
 #[cfg(all(test, target_os = "macos"))]
@@ -196,10 +198,21 @@ fn register(
         if sources.iter().any(|parent| parent.parent() == daemon) {
             continue;
         }
-        let (driver, inbox) = Driver::new(wake.0.clone());
-        protocols
-            .0
-            .push(vmux_transport::service::ServiceProtocolHandle::from(driver));
+        let (hello_tx, hello_rx) = mpsc::channel(64);
+        let (offer_tx, offer_rx) = mpsc::channel(64);
+        let (withdraw_tx, withdraw_rx) = mpsc::channel(64);
+        let driver = Driver {
+            hello: hello_tx,
+            offer: offer_tx,
+            withdraw: withdraw_tx,
+            wake: wake.0.clone(),
+        };
+        let inbox = Inbox {
+            hello: hello_rx,
+            offer: offer_rx,
+            withdraw: withdraw_rx,
+        };
+        protocols.0.push(ServiceProtocolHandle::from(driver));
         commands.spawn((
             Name::new("Service Control credentials"),
             ControlSource,

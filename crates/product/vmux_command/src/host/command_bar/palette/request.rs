@@ -12,43 +12,51 @@ pub(super) struct OpenVersion {
     pub(super) generation: RequestGeneration,
 }
 
-impl OpenVersion {
-    pub(super) fn accept(&mut self, open_id: OpenId) -> Option<bool> {
-        if self.initialized && self.open_id == open_id {
-            return Some(false);
-        }
-        if !open_id.is_open() {
-            self.initialized = true;
-            self.open_id = open_id;
-            self.generation.advance();
-            return Some(true);
-        }
-        if self.initialized && open_id.0 < self.last_opened {
-            return None;
-        }
-        self.initialized = true;
-        self.open_id = open_id;
-        self.last_opened = open_id.0;
-        self.generation.advance();
-        Some(true)
-    }
+pub(super) type OpenVersionAcceptFn<'a> = Box<dyn FnOnce(OpenId) -> Option<bool> + 'a>;
 
-    pub(super) fn matches(&self, open_id: OpenId) -> bool {
-        self.initialized && self.open_id == open_id
+impl<'a> From<&'a mut OpenVersion> for OpenVersionAcceptFn<'a> {
+    fn from(version: &'a mut OpenVersion) -> Self {
+        Box::new(move |open_id| {
+            if version.initialized && version.open_id == open_id {
+                return Some(false);
+            }
+            if !open_id.is_open() {
+                version.initialized = true;
+                version.open_id = open_id;
+                let _ = u64::from(&mut version.generation);
+                return Some(true);
+            }
+            if version.initialized && open_id.0 < version.last_opened {
+                return None;
+            }
+            version.initialized = true;
+            version.open_id = open_id;
+            version.last_opened = open_id.0;
+            let _ = u64::from(&mut version.generation);
+            Some(true)
+        })
+    }
+}
+
+impl PartialEq<OpenId> for OpenVersion {
+    fn eq(&self, open_id: &OpenId) -> bool {
+        self.initialized && self.open_id == *open_id
     }
 }
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct RequestGeneration(pub(super) u64);
 
-impl RequestGeneration {
-    pub(super) fn advance(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(1).max(1);
-        self.0
+impl From<&mut RequestGeneration> for u64 {
+    fn from(generation: &mut RequestGeneration) -> Self {
+        generation.0 = generation.0.wrapping_add(1).max(1);
+        generation.0
     }
+}
 
-    pub(super) fn matches(&self, generation: u64) -> bool {
-        generation != 0 && self.0 == generation
+impl PartialEq<u64> for RequestGeneration {
+    fn eq(&self, other: &u64) -> bool {
+        *other != 0 && self.0 == *other
     }
 }
 
@@ -56,16 +64,12 @@ pub(super) struct RequestDelay {
     pub(super) target: Entity,
     pub(super) generation: u64,
     pub(super) query: String,
-    due: Instant,
+    pub(super) due: Instant,
 }
 
-impl RequestDelay {
-    pub(super) fn new(
-        target: Entity,
-        generation: u64,
-        query: String,
-        clock: Option<&Clock>,
-        delay: Duration,
+impl From<(Entity, u64, String, Option<&Clock>, Duration)> for RequestDelay {
+    fn from(
+        (target, generation, query, clock, delay): (Entity, u64, String, Option<&Clock>, Duration),
     ) -> Self {
         let now = clock.map_or_else(Instant::now, |clock| clock.now());
         Self {
@@ -74,11 +78,6 @@ impl RequestDelay {
             query,
             due: now + delay,
         }
-    }
-
-    pub(super) fn remaining(&self, clock: Option<&Clock>) -> Option<Duration> {
-        let now = clock.map_or_else(Instant::now, |clock| clock.now());
-        (now < self.due).then(|| self.due.saturating_duration_since(now))
     }
 }
 

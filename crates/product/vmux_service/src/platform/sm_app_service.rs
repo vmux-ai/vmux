@@ -3,19 +3,20 @@ use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 pub use crate::registry::SmError;
 
+#[derive(Default)]
 pub struct AppService(Option<String>);
 
-impl AppService {
-    pub fn main_app() -> Self {
-        Self(None)
+impl From<&str> for AppService {
+    fn from(plist_name: &str) -> Self {
+        Self(Some(plist_name.to_string()))
     }
+}
 
-    pub fn agent(plist_name: impl Into<String>) -> Self {
-        Self(Some(plist_name.into()))
-    }
+impl TryFrom<&AppService> for () {
+    type Error = SmError;
 
-    pub fn register(&self) -> Result<(), SmError> {
-        let result = match &self.0 {
+    fn try_from(service: &AppService) -> Result<Self, Self::Error> {
+        let result = match &service.0 {
             Some(plist_name) => {
                 let name = NSString::from_str(plist_name);
                 let service = unsafe { SMAppService::agentServiceWithPlistName(&name) };
@@ -28,9 +29,13 @@ impl AppService {
         };
         result.map_err(|error| SmError::Other(error.to_string()))
     }
+}
 
-    pub fn unregister(&self) -> Result<(), SmError> {
-        let result = match &self.0 {
+impl TryFrom<AppService> for () {
+    type Error = SmError;
+
+    fn try_from(service: AppService) -> Result<Self, Self::Error> {
+        let result = match &service.0 {
             Some(plist_name) => {
                 let name = NSString::from_str(plist_name);
                 let service = unsafe { SMAppService::agentServiceWithPlistName(&name) };
@@ -43,17 +48,19 @@ impl AppService {
         };
         result.map_err(|error| SmError::Other(error.to_string()))
     }
+}
 
-    pub fn status(&self) -> Status {
-        match &self.0 {
+impl From<&AppService> for Status {
+    fn from(service: &AppService) -> Self {
+        match &service.0 {
             Some(plist_name) => {
                 let name = NSString::from_str(plist_name);
                 let service = unsafe { SMAppService::agentServiceWithPlistName(&name) };
-                Status::from(&*service)
+                Self::from(&*service)
             }
             None => {
                 let service = unsafe { SMAppService::mainAppService() };
-                Status::from(&*service)
+                Self::from(&*service)
             }
         }
     }

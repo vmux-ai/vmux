@@ -6,14 +6,16 @@ use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
-use crate::event::{ContainerChangeOperation, ContainerLogsRequest, ContainerSettingsRequest};
+use crate::event::{
+    ContainerChangeOperation, ContainerLogsRequest, ContainerSettingsRequest, ContainerUiState,
+};
 
-use super::controls::Controls;
+use super::controls::{Controls, Intent};
 use super::details::ErrorText;
 
 #[component]
 pub(super) fn Preferences(onclose: EventHandler<()>) -> Element {
-    let controls = Controls::current();
+    let controls = use_context::<Controls>();
     let state = controls.state;
     let initial = state.peek();
     let mut cpus = use_signal(|| initial.cpus.to_string());
@@ -27,7 +29,7 @@ pub(super) fn Preferences(onclose: EventHandler<()>) -> Element {
             onclose.call(());
         }
     });
-    let snapshot = controls.snapshot();
+    let snapshot = ContainerUiState::from(controls);
     let locked = snapshot.running || snapshot.busy;
     let valid = cpus().parse::<u8>().is_ok_and(|value| value > 0)
         && memory().parse::<u32>().is_ok_and(|value| value >= 512)
@@ -87,7 +89,7 @@ pub(super) fn Preferences(onclose: EventHandler<()>) -> Element {
 
 #[component]
 pub(super) fn DeleteDialog(ids: Vec<String>, onclose: EventHandler<()>) -> Element {
-    let controls = Controls::current();
+    let controls = use_context::<Controls>();
     rsx! {
         ConfirmDialog {
             open: true,
@@ -99,7 +101,13 @@ pub(super) fn DeleteDialog(ids: Vec<String>, onclose: EventHandler<()>) -> Eleme
             cancel_variant: ButtonVariant::Secondary,
             class: "max-w-[min(420px,calc(100vw-2rem))] p-4 sm:p-5".to_string(),
             on_confirm: move |_| {
-                controls.containers(ids.clone(), ContainerChangeOperation::Remove);
+                let _ = Controls::from((
+                    controls,
+                    Intent::Containers {
+                        ids: ids.clone(),
+                        operation: ContainerChangeOperation::Remove,
+                    },
+                ));
                 onclose.call(());
             },
             on_cancel: move |_| onclose.call(()),

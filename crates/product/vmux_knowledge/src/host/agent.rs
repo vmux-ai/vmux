@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use crate::graph::{KnowledgeNote, Lookup, ResolvedNoteEntity, SearchMatch, SearchMatcher};
-use crate::outline::{NoteOutline, NotePatcher};
+use crate::outline::{HeadingSpan, NoteOutline, NotePatcher, SectionRangeFn};
 use crate::{
     KnowledgeIndex, KnowledgeSearchHit, KnowledgeVault, LiveKnowledge, PatchedVaultNote,
     UserKnowledgeVault, WrittenVaultNote,
@@ -122,7 +122,7 @@ fn list(
                     {
                         continue;
                     }
-                    let (tags, summary) = NoteOutline(&note.text).extract_tags_and_summary();
+                    let (tags, summary) = <(Vec<String>, String)>::from(NoteOutline(&note.text));
                     if let Some(wanted) = &tag_filter
                         && !tags.iter().any(|tag| tag.eq_ignore_ascii_case(wanted))
                     {
@@ -193,8 +193,8 @@ fn outline(
                             .unwrap_or(note_path)
                             .to_string_lossy()
                             .replace('\\', "/");
-                        let (tags, summary) = NoteOutline(text).extract_tags_and_summary();
-                        let headings = NoteOutline(text).parse();
+                        let (tags, summary) = <(Vec<String>, String)>::from(NoteOutline(text));
+                        let headings = Vec::<HeadingSpan>::from(NoteOutline(text));
                         let mut out = vec![
                             format!("Source: {source}"),
                             format!("Title: {title}"),
@@ -345,7 +345,7 @@ fn read(
                         let text = &note.text;
                         let lines = text.lines().collect::<Vec<_>>();
                         let range = if let Some(section) = &command.section {
-                            match NotePatcher(text).find_section_range(section) {
+                            match SectionRangeFn::from(NotePatcher(text))(section.as_str()) {
                                 Some((start, end)) => {
                                     Ok((start.saturating_sub(1), end.min(lines.len())))
                                 }

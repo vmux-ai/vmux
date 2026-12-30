@@ -1,6 +1,5 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::task::Poll;
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate, Update};
 use bevy_ecs::component::Component;
@@ -10,7 +9,6 @@ use bevy_ecs::name::Name;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use serde::{Deserialize, Serialize};
-use tokio::task::JoinHandle;
 use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
 use vmux_path::{BoundedFile, EntryRenamed, FileCodecError, FileRemoved};
 use vmux_store::{
@@ -18,7 +16,7 @@ use vmux_store::{
     DocumentSaved, DocumentStoreConfig, DocumentStoreSet, DocumentWriteMode,
 };
 
-use super::StreamHandle;
+use super::PendingIoTask;
 use crate::client::credentials::Credentials;
 use crate::client::{CollectSet, SubmitSet};
 
@@ -49,13 +47,13 @@ struct PendingSave {
 struct LegacyReadTask {
     canonical: PathBuf,
     legacy: PathBuf,
-    task: JoinHandle<Result<Option<Credentials>, String>>,
+    task: PendingIoTask<LoadCredentialsJob, Result<Option<Credentials>, String>>,
 }
 
 #[derive(Component)]
 struct LegacyBackupTask {
     credentials: Credentials,
-    task: JoinHandle<()>,
+    task: PendingIoTask<PersistCredentialsJob, ()>,
 }
 
 pub(super) struct CredentialsIoPlugin;
@@ -124,8 +122,7 @@ pub(crate) struct RemoveCredentialsJob {
 #[derive(Component)]
 pub(crate) struct RemoveCredentialsReceipt(pub(crate) Result<(), String>);
 
-#[derive(Component)]
-struct RemoveCredentialsTask(JoinHandle<Result<(), String>>);
+type RemoveCredentialsTask = PendingIoTask<RemoveCredentialsJob, Result<(), String>>;
 
 fn submit_store(
     loads: Query<(Entity, &LoadCredentialsJob)>,
@@ -214,9 +211,9 @@ fn collect_loads(
                 if pending.path.extension().and_then(|ext| ext.to_str()) == Some("ron") {
                     let legacy = pending.path.with_extension("json");
                     let legacy_path = legacy.clone();
-                    let task = StreamHandle::spawn_blocking_io(
-                        &runtime,
+                    let task = PendingIoTask::<LoadCredentialsJob, _>::from((
                         wake.as_deref(),
+                        &*runtime,
                         move || match BoundedFile::read_optional_decoded_str(
                             &legacy_path,
                             MAX_CREDENTIALS_BYTES,
@@ -232,7 +229,7 @@ fn collect_loads(
                                 Ok(None)
                             }
                         },
-                    );
+                    ));
                     commands.entity(pending.entity).try_insert(LegacyReadTask {
                         canonical: pending.path,
                         legacy,
@@ -272,11 +269,15 @@ fn collect_saves(
         };
         if let Some((legacy, credentials)) = pending.legacy_backup {
             if event.result.is_ok() {
-                let task = StreamHandle::spawn_blocking_io(&runtime, wake.as_deref(), move || {
-                    let mut backup = legacy.as_os_str().to_os_string();
-                    backup.push(".migrated");
-                    let _ = EntryRenamed::try_from((legacy.as_path(), Path::new(&backup)));
-                });
+                let task = PendingIoTask::<PersistCredentialsJob, _>::from((
+                    wake.as_deref(),
+                    &*runtime,
+                    move || {
+                        let mut backup = legacy.as_os_str().to_os_string();
+                        backup.push(".migrated");
+                        let _ = EntryRenamed::try_from((legacy.as_path(), Path::new(&backup)));
+                    },
+                ));
                 commands
                     .entity(pending.entity)
                     .try_insert(LegacyBackupTask { credentials, task });
@@ -314,31 +315,31 @@ fn collect_legacy(
 ) {
     let (mut config, mut document) = doc.into_inner();
     for (entity, mut backup) in &mut backups {
-        match StreamHandle::poll_task(&mut backup.task) {
-            Poll::Ready(Some(())) => {
+        match backup.task.next() {
+            Some(Some(())) => {
                 let credentials = backup.credentials.clone();
                 commands
                     .entity(entity)
                     .remove::<LegacyBackupTask>()
                     .insert(LoadCredentialsReceipt(Ok(Some(credentials))));
             }
-            Poll::Ready(None) => {
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<LegacyBackupTask>()
                     .remove::<OperationRetained>()
                     .insert(OperationState::Canceled);
             }
-            Poll::Pending => {}
+            None => {}
         }
     }
     for (entity, mut read) in &mut reads {
         if active.load.is_some() || active.save.is_some() {
             break;
         }
-        let result = match StreamHandle::poll_task(&mut read.task) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match read.task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<LegacyReadTask>()
@@ -346,7 +347,7 @@ fn collect_legacy(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         let canonical = read.canonical.clone();
         let legacy = read.legacy.clone();
@@ -384,7 +385,7 @@ fn submit_remove(
 ) {
     for (entity, job) in &jobs {
         let path = job.path.clone();
-        let task = StreamHandle::spawn_blocking_io(&runtime, wake.as_deref(), move || {
+        let task = RemoveCredentialsTask::from((wake.as_deref(), &*runtime, move || {
             let Some(path) = path.as_deref() else {
                 return Ok(());
             };
@@ -393,11 +394,11 @@ fn submit_remove(
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
                 Err(error) => Err(error.to_string()),
             }
-        });
+        }));
         commands
             .entity(entity)
             .remove::<RemoveCredentialsJob>()
-            .insert(RemoveCredentialsTask(task));
+            .insert(task);
     }
 }
 
@@ -406,9 +407,9 @@ fn collect_remove(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<RemoveCredentialsTask>()
@@ -416,7 +417,7 @@ fn collect_remove(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)

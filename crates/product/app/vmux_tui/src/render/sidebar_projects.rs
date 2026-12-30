@@ -91,8 +91,8 @@ impl From<SidebarProjectsSection<'_>> for () {
             } else {
                 theme.muted("○")
             };
-            let clean_label = SanitizedTerminalText(label).clean();
-            let clean_branch = SanitizedTerminalText(branch).clean();
+            let clean_label = String::from(SanitizedTerminalText(label));
+            let clean_branch = String::from(SanitizedTerminalText(branch));
             let branch_text = if !clean_branch.is_empty() {
                 format!(" {}", theme.muted(&clean_branch))
             } else {

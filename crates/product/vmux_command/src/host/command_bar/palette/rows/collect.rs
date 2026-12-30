@@ -57,7 +57,7 @@ impl From<PaletteRowRequest<'_>> for Vec<PaletteRow> {
                 .map(PaletteRow::from)
                 .collect();
         }
-        if PaletteQuery(request.query).only_files() {
+        if request.query.trim_start().starts_with('@') {
             return Self::from(FileCompletionMerge {
                 entries: request.completions,
                 query: request.query,

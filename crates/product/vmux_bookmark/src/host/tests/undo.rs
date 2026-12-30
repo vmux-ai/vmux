@@ -12,7 +12,10 @@ use super::{BookmarkFixture, metadata};
 #[test]
 fn remove_bookmark_records_undo_and_restores_with_folder_and_recents() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("Docs"));
+    fixture.send(CreateFolderRequest {
+        name: "Docs".into(),
+        parent: None,
+    });
     let fid = fixture.folder_uuid();
     fixture.send(AddRequest {
         metadata: PageMetadata {
@@ -108,9 +111,15 @@ fn undo_restores_removed_bookmark_component_on_pinned_entity_without_duplicating
 #[test]
 fn remove_folder_undo_restores_folder_and_reattaches_children() {
     let mut fixture = BookmarkFixture::new();
-    fixture.send(CreateFolderRequest::root("Work"));
+    fixture.send(CreateFolderRequest {
+        name: "Work".into(),
+        parent: None,
+    });
     let (_, work_uuid) = fixture.folder_named("Work");
-    fixture.send(CreateFolderRequest::child("PRs", work_uuid));
+    fixture.send(CreateFolderRequest {
+        name: "PRs".into(),
+        parent: Some(work_uuid),
+    });
     let (_, prs_uuid) = fixture.folder_named("PRs");
     fixture.send(AddRequest {
         metadata: metadata("Open PR"),

@@ -3,11 +3,11 @@ use std::task::{Wake, Waker};
 
 use tokio::sync::mpsc;
 
-pub(crate) struct ServiceWake(mpsc::UnboundedSender<()>);
+pub(crate) struct ServiceWake(pub(crate) mpsc::UnboundedSender<()>);
 
-impl ServiceWake {
-    pub(crate) fn waker(wake: mpsc::UnboundedSender<()>) -> Waker {
-        Waker::from(Arc::new(Self(wake)))
+impl From<ServiceWake> for Waker {
+    fn from(wake: ServiceWake) -> Self {
+        Self::from(Arc::new(wake))
     }
 }
 

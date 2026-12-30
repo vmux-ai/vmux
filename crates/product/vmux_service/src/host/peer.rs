@@ -15,15 +15,19 @@ pub struct TrustedDesktop {
     pub(super) uid: u32,
 }
 
-impl TrustedDesktop {
-    pub fn for_binary(path: &Path) -> io::Result<Self> {
+impl TryFrom<&Path> for TrustedDesktop {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         Ok(Self {
             requirement: Some(CodeRequirement::for_binary(path)?),
             uid: EffectiveUid::from(()).0,
         })
     }
+}
 
-    pub(super) fn current() -> Self {
+impl Default for TrustedDesktop {
+    fn default() -> Self {
         let mut policy = Self {
             requirement: None,
             uid: EffectiveUid::from(()).0,

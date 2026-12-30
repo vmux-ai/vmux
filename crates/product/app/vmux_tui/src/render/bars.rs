@@ -16,7 +16,7 @@ struct TabAlertLabel {
 
 impl From<(usize, &TabStripRow)> for TabAlertLabel {
     fn from((index, row): (usize, &TabStripRow)) -> Self {
-        let clean = SanitizedTerminalText(&row.display_title).clean();
+        let clean = String::from(SanitizedTerminalText(&row.display_title));
         let short = Theme::short_title(&clean, 22);
         let mut flags = String::new();
         if !row.tab.is_active {
@@ -95,12 +95,11 @@ impl
             }
         }
         hits.new_tab_range = Some((cursor_x, cursor_x.saturating_add(3)));
-        let zoom = TabBarBadges {
+        let zoom = String::from(TabBarBadges {
             zoomed,
             synchronized,
             theme,
-        }
-        .tab_suffix();
+        });
         let line = theme.header_row(
             &format!("{}{}{zoom}", parts.join(""), theme.muted(" + ")),
             width,

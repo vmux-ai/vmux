@@ -1,3 +1,4 @@
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -110,15 +111,15 @@ impl TryFrom<PrepareRuntimeRequest<'_>> for PreparedRuntime {
         }
 
         let infra = PrepareRuntimeError::Infrastructure;
+        let to_infra = |error: io::Error| infra(error.to_string());
         let worker_replacements = [
             (
                 "__VMUX_BRIDGE_CHANNEL__",
-                serde_json::to_string(BRIDGE_CHANNEL).map_err(|error| infra(error.to_string()))?,
+                serde_json::to_string(BRIDGE_CHANNEL).map_err(|e| infra(e.to_string()))?,
             ),
             (
                 "__VMUX_KEEPALIVE_CHANNEL__",
-                serde_json::to_string(KEEPALIVE_CHANNEL)
-                    .map_err(|error| infra(error.to_string()))?,
+                serde_json::to_string(KEEPALIVE_CHANNEL).map_err(|e| infra(e.to_string()))?,
             ),
         ];
         let worker_source = String::try_from(RenderedTemplate {
@@ -140,13 +141,11 @@ impl TryFrom<PrepareRuntimeRequest<'_>> for PreparedRuntime {
             request.profile,
             &entry.id,
         ));
-        DirectoryTreeCreated::try_from(runtime_root.as_path())
-            .map_err(|error| infra(error.to_string()))?;
+        DirectoryTreeCreated::try_from(runtime_root.as_path()).map_err(to_infra)?;
         let temp_dir = runtime_root.join(format!("current-{runtime_hash}.tmp"));
         let final_dir = runtime_root.join("current");
         if temp_dir.exists() {
-            DirectoryTreeRemoved::try_from(temp_dir.as_path())
-                .map_err(|error| infra(error.to_string()))?;
+            DirectoryTreeRemoved::try_from(temp_dir.as_path()).map_err(to_infra)?;
         }
         <()>::try_from(DirectoryTreeCopy {
             source: &source,
@@ -161,18 +160,20 @@ impl TryFrom<PrepareRuntimeRequest<'_>> for PreparedRuntime {
         })
         .map_err(infra)?;
         if final_dir.exists() {
-            DirectoryTreeRemoved::try_from(final_dir.as_path())
-                .map_err(|error| infra(error.to_string()))?;
+            DirectoryTreeRemoved::try_from(final_dir.as_path()).map_err(to_infra)?;
         }
-        EntryRenamed::try_from((temp_dir.as_path(), final_dir.as_path()))
-            .map_err(|error| infra(error.to_string()))?;
+        EntryRenamed::try_from((temp_dir.as_path(), final_dir.as_path())).map_err(to_infra)?;
         <()>::try_from(RuntimeSiblingCleanup {
             root: runtime_root,
             keep: final_dir.clone(),
         })
         .map_err(infra)?;
 
-        let grants = entry.grants_for(request.profile);
+        let grants = entry
+            .approved_grants
+            .get(request.profile)
+            .cloned()
+            .unwrap_or_default();
         Ok(Self {
             extension_id: entry.id.clone(),
             dir: final_dir,

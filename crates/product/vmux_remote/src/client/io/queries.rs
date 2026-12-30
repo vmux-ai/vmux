@@ -1,18 +1,15 @@
-use std::task::Poll;
-
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Populated, Res};
-use tokio::task::JoinHandle;
 use vmux_api::protocol::{AgentListModels, SharedMessage};
 use vmux_api::session::{ModelOptionEntry, RemoteMediaEntry, RemoteModelState, SessionId};
 use vmux_api::team::TeamMemberRow;
 use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
 
-use super::rpc::{ApiError, RpcBrokerJsonFn, RpcMediaFn};
-use super::{ConnectionHandle, StreamHandle};
+use super::rpc::{ApiError, QuicRpc, RpcBrokerJsonFn, RpcMediaFn};
+use super::{ConnectionHandle, PendingIoTask};
 use crate::client::{CollectSet, SubmitSet};
 
 pub(super) struct IoQueriesPlugin;
@@ -77,8 +74,7 @@ impl From<&ReadModelsReceipt> for RemoteModelState {
     }
 }
 
-#[derive(Component)]
-struct ReadModelsTask(JoinHandle<ReadModelsReceipt>);
+type ReadModelsTask = PendingIoTask<ReadModelsJob, ReadModelsReceipt>;
 
 #[derive(Component)]
 pub(crate) struct ReadMediaJob {
@@ -90,8 +86,7 @@ pub(crate) struct ReadMediaJob {
 #[derive(Component)]
 pub(crate) struct ReadMediaReceipt(pub(crate) Result<Vec<RemoteMediaEntry>, ApiError>);
 
-#[derive(Component)]
-struct ReadMediaTask(JoinHandle<Result<Vec<RemoteMediaEntry>, ApiError>>);
+type ReadMediaTask = PendingIoTask<ReadMediaJob, Result<Vec<RemoteMediaEntry>, ApiError>>;
 
 #[derive(Component)]
 pub(crate) struct ReadTeamJob {
@@ -101,8 +96,7 @@ pub(crate) struct ReadTeamJob {
 #[derive(Component)]
 pub(crate) struct ReadTeamReceipt(pub(crate) Result<Vec<TeamMemberRow>, ApiError>);
 
-#[derive(Component)]
-struct ReadTeamTask(JoinHandle<Result<Vec<TeamMemberRow>, ApiError>>);
+type ReadTeamTask = PendingIoTask<ReadTeamJob, Result<Vec<TeamMemberRow>, ApiError>>;
 
 fn submit_read_models(
     jobs: Populated<(Entity, &ReadModelsJob)>,
@@ -117,8 +111,8 @@ fn submit_read_models(
                 sid: job.sid.0.clone(),
             },
         };
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            let result = match handle.require_rpc() {
+        let task = ReadModelsTask::from((&*runtime, wake.as_deref(), async move {
+            let result = match QuicRpc::try_from(&handle) {
                 Ok(rpc) => match RpcBrokerJsonFn::from(rpc)(message).await {
                     Ok(json) => serde_json::from_str(&json)
                         .map_err(|error| ApiError::Message(error.to_string())),
@@ -127,11 +121,11 @@ fn submit_read_models(
                 Err(error) => Err(error),
             };
             ReadModelsReceipt::from(result)
-        });
+        }));
         commands
             .entity(entity)
             .remove::<ReadModelsJob>()
-            .insert(ReadModelsTask(task));
+            .insert(task);
     }
 }
 
@@ -140,9 +134,9 @@ fn collect_read_models(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let receipt = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let receipt = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<ReadModelsTask>()
@@ -150,7 +144,7 @@ fn collect_read_models(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -169,21 +163,21 @@ fn submit_read_media(
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
         let query = job.query.clone();
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            RpcMediaFn::from(handle.require_rpc()?)(sid, query).await
-        });
+        let task = ReadMediaTask::from((&*runtime, wake.as_deref(), async move {
+            RpcMediaFn::from(QuicRpc::try_from(&handle)?)(sid, query).await
+        }));
         commands
             .entity(entity)
             .remove::<ReadMediaJob>()
-            .insert(ReadMediaTask(task));
+            .insert(task);
     }
 }
 
 fn collect_read_media(mut tasks: Populated<(Entity, &mut ReadMediaTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<ReadMediaTask>()
@@ -191,7 +185,7 @@ fn collect_read_media(mut tasks: Populated<(Entity, &mut ReadMediaTask)>, mut co
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -208,23 +202,21 @@ fn submit_read_team(
 ) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+        let task = ReadTeamTask::from((&*runtime, wake.as_deref(), async move {
             let json =
-                RpcBrokerJsonFn::from(handle.require_rpc()?)(SharedMessage::AgentListTeam).await?;
+                RpcBrokerJsonFn::from(QuicRpc::try_from(&handle)?)(SharedMessage::AgentListTeam)
+                    .await?;
             serde_json::from_str(&json).map_err(|error| ApiError::Message(error.to_string()))
-        });
-        commands
-            .entity(entity)
-            .remove::<ReadTeamJob>()
-            .insert(ReadTeamTask(task));
+        }));
+        commands.entity(entity).remove::<ReadTeamJob>().insert(task);
     }
 }
 
 fn collect_read_team(mut tasks: Populated<(Entity, &mut ReadTeamTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<ReadTeamTask>()
@@ -232,7 +224,7 @@ fn collect_read_team(mut tasks: Populated<(Entity, &mut ReadTeamTask)>, mut comm
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)

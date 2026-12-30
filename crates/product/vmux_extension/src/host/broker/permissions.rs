@@ -38,10 +38,10 @@ impl TryFrom<&ApiRequest> for ApiPermissionCheck {
             "webRequest" => Some("webRequest"),
             "scripting" => Some("scripting"),
             _ => {
-                return Err(ExtensionApiError::new(
+                return Err(ExtensionApiError::from((
                     "permission_policy_missing",
                     format!("{namespace}.{method} has no permission policy"),
-                ));
+                )));
             }
         };
         if namespace == "tabs" && matches!(method, "executeScript" | "insertCSS" | "removeCSS") {
