@@ -1,5 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, OperationState};
 
@@ -161,4 +162,9 @@ pub(super) type PlanRow = (
     &'static Tail,
 );
 
-pub(super) type PlanFilter = (With<Accepted>, Without<Planned>, Without<CliOutcome>);
+#[derive(QueryFilter)]
+pub(super) struct PlanFilter {
+    _accepted: With<Accepted>,
+    _unplanned: Without<Planned>,
+    _no_outcome: Without<CliOutcome>,
+}

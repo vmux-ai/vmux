@@ -352,23 +352,25 @@ impl TryFrom<(&Path, &Environment)> for TargetLockPath {
     }
 }
 
-type GateRow = (
-    &'static ChildOf,
-    &'static Order,
-    &'static GateKind,
-    &'static mut GateStatus,
-    &'static mut GateDiagnostics,
-);
-
-type ExecPending = (
-    With<CheckPlanned>,
-    Without<CheckExecuted>,
-    Without<CliOutcome>,
-);
-
 fn run_workspace(
-    requests: Query<(Entity, &CheckWorkspace, &CheckScope), ExecPending>,
-    mut gates: Query<GateRow, With<CheckGate>>,
+    requests: Query<
+        (Entity, &CheckWorkspace, &CheckScope),
+        (
+            With<CheckPlanned>,
+            Without<CheckExecuted>,
+            Without<CliOutcome>,
+        ),
+    >,
+    mut gates: Query<
+        (
+            &ChildOf,
+            &Order,
+            &GateKind,
+            &mut GateStatus,
+            &mut GateDiagnostics,
+        ),
+        With<CheckGate>,
+    >,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -419,14 +421,21 @@ fn run_workspace(
 }
 
 fn run_i18n(
-    requests: Query<(Entity, &CheckI18n), ExecPending>,
-    mut gates: Query<GateRow, With<CheckGate>>,
+    requests: Query<
+        (Entity, &CheckI18n),
+        (
+            With<CheckPlanned>,
+            Without<CheckExecuted>,
+            Without<CliOutcome>,
+        ),
+    >,
+    mut gates: Query<(&ChildOf, &mut GateStatus, &mut GateDiagnostics), With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
     for (entity, request) in &requests {
-        for (parent, _, _, mut status, mut diagnostics) in &mut gates {
+        for (parent, mut status, mut diagnostics) in &mut gates {
             if parent.parent() != entity {
                 continue;
             }
@@ -443,14 +452,21 @@ fn run_i18n(
 }
 
 fn run_demo(
-    requests: Query<(Entity, &CheckDemo), ExecPending>,
-    mut gates: Query<GateRow, With<CheckGate>>,
+    requests: Query<
+        (Entity, &CheckDemo),
+        (
+            With<CheckPlanned>,
+            Without<CheckExecuted>,
+            Without<CliOutcome>,
+        ),
+    >,
+    mut gates: Query<(&ChildOf, &mut GateStatus, &mut GateDiagnostics), With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
     for (entity, request) in &requests {
-        for (parent, _, _, mut status, mut diagnostics) in &mut gates {
+        for (parent, mut status, mut diagnostics) in &mut gates {
             if parent.parent() != entity {
                 continue;
             }
@@ -467,14 +483,21 @@ fn run_demo(
 }
 
 fn run_spec(
-    requests: Query<(Entity, &CheckSpec), ExecPending>,
-    mut gates: Query<GateRow, With<CheckGate>>,
+    requests: Query<
+        (Entity, &CheckSpec),
+        (
+            With<CheckPlanned>,
+            Without<CheckExecuted>,
+            Without<CliOutcome>,
+        ),
+    >,
+    mut gates: Query<(&ChildOf, &mut GateStatus, &mut GateDiagnostics), With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
     for (entity, request) in &requests {
-        for (parent, _, _, mut status, mut diagnostics) in &mut gates {
+        for (parent, mut status, mut diagnostics) in &mut gates {
             if parent.parent() != entity {
                 continue;
             }
