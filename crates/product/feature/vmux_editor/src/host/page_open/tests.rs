@@ -252,7 +252,7 @@ fn files_root_uses_projects_only_without_a_working_directory() {
     let knowledge = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
 
     let target =
-        FilePageTarget::resolve("file://", Ok(projects.path()), knowledge.path(), None, None)
+        FilePageTarget::try_from(("file://", Ok(projects.path()), knowledge.path(), None, None))
             .unwrap();
 
     assert_eq!(target.path.as_deref(), Some(projects.path()));
@@ -369,16 +369,23 @@ fn project_code_entry_prefers_readme_without_changing_directory_navigation() {
     let readme = directory.path().join("README.md");
     fs::write(&readme, "# Project").unwrap();
     let url = vmux_path::FileUrl::from_path(directory.path(), None, None, None);
-    let normal =
-        FilePageTarget::resolve(&url, Ok(directory.path()), directory.path(), None, None).unwrap();
-    assert_eq!(normal.path.as_deref(), Some(directory.path()));
-    let entry = FilePageTarget::resolve(
-        &format!("{url}?vmux-entry=1"),
+    let normal = FilePageTarget::try_from((
+        url.as_str(),
         Ok(directory.path()),
         directory.path(),
         None,
         None,
-    )
+    ))
+    .unwrap();
+    assert_eq!(normal.path.as_deref(), Some(directory.path()));
+    let entry_url = format!("{url}?vmux-entry=1");
+    let entry = FilePageTarget::try_from((
+        entry_url.as_str(),
+        Ok(directory.path()),
+        directory.path(),
+        None,
+        None,
+    ))
     .unwrap();
     assert_eq!(entry.path, Some(readme));
 }
@@ -386,11 +393,11 @@ fn project_code_entry_prefers_readme_without_changing_directory_navigation() {
 #[test]
 fn code_landing_uses_an_entry_file_then_the_directory_without_a_readme() {
     let working = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
-    assert_eq!(CodeDirectory(working.path()).select(), working.path());
+    assert_eq!(PathBuf::from(CodeDirectory(working.path())), working.path());
     fs::create_dir(working.path().join("src")).unwrap();
     let entry = working.path().join("src/main.rs");
     fs::write(&entry, "fn main() {}\n").unwrap();
-    assert_eq!(CodeDirectory(working.path()).select(), entry);
+    assert_eq!(PathBuf::from(CodeDirectory(working.path())), entry);
 }
 
 #[test]
@@ -472,9 +479,7 @@ fn knowledge_page_opens_its_landing_note() {
     let mut stack = EditorStack::showing(KNOWLEDGE_PAGE_URL);
     let page = stack.page();
     let root = Paths::current().config().join("knowledge");
-    let expected = KnowledgeLanding(&root)
-        .select(iter::empty())
-        .unwrap_or(root);
+    let expected = Option::<PathBuf>::from(KnowledgeLanding(&root, iter::empty())).unwrap_or(root);
 
     assert_eq!(
         vmux_path::FileUrl::parse(&stack.url(page)).and_then(|url| url.path()),
@@ -560,13 +565,14 @@ fn knowledge_landing_prefers_the_most_recent_note() {
     let recent_visit = LastVisitedAt(20);
 
     assert_eq!(
-        KnowledgeLanding(root.path()).select(
+        Option::<PathBuf>::from(KnowledgeLanding(
+            root.path(),
             [
                 (&older_metadata, &older_visit),
                 (&recent_metadata, &recent_visit),
             ]
             .into_iter(),
-        ),
+        )),
         Some(recent)
     );
 }
@@ -578,7 +584,7 @@ fn knowledge_landing_uses_welcome_before_the_directory() {
     fs::write(&welcome, "welcome").unwrap();
 
     assert_eq!(
-        KnowledgeLanding(root.path()).select(iter::empty()),
+        Option::<PathBuf>::from(KnowledgeLanding(root.path(), iter::empty())),
         Some(welcome)
     );
 }

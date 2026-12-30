@@ -1,5 +1,11 @@
+use super::history::CheckpointRecorded;
+use super::marks::JumpPushed;
 use super::*;
-use crate::edit::search::{Search, SearchStep};
+use crate::edit::search::{Search, SearchStep, TranslatedPattern};
+use crate::edit::text_object::CharClass;
+use crate::host::editing::document::{
+    SearchCleared, SearchMatchesRefreshed, SearchSet, SubstitutionApplied, WordSearched,
+};
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub fn word_occurrences(&self) -> Option<(Range<usize>, Vec<Range<usize>>)> {
@@ -86,7 +92,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let is_word = |i| {
             CharAt::from((&self.buffer.rope, i))
                 .0
-                .is_some_and(|c| TextObjectKind::char_class(c) == 1)
+                .is_some_and(|c| CharClass::from(c).0 == 1)
         };
         let head = self.primary().head.min(len - 1);
         let mut start = head;
@@ -109,84 +115,81 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 }
 
-impl EditCoreItem<'_, '_> {
-    pub(crate) fn set_search(
-        &mut self,
-        pattern: String,
-        forward: bool,
-    ) -> (bool, Option<RegisterValue>) {
-        if let Some(search) = Search::new(&pattern, forward) {
-            self.search.query = Some(search);
-            self.search.highlight = true;
-            self.push_jump();
-            if let Some(at) = self.search_step(self.primary().head, false) {
-                self.set_caret(at);
+impl From<(&mut EditCoreItem<'_, '_>, String, bool)> for SearchSet {
+    fn from((core, pattern, forward): (&mut EditCoreItem<'_, '_>, String, bool)) -> Self {
+        if let Ok(search) = Search::try_from((pattern.as_str(), forward)) {
+            core.search.query = Some(search);
+            core.search.highlight = true;
+            let _ = JumpPushed::from(&mut *core);
+            if let Some(at) = core.search_step(core.primary().head, false) {
+                core.set_caret(at);
             }
         }
-        (false, None)
+        Self((false, None))
     }
+}
 
-    pub(crate) fn search_word(&mut self, forward: bool) -> (bool, Option<RegisterValue>) {
-        if let Some(word) = self.word_under_cursor() {
+impl From<(&mut EditCoreItem<'_, '_>, bool)> for WordSearched {
+    fn from((core, forward): (&mut EditCoreItem<'_, '_>, bool)) -> Self {
+        if let Some(word) = core.word_under_cursor() {
             let pattern = format!("\\<{}\\>", regex::escape(&word));
-            if let Some(search) = Search::new(&pattern, forward) {
-                self.search.query = Some(search);
-                self.search.highlight = true;
-                self.push_jump();
-                if let Some(at) = self.search_step(self.primary().head, false) {
-                    self.set_caret(at);
+            if let Ok(search) = Search::try_from((pattern.as_str(), forward)) {
+                core.search.query = Some(search);
+                core.search.highlight = true;
+                let _ = JumpPushed::from(&mut *core);
+                if let Some(at) = core.search_step(core.primary().head, false) {
+                    core.set_caret(at);
                 }
             }
         }
-        (false, None)
+        Self((false, None))
     }
+}
 
-    pub(crate) fn clear_search(&mut self) -> (bool, Option<RegisterValue>) {
-        self.search.highlight = false;
-        (false, None)
+impl From<&mut EditCoreItem<'_, '_>> for SearchCleared {
+    fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
+        core.search.highlight = false;
+        Self(false)
     }
+}
 
-    pub fn refresh_search_matches(&mut self) {
-        let Some(search) = self.search.query.as_ref() else {
-            self.search.cache = None;
-            return;
+impl From<&mut EditCoreItem<'_, '_>> for SearchMatchesRefreshed {
+    fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
+        let Some(search) = core.search.query.as_ref() else {
+            core.search.cache = None;
+            return Self;
         };
-        if self.search.cache.as_ref().is_some_and(|(rev, pattern, _)| {
-            *rev == self.revision.current && *pattern == search.pattern
+        if core.search.cache.as_ref().is_some_and(|(rev, pattern, _)| {
+            *rev == core.revision.current && *pattern == search.pattern
         }) {
-            return;
+            return Self;
         }
-        let rev = self.revision.current;
+        let rev = core.revision.current;
         let pattern = search.pattern.clone();
-        let matches = self.search_matches();
-        self.search.cache = Some((rev, pattern, matches));
+        let matches = core.search_matches();
+        core.search.cache = Some((rev, pattern, matches));
+        Self
     }
+}
 
-    pub(crate) fn substitution(
-        &mut self,
-        range: ExRange,
-        pattern: String,
-        replacement: String,
-        all: bool,
-    ) -> (bool, Option<RegisterValue>) {
-        (self.substitute(range, &pattern, &replacement, all), None)
-    }
-
-    pub(super) fn substitute(
-        &mut self,
-        range: ExRange,
-        pattern: &str,
-        replacement: &str,
-        all: bool,
-    ) -> bool {
-        let span = self.ex_range(range);
+impl From<(&mut EditCoreItem<'_, '_>, ExRange, &str, &str, bool)> for SubstitutionApplied {
+    fn from(
+        (core, range, pattern, replacement, all): (
+            &mut EditCoreItem<'_, '_>,
+            ExRange,
+            &str,
+            &str,
+            bool,
+        ),
+    ) -> Self {
+        let span = core.ex_range(range);
         if span.start >= span.end {
-            return false;
+            return Self((false, None));
         }
-        let Ok(re) = regex::Regex::new(&Search::translate(pattern)) else {
-            return false;
+        let Ok(re) = regex::Regex::new(&TranslatedPattern::from(pattern).0) else {
+            return Self((false, None));
         };
-        let source = RopeSlice::from((&self.buffer.rope, span.clone())).to_string();
+        let source = RopeSlice::from((&core.buffer.rope, span.clone())).to_string();
         let replacement = SubstituteReplacement::from(replacement).0;
         let mut out = String::with_capacity(source.len());
         for raw_line in source.split_inclusive('\n') {
@@ -205,14 +208,14 @@ impl EditCoreItem<'_, '_> {
             out.push_str(ending);
         }
         if out == source {
-            return false;
+            return Self((false, None));
         }
-        self.checkpoint(Group::Other);
-        self.buf_remove(span.clone());
-        self.buf_insert(span.start, &out);
-        let at = (span.start + out.chars().count()).min(CharLen::from(&self.buffer.rope).0);
-        self.set_caret(self.first_non_blank(at.saturating_sub(1)));
-        true
+        let _ = CheckpointRecorded::from((&mut *core, Group::Other));
+        core.buf_remove(span.clone());
+        core.buf_insert(span.start, &out);
+        let at = (span.start + out.chars().count()).min(CharLen::from(&core.buffer.rope).0);
+        core.set_caret(core.first_non_blank(at.saturating_sub(1)));
+        Self((true, None))
     }
 }
 

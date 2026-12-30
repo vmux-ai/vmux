@@ -10,6 +10,9 @@ use crate::keymap::mapping::Mappings;
 use crate::keymap::{KeyInput, KeymapConfig};
 
 use EditCommand::*;
+pub(crate) use dispatch::VimDispatched;
+pub(crate) use insert::RecordedDispatch;
+pub(crate) use mapping::MappedDispatch;
 #[cfg(test)]
 pub(crate) use tests::Fixture;
 
@@ -54,8 +57,8 @@ impl From<KeyInput> for Recorded {
     }
 }
 
-impl Recorded {
-    pub(crate) fn text(text: String) -> Self {
+impl From<String> for Recorded {
+    fn from(text: String) -> Self {
         Self {
             key: None,
             text: Some(text),
@@ -99,8 +102,8 @@ pub(crate) struct VimInput<'a> {
     pub(crate) mode: EditMode,
 }
 
-impl VimKeymap {
-    pub fn with_mappings(specs: &[KeyMapping], leader: &str) -> Self {
+impl From<(&[KeyMapping], &str)> for VimKeymap {
+    fn from((specs, leader): (&[KeyMapping], &str)) -> Self {
         Self {
             mappings: Mappings::from((specs, leader)),
             ..Self::default()
@@ -273,20 +276,6 @@ impl VimInput<'_> {
         p.block_text.clear();
     }
 
-    fn is_idle(&self) -> bool {
-        self.parser.pending_op.is_none()
-            && self.parser.pending_object.is_none()
-            && self.parser.pending_find.is_none()
-            && self.parser.macro_pending.is_none()
-            && self.parser.mark_pending.is_none()
-            && !self.parser.register_pending
-            && !self.parser.replace_pending
-            && !self.parser.g_pending
-            && !self.parser.z_pending
-            && self.parser.count.is_none()
-            && self.parser.op_count.is_none()
-    }
-
     fn awaits_literal_key(&self) -> bool {
         self.parser.pending_object.is_some()
             || self.parser.macro_pending.is_some()
@@ -331,91 +320,111 @@ impl VimInput<'_> {
         }
         repeat_n(EditCommand::Move(m), n).collect()
     }
+}
 
-    fn normal_key(&mut self, key: &str) -> Vec<EditCommand> {
-        if let Ok(command) = EditCommand::try_from((&mut *self, key)) {
-            return vec![command];
+#[derive(Clone, Copy)]
+pub(super) struct VimIdle(pub(super) bool);
+
+impl From<&VimInput<'_>> for VimIdle {
+    fn from(input: &VimInput<'_>) -> Self {
+        Self(
+            input.parser.pending_op.is_none()
+                && input.parser.pending_object.is_none()
+                && input.parser.pending_find.is_none()
+                && input.parser.macro_pending.is_none()
+                && input.parser.mark_pending.is_none()
+                && !input.parser.register_pending
+                && !input.parser.replace_pending
+                && !input.parser.g_pending
+                && !input.parser.z_pending
+                && input.parser.count.is_none()
+                && input.parser.op_count.is_none(),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct NormalKeyCommands;
+
+impl From<(&mut VimInput<'_>, &str, &mut Vec<EditCommand>)> for NormalKeyCommands {
+    fn from((input, key, out): (&mut VimInput<'_>, &str, &mut Vec<EditCommand>)) -> Self {
+        if let Ok(command) = EditCommand::try_from((&mut *input, key)) {
+            out.push(command);
+            return Self;
         }
         match key {
             "i" | "a" | "I" | "A" | "o" | "O" => {
-                self.enter_insert();
+                input.enter_insert();
                 match key {
-                    "i" => vec![SetMode(EditMode::Insert)],
-                    "a" => vec![SetMode(EditMode::Insert), Move(Motion::Right)],
-                    "I" => vec![SetMode(EditMode::Insert), Move(Motion::FirstNonBlank)],
-                    "A" => vec![SetMode(EditMode::Insert), Move(Motion::LineEnd)],
-                    "o" => vec![OpenLine { above: false }],
-                    _ => vec![OpenLine { above: true }],
+                    "i" => out.push(SetMode(EditMode::Insert)),
+                    "a" => out.extend([SetMode(EditMode::Insert), Move(Motion::Right)]),
+                    "I" => out.extend([SetMode(EditMode::Insert), Move(Motion::FirstNonBlank)]),
+                    "A" => out.extend([SetMode(EditMode::Insert), Move(Motion::LineEnd)]),
+                    "o" => out.push(OpenLine { above: false }),
+                    _ => out.push(OpenLine { above: true }),
                 }
             }
             "~" => {
-                let n = self.take_count();
-                let mut cmds =
-                    vec![self.op(Operator::ToggleCase, Target::Motion(Motion::Right, n))];
-                cmds.extend(repeat_n(Move(Motion::RightBounded), n));
-                cmds
+                let n = input.take_count();
+                out.push(input.op(Operator::ToggleCase, Target::Motion(Motion::Right, n)));
+                out.extend(repeat_n(Move(Motion::RightBounded), n));
             }
-            "g" | "z" | "\"" | "r" | "@" | "m" | "`" | "'" => {
-                match key {
-                    "g" => self.parser.g_pending = true,
-                    "z" => self.parser.z_pending = true,
-                    "\"" => self.parser.register_pending = true,
-                    "r" => self.parser.replace_pending = true,
-                    "@" => self.parser.macro_pending = Some(false),
-                    "m" => self.parser.mark_pending = Some(PendingMark::Set),
-                    "`" => self.parser.mark_pending = Some(PendingMark::GotoExact),
-                    _ => self.parser.mark_pending = Some(PendingMark::GotoLine),
-                }
-                vec![]
-            }
+            "g" | "z" | "\"" | "r" | "@" | "m" | "`" | "'" => match key {
+                "g" => input.parser.g_pending = true,
+                "z" => input.parser.z_pending = true,
+                "\"" => input.parser.register_pending = true,
+                "r" => input.parser.replace_pending = true,
+                "@" => input.parser.macro_pending = Some(false),
+                "m" => input.parser.mark_pending = Some(PendingMark::Set),
+                "`" => input.parser.mark_pending = Some(PendingMark::GotoExact),
+                _ => input.parser.mark_pending = Some(PendingMark::GotoLine),
+            },
             "R" | "v" | "V" => {
                 let mode = match key {
                     "R" => EditMode::Replace,
                     "v" => EditMode::Visual,
                     _ => EditMode::VisualLine,
                 };
-                self.mode = mode;
-                vec![SetMode(mode)]
+                input.mode = mode;
+                out.push(SetMode(mode));
             }
-            "." if !self.parser.replaying => {
-                let times = self.take_count();
-                let body = mem::take(&mut self.parser.last_change);
-                self.parser.replaying = true;
-                let mut out = Vec::new();
+            "." if !input.parser.replaying => {
+                let times = input.take_count();
+                let body = mem::take(&mut input.parser.last_change);
+                input.parser.replaying = true;
                 for _ in 0..times.max(1) {
-                    for input in &body {
-                        if let Some(k) = &input.key {
-                            out.extend(self.dispatch(k));
-                        } else if let Some(t) = &input.text {
-                            if self.parser.block_insert.is_some() {
-                                self.parser.block_text.push_str(t);
+                    for recorded in &body {
+                        if let Some(k) = &recorded.key {
+                            let _ = VimDispatched::from((&mut *input, k, &mut *out));
+                        } else if let Some(t) = &recorded.text {
+                            if input.parser.block_insert.is_some() {
+                                input.parser.block_text.push_str(t);
                             }
-                            out.push(match self.mode == EditMode::Replace {
+                            out.push(match input.mode == EditMode::Replace {
                                 true => OvertypeText(t.clone()),
                                 false => InsertText(t.clone()),
                             });
                         }
                     }
                 }
-                self.parser.replaying = false;
-                self.parser.last_change = body;
-                out
+                input.parser.replaying = false;
+                input.parser.last_change = body;
             }
             "q" => {
-                if let Some((reg, body)) = self.parser.macro_record.take() {
-                    self.parser.macros.insert(reg, body);
-                    self.parser.last_macro = Some(reg);
+                if let Some((reg, body)) = input.parser.macro_record.take() {
+                    input.parser.macros.insert(reg, body);
+                    input.parser.last_macro = Some(reg);
                 } else {
-                    self.parser.macro_pending = Some(true);
+                    input.parser.macro_pending = Some(true);
                 }
-                vec![]
             }
-            "u" => repeat_n(Undo, self.take_count()).collect(),
+            "u" => out.extend(repeat_n(Undo, input.take_count())),
             "Escape" => {
-                self.reset();
-                vec![CollapseCarets]
+                input.reset();
+                out.push(CollapseCarets);
             }
-            _ => vec![],
+            _ => {}
         }
+        Self
     }
 }

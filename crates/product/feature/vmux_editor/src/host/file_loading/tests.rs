@@ -199,15 +199,15 @@ fn canceling_the_accepted_operation_stops_its_page_load_without_retry() {
     host.frame();
     assert!(Edit::read(host.app.world(), host.view).is_none());
     assert!(
-        LoadFailure::parse(
-            &host
-                .app
+        LoadFailure::try_from(
+            host.app
                 .world()
                 .get::<FileBuffer>(host.view)
                 .unwrap()
                 .language
+                .as_str()
         )
-        .is_some()
+        .is_ok()
     );
 }
 

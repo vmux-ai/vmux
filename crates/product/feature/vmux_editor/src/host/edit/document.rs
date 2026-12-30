@@ -31,7 +31,7 @@ pub struct Document {
 
 impl Document {
     pub fn new(path: PathBuf, language: String, text: &str, mode: EditMode) -> Self {
-        let buffer = TextBuffer::from_text(path, language, text);
+        let buffer = TextBuffer::from((path, language, text));
         let fold_view = FoldView::from((
             &FoldState::default(),
             LineCount::from(&buffer.rope).0 as u32,
@@ -87,8 +87,8 @@ impl Default for Carets {
     }
 }
 
-impl Carets {
-    pub fn at(at: usize) -> Self {
+impl From<usize> for Carets {
+    fn from(at: usize) -> Self {
         Self {
             selections: vec![Selection::caret(at)],
             active: 0,

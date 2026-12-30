@@ -227,16 +227,21 @@ impl fmt::Display for Unmappable {
     }
 }
 
-pub struct Reencode {
+pub struct Reencode<'a> {
     pub encoding: FileEncoding,
+    pub text: &'a str,
 }
 
-impl Reencode {
-    pub fn applied(&self, text: &str) -> Result<Vec<u8>, Unmappable> {
-        let body = match self.encoding {
+impl TryFrom<Reencode<'_>> for Vec<u8> {
+    type Error = Unmappable;
+
+    fn try_from(input: Reencode<'_>) -> Result<Self, Self::Error> {
+        let encoding = input.encoding;
+        let text = input.text;
+        let body = match encoding {
             FileEncoding::Utf8 | FileEncoding::Utf8Bom => text.as_bytes().to_vec(),
             FileEncoding::Utf16Le | FileEncoding::Utf16Be => {
-                let order = match self.encoding {
+                let order = match encoding {
                     FileEncoding::Utf16Le => u16::to_le_bytes,
                     _ => u16::to_be_bytes,
                 };
@@ -264,7 +269,7 @@ impl Reencode {
                 out
             }
             _ => {
-                let charset: &'static Encoding = match self.encoding {
+                let charset: &'static Encoding = match encoding {
                     FileEncoding::ShiftJis => encoding_rs::SHIFT_JIS,
                     FileEncoding::EucJp => encoding_rs::EUC_JP,
                     FileEncoding::Iso2022Jp => encoding_rs::ISO_2022_JP,
@@ -279,21 +284,18 @@ impl Reencode {
                     for ch in text.chars() {
                         let (_, _, bad) = charset.encode(ch.encode_utf8(&mut buffer));
                         if bad {
-                            return Err(Unmappable {
-                                ch,
-                                encoding: self.encoding,
-                            });
+                            return Err(Unmappable { ch, encoding });
                         }
                     }
                     return Err(Unmappable {
                         ch: char::REPLACEMENT_CHARACTER,
-                        encoding: self.encoding,
+                        encoding,
                     });
                 }
                 bytes.into_owned()
             }
         };
-        let mark: &[u8] = match self.encoding {
+        let mark: &[u8] = match encoding {
             FileEncoding::Utf8Bom => &DecodedText::BOM_UTF8,
             FileEncoding::Utf16Le => &DecodedText::BOM_UTF16LE,
             FileEncoding::Utf16Be => &DecodedText::BOM_UTF16BE,
@@ -313,10 +315,9 @@ impl Reencode {
 mod tests {
     use super::*;
 
-    impl Reencode {
+    impl Reencode<'_> {
         fn bytes(text: &str, encoding: FileEncoding) -> Vec<u8> {
-            Self { encoding }
-                .applied(text)
+            Vec::try_from(Reencode { encoding, text })
                 .unwrap_or_else(|e| panic!("{encoding} cannot encode: {e}"))
         }
     }
@@ -491,10 +492,10 @@ mod tests {
 
     #[test]
     fn a_character_the_target_cannot_hold_refuses_the_encode() {
-        let err = Reencode {
+        let err = Vec::try_from(Reencode {
             encoding: FileEncoding::ShiftJis,
-        }
-        .applied("price: 10€\n")
+            text: "price: 10€\n",
+        })
         .unwrap_err();
 
         assert_eq!(err.ch, '€');
@@ -504,10 +505,10 @@ mod tests {
 
     #[test]
     fn latin1_refuses_a_character_above_its_range() {
-        let err = Reencode {
+        let err = Vec::try_from(Reencode {
             encoding: FileEncoding::Iso8859_1,
-        }
-        .applied("日")
+            text: "日",
+        })
         .unwrap_err();
 
         assert_eq!(err.ch, '日');

@@ -298,7 +298,8 @@ impl<'a>
                 path.display()
             ));
         }
-        let buffer = TextBuffer::from_text(path.to_path_buf(), String::new(), &existing.updated);
+        let buffer =
+            TextBuffer::from((path.to_path_buf(), String::new(), existing.updated.as_str()));
         let updated = LspEditedText::try_from((&buffer, document.edits.as_slice()))
             .map_err(|error| format!("{}: {error}", path.display()))?
             .0;
@@ -394,7 +395,7 @@ impl<'a>
             }
             first
         };
-        let buffer = TextBuffer::from_text(path.to_path_buf(), String::new(), &source);
+        let buffer = TextBuffer::from((path.to_path_buf(), String::new(), source.as_str()));
         let updated = LspEditedText::try_from((&buffer, document.edits.as_slice()))
             .map_err(|error| format!("{display}: {error}"))?
             .0;

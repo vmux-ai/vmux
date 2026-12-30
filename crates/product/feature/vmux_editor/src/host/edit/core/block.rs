@@ -1,6 +1,10 @@
 use std::ops::Range;
 
+use super::history::CheckpointRecorded;
 use super::*;
+use crate::host::editing::document::{
+    BlockInsertFinished, BlockInsertStarted, NumberIncremented, OverlappingCaretsMerged,
+};
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn number_at_caret(&self) -> Option<(Range<usize>, i64)> {
@@ -32,49 +36,53 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 }
 
-impl EditCoreItem<'_, '_> {
-    pub(crate) fn begin_block(&mut self, after: bool) -> (bool, Option<RegisterValue>) {
-        let rows = self.block_rows();
+impl From<(&mut EditCoreItem<'_, '_>, bool)> for BlockInsertStarted {
+    fn from((core, after): (&mut EditCoreItem<'_, '_>, bool)) -> Self {
+        let rows = core.block_rows();
         let Some(first) = rows.first().cloned() else {
-            return (false, None);
+            return Self(false);
         };
-        let BufferCoords(line, _) = (&self.buffer, first.start).into();
+        let BufferCoords(line, _) = (&core.buffer, first.start).into();
         let edge = if after { first.end } else { first.start };
-        let col = BufferCoords::from((&self.buffer, edge)).1;
+        let col = BufferCoords::from((&core.buffer, edge)).1;
         let lines = (0..rows.len()).map(|i| line + i).collect();
-        self.carets.block_insert = Some((lines, col));
-        self.mode.value = EditMode::Insert;
-        self.set_caret(BufferOffset::from((&self.buffer, BufferCoords(line, col))).0);
-        (false, None)
+        core.carets.block_insert = Some((lines, col));
+        core.mode.value = EditMode::Insert;
+        core.set_caret(BufferOffset::from((&core.buffer, BufferCoords(line, col))).0);
+        Self(false)
     }
+}
 
-    pub(crate) fn finish_block(&mut self, text: String) -> (bool, Option<RegisterValue>) {
+impl From<(&mut EditCoreItem<'_, '_>, &str)> for BlockInsertFinished {
+    fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
         let mut text_changed = false;
-        if let Some((lines, col)) = self.carets.block_insert.take()
+        if let Some((lines, col)) = core.carets.block_insert.take()
             && !text.is_empty()
         {
-            self.checkpoint(Group::Other);
+            let _ = CheckpointRecorded::from((&mut *core, Group::Other));
             for line in lines.into_iter().skip(1).rev() {
-                if line >= LineCount::from(&self.buffer.rope).0 {
+                if line >= LineCount::from(&core.buffer.rope).0 {
                     continue;
                 }
-                let base = LineStart::from((&self.buffer, line)).0;
-                let len = LineLength::from((&self.buffer, line)).0;
+                let base = LineStart::from((&core.buffer, line)).0;
+                let len = LineLength::from((&core.buffer, line)).0;
                 if col > len {
                     continue;
                 }
-                self.buf_insert(base + col, &text);
+                core.buf_insert(base + col, text);
             }
             text_changed = true;
         }
-        (text_changed, None)
+        Self(text_changed)
     }
+}
 
-    pub(crate) fn increment(&mut self, delta: i64) -> (bool, Option<RegisterValue>) {
+impl From<(&mut EditCoreItem<'_, '_>, i64)> for NumberIncremented {
+    fn from((core, delta): (&mut EditCoreItem<'_, '_>, i64)) -> Self {
         let mut text_changed = false;
-        if let Some((span, value)) = self.number_at_caret() {
+        if let Some((span, value)) = core.number_at_caret() {
             let width = span.end - span.start;
-            let digits: String = RopeSlice::from((&self.buffer.rope, span.clone()))
+            let digits: String = RopeSlice::from((&core.buffer.rope, span.clone()))
                 .into_iter()
                 .collect();
             let padded = digits.starts_with('0') && digits.len() > 1;
@@ -84,26 +92,28 @@ impl EditCoreItem<'_, '_> {
             } else {
                 next.to_string()
             };
-            self.checkpoint(Group::Other);
-            self.buf_remove(span.clone());
-            self.buf_insert(span.start, &text);
-            self.set_caret(span.start + text.chars().count() - 1);
+            let _ = CheckpointRecorded::from((&mut *core, Group::Other));
+            core.buf_remove(span.clone());
+            core.buf_insert(span.start, &text);
+            core.set_caret(span.start + text.chars().count() - 1);
             text_changed = true;
         }
-        (text_changed, None)
+        Self(text_changed)
     }
+}
 
-    pub(crate) fn merge_overlapping_carets(&mut self) {
-        if self.carets.selections.len() <= 1 {
-            return;
+impl From<&mut EditCoreItem<'_, '_>> for OverlappingCaretsMerged {
+    fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
+        if core.carets.selections.len() <= 1 {
+            return Self;
         }
-        let active = self.primary();
+        let active = core.primary();
         let active_range = active.range();
-        self.carets
+        core.carets
             .selections
             .sort_by_key(|s| (s.range().start, s.range().end, s.head));
-        let mut merged: Vec<Selection> = Vec::with_capacity(self.carets.selections.len());
-        for sel in self.carets.selections.drain(..) {
+        let mut merged: Vec<Selection> = Vec::with_capacity(core.carets.selections.len());
+        for sel in core.carets.selections.drain(..) {
             if let Some(prev) = merged.last_mut()
                 && let Some(combined) = SelectionMerge::from((*prev, sel)).0
             {
@@ -112,19 +122,20 @@ impl EditCoreItem<'_, '_> {
             }
             merged.push(sel);
         }
-        self.carets.selections = merged;
-        self.carets.active = self
+        core.carets.selections = merged;
+        core.carets.active = core
             .carets
             .selections
             .iter()
             .position(|s| *s == active)
             .or_else(|| {
-                self.carets.selections.iter().position(|s| {
+                core.carets.selections.iter().position(|s| {
                     let range = s.range();
                     range.start <= active_range.start && active_range.end <= range.end
                 })
             })
             .unwrap_or(0);
+        Self
     }
 }
 

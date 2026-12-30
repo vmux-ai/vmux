@@ -28,19 +28,26 @@ impl From<Vec<SemanticToken>> for SemanticHighlight {
     }
 }
 
-impl SemanticHighlight {
-    pub fn apply(&self, line: u32, spans: Vec<StyledSpan>, dark: bool) -> Vec<StyledSpan> {
-        let Some(tokens) = self.by_line.get(&line) else {
-            return spans;
+pub struct SemanticLine<'a> {
+    pub highlight: &'a SemanticHighlight,
+    pub line: u32,
+    pub spans: Vec<StyledSpan>,
+    pub dark: bool,
+}
+
+impl From<SemanticLine<'_>> for Vec<StyledSpan> {
+    fn from(input: SemanticLine<'_>) -> Self {
+        let Some(tokens) = input.highlight.by_line.get(&input.line) else {
+            return input.spans;
         };
-        let chars: Vec<char> = spans.iter().flat_map(|s| s.text.chars()).collect();
+        let chars: Vec<char> = input.spans.iter().flat_map(|s| s.text.chars()).collect();
         if chars.is_empty() {
-            return spans;
+            return input.spans;
         }
         static DARK: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
         static LIGHT: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
-        let palette = *(if dark { &DARK } else { &LIGHT }).get_or_init(|| {
-            let theme = EditorHighlighter::theme(dark);
+        let palette = *(if input.dark { &DARK } else { &LIGHT }).get_or_init(|| {
+            let theme = EditorHighlighter::theme(input.dark);
             let highlighter = Highlighter::new(theme);
             let mut resolved = [[0u8; 3]; 7];
             for (slot, kind) in SemanticKind::ALL.iter().enumerate() {
@@ -79,9 +86,9 @@ impl SemanticHighlight {
             }
         }
 
-        let mut out: Vec<StyledSpan> = Vec::with_capacity(spans.len());
+        let mut out: Vec<StyledSpan> = Vec::with_capacity(input.spans.len());
         let mut at = 0usize;
-        for span in spans {
+        for span in input.spans {
             let mut run = String::new();
             let mut run_colour = None;
             let mut started = false;
@@ -147,11 +154,12 @@ mod tests {
             utf16_len: 3,
             kind: SemanticKind::Type,
         }]);
-        let out = hl.apply(
-            0,
-            vec![SemanticHighlight::sample_span("let Foo = 1;")],
-            true,
-        );
+        let out = Vec::from(SemanticLine {
+            highlight: &hl,
+            line: 0,
+            spans: vec![SemanticHighlight::sample_span("let Foo = 1;")],
+            dark: true,
+        });
         let texts: Vec<_> = out.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(texts, vec!["let ", "Foo", " = 1;"]);
         assert_eq!(
@@ -173,14 +181,15 @@ mod tests {
             utf16_len: 6,
             kind: SemanticKind::Function,
         }]);
-        let out = hl.apply(
-            0,
-            vec![
+        let out = Vec::from(SemanticLine {
+            highlight: &hl,
+            line: 0,
+            spans: vec![
                 SemanticHighlight::sample_span("foo"),
                 SemanticHighlight::sample_span("bar!"),
             ],
-            true,
-        );
+            dark: true,
+        });
         let coloured: String = out
             .iter()
             .filter(|s| s.fg == SemanticHighlight::colour(SemanticKind::Function, true))
@@ -197,11 +206,12 @@ mod tests {
             utf16_len: 3,
             kind: SemanticKind::Type,
         }]);
-        let out = hl.apply(
-            0,
-            vec![SemanticHighlight::sample_span("let 😀 = Foo;")],
-            true,
-        );
+        let out = Vec::from(SemanticLine {
+            highlight: &hl,
+            line: 0,
+            spans: vec![SemanticHighlight::sample_span("let 😀 = Foo;")],
+            dark: true,
+        });
         let coloured: String = out
             .iter()
             .filter(|s| s.fg == SemanticHighlight::colour(SemanticKind::Type, true))
@@ -218,7 +228,12 @@ mod tests {
             utf16_len: 3,
             kind: SemanticKind::Type,
         }]);
-        let out = hl.apply(0, vec![SemanticHighlight::sample_span("untouched")], true);
+        let out = Vec::from(SemanticLine {
+            highlight: &hl,
+            line: 0,
+            spans: vec![SemanticHighlight::sample_span("untouched")],
+            dark: true,
+        });
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].fg, [0xc0, 0xc5, 0xce]);
     }

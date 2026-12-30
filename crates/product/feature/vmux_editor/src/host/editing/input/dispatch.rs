@@ -7,8 +7,9 @@ use vmux_feature::command::CommandInvocation;
 #[cfg(test)]
 use super::syntax::ParsedFixtureRequest;
 use super::syntax::{CommandBatch, ExInputRequest, KeyInputRequest};
+use crate::edit::command::{HandlesModeTransition, PreviewAllowed};
 use crate::edit::document::Revision;
-use crate::edit::ex::ExCommand;
+use crate::edit::ex::ExLineEdits;
 use crate::edit::{EditCommand, EditCore};
 use crate::host::editing::FileFindOpenRequest;
 use crate::host::editing::document::*;
@@ -21,7 +22,7 @@ use crate::host::language::{
 };
 use crate::host::navigation::{CheckoutPreview, CheckoutTab, ReadOnlyPreview};
 use crate::host::status::SharedFileViewMode;
-use crate::keymap::vim::{VimInput, VimKeymap};
+use crate::keymap::vim::{MappedDispatch, RecordedDispatch, VimDispatched, VimInput, VimKeymap};
 use crate::keymap::vscode::VscodeKey;
 use vmux_contract::layout::tab::TabHierarchy;
 use vmux_git::RepoInfoCache;
@@ -88,27 +89,28 @@ fn decode_key(
     } else {
         None
     };
-    let (decoded, mode) = match kind {
-        KeymapKind::Vscode => (VscodeKey(&input.input).handle(), core.mode.value),
+    let mut decoded = Vec::new();
+    let mode = match kind {
+        KeymapKind::Vscode => {
+            let _ = VscodeKey::from((&input.input, &mut decoded));
+            core.mode.value
+        }
         KeymapKind::Vim => {
             let parser_ref = candidate.as_mut().unwrap_or(&mut parser);
             let mut vim = VimInput {
                 parser: parser_ref,
                 mode: core.mode.value,
             };
-            let decoded = if vim.parser.replaying {
-                vim.dispatch(&input.input)
-            } else if !vim.parser.mappings.is_empty()
-                && let Some(mapped) = vim.route_through_mappings(&input.input)
+            if vim.parser.replaying {
+                let _ = VimDispatched::from((&mut vim, &input.input, &mut decoded));
+            } else if !bool::from(&vim.parser.mappings)
+                || !MappedDispatch::from((&mut vim, &input.input, &mut decoded)).0
             {
-                mapped
-            } else {
-                vim.record_and_dispatch(&input.input)
-            };
-            (decoded, vim.mode)
+                let _ = RecordedDispatch::from((&mut vim, &input.input, &mut decoded));
+            }
+            vim.mode
         }
     };
-    let mut decoded = decoded;
     let _ = CommandBatch::from((&mut decoded, input.input.repeat));
     if modes
         .single()
@@ -118,7 +120,11 @@ fn decode_key(
     {
         let _ = CommandBatch::from((&mut decoded, blocks, core.cursor_pos().line));
     }
-    if read_only && decoded.iter().any(|command| !command.allowed_in_preview()) {
+    if read_only
+        && decoded
+            .iter()
+            .any(|command| !PreviewAllowed::from(command).0)
+    {
         VimInput {
             parser: &mut parser,
             mode: core.mode.value,
@@ -134,7 +140,7 @@ fn decode_key(
     if mode != core.mode.value
         && !decoded
             .iter()
-            .any(|command| command.handles_mode_transition(mode))
+            .any(|command| HandlesModeTransition::from((command, mode)).0)
     {
         decoded.push(EditCommand::SetMode(mode));
     }
@@ -158,7 +164,7 @@ fn decode_ex(trigger: On<ExInputRequest>, documents: Query<&Revision>, mut comma
         return;
     }
     let document = Some(revision.identity);
-    for command in ExCommand::edits_from_line(&input.line) {
+    for command in ExLineEdits::from(input.line.as_str()).0 {
         commands.trigger(DecodedCommand {
             entity,
             document,
@@ -435,9 +441,10 @@ fn route_effect(trigger: On<DecodedCommand>, mut commands: Commands) {
         EditCommand::FindReferences => commands.trigger(EditorReferencesRequest::from(entity)),
         EditCommand::BeginRename => commands.trigger(EditorRenameRequest::from(entity)),
         EditCommand::TriggerCompletion => commands.trigger(EditorCompletionRequest::from(entity)),
-        EditCommand::OpenFind { forward } => {
-            commands.trigger(FileFindOpenRequest::new(entity, *forward))
-        }
+        EditCommand::OpenFind { forward } => commands.trigger(FileFindOpenRequest {
+            entity,
+            forward: *forward,
+        }),
         EditCommand::OpenCommandLine => {
             commands.write_message(CommandInvocation::new(entity, "browser_open_ex_bar"));
         }

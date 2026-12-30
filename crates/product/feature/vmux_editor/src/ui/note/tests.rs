@@ -367,9 +367,9 @@ fn clicking_another_list_item_uses_its_rendered_text_before_the_edit_overlay_exi
 fn a_blank_source_line_gets_its_own_visual_slot() {
     let blocks = vec![NoteCursor::block(1, 2), NoteCursor::block(4, 5)];
 
-    assert_eq!(NoteCursor::blank_line_slot(&blocks, 0), Some(0));
-    assert_eq!(NoteCursor::blank_line_slot(&blocks, 2), Some(1));
-    assert_eq!(NoteCursor::blank_line_slot(&blocks, 5), Some(2));
-    assert_eq!(NoteCursor::blank_line_slot(&blocks, 1), None);
-    assert_eq!(NoteCursor::blank_line_slot(&blocks, 4), None);
+    assert_eq!(BlankLineSlot::from((blocks.as_slice(), 0)).0, Some(0));
+    assert_eq!(BlankLineSlot::from((blocks.as_slice(), 2)).0, Some(1));
+    assert_eq!(BlankLineSlot::from((blocks.as_slice(), 5)).0, Some(2));
+    assert_eq!(BlankLineSlot::from((blocks.as_slice(), 1)).0, None);
+    assert_eq!(BlankLineSlot::from((blocks.as_slice(), 4)).0, None);
 }

@@ -10,26 +10,34 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
 pub(crate) use commands::{
-    AddCaretRequest, CaretsCollapsed, CompletionInsertRequest, ObjectSelected, OccurrencesSelected,
-    ReshapeRequest, SelectOccurrencesRequest, VerticalCaretAdded,
+    AddCaretRequest, BlockInsertFinished, BlockInsertStarted, CaretsCollapsed, ChangeListNavigated,
+    CompletionInsertRequest, DocumentReshaped, JumpListNavigated, MarkJumped, MarkSet,
+    NumberIncremented, ObjectSelected, OccurrencesSelected, ReshapeRequest,
+    SelectOccurrencesRequest, SelectionSwapped, TextPasted, VerticalCaretAdded,
 };
 pub(super) use commands::{
     BeginBlockInsertRequest, ChangeRequest, CollapseCaretsRequest, CommittedTextRequest,
     FinishBlockInsertRequest, GotoMarkRequest, IncrementRequest, JumpRequest, MarkRequest,
     PasteTextRequest, SelectObjectRequest, SwapSelectionRequest,
 };
+pub(crate) use motion::{
+    CaretMoved, CaretSelected, LinesDeleted, ModeChanged, MoveRequest, RedoApplied, RedoRequest,
+    SearchCleared, SearchSet, SelectRequest, SubstitutionApplied, UndoApplied, UndoRequest,
+    UndoTimeApplied, WordSearched,
+};
 pub(super) use motion::{
     ClearSearchHighlightRequest, DeleteLinesRequest, ModeRequest, SearchRequest, SearchWordRequest,
     SubstituteRequest, UndoTimeRequest, YankLinesRequest,
 };
-pub(crate) use motion::{MoveRequest, RedoRequest, SelectRequest, UndoRequest};
+pub(crate) use text::{
+    BackspaceApplied, CharReplaced, ForwardDeleteApplied, InsertTextRequest, LineOpened,
+    LinesJoined, OperatorRequest, PutApplied, ReplaceTextRequest, TextInserted, TextOvertyped,
+    TextReplaced, WordBackDeleteApplied,
+};
 pub(super) use text::{
     DeleteBackRequest, DeleteForwardRequest, DeleteWordBackRequest, InsertNewlineRequest,
     InsertTabRequest, JoinLinesRequest, OpenLineRequest, OvertypeTextRequest, PutRequest,
     ReplaceCharRequest,
-};
-pub(crate) use text::{
-    InsertTextRequest, LineOpened, LinesJoined, OperatorRequest, ReplaceTextRequest,
 };
 use vmux_contract::layout::tab::TabHierarchy;
 use vmux_ecs::clipboard::Clipboard;
@@ -82,17 +90,23 @@ impl From<(&mut VimKeymap, &str)> for AcceptedTextRecorded {
     fn from((parser, text): (&mut VimKeymap, &str)) -> Self {
         if !parser.replaying {
             if let Some((_, body)) = parser.macro_record.as_mut() {
-                body.push(Recorded::text(text.to_string()));
+                body.push(Recorded::from(text.to_string()));
             }
             if parser.block_insert.is_some() {
                 parser.block_text.push_str(text);
             }
-            parser.pending_change.push(Recorded::text(text.to_string()));
+            parser.pending_change.push(Recorded::from(text.to_string()));
             parser.in_change = true;
         }
         Self
     }
 }
+
+pub(crate) struct VerticalForgotten;
+
+pub(crate) struct OverlappingCaretsMerged;
+
+pub(crate) struct SearchMatchesRefreshed;
 
 struct CaretSweep<'a, 'b, 'c, F> {
     core: &'a mut EditCoreItem<'b, 'c>,
@@ -124,7 +138,7 @@ where
         for index in order {
             core.carets.active = index;
             if sweep.flags & PRESERVES_VERTICAL == 0 {
-                core.forget_vertical();
+                let _ = VerticalForgotten::from(&mut *core);
             }
             let (changed, yank) = (sweep.op)(core);
             outcome.text_changed |= changed;
@@ -135,7 +149,7 @@ where
         core.transaction.in_sweep = false;
         core.transaction.sweep_snapshotted = false;
         core.carets.active = was_active.min(core.carets.selections.len().saturating_sub(1));
-        core.merge_overlapping_carets();
+        let _ = OverlappingCaretsMerged::from(&mut *core);
         outcome.sel_changed = core.carets.selections != before;
         outcome.mode_changed = core.mode.value != before_mode;
         outcome.dirty_changed = core.revision.dirty != before_dirty;

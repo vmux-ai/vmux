@@ -138,7 +138,10 @@ fn delete_line_yanks_linewise_and_put_opens_a_new_line() {
     assert_eq!(Fixture::text_of(&c), "one\nthree\n");
     assert_eq!(
         RegisterLookup::from((&*c.registers, None)).0,
-        Some(&RegisterValue::linewise("two\n"))
+        Some(&RegisterValue {
+            text: "two\n".into(),
+            kind: RegisterKind::Linewise,
+        })
     );
     c.apply(Fixture::put(false));
     assert_eq!(Fixture::text_of(&c), "one\nthree\ntwo\n");
@@ -318,9 +321,13 @@ fn linewise_put_before_inserts_above_the_current_line() {
     let mut c_fixture = Fixture::new("one\ntwo\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.registers
-        .slots
-        .insert(Registers::UNNAMED, RegisterValue::linewise("new\n"));
+    c.registers.slots.insert(
+        Registers::UNNAMED,
+        RegisterValue {
+            text: "new\n".into(),
+            kind: RegisterKind::Linewise,
+        },
+    );
     c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(1, 0))).0);
     c.apply(Fixture::put(true));
     assert_eq!(Fixture::text_of(&c), "one\nnew\ntwo\n");

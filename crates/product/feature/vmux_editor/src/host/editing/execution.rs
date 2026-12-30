@@ -14,7 +14,9 @@ use crate::host::edit::buffer::BufferCoords;
 use crate::host::edit::highlight_cache::HighlightInvalidated;
 use crate::host::editor::{Edit, FileView};
 use crate::host::explorer::{ExplorerState, OutlineRows};
-use crate::host::fold::{FoldIndent, FoldRegionsUpdated, FoldRevealed, FoldState, FoldView};
+use crate::host::fold::{
+    FoldIndent, FoldRegionsUpdated, FoldRevealed, FoldState, FoldView, LineHidden,
+};
 use crate::host::language::LspChangeElapsed;
 use crate::host::markdown::ParsedNote;
 use crate::host::note::NoteSent;
@@ -90,14 +92,14 @@ fn project(
         edit.core.registers.clipboard_shadow.clone_from(&value.text);
     }
     if text_changed {
-        let regions = FoldIndent(&edit.core.buffer.rope).regions();
+        let regions = Vec::from(FoldIndent(&edit.core.buffer.rope));
         let _ = FoldRegionsUpdated::from((&mut *edit.folds, regions));
         edit.sync_fold_view();
     }
     {
         let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
         let caret_line = edit.core.cursor_pos().line;
-        if FoldView::from((&*edit.folds, total)).is_hidden(caret_line) {
+        if LineHidden::from((&FoldView::from((&*edit.folds, total)), caret_line)).0 {
             let _ = FoldRevealed::from((&mut *edit.folds, caret_line));
             edit.sync_fold_view();
             fold_changed = true;

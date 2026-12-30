@@ -137,8 +137,7 @@ impl Session {
 
     fn failure(&self) -> Option<LoadFailure> {
         let buffer = self.app.world().get::<FileBuffer>(self.entity)?;
-        let (reason, _) = LoadFailure::parse(&buffer.language)?;
-        Some(reason)
+        LoadFailure::try_from(buffer.language.as_str()).ok()
     }
 
     fn reopen_with_encoding(&mut self, encoding: FileEncoding) {

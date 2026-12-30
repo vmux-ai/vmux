@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use vmux_contract::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
 use vmux_markdown::DocumentLink;
 
-pub(crate) struct NoteBlockLinkCollector<'a>(pub(crate) &'a mut Vec<(bool, String)>);
+pub(crate) struct NoteBlockLinkCollector<'a>(pub(crate) &'a [NoteBlock]);
 
-impl NoteBlockLinkCollector<'_> {
-    pub(crate) fn collect(blocks: &[NoteBlock]) -> Vec<(bool, String)> {
+impl From<NoteBlockLinkCollector<'_>> for Vec<(bool, String)> {
+    fn from(collector: NoteBlockLinkCollector<'_>) -> Self {
         let mut links = Vec::new();
-        let collector = NoteBlockLinkCollector(&mut links);
-        let mut block_stack: Vec<&NoteBlockKind> = blocks.iter().rev().map(|b| &b.block).collect();
+        let mut block_stack: Vec<&NoteBlockKind> =
+            collector.0.iter().rev().map(|b| &b.block).collect();
         let mut inline_stack: Vec<&NoteInline> = Vec::new();
         while let Some(block) = block_stack.pop() {
             match block {
@@ -49,9 +49,9 @@ impl NoteBlockLinkCollector<'_> {
                         knowledge,
                     } => {
                         if let Some(target) = knowledge {
-                            collector.0.push((true, target.target.clone()));
+                            links.push((true, target.target.clone()));
                         } else if DocumentLink::is_internal_markdown_href(href, false) {
-                            collector.0.push((false, href.clone()));
+                            links.push((false, href.clone()));
                         }
                         inline_stack.extend(children.iter().rev());
                     }
@@ -67,13 +67,16 @@ impl NoteBlockLinkCollector<'_> {
     }
 }
 
-pub(crate) struct NoteBlockLinkApplier<'a>(pub(crate) &'a mut [NoteBlock]);
+pub(crate) struct NoteBlockLinkApplier<'a>(
+    pub(crate) &'a mut [NoteBlock],
+    pub(crate) &'a [(PathBuf, String, Option<u32>, bool)],
+);
 
-impl NoteBlockLinkApplier<'_> {
-    pub(crate) fn apply(self, resolved: &[(PathBuf, String, Option<u32>, bool)]) {
-        let mut iter = resolved.iter();
+impl From<NoteBlockLinkApplier<'_>> for () {
+    fn from(applier: NoteBlockLinkApplier<'_>) -> Self {
+        let mut iter = applier.1.iter();
         let mut block_stack: Vec<&mut NoteBlockKind> =
-            self.0.iter_mut().rev().map(|b| &mut b.block).collect();
+            applier.0.iter_mut().rev().map(|b| &mut b.block).collect();
         let mut inline_stack: Vec<&mut NoteInline> = Vec::new();
         while let Some(block) = block_stack.pop() {
             match block {

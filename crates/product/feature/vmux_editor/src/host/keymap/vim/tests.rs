@@ -53,7 +53,7 @@ impl Fixture {
         let mut world = World::new();
         let entity = world
             .spawn((
-                VimKeymap::with_mappings(specs, leader),
+                VimKeymap::from((specs, leader)),
                 Mode {
                     value: EditMode::Normal,
                 },
@@ -98,15 +98,14 @@ impl Fixture {
                 parser: &mut parser,
                 mode,
             };
-            let commands = if input.parser.replaying {
-                input.dispatch(key)
-            } else if !input.parser.mappings.is_empty()
-                && let Some(cmds) = input.route_through_mappings(key)
+            let mut commands = Vec::new();
+            if input.parser.replaying {
+                let _ = super::VimDispatched::from((&mut input, key, &mut commands));
+            } else if !bool::from(&input.parser.mappings)
+                || !super::MappedDispatch::from((&mut input, key, &mut commands)).0
             {
-                cmds
-            } else {
-                input.record_and_dispatch(key)
-            };
+                let _ = super::RecordedDispatch::from((&mut input, key, &mut commands));
+            }
             (commands, input.mode)
         };
         self.world.get_mut::<Mode>(self.entity).unwrap().value = next;
@@ -119,12 +118,12 @@ impl Fixture {
             return;
         }
         if let Some((_, body)) = parser.macro_record.as_mut() {
-            body.push(Recorded::text(text.to_string()));
+            body.push(Recorded::from(text.to_string()));
         }
         if parser.block_insert.is_some() {
             parser.block_text.push_str(text);
         }
-        parser.pending_change.push(Recorded::text(text.to_string()));
+        parser.pending_change.push(Recorded::from(text.to_string()));
         parser.in_change = true;
     }
 

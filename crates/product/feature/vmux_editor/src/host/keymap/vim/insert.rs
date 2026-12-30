@@ -103,59 +103,72 @@ impl From<&EditCommand> for bool {
     }
 }
 
-impl VimInput<'_> {
-    pub(super) fn insert(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        if self.parser.register_pending {
-            self.parser.register_pending = false;
-            let Some(reg) = Self::single_char(&k.key) else {
-                return vec![];
-            };
-            return vec![Put {
-                before: true,
-                count: 1,
-                register: Some(reg),
-            }];
+#[derive(Clone, Copy)]
+pub(super) struct InsertCommands;
+
+impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for InsertCommands {
+    fn from((input, k, out): (&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)) -> Self {
+        if input.parser.register_pending {
+            input.parser.register_pending = false;
+            if let Some(reg) = VimInput::single_char(&k.key) {
+                out.push(Put {
+                    before: true,
+                    count: 1,
+                    register: Some(reg),
+                });
+            }
+            return Self;
         }
         if k.mods.ctrl && !k.mods.meta && !k.mods.alt {
-            return match k.key.to_ascii_lowercase().as_str() {
-                "r" => {
-                    self.parser.register_pending = true;
-                    vec![]
-                }
+            match k.key.to_ascii_lowercase().as_str() {
+                "r" => input.parser.register_pending = true,
                 "o" => {
-                    self.mode = EditMode::Normal;
-                    self.parser.insert_after_next = true;
-                    vec![SetMode(EditMode::Normal)]
+                    input.mode = EditMode::Normal;
+                    input.parser.insert_after_next = true;
+                    out.push(SetMode(EditMode::Normal));
                 }
-                _ => EditCommand::try_from((&mut *self.parser, k))
-                    .map(|cmd| vec![cmd])
-                    .unwrap_or_default(),
-            };
+                _ => {
+                    if let Ok(cmd) = EditCommand::try_from((&mut *input.parser, k)) {
+                        out.push(cmd);
+                    }
+                }
+            }
+            return Self;
         }
-        if let Ok(cmd) = EditCommand::try_from((&mut *self.parser, k)) {
-            return vec![cmd];
+        if let Ok(cmd) = EditCommand::try_from((&mut *input.parser, k)) {
+            out.push(cmd);
+            return Self;
         }
         if k.key == "Escape" {
-            return self.exit_insert();
+            let _ = InsertExited::from((input, out));
         }
-        vec![]
+        Self
     }
+}
 
-    pub(super) fn exit_insert(&mut self) -> Vec<EditCommand> {
-        self.mode = EditMode::Normal;
-        let mut cmds = Vec::new();
-        if self.parser.block_insert.take().is_some() {
-            cmds.push(FinishBlockInsert {
-                text: mem::take(&mut self.parser.block_text),
+#[derive(Clone, Copy)]
+pub(super) struct InsertExited;
+
+impl From<(&mut VimInput<'_>, &mut Vec<EditCommand>)> for InsertExited {
+    fn from((input, out): (&mut VimInput<'_>, &mut Vec<EditCommand>)) -> Self {
+        input.mode = EditMode::Normal;
+        if input.parser.block_insert.take().is_some() {
+            out.push(FinishBlockInsert {
+                text: mem::take(&mut input.parser.block_text),
             });
         }
-        cmds.push(Move(Motion::LeftBounded));
-        cmds.push(SetMode(EditMode::Normal));
-        cmds
+        out.push(Move(Motion::LeftBounded));
+        out.push(SetMode(EditMode::Normal));
+        Self
     }
+}
 
-    pub(crate) fn record_and_dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        let p = &*self.parser;
+#[derive(Clone, Copy)]
+pub(crate) struct RecordedDispatch;
+
+impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for RecordedDispatch {
+    fn from((input, k, out): (&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)) -> Self {
+        let p = &*input.parser;
         let at_command_start = p.pending_op.is_none()
             && p.pending_object.is_none()
             && p.pending_find.is_none()
@@ -170,33 +183,34 @@ impl VimInput<'_> {
             && !k.mods.ctrl
             && !k.mods.alt
             && !k.mods.meta
-            && self.mode == EditMode::Normal
+            && input.mode == EditMode::Normal
             && at_command_start;
-        if let Some((_, body)) = self.parser.macro_record.as_mut()
+        if let Some((_, body)) = input.parser.macro_record.as_mut()
             && !stops_recording
         {
             body.push(Recorded::from(k.clone()));
         }
-        let repeating = k.key == "." && self.mode == EditMode::Normal && at_command_start;
+        let repeating = k.key == "." && input.mode == EditMode::Normal && at_command_start;
         if !repeating {
-            self.parser.pending_change.push(Recorded::from(k.clone()));
+            input.parser.pending_change.push(Recorded::from(k.clone()));
         }
-        let cmds = self.dispatch(k);
+        let start = out.len();
+        let _ = VimDispatched::from((&mut *input, k, &mut *out));
         if repeating {
-            self.parser.pending_change.clear();
-            return cmds;
+            input.parser.pending_change.clear();
+            return Self;
         }
-        if cmds.iter().any(bool::from) {
-            self.parser.in_change = true;
+        if out[start..].iter().any(bool::from) {
+            input.parser.in_change = true;
         }
-        if self.parser.in_change {
-            if self.mode == EditMode::Normal {
-                self.parser.last_change = mem::take(&mut self.parser.pending_change);
-                self.parser.in_change = false;
+        if input.parser.in_change {
+            if input.mode == EditMode::Normal {
+                input.parser.last_change = mem::take(&mut input.parser.pending_change);
+                input.parser.in_change = false;
             }
-        } else if self.mode == EditMode::Normal && self.is_idle() {
-            self.parser.pending_change.clear();
+        } else if input.mode == EditMode::Normal && VimIdle::from(&*input).0 {
+            input.parser.pending_change.clear();
         }
-        cmds
+        Self
     }
 }

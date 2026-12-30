@@ -149,58 +149,59 @@ impl<'a> From<(Option<&'a str>, &'a Path)> for IsCurrentCheckout {
 #[derive(Component, Clone, Copy)]
 #[component(storage = "SparseSet")]
 pub(super) struct PendingGoto {
-    line: u32,
-    utf16_col: u32,
-    select_end_col: Option<u32>,
+    pub(super) line: u32,
+    pub(super) utf16_col: u32,
+    pub(super) select_end_col: Option<u32>,
 }
 
+#[cfg(test)]
 impl PendingGoto {
-    #[cfg(test)]
     pub(super) fn line(&self) -> u32 {
         self.line
     }
+}
 
-    pub(super) fn from_url(url: &str) -> Option<Self> {
-        let body = url.split_once('#')?.1.strip_prefix('L')?;
+impl TryFrom<&str> for PendingGoto {
+    type Error = ();
+
+    fn try_from(url: &str) -> Result<Self, Self::Error> {
+        let body = url
+            .split_once('#')
+            .ok_or(())?
+            .1
+            .strip_prefix('L')
+            .ok_or(())?;
         let (line, selection) = match body.split_once(':') {
             Some((line, selection)) => (line, Some(selection)),
             None => (body, None),
         };
-        let line = line.parse::<u32>().ok()?.saturating_sub(1);
+        let line = line.parse::<u32>().map_err(|_| ())?.saturating_sub(1);
         let (utf16_col, select_end_col) = match selection.and_then(|value| value.split_once('-')) {
             Some((start, end)) => (start.parse().unwrap_or(0), end.parse::<u32>().ok()),
             None => (0, None),
         };
-        Some(Self {
+        Ok(Self {
             line,
             utf16_col,
             select_end_col,
         })
     }
-
-    pub(super) fn selection(line: u32, utf16_col: u32, select_end_col: u32) -> Self {
-        Self {
-            line,
-            utf16_col,
-            select_end_col: Some(select_end_col),
-        }
-    }
 }
 
 struct FileVisit<'a>(&'a Path);
 
-impl FileVisit<'_> {
-    fn request(self) -> Option<RecordVisitRequest> {
-        if !self.0.is_file() {
+impl From<FileVisit<'_>> for Option<RecordVisitRequest> {
+    fn from(visit: FileVisit<'_>) -> Self {
+        if !visit.0.is_file() {
             return None;
         }
-        let title = self
+        let title = visit
             .0
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| self.0.to_string_lossy().to_string());
+            .unwrap_or_else(|| visit.0.to_string_lossy().to_string());
         Some(RecordVisitRequest {
-            url: vmux_path::FileUrl::from_path(self.0, None, None, None),
+            url: vmux_path::FileUrl::from_path(visit.0, None, None, None),
             title,
         })
     }
@@ -395,18 +396,18 @@ mod tests {
 
     #[test]
     fn goto_fragment_carries_line_and_selection() {
-        let goto = PendingGoto::from_url("file:///a/b.rs#L10").unwrap();
+        let goto = PendingGoto::try_from("file:///a/b.rs#L10").unwrap();
         assert_eq!(
             (goto.line, goto.utf16_col, goto.select_end_col),
             (9, 0, None)
         );
-        let goto = PendingGoto::from_url("file:///a/b.rs#L10:5-12").unwrap();
+        let goto = PendingGoto::try_from("file:///a/b.rs#L10:5-12").unwrap();
         assert_eq!(
             (goto.line, goto.utf16_col, goto.select_end_col),
             (9, 5, Some(12))
         );
-        assert!(PendingGoto::from_url("file:///a/b.rs").is_none());
-        assert!(PendingGoto::from_url("file:///a/b.rs#x").is_none());
+        assert!(PendingGoto::try_from("file:///a/b.rs").is_err());
+        assert!(PendingGoto::try_from("file:///a/b.rs#x").is_err());
     }
 
     #[test]

@@ -29,15 +29,6 @@ impl From<&str> for RegisterValue {
     }
 }
 
-impl RegisterValue {
-    pub fn linewise(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            kind: RegisterKind::Linewise,
-        }
-    }
-}
-
 #[derive(bevy_ecs::prelude::Component, Default)]
 pub struct Registers {
     pub slots: BTreeMap<char, RegisterValue>,
@@ -159,8 +150,22 @@ mod tests {
     #[test]
     fn linewise_delete_shifts_the_numbered_ring() {
         let mut r = Registers::default();
-        let _ = RegisterDelete::from((&mut r, None, RegisterValue::linewise("first\n")));
-        let _ = RegisterDelete::from((&mut r, None, RegisterValue::linewise("second\n")));
+        let _ = RegisterDelete::from((
+            &mut r,
+            None,
+            RegisterValue {
+                text: "first\n".into(),
+                kind: RegisterKind::Linewise,
+            },
+        ));
+        let _ = RegisterDelete::from((
+            &mut r,
+            None,
+            RegisterValue {
+                text: "second\n".into(),
+                kind: RegisterKind::Linewise,
+            },
+        ));
         assert_eq!(
             RegisterLookup::from((&r, Some('1'))).0.unwrap().text,
             "second\n"

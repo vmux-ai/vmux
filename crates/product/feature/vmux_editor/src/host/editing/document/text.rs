@@ -3,7 +3,28 @@ use bevy_ecs::prelude::*;
 
 use super::{ApplyDocumentEdit, CLIPBOARD_REGISTER, NONE, PER_CARET};
 use crate::edit::core::EditCoreItem;
-use crate::edit::{Operator, Target};
+use crate::edit::{EditOutcome, Operator, RegisterValue, Target};
+
+#[derive(Clone, Copy)]
+pub(crate) struct TextInserted(pub(crate) bool);
+
+pub(crate) struct TextOvertyped(pub(crate) (bool, Option<RegisterValue>));
+
+#[derive(Clone, Copy)]
+pub(crate) struct TextReplaced(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct BackspaceApplied(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct ForwardDeleteApplied(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct WordBackDeleteApplied(pub(crate) bool);
+
+pub(crate) struct PutApplied(pub(crate) (bool, Option<RegisterValue>));
+
+pub(crate) struct CharReplaced(pub(crate) (bool, Option<RegisterValue>));
 
 pub(super) struct TextPlugin;
 
@@ -138,7 +159,9 @@ fn on_insert(trigger: On<InsertTextRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.insert(text.clone()),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (TextInserted::from((core, text.as_str())).0, None)
+        },
     });
 }
 
@@ -150,7 +173,7 @@ fn on_overtype(trigger: On<OvertypeTextRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.overtype(text.clone()),
+        op: move |core: &mut EditCoreItem<'_, '_>| TextOvertyped::from((core, text.as_str())).0,
     });
 }
 
@@ -162,7 +185,9 @@ fn on_replace(trigger: On<ReplaceTextRequest>, mut commands: Commands) {
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.replace(text.clone()),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (TextReplaced::from((core, text.as_str())).0, None)
+        },
     });
 }
 
@@ -172,7 +197,7 @@ fn on_insert_newline(trigger: On<InsertNewlineRequest>, mut commands: Commands) 
         document: trigger.event().document,
         flags: PER_CARET,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.newline(),
+        op: |core: &mut EditCoreItem<'_, '_>| (TextInserted::from((core, "\n")).0, None),
     });
 }
 
@@ -182,7 +207,7 @@ fn on_insert_tab(trigger: On<InsertTabRequest>, mut commands: Commands) {
         document: trigger.event().document,
         flags: PER_CARET,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.tab(),
+        op: |core: &mut EditCoreItem<'_, '_>| (TextInserted::from((core, "\t")).0, None),
     });
 }
 
@@ -192,7 +217,7 @@ fn on_delete_back(trigger: On<DeleteBackRequest>, mut commands: Commands) {
         document: trigger.event().document,
         flags: PER_CARET,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.backspace(),
+        op: |core: &mut EditCoreItem<'_, '_>| (BackspaceApplied::from(core).0, None),
     });
 }
 
@@ -202,7 +227,7 @@ fn on_delete_forward(trigger: On<DeleteForwardRequest>, mut commands: Commands) 
         document: trigger.event().document,
         flags: PER_CARET,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.delete_forward(),
+        op: |core: &mut EditCoreItem<'_, '_>| (ForwardDeleteApplied::from(core).0, None),
     });
 }
 
@@ -212,7 +237,7 @@ fn on_delete_word_back(trigger: On<DeleteWordBackRequest>, mut commands: Command
         document: trigger.event().document,
         flags: PER_CARET,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.delete_word_back(),
+        op: |core: &mut EditCoreItem<'_, '_>| (WordBackDeleteApplied::from(core).0, None),
     });
 }
 
@@ -224,7 +249,10 @@ fn on_operator(trigger: On<OperatorRequest>, mut commands: Commands) {
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.operate(operator, target, register),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            let outcome = EditOutcome::from((core, operator, target, register));
+            (outcome.text_changed, outcome.yank)
+        },
     });
 }
 
@@ -236,7 +264,9 @@ fn on_put(trigger: On<PutRequest>, mut commands: Commands) {
         document: event.document,
         flags: CLIPBOARD_REGISTER,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.put(before, count, register),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            PutApplied::from((core, before, count, register)).0
+        },
     });
 }
 
@@ -248,7 +278,7 @@ fn on_replace_char(trigger: On<ReplaceCharRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.replace_char(ch, count),
+        op: move |core: &mut EditCoreItem<'_, '_>| CharReplaced::from((core, ch, count)).0,
     });
 }
 

@@ -83,9 +83,9 @@ impl From<Motion> for MotionKind {
     }
 }
 
-impl Motion {
-    pub fn collapse_to_start(self) -> Option<bool> {
-        Some(match self {
+impl From<Motion> for Option<bool> {
+    fn from(motion: Motion) -> Self {
+        Some(match motion {
             Motion::Left
             | Motion::LeftBounded
             | Motion::Up
@@ -118,10 +118,12 @@ impl Motion {
             _ => return None,
         })
     }
+}
 
-    pub fn is_jump(self) -> bool {
+impl From<Motion> for bool {
+    fn from(motion: Motion) -> Self {
         matches!(
-            self,
+            motion,
             Motion::DocStart
                 | Motion::DocEnd
                 | Motion::GotoLine(_)
@@ -266,49 +268,59 @@ pub enum EditCommand {
     AddCaretVertically(VerticalDirection),
 }
 
-impl EditCommand {
-    pub(crate) fn allowed_in_preview(&self) -> bool {
-        matches!(
-            self,
-            Self::Move(_)
-                | Self::Select(_)
-                | Self::SelectTextObject(_)
-                | Self::SwapSelectionEnds
-                | Self::SetSearch { .. }
-                | Self::SearchWord { .. }
-                | Self::OpenFind { .. }
-                | Self::ClearSearchHighlight
-                | Self::SetMark(_)
-                | Self::GotoMark { .. }
-                | Self::JumpList { .. }
-                | Self::ChangeList { .. }
-                | Self::ScrollViewport(_)
-                | Self::ScrollCursorTo(_)
-                | Self::SetMode(_)
-                | Self::GotoDefinition
-                | Self::FindReferences
-                | Self::Hover
-                | Self::FoldToggle
-                | Self::FoldOpen
-                | Self::FoldClose
-                | Self::Op {
+#[derive(Clone, Copy)]
+pub(crate) struct PreviewAllowed(pub(crate) bool);
+
+impl From<&EditCommand> for PreviewAllowed {
+    fn from(command: &EditCommand) -> Self {
+        Self(matches!(
+            command,
+            EditCommand::Move(_)
+                | EditCommand::Select(_)
+                | EditCommand::SelectTextObject(_)
+                | EditCommand::SwapSelectionEnds
+                | EditCommand::SetSearch { .. }
+                | EditCommand::SearchWord { .. }
+                | EditCommand::OpenFind { .. }
+                | EditCommand::ClearSearchHighlight
+                | EditCommand::SetMark(_)
+                | EditCommand::GotoMark { .. }
+                | EditCommand::JumpList { .. }
+                | EditCommand::ChangeList { .. }
+                | EditCommand::ScrollViewport(_)
+                | EditCommand::ScrollCursorTo(_)
+                | EditCommand::SetMode(_)
+                | EditCommand::GotoDefinition
+                | EditCommand::FindReferences
+                | EditCommand::Hover
+                | EditCommand::FoldToggle
+                | EditCommand::FoldOpen
+                | EditCommand::FoldClose
+                | EditCommand::Op {
                     operator: Operator::Yank,
                     ..
                 }
-                | Self::ExYank(_)
-        )
+                | EditCommand::ExYank(_)
+        ))
     }
+}
 
-    pub(crate) fn handles_mode_transition(&self, mode: EditMode) -> bool {
-        matches!(self, Self::SetMode(value) if *value == mode)
-            || (mode == EditMode::Insert
-                && matches!(
-                    self,
-                    Self::Op {
-                        operator: Operator::Change,
-                        ..
-                    }
-                ))
+#[derive(Clone, Copy)]
+pub(crate) struct HandlesModeTransition(pub(crate) bool);
+
+impl From<(&EditCommand, EditMode)> for HandlesModeTransition {
+    fn from((command, mode): (&EditCommand, EditMode)) -> Self {
+        Self(
+            matches!(command, EditCommand::SetMode(value) if *value == mode)
+                || (mode == EditMode::Insert
+                    && matches!(
+                        command,
+                        EditCommand::Op {
+                            operator: Operator::Change,
+                            ..
+                        }
+                    )),
+        )
     }
 }
 
@@ -318,23 +330,27 @@ pub enum VerticalDirection {
     Down,
 }
 
-impl EditCommand {
-    pub fn is_per_caret(&self) -> bool {
-        matches!(
-            self,
-            Self::Move(_)
-                | Self::Select(_)
-                | Self::InsertText(_)
-                | Self::OvertypeText(_)
-                | Self::InsertNewline
-                | Self::InsertTab
-                | Self::DeleteBack
-                | Self::DeleteForward
-                | Self::DeleteWordBack
-                | Self::ReplaceChar { .. }
-                | Self::SelectTextObject(_)
-                | Self::SwapSelectionEnds
-        )
+#[cfg(test)]
+pub(crate) struct IsPerCaret(pub(crate) bool);
+
+#[cfg(test)]
+impl From<&EditCommand> for IsPerCaret {
+    fn from(command: &EditCommand) -> Self {
+        Self(matches!(
+            command,
+            EditCommand::Move(_)
+                | EditCommand::Select(_)
+                | EditCommand::InsertText(_)
+                | EditCommand::OvertypeText(_)
+                | EditCommand::InsertNewline
+                | EditCommand::InsertTab
+                | EditCommand::DeleteBack
+                | EditCommand::DeleteForward
+                | EditCommand::DeleteWordBack
+                | EditCommand::ReplaceChar { .. }
+                | EditCommand::SelectTextObject(_)
+                | EditCommand::SwapSelectionEnds
+        ))
     }
 }
 

@@ -59,7 +59,7 @@ fn file_open(
 ) {
     let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
-    if let Some(visit) = FileVisit(&path).request() {
+    if let Some(visit) = Option::<RecordVisitRequest>::from(FileVisit(&path)) {
         visits.write(visit);
     }
     commands.trigger(FileNavigateRequest::new(entity, path, 0));
@@ -234,7 +234,7 @@ fn knowledge_link_open(
     if let Some(line) = request.line {
         commands.entity(entity).insert(NoteRevealLine(line));
     }
-    if let Some(visit) = FileVisit(&path).request() {
+    if let Some(visit) = Option::<RecordVisitRequest>::from(FileVisit(&path)) {
         visits.write(visit);
     }
     goto.write(LspGoto {
@@ -278,7 +278,7 @@ fn knowledge_note_created(
     if let Some(line) = event.line {
         commands.entity(entity).insert(NoteRevealLine(line));
     }
-    if let Some(visit) = FileVisit(&path).request() {
+    if let Some(visit) = Option::<RecordVisitRequest>::from(FileVisit(&path)) {
         visits.write(visit);
     }
     goto.write(LspGoto {

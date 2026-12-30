@@ -88,11 +88,10 @@ pub(super) fn WorkspaceTextPane(
                     return;
                 }
                 if !editor_dragging()
-                    && (PointerDrag {
+                    && bool::from(PointerDrag {
                         origin,
                         current: (at.x as i32, at.y as i32),
                     })
-                    .started()
                 {
                     editor_dragging.set(true);
                 }
@@ -325,7 +324,7 @@ pub(super) fn WorkspaceTextPane(
                             if ws.keys.offer(&e) {
                                 return;
                             }
-                            let _ = EditorInput(document_revision).forward_key(&e, (ws.cn.ed_mode)());
+                            let _ = bool::from(EditorInput(document_revision, &e, (ws.cn.ed_mode)()));
                         },
                     }
                     {

@@ -69,7 +69,9 @@ impl From<(&str, bool, &Path)> for ResolvedPageUrl {
         };
         let knowledge = KNOWLEDGE_PAGE_URL.trim_end_matches('/');
         Self(
-            if CodeLanding(clean).is_root() || restored || clean.trim_end_matches('/') == knowledge
+            if CodeLanding::from(clean).is_root
+                || restored
+                || clean.trim_end_matches('/') == knowledge
             {
                 FileViewPath(path).url()
             } else if let Some(fragment) = fragment
@@ -184,25 +186,25 @@ fn resolve_file_target(
             continue;
         }
         let knowledge_landing = (task.url.trim_end_matches('/') == knowledge_url)
-            .then(|| KnowledgeLanding(&knowledge_root).select(visits.iter()))
+            .then(|| Option::<PathBuf>::from(KnowledgeLanding(&knowledge_root, visits.iter())))
             .flatten();
-        let landing = CodeLanding(&task.url);
+        let landing = CodeLanding::from(task.url.as_str());
         let file_landing = landing
-            .is_root()
+            .is_root
             .then(|| workspace.directory(task.stack))
             .flatten()
-            .map(|dir| CodeDirectory(&dir).select());
-        let Some(target) = FilePageTarget::resolve(
-            &task.url,
+            .map(|dir| PathBuf::from(CodeDirectory(&dir)));
+        let Ok(target) = FilePageTarget::try_from((
+            task.url.as_str(),
             projects
                 .single()
                 .map_err(ProjectsRootError::from)
                 .and_then(|item| item.path())
                 .map_err(|e| e.to_string()),
-            &knowledge_root,
+            knowledge_root.as_path(),
             knowledge_landing.as_deref(),
             file_landing.as_deref(),
-        ) else {
+        )) else {
             continue;
         };
         let Some(resolved_path) = target.path else {
@@ -211,7 +213,7 @@ fn resolve_file_target(
             });
             continue;
         };
-        let path = if landing.requested() {
+        let path = if landing.requested {
             resolved_path
         } else {
             restored
@@ -249,7 +251,7 @@ fn resolve_file_target(
             workspace: workspace_kind,
             page_url,
         });
-        if let Some(pending) = PendingGoto::from_url(&task.url) {
+        if let Ok(pending) = PendingGoto::try_from(task.url.as_str()) {
             task_entity.insert(pending);
         }
     }
@@ -361,26 +363,29 @@ fn open_resolved_file(
 }
 
 #[derive(Clone, Copy)]
-struct CodeLanding<'a>(&'a str);
+struct CodeLanding {
+    is_root: bool,
+    requested: bool,
+}
 
-impl CodeLanding<'_> {
-    fn is_root(self) -> bool {
-        vmux_path::NavigationText::new(self.0).native_root() == Some("file://")
-    }
-
-    fn requested(self) -> bool {
-        url::Url::parse(self.0).is_ok_and(|url| {
-            url.query_pairs()
-                .any(|(key, value)| key == "vmux-entry" && value == "1")
-        })
+impl From<&str> for CodeLanding {
+    fn from(url: &str) -> Self {
+        Self {
+            is_root: vmux_path::NavigationText::new(url).native_root() == Some("file://"),
+            requested: url::Url::parse(url).is_ok_and(|parsed| {
+                parsed
+                    .query_pairs()
+                    .any(|(key, value)| key == "vmux-entry" && value == "1")
+            }),
+        }
     }
 }
 
 #[derive(Clone, Copy)]
 struct CodeDirectory<'a>(&'a Path);
 
-impl CodeDirectory<'_> {
-    fn select(self) -> PathBuf {
+impl From<CodeDirectory<'_>> for PathBuf {
+    fn from(directory: CodeDirectory<'_>) -> Self {
         for entry in [
             "README.md",
             "readme.md",
@@ -400,35 +405,34 @@ impl CodeDirectory<'_> {
             "main.go",
             "index.html",
         ] {
-            let path = self.0.join(entry);
+            let path = directory.0.join(entry);
             if path.is_file() {
                 return path;
             }
         }
-        self.0.to_path_buf()
+        directory.0.to_path_buf()
     }
 }
 
-#[derive(Clone, Copy)]
-struct KnowledgeLanding<'a>(&'a Path);
+struct KnowledgeLanding<'a, I>(&'a Path, I);
 
-impl KnowledgeLanding<'_> {
-    fn select<'a>(
-        self,
-        visits: impl Iterator<Item = (&'a PageMetadata, &'a LastVisitedAt)>,
-    ) -> Option<PathBuf> {
+impl<'a, I> From<KnowledgeLanding<'a, I>> for Option<PathBuf>
+where
+    I: Iterator<Item = (&'a PageMetadata, &'a LastVisitedAt)>,
+{
+    fn from(landing: KnowledgeLanding<'a, I>) -> Self {
         let is_note = |path: &Path| {
             path.extension()
                 .and_then(|extension| extension.to_str())
                 .is_some_and(|extension| matches!(extension, "md" | "markdown" | "mdx"))
         };
         let mut recent = None;
-        for (metadata, visited) in visits {
+        for (metadata, visited) in landing.1 {
             let Some(path) = vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path())
             else {
                 continue;
             };
-            if !path.starts_with(self.0) || !path.is_file() || !is_note(&path) {
+            if !path.starts_with(landing.0) || !path.is_file() || !is_note(&path) {
                 continue;
             }
             if recent
@@ -441,7 +445,7 @@ impl KnowledgeLanding<'_> {
         if let Some((path, _)) = recent {
             return Some(path);
         }
-        let welcome = self.0.join("welcome.md");
+        let welcome = landing.0.join("welcome.md");
         if welcome.is_file() {
             return Some(welcome);
         }
@@ -450,6 +454,6 @@ impl KnowledgeLanding<'_> {
             max_entries: None,
             ..FileWalkConfig::default()
         }
-        .find_first(self.0, |path, is_dir| !is_dir && is_note(path))
+        .find_first(landing.0, |path, is_dir| !is_dir && is_note(path))
     }
 }

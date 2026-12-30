@@ -32,7 +32,7 @@ mod tests;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct NoteCursor {
-    active: Memo<Option<u32>>,
+    pub(super) active: Memo<Option<u32>>,
     editing: Memo<bool>,
     edit_line: Memo<Option<u32>>,
     revision: Memo<u64>,
@@ -99,66 +99,6 @@ impl NoteCursor {
         }
     }
 
-    pub(super) fn place_nearest(self, blocks: Vec<NoteBlock>, at: ClientPoint, extend: bool) {
-        let rev = self.generation;
-        spawn(async move {
-            let elements = self
-                .mounted
-                .peek()
-                .iter()
-                .map(|(index, element)| (*index, Rc::clone(element)))
-                .collect::<Vec<_>>();
-            let mut low = 0;
-            let mut high = elements.len();
-            let mut nearest = None;
-            let mut distance = f64::INFINITY;
-            while low < high {
-                let middle = (low + high) / 2;
-                let (index, element) = &elements[middle];
-                let Ok(rect) = element.get_client_rect().await else {
-                    break;
-                };
-                let top = rect.origin.y;
-                let bottom = top + rect.size.height;
-                let delta = (top - at.y).max(at.y - bottom).max(0.0);
-                if delta < distance {
-                    distance = delta;
-                    nearest = Some((*index, rect));
-                }
-                if at.y < top {
-                    high = middle;
-                } else if at.y > bottom {
-                    low = middle + 1;
-                } else {
-                    break;
-                }
-            }
-            if !self.revision.try_read().is_ok_and(|cur| *cur == rev) {
-                return;
-            }
-            let Some((index, rect)) = nearest else {
-                return;
-            };
-            let Some(block) = blocks.get(index) else {
-                return;
-            };
-            let point = ClientPoint::new(
-                at.x.clamp(rect.origin.x, rect.origin.x + rect.size.width.max(1.0)),
-                at.y.clamp(rect.origin.y, rect.origin.y + rect.size.height.max(1.0)),
-            );
-            if self.editing() && self.active() == Some(index as u32) {
-                self.edit();
-                self.place_block(index, block.start_line, block.source.clone(), point);
-            } else {
-                self.place_rendered(index, block.start_line, block.source.clone(), point, extend);
-            }
-        });
-    }
-
-    pub(super) fn active(self) -> Option<u32> {
-        (self.active)()
-    }
-
     pub(super) fn editing(self) -> bool {
         (self.editing)()
     }
@@ -223,20 +163,93 @@ impl NoteCursor {
             .or_else(|| blocks.iter().rposition(|block| block.start_line <= line))
             .or_else(|| (!blocks.is_empty()).then_some(0))
     }
+}
 
-    pub(super) fn blank_line_slot(blocks: &[NoteBlock], line: u32) -> Option<usize> {
+pub(super) struct NearestBlockPlacement {
+    pub(super) cursor: NoteCursor,
+    pub(super) blocks: Vec<NoteBlock>,
+    pub(super) at: ClientPoint,
+    pub(super) extend: bool,
+}
+
+impl From<NearestBlockPlacement> for () {
+    fn from(placement: NearestBlockPlacement) -> Self {
+        let cursor = placement.cursor;
+        let blocks = placement.blocks;
+        let at = placement.at;
+        let extend = placement.extend;
+        let rev = cursor.generation;
+        spawn(async move {
+            let elements = cursor
+                .mounted
+                .peek()
+                .iter()
+                .map(|(index, element)| (*index, Rc::clone(element)))
+                .collect::<Vec<_>>();
+            let mut low = 0;
+            let mut high = elements.len();
+            let mut nearest = None;
+            let mut distance = f64::INFINITY;
+            while low < high {
+                let middle = (low + high) / 2;
+                let (index, element) = &elements[middle];
+                let Ok(rect) = element.get_client_rect().await else {
+                    break;
+                };
+                let top = rect.origin.y;
+                let bottom = top + rect.size.height;
+                let delta = (top - at.y).max(at.y - bottom).max(0.0);
+                if delta < distance {
+                    distance = delta;
+                    nearest = Some((*index, rect));
+                }
+                if at.y < top {
+                    high = middle;
+                } else if at.y > bottom {
+                    low = middle + 1;
+                } else {
+                    break;
+                }
+            }
+            if !cursor.revision.try_read().is_ok_and(|cur| *cur == rev) {
+                return;
+            }
+            let Some((index, rect)) = nearest else {
+                return;
+            };
+            let Some(block) = blocks.get(index) else {
+                return;
+            };
+            let point = ClientPoint::new(
+                at.x.clamp(rect.origin.x, rect.origin.x + rect.size.width.max(1.0)),
+                at.y.clamp(rect.origin.y, rect.origin.y + rect.size.height.max(1.0)),
+            );
+            if cursor.editing() && (cursor.active)() == Some(index as u32) {
+                cursor.edit();
+                cursor.place_block(index, block.start_line, block.source.clone(), point);
+            } else {
+                cursor.place_rendered(index, block.start_line, block.source.clone(), point, extend);
+            }
+        });
+    }
+}
+
+pub(super) struct BlankLineSlot(pub(super) Option<usize>);
+
+impl From<(&[NoteBlock], u32)> for BlankLineSlot {
+    fn from((blocks, line): (&[NoteBlock], u32)) -> Self {
         if blocks
             .iter()
             .any(|block| block.start_line <= line && line < block.end_line)
         {
-            return None;
+            return Self(None);
         }
-        Some(
+        Self(Some(
             blocks
                 .iter()
                 .position(|block| line < block.start_line)
                 .unwrap_or(blocks.len()),
-        )
+        ))
     }
 }
 
@@ -395,13 +408,29 @@ impl NoteSourceChunk {
         }
     }
 
-    fn note_source_chunks(
-        source: &[char],
-        start: u32,
-        end: u32,
-        caret: u32,
-        selections: &[(u32, u32)],
-    ) -> Vec<NoteSourceChunk> {
+    fn note_block_diff_marker(
+        markers: &HashMap<u32, GitLineStatus>,
+        start_line: u32,
+        end_line: u32,
+    ) -> Option<GitLineStatus> {
+        let priority = |marker| match marker {
+            GitLineStatus::Staged => 0,
+            GitLineStatus::Deleted => 1,
+            GitLineStatus::Added => 2,
+            GitLineStatus::Modified => 3,
+        };
+        (start_line..=end_line)
+            .filter_map(|line| markers.get(&(line + 1)).copied())
+            .max_by_key(|marker| priority(*marker))
+    }
+}
+
+struct NoteSourceChunks(Vec<NoteSourceChunk>);
+
+impl From<(&[char], u32, u32, u32, &[(u32, u32)])> for NoteSourceChunks {
+    fn from(
+        (source, start, end, caret, selections): (&[char], u32, u32, u32, &[(u32, u32)]),
+    ) -> Self {
         let mut boundaries = vec![start, end];
         if start <= caret && caret < end {
             boundaries.push(caret);
@@ -430,22 +459,6 @@ impl NoteSourceChunk {
                 caret_before: caret == chunk_start,
             });
         }
-        chunks
-    }
-
-    fn note_block_diff_marker(
-        markers: &HashMap<u32, GitLineStatus>,
-        start_line: u32,
-        end_line: u32,
-    ) -> Option<GitLineStatus> {
-        let priority = |marker| match marker {
-            GitLineStatus::Staged => 0,
-            GitLineStatus::Deleted => 1,
-            GitLineStatus::Added => 2,
-            GitLineStatus::Modified => 3,
-        };
-        (start_line..=end_line)
-            .filter_map(|line| markers.get(&(line + 1)).copied())
-            .max_by_key(|marker| priority(*marker))
+        Self(chunks)
     }
 }

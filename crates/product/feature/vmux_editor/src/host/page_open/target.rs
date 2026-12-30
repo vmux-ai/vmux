@@ -88,39 +88,52 @@ pub(super) struct FilePageTarget {
     pub(super) error: String,
 }
 
-impl FilePageTarget {
-    pub(super) fn resolve(
-        url: &str,
-        projects: Result<&Path, String>,
-        knowledge_root: &Path,
-        knowledge_landing: Option<&Path>,
-        file_landing: Option<&Path>,
-    ) -> Option<Self> {
+impl
+    TryFrom<(
+        &str,
+        Result<&Path, String>,
+        &Path,
+        Option<&Path>,
+        Option<&Path>,
+    )> for FilePageTarget
+{
+    type Error = ();
+
+    fn try_from(
+        (url, projects, knowledge_root, knowledge_landing, file_landing): (
+            &str,
+            Result<&Path, String>,
+            &Path,
+            Option<&Path>,
+            Option<&Path>,
+        ),
+    ) -> Result<Self, Self::Error> {
         if url.trim_end_matches('/') == KNOWLEDGE_PAGE_URL.trim_end_matches('/') {
-            return Some(Self {
+            return Ok(Self {
                 path: Some(knowledge_landing.unwrap_or(knowledge_root).to_path_buf()),
                 error: String::new(),
             });
         }
         if url.starts_with("vmux://pdf") {
-            return Some(Self::from((
+            return Ok(Self::from((
                 PdfPageTarget(url),
                 projects,
                 knowledge_root,
                 file_landing,
             )));
         }
-        if !url.starts_with("file:") && !CodeLanding(url).is_root() {
-            return None;
+        let landing = CodeLanding::from(url);
+        if !url.starts_with("file:") && !landing.is_root {
+            return Err(());
         }
-        if CodeLanding(url).is_root() {
+        if landing.is_root {
             if let Some(path) = file_landing {
-                return Some(Self {
+                return Ok(Self {
                     path: Some(path.to_path_buf()),
                     error: String::new(),
                 });
             }
-            return Some(match projects {
+            return Ok(match projects {
                 Ok(projects) => Self {
                     path: Some(projects.to_path_buf()),
                     error: String::new(),
@@ -129,12 +142,12 @@ impl FilePageTarget {
             });
         }
         let mut path = vmux_path::FileUrl::parse(url).and_then(|file| file.path());
-        if CodeLanding(url).requested()
+        if landing.requested
             && let Some(directory) = path.as_ref().filter(|path| path.is_dir())
         {
-            path = Some(CodeDirectory(directory).select());
+            path = Some(PathBuf::from(CodeDirectory(directory)));
         }
-        Some(Self {
+        Ok(Self {
             path,
             error: format!("malformed file URL '{url}'"),
         })

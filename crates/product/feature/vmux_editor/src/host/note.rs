@@ -168,7 +168,7 @@ fn render(
         .next()
         .is_some_and(|vault| vault.loaded && file.path.starts_with(&vault.root))
     {
-        let links = NoteBlockLinkCollector::collect(&note.blocks);
+        let links = Vec::from(NoteBlockLinkCollector(&note.blocks));
         commands.entity(entity).insert(pending);
         commands.trigger(ResolveNoteGraphRequest {
             entity,
@@ -211,7 +211,7 @@ fn emit_resolved(
         commands.entity(entity).insert(NoteSent);
         return;
     };
-    NoteBlockLinkApplier(&mut note.blocks).apply(&resolved.links);
+    let () = From::from(NoteBlockLinkApplier(&mut note.blocks, &resolved.links));
     let event = BuiltNoteEvent::from((pending, note.blocks, resolved.references.clone())).0;
     commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &event));
     commands

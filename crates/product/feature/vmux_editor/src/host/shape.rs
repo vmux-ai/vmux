@@ -86,14 +86,18 @@ impl BufferShape {
             line_ending,
         }
     }
+}
 
-    pub fn reindent(&self, from: FileIndent, text: &str) -> String {
-        let newline = match self.line_ending {
+pub struct ReindentedText(pub String);
+
+impl From<(&BufferShape, FileIndent, &str)> for ReindentedText {
+    fn from((shape, from, text): (&BufferShape, FileIndent, &str)) -> Self {
+        let newline = match shape.line_ending {
             FileLineEnding::Crlf => "\r\n",
             FileLineEnding::Lf => "\n",
         };
         let stop = usize::from(from.width).max(1);
-        let step = usize::from(self.indent.width).max(1);
+        let step = usize::from(shape.indent.width).max(1);
         let mut out = String::with_capacity(text.len());
         for line in text.split_inclusive('\n') {
             let (body, terminated) = match line.strip_suffix('\n') {
@@ -112,7 +116,7 @@ impl BufferShape {
             }
             let levels = columns / stop;
             let remainder = columns % stop;
-            if self.indent.spaces {
+            if shape.indent.spaces {
                 out.extend(repeat_n(' ', levels * step + remainder));
             } else {
                 out.extend(repeat_n('\t', levels));
@@ -123,7 +127,7 @@ impl BufferShape {
                 out.push_str(newline);
             }
         }
-        out
+        Self(out)
     }
 }
 
@@ -237,7 +241,7 @@ mod tests {
 
         fn reindent_detected(self, text: &str) -> String {
             let from = Self::detect(&Rope::from(text)).indent;
-            self.reindent(from, text)
+            ReindentedText::from((&self, from, text)).0
         }
     }
 
@@ -250,13 +254,15 @@ mod tests {
 
     #[test]
     fn converting_spaces_to_tabs_folds_whole_levels_and_keeps_the_remainder() {
-        let out = BufferShape::tabs(4).reindent(
+        let out = ReindentedText::from((
+            &BufferShape::tabs(4),
             FileIndent {
                 spaces: true,
                 width: 4,
             },
             "a\n    b\n      c\n",
-        );
+        ))
+        .0;
 
         assert_eq!(out, "a\n\tb\n\t  c\n");
     }

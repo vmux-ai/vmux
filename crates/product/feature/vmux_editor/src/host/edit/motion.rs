@@ -1,13 +1,13 @@
 use crate::edit::buffer::TextBuffer;
 use crate::edit::command::Motion;
-use crate::edit::text_object::TextObjectKind;
-use crate::fold::{BufferLine, FoldView};
+use crate::edit::text_object::CharClass as TextCharClass;
+use crate::fold::{BufferLine, FoldView, SteppedLine};
 use crate::host::edit::buffer::{
     BufferCoords, BufferOffset, LineLength, LineStart, NextGrapheme, PrevGrapheme,
 };
 use crate::rope::{CharAt, CharLen, LineCount};
 
-struct CharMatch(Option<usize>);
+pub(super) struct CharMatch(pub(super) Option<usize>);
 
 impl From<(&TextBuffer, usize, char, bool, bool, usize)> for CharMatch {
     fn from(
@@ -42,47 +42,36 @@ impl From<(&TextBuffer, usize, char, bool, bool, usize)> for CharMatch {
 }
 
 pub(super) struct MotionResolver<'a> {
-    buffer: &'a TextBuffer,
-    fold_view: &'a FoldView,
-    rows: u16,
-    top_row: u32,
+    pub(super) buffer: &'a TextBuffer,
+    pub(super) fold_view: &'a FoldView,
+    pub(super) rows: u16,
+    pub(super) top_row: u32,
 }
 
-impl<'a> MotionResolver<'a> {
-    pub(super) fn new(
-        buffer: &'a TextBuffer,
-        fold_view: &'a FoldView,
-        rows: u16,
-        top_row: u32,
-    ) -> Self {
-        Self {
-            buffer,
-            fold_view,
-            rows,
-            top_row,
-        }
-    }
+pub(super) struct MotionTarget(pub(super) Option<usize>);
 
-    pub(super) fn resolve(&self, from: usize, motion: Motion) -> Option<usize> {
-        let b = self.buffer;
+impl From<(&MotionResolver<'_>, usize, Motion)> for MotionTarget {
+    fn from((resolver, from, motion): (&MotionResolver<'_>, usize, Motion)) -> Self {
+        let b = resolver.buffer;
         let len = CharLen::from(&b.rope).0;
-        Some(match motion {
+        Self(Some(match motion {
             Motion::Left => PrevGrapheme::from((b, from)).0,
             Motion::Right => NextGrapheme::from((b, from)).0.min(len),
             Motion::LeftBounded => LineLeft::from((b, from)).0,
             Motion::RightBounded => LineRight::from((b, from)).0,
-            Motion::Up => VerticalTarget::from((b, self.fold_view, from, -1)).0,
-            Motion::Down => VerticalTarget::from((b, self.fold_view, from, 1)).0,
+            Motion::Up => VerticalTarget::from((b, resolver.fold_view, from, -1)).0,
+            Motion::Down => VerticalTarget::from((b, resolver.fold_view, from, 1)).0,
             Motion::PageUp => {
-                VerticalTarget::from((b, self.fold_view, from, -(self.rows.max(1) as i64))).0
+                VerticalTarget::from((b, resolver.fold_view, from, -(resolver.rows.max(1) as i64)))
+                    .0
             }
             Motion::PageDown => {
-                VerticalTarget::from((b, self.fold_view, from, self.rows.max(1) as i64)).0
+                VerticalTarget::from((b, resolver.fold_view, from, resolver.rows.max(1) as i64)).0
             }
             Motion::ParagraphPrev => PrevParagraph::from((b, from)).0,
             Motion::ParagraphNext => NextParagraph::from((b, from)).0,
             Motion::LineStart => LineStart::from((b, BufferCoords::from((b, from)).0)).0,
-            Motion::FirstNonBlank => self.first_non_blank(from),
+            Motion::FirstNonBlank => FirstNonBlank::from((b, from)).0,
             Motion::LineEnd => {
                 let line = BufferCoords::from((b, from)).0;
                 LineStart::from((b, line)).0 + LineLength::from((b, line)).0
@@ -91,10 +80,10 @@ impl<'a> MotionResolver<'a> {
             Motion::DocEnd => len,
             Motion::GotoLine(line) => LineStart::from((b, line as usize)).0,
             Motion::WordNext => NextWord::from((b, from, false)).0,
-            Motion::WordPrev => self.word_prev(from, false),
+            Motion::WordPrev => WordPrevTarget::from((b, from, false)).0,
             Motion::WordEnd => WordEnd::from((b, from, false)).0,
             Motion::BigWordNext => NextWord::from((b, from, true)).0,
-            Motion::BigWordPrev => self.word_prev(from, true),
+            Motion::BigWordPrev => WordPrevTarget::from((b, from, true)).0,
             Motion::BigWordEnd => WordEnd::from((b, from, true)).0,
             Motion::WordEndPrev => PrevWordEnd::from((b, from, false)).0,
             Motion::BigWordEndPrev => PrevWordEnd::from((b, from, true)).0,
@@ -105,72 +94,100 @@ impl<'a> MotionResolver<'a> {
                 (start + column.saturating_sub(1)).min(start + LineLength::from((b, line)).0)
             }
             Motion::HalfPageUp => {
-                VerticalTarget::from((b, self.fold_view, from, -((self.rows.max(2) / 2) as i64))).0
+                VerticalTarget::from((
+                    b,
+                    resolver.fold_view,
+                    from,
+                    -((resolver.rows.max(2) / 2) as i64),
+                ))
+                .0
             }
             Motion::HalfPageDown => {
-                VerticalTarget::from((b, self.fold_view, from, (self.rows.max(2) / 2) as i64)).0
+                VerticalTarget::from((
+                    b,
+                    resolver.fold_view,
+                    from,
+                    (resolver.rows.max(2) / 2) as i64,
+                ))
+                .0
             }
-            Motion::ScreenTop => ScreenLine::from((self, 0)).0,
-            Motion::ScreenMiddle => ScreenLine::from((self, self.rows.saturating_sub(1) / 2)).0,
-            Motion::ScreenBottom => ScreenLine::from((self, self.rows.saturating_sub(1))).0,
+            Motion::ScreenTop => ScreenLine::from((resolver, 0)).0,
+            Motion::ScreenMiddle => {
+                ScreenLine::from((resolver, resolver.rows.saturating_sub(1) / 2)).0
+            }
+            Motion::ScreenBottom => ScreenLine::from((resolver, resolver.rows.saturating_sub(1))).0,
             Motion::NextLineStart => {
-                self.first_non_blank(VerticalTarget::from((b, self.fold_view, from, 1)).0)
+                FirstNonBlank::from((b, VerticalTarget::from((b, resolver.fold_view, from, 1)).0)).0
             }
             Motion::PrevLineStart => {
-                self.first_non_blank(VerticalTarget::from((b, self.fold_view, from, -1)).0)
+                FirstNonBlank::from((b, VerticalTarget::from((b, resolver.fold_view, from, -1)).0))
+                    .0
             }
-            Motion::MatchPair => MatchingBracket::from((b, from)).0?,
-            Motion::FindChar { ch, forward, till } => self.find_char(from, ch, forward, till, 1)?,
-            Motion::SearchNext { .. } => return None,
-        })
+            Motion::MatchPair => {
+                let Some(pos) = MatchingBracket::from((b, from)).0 else {
+                    return Self(None);
+                };
+                pos
+            }
+            Motion::FindChar { ch, forward, till } => {
+                let Some(pos) = CharMatch::from((b, from, ch, forward, till, 1)).0 else {
+                    return Self(None);
+                };
+                pos
+            }
+            Motion::SearchNext { .. } => return Self(None),
+        }))
     }
+}
 
-    pub(super) fn normal_cursor_target(&self, at: usize) -> usize {
-        let at = at.min(CharLen::from(&self.buffer.rope).0);
-        let BufferCoords(line, _) = (self.buffer, at).into();
-        let start = LineStart::from((self.buffer, line)).0;
-        let end = start + LineLength::from((self.buffer, line)).0;
-        if start == end {
+pub(super) struct NormalCursorTarget(pub(super) usize);
+
+impl From<(&TextBuffer, usize)> for NormalCursorTarget {
+    fn from((buffer, at): (&TextBuffer, usize)) -> Self {
+        let at = at.min(CharLen::from(&buffer.rope).0);
+        let BufferCoords(line, _) = (buffer, at).into();
+        let start = LineStart::from((buffer, line)).0;
+        let end = start + LineLength::from((buffer, line)).0;
+        Self(if start == end {
             start
         } else {
-            at.clamp(start, PrevGrapheme::from((self.buffer, end)).0)
-        }
+            at.clamp(start, PrevGrapheme::from((buffer, end)).0)
+        })
     }
+}
 
-    pub(super) fn first_non_blank(&self, from: usize) -> usize {
-        let BufferCoords(line, _) = (self.buffer, from).into();
-        let base = LineStart::from((self.buffer, line)).0;
-        let len = LineLength::from((self.buffer, line)).0;
-        let rope = &self.buffer.rope;
-        (0..len)
-            .find(|&i| !matches!(CharAt::from((rope, base + i)).0, Some(' ' | '\t')))
-            .map_or(base, |i| base + i)
+pub(super) struct FirstNonBlank(pub(super) usize);
+
+impl From<(&TextBuffer, usize)> for FirstNonBlank {
+    fn from((buffer, from): (&TextBuffer, usize)) -> Self {
+        let BufferCoords(line, _) = (buffer, from).into();
+        let base = LineStart::from((buffer, line)).0;
+        let len = LineLength::from((buffer, line)).0;
+        let rope = &buffer.rope;
+        Self(
+            (0..len)
+                .find(|&i| !matches!(CharAt::from((rope, base + i)).0, Some(' ' | '\t')))
+                .map_or(base, |i| base + i),
+        )
     }
+}
 
-    pub(super) fn word_prev(&self, from: usize, big: bool) -> usize {
+pub(super) struct WordPrevTarget(pub(super) usize);
+
+impl From<(&TextBuffer, usize, bool)> for WordPrevTarget {
+    fn from((buffer, from, big): (&TextBuffer, usize, bool)) -> Self {
         let mut index = from;
-        while index > 0 && CharClass::from((self.buffer, index - 1, big)).0 == 0 {
+        while index > 0 && CharClass::from((buffer, index - 1, big)).0 == 0 {
             index -= 1;
         }
         if index == 0 {
-            return 0;
+            return Self(0);
         }
-        let class = CharClass::from((self.buffer, index - 1, big)).0;
-        while index > 0 && CharClass::from((self.buffer, index - 1, big)).0 == class {
+        let class = CharClass::from((buffer, index - 1, big)).0;
+        while index > 0 && CharClass::from((buffer, index - 1, big)).0 == class {
             index -= 1;
         }
-        index
-    }
-
-    pub(super) fn find_char(
-        &self,
-        from: usize,
-        ch: char,
-        forward: bool,
-        till: bool,
-        count: usize,
-    ) -> Option<usize> {
-        CharMatch::from((self.buffer, from, ch, forward, till, count)).0
+        Self(index)
     }
 }
 
@@ -179,8 +196,14 @@ struct ScreenLine(usize);
 impl From<(&MotionResolver<'_>, u16)> for ScreenLine {
     fn from((resolver, offset): (&MotionResolver<'_>, u16)) -> Self {
         let top = BufferLine::from((resolver.fold_view, resolver.top_row)).0;
-        let line = resolver.fold_view.step_rows(top, offset as i64);
-        Self(resolver.first_non_blank(LineStart::from((resolver.buffer, line as usize)).0))
+        let line = SteppedLine::from((resolver.fold_view, top, offset as i64)).0;
+        Self(
+            FirstNonBlank::from((
+                resolver.buffer,
+                LineStart::from((resolver.buffer, line as usize)).0,
+            ))
+            .0,
+        )
     }
 }
 
@@ -250,7 +273,7 @@ struct VerticalTarget(usize);
 impl From<(&TextBuffer, &FoldView, usize, i64)> for VerticalTarget {
     fn from((buffer, fold_view, from, delta): (&TextBuffer, &FoldView, usize, i64)) -> Self {
         let BufferCoords(line, column) = (buffer, from).into();
-        let target = fold_view.step_rows(line as u32, delta) as usize;
+        let target = SteppedLine::from((fold_view, line as u32, delta)).0 as usize;
         Self(BufferOffset::from((buffer, BufferCoords(target, column))).0)
     }
 }
@@ -332,7 +355,7 @@ impl From<(&TextBuffer, usize, bool)> for CharClass {
         let ch = CharAt::from((&buffer.rope, index)).0.unwrap_or(' ');
         Self(match big {
             true => u8::from(!ch.is_whitespace()),
-            false => TextObjectKind::char_class(ch),
+            false => TextCharClass::from(ch).0,
         })
     }
 }

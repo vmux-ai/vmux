@@ -12,10 +12,10 @@ impl EditorPicker {
 #[derive(Clone, Copy)]
 pub(crate) struct EditorPickerId<'a>(pub(crate) &'a str);
 
-impl EditorPickerId<'_> {
-    pub(crate) fn is_owned(&self) -> bool {
+impl From<EditorPickerId<'_>> for bool {
+    fn from(picker: EditorPickerId<'_>) -> Self {
         matches!(
-            self.0,
+            picker.0,
             EditorPicker::ENCODING
                 | EditorPicker::ENCODING_REOPEN
                 | EditorPicker::ENCODING_SAVE

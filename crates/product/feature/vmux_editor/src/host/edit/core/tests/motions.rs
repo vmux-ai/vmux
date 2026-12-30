@@ -476,7 +476,10 @@ fn ex_delete_removes_lines_and_yanks_them_linewise() {
     assert_eq!(Fixture::text_of(&c), "three\n");
     assert_eq!(
         RegisterLookup::from((&*c.registers, None)).0,
-        Some(&RegisterValue::linewise("one\ntwo\n"))
+        Some(&RegisterValue {
+            text: "one\ntwo\n".into(),
+            kind: RegisterKind::Linewise,
+        })
     );
 }
 

@@ -9,7 +9,10 @@ use super::SCROLL_ID;
 use super::model::WorkspaceState;
 use crate::event::DocumentTextInput;
 use crate::ui::input::{EditorFocus, EditorInput};
-use crate::ui::note::{NoteBlankLine, NoteBlockView, NoteCursor, NoteProperties};
+use crate::ui::note::{
+    BlankLineSlot, NearestBlockPlacement, NoteBlankLine, NoteBlockView, NoteProperties,
+};
+use crate::ui::outline_navigation::OutlineMeasure;
 
 const NARROW_NOTE_PROPERTIES_THRESHOLD_PX: f64 = 560.0;
 
@@ -23,7 +26,7 @@ pub(super) fn WorkspaceNotePane(
     let ws = use_context::<WorkspaceState>();
     let mut note_dragging = ws.cn.note_dragging;
     let mut narrow_pane = use_signal(|| false);
-    let active = ws.cn.note_cursor.active();
+    let active = (ws.cn.note_cursor.active)();
     let source_position = (ws.cn.source_cursor)();
     let properties = (ws.cn.note_properties)();
     let blocks = ws.cn.note_blocks.read();
@@ -53,17 +56,17 @@ pub(super) fn WorkspaceNotePane(
         .cn
         .note_cursor
         .editing()
-        .then(|| {
-            NoteCursor::blank_line_slot(ws.cn.note_blocks.read().as_slice(), source_position.line)
-        })
+        .then(|| BlankLineSlot::from((ws.cn.note_blocks.read().as_slice(), source_position.line)).0)
         .flatten();
     rsx! {
         div {
             id: SCROLL_ID,
             class: "file-mode-note-enter min-h-0 flex-1 overflow-auto px-6 pb-28 pt-8 sm:px-10 sm:pt-12",
-            onmounted: move |_| ws.outline_navigation.measure(),
+            onmounted: move |_| {
+                let () = From::from(OutlineMeasure(ws.outline_navigation));
+            },
             onresize: move |event: Event<ResizeData>| {
-                ws.outline_navigation.measure();
+                let () = From::from(OutlineMeasure(ws.outline_navigation));
                 if let Ok(size) = event.get_border_box_size()
                     && size.width.is_finite()
                     && size.width > 0.0
@@ -77,16 +80,19 @@ pub(super) fn WorkspaceNotePane(
                     }
                 }
             },
-            onscroll: move |_| ws.outline_navigation.measure(),
+            onscroll: move |_| {
+                let () = From::from(OutlineMeasure(ws.outline_navigation));
+            },
             onclick: move |event| {
                 if vmux_ui::dom::DomSelection::in_document() {
                     return;
                 }
-                ws.cn.note_cursor.place_nearest(
-                    ws.cn.note_blocks.read().clone(),
-                    event.client_coordinates(),
-                    event.modifiers().shift(),
-                );
+                let () = From::from(NearestBlockPlacement {
+                    cursor: ws.cn.note_cursor,
+                    blocks: ws.cn.note_blocks.read().clone(),
+                    at: event.client_coordinates(),
+                    extend: event.modifiers().shift(),
+                });
             },
             onpointermove: move |event: Event<PointerData>| {
                 if !note_dragging() {
@@ -227,7 +233,11 @@ pub(super) fn WorkspaceNotePane(
                             }
                             return;
                         }
-                        let _ = EditorInput(document_revision).forward_key(&event, (ws.cn.ed_mode)());
+                        let _ = bool::from(EditorInput(
+                            document_revision,
+                            &event,
+                            (ws.cn.ed_mode)(),
+                        ));
                     },
                 }
                 if !(ws.cn.note_references)().is_empty() {

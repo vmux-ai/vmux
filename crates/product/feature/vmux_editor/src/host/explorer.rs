@@ -124,9 +124,11 @@ fn on_navigate(trigger: On<ExplorerNavigateRequest>, mut commands: Commands) {
         event.top_line,
     ));
     if let Some((line, col, end_col)) = event.selection {
-        commands
-            .entity(event.entity)
-            .insert(PendingGoto::selection(line, col, end_col));
+        commands.entity(event.entity).insert(PendingGoto {
+            line,
+            utf16_col: col,
+            select_end_col: Some(end_col),
+        });
     }
 }
 

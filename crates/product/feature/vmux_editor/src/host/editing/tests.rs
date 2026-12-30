@@ -9,7 +9,7 @@ mod edit_flow_tests {
     use crate::edit::buffer::TextBuffer;
     use crate::edit::document::{Mode, Revision};
     use crate::edit::{Document, EditMode};
-    use crate::keymap::vim::{VimInput, VimKeymap};
+    use crate::keymap::vim::{RecordedDispatch, VimInput, VimKeymap};
     use crate::keymap::{KeyInput, Mods};
 
     #[test]
@@ -20,8 +20,10 @@ mod edit_flow_tests {
         let first = app.world_mut().spawn(FileFindState::default()).id();
         let second = app.world_mut().spawn(FileFindState::default()).id();
 
-        app.world_mut()
-            .trigger(FileFindOpenRequest::new(first, false));
+        app.world_mut().trigger(FileFindOpenRequest {
+            entity: first,
+            forward: false,
+        });
 
         assert_eq!(
             app.world().get::<FileFindState>(first).unwrap(),
@@ -67,15 +69,21 @@ mod edit_flow_tests {
             .id();
         for key in ["d", "d"] {
             let mode = app.world().get::<Mode>(entity).unwrap().value;
-            let commands = VimInput {
-                parser: &mut app.world_mut().get_mut::<VimKeymap>(entity).unwrap(),
+            let mut parser = app.world_mut().get_mut::<VimKeymap>(entity).unwrap();
+            let mut input = VimInput {
+                parser: &mut parser,
                 mode,
-            }
-            .record_and_dispatch(&KeyInput {
-                key: key.into(),
-                mods: Mods::default(),
-                repeat: false,
-            });
+            };
+            let mut commands = Vec::new();
+            let _ = RecordedDispatch::from((
+                &mut input,
+                &KeyInput {
+                    key: key.into(),
+                    mods: Mods::default(),
+                    repeat: false,
+                },
+                &mut commands,
+            ));
             EditRequest::new(entity, commands).emit_world(app.world_mut());
         }
         assert_eq!(

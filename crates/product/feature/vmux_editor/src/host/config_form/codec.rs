@@ -2,11 +2,9 @@ use std::path::Path;
 
 use ron::ser;
 use toml::map::Map as TomlMap;
-use vmux_contract::event::{ConfigFormat, FileConfigEvent};
+use vmux_contract::event::ConfigFormat;
 use yaml_rust2::yaml::Hash as YamlHash;
 use yaml_rust2::{Yaml, YamlEmitter, YamlLoader};
-
-use super::project::SectionProjector;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ConfigNode {
@@ -34,11 +32,16 @@ impl ConfigPath<'_> {
     }
 }
 
-pub(crate) struct ConfigFormatCodec(pub(crate) ConfigFormat);
+pub(crate) struct ParsedConfig {
+    pub(crate) header: Option<String>,
+    pub(crate) node: ConfigNode,
+}
 
-impl ConfigFormatCodec {
-    pub(crate) fn parse(self, text: &str) -> Result<(Option<String>, ConfigNode), String> {
-        match self.0 {
+impl TryFrom<(ConfigFormat, &str)> for ParsedConfig {
+    type Error = String;
+
+    fn try_from((format, text): (ConfigFormat, &str)) -> Result<Self, Self::Error> {
+        match format {
             ConfigFormat::Ron => {
                 let mut header_lines = Vec::new();
                 for line in text.lines() {
@@ -50,16 +53,25 @@ impl ConfigFormatCodec {
                 }
                 let header = (!header_lines.is_empty()).then(|| header_lines.join("\n"));
                 let value: ron::Value = ron::from_str(text).map_err(|e| e.to_string())?;
-                Ok((header, ConfigNode::from(value)))
+                Ok(Self {
+                    header,
+                    node: ConfigNode::from(value),
+                })
             }
             ConfigFormat::Toml => {
                 let value: toml::Value = toml::from_str(text).map_err(|e| e.to_string())?;
-                Ok((None, ConfigNode::from(value)))
+                Ok(Self {
+                    header: None,
+                    node: ConfigNode::from(value),
+                })
             }
             ConfigFormat::Json => {
                 let value: serde_json::Value =
                     serde_json::from_str(text).map_err(|e| e.to_string())?;
-                Ok((None, ConfigNode::from(value)))
+                Ok(Self {
+                    header: None,
+                    node: ConfigNode::from(value),
+                })
             }
             ConfigFormat::Yaml => {
                 let docs = YamlLoader::load_from_str(text).map_err(|e| e.to_string())?;
@@ -67,54 +79,50 @@ impl ConfigFormatCodec {
                     .into_iter()
                     .next()
                     .map_or_else(|| ConfigNode::Map(Vec::new()), ConfigNode::from);
-                Ok((None, node))
+                Ok(Self { header: None, node })
             }
         }
     }
+}
 
-    pub(crate) fn serialize(
-        self,
-        header: Option<&str>,
-        node: &ConfigNode,
-    ) -> Result<String, String> {
-        match self.0 {
+pub(crate) struct ConfigFormatCodec<'a> {
+    pub(crate) format: ConfigFormat,
+    pub(crate) header: Option<&'a str>,
+    pub(crate) node: &'a ConfigNode,
+}
+
+impl TryFrom<ConfigFormatCodec<'_>> for String {
+    type Error = String;
+
+    fn try_from(codec: ConfigFormatCodec<'_>) -> Result<Self, Self::Error> {
+        match codec.format {
             ConfigFormat::Ron => {
                 let pretty = ser::PrettyConfig::new()
                     .struct_names(false)
                     .indentor("    ".to_string());
-                let body = ser::to_string_pretty(&ron::Value::from(node), pretty)
+                let body = ser::to_string_pretty(&ron::Value::from(codec.node), pretty)
                     .map_err(|e| e.to_string())?;
-                Ok(match header {
+                Ok(match codec.header {
                     Some(h) if !h.is_empty() => format!("{h}\n{body}\n"),
                     _ => format!("{body}\n"),
                 })
             }
             ConfigFormat::Toml => {
-                toml::to_string_pretty(&toml::Value::from(node)).map_err(|e| e.to_string())
+                toml::to_string_pretty(&toml::Value::from(codec.node)).map_err(|e| e.to_string())
             }
             ConfigFormat::Json => {
-                let out = serde_json::to_string_pretty(&serde_json::Value::from(node))
+                let out = serde_json::to_string_pretty(&serde_json::Value::from(codec.node))
                     .map_err(|e| e.to_string())?;
                 Ok(format!("{out}\n"))
             }
             ConfigFormat::Yaml => {
                 let mut out = String::new();
                 YamlEmitter::new(&mut out)
-                    .dump(&Yaml::from(node))
+                    .dump(&Yaml::from(codec.node))
                     .map_err(|e| format!("{e:?}"))?;
                 let trimmed = out.strip_prefix("---\n").unwrap_or(&out).to_string();
                 Ok(format!("{trimmed}\n"))
             }
-        }
-    }
-
-    pub(crate) fn project(self, revision: u64, root: &ConfigNode) -> FileConfigEvent {
-        let sections = SectionProjector(root).sections();
-        FileConfigEvent {
-            format: self.0,
-            sections,
-            parse_error: None,
-            revision,
         }
     }
 }
