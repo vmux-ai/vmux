@@ -7,17 +7,19 @@ use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
+use dioxus_core::ElementId;
 use vmux_api::RoutePattern;
 use vmux_ecs::{
     JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw, UiWireFormat,
 };
+use vmux_flex::Display;
 
 use crate::tui::dom::input::{
     DomInputPlugin, DomKeyInput, DomMouseInput, DomPasteInput, DomWheelInput,
 };
 use crate::tui::dom::{TuiDom, TuiDomMut, TuiPageComponent};
-use crate::tui::elements::ScrollWheelEvent;
+use crate::tui::elements::{NodeKind, ScrollWheelEvent};
 use crate::tui::grid::{HitTest, TuiHitMap};
 use crate::tui::input::{TuiMouseKind, TuiTerminalInput};
 use crate::tui::terminal_plugin::{TuiInputSet, TuiSession};
@@ -331,80 +333,77 @@ fn route_input(
     let hit_map = hits.iter().next();
     for event in inputs.read() {
         match event {
-            TuiTerminalInput::Key(key) => {
-                commands.trigger(DomKeyInput { page, key: *key });
-            }
-            TuiTerminalInput::Paste(text) => {
-                commands.trigger(DomPasteInput {
-                    page,
-                    pasted: text.clone(),
-                });
-            }
+            TuiTerminalInput::Key(key) => commands.trigger(DomKeyInput { page, key: *key }),
+            TuiTerminalInput::Paste(text) => commands.trigger(DomPasteInput {
+                page,
+                pasted: text.clone(),
+            }),
             TuiTerminalInput::Mouse(mouse) => {
-                if mouse.modifiers.shift {
-                    continue;
-                }
-                let Some(hit_map) = hit_map else {
+                let Some(hit_map) = hit_map.filter(|_| !mouse.modifiers.shift) else {
                     continue;
                 };
-                let modal = dom.tree().topmost_modal();
-                match mouse.kind {
-                    TuiMouseKind::ScrollUp | TuiMouseKind::ScrollDown => {
-                        let delta_y = if matches!(mouse.kind, TuiMouseKind::ScrollUp) {
-                            -3
-                        } else {
-                            3
-                        };
-                        if let Some(hit) = (HitTest {
+                let mut best: Option<(i32, ElementId)> = None;
+                let mut stack = vec![(ElementId(0), 0i32)];
+                while let Some((id, base_z)) = stack.pop() {
+                    let Some(node) = dom
+                        .tree()
+                        .node(id)
+                        .filter(|n| !n.placeholder && n.spec.style.display != Display::None)
+                    else {
+                        continue;
+                    };
+                    let z = base_z.saturating_add(node.spec.style.z_index);
+                    if matches!(node.spec.kind, NodeKind::Modal { .. })
+                        && best.is_none_or(|(best_z, _)| z >= best_z)
+                    {
+                        best = Some((z, id));
+                    }
+                    let mut ordered: Vec<(i32, ElementId)> = node
+                        .children
+                        .iter()
+                        .filter_map(|&c| Some((dom.tree().node(c)?.spec.style.z_index, c)))
+                        .collect();
+                    ordered.sort_by_key(|&(child_z, _)| child_z);
+                    stack.extend(ordered.into_iter().rev().map(|(_, c)| (c, z)));
+                }
+                let modal = best.map(|(_, id)| id);
+                let scroll_delta = match mouse.kind {
+                    TuiMouseKind::ScrollUp => Some(-3),
+                    TuiMouseKind::ScrollDown => Some(3),
+                    _ => None,
+                };
+                let Some(hit) = (HitTest {
+                    col: mouse.col,
+                    row: mouse.row,
+                    scrollable_only: scroll_delta.is_some(),
+                })
+                .find(&hit_map.regions)
+                .filter(|h| {
+                    modal.is_none_or(|m| h.element == m || dom.tree().is_descendant(h.element, m))
+                }) else {
+                    continue;
+                };
+                if let Some(delta_y) = scroll_delta {
+                    commands.trigger(DomWheelInput {
+                        page,
+                        target: hit.element,
+                        modal,
+                        wheel: ScrollWheelEvent {
+                            delta_y,
                             col: mouse.col,
                             row: mouse.row,
-                            scrollable_only: true,
-                        })
-                        .find(&hit_map.regions)
-                        {
-                            if modal.is_some_and(|modal| {
-                                hit.element != modal
-                                    && !dom.tree().is_descendant(hit.element, modal)
-                            }) {
-                                continue;
-                            }
-                            commands.trigger(DomWheelInput {
-                                page,
-                                target: hit.element,
-                                wheel: ScrollWheelEvent {
-                                    delta_y,
-                                    col: mouse.col,
-                                    row: mouse.row,
-                                },
-                            });
-                        }
-                    }
-                    _ => {
-                        if let Some(hit) = (HitTest {
-                            col: mouse.col,
-                            row: mouse.row,
-                            scrollable_only: false,
-                        })
-                        .find(&hit_map.regions)
-                        {
-                            if modal.is_some_and(|modal| {
-                                hit.element != modal
-                                    && !dom.tree().is_descendant(hit.element, modal)
-                            }) {
-                                continue;
-                            }
-                            commands.trigger(DomMouseInput {
-                                page,
-                                target: hit.element,
-                                mouse: *mouse,
-                            });
-                        }
-                    }
+                        },
+                    });
+                } else {
+                    commands.trigger(DomMouseInput {
+                        page,
+                        target: hit.element,
+                        modal,
+                        mouse: *mouse,
+                    });
                 }
             }
-            TuiTerminalInput::Resize { .. } => {
-                TuiDomMut(dom).tree_mut().mark_dirty();
-            }
+            TuiTerminalInput::Resize { .. } => TuiDomMut(dom).tree_mut().mark_dirty(),
             TuiTerminalInput::FocusGained
             | TuiTerminalInput::FocusLost
             | TuiTerminalInput::Interrupt => {}

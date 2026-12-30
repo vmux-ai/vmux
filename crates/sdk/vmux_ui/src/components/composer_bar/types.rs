@@ -142,31 +142,3 @@ pub enum ComposerMenuKind {
     Branch,
     LiveView,
 }
-
-impl ComposerMenuKind {
-    pub(super) fn skeleton_width(self) -> &'static str {
-        match self {
-            Self::Agent => "w-12",
-            Self::Model => "w-16",
-            Self::Effort => "w-12",
-            Self::Permission => "w-16",
-            Self::Project => "w-16",
-            Self::Branch => "w-12",
-            Self::LiveView => "w-12",
-        }
-    }
-
-    pub(super) fn label_class(self) -> &'static str {
-        match self {
-            Self::Agent => "max-w-28 truncate @max-[28rem]:max-w-20",
-            Self::Branch => "max-w-28 truncate font-mono text-ui-xxs @max-[28rem]:max-w-20",
-            Self::Project => "max-w-28 truncate @max-[28rem]:max-w-20",
-            Self::Effort | Self::Permission => "truncate capitalize",
-            _ => "truncate",
-        }
-    }
-
-    pub(super) fn hides_label_when_tight(self) -> bool {
-        matches!(self, Self::LiveView | Self::Permission)
-    }
-}

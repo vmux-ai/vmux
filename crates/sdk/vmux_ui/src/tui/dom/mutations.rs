@@ -2,18 +2,23 @@ use crate::surface::{SURFACE_SPEC_ATTR, SurfaceNodeSpec};
 use dioxus_core::{
     AttributeValue, ElementId, Template, TemplateAttribute, TemplateNode, WriteMutations,
 };
+use vmux_flex::Display;
 
 use crate::tui::elements::{NODE_SPEC_ATTR, NodeKind, NodeSpec};
 use crate::tui::surface_bridge::SurfaceTranslation;
 
-use super::tree::{TuiDomNode, TuiDomTree, TuiDomTreeMut};
+use super::tree::{TuiDomNode, TuiDomTree};
 
 impl WriteMutations for TuiDomTree {
     fn append_children(&mut self, id: ElementId, m: usize) {
         let start = self.stack.len().saturating_sub(m);
         let added = self.stack.split_off(start);
         for &child in &added {
-            TuiDomTreeMut(self).detach(child);
+            if let Some(old_parent) = self.nodes.get(&child).and_then(|node| node.parent)
+                && let Some(parent_node) = self.nodes.get_mut(&old_parent)
+            {
+                parent_node.children.retain(|entry| *entry != child);
+            }
             if let Some(node) = self.nodes.get_mut(&child) {
                 node.parent = Some(id);
             }
@@ -28,7 +33,17 @@ impl WriteMutations for TuiDomTree {
         let Some(&top) = self.stack.last() else {
             return;
         };
-        if let Some(old) = self.resolve_path(top, path)
+        let mut resolved = Some(top);
+        for &index in path {
+            let Some(current) = resolved else {
+                break;
+            };
+            resolved = self
+                .nodes
+                .get(&current)
+                .and_then(|node| node.children.get(usize::from(index)).copied());
+        }
+        if let Some(old) = resolved
             && old != id
             && let Some(mut node) = self.nodes.remove(&old)
         {
@@ -60,14 +75,17 @@ impl WriteMutations for TuiDomTree {
     }
 
     fn create_placeholder(&mut self, id: ElementId) {
-        self.nodes.insert(id, TuiDomNode::placeholder(id));
+        let mut node = TuiDomNode::from(id);
+        node.spec.style.display = Display::None;
+        node.placeholder = true;
+        self.nodes.insert(id, node);
         self.stack.push(id);
         self.dirty = true;
     }
 
     fn create_text_node(&mut self, value: &str, id: ElementId) {
         self.nodes
-            .insert(id, TuiDomNode::text(id, value.to_string()));
+            .insert(id, TuiDomNode::from((id, value.to_string())));
         self.stack.push(id);
         self.dirty = true;
     }
@@ -87,7 +105,7 @@ impl WriteMutations for TuiDomTree {
             });
             let mut node = match template_node {
                 TemplateNode::Element { attrs, .. } => {
-                    let mut element = TuiDomNode::element(node_id);
+                    let mut element = TuiDomNode::from(node_id);
                     for attr in *attrs {
                         if let TemplateAttribute::Static { name, value, .. } = attr
                             && *name == "id"
@@ -97,8 +115,13 @@ impl WriteMutations for TuiDomTree {
                     }
                     element
                 }
-                TemplateNode::Text { text } => TuiDomNode::text(node_id, (*text).to_string()),
-                TemplateNode::Dynamic { .. } => TuiDomNode::placeholder(node_id),
+                TemplateNode::Text { text } => TuiDomNode::from((node_id, (*text).to_string())),
+                TemplateNode::Dynamic { .. } => {
+                    let mut placeholder = TuiDomNode::from(node_id);
+                    placeholder.spec.style.display = Display::None;
+                    placeholder.placeholder = true;
+                    placeholder
+                }
             };
             node.parent = parent_id;
             self.nodes.insert(node_id, node);
@@ -120,7 +143,32 @@ impl WriteMutations for TuiDomTree {
     fn replace_node_with(&mut self, id: ElementId, m: usize) {
         let start = self.stack.len().saturating_sub(m);
         let replacement = self.stack.split_off(start);
-        TuiDomTreeMut(self).replace_node(id, replacement);
+        if let Some(parent_id) = self.nodes.get(&id).and_then(|node| node.parent) {
+            for &child in &replacement {
+                if let Some(old_parent) = self.nodes.get(&child).and_then(|node| node.parent)
+                    && let Some(parent_node) = self.nodes.get_mut(&old_parent)
+                {
+                    parent_node.children.retain(|entry| *entry != child);
+                }
+                if let Some(node) = self.nodes.get_mut(&child) {
+                    node.parent = Some(parent_id);
+                }
+            }
+            if let Some(parent) = self.nodes.get_mut(&parent_id)
+                && let Some(pos) = parent.children.iter().position(|child| *child == id)
+            {
+                parent.children.splice(pos..=pos, replacement);
+            }
+            if let Some(node) = self.nodes.get_mut(&id) {
+                node.parent = None;
+            }
+            let mut stack = vec![id];
+            while let Some(current) = stack.pop() {
+                if let Some(node) = self.nodes.remove(&current) {
+                    stack.extend(node.children);
+                }
+            }
+        }
         self.dirty = true;
     }
 
@@ -130,8 +178,43 @@ impl WriteMutations for TuiDomTree {
         let Some(&top) = self.stack.last() else {
             return;
         };
-        if let Some(target) = self.resolve_path(top, path) {
-            TuiDomTreeMut(self).replace_node(target, replacement);
+        let mut resolved = Some(top);
+        for &index in path {
+            let Some(current) = resolved else {
+                break;
+            };
+            resolved = self
+                .nodes
+                .get(&current)
+                .and_then(|node| node.children.get(usize::from(index)).copied());
+        }
+        if let Some(target) = resolved
+            && let Some(parent_id) = self.nodes.get(&target).and_then(|node| node.parent)
+        {
+            for &child in &replacement {
+                if let Some(old_parent) = self.nodes.get(&child).and_then(|node| node.parent)
+                    && let Some(parent_node) = self.nodes.get_mut(&old_parent)
+                {
+                    parent_node.children.retain(|entry| *entry != child);
+                }
+                if let Some(node) = self.nodes.get_mut(&child) {
+                    node.parent = Some(parent_id);
+                }
+            }
+            if let Some(parent) = self.nodes.get_mut(&parent_id)
+                && let Some(pos) = parent.children.iter().position(|child| *child == target)
+            {
+                parent.children.splice(pos..=pos, replacement);
+            }
+            if let Some(node) = self.nodes.get_mut(&target) {
+                node.parent = None;
+            }
+            let mut stack = vec![target];
+            while let Some(current) = stack.pop() {
+                if let Some(node) = self.nodes.remove(&current) {
+                    stack.extend(node.children);
+                }
+            }
         }
         self.dirty = true;
     }
@@ -143,7 +226,11 @@ impl WriteMutations for TuiDomTree {
             return;
         };
         for &child in &inserted {
-            TuiDomTreeMut(self).detach(child);
+            if let Some(old_parent) = self.nodes.get(&child).and_then(|node| node.parent)
+                && let Some(parent_node) = self.nodes.get_mut(&old_parent)
+            {
+                parent_node.children.retain(|entry| *entry != child);
+            }
             if let Some(node) = self.nodes.get_mut(&child) {
                 node.parent = Some(parent_id);
             }
@@ -163,7 +250,11 @@ impl WriteMutations for TuiDomTree {
             return;
         };
         for &child in &inserted {
-            TuiDomTreeMut(self).detach(child);
+            if let Some(old_parent) = self.nodes.get(&child).and_then(|node| node.parent)
+                && let Some(parent_node) = self.nodes.get_mut(&old_parent)
+            {
+                parent_node.children.retain(|entry| *entry != child);
+            }
             if let Some(node) = self.nodes.get_mut(&child) {
                 node.parent = Some(parent_id);
             }
@@ -267,7 +358,17 @@ impl WriteMutations for TuiDomTree {
     }
 
     fn remove_node(&mut self, id: ElementId) {
-        TuiDomTreeMut(self).remove_subtree(id);
+        if let Some(parent_id) = self.nodes.get(&id).and_then(|node| node.parent)
+            && let Some(parent_node) = self.nodes.get_mut(&parent_id)
+        {
+            parent_node.children.retain(|child| *child != id);
+        }
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if let Some(node) = self.nodes.remove(&current) {
+                stack.extend(node.children);
+            }
+        }
         self.dirty = true;
     }
 

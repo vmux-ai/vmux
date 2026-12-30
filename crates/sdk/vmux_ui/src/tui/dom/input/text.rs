@@ -7,7 +7,8 @@ use crate::surface::{
 };
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use dioxus_core::Event;
+use dioxus_core::{ElementId, Event};
+use vmux_flex::Display;
 
 use crate::tui::elements::{CHANGE_EVENT, KEY_EVENT, NodeKind, SUBMIT_EVENT, TextChangeEvent};
 use crate::tui::input::TuiKeyCode;
@@ -49,6 +50,7 @@ fn on_key(trigger: On<DomTextKeyInput>, store: NonSend<TuiDomStore>, mut command
     }) else {
         commands.trigger(DomFallbackKeyInput {
             page: trigger.page,
+            modal: trigger.modal,
             key,
         });
         return;
@@ -114,6 +116,7 @@ fn on_key(trigger: On<DomTextKeyInput>, store: NonSend<TuiDomStore>, mut command
         _ => {
             commands.trigger(DomFallbackKeyInput {
                 page: trigger.page,
+                modal: trigger.modal,
                 key,
             });
             return;
@@ -151,7 +154,7 @@ fn on_change(trigger: On<DomTextChanged>, mut store: NonSendMut<TuiDomStore>) {
     };
     let mut has_legacy = false;
     let mut has_surface = false;
-    if let Some(node) = TuiDomTreeMut(&mut dom.tree).node_mut(trigger.input_id) {
+    if let Some(node) = dom.tree.nodes.get_mut(&trigger.input_id) {
         if let NodeKind::TextInput { value, .. } = &mut node.spec.kind {
             *value = trigger.value.clone();
         }
@@ -186,7 +189,32 @@ fn on_paste(trigger: On<DomPasteInput>, store: NonSend<TuiDomStore>, mut command
     let Some(dom) = store.pages.get(&trigger.page) else {
         return;
     };
-    let modal = dom.tree.topmost_modal();
+    let mut best: Option<(i32, ElementId)> = None;
+    let mut stack = vec![(ElementId(0), 0i32)];
+    while let Some((id, base_z)) = stack.pop() {
+        let Some(node) = dom.tree.node(id) else {
+            continue;
+        };
+        if node.placeholder || node.spec.style.display == Display::None {
+            continue;
+        }
+        let z = base_z.saturating_add(node.spec.style.z_index);
+        if matches!(node.spec.kind, NodeKind::Modal { .. })
+            && best.is_none_or(|(best_z, _)| z >= best_z)
+        {
+            best = Some((z, id));
+        }
+        let mut ordered: Vec<(i32, ElementId)> = node
+            .children
+            .iter()
+            .filter_map(|&child_id| Some((dom.tree.node(child_id)?.spec.style.z_index, child_id)))
+            .collect();
+        ordered.sort_by_key(|&(child_z, _)| child_z);
+        for (_, child_id) in ordered.into_iter().rev() {
+            stack.push((child_id, z));
+        }
+    }
+    let modal = best.map(|(_, id)| id);
     let Some(input_id) = dom.active_text_input(modal) else {
         return;
     };

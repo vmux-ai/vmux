@@ -10,10 +10,15 @@ use crate::file_icon::TypeIcon;
 
 #[component]
 pub fn LineIconView(icon: LineIcon, class: String) -> Element {
-    if let Some(symbol) = GitSymbol::for_line(icon) {
+    if let Ok(symbol) = GitSymbol::try_from(icon) {
         return rsx! { GitSymbolView { symbol, class } };
     }
-    let d = icon.compound_path();
+    let mut d = String::new();
+    for path in icon.paths() {
+        d.push_str("M0 0 ");
+        d.push_str(path);
+        d.push(' ');
+    }
     rsx! {
         Icon { class: "{class}", stroke_width: 1.8,
             path { d, fill: if icon == LineIcon::Pause { "currentColor" } else { "none" } }
@@ -29,7 +34,7 @@ pub fn GitSymbolView(symbol: GitSymbol, class: String) -> Element {
             view_box: "0 0 16 16",
             fill: "currentColor",
             "aria-hidden": "true",
-            for d in symbol.paths() {
+            for d in symbol.as_ref() {
                 path { d: "{d}" }
             }
         }

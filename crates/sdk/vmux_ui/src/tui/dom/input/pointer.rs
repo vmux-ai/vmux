@@ -7,7 +7,7 @@ use crate::surface::{
 };
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use dioxus_core::Event;
+use dioxus_core::{ElementId, Event};
 
 use crate::tui::elements::{MOUSE_EVENT, NodeKind, WHEEL_EVENT};
 use crate::tui::input::{TuiMouseButton, TuiMouseKind};
@@ -29,7 +29,7 @@ fn on_mouse(trigger: On<DomMouseInput>, mut store: NonSendMut<TuiDomStore>) {
     let Some(dom) = store.pages.get_mut(&trigger.page) else {
         return;
     };
-    let modal = dom.tree.topmost_modal();
+    let modal = trigger.modal;
     if modal.is_some_and(|m| !dom.tree.is_descendant(trigger.target, m)) {
         return;
     }
@@ -53,26 +53,32 @@ fn on_mouse(trigger: On<DomMouseInput>, mut store: NonSendMut<TuiDomStore>) {
             TuiDomMut(dom).set_focused(Some(focusable));
         }
     }
+    let find_listener = |mut cursor: Option<ElementId>, event_name: &'static str| {
+        while let Some(current) = cursor {
+            let node = dom.tree.node(current)?;
+            if node.listeners.contains(event_name) {
+                return Some(current);
+            }
+            if modal == Some(current) {
+                return None;
+            }
+            cursor = node.parent;
+        }
+        None
+    };
     if matches!(trigger.mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left))
-        && let Some(press_target) =
-            dom.tree
-                .listener_target_within(Some(trigger.target), modal, SURFACE_PRESS_EVENT)
+        && let Some(press_target) = find_listener(Some(trigger.target), SURFACE_PRESS_EVENT)
     {
         let event = Event::new(Rc::new(()) as Rc<dyn Any>, false);
         dom.dom
             .runtime()
             .handle_event(SURFACE_PRESS_EVENT, event, press_target);
     }
-    if let Some(listener) =
-        dom.tree
-            .listener_target_within(Some(trigger.target), modal, MOUSE_EVENT)
-    {
+    if let Some(listener) = find_listener(Some(trigger.target), MOUSE_EVENT) {
         let event = Event::new(Rc::new(trigger.mouse) as Rc<dyn Any>, modal.is_none());
         dom.dom.runtime().handle_event(MOUSE_EVENT, event, listener);
     }
-    if let Some(listener) =
-        dom.tree
-            .listener_target_within(Some(trigger.target), modal, SURFACE_POINTER_EVENT)
+    if let Some(listener) = find_listener(Some(trigger.target), SURFACE_POINTER_EVENT)
         && let Ok(pointer) = SurfacePointerEvent::try_from(trigger.mouse)
     {
         let event = Event::new(Rc::new(pointer) as Rc<dyn Any>, modal.is_none());
@@ -86,11 +92,11 @@ fn on_wheel(trigger: On<DomWheelInput>, mut store: NonSendMut<TuiDomStore>) {
     let Some(dom) = store.pages.get_mut(&trigger.page) else {
         return;
     };
-    let modal = dom.tree.topmost_modal();
+    let modal = trigger.modal;
     if modal.is_some_and(|m| !dom.tree.is_descendant(trigger.target, m)) {
         return;
     }
-    if let Some(node) = TuiDomTreeMut(&mut dom.tree).node_mut(trigger.target)
+    if let Some(node) = dom.tree.nodes.get_mut(&trigger.target)
         && let NodeKind::ScrollView {
             scroll_x, scroll_y, ..
         } = node.spec.kind
@@ -104,17 +110,24 @@ fn on_wheel(trigger: On<DomWheelInput>, mut store: NonSendMut<TuiDomStore>) {
         node.scroll_override = Some((cur_x, next_y));
         TuiDomTreeMut(&mut dom.tree).mark_dirty();
     }
-    if let Some(listener) =
-        dom.tree
-            .listener_target_within(Some(trigger.target), modal, WHEEL_EVENT)
-    {
+    let find_listener = |mut cursor: Option<ElementId>, event_name: &'static str| {
+        while let Some(current) = cursor {
+            let node = dom.tree.node(current)?;
+            if node.listeners.contains(event_name) {
+                return Some(current);
+            }
+            if modal == Some(current) {
+                return None;
+            }
+            cursor = node.parent;
+        }
+        None
+    };
+    if let Some(listener) = find_listener(Some(trigger.target), WHEEL_EVENT) {
         let event = Event::new(Rc::new(trigger.wheel) as Rc<dyn Any>, modal.is_none());
         dom.dom.runtime().handle_event(WHEEL_EVENT, event, listener);
     }
-    if let Some(listener) =
-        dom.tree
-            .listener_target_within(Some(trigger.target), modal, SURFACE_WHEEL_EVENT)
-    {
+    if let Some(listener) = find_listener(Some(trigger.target), SURFACE_WHEEL_EVENT) {
         let event = Event::new(
             Rc::new(SurfaceWheelEvent::from(trigger.wheel)) as Rc<dyn Any>,
             modal.is_none(),

@@ -18,19 +18,23 @@ pub enum GitSymbol {
     PullRequest,
 }
 
-impl GitSymbol {
-    fn for_line(icon: LineIcon) -> Option<Self> {
+impl TryFrom<LineIcon> for GitSymbol {
+    type Error = ();
+
+    fn try_from(icon: LineIcon) -> Result<Self, Self::Error> {
         match icon {
-            LineIcon::GitBranch => Some(Self::Branch),
-            LineIcon::GitCommit => Some(Self::Commit),
-            LineIcon::GitFork => Some(Self::Fork),
-            LineIcon::GitMerge => Some(Self::Merge),
-            LineIcon::GitPullRequest => Some(Self::PullRequest),
-            _ => None,
+            LineIcon::GitBranch => Ok(Self::Branch),
+            LineIcon::GitCommit => Ok(Self::Commit),
+            LineIcon::GitFork => Ok(Self::Fork),
+            LineIcon::GitMerge => Ok(Self::Merge),
+            LineIcon::GitPullRequest => Ok(Self::PullRequest),
+            _ => Err(()),
         }
     }
+}
 
-    fn paths(self) -> &'static [&'static str] {
+impl AsRef<[&'static str]> for GitSymbol {
+    fn as_ref(&self) -> &[&'static str] {
         match self {
             Self::Repository => &[
                 "M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.714 1.7.75.75 0 1 1-1.072 1.05A2.495 2.495 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.708A2.486 2.486 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.249.249 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z",
@@ -119,16 +123,6 @@ pub enum LineIcon {
 }
 
 impl LineIcon {
-    fn compound_path(self) -> String {
-        let mut combined = String::new();
-        for path in self.paths() {
-            combined.push_str("M0 0 ");
-            combined.push_str(path);
-            combined.push(' ');
-        }
-        combined
-    }
-
     pub fn parse(name: &str) -> Option<Self> {
         serde::Deserialize::deserialize(value::StrDeserializer::<value::Error>::new(name)).ok()
     }

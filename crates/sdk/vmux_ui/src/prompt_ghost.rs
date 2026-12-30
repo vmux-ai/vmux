@@ -139,16 +139,26 @@ mod component {
         } else {
             AGENT_PROMPT_EXAMPLES
         };
+        let pick_index = |len: usize| -> usize {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let pick = (js_sys::Math::random() * len as f64) as usize;
+                pick.checked_rem(len).unwrap_or(0)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                (Platform::now() as usize).checked_rem(len).unwrap_or(0)
+            }
+        };
         let mut last_terminal = use_signal(|| terminal);
-        let mut typewriter = use_signal(|| {
-            PromptTypewriter::from((examples, Platform::random_index(examples.len())))
-        });
+        let mut typewriter =
+            use_signal(|| PromptTypewriter::from((examples, pick_index(examples.len()))));
 
         if *last_terminal.peek() != terminal {
             last_terminal.set(terminal);
             typewriter.set(PromptTypewriter::from((
                 examples,
-                Platform::random_index(examples.len()),
+                pick_index(examples.len()),
             )));
         }
 
@@ -156,7 +166,7 @@ mod component {
             loop {
                 Platform::sleep(50).await;
                 let current = *typewriter.peek();
-                let candidate = Platform::random_index(current.examples.len());
+                let candidate = pick_index(current.examples.len());
                 typewriter.set(PromptTypewriter::from((current, candidate)));
             }
         });

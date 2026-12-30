@@ -29,15 +29,4 @@ impl Platform {
     pub async fn sleep(ms: u32) {
         sleep(Duration::from_millis(u64::from(ms))).await;
     }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn random_index(len: usize) -> usize {
-        let pick = (js_sys::Math::random() * len as f64) as usize;
-        pick.checked_rem(len).unwrap_or(0)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn random_index(len: usize) -> usize {
-        (Self::now() as usize).checked_rem(len).unwrap_or(0)
-    }
 }
