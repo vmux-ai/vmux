@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use vmux_contract::event::*;
 use vmux_ui::components::skeleton::Skeleton;
 
-use super::state::FileUi;
+use super::state::{FileUi, use_file_ui_field};
 use files::ExplorerFilesSection;
 use outline::{ExplorerContextMenu, ExplorerOutlineSection, ExplorerPromptDialog};
 use rows::{StickySection, TreeFocus, TreeRows};
@@ -62,9 +62,13 @@ pub fn ExplorerPanel(
         }
     });
 
-    let tree_event = FileUi::current().use_field(|state| state.explorer.explorer_tree.as_ref());
+    let mut tree_event = use_file_ui_field(FileUi::current(), |state| {
+        state.explorer.explorer_tree.as_ref()
+    });
     use_effect(move || {
-        tree_event.for_each(|e| tree.reconcile(e.rows));
+        if let Some(e) = tree_event.next() {
+            tree.reconcile(e.rows);
+        }
     });
     let focus_event = FileUi::current().use_value(|state| state.explorer.explorer_focus.as_ref());
     use_versioned_effect(

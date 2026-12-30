@@ -9,13 +9,14 @@ use vmux_contract::event::{
     FileHoverRequest, FileLine, FileLineLayout, FoldGutter,
 };
 use vmux_git::event::GitLineStatus;
+use vmux_ui::diff::DiffTone;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::platform::Platform;
 
 use super::diagnostic::DiagnosticPresentation;
-use super::text_geometry::{CellMetrics, ColumnRuler, GutterWidth};
+use super::text_geometry::{CellMetrics, ColumnRuler, GutterWidth, PointerColumn};
 use super::text_style::{GitLineTone, StyledSpanStyle};
 use super::{EditorFocus, HOVER_DELAY_MS};
 
@@ -203,9 +204,29 @@ fn EditorLineRow(
     } else {
         String::new()
     };
+    let diff_tone = diff_marker.map(|marker| DiffTone::from(GitLineTone(marker)));
+    let row_class = match diff_tone {
+        Some(tone) => format!(
+            "group absolute inset-x-0 flex items-start {}",
+            tone.row_class()
+        ),
+        None => "group absolute inset-x-0 flex items-start".to_string(),
+    };
+    let line_no_class = match diff_tone {
+        Some(tone) => format!("shrink-0 text-right opacity-90 {}", tone.text_class()),
+        None => "shrink-0 text-right opacity-40 group-hover:opacity-90".to_string(),
+    };
+    let sign_class = match diff_tone {
+        Some(tone) => format!(
+            "ml-1 w-[1ch] shrink-0 text-center font-semibold {}",
+            tone.text_class()
+        ),
+        None => "ml-1 w-[1ch] shrink-0".to_string(),
+    };
+    let severity_class = severity.map(|s| <&str>::from(DiagnosticPresentation(s)));
     rsx! {
         div {
-            class: if let Some(marker) = diff_marker { "group absolute inset-x-0 flex items-start {GitLineTone(marker).tone().row_class()}" } else { "group absolute inset-x-0 flex items-start" },
+            class: "{row_class}",
             style: "top:{lt}px;height:{line_height}px;",
             onpointerdown: move |e: Event<PointerData>| {
                 if e.trigger_button() != Some(MouseButton::Primary) {
@@ -214,14 +235,14 @@ fn EditorLineRow(
                 e.prevent_default();
                 ctx_menu.set(None);
                 let cell = cell_dims();
-                let (_, col) = ColumnRuler::at_point(
+                let PointerColumn(_, col) = PointerColumn::from((
                     e.element_coordinates(),
                     GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
                     cell,
-                    &pointer_text,
+                    pointer_text.as_str(),
                     wrap_cols,
                     true,
-                );
+                ));
                 let at = e.client_coordinates();
                 editor_dragging.set(false);
                 if e.modifiers().meta() {
@@ -242,27 +263,27 @@ fn EditorLineRow(
             oncontextmenu: move |e: Event<MouseData>| {
                 e.prevent_default();
                 let cell = cell_dims();
-                let (_, col) = ColumnRuler::at_point(
+                let PointerColumn(_, col) = PointerColumn::from((
                     e.element_coordinates(),
                     GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
                     cell,
-                    &menu_text,
+                    menu_text.as_str(),
                     wrap_cols,
                     true,
-                );
+                ));
                 let at = e.client_coordinates();
                 ctx_menu.set(Some((at.x, at.y, ln, col)));
             },
             onmousemove: move |e: Event<MouseData>| {
                 let cell = cell_dims();
-                let (x, col) = ColumnRuler::at_point(
+                let PointerColumn(x, col) = PointerColumn::from((
                     e.element_coordinates(),
                     GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
                     cell,
-                    &hover_text,
+                    hover_text.as_str(),
                     wrap_cols,
                     editor_dragging(),
-                );
+                ));
                 if editor_dragging() {
                     e.prevent_default();
                     let _ = send(&DocumentPointerInput {
@@ -296,18 +317,18 @@ fn EditorLineRow(
             span {
                 class: "sticky left-0 z-[1] relative flex shrink-0 select-none items-center justify-end bg-background pl-4 pr-5 tabular-nums",
                 style: "min-width:calc(var(--cw, 1ch) * {gw} + 3rem);height:{ch}px;",
-                if let Some(s) = severity {
-                    span { class: "pointer-events-none absolute left-1 {DiagnosticPresentation(s).color_class()}", "●" }
+                if let Some(color_class) = severity_class {
+                    span { class: "pointer-events-none absolute left-1 {color_class}", "●" }
                 }
                 span {
-                    class: if let Some(marker) = diff_marker { "shrink-0 text-right opacity-90 {GitLineTone(marker).tone().text_class()}" } else { "shrink-0 text-right opacity-40 group-hover:opacity-90" },
+                    class: "{line_no_class}",
                     style: "width:calc(var(--cw, 1ch) * {gw});",
                     "{ln + 1}"
                 }
                 span {
-                    class: if let Some(marker) = diff_marker { "ml-1 w-[1ch] shrink-0 text-center font-semibold {GitLineTone(marker).tone().text_class()}" } else { "ml-1 w-[1ch] shrink-0" },
-                    if let Some(marker) = diff_marker {
-                        span { title: translate("editor-changed-line"), "{GitLineTone(marker).tone().sign()}" }
+                    class: "{sign_class}",
+                    if let Some(tone) = diff_tone {
+                        span { title: translate("editor-changed-line"), "{tone.sign()}" }
                     }
                 }
                 match fold {

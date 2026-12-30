@@ -110,6 +110,131 @@ impl From<(&EditCoreReadOnlyItem<'_, '_>, Selection)> for SelectionVisualRange {
     }
 }
 
+struct CellChar(usize);
+
+impl From<(&TextBuffer, usize, u32)> for CellChar {
+    fn from((buffer, line, cell): (&TextBuffer, usize, u32)) -> Self {
+        let line = line.min(LineCount::from(&buffer.rope).0.saturating_sub(1));
+        let text: String = LineSlice::from((&buffer.rope, line))
+            .0
+            .into_iter()
+            .filter(|c| !matches!(c, '\n' | '\r'))
+            .collect();
+        Self(DisplayCells::from(text.as_str()).char_at(cell))
+    }
+}
+
+struct CaretPositions(Vec<CursorPos>);
+
+impl From<(&TextBuffer, &[Selection])> for CaretPositions {
+    fn from((buffer, selections): (&TextBuffer, &[Selection])) -> Self {
+        let mut sorted: Vec<Selection> = selections.to_vec();
+        sorted.sort_by_key(|s| s.head);
+        Self(
+            sorted
+                .into_iter()
+                .map(|s| CaretCursorPos::from((buffer, s)).0)
+                .collect(),
+        )
+    }
+}
+
+struct VisibleSelSpans(Vec<SelSpan>);
+
+impl From<(&EditCoreReadOnlyItem<'_, '_>, u32, u16)> for VisibleSelSpans {
+    fn from((view, first, rows): (&EditCoreReadOnlyItem<'_, '_>, u32, u16)) -> Self {
+        if rows == 0 {
+            return Self(Vec::new());
+        }
+        let selections = if view.carets.selections.len() == 1 {
+            &view.carets.selections[..1]
+        } else {
+            &view.carets.selections
+        };
+        let mut out = Vec::new();
+        for &sel in selections {
+            if sel.is_empty() && !view.mode.value.is_visual() {
+                continue;
+            }
+            if view.mode.value == EditMode::VisualBlock {
+                for row in view.block_rows() {
+                    let BufferCoords(line, _) = (view.buffer, row.start).into();
+                    if line < first as usize || line >= first as usize + rows as usize {
+                        continue;
+                    }
+                    let ls = LineStart::from((view.buffer, line)).0;
+                    let start = view.vis_col(ls, row.start - ls);
+                    let end = view.vis_col(ls, row.end - ls);
+                    if end > start {
+                        out.push(SelSpan {
+                            line: line as u32,
+                            row: line as u32,
+                            start,
+                            end,
+                        });
+                    }
+                }
+                continue;
+            }
+            let r = SelectionVisualRange::from((view, sel)).0;
+            if r.start >= r.end {
+                continue;
+            }
+            let BufferCoords(l0, _) = (view.buffer, r.start).into();
+            let BufferCoords(l1, _) = (view.buffer, r.end).into();
+            let end_line =
+                (first as usize + rows as usize).min(LineCount::from(&view.buffer.rope).0);
+            for line in (first as usize).max(l0)..end_line.min(l1 + 1) {
+                let ls = LineStart::from((view.buffer, line)).0;
+                let llen = LineLength::from((view.buffer, line)).0;
+                let sc = if line == l0 { r.start - ls } else { 0 };
+                let ec = if line == l1 { r.end - ls } else { llen };
+                let end = if line < l1 {
+                    u32::MAX
+                } else {
+                    view.vis_col(ls, ec)
+                };
+                out.push(SelSpan {
+                    line: line as u32,
+                    row: line as u32,
+                    start: view.vis_col(ls, sc),
+                    end,
+                });
+            }
+        }
+        Self(out)
+    }
+}
+
+struct BufferInserted;
+
+impl From<(&mut EditCoreItem<'_, '_>, usize, &str)> for BufferInserted {
+    fn from((core, at, text): (&mut EditCoreItem<'_, '_>, usize, &str)) -> Self {
+        let pos = at.min(CharLen::from(&core.buffer.rope).0);
+        let _ = RopeInsert::from((&mut core.buffer.rope, pos, text));
+        let n = text.chars().count();
+        for mark in core.navigation.marks.values_mut() {
+            if *mark > at {
+                *mark += n;
+            }
+        }
+        if core.carets.selections.len() > 1 {
+            let active = core.carets.active;
+            for (index, sel) in core.carets.selections.iter_mut().enumerate() {
+                if index != active {
+                    if sel.anchor > at {
+                        sel.anchor += n;
+                    }
+                    if sel.head > at {
+                        sel.head += n;
+                    }
+                }
+            }
+        }
+        Self
+    }
+}
+
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(crate) fn content_version(&self) -> uuid::Uuid {
         self.revision.content
@@ -136,94 +261,12 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         DisplayCells::from(s.as_str()).width()
     }
 
-    pub fn char_at_cell(&self, line: usize, cell: u32) -> usize {
-        let line = line.min(LineCount::from(&self.buffer.rope).0.saturating_sub(1));
-        let text: String = LineSlice::from((&self.buffer.rope, line))
-            .0
-            .into_iter()
-            .filter(|c| !matches!(c, '\n' | '\r'))
-            .collect();
-        DisplayCells::from(text.as_str()).char_at(cell)
-    }
-
     pub fn cursor_pos(&self) -> CursorPos {
         CaretCursorPos::from((self.buffer, self.primary())).0
     }
 
-    pub fn cursor_positions(&self) -> Vec<CursorPos> {
-        let mut sorted: Vec<Selection> = self.carets.selections.clone();
-        sorted.sort_by_key(|s| s.head);
-        sorted
-            .into_iter()
-            .map(|s| CaretCursorPos::from((self.buffer, s)).0)
-            .collect()
-    }
-
     pub fn visual_range(&self) -> Range<usize> {
         SelectionVisualRange::from((self, self.primary())).0
-    }
-
-    pub fn sel_spans(&self, first: u32, rows: u16) -> Vec<SelSpan> {
-        if rows == 0 {
-            return Vec::new();
-        }
-        let selections = if self.carets.selections.len() == 1 {
-            &self.carets.selections[..1]
-        } else {
-            &self.carets.selections
-        };
-        let mut out = Vec::new();
-        for &sel in selections {
-            if sel.is_empty() && !self.mode.value.is_visual() {
-                continue;
-            }
-            if self.mode.value == EditMode::VisualBlock {
-                for row in self.block_rows() {
-                    let BufferCoords(line, _) = (self.buffer, row.start).into();
-                    if line < first as usize || line >= first as usize + rows as usize {
-                        continue;
-                    }
-                    let ls = LineStart::from((self.buffer, line)).0;
-                    let start = self.vis_col(ls, row.start - ls);
-                    let end = self.vis_col(ls, row.end - ls);
-                    if end > start {
-                        out.push(SelSpan {
-                            line: line as u32,
-                            row: line as u32,
-                            start,
-                            end,
-                        });
-                    }
-                }
-                continue;
-            }
-            let r = SelectionVisualRange::from((self, sel)).0;
-            if r.start >= r.end {
-                continue;
-            }
-            let BufferCoords(l0, _) = (self.buffer, r.start).into();
-            let BufferCoords(l1, _) = (self.buffer, r.end).into();
-            let end_line =
-                (first as usize + rows as usize).min(LineCount::from(&self.buffer.rope).0);
-            for line in (first as usize).max(l0)..end_line.min(l1 + 1) {
-                let ls = LineStart::from((self.buffer, line)).0;
-                let llen = LineLength::from((self.buffer, line)).0;
-                let sc = if line == l0 { r.start - ls } else { 0 };
-                let ec = if line == l1 { r.end - ls } else { llen };
-                let end = if line < l1 {
-                    u32::MAX
-                } else {
-                    self.vis_col(ls, ec)
-                };
-                out.push(SelSpan {
-                    line: line as u32,
-                    row: line as u32,
-                    start: self.vis_col(ls, sc),
-                    end,
-                });
-            }
-        }
-        out
     }
 }
 
@@ -257,7 +300,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub fn char_at_cell(&self, line: usize, cell: u32) -> usize {
-        self.view().char_at_cell(line, cell)
+        CellChar::from((&*self.buffer, line, cell)).0
     }
 
     pub fn cursor_pos(&self) -> CursorPos {
@@ -265,11 +308,11 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub fn cursor_positions(&self) -> Vec<CursorPos> {
-        self.view().cursor_positions()
+        CaretPositions::from((&*self.buffer, self.carets.selections.as_slice())).0
     }
 
     pub fn sel_spans(&self, first: u32, rows: u16) -> Vec<SelSpan> {
-        self.view().sel_spans(first, rows)
+        VisibleSelSpans::from((&self.view(), first, rows)).0
     }
 
     fn resolve_motion(&self, from: usize, motion: Motion) -> usize {
@@ -343,27 +386,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn buf_insert(&mut self, at: usize, text: &str) {
-        let pos = at.min(CharLen::from(&self.buffer.rope).0);
-        let _ = RopeInsert::from((&mut self.buffer.rope, pos, text));
-        let n = text.chars().count();
-        for mark in self.navigation.marks.values_mut() {
-            if *mark > at {
-                *mark += n;
-            }
-        }
-        if self.carets.selections.len() > 1 {
-            let active = self.carets.active;
-            for (index, sel) in self.carets.selections.iter_mut().enumerate() {
-                if index != active {
-                    if sel.anchor > at {
-                        sel.anchor += n;
-                    }
-                    if sel.head > at {
-                        sel.head += n;
-                    }
-                }
-            }
-        }
+        let _ = BufferInserted::from((self, at, text));
     }
 
     fn buf_remove(&mut self, range: Range<usize>) {

@@ -5,13 +5,13 @@ use vmux_ui::diff::DiffTone;
 #[derive(Clone, Copy)]
 pub(super) struct GitLineTone(pub(super) GitLineStatus);
 
-impl GitLineTone {
-    pub(super) const fn tone(self) -> DiffTone {
-        match self.0 {
-            GitLineStatus::Added => DiffTone::Added,
-            GitLineStatus::Modified => DiffTone::Modified,
-            GitLineStatus::Deleted => DiffTone::Deleted,
-            GitLineStatus::Staged => DiffTone::Staged,
+impl From<GitLineTone> for DiffTone {
+    fn from(tone: GitLineTone) -> Self {
+        match tone.0 {
+            GitLineStatus::Added => Self::Added,
+            GitLineStatus::Modified => Self::Modified,
+            GitLineStatus::Deleted => Self::Deleted,
+            GitLineStatus::Staged => Self::Staged,
         }
     }
 }
