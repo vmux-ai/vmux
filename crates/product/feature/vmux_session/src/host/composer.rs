@@ -63,13 +63,7 @@ pub(super) struct ComposerSelectors {
 #[derive(EntityEvent)]
 pub(super) struct ComposerChanged {
     #[event_target]
-    target: Entity,
-}
-
-impl ComposerChanged {
-    pub(super) fn new(target: Entity) -> Self {
-        Self { target }
-    }
+    pub(super) target: Entity,
 }
 
 #[cfg(host)]
@@ -115,7 +109,7 @@ fn apply(
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
     if trigger.notify {
-        commands.trigger(ComposerChanged::new(webview));
+        commands.trigger(ComposerChanged { target: webview });
     }
 }
 
@@ -131,7 +125,7 @@ fn dismiss_selector(
     };
     let draft = if let Some(query) = InlineMediaQuery::parse(&composer.draft) {
         query.replace(&composer.draft, "")
-    } else if SelectorMode::from_draft(&composer.draft) != SelectorMode::None {
+    } else if SelectorMode::from(composer.draft.as_str()) != SelectorMode::None {
         String::new()
     } else {
         return;
@@ -171,7 +165,7 @@ fn recall_history(
     };
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
-    commands.trigger(ComposerChanged::new(webview));
+    commands.trigger(ComposerChanged { target: webview });
 }
 
 #[cfg(host)]
@@ -191,7 +185,7 @@ fn draft_changed(
     if let Some(session) = targets.session(webview) {
         commands.entity(session).remove::<vmux_ecs::TextDraft>();
     }
-    commands.trigger(ComposerChanged::new(webview));
+    commands.trigger(ComposerChanged { target: webview });
 }
 
 #[cfg(host)]
@@ -247,9 +241,12 @@ fn project_queries(
     let media_query = InlineMediaQuery::parse(&composer.draft).map(|query| query.query.to_string());
     if selectors.media_query != media_query {
         selectors.media_query.clone_from(&media_query);
-        commands.trigger(super::media::ChatMediaQuery::new(webview, media_query));
+        commands.trigger(super::media::ChatMediaQuery {
+            webview,
+            query: media_query,
+        });
     }
-    let (resume_active, resume_query) = match SelectorMode::from_draft(&composer.draft) {
+    let (resume_active, resume_query) = match SelectorMode::from(composer.draft.as_str()) {
         SelectorMode::Resume(query) => (true, query.to_string()),
         SelectorMode::Commands(query)
             if !query.is_empty() && "resume".starts_with(&query.to_lowercase()) =>
@@ -270,7 +267,7 @@ fn project_queries(
         });
     }
     let mcp_open = matches!(
-        SelectorMode::from_draft(&composer.draft),
+        SelectorMode::from(composer.draft.as_str()),
         SelectorMode::Mcp(_)
     );
     if !selectors.mcp_open && mcp_open {
@@ -339,7 +336,8 @@ mod tests {
             .get_mut::<ComposerState>(composer)
             .unwrap()
             .draft = "/res".into();
-        app.world_mut().trigger(ComposerChanged::new(composer));
+        app.world_mut()
+            .trigger(ComposerChanged { target: composer });
         let selectors = app.world().get::<ComposerSelectors>(composer).unwrap();
         assert!(selectors.resume_active);
         assert!(selectors.resume_query.is_empty());
@@ -348,7 +346,8 @@ mod tests {
             .get_mut::<ComposerState>(composer)
             .unwrap()
             .draft = "show @src".into();
-        app.world_mut().trigger(ComposerChanged::new(composer));
+        app.world_mut()
+            .trigger(ComposerChanged { target: composer });
         let selectors = app.world().get::<ComposerSelectors>(composer).unwrap();
         assert_eq!(selectors.media_query.as_deref(), Some("src"));
         assert!(!selectors.resume_active);
@@ -357,7 +356,8 @@ mod tests {
             .get_mut::<ComposerState>(composer)
             .unwrap()
             .draft = "@".into();
-        app.world_mut().trigger(ComposerChanged::new(composer));
+        app.world_mut()
+            .trigger(ComposerChanged { target: composer });
         assert_eq!(
             app.world()
                 .get::<ComposerSelectors>(composer)
@@ -371,7 +371,8 @@ mod tests {
             .get_mut::<ComposerState>(composer)
             .unwrap()
             .draft = "/mcp ".into();
-        app.world_mut().trigger(ComposerChanged::new(composer));
+        app.world_mut()
+            .trigger(ComposerChanged { target: composer });
         assert!(
             app.world()
                 .get::<ComposerSelectors>(composer)

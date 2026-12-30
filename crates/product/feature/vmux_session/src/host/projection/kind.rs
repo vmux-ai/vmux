@@ -2,16 +2,23 @@ use vmux_api::chat::ChatToolKind;
 
 use super::paths::ToolArgumentPaths;
 
+#[derive(Clone, Copy)]
 pub(super) struct ToolDescriptor<'a> {
     pub(super) name: &'a str,
     pub(super) args: &'a str,
 }
 
-impl ToolDescriptor<'_> {
-    pub(super) fn kind(&self) -> ChatToolKind {
-        let lower = self.name.to_ascii_lowercase();
-        if self.is_guardian() {
-            ChatToolKind::Guardian
+impl From<ToolDescriptor<'_>> for ChatToolKind {
+    fn from(descriptor: ToolDescriptor<'_>) -> Self {
+        let lower = descriptor.name.to_ascii_lowercase();
+        let guardian = lower.contains("guardian")
+            || lower.contains("approval")
+            || lower == "review"
+            || lower.ends_with("_review")
+            || lower.ends_with(".review")
+            || lower.ends_with(":review");
+        if guardian {
+            Self::Guardian
         } else if lower.contains("read_file")
             || lower == "read"
             || lower.starts_with("read ")
@@ -20,10 +27,10 @@ impl ToolDescriptor<'_> {
             || lower.contains("open_file")
             || lower.contains("open file")
         {
-            if ToolArgumentPaths(self.args).reads_skill() {
-                ChatToolKind::ReadSkill
+            if ToolArgumentPaths(descriptor.args).reads_skill() {
+                Self::ReadSkill
             } else {
-                ChatToolKind::ReadFile
+                Self::ReadFile
             }
         } else if matches!(lower.as_str(), "edit" | "write")
             || lower.contains("editing file")
@@ -34,29 +41,29 @@ impl ToolDescriptor<'_> {
             || lower.contains("write_file")
             || lower.contains("multi_edit")
         {
-            ChatToolKind::WriteFile
+            Self::WriteFile
         } else if lower.contains("worktree")
             || lower.contains("workspace")
             || lower == "select_project"
             || lower.contains("repository")
         {
-            ChatToolKind::Worktree
+            Self::Worktree
         } else if lower.contains("layout")
             || lower.contains("list_spaces")
             || lower.contains("create_space")
             || lower.contains("rename_space")
             || lower.contains("delete_space")
         {
-            ChatToolKind::Layout
+            Self::Layout
         } else if lower.contains("screenshot") {
-            ChatToolKind::Screenshot
+            Self::Screenshot
         } else if lower.contains("open_page") || lower.contains("open page") {
-            ChatToolKind::OpenPage
+            Self::OpenPage
         } else if lower.contains("view_image") || lower.contains("view image") {
-            ChatToolKind::Image
+            Self::Image
         } else if lower.contains("browser") || lower.contains("navigate") || lower.contains("web_")
         {
-            ChatToolKind::Browser
+            Self::Browser
         } else if lower.contains("grep")
             || lower.contains("search")
             || lower.contains("find")
@@ -64,7 +71,7 @@ impl ToolDescriptor<'_> {
             || lower.contains("list_files")
             || lower.contains("list_directory")
         {
-            ChatToolKind::Search
+            Self::Search
         } else if lower == "bash"
             || lower.ends_with(".bash")
             || lower.contains("run")
@@ -73,19 +80,9 @@ impl ToolDescriptor<'_> {
             || lower.contains("shell")
             || lower.contains("terminal")
         {
-            ChatToolKind::Command
+            Self::Command
         } else {
-            ChatToolKind::Other
+            Self::Other
         }
-    }
-
-    pub(super) fn is_guardian(&self) -> bool {
-        let lower = self.name.to_ascii_lowercase();
-        lower.contains("guardian")
-            || lower.contains("approval")
-            || lower == "review"
-            || lower.ends_with("_review")
-            || lower.ends_with(".review")
-            || lower.ends_with(":review")
     }
 }

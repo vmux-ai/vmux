@@ -7,8 +7,8 @@ pub enum SelectorMode<'a> {
     Models(&'a str),
 }
 
-impl<'a> SelectorMode<'a> {
-    pub fn from_draft(draft: &'a str) -> Self {
+impl<'a> From<&'a str> for SelectorMode<'a> {
+    fn from(draft: &'a str) -> Self {
         let Some(token) = draft.strip_prefix('/') else {
             return Self::None;
         };
@@ -43,44 +43,35 @@ mod tests {
 
     #[test]
     fn distinguishes_mcp_and_other_selector_arguments() {
-        assert_eq!(SelectorMode::from_draft("hello"), SelectorMode::None);
+        assert_eq!(SelectorMode::from("hello"), SelectorMode::None);
+        assert_eq!(SelectorMode::from("/res"), SelectorMode::Commands("res"));
         assert_eq!(
-            SelectorMode::from_draft("/res"),
-            SelectorMode::Commands("res")
-        );
-        assert_eq!(
-            SelectorMode::from_draft("/resume"),
+            SelectorMode::from("/resume"),
             SelectorMode::Commands("resume")
         );
+        assert_eq!(SelectorMode::from("/resume "), SelectorMode::Resume(""));
         assert_eq!(
-            SelectorMode::from_draft("/resume "),
-            SelectorMode::Resume("")
-        );
-        assert_eq!(
-            SelectorMode::from_draft("/model"),
+            SelectorMode::from("/model"),
             SelectorMode::Commands("model")
         );
         assert_eq!(
-            SelectorMode::from_draft("/model son"),
+            SelectorMode::from("/model son"),
             SelectorMode::Models("son")
         );
-        assert_eq!(SelectorMode::from_draft("/mcp"), SelectorMode::Mcp(""));
+        assert_eq!(SelectorMode::from("/mcp"), SelectorMode::Mcp(""));
         assert_eq!(
-            SelectorMode::from_draft("/connectors github"),
+            SelectorMode::from("/connectors github"),
             SelectorMode::Mcp("github")
         );
         assert_eq!(
-            SelectorMode::from_draft("/connectors-extra"),
+            SelectorMode::from("/connectors-extra"),
             SelectorMode::Commands("connectors-extra")
         );
+        assert_eq!(SelectorMode::from("/mcp lin"), SelectorMode::Mcp("lin"));
         assert_eq!(
-            SelectorMode::from_draft("/mcp lin"),
-            SelectorMode::Mcp("lin")
-        );
-        assert_eq!(
-            SelectorMode::from_draft("/resume  SID-9"),
+            SelectorMode::from("/resume  SID-9"),
             SelectorMode::Resume("SID-9")
         );
-        assert_eq!(SelectorMode::from_draft("/unknown arg"), SelectorMode::None);
+        assert_eq!(SelectorMode::from("/unknown arg"), SelectorMode::None);
     }
 }

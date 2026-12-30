@@ -1,4 +1,3 @@
-use vmux_ecs::time::{CivilDate, LocalMidnightMillis};
 use vmux_ui::i18n::{TranslationValue, translate, translate_humanized, translate_with};
 
 pub use vmux_contract::session::state::ManagerUiState;
@@ -8,12 +7,15 @@ pub use vmux_contract::session::summary::{
     UpdatedFilter,
 };
 
-pub(crate) struct SessionFilterOps<'a>(pub(crate) &'a SessionFilter);
+pub(crate) struct SessionFilterOps<'a> {
+    pub(crate) filter: &'a SessionFilter,
+    pub(crate) stages: &'a [StageSummary],
+}
 
-impl SessionFilterOps<'_> {
-    pub(crate) fn presentation(self, stages: &[StageSummary]) -> SessionFilterPresentation {
-        match self.0 {
-            SessionFilter::Current => SessionFilterPresentation {
+impl From<SessionFilterOps<'_>> for SessionFilterPresentation {
+    fn from(SessionFilterOps { filter, stages }: SessionFilterOps<'_>) -> Self {
+        match filter {
+            SessionFilter::Current => Self {
                 label: translate("session-stage-active"),
                 dot: "bg-success".to_string(),
             },
@@ -29,12 +31,12 @@ impl SessionFilterOps<'_> {
                             translate_humanized(id)
                         }
                     });
-                SessionFilterPresentation {
+                Self {
                     label: format!("{} · {name}", translate("common-status")),
                     dot: StageGroup::dot(id).to_string(),
                 }
             }
-            SessionFilter::Archived => SessionFilterPresentation {
+            SessionFilter::Archived => Self {
                 label: format!(
                     "{} · {}",
                     translate("common-status"),
@@ -42,11 +44,11 @@ impl SessionFilterOps<'_> {
                 ),
                 dot: String::new(),
             },
-            SessionFilter::Agent(agent) => SessionFilterPresentation {
+            SessionFilter::Agent(agent) => Self {
                 label: format!("{} · {agent}", translate("resume-column-agent")),
                 dot: String::new(),
             },
-            SessionFilter::Project(project) => SessionFilterPresentation {
+            SessionFilter::Project(project) => Self {
                 label: format!(
                     "{} · {}",
                     translate("resume-column-project"),
@@ -57,11 +59,11 @@ impl SessionFilterOps<'_> {
                 ),
                 dot: String::new(),
             },
-            SessionFilter::Updated(updated) => SessionFilterPresentation {
+            SessionFilter::Updated(updated) => Self {
                 label: format!(
                     "{} · {} · {}",
                     translate("common-updated"),
-                    UpdatedComparisonOps(updated.comparison).label(),
+                    String::from(UpdatedComparisonOps(updated.comparison)),
                     if updated.comparison == UpdatedComparison::Within {
                         translate_with(
                             "common-days-value",
@@ -85,54 +87,14 @@ impl SessionFilterOps<'_> {
 #[derive(Clone, Copy)]
 pub(crate) struct UpdatedComparisonOps(pub(crate) UpdatedComparison);
 
-impl UpdatedComparisonOps {
-    pub(crate) fn label(self) -> String {
-        translate(match self.0 {
+impl From<UpdatedComparisonOps> for String {
+    fn from(comparison: UpdatedComparisonOps) -> Self {
+        translate(match comparison.0 {
             UpdatedComparison::Before => "common-before",
             UpdatedComparison::OnOrBefore => "common-on-or-before",
             UpdatedComparison::After => "common-after",
             UpdatedComparison::OnOrAfter => "common-on-or-after",
             UpdatedComparison::Within => "common-within",
-        })
-    }
-
-    pub(crate) fn detail(self) -> String {
-        match self.0 {
-            UpdatedComparison::Before => "<",
-            UpdatedComparison::OnOrBefore => "≤",
-            UpdatedComparison::After => ">",
-            UpdatedComparison::OnOrAfter => "≥",
-            UpdatedComparison::Within => "",
-        }
-        .to_string()
-    }
-
-    pub(crate) fn parse_date(self, value: &str) -> Option<UpdatedFilter> {
-        let date: CivilDate = value.parse().ok()?;
-        let start = LocalMidnightMillis::try_from(date).ok()?.0;
-        let next = LocalMidnightMillis::try_from((date + 1)?).ok()?.0;
-        let threshold = match self.0 {
-            UpdatedComparison::Before | UpdatedComparison::OnOrAfter => start,
-            UpdatedComparison::OnOrBefore | UpdatedComparison::After => next,
-            UpdatedComparison::Within => return None,
-        };
-        Some(UpdatedFilter {
-            comparison: self.0,
-            threshold,
-            value_label: value.to_string(),
-        })
-    }
-
-    pub(crate) fn within(days: u64) -> Option<UpdatedFilter> {
-        if days == 0 {
-            return None;
-        }
-        let days = i64::try_from(days).ok()?;
-        let millis = days.checked_mul(86_400_000)?;
-        Some(UpdatedFilter {
-            comparison: UpdatedComparison::Within,
-            threshold: vmux_ecs::UnixMillis::now().0.checked_sub(millis)?,
-            value_label: days.to_string(),
         })
     }
 }

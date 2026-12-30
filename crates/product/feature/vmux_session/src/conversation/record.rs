@@ -4,7 +4,7 @@ use vmux_ecs::{CreatedAt, Order};
 
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
-use super::types::EventSlots;
+use super::types::{EventSlots, RecordedSequence};
 use super::types::{ImportedEvent, MaterializationSource, OperationEvent};
 use super::{EventIdentity, Retired};
 
@@ -19,32 +19,33 @@ impl EventMaterializer<'_, '_> {
         timestamp: CreatedAt,
         source: MaterializationSource,
     ) {
-        index
-            .events
-            .insert((session, event.event_id.clone()), entity);
-        let order = index.event_order.get(&entity).and_then(|(native, order)| {
-            if *native {
-                None
-            } else {
-                u32::try_from(*order).ok().map(Order)
-            }
-        });
-        index.record_sequence(session, &identity, &event.message, order.as_ref());
-        if let Some(client_op_id) = event.client_op_id.clone() {
-            index.operations.insert((session, client_op_id), entity);
+        let (id, op) = (event.event_id, event.client_op_id);
+        index.events.insert((session, id.clone()), entity);
+        let order = index
+            .event_order
+            .get(&entity)
+            .and_then(|&(n, o)| (!n).then(|| u32::try_from(o).ok().map(Order)).flatten());
+        let _ = RecordedSequence::from((
+            &mut *index,
+            session,
+            &identity,
+            &event.message,
+            order.as_ref(),
+        ));
+        if let Some(op) = op.clone() {
+            index.operations.insert((session, op), entity);
         }
         index.timestamps.insert(entity, timestamp);
         index.identities.insert(entity, identity);
         index.event_owners.insert(entity, session);
+        let mut cmd = self.commands.entity(entity);
         if source == MaterializationSource::Operation {
-            self.commands.entity(entity).insert(OperationEvent);
+            cmd.insert(OperationEvent);
         } else {
-            self.commands.entity(entity).insert(ImportedEvent);
+            cmd.insert(ImportedEvent);
         }
         if let Some(origin) = index.sources.get(&session) {
-            self.commands
-                .entity(entity)
-                .insert((origin.kind.clone(), origin.id.clone()));
+            cmd.insert((origin.kind.clone(), origin.id.clone()));
             index.origins.insert(entity, origin.clone());
         }
         let slots = index.units.entry(session).or_default();
@@ -57,32 +58,24 @@ impl EventMaterializer<'_, '_> {
             }
         }
         if source == MaterializationSource::Snapshot && !index.native_bound.contains(&entity) {
-            index
-                .snapshot_events
-                .entry(session)
-                .or_default()
-                .insert(event.event_id.clone(), (entity, event.client_op_id.clone()));
+            let snap = index.snapshot_events.entry(session).or_default();
+            snap.insert(id.clone(), (entity, op.clone()));
         }
-        index
-            .entity_keys
-            .insert(entity, (event.event_id, event.client_op_id));
+        index.entity_keys.insert(entity, (id, op));
     }
 
     pub(super) fn visibility(&mut self, entity: Entity, retired: bool) {
         if self.retired.get(entity).is_ok() == retired {
             return;
         }
-        let Ok(content) = self.existing.get(entity) else {
+        let Ok(content) = self.existing.get(entity).cloned() else {
             return;
         };
-        let content = content.clone();
+        let mut target = self.commands.entity(entity);
         if retired {
-            self.commands.entity(entity).insert((Retired, content));
+            target.insert((Retired, content));
         } else {
-            self.commands
-                .entity(entity)
-                .remove::<Retired>()
-                .insert(content);
+            target.remove::<Retired>().insert(content);
         }
     }
 }

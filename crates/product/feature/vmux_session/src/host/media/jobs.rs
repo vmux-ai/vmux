@@ -281,7 +281,11 @@ fn submit_composer_file_query(
             entity,
             Lane::Short,
             move |_| {
-                ChatMediaListOutcome(ComposerFileQuery::new(request_id, root, query).execute())
+                ChatMediaListOutcome(ChatMediaEntries::from(ComposerFileQuery {
+                    request_id,
+                    root,
+                    query,
+                }))
             },
         ))
         .0

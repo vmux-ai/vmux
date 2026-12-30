@@ -141,8 +141,11 @@ fn emit(
         }
         let mut any_full = false;
         let elapsed = push.last.map(|last| now.saturating_duration_since(last));
-        let due =
-            PushSchedule::new(matches!(*row.state, RunState::Streaming), moved, elapsed).due();
+        let due = bool::from(PushSchedule {
+            streaming: matches!(*row.state, RunState::Streaming),
+            urgent: moved,
+            elapsed,
+        });
         for (webview, stack) in target_views {
             let page_meta = stacks.get(stack).ok().and_then(|(_, _, _, m)| m);
             let Ok((choice, is_synced)) = views.get(webview) else {

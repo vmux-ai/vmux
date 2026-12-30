@@ -210,7 +210,10 @@ fn SessionsManagerActions(
     }
     for (index, filter) in presentation.filters.iter().enumerate() {
         let filter =
-            crate::manager::SessionFilterOps(filter).presentation(&presentation.snapshot.stages);
+            crate::manager::SessionFilterPresentation::from(crate::manager::SessionFilterOps {
+                filter,
+                stages: &presentation.snapshot.stages,
+            });
         toolbar.push(
             ToolbarControl::button(filter.label.clone(), move |_| controls.remove_filter(index))
                 .icon(LineIcon::X)

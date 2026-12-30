@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
+use vmux_ecs::UnixMillis;
+use vmux_ecs::time::{CivilDate, LocalMidnightMillis};
 use vmux_ui::components::empty_state::SkeletonRows;
 use vmux_ui::components::filter::{FilterMenu, FilterOption};
 use vmux_ui::components::manager::{
@@ -183,10 +185,23 @@ fn SessionFilterMenu(
         },
         SessionFilterStep::Updated => rsx! { SessionUpdatedFilters { onstep } },
         SessionFilterStep::Date(comparison) => {
-            let candidate = crate::manager::UpdatedComparisonOps(comparison).parse_date(&value);
+            let candidate = value.parse::<CivilDate>().ok().and_then(|date| {
+                let start = LocalMidnightMillis::try_from(date).ok()?.0;
+                let next = LocalMidnightMillis::try_from((date + 1)?).ok()?.0;
+                let threshold = match comparison {
+                    UpdatedComparison::Before | UpdatedComparison::OnOrAfter => start,
+                    UpdatedComparison::OnOrBefore | UpdatedComparison::After => next,
+                    UpdatedComparison::Within => return None,
+                };
+                Some(UpdatedFilter {
+                    comparison,
+                    threshold,
+                    value_label: value.clone(),
+                })
+            });
             rsx! {
                 SessionUpdatedFilterInput {
-                    title: format!("{} · {}", translate("common-updated"), crate::manager::UpdatedComparisonOps(comparison).label()),
+                    title: format!("{} · {}", translate("common-updated"), String::from(crate::manager::UpdatedComparisonOps(comparison))),
                     input_type: "date".to_string(),
                     value,
                     candidate,
@@ -198,12 +213,21 @@ fn SessionFilterMenu(
         }
         SessionFilterStep::Within => {
             let candidate = value
-                .parse()
+                .parse::<u64>()
                 .ok()
-                .and_then(crate::manager::UpdatedComparisonOps::within);
+                .filter(|days| *days > 0)
+                .and_then(|days| i64::try_from(days).ok())
+                .and_then(|days| {
+                    let millis = days.checked_mul(86_400_000)?;
+                    Some(UpdatedFilter {
+                        comparison: UpdatedComparison::Within,
+                        threshold: UnixMillis::now().0.checked_sub(millis)?,
+                        value_label: days.to_string(),
+                    })
+                });
             rsx! {
                 SessionUpdatedFilterInput {
-                    title: format!("{} · {}", translate("common-updated"), crate::manager::UpdatedComparisonOps(UpdatedComparison::Within).label()),
+                    title: format!("{} · {}", translate("common-updated"), String::from(crate::manager::UpdatedComparisonOps(UpdatedComparison::Within))),
                     input_type: "number".to_string(),
                     suffix: translate("common-days"),
                     value,
@@ -312,14 +336,21 @@ fn SessionUpdatedFilters(onstep: EventHandler<SessionFilterStep>) -> Element {
             for comparison in [UpdatedComparison::Before, UpdatedComparison::OnOrBefore, UpdatedComparison::After, UpdatedComparison::OnOrAfter] {
                 FilterOption {
                     key: "updated-{comparison:?}",
-                    label: crate::manager::UpdatedComparisonOps(comparison).label(),
-                    detail: crate::manager::UpdatedComparisonOps(comparison).detail(),
+                    label: String::from(crate::manager::UpdatedComparisonOps(comparison)),
+                    detail: match comparison {
+                        UpdatedComparison::Before => "<",
+                        UpdatedComparison::OnOrBefore => "≤",
+                        UpdatedComparison::After => ">",
+                        UpdatedComparison::OnOrAfter => "≥",
+                        UpdatedComparison::Within => "",
+                    }
+                    .to_string(),
                     next: true,
                     onclick: move |_| onstep.call(SessionFilterStep::Date(comparison)),
                 }
             }
             FilterOption {
-                label: crate::manager::UpdatedComparisonOps(UpdatedComparison::Within).label(),
+                label: String::from(crate::manager::UpdatedComparisonOps(UpdatedComparison::Within)),
                 next: true,
                 onclick: move |_| onstep.call(SessionFilterStep::Within),
             }

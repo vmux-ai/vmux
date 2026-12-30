@@ -32,14 +32,18 @@ impl Plugin for PublishPlugin {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ScopeProjection<'a>(pub(super) &'a Path);
+pub(super) struct ScopeProjection<'a> {
+    pub(super) path: &'a Path,
+    pub(super) catalog: &'a CatalogSnapshot,
+}
 
-impl ScopeProjection<'_> {
-    pub(super) fn project(self, catalog: &CatalogSnapshot) -> SessionScopeUiState {
-        let sessions: Vec<_> = catalog
+impl From<ScopeProjection<'_>> for SessionScopeUiState {
+    fn from(input: ScopeProjection<'_>) -> Self {
+        let sessions: Vec<_> = input
+            .catalog
             .sessions
             .iter()
-            .filter(|session| Path::new(&session.cwd).starts_with(self.0))
+            .filter(|session| Path::new(&session.cwd).starts_with(input.path))
             .cloned()
             .collect();
         let mut visible = Vec::new();
@@ -49,51 +53,43 @@ impl ScopeProjection<'_> {
             }
         }
         let groups = super::super::manager::ManagerFilterOps::inbox(
-            &super::super::manager::ManagerFilterOps::from_catalog(&catalog.stages, &visible, ""),
+            &super::super::manager::ManagerFilterOps::from_catalog(
+                &input.catalog.stages,
+                &visible,
+                "",
+            ),
         );
         let visible_count = groups.iter().map(|group| group.sessions.len()).sum();
-        SessionScopeUiState {
+        Self {
             sessions,
-            stages: catalog.stages.clone(),
+            stages: input.catalog.stages.clone(),
             groups,
             visible_count,
         }
     }
 }
 
-pub(super) struct NavigationProjection<'a>(pub(super) &'a CatalogSnapshot);
+pub(super) struct NavigationProjection<'a> {
+    pub(super) catalog: &'a CatalogSnapshot,
+    pub(super) page: &'a PageMetadata,
+    pub(super) repos: &'a SessionRepositories,
+    pub(super) plan: Option<vmux_api::session::PlanSnapshot>,
+}
 
-impl NavigationProjection<'_> {
-    pub(super) fn detail(
-        self,
-        page: &PageMetadata,
-        repos: &SessionRepositories,
-        plan: Option<vmux_api::session::PlanSnapshot>,
-    ) -> SessionDetailUiState {
-        let cat = self.0;
-        let Some(Route::Session(id)) = Route::parse(&page.url) else {
-            return SessionDetailUiState::default();
+impl From<NavigationProjection<'_>> for SessionDetailUiState {
+    fn from(input: NavigationProjection<'_>) -> Self {
+        let cat = input.catalog;
+        let Some(Route::Session(id)) = Route::parse(&input.page.url) else {
+            return Self::default();
         };
         let session = cat.sessions.iter().find(|s| s.id == id.0).cloned();
         let repository = session
             .as_ref()
-            .and_then(|_| repos.sessions.iter().find(|r| r.id == id.0))
+            .and_then(|_| input.repos.sessions.iter().find(|r| r.id == id.0))
             .cloned();
-        SessionDetailUiState {
-            session,
-            repository,
-            stages: cat.stages.clone(),
-            navigation: self.project(repos),
-            plan,
-            ..SessionDetailUiState::default()
-        }
-    }
-
-    pub(super) fn project(self, repositories: &SessionRepositories) -> Navigation {
-        let catalog = self.0;
         let mut project_urls = HashSet::new();
         let mut projects = Vec::new();
-        for repository in &repositories.sessions {
+        for repository in &input.repos.sessions {
             if repository.project.is_empty()
                 || repository.project_url.is_empty()
                 || !project_urls.insert(repository.project_url.as_str())
@@ -107,15 +103,15 @@ impl NavigationProjection<'_> {
             });
         }
         projects.sort_by(|left, right| left.name.cmp(&right.name));
-
         let now = vmux_ecs::UnixMillis::now().0;
         let mut sessions = Vec::new();
-        for session in &catalog.sessions {
+        for session in &cat.sessions {
             if session.archived_at > 0 {
                 continue;
             }
-            let presentation = SessionSummaryProjection::new(session, &catalog.stages, now);
-            let project_url = repositories
+            let presentation = SessionSummaryProjection::new(session, &cat.stages, now);
+            let project_url = input
+                .repos
                 .sessions
                 .iter()
                 .find(|repository| repository.id == session.id)
@@ -127,7 +123,14 @@ impl NavigationProjection<'_> {
                 project_url,
             });
         }
-        Navigation { projects, sessions }
+        Self {
+            session,
+            repository,
+            stages: cat.stages.clone(),
+            navigation: Navigation { projects, sessions },
+            plan: input.plan,
+            ..Self::default()
+        }
     }
 }
 
@@ -200,7 +203,10 @@ fn scope(
     }
     let snapshot = sources.snapshot();
     for (target, scope, _) in &targets {
-        let state = ScopeProjection(&scope.0).project(&snapshot);
+        let state = SessionScopeUiState::from(ScopeProjection {
+            path: &scope.0,
+            catalog: &snapshot,
+        });
         commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
             target, &state,
         ));
@@ -258,11 +264,19 @@ fn detail(
                 .find_map(|(sid, plan)| (*sid == id).then(|| plan.0.clone())),
             _ => None,
         };
-        let state = NavigationProjection(&snapshot).detail(&page, &repos, plan);
+        let state = SessionDetailUiState::from(NavigationProjection {
+            catalog: &snapshot,
+            page: &page,
+            repos: &repos,
+            plan,
+        });
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {
-                address: crate::state::SessionDetailAddress(&state).build(page.url.clone()),
+                address: vmux_api::address::PageAddress::from(crate::state::SessionDetailAddress {
+                    detail: &state,
+                    url: page.url.clone(),
+                }),
             },
         });
         commands.trigger(UiStateWrite::<SessionDetailUiState>::from_event(

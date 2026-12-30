@@ -38,7 +38,6 @@ use ready::ReadyPlugin;
 
 mod context;
 mod history;
-mod projection;
 mod publish;
 mod push;
 mod ready;
@@ -126,19 +125,11 @@ pub(super) struct PushSchedule {
     pub(super) elapsed: Option<std::time::Duration>,
 }
 
-impl PushSchedule {
-    pub(super) fn new(streaming: bool, urgent: bool, elapsed: Option<std::time::Duration>) -> Self {
-        Self {
-            streaming,
-            urgent,
-            elapsed,
-        }
-    }
-
-    pub(super) fn due(self) -> bool {
-        self.urgent
-            || !self.streaming
-            || self
+impl From<PushSchedule> for bool {
+    fn from(schedule: PushSchedule) -> Self {
+        schedule.urgent
+            || !schedule.streaming
+            || schedule
                 .elapsed
                 .is_none_or(|elapsed| elapsed >= PushState::STREAM_INTERVAL)
     }

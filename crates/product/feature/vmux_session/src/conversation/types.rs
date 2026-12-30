@@ -11,6 +11,7 @@ pub use vmux_contract::session::conversation::{
     FileHistory, MaterializedEvent, Member, MessageContent, MessageDelivery, OperationCommitted,
     OperationReceived, Retired, SnapshotReceived, TranscriptReadySet,
 };
+use vmux_ecs::Order;
 use vmux_store::Save;
 
 use super::index::EventIndex;
@@ -120,6 +121,46 @@ impl From<(&mut Message, Option<usize>, &Message, Option<usize>)> for ReplacedEv
     }
 }
 
+pub(super) struct RecordedSequence;
+
+impl
+    From<(
+        &mut EventIndex,
+        Entity,
+        &EventIdentity,
+        &Message,
+        Option<&Order>,
+    )> for RecordedSequence
+{
+    fn from(
+        (index, session, identity, message, order): (
+            &mut EventIndex,
+            Entity,
+            &EventIdentity,
+            &Message,
+            Option<&Order>,
+        ),
+    ) -> Self {
+        let seq = index.latest_sequences.entry(session).or_default();
+        *seq = (*seq).max(identity.sequence);
+        let pos = order.map_or((true, identity.sequence), |o| (false, u64::from(o.0)));
+        if let Some(&e) = index.events.get(&(session, identity.event_id.clone())) {
+            index.event_order.insert(e, pos);
+        }
+        if matches!(message, Message::User { .. })
+            && index
+                .latest_users
+                .get(&session)
+                .is_none_or(|(l, _)| *l <= pos)
+        {
+            index
+                .latest_users
+                .insert(session, (pos, identity.event_id.clone()));
+        }
+        Self
+    }
+}
+
 #[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
 #[reflect(Component)]
 #[type_path = "vmux_session"]
@@ -140,22 +181,6 @@ pub(crate) struct NativeFileAlias {
 #[type_path = "vmux_session"]
 pub(crate) struct NativeAlias {
     pub(crate) file: Option<NativeFileAlias>,
-}
-
-impl NativeAlias {
-    pub(crate) fn external() -> Self {
-        Self { file: None }
-    }
-
-    pub(crate) fn file(generation: u64, offset: u64, subrecord: usize) -> Self {
-        Self {
-            file: Some(NativeFileAlias {
-                generation,
-                offset,
-                subrecord,
-            }),
-        }
-    }
 }
 
 #[derive(Component, Clone, Debug, Eq, PartialEq, Reflect, Serialize, Deserialize)]

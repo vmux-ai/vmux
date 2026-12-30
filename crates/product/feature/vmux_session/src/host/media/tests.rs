@@ -109,8 +109,10 @@ fn media_projection_rejects_stale_results() {
         ChatMediaPlugin,
     ));
     let webview = app.world_mut().spawn(SessionView).id();
-    app.world_mut()
-        .trigger(ChatMediaQuery::new(webview, Some("old".into())));
+    app.world_mut().trigger(ChatMediaQuery {
+        webview,
+        query: Some("old".into()),
+    });
     app.world_mut().flush();
     let stale = app
         .world()
@@ -128,8 +130,10 @@ fn media_projection_rejects_stale_results() {
             name: "old.rs".into(),
             ..Default::default()
         });
-    app.world_mut()
-        .trigger(ChatMediaQuery::new(webview, Some("new".into())));
+    app.world_mut().trigger(ChatMediaQuery {
+        webview,
+        query: Some("new".into()),
+    });
     app.world_mut().flush();
     let current = app
         .world()
@@ -206,11 +210,19 @@ fn project_file_query_lists_source_files_for_bare_and_typed_mentions() {
     std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
     std::fs::write(root.join("docs/readme.md"), "docs").unwrap();
 
-    let all = ComposerFileQuery::new(1, root.clone(), String::new()).execute();
+    let all = ChatMediaEntries::from(ComposerFileQuery {
+        request_id: 1,
+        root: root.clone(),
+        query: String::new(),
+    });
     assert!(all.entries.iter().any(|entry| entry.name == "main.rs"));
     assert!(all.entries.iter().any(|entry| entry.name == "readme.md"));
 
-    let matched = ComposerFileQuery::new(2, root.clone(), "main".to_string()).execute();
+    let matched = ChatMediaEntries::from(ComposerFileQuery {
+        request_id: 2,
+        root: root.clone(),
+        query: "main".to_string(),
+    });
     assert_eq!(matched.entries[0].name, "main.rs");
     assert_eq!(matched.entries[0].parent, "src");
     assert_eq!(matched.entries[0].display_path(), "src/main.rs");
@@ -228,8 +240,10 @@ fn closing_the_file_selector_clears_its_projection() {
         ChatMediaPlugin,
     ));
     let webview = app.world_mut().spawn(SessionView).id();
-    app.world_mut()
-        .trigger(ChatMediaQuery::new(webview, Some(String::new())));
+    app.world_mut().trigger(ChatMediaQuery {
+        webview,
+        query: Some(String::new()),
+    });
     app.world_mut().flush();
     app.world_mut()
         .get_mut::<ChatMediaProjection>(webview)
@@ -242,7 +256,10 @@ fn closing_the_file_selector_clears_its_projection() {
             ..Default::default()
         });
 
-    app.world_mut().trigger(ChatMediaQuery::new(webview, None));
+    app.world_mut().trigger(ChatMediaQuery {
+        webview,
+        query: None,
+    });
     app.world_mut().flush();
     let projection = &app.world().get::<ChatMediaProjection>(webview).unwrap().0;
     assert!(!projection.loading);
@@ -422,8 +439,11 @@ fn media_query_paths_decode_percent_escapes() {
     std::fs::create_dir_all(root.join("Pictures")).unwrap();
     std::fs::write(root.join("Pictures/My Image%.png"), "png").unwrap();
 
-    let matched =
-        ComposerFileQuery::new(1, root.clone(), "Pictures/My%20Image%25.png".to_string()).execute();
+    let matched = ChatMediaEntries::from(ComposerFileQuery {
+        request_id: 1,
+        root: root.clone(),
+        query: "Pictures/My%20Image%25.png".to_string(),
+    });
     assert_eq!(matched.entries.len(), 1);
     assert_eq!(matched.entries[0].name, "My Image%.png");
     assert_eq!(matched.entries[0].parent, "Pictures");

@@ -6,10 +6,12 @@ use bevy_ecs::prelude::*;
 use vmux_api::session::Message;
 use vmux_ecs::{Order, UnixMillis};
 
-use super::history_index::NativeBatch;
+use super::history_index::{NativeBatch, NativeCommit, NativePageOrder, PageOrderPlugin};
 use super::index::{EventIndex, SessionHistory};
 use super::materializer::EventMaterializer;
-use super::types::{FileHistory, NativeFinished, NativeItem, NativeReceived, Reconciliation};
+use super::types::{
+    EventSlotCount, FileHistory, NativeFinished, NativeItem, NativeReceived, Reconciliation,
+};
 use super::{NativeAlias, NativeFileAlias};
 use crate::history::{Applied, Boundary, Committed, Page, Read, Window};
 use crate::{ProviderKind, ProviderSessionId};
@@ -18,11 +20,13 @@ pub(super) struct NativePlugin;
 
 impl Plugin for NativePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(begin)
+        app.add_plugins(PageOrderPlugin)
+            .add_observer(begin)
             .add_observer(admit)
             .add_observer(anchor)
             .add_observer(apply)
-            .add_observer(finish);
+            .add_observer(finish)
+            .add_observer(commit);
     }
 }
 
@@ -55,7 +59,7 @@ fn begin(
     mut commands: Commands,
 ) {
     let index = history.index(&HashSet::from([request.read.session.clone()]), true);
-    let Some(session) = index.session(&request.read.session) else {
+    let Some(session) = index.sessions.get(&request.read.session).copied() else {
         return;
     };
     if let Some(page) = request.page
@@ -162,11 +166,17 @@ fn admit(
     let mut entries = Vec::with_capacity(request.entries.len());
     for (position, (external, message)) in request.entries.iter().enumerate() {
         let identity = if let Some(external) = external {
-            Some((NativeAlias::external(), external.clone()))
+            Some((NativeAlias { file: None }, external.clone()))
         } else if let (Some(positions), Some((_, state))) = (&request.positions, &request.file) {
             let (offset, subrecord) = positions[position];
             Some((
-                NativeAlias::file(state.generation, offset, subrecord),
+                NativeAlias {
+                    file: Some(NativeFileAlias {
+                        generation: state.generation,
+                        offset,
+                        subrecord,
+                    }),
+                },
                 "file".into(),
             ))
         } else {
@@ -174,10 +184,35 @@ fn admit(
         };
         entries.push((identity, message));
     }
-    if !reconciliation
+    let (mut required, mut added) = (0u64, HashSet::new());
+    for (id, message) in &entries {
+        if let Some(id) = id {
+            let key = (
+                request.session,
+                request.read.source.clone(),
+                id.0,
+                id.1.clone(),
+            );
+            if let Some(bs) = reconciliation.index.native_aliases.get(&key) {
+                let covered = bs.iter().filter_map(|b| b.1).max().map_or(0, |l| l + 1);
+                let spread = bs.first().is_some_and(|f| bs.iter().any(|b| b.0 != f.0));
+                if spread && EventSlotCount::from(*message).0 > covered {
+                    required = required.saturating_add(1);
+                }
+                continue;
+            } else if !added.insert(id) {
+                continue;
+            }
+        }
+        required = required.saturating_add(1);
+    }
+    let latest = reconciliation
         .index
-        .admits(request.session, &request.read, &entries)
-    {
+        .latest_sequences
+        .get(&request.session)
+        .copied()
+        .unwrap_or(0);
+    if latest.checked_add(required).is_none() {
         commands
             .entity(operation)
             .remove::<Reconciliation>()
@@ -314,44 +349,45 @@ fn apply(
     }
 }
 
-fn finish(
-    request: On<NativeFinished>,
-    mut batches: Query<(&ChildOf, &Read, &Reconciliation, &mut NativeBatch)>,
-    windows: Query<&Window>,
-    orders: Query<&Order>,
-    mut committed: MessageWriter<Committed>,
-    mut commands: Commands,
-) {
-    let Ok((parent, read, reconciliation, mut batch)) = batches.get_mut(request.operation) else {
+fn finish(request: On<NativeFinished>, batches: Query<&NativeBatch>, mut commands: Commands) {
+    let Ok(batch) = batches.get(request.operation) else {
         return;
     };
-    let session = parent.parent();
     if batch.page.is_some()
         && batch
             .incoming
             .iter()
             .any(|entity| !batch.original.contains(entity))
     {
-        let Some(changes) =
-            reconciliation
-                .index
-                .page_order(&batch.original, &batch.incoming, batch.right_anchor)
-        else {
-            commands
-                .entity(request.operation)
-                .remove::<(Reconciliation, NativeBatch)>();
-            committed.write(Committed {
-                operation: request.operation,
-                result: Err("history order exhausted".into()),
-            });
-            return;
-        };
-        for (entity, order) in changes {
-            if orders.get(entity).ok() != Some(&order) {
-                commands.entity(entity).insert(order);
-            }
+        commands.trigger(NativePageOrder {
+            operation: request.operation,
+            rebuild: false,
+        });
+    } else {
+        commands.trigger(NativeCommit {
+            operation: request.operation,
+            orders: Vec::new(),
+        });
+    }
+}
+
+fn commit(
+    request: On<NativeCommit>,
+    mut batches: Query<(&ChildOf, &Read, &mut NativeBatch)>,
+    windows: Query<&Window>,
+    orders: Query<&Order>,
+    mut committed: MessageWriter<Committed>,
+    mut commands: Commands,
+) {
+    let Ok((parent, read, mut batch)) = batches.get_mut(request.operation) else {
+        return;
+    };
+    for &(entity, order) in &request.orders {
+        if orders.get(entity).ok() != Some(&order) {
+            commands.entity(entity).insert(order);
         }
     }
+    let session = parent.parent();
     if let Some((entity, state)) = batch.file.take() {
         let previous = if entity.is_some() {
             windows.get(session).ok().cloned()
@@ -395,7 +431,7 @@ impl EventMaterializer<'_, '_> {
         created_at: u64,
         page_limit: &mut Option<usize>,
     ) -> Vec<(Entity, Option<usize>, Option<usize>)> {
-        let Some(session) = index.session(&read.session) else {
+        let Some(session) = index.sessions.get(&read.session).copied() else {
             return Vec::new();
         };
         let key = identity.map(|(alias, id)| (session, read.source.clone(), *alias, id.clone()));

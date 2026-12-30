@@ -67,7 +67,7 @@ impl ChatLists<'_, '_> {
                 if state.pending.is_some() {
                     return None;
                 }
-                let SelectorMode::Mcp(query) = SelectorMode::from_draft(draft) else {
+                let SelectorMode::Mcp(query) = SelectorMode::from(draft) else {
                     return None;
                 };
                 let entries = self.mcp_entries(caller, query);
@@ -101,7 +101,7 @@ impl ChatLists<'_, '_> {
                 Some(Some(String::new()))
             }
             ChatListKind::Model => {
-                let SelectorMode::Models(query) = SelectorMode::from_draft(draft) else {
+                let SelectorMode::Models(query) = SelectorMode::from(draft) else {
                     return None;
                 };
                 let models = self.model_entries(caller, query);
@@ -115,7 +115,7 @@ impl ChatLists<'_, '_> {
                 Some(Some(String::new()))
             }
             ChatListKind::Command => {
-                let SelectorMode::Commands(query) = SelectorMode::from_draft(draft) else {
+                let SelectorMode::Commands(query) = SelectorMode::from(draft) else {
                     return None;
                 };
                 let commands_list = self.command_entries(caller, query);

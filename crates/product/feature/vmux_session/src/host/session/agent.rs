@@ -65,6 +65,7 @@ impl Plugin for AgentProjectionPlugin {
         .add_message::<ServiceRequest>()
         .add_message::<StartRequest>()
         .add_observer(resume_choice)
+        .add_observer(apply_conversation_title)
         .add_systems(
             Update,
             (
@@ -319,7 +320,12 @@ fn finalize_conversation_title(
         for message in &history.messages {
             match message {
                 vmux_api::session::Message::User { text, .. } if first_user.is_none() => {
-                    first_user = ConversationTitle::unwrap_user_text(text);
+                    let envelope = AgentPromptEnvelope::new(text);
+                    first_user = envelope
+                        .display()
+                        .or_else(|| (!envelope.has_private_context()).then_some(text.as_str()))
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty());
                 }
                 vmux_api::session::Message::Assistant { blocks } if first_assistant.is_none() => {
                     for block in blocks {
@@ -337,131 +343,109 @@ fn finalize_conversation_title(
         let (Some(user_prompt), Some(assistant_reply)) = (first_user, first_assistant) else {
             continue;
         };
-        let Some(prompt_line) = ConversationTitle(user_prompt).first_prose_line() else {
-            continue;
-        };
-        let summary_source = ConversationTitle(assistant_reply)
-            .first_prose_line()
-            .unwrap_or_else(|| prompt_line.clone());
-        let summary = ConversationTitle(ConversationTitle(&summary_source).first_sentence().trim())
-            .truncate_words(240);
-        if summary.is_empty() {
-            continue;
-        }
-        if !title_pending {
-            commands.queue(crate::mutation::Request::local(
-                session_id.clone(),
-                crate::mutation::Mutation::describe(summary),
-            ));
-            continue;
-        }
-        let mut raw_title = prompt_line.as_str();
-        let lower = raw_title.to_ascii_lowercase();
-        for prefix in "please |can you please |could you please |can you |could you |would you |help me |i want to |i need to |i would like to |let's ".split('|') {
-            if lower.starts_with(prefix)
-                && let Some(rest) = raw_title.get(prefix.len()..)
-                && !rest.is_empty()
-            {
-                raw_title = rest.trim();
-                break;
-            }
-        }
-        let clause = ConversationTitle(
-            ConversationTitle(raw_title)
-                .first_sentence()
-                .trim_end_matches(['.', '!', '?', ':', ';', ',']),
-        )
-        .strip_trailing_parenthetical();
-        if clause.is_empty() {
-            continue;
-        }
-        let truncated_title = ConversationTitle(clause).truncate_words(44);
-        let mut chars = truncated_title.chars();
-        let Some(first) = chars.next() else {
-            continue;
-        };
-        let title = format!("{}{}", first.to_uppercase(), chars.as_str());
-        commands.queue(crate::mutation::Request::local(
-            session_id.clone(),
-            crate::mutation::Mutation::summarize(title, summary),
-        ));
-    }
-}
-
-#[derive(Clone, Copy)]
-struct ConversationTitle<'a>(&'a str);
-
-impl<'a> ConversationTitle<'a> {
-    fn unwrap_user_text(raw: &'a str) -> Option<&'a str> {
-        let envelope = AgentPromptEnvelope::new(raw);
-        if let Some(display) = envelope.display() {
-            let trimmed = display.trim();
-            return (!trimmed.is_empty()).then_some(trimmed);
-        }
-        if envelope.has_private_context() {
-            return None;
-        }
-        let trimmed = raw.trim();
-        (!trimmed.is_empty()).then_some(trimmed)
-    }
-
-    fn first_prose_line(self) -> Option<String> {
-        let mut in_fence = false;
-        for raw_line in self.0.lines() {
-            let trimmed = raw_line.trim();
-            if trimmed.starts_with("```") {
-                in_fence = !in_fence;
-                continue;
-            }
-            if in_fence || trimmed.is_empty() {
-                continue;
-            }
-            let stripped = trimmed
-                .trim_start_matches(['#', '>', '-', '*', ' '])
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            if !stripped.is_empty() {
-                return Some(stripped);
-            }
-        }
-        None
-    }
-
-    fn first_sentence(self) -> &'a str {
-        for (index, ch) in self.0.char_indices() {
-            if matches!(ch, '.' | '!' | '?') {
-                let next = index + ch.len_utf8();
-                if let Some((head, tail)) = self.0.split_at_checked(next)
-                    && (tail.is_empty() || tail.starts_with(char::is_whitespace))
-                {
-                    return head;
+        let mut prose_lines: [Option<String>; 2] = [None, None];
+        for (slot, raw) in prose_lines.iter_mut().zip([user_prompt, assistant_reply]) {
+            let mut in_fence = false;
+            for raw_line in raw.lines() {
+                let trimmed = raw_line.trim();
+                if trimmed.starts_with("```") {
+                    in_fence = !in_fence;
+                    continue;
+                }
+                if in_fence || trimmed.is_empty() {
+                    continue;
+                }
+                let stripped = trimmed
+                    .trim_start_matches(['#', '>', '-', '*', ' '])
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !stripped.is_empty() {
+                    *slot = Some(stripped);
+                    break;
                 }
             }
         }
-        self.0
-    }
-
-    fn strip_trailing_parenthetical(self) -> &'a str {
-        let trimmed = self.0.trim();
-        let Some(open) = trimmed.ends_with(')').then(|| trimmed.rfind('(')).flatten() else {
-            return trimmed;
+        let Some(prompt_line) = prose_lines[0].take() else {
+            continue;
         };
-        let prefix = trimmed.get(..open).unwrap_or_default().trim_end();
-        if open > 0 && !prefix.is_empty() {
-            prefix
-        } else {
-            trimmed
+        let summary_source = prose_lines[1].take().unwrap_or_else(|| prompt_line.clone());
+        commands.trigger(FinalizeConversationTitle {
+            session: entity,
+            session_id: session_id.clone(),
+            title_pending,
+            prompt_line,
+            summary_source,
+        });
+    }
+}
+
+#[derive(EntityEvent)]
+struct FinalizeConversationTitle {
+    #[event_target]
+    session: Entity,
+    session_id: SessionId,
+    title_pending: bool,
+    prompt_line: String,
+    summary_source: String,
+}
+
+fn apply_conversation_title(trigger: On<FinalizeConversationTitle>, mut commands: Commands) {
+    let event = trigger.event();
+    let mut raw_title = event.prompt_line.as_str();
+    let lower = raw_title.to_ascii_lowercase();
+    for prefix in "please |can you please |could you please |can you |could you |would you |help me |i want to |i need to |i would like to |let's ".split('|') {
+        if lower.starts_with(prefix)
+            && let Some(rest) = raw_title.get(prefix.len()..)
+            && !rest.is_empty()
+        {
+            raw_title = rest.trim();
+            break;
         }
     }
-
-    fn truncate_words(self, max_chars: usize) -> String {
-        if self.0.chars().count() <= max_chars {
-            return self.0.to_string();
+    let mut sentences = [event.summary_source.as_str(), raw_title];
+    for sentence in &mut sentences {
+        for (index, ch) in sentence.char_indices() {
+            if matches!(ch, '.' | '!' | '?')
+                && let Some((head, tail)) = sentence.split_at_checked(index + ch.len_utf8())
+                && (tail.is_empty() || tail.starts_with(char::is_whitespace))
+            {
+                *sentence = head;
+                break;
+            }
+        }
+    }
+    let summary_text = sentences[0].trim();
+    let trimmed_clause = sentences[1]
+        .trim_end_matches(['.', '!', '?', ':', ';', ','])
+        .trim();
+    let clause = match trimmed_clause
+        .ends_with(')')
+        .then(|| trimmed_clause.rfind('('))
+        .flatten()
+    {
+        Some(open) if open > 0 => {
+            let prefix = trimmed_clause.get(..open).unwrap_or_default().trim_end();
+            if prefix.is_empty() {
+                trimmed_clause
+            } else {
+                prefix
+            }
+        }
+        _ => trimmed_clause,
+    };
+    let mut truncated = [String::new(), String::new()];
+    for (slot, (source, max_chars)) in truncated
+        .iter_mut()
+        .zip([(summary_text, 240usize), (clause, 44usize)])
+    {
+        if source.chars().count() <= max_chars {
+            *slot = source.to_string();
+            continue;
         }
         let budget = max_chars.saturating_sub(1);
         let mut result = String::new();
-        for word in self.0.split_whitespace() {
+        for word in source.split_whitespace() {
             let next =
                 result.chars().count() + usize::from(!result.is_empty()) + word.chars().count();
             if next > budget {
@@ -473,10 +457,30 @@ impl<'a> ConversationTitle<'a> {
             result.push_str(word);
         }
         if result.is_empty() {
-            result = self.0.chars().take(budget).collect();
+            result = source.chars().take(budget).collect();
         }
-        format!("{result}…")
+        *slot = format!("{result}…");
     }
+    let [summary, truncated_title] = truncated;
+    if summary.is_empty() {
+        return;
+    }
+    if !event.title_pending {
+        commands.queue(crate::mutation::Request::local(
+            event.session_id.clone(),
+            crate::mutation::Mutation::describe(summary),
+        ));
+        return;
+    }
+    let mut chars = truncated_title.chars();
+    let Some(first) = chars.next() else {
+        return;
+    };
+    let title = format!("{}{}", first.to_uppercase(), chars.as_str());
+    commands.queue(crate::mutation::Request::local(
+        event.session_id.clone(),
+        crate::mutation::Mutation::summarize(title, summary),
+    ));
 }
 
 fn resume_choice(

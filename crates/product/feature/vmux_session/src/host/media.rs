@@ -93,14 +93,8 @@ struct ClipboardImageTask {
 #[derive(EntityEvent)]
 pub struct ChatMediaQuery {
     #[event_target]
-    webview: Entity,
-    query: Option<String>,
-}
-
-impl ChatMediaQuery {
-    pub fn new(webview: Entity, query: Option<String>) -> Self {
-        Self { webview, query }
-    }
+    pub webview: Entity,
+    pub query: Option<String>,
 }
 
 fn list_request(
@@ -125,10 +119,10 @@ fn list_request(
 }
 
 fn query_request(trigger: On<vmux_ecs::UiEvent<ChatMediaQueryRequest>>, mut commands: Commands) {
-    commands.trigger(ChatMediaQuery::new(
-        trigger.event().page,
-        Some(trigger.event().payload.query.clone()),
-    ));
+    commands.trigger(ChatMediaQuery {
+        webview: trigger.event().page,
+        query: Some(trigger.event().payload.query.clone()),
+    });
 }
 
 fn query(

@@ -1,23 +1,20 @@
-use std::collections::HashMap;
-
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
+use vmux_ecs::time::{CivilDate, LocalMidnightMillis};
 use vmux_ecs::{FilterQuery, Order, Selected};
 
 use super::super::catalog::SessionManagerView;
 use super::projection::Membership;
 use super::{
-    AgentFilter, Filter, ManagerDisplayMode, ManagerFilterOps, Project, ProjectFilter, StageFilter,
-    StatusFilter,
+    AgentFilter, Filter, ManagerDisplayMode, Project, ProjectFilter, StageFilter, StatusFilter,
 };
-use crate::SessionSummary;
 use crate::event::{
     ManagerCategorySelected, ManagerDateFilterAdded, ManagerFilterAdded, ManagerFilterRemoved,
     ManagerModeChanged, ManagerQueryChanged, ManagerSelectionChanged, ManagerSelectionCleared,
-    ManagerWithinFilterAdded, SessionRepositories,
+    ManagerWithinFilterAdded,
 };
-use crate::manager::{SessionFilter, UpdatedFilter};
+use crate::manager::{SessionFilter, UpdatedComparison, UpdatedFilter};
 
 pub(super) struct InputPlugin;
 
@@ -41,42 +38,6 @@ struct ApplyManagerFilter {
     #[event_target]
     page: Entity,
     filter: SessionFilter,
-}
-
-impl ManagerFilterOps<'_> {
-    pub(super) fn agents(sessions: &[SessionSummary]) -> Vec<(String, usize)> {
-        let mut agents = HashMap::<String, usize>::new();
-        for session in sessions {
-            let agent = if session.agent_name.is_empty() {
-                session.agent.clone()
-            } else {
-                session.agent_name.clone()
-            };
-            if !agent.is_empty() {
-                *agents.entry(agent).or_default() += 1;
-            }
-        }
-        let mut agents = agents.into_iter().collect::<Vec<_>>();
-        agents.sort_by_key(|left| left.0.to_lowercase());
-        agents
-    }
-
-    pub(super) fn projects(
-        sessions: &[SessionSummary],
-        repositories: &SessionRepositories,
-    ) -> Vec<(String, usize)> {
-        let mut projects = HashMap::<String, usize>::new();
-        for session in sessions {
-            if let Some(repo) = repositories.sessions.iter().find(|r| r.id == session.id)
-                && !repo.project.is_empty()
-            {
-                *projects.entry(repo.project.clone()).or_default() += 1;
-            }
-        }
-        let mut projects = projects.into_iter().collect::<Vec<_>>();
-        projects.sort_by_key(|left| left.0.to_lowercase());
-        projects
-    }
 }
 
 fn query(
@@ -263,24 +224,50 @@ fn clear(
 }
 
 fn date(event: On<vmux_ecs::UiEvent<ManagerDateFilterAdded>>, mut commands: Commands) {
-    let Some(filter) = crate::manager::UpdatedComparisonOps(event.payload.comparison)
-        .parse_date(&event.payload.value)
+    let Ok(date) = event.payload.value.parse::<CivilDate>() else {
+        return;
+    };
+    let (Ok(start), Some(next_day)) = (LocalMidnightMillis::try_from(date), date + 1) else {
+        return;
+    };
+    let Ok(next) = LocalMidnightMillis::try_from(next_day) else {
+        return;
+    };
+    let threshold = match event.payload.comparison {
+        UpdatedComparison::Before | UpdatedComparison::OnOrAfter => start.0,
+        UpdatedComparison::OnOrBefore | UpdatedComparison::After => next.0,
+        UpdatedComparison::Within => return,
+    };
+    commands.trigger(ApplyManagerFilter {
+        page: event.page,
+        filter: SessionFilter::Updated(UpdatedFilter {
+            comparison: event.payload.comparison,
+            threshold,
+            value_label: event.payload.value.clone(),
+        }),
+    });
+}
+
+fn within(event: On<vmux_ecs::UiEvent<ManagerWithinFilterAdded>>, mut commands: Commands) {
+    if event.payload.days == 0 {
+        return;
+    }
+    let Ok(days) = i64::try_from(event.payload.days) else {
+        return;
+    };
+    let Some(threshold) = days
+        .checked_mul(86_400_000)
+        .and_then(|millis| vmux_ecs::UnixMillis::now().0.checked_sub(millis))
     else {
         return;
     };
     commands.trigger(ApplyManagerFilter {
         page: event.page,
-        filter: SessionFilter::Updated(filter),
-    });
-}
-
-fn within(event: On<vmux_ecs::UiEvent<ManagerWithinFilterAdded>>, mut commands: Commands) {
-    let Some(filter) = crate::manager::UpdatedComparisonOps::within(event.payload.days) else {
-        return;
-    };
-    commands.trigger(ApplyManagerFilter {
-        page: event.page,
-        filter: SessionFilter::Updated(filter),
+        filter: SessionFilter::Updated(UpdatedFilter {
+            comparison: UpdatedComparison::Within,
+            threshold,
+            value_label: days.to_string(),
+        }),
     });
 }
 

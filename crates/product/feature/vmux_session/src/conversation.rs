@@ -1,5 +1,3 @@
-use std::collections::{HashMap, HashSet};
-
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::service::ServiceMessageSet;
@@ -9,7 +7,6 @@ use vmux_ecs::{
     EntityTarget, IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, Order, SessionSet,
 };
 
-use index::EventIndex;
 use native::NativePlugin;
 use snapshot::SnapshotPlugin;
 #[cfg(test)]
@@ -325,109 +322,5 @@ fn accept(
             file: request.file.clone(),
             page: page.copied(),
         });
-    }
-}
-
-impl EventIndex {
-    pub(super) fn page_order(
-        &self,
-        original: &HashSet<Entity>,
-        incoming: &[Entity],
-        right: Option<Entity>,
-    ) -> Option<Vec<(Entity, Order)>> {
-        let mut ordered = original.iter().copied().collect::<Vec<_>>();
-        ordered.sort_by_key(|entity| self.event_order[entity]);
-        for rebuild in [false, true] {
-            let mut ranks = HashMap::new();
-            let mut changes = Vec::new();
-            let mut pending = Vec::new();
-            for entity in &ordered {
-                let (plain, order) = self.event_order[entity];
-                if !rebuild && !plain {
-                    ranks.insert(*entity, order as u32);
-                } else {
-                    pending.push(*entity);
-                }
-            }
-            if !pending.is_empty() {
-                let base = ranks.values().copied().max().map_or(u32::MAX / 4, |last| {
-                    last.saturating_add(1).max(u32::MAX / 4)
-                });
-                let step = u64::from(u32::MAX - base) / (pending.len() as u64 + 1) / 2;
-                if step == 0 {
-                    continue;
-                }
-                for (position, entity) in pending.into_iter().enumerate() {
-                    let rank =
-                        u32::try_from(u64::from(base) + (position as u64 + 1) * step).ok()?;
-                    ranks.insert(entity, rank);
-                    changes.push((entity, Order(rank)));
-                }
-            }
-            let mut new = Vec::new();
-            let mut seen = HashSet::new();
-            let mut failed = false;
-            let mut previous = None;
-            for anchor in incoming.iter().copied().chain(right) {
-                if !original.contains(&anchor) {
-                    if seen.insert(anchor) {
-                        new.push(anchor);
-                    }
-                    continue;
-                }
-                if !new.is_empty() {
-                    let next = *ranks.get(&anchor)?;
-                    let left = previous
-                        .and_then(|entity| ranks.get(&entity).copied())
-                        .or_else(|| {
-                            ordered
-                                .iter()
-                                .position(|entity| *entity == anchor)
-                                .and_then(|position| position.checked_sub(1))
-                                .and_then(|position| ranks.get(&ordered[position]).copied())
-                        });
-                    let Some(start) = next.checked_sub(new.len() as u32) else {
-                        failed = true;
-                        break;
-                    };
-                    if left.is_some_and(|left| start <= left) {
-                        failed = true;
-                        break;
-                    }
-                    for (position, entity) in new.drain(..).enumerate() {
-                        changes.push((entity, Order(start + position as u32)));
-                    }
-                }
-                previous = Some(anchor);
-            }
-            if !failed && !new.is_empty() && right.is_none() {
-                let start = if previous.is_some() {
-                    ranks
-                        .values()
-                        .copied()
-                        .max()
-                        .unwrap_or(u32::MAX / 2)
-                        .checked_add(1)
-                } else {
-                    ranks
-                        .values()
-                        .copied()
-                        .min()
-                        .unwrap_or(u32::MAX / 2)
-                        .checked_sub(new.len() as u32)
-                };
-                if let Some(start) = start
-                    && start.checked_add(new.len() as u32).is_some()
-                {
-                    for (position, entity) in new.drain(..).enumerate() {
-                        changes.push((entity, Order(start + position as u32)));
-                    }
-                }
-            }
-            if !failed && new.is_empty() {
-                return Some(changes);
-            }
-        }
-        None
     }
 }

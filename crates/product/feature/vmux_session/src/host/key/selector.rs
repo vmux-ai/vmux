@@ -6,7 +6,7 @@ use crate::selector::SelectorMode;
 
 impl ChatLists<'_, '_> {
     pub(super) fn active_selector(&self, webview: Entity, draft: &str) -> Option<ActiveChatList> {
-        match SelectorMode::from_draft(draft) {
+        match SelectorMode::from(draft) {
             SelectorMode::Mcp(query) => {
                 let entries = self.mcp_entries(webview, query);
                 Some(ActiveChatList::from((

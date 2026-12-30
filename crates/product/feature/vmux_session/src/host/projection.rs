@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use vmux_api::chat::{
     ChatActivityKind, ChatBlock, ChatDiff, ChatItem, ChatPlanItem, ChatPlanStatus,
-    ChatSubagentState, ChatToolCall, ChatTurn, ChatTurnRow,
+    ChatSubagentState, ChatToolCall, ChatToolKind, ChatTurn, ChatTurnRow,
 };
 use vmux_ui::LanguageIconPath;
 
@@ -258,7 +258,9 @@ impl From<&[ChatBlock]> for ToolParents {
         for (index, block) in blocks.iter().enumerate() {
             let guardian = matches!(
                 block,
-                ChatBlock::ToolUse { name, args, .. } if ToolDescriptor { name, args }.is_guardian()
+                ChatBlock::ToolUse { name, .. }
+                    if ChatToolKind::from(ToolDescriptor { name, args: "" })
+                        == ChatToolKind::Guardian
             );
             let parent = match block {
                 ChatBlock::ToolUse {
