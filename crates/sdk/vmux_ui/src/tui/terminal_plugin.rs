@@ -109,7 +109,7 @@ fn ensure_session(
             physical_size: Vec2::new(f32::from(cols), f32::from(rows)),
             scale_factor: 1.0,
         },
-        CellGrid::new(cols, rows),
+        CellGrid::from((cols, rows)),
         TuiHitMap::default(),
         TuiThemeRef::from(palette),
     ));

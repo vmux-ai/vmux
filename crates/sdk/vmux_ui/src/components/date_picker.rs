@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::cn::cn;
 use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
@@ -13,13 +15,9 @@ pub struct DateValue {
     pub day: u8,
 }
 
-impl DateValue {
-    pub fn new(year: i32, month: u8, day: u8) -> Self {
-        Self { year, month, day }
-    }
-
-    pub fn format_iso(self) -> String {
-        format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
+impl fmt::Display for DateValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
     }
 }
 
@@ -33,7 +31,11 @@ pub fn DatePicker(
     #[props(default)] disabled: bool,
     #[props(default)] class: String,
 ) -> Element {
-    let initial = value.unwrap_or(DateValue::new(2026, 12, 12));
+    let initial = value.unwrap_or(DateValue {
+        year: 2026,
+        month: 12,
+        day: 12,
+    });
     let root_id = use_hook(|| format!("vmux-date-picker-{}", dioxus::core::current_scope_id().0));
     let mut open = use_signal(|| false);
     let mut view_year = use_signal(|| initial.year);
@@ -100,7 +102,7 @@ pub fn DatePicker(
             .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         (year, (total.rem_euclid(12) + 1) as u8)
     };
-    let display = value.map(DateValue::format_iso).unwrap_or_else(|| {
+    let display = value.map(|date| date.to_string()).unwrap_or_else(|| {
         if placeholder.is_empty() {
             translate("common-select")
         } else {
@@ -192,7 +194,11 @@ pub fn DatePicker(
                         }
                         for day in 1..=total_days {
                             {
-                                let candidate = DateValue::new(current_year, current_month, day);
+                                let candidate = DateValue {
+                                    year: current_year,
+                                    month: current_month,
+                                    day,
+                                };
                                 let is_selected = value == Some(candidate);
                                 let out_of_bounds = min_date.is_some_and(|min| candidate < min)
                                     || max_date.is_some_and(|max| candidate > max);
@@ -249,7 +255,11 @@ mod tests {
     fn DatePickerDemo() -> Element {
         rsx! {
             DatePicker {
-                value: Some(DateValue::new(2026, 12, 12)),
+                value: Some(DateValue {
+                    year: 2026,
+                    month: 12,
+                    day: 12,
+                }),
                 on_change: move |_| {},
             }
         }

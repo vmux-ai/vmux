@@ -149,7 +149,7 @@ fn StreamLogViewerShowcase(state: GalleryUiState) -> Element {
             on_toggle_level: move |level: LogLevel| {
                 let _ = send(&GalleryClickRequest {
                     revision,
-                    label: format!("StreamLogViewer.level:{}", level.badge_label()),
+                    label: format!("StreamLogViewer.level:{level}"),
                 });
             },
             on_jump_to_bottom: move |_| {

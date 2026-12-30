@@ -31,21 +31,6 @@ impl Theme {
         self.header_row(text, width)
     }
 
-    pub fn swatches(self, preset: ThemePreset) -> String {
-        let p = preset.palette();
-        [p.primary, p.accent, p.green]
-            .into_iter()
-            .map(|rgb| {
-                if self.color {
-                    format!("\x1b[38;2;{};{};{}m●\x1b[0m", rgb.0, rgb.1, rgb.2)
-                } else {
-                    "●".to_owned()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("")
-    }
-
     pub fn theme_list(self, active: ThemePreset) -> String {
         let green = self.palette().green;
         let mut out = String::new();
@@ -59,7 +44,18 @@ impl Theme {
             } else {
                 " ".into()
             };
-            let swatches = self.swatches(preset);
+            let p = preset.palette();
+            let swatches = [p.primary, p.accent, p.green]
+                .into_iter()
+                .map(|rgb| {
+                    if self.color {
+                        format!("\x1b[38;2;{};{};{}m●\x1b[0m", rgb.0, rgb.1, rgb.2)
+                    } else {
+                        "●".to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("");
             let name = if preset == active {
                 self.bold(preset.id())
             } else {

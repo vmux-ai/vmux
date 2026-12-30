@@ -391,7 +391,7 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
         ))
     );
 
-    let mut grid = CellGrid::new(10, 2);
+    let mut grid = CellGrid::from((10, 2));
     grid.back.fill(Cell::default());
     grid.cursor = None;
     let style = CellStyle {

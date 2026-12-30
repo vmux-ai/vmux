@@ -9,7 +9,6 @@ mod color;
 mod frame;
 mod measure;
 mod palettes;
-mod pane;
 mod surface;
 mod title;
 mod truncate;
@@ -124,17 +123,19 @@ pub struct Theme {
     pub color: bool,
 }
 
-impl Theme {
-    pub fn new(preset: ThemePreset, color: bool) -> Self {
-        Self::with_palette(preset, preset.palette(), color)
-    }
-
-    pub fn with_palette(preset: ThemePreset, palette: Palette, color: bool) -> Self {
+impl From<(ThemePreset, Palette, bool)> for Theme {
+    fn from((preset, palette, color): (ThemePreset, Palette, bool)) -> Self {
         Self {
             preset,
             palette,
             color,
         }
+    }
+}
+
+impl Theme {
+    pub fn new(preset: ThemePreset, color: bool) -> Self {
+        Self::from((preset, preset.palette(), color))
     }
 
     pub fn palette(self) -> Palette {
@@ -149,7 +150,7 @@ impl From<&crate::theme::ThemeUiState> for Theme {
             crate::theme::ThemeScheme::Light => ThemePreset::GithubLight,
             crate::theme::ThemeScheme::Dark => ThemePreset::GithubDark,
         };
-        Self::with_palette(preset, Palette::from(state), true)
+        Self::from((preset, Palette::from(state), true))
     }
 }
 
@@ -212,21 +213,10 @@ mod tests {
     }
 
     #[test]
-    fn shared_desktop_frame_primitives_render_sidebar_and_status_bar() {
+    fn shared_desktop_frame_primitives_render_sidebar() {
         let theme = Theme::new(ThemePreset::TokyoNight, false);
-        assert_eq!(Theme::desktop_split_widths(70, true, 30, 24, 36), (0, 70));
-        assert_eq!(Theme::desktop_split_widths(100, true, 30, 24, 36), (30, 69));
         let header = theme.space_header_row("vmx-363", false, 20);
         assert!(header.contains("vmx-363"));
         assert_eq!(theme.sidebar_edge(false), "│");
-        let bar = theme.status_bar_row(
-            theme.palette().primary,
-            " ● build ",
-            " vmux://build/vmx-363 ",
-            " 50% ",
-            60,
-        );
-        assert!(bar.contains("vmux://build/vmx-363"));
-        assert!(bar.contains("50%"));
     }
 }

@@ -12,7 +12,7 @@ use vmux_ui::components::date_picker::{DatePicker, DateValue};
 
 #[component]
 fn TargetDate() -> Element {
-    let mut date = use_signal(|| Some(DateValue::new(2026, 12, 12)));
+    let mut date = use_signal(|| Some(DateValue { year: 2026, month: 12, day: 12 }));
     rsx! {
         DatePicker {
             value: date(),
@@ -77,7 +77,13 @@ fn ViewMenuItems() -> Element {
 
 #[component]
 pub(super) fn ExtendedParitySections() -> Element {
-    let mut picked_date = use_signal(|| Some(DateValue::new(2026, 12, 12)));
+    let mut picked_date = use_signal(|| {
+        Some(DateValue {
+            year: 2026,
+            month: 12,
+            day: 12,
+        })
+    });
     let mut otp_code = use_signal(|| "4829".to_string());
     let mut range_start = use_signal(|| 20.0_f64);
     let mut range_end = use_signal(|| 76.0_f64);
@@ -98,12 +104,20 @@ pub(super) fn ExtendedParitySections() -> Element {
                 div { class: "flex min-h-36 flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface/60 px-6 py-8",
                     DatePicker {
                         value: picked_date(),
-                        min_date: Some(DateValue::new(2026, 12, 1)),
-                        max_date: Some(DateValue::new(2027, 3, 31)),
+                        min_date: Some(DateValue {
+                            year: 2026,
+                            month: 12,
+                            day: 1,
+                        }),
+                        max_date: Some(DateValue {
+                            year: 2027,
+                            month: 3,
+                            day: 31,
+                        }),
                         on_change: move |next| picked_date.set(next),
                     }
                     span { class: "font-mono text-xs text-text-faint",
-                        "selected: {picked_date().map(DateValue::format_iso).unwrap_or_else(|| \"none\".to_string())}"
+                        "selected: {picked_date().map(|d| d.to_string()).unwrap_or_else(|| \"none\".to_string())}"
                     }
                 }
             },

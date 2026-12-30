@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn encoder_hides_cursor_on_blur_without_cell_changes_and_skips_idle_focused_frames() {
-        let mut grid = CellGrid::new(10, 4);
+        let mut grid = CellGrid::from((10, 4));
         grid.cursor = Some((3, 1));
         let first = Vec::<u8>::from(FrameDiffEncoder {
             profile: ColorProfile::TrueColor,

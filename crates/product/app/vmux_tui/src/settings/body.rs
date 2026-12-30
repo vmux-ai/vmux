@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use vmux_setting::state::SettingsUiState;
 
 use crate::render::HitMap;
-use crate::theme::Theme;
+use crate::theme::{Rgb, Theme};
 use crate::world::Rect;
 
 use super::badge::SettingsBadgeCanvas;
@@ -30,6 +30,13 @@ impl From<SettingsBodyCanvas<'_>> for () {
     fn from(canvas: SettingsBodyCanvas<'_>) -> Self {
         let theme = canvas.theme;
         let p = theme.palette();
+        let fg_bold = |rgb: Rgb, text: &str| {
+            if theme.color {
+                format!("\x1b[1;38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
+            } else {
+                text.to_owned()
+            }
+        };
         let side_sep = theme.fg_bg(p.muted, p.header, "│");
         let border = theme.fg_bg(p.primary, p.header, "│");
         let right_x = canvas.rect.x + canvas.rect.w.saturating_sub(1);
@@ -64,11 +71,11 @@ impl From<SettingsBodyCanvas<'_>> for () {
                     row_idx == canvas.active_row && canvas.modal.focus == FocusColumn::Fields;
                 let width = canvas.field_w;
                 let raw = if let SettingsRow::Heading { label } = row {
-                    format!("  {}", theme.fg_bold(p.primary, label))
+                    format!("  {}", fg_bold(p.primary, label))
                 } else {
                     let adjusting = selected && canvas.modal.adjusting;
                     let cursor = if adjusting {
-                        theme.fg_bold(p.gold, "◆")
+                        fg_bold(p.gold, "◆")
                     } else if selected {
                         theme.primary("›")
                     } else {

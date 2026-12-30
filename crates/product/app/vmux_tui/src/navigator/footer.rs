@@ -26,7 +26,12 @@ impl From<NavigatorEntryFormat<'_>> for String {
         );
         let styled = if *is_dir {
             if fmt.selected {
-                theme.fg_bold(theme.palette().primary, &name)
+                if theme.color {
+                    let rgb = theme.palette().primary;
+                    format!("\x1b[1;38;2;{};{};{}m{name}\x1b[0m", rgb.0, rgb.1, rgb.2)
+                } else {
+                    name.clone()
+                }
             } else {
                 theme.primary(&name)
             }

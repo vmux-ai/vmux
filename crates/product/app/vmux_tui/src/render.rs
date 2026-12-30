@@ -263,7 +263,7 @@ fn compose_base(
         .flatten();
     let theme = palette.map_or_else(
         || Theme::new(display.theme, display.color),
-        |p| Theme::with_palette(display.theme, p, display.color),
+        |p| Theme::from((display.theme, p, display.color)),
     );
     let layout = FrameLayout {
         cols: display.cols,

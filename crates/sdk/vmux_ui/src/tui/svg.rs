@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn renders_headless_cell_grid_to_valid_svg_with_colors_and_escaping() {
-        let mut grid = CellGrid::new(24, 4);
+        let mut grid = CellGrid::from((24, 4));
         let style = CellStyle {
             fg: Color::Rgb(166, 227, 161),
             bg: Color::Rgb(49, 50, 68),

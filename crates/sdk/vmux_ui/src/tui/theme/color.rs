@@ -10,10 +10,10 @@ impl From<[u8; 3]> for Rgb {
     }
 }
 
-impl Rgb {
-    pub fn lerp(self, other: Self, num: usize, den: usize) -> Self {
+impl From<(Self, Self, usize, usize)> for Rgb {
+    fn from((start, other, num, den): (Self, Self, usize, usize)) -> Self {
         if den == 0 {
-            return self;
+            return start;
         }
         let mix = |a: u8, b: u8| -> u8 {
             let a = a as i32;
@@ -21,17 +21,15 @@ impl Rgb {
             (a + ((b - a) * num as i32) / den as i32).clamp(0, 255) as u8
         };
         Self(
-            mix(self.0, other.0),
-            mix(self.1, other.1),
-            mix(self.2, other.2),
+            mix(start.0, other.0),
+            mix(start.1, other.1),
+            mix(start.2, other.2),
         )
     }
+}
 
-    pub fn lift(self, fg: Self, amount: usize) -> Self {
-        self.lerp(fg, amount, 100)
-    }
-
-    pub fn contrast_ratio(self, other: Self) -> f64 {
+impl From<(Self, Self, Self, f64)> for Rgb {
+    fn from((fg, bg, target_fg, min_ratio): (Self, Self, Self, f64)) -> Self {
         let luminance = |rgb: Self| {
             let linear = |channel: u8| {
                 let s = f64::from(channel) / 255.0;
@@ -43,31 +41,21 @@ impl Rgb {
             };
             0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
         };
-        let la = luminance(self);
-        let lb = luminance(other);
-        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
-        (hi + 0.05) / (lo + 0.05)
-    }
-
-    pub fn ensure_contrast(self, bg: Self, target_fg: Self, min_ratio: f64) -> Self {
-        if self == bg || self.contrast_ratio(bg) >= min_ratio {
-            return self;
-        }
-        let linear = |channel: u8| {
-            let s = f64::from(channel) / 255.0;
-            if s <= 0.03928 {
-                s / 12.92
-            } else {
-                ((s + 0.055) / 1.055).powf(2.4)
-            }
+        let contrast_ratio = |a: Self, b: Self| {
+            let la = luminance(a);
+            let lb = luminance(b);
+            let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+            (hi + 0.05) / (lo + 0.05)
         };
-        let bg_luminance = 0.2126 * linear(bg.0) + 0.7152 * linear(bg.1) + 0.0722 * linear(bg.2);
-        let extreme = if bg_luminance < 0.5 {
+        if fg == bg || contrast_ratio(fg, bg) >= min_ratio {
+            return fg;
+        }
+        let extreme = if luminance(bg) < 0.5 {
             Self(255, 255, 255)
         } else {
             Self(0, 0, 0)
         };
-        let target = if target_fg.contrast_ratio(bg) >= min_ratio {
+        let target = if contrast_ratio(target_fg, bg) >= min_ratio {
             target_fg
         } else {
             extreme
@@ -75,13 +63,19 @@ impl Rgb {
         let (mut lo, mut hi) = (0usize, 100usize);
         while lo < hi {
             let mid = (lo + hi) / 2;
-            if self.lerp(target, mid, 100).contrast_ratio(bg) >= min_ratio {
+            if contrast_ratio(Self::from((fg, target, mid, 100)), bg) >= min_ratio {
                 hi = mid;
             } else {
                 lo = mid + 1;
             }
         }
-        self.lerp(target, lo, 100)
+        Self::from((fg, target, lo, 100))
+    }
+}
+
+impl Rgb {
+    pub fn lift(self, fg: Self, amount: usize) -> Self {
+        Self::from((self, fg, amount, 100))
     }
 }
 
@@ -300,18 +294,36 @@ mod tests {
     #[cfg(feature = "tui")]
     use crate::theme::{ThemePreset as UiPreset, ThemeScheme, ThemeUiState, UiThemeTokens};
 
+    fn contrast_ratio(a: Rgb, b: Rgb) -> f64 {
+        let luminance = |rgb: Rgb| {
+            let linear = |channel: u8| {
+                let s = f64::from(channel) / 255.0;
+                if s <= 0.03928 {
+                    s / 12.92
+                } else {
+                    ((s + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
+        };
+        let la = luminance(a);
+        let lb = luminance(b);
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
     #[test]
     fn ensure_contrast_lifts_washed_out_fg_while_keeping_high_contrast_and_hidden_unchanged() {
         let bg = Rgb(36, 41, 51);
         let fg = Rgb(236, 239, 244);
         let dark_green = Rgb(28, 92, 68);
-        let lifted = dark_green.ensure_contrast(bg, fg, 4.5);
-        assert!(lifted.contrast_ratio(bg) >= 4.5);
+        let lifted = Rgb::from((dark_green, bg, fg, 4.5));
+        assert!(contrast_ratio(lifted, bg) >= 4.5);
         assert!(lifted.1 >= lifted.0 && lifted.1 >= lifted.2);
 
         let bright = Rgb(230, 237, 243);
-        assert_eq!(bright.ensure_contrast(bg, fg, 4.5), bright);
-        assert_eq!(bg.ensure_contrast(bg, fg, 4.5), bg);
+        assert_eq!(Rgb::from((bright, bg, fg, 4.5)), bright);
+        assert_eq!(Rgb::from((bg, bg, fg, 4.5)), bg);
     }
 
     #[cfg(feature = "tui")]
@@ -348,8 +360,8 @@ mod tests {
             assert_eq!(dark.green, Rgb::from(dark_tokens.success));
             assert!(light.is_light());
             assert!(!dark.is_light());
-            assert!(light.fg.contrast_ratio(light.bg) >= 4.5);
-            assert!(dark.fg.contrast_ratio(dark.bg) >= 4.5);
+            assert!(contrast_ratio(light.fg, light.bg) >= 4.5);
+            assert!(contrast_ratio(dark.fg, dark.bg) >= 4.5);
         }
     }
 }

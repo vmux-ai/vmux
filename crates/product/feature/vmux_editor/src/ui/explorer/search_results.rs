@@ -303,7 +303,7 @@ fn SearchHitRow(
     focused: String,
 ) -> Element {
     let key = format!("{}:{}:{}", path, hit.line, hit.col);
-    let accent = TreeRowAccent::resolve(key == opened, key == focused);
+    let accent = <&str>::from(TreeRowAccent::from((key == opened, key == focused)));
     let span = PreviewSpan::from((hit.preview.as_str(), hit.col, hit.end_col));
     let key_click = key.clone();
     let path_click = path.clone();
@@ -314,7 +314,7 @@ fn SearchHitRow(
         div {
             id: "{TreeFocus::row_id(&key)}",
             tabindex: "-1",
-            class: "{FILE_TREE_ROW_BASE} {accent.classes()} pl-6",
+            class: "{FILE_TREE_ROW_BASE} {accent} pl-6",
             title: "{path}:{hit.line}",
             onkeydown: move |event: Event<KeyboardData>| {
                 let forward = match event.key() {

@@ -73,7 +73,7 @@ fn LevelLink(
     onselect: EventHandler<Level>,
     #[props(default = rsx! {})] trailing: Element,
 ) -> Element {
-    let accent = TreeRowAccent::resolve(selected, false).classes();
+    let accent = <&str>::from(TreeRowAccent::from((selected, false)));
     rsx! {
         div { class: "group flex h-7 min-w-0 flex-1 items-center rounded-md pr-1 {accent}",
             button {
@@ -172,7 +172,7 @@ fn ContainerGroup(
         },
         &[("group", TranslationValue::String(&group.name))],
     );
-    let accent = TreeRowAccent::resolve(selected == group_id, false).classes();
+    let accent = <&str>::from(TreeRowAccent::from((selected == group_id, false)));
     rsx! {
         section { class: "space-y-1",
             if !group.name.is_empty() {
@@ -218,7 +218,7 @@ fn ContainerRow(
     let keyboard_id = entry.id.clone();
     let operation_id = entry.id.clone();
     let running = entry.running();
-    let accent = TreeRowAccent::resolve(selected, false).classes();
+    let accent = <&str>::from(TreeRowAccent::from((selected, false)));
     let title = if entry.service.is_empty() {
         entry.name.clone()
     } else {

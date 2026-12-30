@@ -38,9 +38,9 @@ use vmux_ui::components::select::{SelectField, SelectOptionItem};
 fn ProviderSelect() -> Element {
     let mut provider = use_signal(|| "claude".to_string());
     let items = vec![
-        SelectOptionItem::new("claude", "Claude Code"),
-        SelectOptionItem::new("codex", "Codex"),
-        SelectOptionItem::new("gemini", "Gemini CLI"),
+        SelectOptionItem::from(("claude", "Claude Code")),
+        SelectOptionItem::from(("codex", "Codex")),
+        SelectOptionItem::from(("gemini", "Gemini CLI")),
     ];
     rsx! {
         SelectField {

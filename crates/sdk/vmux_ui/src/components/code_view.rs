@@ -37,7 +37,7 @@ impl From<CodeTokenTone> for &'static str {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodeSpan {
     pub text: String,
     pub tone: CodeTokenTone,
@@ -46,24 +46,30 @@ pub struct CodeSpan {
     pub italic: bool,
 }
 
-impl CodeSpan {
-    pub fn plain(text: impl Into<String>) -> Self {
+impl From<&str> for CodeSpan {
+    fn from(text: &str) -> Self {
         Self {
-            text: text.into(),
-            tone: CodeTokenTone::Plain,
-            color_rgb: None,
-            bold: false,
-            italic: false,
+            text: text.to_owned(),
+            ..Default::default()
         }
     }
+}
 
-    pub fn toned(text: impl Into<String>, tone: CodeTokenTone) -> Self {
+impl From<String> for CodeSpan {
+    fn from(text: String) -> Self {
         Self {
-            text: text.into(),
+            text,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<(&str, CodeTokenTone)> for CodeSpan {
+    fn from((text, tone): (&str, CodeTokenTone)) -> Self {
+        Self {
+            text: text.to_owned(),
             tone,
-            color_rgb: None,
-            bold: false,
-            italic: false,
+            ..Default::default()
         }
     }
 }
@@ -75,8 +81,8 @@ pub struct CodeLine {
     pub highlighted: bool,
 }
 
-impl CodeLine {
-    pub fn from_spans(line_number: usize, spans: Vec<CodeSpan>) -> Self {
+impl From<(usize, Vec<CodeSpan>)> for CodeLine {
+    fn from((line_number, spans): (usize, Vec<CodeSpan>)) -> Self {
         Self {
             line_number,
             spans,
@@ -107,7 +113,7 @@ pub fn CodeView(
             .enumerate()
             .map(|(index, line)| CodeLine {
                 line_number: index + 1,
-                spans: vec![CodeSpan::plain(line)],
+                spans: vec![CodeSpan::from(line)],
                 highlighted: false,
             })
             .collect()
@@ -333,15 +339,15 @@ mod tests {
     #[component]
     fn TokenizedCodeFixture() -> Element {
         let lines = vec![
-            CodeLine::from_spans(
+            CodeLine::from((
                 1,
                 vec![
-                    CodeSpan::toned("pub fn ", CodeTokenTone::Keyword),
-                    CodeSpan::toned("greet", CodeTokenTone::Function),
-                    CodeSpan::plain("() {"),
+                    CodeSpan::from(("pub fn ", CodeTokenTone::Keyword)),
+                    CodeSpan::from(("greet", CodeTokenTone::Function)),
+                    CodeSpan::from("() {"),
                 ],
-            ),
-            CodeLine::from_spans(
+            )),
+            CodeLine::from((
                 2,
                 vec![CodeSpan {
                     text: "    println!(\"hi\");".to_string(),
@@ -350,8 +356,8 @@ mod tests {
                     bold: true,
                     italic: false,
                 }],
-            ),
-            CodeLine::from_spans(3, vec![CodeSpan::plain("}")]),
+            )),
+            CodeLine::from((3, vec![CodeSpan::from("}")])),
         ];
         rsx! {
             CodeView {
@@ -383,10 +389,10 @@ mod tests {
     fn LargeVirtualizedCodeFixture() -> Element {
         let lines: Vec<CodeLine> = (1..=5_000)
             .map(|num| {
-                CodeLine::from_spans(
+                CodeLine::from((
                     num,
-                    vec![CodeSpan::plain(format!("let line_{num} = {num};"))],
-                )
+                    vec![CodeSpan::from(format!("let line_{num} = {num};"))],
+                ))
             })
             .collect();
         rsx! {

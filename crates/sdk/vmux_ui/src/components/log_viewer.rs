@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::cn::cn;
 use crate::components::copy::CopyButton;
 use crate::components::virtual_list::{VirtualList, VirtualListRow};
@@ -14,24 +16,26 @@ pub enum LogLevel {
     Error,
 }
 
-impl LogLevel {
-    pub const fn badge_label(self) -> &'static str {
-        match self {
+impl fmt::Display for LogLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
             Self::Trace => "TRC",
             Self::Debug => "DBG",
             Self::Info => "INF",
             Self::Warn => "WRN",
             Self::Error => "ERR",
-        }
+        })
     }
+}
 
-    pub const fn badge_class(self) -> &'static str {
-        match self {
-            Self::Trace => "bg-muted text-muted-foreground",
-            Self::Debug => "bg-surface-hover text-muted-foreground",
-            Self::Info => "bg-primary-subtle text-primary",
-            Self::Warn => "bg-warning-subtle text-warning",
-            Self::Error => "bg-destructive-subtle text-destructive",
+impl From<LogLevel> for &'static str {
+    fn from(level: LogLevel) -> Self {
+        match level {
+            LogLevel::Trace => "bg-muted text-muted-foreground",
+            LogLevel::Debug => "bg-surface-hover text-muted-foreground",
+            LogLevel::Info => "bg-primary-subtle text-primary",
+            LogLevel::Warn => "bg-warning-subtle text-warning",
+            LogLevel::Error => "bg-destructive-subtle text-destructive",
         }
     }
 }
@@ -56,18 +60,12 @@ pub struct LogQuery {
     pub min_level: Option<LogLevel>,
 }
 
-impl LogQuery {
-    pub fn highlight_segments(text: &str, query: &str) -> Vec<TextHighlight> {
-        if text.is_empty() {
-            return Vec::new();
-        }
+#[component]
+pub(crate) fn HighlightedText(text: String, query: String, mark_class: &'static str) -> Element {
+    let segments = if text.is_empty() {
+        Vec::new()
+    } else {
         let needle = query.trim();
-        if needle.is_empty() {
-            return vec![TextHighlight {
-                text: text.to_string(),
-                matched: false,
-            }];
-        }
         let lower_needle = needle.to_lowercase();
         let needle_chars: Vec<char> = lower_needle.chars().collect();
         let source_chars: Vec<char> = text.chars().collect();
@@ -76,57 +74,67 @@ impl LogQuery {
             .map(|ch| ch.to_lowercase().next().unwrap_or(*ch))
             .collect();
         if needle_chars.is_empty() || needle_chars.len() > lower_chars.len() {
-            return vec![TextHighlight {
-                text: text.to_string(),
+            vec![TextHighlight {
+                text,
                 matched: false,
-            }];
-        }
-        let mut segments = Vec::new();
-        let mut cursor = 0usize;
-        let mut pos = 0usize;
-        while pos + needle_chars.len() <= lower_chars.len() {
-            if lower_chars
-                .get(pos..pos + needle_chars.len())
-                .is_some_and(|slice| slice == needle_chars.as_slice())
-            {
-                if pos > cursor {
-                    let prefix: String = source_chars
-                        .get(cursor..pos)
+            }]
+        } else {
+            let mut segments = Vec::new();
+            let mut cursor = 0usize;
+            let mut pos = 0usize;
+            while pos + needle_chars.len() <= lower_chars.len() {
+                if lower_chars
+                    .get(pos..pos + needle_chars.len())
+                    .is_some_and(|slice| slice == needle_chars.as_slice())
+                {
+                    if pos > cursor {
+                        let prefix: String = source_chars
+                            .get(cursor..pos)
+                            .unwrap_or_default()
+                            .iter()
+                            .collect();
+                        segments.push(TextHighlight {
+                            text: prefix,
+                            matched: false,
+                        });
+                    }
+                    let hit: String = source_chars
+                        .get(pos..pos + needle_chars.len())
                         .unwrap_or_default()
                         .iter()
                         .collect();
                     segments.push(TextHighlight {
-                        text: prefix,
-                        matched: false,
+                        text: hit,
+                        matched: true,
                     });
+                    pos += needle_chars.len();
+                    cursor = pos;
+                } else {
+                    pos += 1;
                 }
-                let hit: String = source_chars
-                    .get(pos..pos + needle_chars.len())
+            }
+            if cursor < source_chars.len() {
+                let tail: String = source_chars
+                    .get(cursor..)
                     .unwrap_or_default()
                     .iter()
                     .collect();
                 segments.push(TextHighlight {
-                    text: hit,
-                    matched: true,
+                    text: tail,
+                    matched: false,
                 });
-                pos += needle_chars.len();
-                cursor = pos;
+            }
+            segments
+        }
+    };
+    rsx! {
+        for (seg_idx, segment) in segments.into_iter().enumerate() {
+            if segment.matched {
+                mark { key: "seg-{seg_idx}", class: mark_class, "{segment.text}" }
             } else {
-                pos += 1;
+                span { key: "seg-{seg_idx}", "{segment.text}" }
             }
         }
-        if cursor < source_chars.len() {
-            let tail: String = source_chars
-                .get(cursor..)
-                .unwrap_or_default()
-                .iter()
-                .collect();
-            segments.push(TextHighlight {
-                text: tail,
-                matched: false,
-            });
-        }
-        segments
     }
 }
 
@@ -168,14 +176,7 @@ pub fn LogViewer(
     let copy_text: String = visible
         .iter()
         .filter_map(|&idx| entries.get(idx))
-        .map(|entry| {
-            format!(
-                "{} [{}] {}",
-                entry.timestamp,
-                entry.level.badge_label(),
-                entry.message
-            )
-        })
+        .map(|entry| format!("{} [{}] {}", entry.timestamp, entry.level, entry.message))
         .collect::<Vec<_>>()
         .join("\n");
 
@@ -228,7 +229,6 @@ pub fn LogViewer(
                     let Some(entry) = entries.get(entry_idx) else {
                         return rsx! {};
                     };
-                    let segments = LogQuery::highlight_segments(&entry.message, &highlight_query);
                     rsx! {
                         div {
                             style: "height: {vrow.height}px;",
@@ -238,16 +238,14 @@ pub fn LogViewer(
                                 span { class: "shrink-0 text-muted-foreground/75", "{entry.timestamp}" }
                             }
                             span {
-                                class: cn(["shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold", entry.level.badge_class()]),
-                                "{entry.level.badge_label()}"
+                                class: cn(["shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold", <&str>::from(entry.level)]),
+                                "{entry.level}"
                             }
                             span { class: "min-w-0 flex-1 truncate text-foreground",
-                                for (seg_idx, segment) in segments.into_iter().enumerate() {
-                                    if segment.matched {
-                                        mark { key: "seg-{seg_idx}", class: "rounded-xs bg-warning/30 px-0.5 text-foreground", "{segment.text}" }
-                                    } else {
-                                        span { key: "seg-{seg_idx}", "{segment.text}" }
-                                    }
+                                HighlightedText {
+                                    text: entry.message.clone(),
+                                    query: highlight_query.clone(),
+                                    mark_class: "rounded-xs bg-warning/30 px-0.5 text-foreground",
                                 }
                             }
                         }
@@ -302,20 +300,7 @@ mod tests {
         assert!(html.contains("data-vmux-log-rows=\"2\""), "{html}");
         assert!(!html.contains("boot sequence"), "{html}");
         assert!(html.contains("<mark"), "{html}");
-
-        let segments = LogQuery::highlight_segments("Cache miss on Query", "query");
-        assert_eq!(
-            segments,
-            vec![
-                TextHighlight {
-                    text: "Cache miss on ".into(),
-                    matched: false,
-                },
-                TextHighlight {
-                    text: "Query".into(),
-                    matched: true,
-                },
-            ]
-        );
+        assert!(html.contains("Cache miss on "), "{html}");
+        assert!(html.contains(">Query</mark>"), "{html}");
     }
 }

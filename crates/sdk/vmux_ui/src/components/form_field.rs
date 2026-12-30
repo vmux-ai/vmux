@@ -14,15 +14,6 @@ pub struct FormValidationIssue {
     pub message: String,
 }
 
-impl FormValidationIssue {
-    pub fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            field: field.into(),
-            message: message.into(),
-        }
-    }
-}
-
 #[component]
 pub fn FormSection(
     title: String,
@@ -252,10 +243,10 @@ mod tests {
         let issues = if valid {
             Vec::new()
         } else {
-            vec![FormValidationIssue::new(
-                "endpoint",
-                "Endpoint URL is required",
-            )]
+            vec![FormValidationIssue {
+                field: "endpoint".into(),
+                message: "Endpoint URL is required".into(),
+            }]
         };
         rsx! {
             div {
