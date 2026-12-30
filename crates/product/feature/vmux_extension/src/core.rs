@@ -8,7 +8,7 @@ use vmux_api::extension::{
 use vmux_ecs::{OperationBundle, OperationTarget, Revision};
 use vmux_store::AutoSavePlugin;
 
-use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
+use crate::snapshot::{ExtEntry, ExtensionGrants, GrantsCovered, Index};
 
 pub use model::*;
 pub use model::{Changed, State};
@@ -289,10 +289,11 @@ impl From<(&Index, &str, &[String])> for ProjectedExtensionsUiState {
             if entry.enabled_for(profile) {
                 enabled_ids.push(entry.id.clone());
             }
-            if !entry.installed_for(profile) {
+            if !entry.profile_enabled.contains_key(profile) {
                 continue;
             }
             let enabled = entry.enabled_for(profile);
+            let grants = entry.grants_for(profile);
             extensions.push(ExtRow {
                 id: entry.id.clone(),
                 name: entry.name.clone(),
@@ -301,9 +302,12 @@ impl From<(&Index, &str, &[String])> for ProjectedExtensionsUiState {
                 popup: entry.popup.clone(),
                 enabled,
                 pinned: entry.pinned_for(profile),
-                needs_approval: !entry
-                    .grants_for(profile)
-                    .covers(&entry.permissions, &entry.host_permissions),
+                needs_approval: !GrantsCovered::from((
+                    &grants,
+                    entry.permissions.as_slice(),
+                    entry.host_permissions.as_slice(),
+                ))
+                .0,
                 required_permissions: entry.permissions.clone(),
                 required_host_permissions: entry.host_permissions.clone(),
                 status: if enabled {

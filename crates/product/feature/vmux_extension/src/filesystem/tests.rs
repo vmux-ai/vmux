@@ -27,7 +27,7 @@ struct ManualStore {
 
 impl ManualStore {
     fn new(directory: &Path, snapshot: Index) -> Self {
-        FileStore(directory).write(&snapshot).unwrap();
+        <()>::try_from(WriteIndex(FileStore(directory), &snapshot)).unwrap();
         let mut app = App::new();
         app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin));
         let root = app
@@ -155,12 +155,14 @@ impl Host {
             ))
             .id();
         self.app.update();
-        self.app.world_mut().write_message(MaterializeRequest::new(
-            ticket,
-            operation,
-            Box::new(entry),
-            source.to_path_buf(),
-        ));
+        self.app
+            .world_mut()
+            .write_message(MaterializeRequest::from((
+                ticket,
+                operation,
+                Box::new(entry),
+                source.to_path_buf(),
+            )));
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             self.app.update();
@@ -278,7 +280,7 @@ fn read_priority_and_directory_serialization_survive_distinct_job_types() {
     assert!(reads.pop().unwrap().result.unwrap().entries.is_empty());
     assert_eq!(writes.len(), 1);
     assert!(writes.pop().unwrap().result.is_ok());
-    assert_eq!(FileStore(directory.path()).read().unwrap(), next);
+    assert_eq!(Index::try_from(FileStore(directory.path())).unwrap(), next);
     drop(blocker);
 }
 
@@ -306,7 +308,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
         id: Host::ID.into(),
         name: "Owned source".into(),
         version: "1".into(),
-        source_hash: SourceDigest(&source).hash().unwrap(),
+        source_hash: String::try_from(SourceDigest(&source)).unwrap(),
         ..Default::default()
     };
     let ticket = host.ticket();
@@ -326,7 +328,8 @@ fn materialization_retains_source_ownership_until_io_completion() {
         .id();
     host.app.update();
     let (blocker, release) = host.hold_file_jobs();
-    let mut request = MaterializeRequest::new(ticket, operation, Box::new(entry), source.clone());
+    let mut request =
+        MaterializeRequest::from((ticket, operation, Box::new(entry), source.clone()));
     request._lifetime = Some(temporary);
     host.app.world_mut().write_message(request);
     host.app.update();
@@ -381,14 +384,13 @@ fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
         id: Host::ID.into(),
         name: "Example".into(),
         version: "1".into(),
-        source_hash: SourceDigest(&source).hash().unwrap(),
+        source_hash: String::try_from(SourceDigest(&source)).unwrap(),
         ..Default::default()
     };
     let staged = host.stage(&source, entry.clone());
     let entry = staged.result.unwrap();
     assert!(
-        FileStore(directory.path())
-            .read()
+        Index::try_from(FileStore(directory.path()))
             .unwrap()
             .entries
             .is_empty()
@@ -401,8 +403,8 @@ fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
         host.complete(staged.operation),
         vmux_ecs::OperationState::Succeeded
     );
-    let index = FileStore(directory.path()).read().unwrap();
-    assert!(index.entries[0].installed_for("personal"));
+    let index = Index::try_from(FileStore(directory.path())).unwrap();
+    assert!(index.entries[0].profile_enabled.contains_key("personal"));
     let destination = directory
         .path()
         .join("packages")
@@ -417,14 +419,14 @@ fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
     )
     .unwrap();
     let mut changed = entry;
-    changed.source_hash = SourceDigest(&source).hash().unwrap();
+    changed.source_hash = String::try_from(SourceDigest(&source)).unwrap();
     let refused = host.stage(&source, changed);
     assert!(refused.result.unwrap_err().contains("different source"));
     assert_eq!(
         std::fs::read(destination.join("manifest.json")).unwrap(),
         before
     );
-    assert_eq!(FileStore(directory.path()).read().unwrap(), index);
+    assert_eq!(Index::try_from(FileStore(directory.path())).unwrap(), index);
 }
 
 #[test]
@@ -444,7 +446,7 @@ fn reseeding_the_same_store_compensates_an_older_write_before_becoming_clean() {
         crate::snapshot::ExtensionGrants::default(),
     );
     original.entries.push(entry);
-    FileStore(directory.path()).write(&original).unwrap();
+    <()>::try_from(WriteIndex(FileStore(directory.path()), &original)).unwrap();
     let mut host = Host::new(directory.path());
     host.load();
     let operation = host.submit(Pin::bundle(
@@ -494,7 +496,10 @@ fn reseeding_the_same_store_compensates_an_older_write_before_becoming_clean() {
         .index
         .clone()
         .unwrap();
-    assert_eq!(FileStore(directory.path()).read().unwrap(), snapshot);
+    assert_eq!(
+        Index::try_from(FileStore(directory.path())).unwrap(),
+        snapshot
+    );
     assert_eq!(snapshot, original);
     assert_eq!(
         host.app.world().get::<OperationState>(operation),
@@ -521,7 +526,7 @@ fn repeated_seed_and_an_alias_preserve_repair_until_started_io_settles() {
             crate::snapshot::ExtensionGrants::default(),
         );
         original.entries.push(entry);
-        FileStore(directory.path()).write(&original).unwrap();
+        <()>::try_from(WriteIndex(FileStore(directory.path()), &original)).unwrap();
         let mut host = Host::new(directory.path());
         host.load();
         let (blocker, release) = host.hold_file_jobs();
@@ -562,7 +567,10 @@ fn repeated_seed_and_an_alias_preserve_repair_until_started_io_settles() {
             .index
             .clone()
             .unwrap();
-        assert_eq!(FileStore(directory.path()).read().unwrap(), snapshot);
+        assert_eq!(
+            Index::try_from(FileStore(directory.path())).unwrap(),
+            snapshot
+        );
         assert_eq!(snapshot, original);
     }
 }
@@ -593,14 +601,14 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
             pinned: true,
         },
     ));
-    FileStore(directory.path()).write(&old.snapshot).unwrap();
+    <()>::try_from(WriteIndex(FileStore(directory.path()), &old.snapshot)).unwrap();
     host.reseed(original.clone());
     let repair = host.write();
     host.finish(&old, Ok(()));
     let path = directory.path().join("index.json");
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    let failure = FileStore(directory.path()).write(&repair.snapshot);
+    let failure = <()>::try_from(WriteIndex(FileStore(directory.path()), &repair.snapshot));
     assert!(failure.is_err());
     host.finish(&repair, failure);
     Driver(&mut host.app).update_n(3);
@@ -618,14 +626,22 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
             .is_some()
     );
     std::fs::remove_dir(&path).unwrap();
-    FileStore(directory.path()).write(&old.snapshot).unwrap();
-    assert!(FileStore(directory.path()).read().unwrap().entries[0].pinned_for("personal"));
+    <()>::try_from(WriteIndex(FileStore(directory.path()), &old.snapshot)).unwrap();
+    assert!(
+        Index::try_from(FileStore(directory.path()))
+            .unwrap()
+            .entries[0]
+            .pinned_for("personal")
+    );
     host.reseed(original.clone());
     let retry = host.write();
-    let result = FileStore(directory.path()).write(&retry.snapshot);
+    let result = <()>::try_from(WriteIndex(FileStore(directory.path()), &retry.snapshot));
     host.finish(&retry, result);
     let snapshot = host.snapshot();
-    assert_eq!(FileStore(directory.path()).read().unwrap(), snapshot);
+    assert_eq!(
+        Index::try_from(FileStore(directory.path())).unwrap(),
+        snapshot
+    );
     assert_eq!(snapshot, original);
     assert!(
         host.app
@@ -647,12 +663,15 @@ fn legacy_index_restores_and_atomic_io_commits_the_selected_profile() {
     std::fs::write(directory.path().join("index.json"), source).unwrap();
     let mut host = Host::new(directory.path());
     host.load();
-    let snapshot = FileStore(directory.path()).read().unwrap();
+    let snapshot = Index::try_from(FileStore(directory.path())).unwrap();
     assert!(snapshot.entries[0].enabled_for("personal"));
     assert!(
-        snapshot.entries[0]
-            .grants_for("personal")
-            .covers(&["tabs".into()], &[])
+        crate::snapshot::GrantsCovered::from((
+            &snapshot.entries[0].grants_for("personal"),
+            &["tabs".into()][..],
+            &[][..],
+        ))
+        .0
     );
     let operation = host.submit(Pin::bundle(
         host.ticket(),
@@ -663,9 +682,9 @@ fn legacy_index_restores_and_atomic_io_commits_the_selected_profile() {
         },
     ));
     assert_eq!(host.complete(operation), OperationState::Succeeded);
-    let snapshot = FileStore(directory.path()).read().unwrap();
+    let snapshot = Index::try_from(FileStore(directory.path())).unwrap();
     assert!(snapshot.entries[0].pinned_for("personal"));
-    assert!(!snapshot.entries[0].installed_for("work"));
+    assert!(!snapshot.entries[0].profile_enabled.contains_key("work"));
 }
 
 #[test]
@@ -703,9 +722,9 @@ fn deleting_one_association_preserves_another_profile_and_shared_package_files()
     }
     assert!(work.exists());
     assert!(package.exists());
-    let snapshot = FileStore(directory.path()).read().unwrap();
-    assert!(snapshot.entries[0].installed_for("work"));
-    assert!(!snapshot.entries[0].installed_for("personal"));
+    let snapshot = Index::try_from(FileStore(directory.path())).unwrap();
+    assert!(snapshot.entries[0].profile_enabled.contains_key("work"));
+    assert!(!snapshot.entries[0].profile_enabled.contains_key("personal"));
 }
 
 #[test]
@@ -753,7 +772,12 @@ fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers()
         },
     ));
     assert_eq!(host.complete(retry), OperationState::Succeeded);
-    assert!(FileStore(directory.path()).read().unwrap().entries[0].pinned_for("personal"));
+    assert!(
+        Index::try_from(FileStore(directory.path()))
+            .unwrap()
+            .entries[0]
+            .pinned_for("personal")
+    );
 }
 
 #[test]
@@ -785,16 +809,23 @@ fn migrates_legacy_package_without_generated_files() {
     )
     .unwrap();
 
-    let migrated = LegacyPackageMigration(root.path())
-        .migrate(Host::ID, "1", "")
-        .unwrap();
-    assert_eq!(migrated, FileStore::source_dir(root.path(), Host::ID, "1"));
+    let migrated = PathBuf::try_from(LegacyPackageMigration {
+        root: root.path(),
+        id: Host::ID,
+        version: "1",
+        expected_source_hash: "",
+    })
+    .unwrap();
+    assert_eq!(
+        migrated,
+        PathBuf::from(SourceDir(root.path(), Host::ID, "1"))
+    );
     let manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(migrated.join("manifest.json")).unwrap())
             .unwrap();
     assert_eq!(manifest["background"]["service_worker"], "background.js");
     assert!(!migrated.join("vmux_patch.js").exists());
     assert!(!migrated.join("vmux_shim.json").exists());
-    assert_eq!(SourceDigest(&migrated).hash().unwrap().len(), 64);
+    assert_eq!(String::try_from(SourceDigest(&migrated)).unwrap().len(), 64);
     assert!(legacy.join("vmux_shim.json").exists());
 }

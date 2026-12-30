@@ -64,7 +64,7 @@ fn reconcile_associations(
     }
     for (profile, enabled) in &entry.profile_enabled {
         let changed = previous.is_none_or(|previous| {
-            !previous.installed_for(profile)
+            !previous.profile_enabled.contains_key(profile)
                 || previous.enabled_for(profile) != *enabled
                 || previous.pinned_for(profile) != entry.pinned_for(profile)
                 || previous.grants_for(profile) != entry.grants_for(profile)

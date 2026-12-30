@@ -7,7 +7,7 @@ use vmux_ecs::{PipelinePlugin, PresentSet, SequenceCounter};
 
 use crate::protocol::{ApiEvent, BridgeServerMessage, ExtensionApiError};
 
-use super::super::bridge::ExtensionBridgeServer;
+use super::super::bridge::{BridgeSend, ExtensionBridgeServer, SessionSend};
 use super::super::model::{ExtensionModel, ExtensionModelEvent, VirtualWindowModelEvent};
 use super::super::project::ExtensionProjectionSet;
 use super::{
@@ -45,11 +45,12 @@ fn send_fatal(
     If(bridge): If<Single<&ExtensionBridgeServer>>,
 ) {
     for fatal in fatals.read() {
-        if let Err(error) = bridge.sessions.send_to_session(
-            &fatal.extension_id,
-            fatal.session_id,
-            BridgeServerMessage::Fatal(fatal.error.clone()),
-        ) {
+        if let Err(error) = <()>::try_from(SessionSend {
+            sessions: &bridge.sessions,
+            extension_id: &fatal.extension_id,
+            session_id: fatal.session_id,
+            message: BridgeServerMessage::Fatal(fatal.error.clone()),
+        }) {
             bevy_log::warn!("failed to send extension bridge error: {error}");
         }
     }
@@ -67,10 +68,11 @@ fn resend_pending(
             .collect();
         events.sort_unstable_by_key(|event| event.sequence);
         for event in events {
-            if let Err(error) = bridge.sessions.send(
-                &request.extension_id,
-                BridgeServerMessage::Event(ApiEvent::from(event)),
-            ) {
+            if let Err(error) = <()>::try_from(BridgeSend {
+                sessions: &bridge.sessions,
+                extension_id: &request.extension_id,
+                message: BridgeServerMessage::Event(ApiEvent::from(event)),
+            }) {
                 bevy_log::warn!("failed to resend extension bridge event: {error}");
                 break;
             }
@@ -125,13 +127,14 @@ fn queue_bridge_event(
     let count = pending.iter().filter(|id| id.0 == extension_id).count();
     if count >= MAX_PENDING_EVENTS {
         bevy_log::error!("extension bridge event queue overflow for extension {extension_id}");
-        if let Err(error) = bridge.sessions.send(
+        if let Err(error) = <()>::try_from(BridgeSend {
+            sessions: &bridge.sessions,
             extension_id,
-            BridgeServerMessage::Fatal(ExtensionApiError::new(
+            message: BridgeServerMessage::Fatal(ExtensionApiError::new(
                 "event_queue_overflow",
                 "extension bridge event queue exceeded 256 entries",
             )),
-        ) {
+        }) {
             bevy_log::warn!("failed to send extension bridge error: {error}");
         }
         return;
@@ -154,10 +157,11 @@ fn queue_bridge_event(
             arguments: queued.arguments.clone(),
         },
     ));
-    if let Err(error) = bridge
-        .sessions
-        .send(extension_id, BridgeServerMessage::Event(event))
-    {
+    if let Err(error) = <()>::try_from(BridgeSend {
+        sessions: &bridge.sessions,
+        extension_id,
+        message: BridgeServerMessage::Event(event),
+    }) {
         bevy_log::warn!("failed to send extension bridge event: {error}");
     }
 }

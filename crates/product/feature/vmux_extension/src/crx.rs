@@ -5,22 +5,27 @@ use ring::signature::{ECDSA_P256_SHA256_ASN1, RSA_PKCS1_2048_8192_SHA256, Unpars
 use sha2::{Digest, Sha256};
 use vmux_path::{AtomicFile, DirectoryTreeCreated};
 
-pub(crate) struct CrxArchive(Vec<u8>);
+pub(crate) struct CrxArchive(pub(crate) Vec<u8>);
 
 impl CrxArchive {
     const MAX_ENTRIES: usize = 4_096;
     const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
     const MAX_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
+}
 
-    pub(crate) fn new(bytes: Vec<u8>) -> Self {
-        Self(bytes)
-    }
+pub(crate) struct UnpackCrx<'a> {
+    pub(crate) archive: &'a CrxArchive,
+    pub(crate) destination: &'a Path,
+}
 
-    pub(crate) fn unpack(&self, destination: &Path) -> Result<(), String> {
-        let offset = CrxHeader::zip_offset(&self.0)?;
-        let cursor = Cursor::new(&self.0[offset..]);
+impl TryFrom<UnpackCrx<'_>> for () {
+    type Error = String;
+
+    fn try_from(request: UnpackCrx<'_>) -> Result<Self, Self::Error> {
+        let offset = usize::try_from(CrxHeader(&request.archive.0))?;
+        let cursor = Cursor::new(&request.archive.0[offset..]);
         let mut archive = zip::ZipArchive::new(cursor).map_err(|error| error.to_string())?;
-        if archive.len() > Self::MAX_ENTRIES {
+        if archive.len() > CrxArchive::MAX_ENTRIES {
             return Err("crx archive exceeds maximum entry count".to_string());
         }
         let mut total_bytes: u64 = 0;
@@ -32,7 +37,7 @@ impl CrxArchive {
             let Some(name) = file.enclosed_name() else {
                 continue;
             };
-            let output = destination.join(name);
+            let output = request.destination.join(name);
             if file.is_dir() {
                 DirectoryTreeCreated::try_from(output.as_path())
                     .map_err(|error| error.to_string())?;
@@ -42,32 +47,44 @@ impl CrxArchive {
                 DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
             }
             let mut bytes = Vec::new();
-            let mut limited = file.take(Self::MAX_FILE_BYTES + 1);
+            let mut limited = file.take(CrxArchive::MAX_FILE_BYTES + 1);
             limited
                 .read_to_end(&mut bytes)
                 .map_err(|error| error.to_string())?;
-            if (bytes.len() as u64) > Self::MAX_FILE_BYTES {
+            if (bytes.len() as u64) > CrxArchive::MAX_FILE_BYTES {
                 return Err("crx entry exceeds maximum uncompressed file size".to_string());
             }
             total_bytes = total_bytes.saturating_add(bytes.len() as u64);
-            if total_bytes > Self::MAX_TOTAL_BYTES {
+            if total_bytes > CrxArchive::MAX_TOTAL_BYTES {
                 return Err("crx archive exceeds maximum uncompressed size".to_string());
             }
             AtomicFile::write(&output, &bytes).map_err(|error| error.to_string())?;
         }
         Ok(())
     }
+}
 
-    pub(crate) fn verify_for(&self, expected_id: &str) -> Result<Vec<u8>, String> {
+pub(crate) struct VerifiedCrxKey(pub(crate) Vec<u8>);
+
+impl TryFrom<(&CrxArchive, &str)> for VerifiedCrxKey {
+    type Error = String;
+
+    fn try_from((archive, expected_id): (&CrxArchive, &str)) -> Result<Self, Self::Error> {
         let expected_extension_id = ChromeExtensionId::try_from(expected_id)?;
         let expected_raw_id = <[u8; 16]>::from(&expected_extension_id);
-        let (header, zip_bytes) = CrxHeader::split_v3(&self.0)?;
-        let (proofs, signed_header_data) = header.parse()?;
-        let Some(signed_header_data) = signed_header_data else {
+        let split = SplitCrxV3::try_from(archive.0.as_slice())?;
+        let parsed = ParsedCrxHeader::try_from(split.header)?;
+        let Some(signed_header_data) = parsed.signed_header_data else {
             return Err("crx3 header missing signed_header_data".to_string());
         };
-        let header_crx_id = CrxHeader(signed_header_data)
-            .signed_crx_id()
+        let header_crx_id = CrxProtobufFields::try_from(CrxProtobuf(signed_header_data))
+            .ok()
+            .and_then(|fields| {
+                fields
+                    .0
+                    .into_iter()
+                    .find_map(|(num, bytes)| (num == 1).then_some(bytes))
+            })
             .ok_or_else(|| "crx3 signed_header_data missing crx_id".to_string())?;
         if header_crx_id != expected_raw_id {
             return Err(format!(
@@ -76,18 +93,23 @@ impl CrxArchive {
         }
         let signed_len = u32::try_from(signed_header_data.len())
             .map_err(|_| "crx3 signed_header_data too large".to_string())?;
-        let mut payload = Vec::with_capacity(16 + 4 + signed_header_data.len() + zip_bytes.len());
+        let mut payload = Vec::with_capacity(16 + 4 + signed_header_data.len() + split.zip.len());
         payload.extend_from_slice(b"CRX3 SignedData\x00");
         payload.extend_from_slice(&signed_len.to_le_bytes());
         payload.extend_from_slice(signed_header_data);
-        payload.extend_from_slice(zip_bytes);
+        payload.extend_from_slice(split.zip);
 
-        for (is_rsa, public_key, signature_bytes) in proofs {
-            if ChromeExtensionId::from_public_key(public_key).as_str() != expected_id {
+        for (is_rsa, public_key, signature_bytes) in parsed.proofs {
+            if ChromeExtensionId::from(public_key).as_ref() != expected_id {
                 continue;
             }
-            if SpkiKey(public_key).verify_signature(is_rsa, &payload, signature_bytes) {
-                return Ok(public_key.to_vec());
+            if bool::from(SpkiVerification {
+                key: SpkiKey(public_key),
+                is_rsa,
+                payload: &payload,
+                signature: signature_bytes,
+            }) {
+                return Ok(Self(public_key.to_vec()));
             }
         }
         Err(format!(
@@ -98,8 +120,11 @@ impl CrxArchive {
 
 pub(crate) struct CrxHeader<'a>(pub(crate) &'a [u8]);
 
-impl<'a> CrxHeader<'a> {
-    pub(crate) fn zip_offset(bytes: &[u8]) -> Result<usize, String> {
+impl TryFrom<CrxHeader<'_>> for usize {
+    type Error = String;
+
+    fn try_from(header_bytes: CrxHeader<'_>) -> Result<Self, Self::Error> {
+        let bytes = header_bytes.0;
         let Some((header, _)) = bytes.split_first_chunk::<16>() else {
             return Err("not a crx (bad magic)".into());
         };
@@ -129,8 +154,17 @@ impl<'a> CrxHeader<'a> {
             version => Err(format!("unsupported crx version {version}")),
         }
     }
+}
 
-    pub(crate) fn split_v3(bytes: &'a [u8]) -> Result<(Self, &'a [u8]), String> {
+struct SplitCrxV3<'a> {
+    header: CrxHeader<'a>,
+    zip: &'a [u8],
+}
+
+impl<'a> TryFrom<&'a [u8]> for SplitCrxV3<'a> {
+    type Error = String;
+
+    fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
         let Some((header, _)) = bytes.split_first_chunk::<12>() else {
             return Err("not a crx (bad magic)".into());
         };
@@ -149,146 +183,151 @@ impl<'a> CrxHeader<'a> {
             .checked_add(header_len)
             .filter(|end| *end <= bytes.len())
             .ok_or_else(|| "crx3 header length out of range".to_string())?;
-        Ok((Self(&bytes[12..header_end]), &bytes[header_end..]))
+        Ok(Self {
+            header: CrxHeader(&bytes[12..header_end]),
+            zip: &bytes[header_end..],
+        })
     }
+}
 
-    pub(crate) fn parse(
-        &self,
-    ) -> Result<(Vec<(bool, &'a [u8], &'a [u8])>, Option<&'a [u8]>), String> {
+struct ParsedCrxHeader<'a> {
+    proofs: Vec<(bool, &'a [u8], &'a [u8])>,
+    signed_header_data: Option<&'a [u8]>,
+}
+
+impl<'a> TryFrom<CrxHeader<'a>> for ParsedCrxHeader<'a> {
+    type Error = String;
+
+    fn try_from(header: CrxHeader<'a>) -> Result<Self, Self::Error> {
         let mut proofs = Vec::new();
         let mut signed_header_data = None;
-        for (field_num, field) in CrxProtobuf(self.0).length_fields()? {
+        for (field_num, field) in CrxProtobufFields::try_from(CrxProtobuf(header.0))?.0 {
             match field_num {
-                2 => {
-                    if let Some((pk, sig)) = Self::proof(field) {
-                        proofs.push((true, pk, sig));
-                    }
-                }
-                3 => {
-                    if let Some((pk, sig)) = Self::proof(field) {
-                        proofs.push((false, pk, sig));
+                2 | 3 => {
+                    if let Ok(wire) = CrxProtobufFields::try_from(CrxProtobuf(field)) {
+                        let pk = wire
+                            .0
+                            .iter()
+                            .find_map(|&(num, bytes)| (num == 1).then_some(bytes));
+                        let sig = wire
+                            .0
+                            .iter()
+                            .find_map(|&(num, bytes)| (num == 2).then_some(bytes));
+                        if let (Some(pk), Some(sig)) = (pk, sig) {
+                            proofs.push((field_num == 2, pk, sig));
+                        }
                     }
                 }
                 10000 => signed_header_data = Some(field),
                 _ => {}
             }
         }
-        Ok((proofs, signed_header_data))
-    }
-
-    pub(crate) fn signed_crx_id(&self) -> Option<&'a [u8]> {
-        CrxProtobuf(self.0).find_field(1)
-    }
-
-    fn proof(message: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
-        let wire = CrxProtobuf(message);
-        Some((wire.find_field(1)?, wire.find_field(2)?))
+        Ok(Self {
+            proofs,
+            signed_header_data,
+        })
     }
 }
 
-pub(crate) struct CrxProtobuf<'a>(pub(crate) &'a [u8]);
+struct CrxProtobuf<'a>(&'a [u8]);
 
-impl<'a> CrxProtobuf<'a> {
-    pub(crate) fn length_fields(&self) -> Result<Vec<(u64, &'a [u8])>, String> {
+struct CrxProtobufFields<'a>(Vec<(u64, &'a [u8])>);
+
+struct VarintDecoded(Option<(u64, usize)>);
+
+impl From<(&[u8], usize)> for VarintDecoded {
+    fn from((bytes, start): (&[u8], usize)) -> Self {
+        let mut value = 0u64;
+        let mut shift = 0u32;
+        let mut index = start;
+        loop {
+            let Some(&byte) = bytes.get(index) else {
+                return Self(None);
+            };
+            index += 1;
+            value |= ((byte & 0x7f) as u64) << shift;
+            if byte & 0x80 == 0 {
+                return Self(Some((value, index - start)));
+            }
+            shift += 7;
+            if shift >= 64 {
+                return Self(None);
+            }
+        }
+    }
+}
+
+impl<'a> TryFrom<CrxProtobuf<'a>> for CrxProtobufFields<'a> {
+    type Error = String;
+
+    fn try_from(proto: CrxProtobuf<'a>) -> Result<Self, Self::Error> {
+        let bytes = proto.0;
         let mut out = Vec::new();
         let mut index = 0;
-        while index < self.0.len() {
-            let (tag, adv) = Self::varint(self.0, index).ok_or("malformed crx3 header")?;
+        while index < bytes.len() {
+            let (tag, adv) = VarintDecoded::from((bytes, index))
+                .0
+                .ok_or("malformed crx3 header")?;
             index += adv;
             match tag & 7 {
                 0 => {
-                    index += Self::varint(self.0, index)
+                    index += VarintDecoded::from((bytes, index))
+                        .0
                         .ok_or("malformed crx3 varint")?
-                        .1
+                        .1;
                 }
-                1 => index = Self::advance(index, 8, self.0.len())?,
-                5 => index = Self::advance(index, 4, self.0.len())?,
+                1 => {
+                    index = index
+                        .checked_add(8)
+                        .filter(|next| *next <= bytes.len())
+                        .ok_or_else(|| "truncated crx3 header".to_string())?;
+                }
+                5 => {
+                    index = index
+                        .checked_add(4)
+                        .filter(|next| *next <= bytes.len())
+                        .ok_or_else(|| "truncated crx3 header".to_string())?;
+                }
                 2 => {
-                    let (len, adv) = Self::varint(self.0, index).ok_or("malformed crx3 length")?;
+                    let (len, adv) = VarintDecoded::from((bytes, index))
+                        .0
+                        .ok_or("malformed crx3 length")?;
                     index += adv;
-                    let stop = Self::advance(index, len as usize, self.0.len())?;
-                    out.push((tag >> 3, &self.0[index..stop]));
+                    let stop = index
+                        .checked_add(len as usize)
+                        .filter(|next| *next <= bytes.len())
+                        .ok_or_else(|| "truncated crx3 header".to_string())?;
+                    out.push((tag >> 3, &bytes[index..stop]));
                     index = stop;
                 }
                 _ => return Err("unsupported protobuf wire type in crx3 header".to_string()),
             }
         }
-        Ok(out)
-    }
-
-    pub(crate) fn find_field(&self, field_num: u64) -> Option<&'a [u8]> {
-        self.length_fields()
-            .ok()?
-            .into_iter()
-            .find_map(|(num, bytes)| (num == field_num).then_some(bytes))
-    }
-
-    fn advance(index: usize, amount: usize, max: usize) -> Result<usize, String> {
-        index
-            .checked_add(amount)
-            .filter(|next| *next <= max)
-            .ok_or_else(|| "truncated crx3 header".to_string())
-    }
-
-    fn varint(bytes: &[u8], start: usize) -> Option<(u64, usize)> {
-        let mut value = 0u64;
-        let mut shift = 0u32;
-        let mut index = start;
-        loop {
-            let byte = *bytes.get(index)?;
-            index += 1;
-            value |= ((byte & 0x7f) as u64) << shift;
-            if byte & 0x80 == 0 {
-                return Some((value, index - start));
-            }
-            shift += 7;
-            if shift >= 64 {
-                return None;
-            }
-        }
+        Ok(Self(out))
     }
 }
 
-pub(crate) struct SpkiKey<'a>(pub(crate) &'a [u8]);
+struct SpkiKey<'a>(&'a [u8]);
 
-impl<'a> SpkiKey<'a> {
-    pub(crate) fn bit_string(&self) -> Option<&'a [u8]> {
-        let (outer_body, outer_rest) = Self::tlv(self.0, 0x30)?;
-        if !outer_rest.is_empty() {
-            return None;
-        }
-        let (_, after_alg) = Self::tlv(outer_body, 0x30)?;
-        let (bit_string, tail) = Self::tlv(after_alg, 0x03)?;
-        if !tail.is_empty() || bit_string.is_empty() || bit_string[0] != 0 {
-            return None;
-        }
-        Some(&bit_string[1..])
-    }
+struct Asn1Tlv<'a>(Option<(&'a [u8], &'a [u8])>);
 
-    pub(crate) fn verify_signature(&self, is_rsa: bool, payload: &[u8], sig: &[u8]) -> bool {
-        let Some(key_bytes) = self.bit_string() else {
-            return false;
+impl<'a> From<(&'a [u8], u8)> for Asn1Tlv<'a> {
+    fn from((input, expected_tag): (&'a [u8], u8)) -> Self {
+        let Some(&first) = input.first() else {
+            return Self(None);
         };
-        if is_rsa {
-            let verifier = UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key_bytes);
-            verifier.verify(payload, sig).is_ok()
-        } else {
-            let verifier = UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, key_bytes);
-            verifier.verify(payload, sig).is_ok()
+        if first != expected_tag {
+            return Self(None);
         }
-    }
-
-    fn tlv(input: &'a [u8], expected_tag: u8) -> Option<(&'a [u8], &'a [u8])> {
-        if *input.first()? != expected_tag {
-            return None;
-        }
-        let first_len = *input.get(1)?;
+        let Some(&first_len) = input.get(1) else {
+            return Self(None);
+        };
         let (len, header_len) = if first_len & 0x80 == 0 {
             (first_len as usize, 2usize)
         } else {
             let count = (first_len & 0x7f) as usize;
             if count == 0 || count > 4 || input.len() < 2 + count {
-                return None;
+                return Self(None);
             }
             let mut len = 0usize;
             for &byte in &input[2..2 + count] {
@@ -296,15 +335,52 @@ impl<'a> SpkiKey<'a> {
             }
             (len, 2 + count)
         };
-        let end = header_len.checked_add(len)?;
-        (end <= input.len()).then(|| (&input[header_len..end], &input[end..]))
+        let Some(end) = header_len.checked_add(len) else {
+            return Self(None);
+        };
+        Self((end <= input.len()).then(|| (&input[header_len..end], &input[end..])))
+    }
+}
+
+struct SpkiVerification<'a> {
+    key: SpkiKey<'a>,
+    is_rsa: bool,
+    payload: &'a [u8],
+    signature: &'a [u8],
+}
+
+impl From<SpkiVerification<'_>> for bool {
+    fn from(req: SpkiVerification<'_>) -> Self {
+        let Some((outer_body, outer_rest)) = Asn1Tlv::from((req.key.0, 0x30)).0 else {
+            return false;
+        };
+        if !outer_rest.is_empty() {
+            return false;
+        }
+        let Some((_, after_alg)) = Asn1Tlv::from((outer_body, 0x30)).0 else {
+            return false;
+        };
+        let Some((bit_string, tail)) = Asn1Tlv::from((after_alg, 0x03)).0 else {
+            return false;
+        };
+        if !tail.is_empty() || bit_string.is_empty() || bit_string[0] != 0 {
+            return false;
+        }
+        let key_bytes = &bit_string[1..];
+        if req.is_rsa {
+            let verifier = UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key_bytes);
+            verifier.verify(req.payload, req.signature).is_ok()
+        } else {
+            let verifier = UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, key_bytes);
+            verifier.verify(req.payload, req.signature).is_ok()
+        }
     }
 }
 
 pub struct ChromeExtensionId(String);
 
-impl ChromeExtensionId {
-    pub fn from_public_key(public_key: &[u8]) -> Self {
+impl From<&[u8]> for ChromeExtensionId {
+    fn from(public_key: &[u8]) -> Self {
         let digest = Sha256::digest(public_key);
         let mut id = String::with_capacity(32);
         for byte in &digest[..16] {
@@ -313,8 +389,10 @@ impl ChromeExtensionId {
         }
         Self(id)
     }
+}
 
-    pub fn as_str(&self) -> &str {
+impl AsRef<str> for ChromeExtensionId {
+    fn as_ref(&self) -> &str {
         &self.0
     }
 }
@@ -390,8 +468,12 @@ mod tests {
     #[test]
     fn unpacks_crx3_to_dir() {
         let dir = vmux_test::TempDir::new("vmux-ext-crx").unwrap();
-        let crx = CrxArchive::make_crx3(&CrxArchive::make_zip());
-        CrxArchive::new(crx).unpack(dir.path()).unwrap();
+        let crx = CrxArchive(CrxArchive::make_crx3(&CrxArchive::make_zip()));
+        <()>::try_from(UnpackCrx {
+            archive: &crx,
+            destination: dir.path(),
+        })
+        .unwrap();
         let manifest = fs::read_to_string(dir.join("manifest.json")).unwrap();
         assert!(manifest.contains("\"version\":\"1.0\""));
         assert!(dir.join("sub/popup.html").exists());
@@ -400,10 +482,13 @@ mod tests {
     #[test]
     fn rejects_bad_magic() {
         let dir = vmux_test::TempDir::new("vmux-ext-crx-bad").unwrap();
+        let crx = CrxArchive(b"NOPExxxxxxxxxxxx".to_vec());
         assert!(
-            CrxArchive::new(b"NOPExxxxxxxxxxxx".to_vec())
-                .unpack(dir.path())
-                .is_err()
+            <()>::try_from(UnpackCrx {
+                archive: &crx,
+                destination: dir.path(),
+            })
+            .is_err()
         );
     }
 
@@ -411,15 +496,15 @@ mod tests {
     fn computes_crx3_offset() {
         let crx = CrxArchive::make_crx3(&CrxArchive::make_zip());
         assert_eq!(
-            CrxHeader::zip_offset(&crx).unwrap(),
+            usize::try_from(CrxHeader(&crx)).unwrap(),
             12 + "fakeheaderbytes".len()
         );
     }
 
     #[test]
     fn derives_and_decodes_extension_id() {
-        let id = ChromeExtensionId::from_public_key(b"PUBKEY");
-        let text = id.as_str();
+        let id = ChromeExtensionId::from(b"PUBKEY".as_slice());
+        let text = id.as_ref();
         assert_eq!(text.len(), 32);
         assert!(text.bytes().all(|b| (b'a'..=b'p').contains(&b)));
         let parsed = ChromeExtensionId::try_from(text).unwrap();

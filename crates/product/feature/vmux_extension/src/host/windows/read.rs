@@ -11,12 +11,14 @@ use super::super::bridge::BridgeAuthorization;
 use super::super::method::{
     ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
-use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
+use super::super::model::{
+    DisclosedWindow, ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot,
+};
 use super::{
-    ExtensionWindowSequence, FALLBACK_HOST_WINDOW_ID, FIRST_VIRTUAL_WINDOW_ID,
-    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowOwner, VirtualWindowSnapshot,
-    VirtualWindowTabs, VirtualWindowUrls, WINDOW_ID_CURRENT, WINDOW_ID_NONE, WindowQueryOptions,
-    WindowUrlMatch,
+    ExtensionWindowSequence, FALLBACK_HOST_WINDOW_ID, FIRST_VIRTUAL_WINDOW_ID, MatchingPageUrl,
+    SameDocumentUrl, VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowOwner,
+    VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls, WINDOW_ID_CURRENT, WINDOW_ID_NONE,
+    WindowQueryMatch, WindowQueryOptions,
 };
 
 pub(super) struct ReadPlugin;
@@ -76,7 +78,7 @@ impl<'a>
                     *owner == Some(ext)
                         && urls
                             .iter()
-                            .any(|u| WindowUrlMatch(u).page_matches(caller_url))
+                            .any(|u| bool::from(MatchingPageUrl(u, caller_url)))
                 })
                 .map(|(wid, ..)| *wid)
                 .min()
@@ -175,7 +177,7 @@ impl
             if let Some(tab) = model.tabs.iter().find(|t| {
                 !used.contains(&t.id)
                     && !existing.1.contains(&t.id)
-                    && WindowUrlMatch(url).same_document(&t.url)
+                    && bool::from(SameDocumentUrl(url, &t.url))
             }) {
                 next.push(tab.id);
                 used.insert(tab.id);
@@ -230,13 +232,13 @@ impl Command for ReadWindowResponse {
         let target_entity = windows
             .iter()
             .find_map(|(entity, wid, ..)| (wid.0 == self.id).then_some(entity));
-        let response = if let Some(entity) = target_entity
+        let resolved = if let Some(entity) = target_entity
             && let Ok((_, _, snapshot, urls, owner, popup_url, mut tabs)) = windows.get_mut(entity)
         {
             if !owner.is_some_and(|owner| owner.0 == self.request.caller_context.extension_id()) {
                 Err(not_found("extension window is unavailable"))
             } else {
-                let next_tabs = RefreshedVirtualTabs::from((
+                tabs.0 = RefreshedVirtualTabs::from((
                     &*tabs,
                     self.id,
                     urls.0.as_slice(),
@@ -245,27 +247,13 @@ impl Command for ReadWindowResponse {
                     &claimed,
                 ))
                 .0;
-                tabs.0 = next_tabs;
-                let materialized = ExtensionWindowSnapshot::from((snapshot, self.id));
-                if self
-                    .options
-                    .as_ref()
-                    .is_some_and(|options| !options.matches_window(&materialized))
-                {
-                    Err(not_found("window type is filtered out"))
-                } else {
-                    let tab_snapshots = tabs
-                        .0
-                        .iter()
-                        .filter_map(|tab_id| model.tabs.iter().find(|t| t.id == *tab_id).cloned())
-                        .collect();
-                    Ok(materialized.disclosed_value(
-                        tab_snapshots,
-                        populate,
-                        &self.request,
-                        &self.authorization,
-                    ))
-                }
+                let window = ExtensionWindowSnapshot::from((snapshot, self.id));
+                let tab_snapshots = tabs
+                    .0
+                    .iter()
+                    .filter_map(|tab_id| model.tabs.iter().find(|t| t.id == *tab_id).cloned())
+                    .collect();
+                Ok((window, tab_snapshots))
             }
         } else {
             let window = model
@@ -273,23 +261,32 @@ impl Command for ReadWindowResponse {
                 .iter()
                 .find(|window| window.id == self.id)
                 .cloned()
-                .unwrap_or_else(|| ExtensionWindowSnapshot::fallback(self.id));
+                .unwrap_or_else(|| ExtensionWindowSnapshot::from(self.id));
+            let tabs = model
+                .tabs
+                .iter()
+                .filter(|tab| tab.window_id == self.id)
+                .cloned()
+                .collect();
+            Ok((window, tabs))
+        };
+        let response = resolved.and_then(|(window, tabs)| {
             if self
                 .options
                 .as_ref()
-                .is_some_and(|options| !options.matches_window(&window))
+                .is_some_and(|options| !bool::from(WindowQueryMatch(options, &window)))
             {
                 Err(not_found("window type is filtered out"))
             } else {
-                let tabs = model
-                    .tabs
-                    .iter()
-                    .filter(|tab| tab.window_id == self.id)
-                    .cloned()
-                    .collect();
-                Ok(window.disclosed_value(tabs, populate, &self.request, &self.authorization))
+                Ok(serde_json::Value::from(DisclosedWindow {
+                    window: &window,
+                    tabs,
+                    populate,
+                    request: &self.request,
+                    authorization: &self.authorization,
+                }))
             }
-        };
+        });
         if let Ok(mut entity) = world.get_entity_mut(self.entity) {
             entity.insert(ExtensionResponse(response));
         }

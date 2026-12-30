@@ -8,12 +8,14 @@ use serde_json::Value;
 use super::super::method::{
     ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
-use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
+use super::super::model::{
+    DisclosedWindow, ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot,
+};
 use super::read::{ReadWindowResponse, RefreshedVirtualTabs};
 use super::{
     FALLBACK_HOST_WINDOW_ID, LastFocusedExtensionWindow, VirtualExtensionWindow, VirtualPopupUrl,
     VirtualWindowHost, VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs,
-    VirtualWindowUrls, WindowQueryOptions,
+    VirtualWindowUrls, WindowQueryMatch, WindowQueryOptions,
 };
 
 pub(super) struct ListPlugin;
@@ -148,23 +150,24 @@ fn get_all(
                 focused_hosts.insert(host);
             }
             let materialized = ExtensionWindowSnapshot::from((snapshot, window_id));
-            if options.matches_window(&materialized) {
+            if bool::from(WindowQueryMatch(options, &materialized)) {
                 let tab_snapshots = tabs
                     .0
                     .iter()
                     .filter_map(|id| model.tabs.iter().find(|t| t.id == *id).cloned())
                     .collect();
-                virtual_values.push(materialized.disclosed_value(
-                    tab_snapshots,
-                    options.populate,
-                    &pending.request,
-                    &pending.authorization,
-                ));
+                virtual_values.push(Value::from(DisclosedWindow {
+                    window: &materialized,
+                    tabs: tab_snapshots,
+                    populate: options.populate,
+                    request: &pending.request,
+                    authorization: &pending.authorization,
+                }));
             }
         }
         let mut values = Vec::new();
         for window in &model.windows {
-            if !options.matches_window(window) {
+            if !bool::from(WindowQueryMatch(options, window)) {
                 continue;
             }
             let mut window = window.clone();
@@ -177,12 +180,13 @@ fn get_all(
                     window_tabs.push(tab.clone());
                 }
             }
-            values.push(window.disclosed_value(
-                window_tabs,
-                options.populate,
-                &pending.request,
-                &pending.authorization,
-            ));
+            values.push(Value::from(DisclosedWindow {
+                window: &window,
+                tabs: window_tabs,
+                populate: options.populate,
+                request: &pending.request,
+                authorization: &pending.authorization,
+            }));
         }
         values.extend(virtual_values);
         outcomes.push((entity, Ok(Value::Array(values))));

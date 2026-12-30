@@ -197,7 +197,7 @@ fn write_autosave(
         ));
         return;
     }
-    if let Err(error) = snapshot.validate() {
+    if let Err(error) = <()>::try_from(&snapshot) {
         commands.trigger(StoreWriteResult::<CatalogStore>::err(
             owner,
             request.revision,
@@ -275,8 +275,8 @@ pub(super) struct Prepared {
     pub(super) result: Result<Index, String>,
 }
 
-impl Prepared {
-    pub(super) fn rejected(entity: Entity, base: Revision, error: String) -> Self {
+impl From<(Entity, Revision, String)> for Prepared {
+    fn from((entity, base, error): (Entity, Revision, String)) -> Self {
         Self {
             entity,
             base,

@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, Revision};
 
-use crate::snapshot::ExtEntry;
+use crate::snapshot::{ExtEntry, GrantsCovered};
 
 use super::model::{
     HostPermissions, Icon, Id, Loaded, OptionalHostPermissions, OptionalPermissions, Permissions,
@@ -75,7 +75,7 @@ fn install(
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            commands.trigger(Prepared::rejected(op, base, error));
+            commands.trigger(Prepared::from((op, base, error)));
             return;
         }
     };
@@ -101,19 +101,33 @@ fn install(
     }
     entry.profile_enabled.entry(prof.0.clone()).or_insert(false);
     for (p, grants) in &mut entry.approved_grants {
-        grants.retain_declared(
-            &entry.permissions,
-            &entry.optional_permissions,
-            &entry.host_permissions,
-            &entry.optional_host_permissions,
-        );
-        if !grants.covers(&entry.permissions, &entry.host_permissions) {
+        grants.permissions.retain(|permission| {
+            entry.permissions.contains(permission)
+                || entry.optional_permissions.contains(permission)
+        });
+        grants.host_permissions.retain(|permission| {
+            entry.host_permissions.contains(permission)
+                || entry.optional_host_permissions.contains(permission)
+        });
+        if !GrantsCovered::from((
+            &*grants,
+            entry.permissions.as_slice(),
+            entry.host_permissions.as_slice(),
+        ))
+        .0
+        {
             entry.profile_enabled.insert(p.clone(), false);
         }
     }
     for (p, enabled) in &mut entry.profile_enabled {
         let grants = entry.approved_grants.get(p).cloned().unwrap_or_default();
-        if !grants.covers(&entry.permissions, &entry.host_permissions) {
+        if !GrantsCovered::from((
+            &grants,
+            entry.permissions.as_slice(),
+            entry.host_permissions.as_slice(),
+        ))
+        .0
+        {
             *enabled = false;
         }
     }
@@ -122,7 +136,7 @@ fn install(
     } else {
         next.entries.push(entry);
     }
-    let result = next.validate().map(|_| next);
+    let result = <()>::try_from(&next).map(|()| next);
     commands.trigger(Prepared {
         entity: op,
         base,
@@ -174,13 +188,13 @@ fn save(
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            commands.trigger(Prepared::rejected(operation, base, error));
+            commands.trigger(Prepared::from((operation, base, error)));
             return;
         }
     };
     let next = snapshot.clone();
 
-    let result = next.validate().map(|_| next);
+    let result = <()>::try_from(&next).map(|()| next);
     commands.trigger(Prepared {
         entity: operation,
         base,

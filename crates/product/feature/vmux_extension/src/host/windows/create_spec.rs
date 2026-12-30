@@ -2,8 +2,8 @@ use crate::protocol::ExtensionApiError;
 
 use super::super::model::ExtensionWindowSnapshot;
 use super::create::CreateMethod;
-use super::urls::CreateUrlList;
-use super::{MAX_WINDOW_DIMENSION, OpenExtensionWindowRequest, WindowUpdatePatch};
+use super::urls::{CreateUrlList, ParsedCreateUrls};
+use super::{MAX_WINDOW_DIMENSION, OpenExtensionWindowRequest, ValidWindowState};
 
 const MAX_WINDOWS_PER_EXTENSION: usize = 16;
 
@@ -42,7 +42,7 @@ impl<'a>
             ));
         }
         let state = method.state.as_deref().unwrap_or("normal");
-        WindowUpdatePatch::validate_state(state)?;
+        <()>::try_from(ValidWindowState(state))?;
         if state != "normal" && method.has_bounds {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
@@ -68,7 +68,8 @@ impl<'a>
                 "too many extension windows",
             ));
         }
-        let urls = CreateUrlList(extension_id).parse(method.url.as_ref())?;
+        let urls =
+            ParsedCreateUrls::try_from((CreateUrlList(extension_id), method.url.as_ref()))?.0;
         let focused = method.focused.unwrap_or(true);
         let coord = |raw: Option<i64>, fallback: Option<i32>| {
             raw.and_then(|v| i32::try_from(v).ok())

@@ -16,7 +16,7 @@ use vmux_contract::layout::surface::Browser;
 use vmux_ecs::{PageMetadata, PipelinePlugin, PresentSet, UiEvent, UiIpcEventPlugin};
 use vmux_profile::ActiveProfileQuery;
 
-use super::super::template::Template;
+use super::super::template::RenderedTemplate;
 
 const ADD_CHANNEL: &str = "vmux-add-extension";
 const MANAGE_CHANNEL: &str = "vmux-manage-extension";
@@ -53,8 +53,10 @@ struct WebStoreInjector {
     extension_id: Option<String>,
 }
 
-impl WebStoreInjector {
-    fn resolve(current: Option<&Self>, extension_id: Option<String>, rotate: bool) -> Self {
+impl From<(Option<&WebStoreInjector>, Option<String>, bool)> for WebStoreInjector {
+    fn from(
+        (current, extension_id, rotate): (Option<&WebStoreInjector>, Option<String>, bool),
+    ) -> Self {
         if !rotate && let Some(current) = current {
             return Self {
                 nonce: current.nonce.clone(),
@@ -80,7 +82,9 @@ fn browse_request(
     mut requests: MessageWriter<vmux_contract::OpenRequest>,
 ) {
     requests.write(vmux_contract::OpenRequest {
-        url: Some(WebStoreUrl(trigger.event().payload.query.trim()).browse_url()),
+        url: Some(String::from(WebStoreUrl(
+            trigger.event().payload.query.trim(),
+        ))),
         policy: vmux_contract::OpenPolicy::ReplaceStartup,
     });
 }
@@ -89,13 +93,15 @@ struct WebStoreUrl<'a>(&'a str);
 
 impl WebStoreUrl<'_> {
     const HOME: &'static str = "https://chromewebstore.google.com/category/extensions";
+}
 
-    fn browse_url(&self) -> String {
-        if self.0.is_empty() {
-            return Self::HOME.to_string();
+impl From<WebStoreUrl<'_>> for String {
+    fn from(query: WebStoreUrl<'_>) -> Self {
+        if query.0.is_empty() {
+            return WebStoreUrl::HOME.to_string();
         }
-        let mut encoded = String::with_capacity(self.0.len());
-        for byte in self.0.bytes() {
+        let mut encoded = String::with_capacity(query.0.len());
+        for byte in query.0.bytes() {
             match byte {
                 b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
                     encoded.push(byte as char)
@@ -105,9 +111,11 @@ impl WebStoreUrl<'_> {
         }
         format!("https://chromewebstore.google.com/search/{encoded}")
     }
+}
 
-    fn matches(&self) -> bool {
-        self.0
+impl From<WebStoreUrl<'_>> for bool {
+    fn from(url: WebStoreUrl<'_>) -> Self {
+        url.0
             .strip_prefix("https://")
             .and_then(|rest| rest.split(['/', '?', '#']).next())
             .is_some_and(|authority| authority == "chromewebstore.google.com")
@@ -134,7 +142,7 @@ fn inject_on_navigation(
         if !entities.contains(webview) {
             continue;
         }
-        if !WebStoreUrl(url).matches() {
+        if !bool::from(WebStoreUrl(url)) {
             frame_injectors.insert(webview, None);
             commands.entity(webview).try_remove::<WebStoreInjector>();
             continue;
@@ -144,7 +152,7 @@ fn inject_on_navigation(
             Some(cached) => cached.as_ref(),
             None => injectors.get(webview).ok(),
         };
-        let injector = WebStoreInjector::resolve(existing, extension_id, rotate);
+        let injector = WebStoreInjector::from((existing, extension_id, rotate));
         let nonce = injector.nonce.clone();
         let has_extension = injector.extension_id.is_some();
         frame_injectors.insert(webview, Some(injector.clone()));
@@ -165,7 +173,7 @@ fn inject_on_navigation(
         let installed = index
             .entries
             .iter()
-            .filter(|entry| entry.installed_for(profile))
+            .filter(|entry| entry.profile_enabled.contains_key(profile))
             .map(|entry| entry.id.as_str())
             .collect::<Vec<_>>();
         let (Ok(installed_json), Ok(nonce_json)) = (
@@ -178,7 +186,10 @@ fn inject_on_navigation(
             ("__VMUX_WEBSTORE_INSTALLED__", installed_json),
             ("__VMUX_WEBSTORE_NONCE__", nonce_json),
         ];
-        if let Ok(script) = Template::new(INJECTOR_JS).render(&replacements) {
+        if let Ok(script) = String::try_from(RenderedTemplate {
+            source: INJECTOR_JS,
+            replacements: &replacements,
+        }) {
             browsers.execute_js(&webview, &script);
         }
     }
@@ -204,7 +215,7 @@ fn inject_on_load(
         if !entities.contains(webview) {
             continue;
         }
-        if !WebStoreUrl(url).matches() {
+        if !bool::from(WebStoreUrl(url)) {
             frame_injectors.insert(webview, None);
             commands.entity(webview).try_remove::<WebStoreInjector>();
             continue;
@@ -214,7 +225,7 @@ fn inject_on_load(
             Some(cached) => cached.as_ref(),
             None => injectors.get(webview).ok(),
         };
-        let injector = WebStoreInjector::resolve(existing, extension_id, false);
+        let injector = WebStoreInjector::from((existing, extension_id, false));
         let nonce = injector.nonce.clone();
         let has_extension = injector.extension_id.is_some();
         frame_injectors.insert(webview, Some(injector.clone()));
@@ -235,7 +246,7 @@ fn inject_on_load(
         let installed = index
             .entries
             .iter()
-            .filter(|entry| entry.installed_for(profile))
+            .filter(|entry| entry.profile_enabled.contains_key(profile))
             .map(|entry| entry.id.as_str())
             .collect::<Vec<_>>();
         let (Ok(installed_json), Ok(nonce_json)) = (
@@ -248,7 +259,10 @@ fn inject_on_load(
             ("__VMUX_WEBSTORE_INSTALLED__", installed_json),
             ("__VMUX_WEBSTORE_NONCE__", nonce_json),
         ];
-        if let Ok(script) = Template::new(INJECTOR_JS).render(&replacements) {
+        if let Ok(script) = String::try_from(RenderedTemplate {
+            source: INJECTOR_JS,
+            replacements: &replacements,
+        }) {
             browsers.execute_js(&webview, &script);
         }
     }
@@ -307,12 +321,15 @@ mod tests {
 
     #[test]
     fn web_store_injector_renders_without_page_globals() {
-        let source = Template::new(INJECTOR_JS)
-            .render(&[
-                ("__VMUX_WEBSTORE_INSTALLED__", "[]".into()),
-                ("__VMUX_WEBSTORE_NONCE__", "\"nonce\"".into()),
-            ])
-            .unwrap();
+        let replacements = [
+            ("__VMUX_WEBSTORE_INSTALLED__", "[]".into()),
+            ("__VMUX_WEBSTORE_NONCE__", "\"nonce\"".into()),
+        ];
+        let source = String::try_from(RenderedTemplate {
+            source: INJECTOR_JS,
+            replacements: &replacements,
+        })
+        .unwrap();
 
         assert!(!source.contains("__VMUX_"));
         assert!(!source.contains("window.__VMUX_NONCE__"));
@@ -323,11 +340,11 @@ mod tests {
     fn web_store_injector_keeps_nonce_across_spa_navigations_and_rotates_on_reload() {
         let id_a = "a".repeat(32);
         let id_b = "b".repeat(32);
-        let first = WebStoreInjector::resolve(None, Some(id_a.clone()), false);
-        let category = WebStoreInjector::resolve(Some(&first), None, false);
-        let second = WebStoreInjector::resolve(Some(&category), Some(id_b.clone()), false);
-        let reloaded = WebStoreInjector::resolve(Some(&second), Some(id_b.clone()), true);
-        let reentered = WebStoreInjector::resolve(None, Some(id_b.clone()), false);
+        let first = WebStoreInjector::from((None, Some(id_a.clone()), false));
+        let category = WebStoreInjector::from((Some(&first), None, false));
+        let second = WebStoreInjector::from((Some(&category), Some(id_b.clone()), false));
+        let reloaded = WebStoreInjector::from((Some(&second), Some(id_b.clone()), true));
+        let reentered = WebStoreInjector::from((None, Some(id_b.clone()), false));
 
         assert_eq!(category.nonce, first.nonce);
         assert_eq!(category.extension_id, None);

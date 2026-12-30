@@ -45,7 +45,7 @@ impl PackageInstaller {
             0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
         ];
         spki.extend_from_slice(key_pair.public_key().as_ref());
-        let extension_id = ChromeExtensionId::from_public_key(&spki);
+        let extension_id = ChromeExtensionId::from(spki.as_slice());
         let raw_id = <[u8; 16]>::from(&extension_id);
         let id = String::from(extension_id);
 
@@ -106,24 +106,31 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     tampered[last] ^= 0xff;
     let tampered_dir = root.path().join("staging/tampered");
     assert!(
+        InstallOutput::try_from((
+            PackageInstaller {
+                id: fixture_id.clone(),
+                profile: "test".into(),
+                staging: test_staging(tampered_dir),
+            },
+            tampered,
+        ))
+        .is_err()
+    );
+    let installed = std::path::PathBuf::from(crate::filesystem::SourceDir(
+        root.path(),
+        &fixture_id,
+        "1.0",
+    ));
+    std::fs::create_dir_all(&installed).unwrap();
+    std::fs::write(installed.join("background.js"), "previous").unwrap();
+    let output = InstallOutput::try_from((
         PackageInstaller {
             id: fixture_id.clone(),
             profile: "test".into(),
-            staging: test_staging(tampered_dir),
-        }
-        .unpack(tampered)
-        .is_err()
-    );
-    let store = store::ExtensionStore::at(root.path());
-    let installed = store.source_dir(&fixture_id, "1.0");
-    std::fs::create_dir_all(&installed).unwrap();
-    std::fs::write(installed.join("background.js"), "previous").unwrap();
-    let output = PackageInstaller {
-        id: fixture_id.clone(),
-        profile: "test".into(),
-        staging: test_staging(root.path().join("staging/operation")),
-    }
-    .unpack(fixture_bytes)
+            staging: test_staging(root.path().join("staging/operation")),
+        },
+        fixture_bytes,
+    ))
     .unwrap();
     assert!(output.source.join("manifest.json").exists());
     assert_eq!(
@@ -133,19 +140,21 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     let failed = root.path().join("staging/failed");
     std::fs::create_dir_all(&failed).unwrap();
     std::fs::write(failed.join("download.crx"), "invalid archive").unwrap();
-    let result = PackageInstaller {
-        id: fixture_id,
-        profile: "test".into(),
-        staging: test_staging(failed.clone()),
-    }
-    .unpack(Vec::new());
+    let result = InstallOutput::try_from((
+        PackageInstaller {
+            id: fixture_id,
+            profile: "test".into(),
+            staging: test_staging(failed.clone()),
+        },
+        Vec::new(),
+    ));
     assert!(result.is_err());
     package::StagingDirectory::await_removal(&failed);
     assert!(!failed.exists());
     assert!(!root.path().join("index.json").exists());
     assert_eq!(
         output.entry.source_hash,
-        store.source_hash(&output.source).unwrap()
+        String::try_from(crate::filesystem::SourceDigest(&output.source)).unwrap()
     );
     assert_eq!(
         output.entry.public_key_b64,
@@ -210,8 +219,7 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
     assert!(!staged.join("unpacked").exists());
     assert_eq!(std::fs::read(crx_path).unwrap(), fixture_bytes);
     assert!(
-        crate::filesystem::FileStore(directory.path())
-            .read()
+        store::Index::try_from(crate::filesystem::FileStore(directory.path()))
             .unwrap()
             .entries
             .is_empty()

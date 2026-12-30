@@ -2,17 +2,19 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use crate::core::Scope;
-use crate::filesystem::FilesystemPlugin;
+use crate::filesystem::{FileStore, FilesystemPlugin};
 use crate::match_pattern::ExtensionMatchPattern;
+use crate::snapshot::Index;
 use crate::tool::AgentBrowserInstallExtension;
 pub use crate::tool::ExtensionToolPlugin;
 use crate::{
-    CatalogSnapshot, CatalogStore, CorePlugin, ExtensionSchedule, ExtensionSet, ProfileId, Root,
-    Seed,
+    CatalogSnapshot, CatalogStore, CorePlugin, ExtensionSchedule, ExtensionSet, PreparedEvidence,
+    ProfileId, Root, Seed,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bridge::{BridgeAuthorization, ExtensionBridgeServer};
+use load::LoadedPreparedRuntimes;
 pub(crate) use load::{
     CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeSnapshot,
 };
@@ -75,10 +77,8 @@ impl Plugin for ExtensionHostPlugin {
         );
         let profile = String::from(vmux_profile::Profile::current());
         let root_path = vmux_profile::Paths::current().extensions();
-        let seed = crate::filesystem::FileStore(&root_path).read();
-        let needs_migration = seed
-            .as_ref()
-            .is_ok_and(crate::snapshot::Index::requires_save);
+        let seed = Index::try_from(FileStore(&root_path));
+        let needs_migration = seed.as_ref().is_ok_and(|index| index.migrated);
         let world = app.world_mut();
         let conformance = world
             .get_resource_or_insert_with(|| ExtensionEnvConfig::from(ProcessExtensionEnv))
@@ -91,7 +91,7 @@ impl Plugin for ExtensionHostPlugin {
         if needs_migration
             && let Some(Ok(idx)) = world.get::<CatalogSnapshot>(root).map(|s| s.index.clone())
         {
-            match CatalogPermissionsMigration(&root_path).migrate(&idx) {
+            match PreparedEvidence::try_from((CatalogPermissionsMigration(&root_path), &idx)) {
                 Ok(evidence) => {
                     world.entity_mut(root).insert(evidence);
                 }
@@ -106,8 +106,13 @@ impl Plugin for ExtensionHostPlugin {
             || Err("extension store is not loaded".into()),
             |s| s.index.clone(),
         );
-        let prepared = match initial.and_then(|idx| PreparedRuntimeLoader(&idx).prepare()) {
-            Ok((prepared, evidence)) => {
+        let prepared = match initial
+            .and_then(|idx| LoadedPreparedRuntimes::try_from(PreparedRuntimeLoader(&idx)))
+        {
+            Ok(LoadedPreparedRuntimes {
+                extensions: prepared,
+                evidence,
+            }) => {
                 world.entity_mut(root).insert(evidence);
                 world.run_schedule(ExtensionSchedule);
                 prepared
@@ -482,7 +487,7 @@ mod tests {
             .index
             .clone()
             .unwrap();
-        assert!(snapshot.entries[0].installed_for("work"));
+        assert!(snapshot.entries[0].profile_enabled.contains_key("work"));
         let entry = snapshot.entries.remove(0);
         fixture.apply(crate::InstallBundle::from((
             fixture.ticket.clone(),

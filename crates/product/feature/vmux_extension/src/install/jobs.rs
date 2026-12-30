@@ -85,7 +85,8 @@ fn submit_download(
             entity,
             Lane::Long,
             move |cancel: CancelToken| {
-                let result = job.install.download(
+                let result = DownloadedInstall::try_from((
+                    job.install,
                     |received, total| {
                         if job
                             .progress
@@ -97,7 +98,7 @@ fn submit_download(
                         }
                     },
                     &cancel,
-                );
+                ));
                 DownloadOutcome(result)
             },
         ))
@@ -142,12 +143,14 @@ fn submit_unpack(
                     let bytes =
                         BoundedFile::read_regular(&job.downloaded.crx_path, 200 * 1024 * 1024)
                             .map_err(|error| error.to_string())?;
-                    PackageInstaller {
-                        id: job.expected_id,
-                        profile: job.expected_profile,
-                        staging: job.downloaded.staging,
-                    }
-                    .unpack(bytes)
+                    InstallOutput::try_from((
+                        PackageInstaller {
+                            id: job.expected_id,
+                            profile: job.expected_profile,
+                            staging: job.downloaded.staging,
+                        },
+                        bytes,
+                    ))
                 })();
                 UnpackOutcome(result)
             },

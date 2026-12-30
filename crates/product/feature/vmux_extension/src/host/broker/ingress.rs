@@ -10,7 +10,9 @@ use crate::protocol::{
 
 use super::super::BridgeAuthorizationRevoked;
 use super::super::ExtensionEnvConfig;
-use super::super::bridge::{BridgeAuthorization, BridgeInbound, ExtensionBridgeServer};
+use super::super::bridge::{
+    BridgeAuthorization, BridgeInbound, ExtensionBridgeServer, SessionIsCurrent, SessionSend,
+};
 use super::super::method::{ExtensionApiSet, ExtensionCall};
 use super::super::model::ExtensionModel;
 use super::policy::AuthorizedRequest;
@@ -110,7 +112,7 @@ fn drain(
             context_kind,
             message,
         } = inbound;
-        if !bridge.sessions.is_current(&extension_id, session_id) {
+        if !SessionIsCurrent::from((&bridge.sessions, extension_id.as_str(), session_id)).0 {
             continue;
         }
         if !bridge.authorizations.contains_key(&extension_id) {
@@ -206,10 +208,12 @@ fn record_and_dispatch(
             request_id,
             ExtensionApiError::new("duplicate_request", "duplicate bridge request id"),
         ));
-        if let Err(error) = bridge
-            .sessions
-            .send_to_session(extension_id, session_id, duplicate)
-        {
+        if let Err(error) = <()>::try_from(SessionSend {
+            sessions: &bridge.sessions,
+            extension_id,
+            session_id,
+            message: duplicate,
+        }) {
             bevy_log::warn!("failed to send extension bridge response: {error}");
         }
         return;
@@ -277,10 +281,12 @@ fn accept(
             env_config.conformance,
         )) {
             let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
-            if let Err(error) = bridge
-                .sessions
-                .send_to_session(extension_id, session_id, response)
-            {
+            if let Err(error) = <()>::try_from(SessionSend {
+                sessions: &bridge.sessions,
+                extension_id,
+                session_id,
+                message: response,
+            }) {
                 bevy_log::warn!("failed to send extension bridge response: {error}");
             }
             continue;
@@ -302,10 +308,12 @@ fn accept(
                 .then(|| serde_json::from_str::<BridgeServerMessage>(&record.frame_json).ok())
                 .flatten()
         }) {
-            if let Err(error) = bridge
-                .sessions
-                .send_to_session(extension_id, session_id, response)
-            {
+            if let Err(error) = <()>::try_from(SessionSend {
+                sessions: &bridge.sessions,
+                extension_id,
+                session_id,
+                message: response,
+            }) {
                 bevy_log::warn!("failed to send cached extension bridge response: {error}");
             }
             continue;

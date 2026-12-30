@@ -40,14 +40,16 @@ pub struct CapabilityMatrix {
     pub entries: Vec<CapabilityEntry>,
 }
 
-impl CapabilityMatrix {
-    pub(super) fn from_manifest(manifest: &FeatureManifest) -> Result<Option<Self>, String> {
+impl TryFrom<&FeatureManifest> for CapabilityMatrix {
+    type Error = Option<String>;
+
+    fn try_from(manifest: &FeatureManifest) -> Result<Self, Self::Error> {
         let Some(policy) = manifest
             .policy
             .parse::<BrowserFeaturePolicy>()
-            .map_err(|error| error.to_string())?
+            .map_err(|error| Some(error.to_string()))?
         else {
-            return Ok(None);
+            return Err(None);
         };
         let matrix = policy.extension;
         let mut keys = HashSet::new();
@@ -59,29 +61,32 @@ impl CapabilityMatrix {
                 entry.kind,
             );
             if !keys.insert(key) {
-                return Err(format!(
+                return Err(Some(format!(
                     "duplicate capability {}.{} on {}",
                     entry.namespace, entry.member, entry.platform
-                ));
+                )));
             }
             if matches!(
                 entry.status,
                 CapabilityStatus::Native | CapabilityStatus::Bridged
             ) && entry.scenario.as_deref().is_none_or(str::is_empty)
             {
-                return Err(format!(
+                return Err(Some(format!(
                     "{}.{} on {} is {:?} without a scenario",
                     entry.namespace, entry.member, entry.platform, entry.status
-                ));
+                )));
             }
         }
-        Ok(Some(matrix))
+        Ok(matrix)
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl CapabilityMatrix {
     pub fn embedded() -> Result<Self, String> {
-        Self::from_manifest(crate::Feature::MANIFEST.manifest())?
-            .ok_or_else(|| "browser feature manifest has no extension policy".to_string())
+        Self::try_from(crate::Feature::MANIFEST.manifest()).map_err(|error| {
+            error.unwrap_or_else(|| "browser feature manifest has no extension policy".to_string())
+        })
     }
 }
 
@@ -168,8 +173,8 @@ mod tests {
             )"#,
         );
         assert_eq!(
-            CapabilityMatrix::from_manifest(&manifest).unwrap_err(),
-            "runtime.sendMessage on macos is Native without a scenario"
+            CapabilityMatrix::try_from(&manifest).unwrap_err(),
+            Some("runtime.sendMessage on macos is Native without a scenario".to_string())
         );
     }
 }

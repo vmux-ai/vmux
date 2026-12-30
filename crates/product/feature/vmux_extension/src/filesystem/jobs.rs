@@ -9,7 +9,7 @@ use vmux_job::{
 use crate::core::{CleanupRequest, LoadRequest, Ticket, WriteTaskRequest};
 use crate::snapshot::{ExtEntry, Index};
 
-use super::{FileStore, MaterializeRequest};
+use super::{CleanupExecution, ExtensionMaintenance, FileStore, MaterializeRequest, WriteIndex};
 
 pub(super) struct FilesystemJobsPlugin;
 
@@ -121,7 +121,7 @@ fn submit_reads(
             &mut commands,
             entity,
             Lane::Short,
-            move |_| ReadOutcome(FileStore(&directory).read()),
+            move |_| ReadOutcome(Index::try_from(FileStore(&directory))),
         ))
         .0
         {
@@ -159,7 +159,7 @@ fn submit_writes(
             &mut commands,
             entity,
             Lane::Short,
-            move |_| WriteOutcome(FileStore(&directory).write(&snapshot)),
+            move |_| WriteOutcome(<()>::try_from(WriteIndex(FileStore(&directory), &snapshot))),
         ))
         .0
         {
@@ -197,7 +197,7 @@ fn submit_cleanups(
             &mut commands,
             entity,
             Lane::Short,
-            move |_| CleanupOutcome(super::ExtensionMaintenance(&directory).cleanup(&request)),
+            move |_| CleanupOutcome(<()>::try_from(CleanupExecution(&directory, &request))),
         ))
         .0
         {
@@ -236,7 +236,10 @@ fn submit_materializations(
             entity,
             Lane::Short,
             move |_| {
-                MaterializeOutcome(super::ExtensionMaintenance(&directory).materialize(&request))
+                MaterializeOutcome(ExtEntry::try_from((
+                    ExtensionMaintenance(&directory),
+                    &request,
+                )))
             },
         ))
         .0

@@ -9,7 +9,7 @@ use super::model::{
 };
 pub(super) use snapshot::VirtualWindowSnapshot;
 pub use urls::CloseExtensionWindowRequest;
-pub(super) use urls::{VirtualWindowTabs, VirtualWindowUrls, WindowUrlMatch};
+pub(super) use urls::{MatchingPageUrl, SameDocumentUrl, VirtualWindowTabs, VirtualWindowUrls};
 
 mod create;
 mod create_spec;
@@ -104,9 +104,14 @@ pub(super) struct WindowQueryOptions {
     pub(super) window_types: Option<Vec<String>>,
 }
 
-impl WindowQueryOptions {
-    pub(super) fn matches_window(&self, window: &ExtensionWindowSnapshot) -> bool {
-        let Some(types) = self.window_types.as_ref() else {
+pub(super) struct WindowQueryMatch<'a>(
+    pub(super) &'a WindowQueryOptions,
+    pub(super) &'a ExtensionWindowSnapshot,
+);
+
+impl From<WindowQueryMatch<'_>> for bool {
+    fn from(WindowQueryMatch(options, window): WindowQueryMatch<'_>) -> Self {
+        let Some(types) = options.window_types.as_ref() else {
             return true;
         };
         types
@@ -198,16 +203,33 @@ pub struct UpdateHostWindowRequest {
     pub state: Option<String>,
 }
 
-struct WindowUpdatePatch<'a>(&'a UpdateHostWindowRequest);
+pub(super) struct ValidWindowState<'a>(pub(super) &'a str);
 
-impl WindowUpdatePatch<'_> {
-    fn validate(&self) -> Result<(), ExtensionApiError> {
-        if self
-            .0
+impl TryFrom<ValidWindowState<'_>> for () {
+    type Error = ExtensionApiError;
+
+    fn try_from(ValidWindowState(state): ValidWindowState<'_>) -> Result<Self, Self::Error> {
+        if matches!(state, "normal" | "minimized" | "maximized" | "fullscreen") {
+            Ok(())
+        } else {
+            Err(ExtensionApiError::new(
+                "invalid_arguments",
+                "window state is invalid",
+            ))
+        }
+    }
+}
+
+pub(super) struct WindowUpdatePatch<'a>(pub(super) &'a UpdateHostWindowRequest);
+
+impl TryFrom<WindowUpdatePatch<'_>> for () {
+    type Error = ExtensionApiError;
+
+    fn try_from(WindowUpdatePatch(patch): WindowUpdatePatch<'_>) -> Result<Self, Self::Error> {
+        if patch
             .width
             .is_some_and(|width| width == 0 || width > MAX_WINDOW_DIMENSION)
-            || self
-                .0
+            || patch
                 .height
                 .is_some_and(|height| height == 0 || height > MAX_WINDOW_DIMENSION)
         {
@@ -216,28 +238,28 @@ impl WindowUpdatePatch<'_> {
                 "window width and height must be between 1 and 16384",
             ));
         }
-        let Some(state) = self.0.state.as_deref() else {
+        let Some(state) = patch.state.as_deref() else {
             return Ok(());
         };
-        Self::validate_state(state)?;
+        <()>::try_from(ValidWindowState(state))?;
         if state != "normal"
-            && (self.0.left.is_some()
-                || self.0.top.is_some()
-                || self.0.width.is_some()
-                || self.0.height.is_some())
+            && (patch.left.is_some()
+                || patch.top.is_some()
+                || patch.width.is_some()
+                || patch.height.is_some())
         {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "window bounds cannot be combined with this state",
             ));
         }
-        if state == "minimized" && self.0.focused == Some(true) {
+        if state == "minimized" && patch.focused == Some(true) {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "a minimized window cannot be focused",
             ));
         }
-        if matches!(state, "fullscreen" | "maximized") && self.0.focused == Some(false) {
+        if matches!(state, "fullscreen" | "maximized") && patch.focused == Some(false) {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "a fullscreen or maximized window cannot be unfocused",
@@ -245,57 +267,60 @@ impl WindowUpdatePatch<'_> {
         }
         Ok(())
     }
+}
 
-    fn apply_to(&self, window: &mut ExtensionWindowSnapshot) {
-        if let Some(left) = self.0.left {
+pub(super) struct ApplyWindowPatch<'a>(
+    pub(super) &'a UpdateHostWindowRequest,
+    pub(super) &'a mut ExtensionWindowSnapshot,
+);
+
+impl From<ApplyWindowPatch<'_>> for () {
+    fn from(ApplyWindowPatch(patch, window): ApplyWindowPatch<'_>) -> Self {
+        if let Some(left) = patch.left {
             window.left = left;
         }
-        if let Some(top) = self.0.top {
+        if let Some(top) = patch.top {
             window.top = top;
         }
-        if let Some(width) = self.0.width {
+        if let Some(width) = patch.width {
             window.width = width as i32;
         }
-        if let Some(height) = self.0.height {
+        if let Some(height) = patch.height {
             window.height = height as i32;
         }
-        if let Some(focused) = self.0.focused {
+        if let Some(focused) = patch.focused {
             window.focused = focused;
         }
-        if let Some(state) = &self.0.state {
+        if let Some(state) = &patch.state {
             window.state.clone_from(state);
         }
     }
+}
 
-    fn apply_to_virtual(&self, window: &mut VirtualWindowSnapshot) {
-        if let Some(left) = self.0.left {
+pub(super) struct ApplyVirtualWindowPatch<'a>(
+    pub(super) &'a UpdateHostWindowRequest,
+    pub(super) &'a mut VirtualWindowSnapshot,
+);
+
+impl From<ApplyVirtualWindowPatch<'_>> for () {
+    fn from(ApplyVirtualWindowPatch(patch, window): ApplyVirtualWindowPatch<'_>) -> Self {
+        if let Some(left) = patch.left {
             window.left = left;
         }
-        if let Some(top) = self.0.top {
+        if let Some(top) = patch.top {
             window.top = top;
         }
-        if let Some(width) = self.0.width {
+        if let Some(width) = patch.width {
             window.width = width as i32;
         }
-        if let Some(height) = self.0.height {
+        if let Some(height) = patch.height {
             window.height = height as i32;
         }
-        if let Some(focused) = self.0.focused {
+        if let Some(focused) = patch.focused {
             window.focused = focused;
         }
-        if let Some(state) = &self.0.state {
+        if let Some(state) = &patch.state {
             window.state.clone_from(state);
-        }
-    }
-
-    fn validate_state(state: &str) -> Result<(), ExtensionApiError> {
-        if matches!(state, "normal" | "minimized" | "maximized" | "fullscreen") {
-            Ok(())
-        } else {
-            Err(ExtensionApiError::new(
-                "invalid_arguments",
-                "window state is invalid",
-            ))
         }
     }
 }

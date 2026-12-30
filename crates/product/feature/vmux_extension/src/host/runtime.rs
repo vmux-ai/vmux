@@ -7,16 +7,17 @@ use vmux_path::{
     EntryRenamed, FileRemoved,
 };
 
-use crate::filesystem::FileStore;
+use crate::filesystem::{LegacyPackageMigration, RuntimeDir, SourceDigest, SourceDir};
+use crate::manifest::PrepareUnpackedManifest;
 use crate::protocol::{
     BRIDGE_CHANNEL, BRIDGE_CONTEXT_ID, BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE,
     BRIDGE_PROTOCOL_VERSION, KEEPALIVE_CHANNEL,
 };
+use crate::snapshot;
 use crate::storage::DirectoryTreeCopy;
-use crate::{ExtensionManifest, snapshot};
 
-use super::shim::ExtensionShim;
-use super::template::Template;
+use super::shim::{PageLoader, ShimPatch, WorkerLoader};
+use super::template::RenderedTemplate;
 
 const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -72,27 +73,35 @@ impl PreparedRuntime {
     const CONTENT_SCRIPT: &str = include_str!("runtime/content.js");
     const CONTENT_SCRIPT_FILE: &str = "vmux_content.js";
     const BRIDGE_HTML: &str = include_str!("runtime/bridge.html");
+}
 
-    pub(crate) fn prepare(
-        source_root: &Path,
-        runtime_store_root: &Path,
-        profile: &str,
-        entry: &snapshot::ExtEntry,
-    ) -> Result<Self, PrepareRuntimeError> {
-        let expected_source = FileStore::source_dir(source_root, &entry.id, &entry.version);
+pub(crate) struct PrepareRuntimeRequest<'a> {
+    pub(crate) source_root: &'a Path,
+    pub(crate) runtime_store_root: &'a Path,
+    pub(crate) profile: &'a str,
+    pub(crate) entry: &'a snapshot::ExtEntry,
+}
+
+impl TryFrom<PrepareRuntimeRequest<'_>> for PreparedRuntime {
+    type Error = PrepareRuntimeError;
+
+    fn try_from(request: PrepareRuntimeRequest<'_>) -> Result<Self, Self::Error> {
+        let entry = request.entry;
+        let expected_source =
+            PathBuf::from(SourceDir(request.source_root, &entry.id, &entry.version));
         let source = if expected_source.exists() {
             expected_source
         } else {
-            FileStore::migrate_legacy_package(
-                source_root,
-                &entry.id,
-                &entry.version,
-                &entry.source_hash,
-            )
+            PathBuf::try_from(LegacyPackageMigration {
+                root: request.source_root,
+                id: &entry.id,
+                version: &entry.version,
+                expected_source_hash: &entry.source_hash,
+            })
             .map_err(PrepareRuntimeError::Infrastructure)?
         };
         let source_hash =
-            FileStore::source_hash(&source).map_err(PrepareRuntimeError::Infrastructure)?;
+            String::try_from(SourceDigest(&source)).map_err(PrepareRuntimeError::Infrastructure)?;
         if !entry.source_hash.is_empty() && source_hash != entry.source_hash {
             return Err(PrepareRuntimeError::Corrupt(format!(
                 "source hash mismatch for {}",
@@ -100,10 +109,37 @@ impl PreparedRuntime {
             )));
         }
 
-        let worker_source = Self::worker_source().map_err(PrepareRuntimeError::Infrastructure)?;
         let infra = PrepareRuntimeError::Infrastructure;
-        let runtime_hash = Self::runtime_hash(&source_hash, &worker_source).map_err(infra)?;
-        let runtime_root = FileStore::runtime_dir(runtime_store_root, profile, &entry.id);
+        let worker_replacements = [
+            (
+                "__VMUX_BRIDGE_CHANNEL__",
+                serde_json::to_string(BRIDGE_CHANNEL).map_err(|error| infra(error.to_string()))?,
+            ),
+            (
+                "__VMUX_KEEPALIVE_CHANNEL__",
+                serde_json::to_string(KEEPALIVE_CHANNEL)
+                    .map_err(|error| infra(error.to_string()))?,
+            ),
+        ];
+        let worker_source = String::try_from(RenderedTemplate {
+            source: PreparedRuntime::WORKER_TEMPLATE,
+            replacements: &worker_replacements,
+        })
+        .map_err(infra)?;
+        let patch_source = String::try_from(ShimPatch::DEFAULT).map_err(infra)?;
+        let mut hasher = Sha256::new();
+        hasher.update(source_hash.as_bytes());
+        hasher.update(worker_source.as_bytes());
+        hasher.update(PreparedRuntime::CONTENT_SCRIPT.as_bytes());
+        hasher.update(PreparedRuntime::BRIDGE_HTML.as_bytes());
+        hasher.update(patch_source.as_bytes());
+        let runtime_hash = format!("{:x}", hasher.finalize());
+
+        let runtime_root = PathBuf::from(RuntimeDir(
+            request.runtime_store_root,
+            request.profile,
+            &entry.id,
+        ));
         DirectoryTreeCreated::try_from(runtime_root.as_path())
             .map_err(|error| infra(error.to_string()))?;
         let temp_dir = runtime_root.join(format!("current-{runtime_hash}.tmp"));
@@ -118,9 +154,12 @@ impl PreparedRuntime {
             kind: "extension source",
         })
         .map_err(infra)?;
-        StagedRuntimeDir(temp_dir.clone())
-            .prepare_files(entry, &worker_source)
-            .map_err(infra)?;
+        <()>::try_from(StageRuntimeFiles {
+            dir: &temp_dir,
+            entry,
+            worker_source: &worker_source,
+        })
+        .map_err(infra)?;
         if final_dir.exists() {
             DirectoryTreeRemoved::try_from(final_dir.as_path())
                 .map_err(|error| infra(error.to_string()))?;
@@ -133,7 +172,7 @@ impl PreparedRuntime {
         })
         .map_err(infra)?;
 
-        let grants = entry.grants_for(profile);
+        let grants = entry.grants_for(request.profile);
         Ok(Self {
             extension_id: entry.id.clone(),
             dir: final_dir,
@@ -147,55 +186,61 @@ impl PreparedRuntime {
             granted_host_permissions: grants.host_permissions,
         })
     }
-
-    fn worker_source() -> Result<String, String> {
-        Template::new(Self::WORKER_TEMPLATE).render(&[
-            (
-                "__VMUX_BRIDGE_CHANNEL__",
-                serde_json::to_string(BRIDGE_CHANNEL).map_err(|error| error.to_string())?,
-            ),
-            (
-                "__VMUX_KEEPALIVE_CHANNEL__",
-                serde_json::to_string(KEEPALIVE_CHANNEL).map_err(|error| error.to_string())?,
-            ),
-        ])
-    }
-
-    fn runtime_hash(source_hash: &str, worker_source: &str) -> Result<String, String> {
-        let mut hasher = Sha256::new();
-        hasher.update(source_hash.as_bytes());
-        hasher.update(worker_source.as_bytes());
-        hasher.update(Self::CONTENT_SCRIPT.as_bytes());
-        hasher.update(Self::BRIDGE_HTML.as_bytes());
-        hasher.update(ExtensionShim::patch_source()?.as_bytes());
-        Ok(format!("{:x}", hasher.finalize()))
-    }
 }
 
-struct StagedRuntimeDir(PathBuf);
+struct StageRuntimeFiles<'a> {
+    dir: &'a Path,
+    entry: &'a snapshot::ExtEntry,
+    worker_source: &'a str,
+}
 
-impl StagedRuntimeDir {
-    fn prepare_files(&self, entry: &snapshot::ExtEntry, worker_source: &str) -> Result<(), String> {
-        if let Some(key) = entry.public_key_b64.as_deref() {
-            ExtensionManifest::prepare_unpacked(&self.0, key, entry.popup.as_deref())?;
+impl TryFrom<StageRuntimeFiles<'_>> for () {
+    type Error = String;
+
+    fn try_from(stage: StageRuntimeFiles<'_>) -> Result<Self, Self::Error> {
+        if let Some(key) = stage.entry.public_key_b64.as_deref() {
+            <()>::try_from(PrepareUnpackedManifest {
+                dir: stage.dir,
+                key_b64: key,
+            })?;
         }
-        AtomicFile::write(self.0.join("vmux_runtime.js"), worker_source.as_bytes())
-            .map_err(|error| error.to_string())?;
         AtomicFile::write(
-            self.0.join("vmux_bridge.html"),
+            stage.dir.join("vmux_runtime.js"),
+            stage.worker_source.as_bytes(),
+        )
+        .map_err(|error| error.to_string())?;
+        AtomicFile::write(
+            stage.dir.join("vmux_bridge.html"),
             PreparedRuntime::BRIDGE_HTML.as_bytes(),
         )
         .map_err(|error| error.to_string())?;
-        self.install_content_script()?;
-        let loader = ExtensionShim::install_worker_loader(&self.0, "vmux_runtime.js")?;
-        if let Some(popup) = entry.popup.as_deref() {
-            ExtensionShim::install_page_loader(&self.0, popup)?;
+        <()>::try_from(InstalledContentScript(stage.dir))?;
+        let loader = String::try_from(WorkerLoader {
+            dir: stage.dir,
+            runtime_file: "vmux_runtime.js",
+        })?;
+        if let Some(popup) = stage.entry.popup.as_deref() {
+            <()>::try_from(PageLoader {
+                dir: stage.dir,
+                popup,
+            })?;
         }
-        self.validate(&loader)
+        <()>::try_from(ValidatedRuntimeDir {
+            dir: stage.dir,
+            loader: &loader,
+        })
     }
+}
 
-    fn install_content_script(&self) -> Result<(), String> {
-        let manifest_path = self.0.join("manifest.json");
+struct InstalledContentScript<'a>(&'a Path);
+
+impl TryFrom<InstalledContentScript<'_>> for () {
+    type Error = String;
+
+    fn try_from(
+        InstalledContentScript(dir): InstalledContentScript<'_>,
+    ) -> Result<Self, Self::Error> {
+        let manifest_path = dir.join("manifest.json");
         let mut manifest: Value =
             BoundedFile::read_decoded_str(&manifest_path, MAX_MANIFEST_BYTES, |s| {
                 serde_json::from_str(s)
@@ -228,24 +273,34 @@ impl StagedRuntimeDir {
             return Ok(());
         }
         AtomicFile::write(
-            self.0.join(PreparedRuntime::CONTENT_SCRIPT_FILE),
+            dir.join(PreparedRuntime::CONTENT_SCRIPT_FILE),
             PreparedRuntime::CONTENT_SCRIPT.as_bytes(),
         )
         .map_err(|error| error.to_string())?;
         AtomicFile::write_encoded(manifest_path, &manifest, serde_json::to_vec_pretty)
             .map_err(|error| error.to_string())
     }
+}
 
-    fn validate(&self, loader: &str) -> Result<(), String> {
-        let manifest: Value =
-            BoundedFile::read_decoded_str(self.0.join("manifest.json"), MAX_MANIFEST_BYTES, |s| {
-                serde_json::from_str(s)
-            })
-            .map_err(|error| error.to_string())?;
+struct ValidatedRuntimeDir<'a> {
+    dir: &'a Path,
+    loader: &'a str,
+}
+
+impl TryFrom<ValidatedRuntimeDir<'_>> for () {
+    type Error = String;
+
+    fn try_from(check: ValidatedRuntimeDir<'_>) -> Result<Self, Self::Error> {
+        let manifest: Value = BoundedFile::read_decoded_str(
+            check.dir.join("manifest.json"),
+            MAX_MANIFEST_BYTES,
+            |s| serde_json::from_str(s),
+        )
+        .map_err(|error| error.to_string())?;
         if !manifest.is_object() {
             return Err("runtime manifest is not an object".into());
         }
-        if !self.0.join(loader).is_file() {
+        if !check.dir.join(check.loader).is_file() {
             return Err("runtime worker loader is missing".into());
         }
         let has_content_scripts = manifest
@@ -259,7 +314,12 @@ impl StagedRuntimeDir {
                         .is_some_and(|scripts| !scripts.is_empty())
                 })
             });
-        if has_content_scripts && !self.0.join(PreparedRuntime::CONTENT_SCRIPT_FILE).is_file() {
+        if has_content_scripts
+            && !check
+                .dir
+                .join(PreparedRuntime::CONTENT_SCRIPT_FILE)
+                .is_file()
+        {
             return Err("runtime content script is missing".into());
         }
         Ok(())
@@ -297,18 +357,13 @@ impl TryFrom<RuntimeSiblingCleanup> for () {
 
 impl BridgeConfig {
     const BRIDGE_TEMPLATE: &str = include_str!("runtime/bridge.js");
+}
 
-    pub(crate) fn source(&self) -> Result<String, String> {
-        let mut replacements = Self::protocol_replacements()?;
-        replacements.push((
-            "__VMUX_BRIDGE_CONFIG__",
-            serde_json::to_string(self).map_err(|error| error.to_string())?,
-        ));
-        Template::new(Self::BRIDGE_TEMPLATE).render(&replacements)
-    }
+impl TryFrom<&BridgeConfig> for String {
+    type Error = String;
 
-    fn protocol_replacements() -> Result<Vec<(&'static str, String)>, String> {
-        Ok(vec![
+    fn try_from(config: &BridgeConfig) -> Result<Self, Self::Error> {
+        let replacements = [
             (
                 "__VMUX_BRIDGE_CHANNEL__",
                 serde_json::to_string(BRIDGE_CHANNEL).map_err(|error| error.to_string())?,
@@ -333,7 +388,15 @@ impl BridgeConfig {
                 "__VMUX_BRIDGE_MAX_MESSAGE_SIZE__",
                 BRIDGE_MAX_MESSAGE_SIZE.to_string(),
             ),
-        ])
+            (
+                "__VMUX_BRIDGE_CONFIG__",
+                serde_json::to_string(config).map_err(|error| error.to_string())?,
+            ),
+        ];
+        String::try_from(RenderedTemplate {
+            source: BridgeConfig::BRIDGE_TEMPLATE,
+            replacements: &replacements,
+        })
     }
 }
 
@@ -350,7 +413,7 @@ mod tests {
         let root = TempDir::new("vmux-ext-rt-classic").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
-        let source = FileStore::source_dir(root.path(), id, version);
+        let source = PathBuf::from(SourceDir(root.path(), id, version));
         fs::create_dir_all(&source).unwrap();
         let original_manifest = format!(
             r#"{{"manifest_version":3,"name":"test","version":"{version}","background":{{"service_worker":"background.js"}}}}"#
@@ -362,18 +425,23 @@ mod tests {
             name: "test".into(),
             version: version.into(),
             enabled: true,
-            source_hash: FileStore::source_hash(&source).unwrap(),
+            source_hash: String::try_from(SourceDigest(&source)).unwrap(),
             ..Default::default()
         };
 
-        let prepared =
-            PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
+        let prepared = PreparedRuntime::try_from(PrepareRuntimeRequest {
+            source_root: root.path(),
+            runtime_store_root: root.path(),
+            profile: "personal",
+            entry: &entry,
+        })
+        .unwrap();
 
-        assert!(prepared.dir.starts_with(FileStore::runtime_dir(
+        assert!(prepared.dir.starts_with(PathBuf::from(RuntimeDir(
             root.path(),
             "personal",
             &entry.id
-        )));
+        ))));
         assert_eq!(prepared.dir.file_name().unwrap(), "current");
         assert_eq!(
             fs::read_to_string(source.join("manifest.json")).unwrap(),
@@ -394,14 +462,13 @@ mod tests {
                 .unwrap()
                 .contains("__vmux_extension_keepalive_v1")
         );
-        let bridge = BridgeConfig {
+        let bridge = String::try_from(&BridgeConfig {
             endpoint: "ws://127.0.0.1:1".to_string(),
             extension: entry.id.clone(),
             profile: "personal".to_string(),
             token: "token".to_string(),
             conformance: false,
-        }
-        .source()
+        })
         .unwrap();
         assert!(bridge.contains("pulseWorker"));
         assert!(bridge.contains("CLOSE_POLICY_ERROR = 4008"));
@@ -418,7 +485,7 @@ mod tests {
         let runtime_store = TempDir::new("vmux-ext-rt-out").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
-        let source = FileStore::source_dir(root.path(), id, version);
+        let source = PathBuf::from(SourceDir(root.path(), id, version));
         fs::create_dir_all(&source).unwrap();
         fs::write(
             source.join("manifest.json"),
@@ -433,19 +500,23 @@ mod tests {
             name: "test".into(),
             version: version.into(),
             enabled: true,
-            source_hash: FileStore::source_hash(&source).unwrap(),
+            source_hash: String::try_from(SourceDigest(&source)).unwrap(),
             ..Default::default()
         };
 
-        let prepared =
-            PreparedRuntime::prepare(root.path(), runtime_store.path(), "personal", &entry)
-                .unwrap();
+        let prepared = PreparedRuntime::try_from(PrepareRuntimeRequest {
+            source_root: root.path(),
+            runtime_store_root: runtime_store.path(),
+            profile: "personal",
+            entry: &entry,
+        })
+        .unwrap();
 
-        assert!(prepared.dir.starts_with(FileStore::runtime_dir(
+        assert!(prepared.dir.starts_with(PathBuf::from(RuntimeDir(
             runtime_store.path(),
             "personal",
             &entry.id
-        )));
+        ))));
         assert!(!prepared.dir.starts_with(root.path().join("runtime")));
     }
 
@@ -454,7 +525,7 @@ mod tests {
         let root = TempDir::new("vmux-ext-rt-module").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
-        let source = FileStore::source_dir(root.path(), id, version);
+        let source = PathBuf::from(SourceDir(root.path(), id, version));
         fs::create_dir_all(source.join("sw")).unwrap();
         fs::write(
             source.join("manifest.json"),
@@ -469,12 +540,17 @@ mod tests {
             name: "test".into(),
             version: version.into(),
             enabled: true,
-            source_hash: FileStore::source_hash(&source).unwrap(),
+            source_hash: String::try_from(SourceDigest(&source)).unwrap(),
             ..Default::default()
         };
 
-        let prepared =
-            PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
+        let prepared = PreparedRuntime::try_from(PrepareRuntimeRequest {
+            source_root: root.path(),
+            runtime_store_root: root.path(),
+            profile: "personal",
+            entry: &entry,
+        })
+        .unwrap();
 
         let generated: Value =
             serde_json::from_str(&fs::read_to_string(prepared.dir.join("manifest.json")).unwrap())
@@ -493,7 +569,7 @@ mod tests {
         let root = TempDir::new("vmux-ext-rt-retry").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
-        let source = FileStore::source_dir(root.path(), id, version);
+        let source = PathBuf::from(SourceDir(root.path(), id, version));
         fs::create_dir_all(&source).unwrap();
         fs::write(
             source.join("manifest.json"),
@@ -508,7 +584,7 @@ mod tests {
             name: "test".into(),
             version: version.into(),
             enabled: true,
-            source_hash: FileStore::source_hash(&source).unwrap(),
+            source_hash: String::try_from(SourceDigest(&source)).unwrap(),
             ..Default::default()
         };
         fs::write(
@@ -525,10 +601,15 @@ mod tests {
             }"#,
         )
         .unwrap();
-        entry.source_hash = FileStore::source_hash(&source).unwrap();
+        entry.source_hash = String::try_from(SourceDigest(&source)).unwrap();
 
-        let prepared =
-            PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
+        let prepared = PreparedRuntime::try_from(PrepareRuntimeRequest {
+            source_root: root.path(),
+            runtime_store_root: root.path(),
+            profile: "personal",
+            entry: &entry,
+        })
+        .unwrap();
 
         let generated: Value =
             serde_json::from_str(&fs::read_to_string(prepared.dir.join("manifest.json")).unwrap())
@@ -561,7 +642,7 @@ mod tests {
         let root = TempDir::new("vmux-ext-rt-popup").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
-        let source = FileStore::source_dir(root.path(), id, version);
+        let source = PathBuf::from(SourceDir(root.path(), id, version));
         fs::create_dir_all(&source).unwrap();
         fs::write(
             source.join("manifest.json"),
@@ -576,7 +657,7 @@ mod tests {
             name: "test".into(),
             version: version.into(),
             enabled: true,
-            source_hash: FileStore::source_hash(&source).unwrap(),
+            source_hash: String::try_from(SourceDigest(&source)).unwrap(),
             ..Default::default()
         };
         entry.popup = Some("popup/index.html".into());
@@ -586,10 +667,15 @@ mod tests {
             "<!doctype html><html><head><script defer src=\"main.js\"></script></head></html>",
         )
         .unwrap();
-        entry.source_hash = FileStore::source_hash(&source).unwrap();
+        entry.source_hash = String::try_from(SourceDigest(&source)).unwrap();
 
-        let prepared =
-            PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
+        let prepared = PreparedRuntime::try_from(PrepareRuntimeRequest {
+            source_root: root.path(),
+            runtime_store_root: root.path(),
+            profile: "personal",
+            entry: &entry,
+        })
+        .unwrap();
 
         let popup = fs::read_to_string(prepared.dir.join("popup/index.html")).unwrap();
         assert!(popup.find("/vmux_runtime.js").unwrap() < popup.find("/vmux_patch.js").unwrap());

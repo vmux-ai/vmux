@@ -1,14 +1,14 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use vmux_path::BoundedFile;
 
-use crate::filesystem::FileStore;
+use crate::filesystem::{FileStore, LegacyPackageMigration, SourceDir, WriteLoadedIds};
 use crate::{Evidence, ExtensionManifest, PreparedEvidence, ProjectedExtensionsUiState, snapshot};
 
 use super::bridge::{BridgeAuthorization, BridgeRegistration};
-use super::runtime::{self, PreparedRuntime};
-use super::service_worker_cache::ServiceWorkerCache;
+use super::runtime::{self, PrepareRuntimeRequest, PreparedRuntime};
+use super::service_worker_cache::{ReconcileServiceWorkerCache, ServiceWorkerCache};
 
 #[derive(Component, Clone, Debug, Default)]
 pub struct PreparedExtensions(pub Vec<PreparedRuntime>);
@@ -77,17 +77,97 @@ impl From<PreparedRuntimeSnapshot<'_>> for vmux_api::extension::ExtensionsUiStat
 
 pub(crate) struct PreparedRuntimeLoader<'a>(pub(super) &'a snapshot::Index);
 
-impl PreparedRuntimeLoader<'_> {
-    pub(super) fn prepare(&self) -> Result<(PreparedExtensions, PreparedEvidence), String> {
+pub(super) struct LoadedPreparedRuntimes {
+    pub(super) extensions: PreparedExtensions,
+    pub(super) evidence: PreparedEvidence,
+}
+
+struct PreparedEntries {
+    runtimes: Vec<PreparedRuntime>,
+    evidence: PreparedEvidence,
+}
+
+struct PrepareEntriesRequest<'a, F> {
+    profile: &'a str,
+    entries: &'a [snapshot::ExtEntry],
+    prepare: F,
+}
+
+impl<F> TryFrom<PrepareEntriesRequest<'_, F>> for PreparedEntries
+where
+    F: FnMut(&snapshot::ExtEntry) -> Result<PreparedRuntime, runtime::PrepareRuntimeError>,
+{
+    type Error = String;
+
+    fn try_from(mut request: PrepareEntriesRequest<'_, F>) -> Result<Self, Self::Error> {
+        let mut runtimes = Vec::new();
+        let mut evidence = Vec::new();
+        for entry in request.entries {
+            if !entry.enabled_for(request.profile) {
+                continue;
+            }
+            match (request.prepare)(entry) {
+                Ok(runtime) => {
+                    if entry.source_hash.is_empty() {
+                        evidence.push(Evidence {
+                            id: entry.id.clone(),
+                            profile: request.profile.into(),
+                            source_hash: Some(runtime.source_hash.clone()),
+                            ..Default::default()
+                        });
+                    }
+                    runtimes.push(runtime);
+                }
+                Err(runtime::PrepareRuntimeError::Corrupt(error)) => {
+                    evidence.push(Evidence {
+                        id: entry.id.clone(),
+                        profile: request.profile.into(),
+                        error: Some(error),
+                        ..Default::default()
+                    });
+                }
+                Err(runtime::PrepareRuntimeError::Infrastructure(error)) => {
+                    return Err(format!("failed to prepare extension {}: {error}", entry.id));
+                }
+            }
+        }
+        Ok(Self {
+            runtimes,
+            evidence: PreparedEvidence(evidence),
+        })
+    }
+}
+
+impl TryFrom<PreparedRuntimeLoader<'_>> for LoadedPreparedRuntimes {
+    type Error = String;
+
+    fn try_from(loader: PreparedRuntimeLoader<'_>) -> Result<Self, Self::Error> {
         let source_root = vmux_profile::Paths::current().extensions();
-        let runtime_root = Self::runtime_store_root();
+        let runtime_root = vmux_profile::Paths::current()
+            .shared_data()
+            .join("extensions");
         let profile = String::from(vmux_profile::Profile::current());
-        let (prepared, evidence) =
-            Self::prepare_enabled_entries(&profile, &self.0.entries, |entry| {
-                PreparedRuntime::prepare(&source_root, &runtime_root, &profile, entry)
-            })?;
+        let PreparedEntries {
+            runtimes: prepared,
+            evidence,
+        } = PreparedEntries::try_from(PrepareEntriesRequest {
+            profile: profile.as_str(),
+            entries: loader.0.entries.as_slice(),
+            prepare: |entry: &snapshot::ExtEntry| {
+                PreparedRuntime::try_from(PrepareRuntimeRequest {
+                    source_root: &source_root,
+                    runtime_store_root: &runtime_root,
+                    profile: &profile,
+                    entry,
+                })
+            },
+        })?;
         let profile_dir = vmux_profile::Paths::current().profile();
-        ServiceWorkerCache::from(profile_dir.as_path()).reconcile(&prepared)?;
+        let cache = ServiceWorkerCache::from(profile_dir.as_path());
+        <()>::try_from(ReconcileServiceWorkerCache {
+            cache: &cache,
+            prepared: &prepared,
+        })?;
         let mut directories = Vec::new();
         let mut loaded = Vec::new();
         for runtime in &prepared {
@@ -99,78 +179,43 @@ impl PreparedRuntimeLoader<'_> {
         } else {
             unsafe { std::env::set_var("VMUX_LOAD_EXTENSIONS", directories.join(",")) };
         }
-        FileStore(&source_root).write_loaded_ids(&profile, &loaded)?;
-        Ok((PreparedExtensions(prepared), evidence))
-    }
-
-    fn prepare_enabled_entries(
-        profile: &str,
-        entries: &[snapshot::ExtEntry],
-        mut prepare: impl FnMut(
-            &snapshot::ExtEntry,
-        ) -> Result<PreparedRuntime, runtime::PrepareRuntimeError>,
-    ) -> Result<(Vec<PreparedRuntime>, PreparedEvidence), String> {
-        let mut prepared = Vec::new();
-        let mut evidence = Vec::new();
-        for entry in entries {
-            if !entry.enabled_for(profile) {
-                continue;
-            }
-            match prepare(entry) {
-                Ok(runtime) => {
-                    if entry.source_hash.is_empty() {
-                        evidence.push(Evidence {
-                            id: entry.id.clone(),
-                            profile: profile.into(),
-                            source_hash: Some(runtime.source_hash.clone()),
-                            ..Default::default()
-                        });
-                    }
-                    prepared.push(runtime);
-                }
-                Err(runtime::PrepareRuntimeError::Corrupt(error)) => {
-                    evidence.push(Evidence {
-                        id: entry.id.clone(),
-                        profile: profile.into(),
-                        error: Some(error),
-                        ..Default::default()
-                    });
-                }
-                Err(runtime::PrepareRuntimeError::Infrastructure(error)) => {
-                    return Err(format!("failed to prepare extension {}: {error}", entry.id));
-                }
-            }
-        }
-        Ok((prepared, PreparedEvidence(evidence)))
-    }
-
-    fn runtime_store_root() -> std::path::PathBuf {
-        vmux_profile::Paths::current()
-            .shared_data()
-            .join("extensions")
+        <()>::try_from(WriteLoadedIds {
+            store: FileStore(&source_root),
+            profile: &profile,
+            ids: &loaded,
+        })?;
+        Ok(Self {
+            extensions: PreparedExtensions(prepared),
+            evidence,
+        })
     }
 }
 
 pub(crate) struct CatalogPermissionsMigration<'a>(pub(super) &'a Path);
 
-impl CatalogPermissionsMigration<'_> {
-    pub(super) fn migrate(&self, index: &snapshot::Index) -> Result<PreparedEvidence, String> {
+impl TryFrom<(CatalogPermissionsMigration<'_>, &snapshot::Index)> for PreparedEvidence {
+    type Error = String;
+
+    fn try_from(
+        (migration, index): (CatalogPermissionsMigration<'_>, &snapshot::Index),
+    ) -> Result<Self, Self::Error> {
         let mut evidence = Vec::new();
         for entry in &index.entries {
-            let expected = FileStore::source_dir(self.0, &entry.id, &entry.version);
+            let expected = PathBuf::from(SourceDir(migration.0, &entry.id, &entry.version));
             let source = if expected.exists() {
                 expected
             } else {
-                crate::filesystem::LegacyPackageMigration(self.0).migrate(
-                    &entry.id,
-                    &entry.version,
-                    &entry.source_hash,
-                )?
+                PathBuf::try_from(LegacyPackageMigration {
+                    root: migration.0,
+                    id: &entry.id,
+                    version: &entry.version,
+                    expected_source_hash: &entry.source_hash,
+                })?
             };
             let text =
                 BoundedFile::read_regular_to_string(source.join("manifest.json"), 2 * 1024 * 1024)
                     .map_err(|error| error.to_string())?;
-            let parsed = ExtensionManifest::parse(&text)?;
+            let parsed: ExtensionManifest = text.parse()?;
             evidence.push(Evidence {
                 id: entry.id.clone(),
                 declared_permissions: Some(parsed.permissions),
@@ -209,8 +254,13 @@ mod tests {
             });
         }
 
-        let (prepared, evidence) =
-            PreparedRuntimeLoader::prepare_enabled_entries("personal", &entries, |entry| {
+        let PreparedEntries {
+            runtimes: prepared,
+            evidence,
+        } = PreparedEntries::try_from(PrepareEntriesRequest {
+            profile: "personal",
+            entries: entries.as_slice(),
+            prepare: |entry: &snapshot::ExtEntry| {
                 if entry.id == "broken" {
                     Err(runtime::PrepareRuntimeError::Corrupt(
                         "source hash mismatch".to_string(),
@@ -218,8 +268,9 @@ mod tests {
                 } else {
                     Ok(PreparedRuntime::fixture(&entry.id, "runtime-hash"))
                 }
-            })
-            .unwrap();
+            },
+        })
+        .unwrap();
 
         assert_eq!(evidence.0.len(), 1);
         assert!(entries[0].enabled_for("personal"));
@@ -333,16 +384,22 @@ mod tests {
             });
         }
 
-        let error = PreparedRuntimeLoader::prepare_enabled_entries("personal", &entries, |entry| {
-            if entry.id == "broken" {
-                Err(runtime::PrepareRuntimeError::Infrastructure(
-                    "read-only runtime store".to_string(),
-                ))
-            } else {
-                Ok(PreparedRuntime::fixture(&entry.id, "runtime-hash"))
-            }
-        })
-        .unwrap_err();
+        let error = match PreparedEntries::try_from(PrepareEntriesRequest {
+            profile: "personal",
+            entries: entries.as_slice(),
+            prepare: |entry: &snapshot::ExtEntry| {
+                if entry.id == "broken" {
+                    Err(runtime::PrepareRuntimeError::Infrastructure(
+                        "read-only runtime store".to_string(),
+                    ))
+                } else {
+                    Ok(PreparedRuntime::fixture(&entry.id, "runtime-hash"))
+                }
+            },
+        }) {
+            Ok(_) => panic!("expected infrastructure error"),
+            Err(error) => error,
+        };
 
         assert_eq!(
             error,
@@ -359,7 +416,7 @@ mod tests {
             "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         ];
         for (id, permission) in ids.iter().zip(["storage", "bookmarks"]) {
-            let source = FileStore::source_dir(root.path(), id, "1");
+            let source = PathBuf::from(SourceDir(root.path(), id, "1"));
             std::fs::create_dir_all(&source).unwrap();
             std::fs::write(
                 source.join("manifest.json"),
@@ -393,7 +450,7 @@ mod tests {
             .to_string(),
         )
         .unwrap();
-        let index = FileStore(root.path()).read().unwrap();
+        let index = snapshot::Index::try_from(FileStore(root.path())).unwrap();
         let mut app = App::new();
         app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, CorePlugin));
         let owner = app
@@ -408,9 +465,9 @@ mod tests {
             .index
             .clone()
             .unwrap();
-        let evidence = CatalogPermissionsMigration(root.path())
-            .migrate(&initial)
-            .unwrap();
+        let evidence =
+            PreparedEvidence::try_from((CatalogPermissionsMigration(root.path()), &initial))
+                .unwrap();
         app.world_mut().entity_mut(owner).insert(evidence);
         app.world_mut().run_schedule(ExtensionSchedule);
         let migrated = app
