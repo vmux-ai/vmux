@@ -128,7 +128,16 @@ impl From<Declaration> for TokenStream {
             impl #ident {
                 pub const COMMAND: &'static str = #command;
                 pub const REGISTRATION: #crate_path::cli::CliCommandRegistration =
-                    #crate_path::cli::CliCommandRegistration::of::<Self>(#command);
+                    #crate_path::cli::CliCommandRegistration {
+                        command: #command,
+                        insert: |entity, invocation, commands| {
+                            let parsed = <Self as ::core::convert::TryFrom<
+                                &::vmux_ecs::cli::CliInvocation,
+                            >>::try_from(invocation)?;
+                            commands.entity(entity).insert(parsed);
+                            ::core::result::Result::Ok(())
+                        },
+                    };
             }
         }
     }

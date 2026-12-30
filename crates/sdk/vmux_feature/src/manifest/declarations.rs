@@ -317,17 +317,22 @@ pub enum PaneContext {
     Simulator,
 }
 
-impl PaneContext {
-    pub fn matches_url(self, url: &str) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaneContextMatch(pub bool);
+
+impl From<(PaneContext, &str)> for PaneContextMatch {
+    fn from((context, url): (PaneContext, &str)) -> Self {
         let trimmed = url.trim();
         if trimmed.is_empty() {
-            return false;
+            return Self(false);
         }
-        match self {
-            Self::Any => true,
-            Self::Web => trimmed.starts_with("http://") || trimmed.starts_with("https://"),
-            Self::Editor => trimmed.starts_with("file://") || trimmed.starts_with("vmux://editor/"),
-            Self::Git => {
+        let matched = match context {
+            PaneContext::Any => true,
+            PaneContext::Web => trimmed.starts_with("http://") || trimmed.starts_with("https://"),
+            PaneContext::Editor => {
+                trimmed.starts_with("file://") || trimmed.starts_with("vmux://editor/")
+            }
+            PaneContext::Git => {
                 trimmed
                     .get(..6)
                     .is_some_and(|prefix| prefix.eq_ignore_ascii_case("git://"))
@@ -335,16 +340,17 @@ impl PaneContext {
                         .get(..11)
                         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("vmux://git/"))
             }
-            Self::Terminal => trimmed.starts_with("vmux://terminal/"),
-            Self::Knowledge => trimmed.starts_with("vmux://knowledge/"),
-            Self::Containers => {
+            PaneContext::Terminal => trimmed.starts_with("vmux://terminal/"),
+            PaneContext::Knowledge => trimmed.starts_with("vmux://knowledge/"),
+            PaneContext::Containers => {
                 trimmed.starts_with("vmux://vm/")
                     || trimmed.starts_with("vmux://docker/")
                     || trimmed.starts_with("vmux://containers/")
             }
-            Self::Sessions => trimmed.starts_with("vmux://sessions/"),
-            Self::Simulator => trimmed.starts_with("vmux://simulator/"),
-        }
+            PaneContext::Sessions => trimmed.starts_with("vmux://sessions/"),
+            PaneContext::Simulator => trimmed.starts_with("vmux://simulator/"),
+        };
+        Self(matched)
     }
 }
 
@@ -374,7 +380,11 @@ pub struct PaneToolAction {
 
 impl PaneToolAction {
     pub fn matches_url(&self, url: &str) -> bool {
-        if self.contexts.iter().any(|context| context.matches_url(url)) {
+        if self
+            .contexts
+            .iter()
+            .any(|context| PaneContextMatch::from((*context, url)).0)
+        {
             return true;
         }
         self.url_patterns.iter().any(|pattern| {
@@ -493,9 +503,13 @@ impl AgentWorkflow {
 
     pub fn matches_url(&self, url: &str) -> bool {
         if self.contexts.is_empty() && self.url_patterns.is_empty() {
-            return PaneContext::Web.matches_url(url);
+            return PaneContextMatch::from((PaneContext::Web, url)).0;
         }
-        if self.contexts.iter().any(|context| context.matches_url(url)) {
+        if self
+            .contexts
+            .iter()
+            .any(|context| PaneContextMatch::from((*context, url)).0)
+        {
             return true;
         }
         self.url_patterns.iter().any(|pattern| {

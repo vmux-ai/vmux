@@ -28,14 +28,15 @@ pub use runtime::{
     ReadCommandRequests, WriteCommandBarSnapshots, WriteCommandRequests,
 };
 pub use shortcut::{
-    Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapConflict, KeymapTable,
-    KeymapView, Modifiers, ResolvedKey, Shortcut, Source, When,
+    Binding, ChordLookup, ChordMatch, ClaimedCombo, KeyCombo, KeyContext, Keymap, KeymapConflict,
+    KeymapTable, KeymapView, Modifiers, NormalizedWhen, ResolvedKey, Shortcut, Source, When,
 };
 pub use vmux_macro::command;
 
 #[doc(hidden)]
 pub mod __private {
     pub use crate::command::CommandMessageRegistration;
+    pub use bevy_ecs::prelude::Entity;
     pub use serde_json;
 }
 

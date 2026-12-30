@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
 use ron::extensions::Extensions;
 use serde::Deserialize;
-use vmux_api::{BinEvent, PageReady, UiEvent};
+use vmux_api::{BinEvent, PageReady};
 use vmux_ecs::Ready;
 
 use crate::EffectiveStartupUrl;
@@ -76,22 +76,21 @@ impl Plugin for FeatureHostPlugin {
 #[derive(Clone, Debug, Component)]
 pub struct Contract {
     pub sdk_revision: String,
-    events: Vec<String>,
+    pub events: Vec<String>,
 }
 
-impl Contract {
-    pub fn new(sdk_revision: impl Into<String>) -> Self {
+impl From<&str> for Contract {
+    fn from(sdk_revision: &str) -> Self {
+        Self::from(sdk_revision.to_string())
+    }
+}
+
+impl From<String> for Contract {
+    fn from(sdk_revision: String) -> Self {
         Self {
-            sdk_revision: sdk_revision.into(),
+            sdk_revision,
             events: vec![PageReady::PERMISSION.into()],
         }
-    }
-
-    pub fn event<T: UiEvent>(mut self) -> Self {
-        if !self.events.iter().any(|event| event == T::PERMISSION) {
-            self.events.push(T::PERMISSION.into());
-        }
-        self
     }
 }
 
@@ -121,8 +120,10 @@ pub struct Package {
     pub manifest: FeatureManifest,
 }
 
-impl Package {
-    pub fn try_parse(source: &str) -> Result<Self, HostingPackageError> {
+impl TryFrom<&str> for Package {
+    type Error = HostingPackageError;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         if source.len() > 1024 * 1024 {
             return Err(HostingPackageError::TooLarge);
         }

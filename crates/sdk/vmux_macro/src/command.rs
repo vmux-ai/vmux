@@ -32,7 +32,26 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
 
                 impl #ident {
                     pub const COMMAND_MESSAGE: ::vmux_feature::command::CommandMessageRegistration =
-                        ::vmux_feature::command::CommandMessageRegistration::of::<#ident, #owner>();
+                        ::vmux_feature::command::CommandMessageRegistration {
+                            type_id: ::core::any::TypeId::of::<#ident>,
+                            owner: ::vmux_feature::manifest::FeatureId::of::<#owner>,
+                            ids: ::core::option::Option::None,
+                            attach: |entity, definition, commands| {
+                                let invocation = ::vmux_feature::command::CommandInvocation::new(
+                                    ::vmux_feature::command::__private::Entity::PLACEHOLDER,
+                                    &definition.id,
+                                );
+                                if <#ident as ::core::convert::TryFrom<
+                                    &::vmux_feature::command::CommandInvocation,
+                                >>::try_from(&invocation)
+                                .is_ok()
+                                {
+                                    commands.entity(entity).insert(
+                                        ::vmux_feature::command::CommandMessageBinding::<#ident>::default(),
+                                    );
+                                }
+                            },
+                        };
                 }
             })
         }
@@ -48,10 +67,24 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
 
                 impl #ident {
                     pub const COMMAND_BINDING: ::vmux_feature::command::CommandBindingRegistration =
-                        ::vmux_feature::command::CommandBindingRegistration::of::<#ident, #owner>(
-                            #owner::MANIFEST,
-                            ::core::option::Option::None,
-                        );
+                        ::vmux_feature::command::CommandBindingRegistration {
+                            type_id: ::core::any::TypeId::of::<#ident>,
+                            feature: ::vmux_feature::CommandBindingRegistration {
+                                owner: ::vmux_feature::manifest::FeatureId::of::<#owner>,
+                                source: #owner::MANIFEST.source,
+                                cache: #owner::MANIFEST.cache,
+                                selector: ::core::option::Option::None,
+                            },
+                            attach: |entity, definition, commands| {
+                                if let ::core::result::Result::Ok(bundle) =
+                                    <#ident as ::core::convert::TryFrom<&str>>::try_from(
+                                        definition.id.as_str(),
+                                    )
+                                {
+                                    commands.entity(entity).insert(bundle);
+                                }
+                            },
+                        };
                 }
             })
         }
@@ -79,7 +112,8 @@ mod tests {
             "TryFrom < & :: vmux_feature :: command :: CommandInvocation > for CloseRequest"
         ));
         assert!(output.contains("invocation . id != \"close_pane\""));
-        assert!(output.contains("pub const COMMAND_MESSAGE : :: vmux_feature :: command :: CommandMessageRegistration = :: vmux_feature :: command :: CommandMessageRegistration :: of_ids :: < CloseRequest , crate :: Feature > (& [\"close_pane\"])"));
+        assert!(output.contains("pub const COMMAND_MESSAGE : :: vmux_feature :: command :: CommandMessageRegistration = :: vmux_feature :: command :: CommandMessageRegistration {"));
+        assert!(output.contains("ids : :: core :: option :: Option :: Some (& [\"close_pane\"])"));
         assert!(!output.contains("inventory"));
     }
 
@@ -131,7 +165,7 @@ mod tests {
         assert!(output.contains("match invocation . id . as_str ()"));
         assert!(output.contains("EditorPicker :: ENCODING => :: core :: result :: Result :: Ok"));
         assert!(output.contains("\"browser_open_goto_line\" => :: core :: result :: Result :: Ok"));
-        assert!(output.contains("of_ids :: < OpenStatusPickerRequest , crate :: Feature > (& [EditorPicker :: ENCODING , \"browser_open_goto_line\"])"));
+        assert!(output.contains("ids : :: core :: option :: Option :: Some (& [EditorPicker :: ENCODING , \"browser_open_goto_line\"])"));
     }
 
     #[test]
@@ -161,7 +195,7 @@ mod tests {
         assert!(output.contains("\"browser_prev_page\" => NavigationOperation :: Back"));
         assert!(output.contains("target_kind : NavigationTargetKind :: Origin"));
         assert!(output.contains("target : invocation . caller"));
-        assert!(output.contains("of_ids :: < NavigationRequest , crate :: Feature > (& [\"browser_prev_page\" , \"browser_reload\"])"));
+        assert!(output.contains("ids : :: core :: option :: Option :: Some (& [\"browser_prev_page\" , \"browser_reload\"])"));
     }
 
     #[test]

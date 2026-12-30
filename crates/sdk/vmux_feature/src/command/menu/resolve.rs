@@ -11,7 +11,7 @@ use super::{
 };
 use crate::command::definition::CommandDefinition;
 use crate::command::descriptor::LocalizedCommandName;
-use crate::command::shortcut::{Binding, KeyCombo, KeymapTable, Shortcut, Source, When};
+use crate::command::shortcut::{Binding, KeyCombo, KeymapTable, Shortcut, Source};
 
 impl From<MenuResolveInput<'_>> for ResolvedMenu {
     fn from(input: MenuResolveInput<'_>) -> Self {
@@ -130,7 +130,7 @@ impl From<(&MenuResolveInput<'_>, &HashMap<&str, &CommandDefinition>)> for Candi
                                 .contribution
                                 .when
                                 .as_ref()
-                                .map_or(0, When::specificity),
+                                .map_or(0, |when| when.0.len()),
                             Reverse(entry.contribution.section.order),
                             Reverse(entry.contribution.order),
                             Reverse(entry.sequence),

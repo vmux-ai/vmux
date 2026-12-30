@@ -9,6 +9,7 @@ use vmux_app::manifest::CompositionPlugin;
 use vmux_app::manifest::hosting::{
     Contract, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,
 };
+use vmux_app::prelude::BinEvent;
 
 const WEB: &str = r#"(
     schema_version: 1,
@@ -33,7 +34,7 @@ impl Consumer {
         }
         app.add_plugins(FeatureHostPlugin::new(
             contract,
-            Package::try_parse(source).unwrap(),
+            Package::try_from(source).unwrap(),
         ));
         Self { app }
     }
@@ -66,7 +67,7 @@ impl Consumer {
 fn a_web_package_publishes_its_canonical_startup_once_without_a_renderer() {
     let mut consumer = Consumer::new(
         WEB,
-        Contract::new("1111111111111111111111111111111111111111"),
+        Contract::from("1111111111111111111111111111111111111111"),
         false,
     );
     consumer.finish().unwrap();
@@ -115,7 +116,11 @@ fn packages_refuse_incompatible_hosts_privileged_urls_and_native_payloads() {
         (WEB.replace("pages: [", "flags: [(key: \"remote.live\", type: Boolean, class: Release, default: Boolean(true), owner: \"example\")], pages: ["), "linked feature plugins"),
         (WEB.replace("pages: [", "auth_providers: [(id: \"external\", label: \"External\")], pages: ["), "linked feature plugins"),
     ] {
-        let mut consumer = Consumer::new(&source, Contract::new("1111111111111111111111111111111111111111"), false);
+        let mut consumer = Consumer::new(
+            &source,
+            Contract::from("1111111111111111111111111111111111111111"),
+            false,
+        );
         let error = consumer.finish().unwrap_err();
         assert!(error.contains(expected), "{expected}: {error}");
         assert!(consumer.app.world().resource::<Messages<HostedApplicationReady>>().is_empty());
@@ -125,11 +130,9 @@ fn packages_refuse_incompatible_hosts_privileged_urls_and_native_payloads() {
 #[test]
 fn linked_native_plugins_extend_the_same_web_package_through_typed_contracts() {
     let source = Consumer::native_source();
-    let mut consumer = Consumer::new(
-        &source,
-        Contract::new("1111111111111111111111111111111111111111").event::<CountRequest>(),
-        true,
-    );
+    let mut with_count = Contract::from("1111111111111111111111111111111111111111");
+    with_count.events.push(CountRequest::PERMISSION.into());
+    let mut consumer = Consumer::new(&source, with_count.clone(), true);
     consumer.finish().unwrap();
     consumer
         .app
@@ -147,14 +150,10 @@ fn linked_native_plugins_extend_the_same_web_package_through_typed_contracts() {
         "https://example.test/app/"
     );
     for (native, contract, expected) in [
-        (
-            false,
-            Contract::new("1111111111111111111111111111111111111111").event::<CountRequest>(),
-            "missing feature native.count",
-        ),
+        (false, with_count, "missing feature native.count"),
         (
             true,
-            Contract::new("1111111111111111111111111111111111111111"),
+            Contract::from("1111111111111111111111111111111111111111"),
             "host does not provide page event CountRequest",
         ),
     ] {
@@ -167,8 +166,11 @@ fn linked_native_plugins_extend_the_same_web_package_through_typed_contracts() {
 #[test]
 fn external_package_decoding_refuses_unknown_fields_and_oversized_payloads() {
     assert!(
-        Package::try_parse(&WEB.replace("schema_version: 1", "schema_version: 1, unknown: true"))
-            .is_err()
+        Package::try_from(
+            WEB.replace("schema_version: 1", "schema_version: 1, unknown: true")
+                .as_str()
+        )
+        .is_err()
     );
-    assert!(Package::try_parse(&" ".repeat(1024 * 1024 + 1)).is_err());
+    assert!(Package::try_from(" ".repeat(1024 * 1024 + 1).as_str()).is_err());
 }

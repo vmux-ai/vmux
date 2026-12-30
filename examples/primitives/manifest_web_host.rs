@@ -23,8 +23,8 @@ fn main() {
             DefaultPlugins.set(DesktopPlugin::new(config)),
             CompositionPlugin::default(),
             FeatureHostPlugin::new(
-                Contract::new(SDK_REVISION),
-                Package::try_parse(PACKAGE).unwrap(),
+                Contract::from(SDK_REVISION),
+                Package::try_from(PACKAGE).unwrap(),
             ),
             ManifestWebHostExamplePlugin,
         ))
@@ -165,10 +165,10 @@ fn on_check_package(
         "bad_schema" => PACKAGE_BAD_SCHEMA,
         _ => "(schema_version: 1, invalid",
     };
-    match Package::try_parse(source) {
+    match Package::try_from(source) {
         Err(error) => {
             check.check_ok = false;
-            check.check_detail = format!("Package::try_parse failed: {error}");
+            check.check_detail = format!("Package::try_from failed: {error}");
         }
         Ok(package) if package.schema_version != 1 => {
             check.check_ok = false;

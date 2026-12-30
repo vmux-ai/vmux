@@ -301,7 +301,16 @@ impl From<CommandCodegen<'_>> for TokenStream {
             impl #ident {
                 pub const COMMAND: &'static str = #command_lit;
                 pub const REGISTRATION: #crate_path::cli::CliCommandRegistration =
-                    #crate_path::cli::CliCommandRegistration::of::<Self>(#command_lit);
+                    #crate_path::cli::CliCommandRegistration {
+                        command: #command_lit,
+                        insert: |entity, invocation, commands| {
+                            let parsed = <Self as ::core::convert::TryFrom<
+                                &#private::CliInvocation,
+                            >>::try_from(invocation)?;
+                            commands.entity(entity).insert(parsed);
+                            ::core::result::Result::Ok(())
+                        },
+                    };
             }
         }
     }

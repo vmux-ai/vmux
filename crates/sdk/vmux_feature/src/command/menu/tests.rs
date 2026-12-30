@@ -194,10 +194,12 @@ fn section_ordering_and_item_ordering_are_deterministic_and_deduplicate_by_speci
 
 #[test]
 fn keymap_overrides_attach_accelerators_and_shortcut_labels_and_respect_when() {
-    let mut def = CommandDefinition::new("browser_reload", "Reload", "Browser")
-        .native_menu(true)
-        .accelerator("super+r")
-        .direct("Super+r");
+    let mut def = CommandDefinition {
+        native_menu: true,
+        accelerator: Some("super+r".to_string()),
+        ..CommandDefinition::new("browser_reload", "Reload", "Browser")
+    }
+    .direct("Super+r");
     def.toolbar = Some(crate::command::CommandToolbar {
         icon: BuiltinIcon::Planet,
         rank: 1,
@@ -331,11 +333,10 @@ fn ecs_plugin_syncs_resolved_menu_and_dispatches_enabled_command_round_trip() {
     app.world_mut()
         .spawn((Name::new("Locale"), ResolvedLocale(Locale::from("en-US"))));
 
-    app.world_mut().spawn(
-        CommandDefinition::new("bookmark_toggle", "Toggle Bookmark", "Bookmark")
-            .direct("Super+d")
-            .message::<ToggleBookmarkMessage>(),
-    );
+    app.world_mut().spawn((
+        CommandDefinition::new("bookmark_toggle", "Toggle Bookmark", "Bookmark").direct("Super+d"),
+        crate::command::CommandMessageBinding::<ToggleBookmarkMessage>::default(),
+    ));
     app.world_mut().spawn(MenuContribution {
         surface: MenuSurface::ContextMenu,
         scope: "page".to_string(),

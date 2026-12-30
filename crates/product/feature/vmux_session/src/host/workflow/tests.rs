@@ -1,16 +1,16 @@
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
 
-use vmux_feature::manifest::PaneContext;
+use vmux_feature::manifest::{PaneContext, PaneContextMatch};
 
 #[test]
 fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
-    assert!(PaneContext::Web.matches_url("https://github.com/vmux-ai/vmux"));
-    assert!(!PaneContext::Web.matches_url("vmux://terminal/1"));
-    assert!(PaneContext::Editor.matches_url("file:///tmp/main.rs"));
-    assert!(PaneContext::Terminal.matches_url("vmux://terminal/1"));
-    assert!(PaneContext::Knowledge.matches_url("vmux://knowledge/notes/a.md"));
-    assert!(PaneContext::Containers.matches_url("vmux://vm/docker/containers"));
+    assert!(PaneContextMatch::from((PaneContext::Web, "https://github.com/vmux-ai/vmux")).0);
+    assert!(!PaneContextMatch::from((PaneContext::Web, "vmux://terminal/1")).0);
+    assert!(PaneContextMatch::from((PaneContext::Editor, "file:///tmp/main.rs")).0);
+    assert!(PaneContextMatch::from((PaneContext::Terminal, "vmux://terminal/1")).0);
+    assert!(PaneContextMatch::from((PaneContext::Knowledge, "vmux://knowledge/notes/a.md")).0);
+    assert!(PaneContextMatch::from((PaneContext::Containers, "vmux://vm/docker/containers")).0);
 
     let mut app = App::new();
     app.add_plugins((crate::QueuePlugin, WorkflowRunPlugin));

@@ -8,13 +8,13 @@ use bevy_ecs::component::Component;
 use serde::ser::SerializeStruct;
 use vmux_api::input::{ClaimedKey, KeyClaimsUiState};
 
-use super::{KeyCombo, KeyContext, Shortcut, When};
+use super::{ClaimedCombo, KeyCombo, KeyContext, NormalizedWhen, Shortcut, When};
 use crate::command::definition::CommandDefinition;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeymapTable {
     pub bindings: Vec<(Source, Binding)>,
-    registered: BTreeSet<String>,
+    pub registered: BTreeSet<String>,
     pub leader: Option<KeyCombo>,
     pub chord_timeout_ms: u64,
     pub repeat_timeout_ms: u64,
@@ -80,13 +80,22 @@ pub struct ChordLookup(pub Option<ChordMatch>);
 
 impl From<(&Keymap, KeyCombo, KeyCombo)> for ChordLookup {
     fn from((keymap, prefix, pressed): (&Keymap, KeyCombo, KeyCombo)) -> Self {
+        Self::from((&keymap.0, prefix, pressed))
+    }
+}
+
+impl From<(&KeymapTable, KeyCombo, KeyCombo)> for ChordLookup {
+    fn from((keymap, prefix, pressed): (&KeymapTable, KeyCombo, KeyCombo)) -> Self {
         let lookup = |second: &KeyCombo| {
             keymap
                 .bindings
                 .iter()
                 .map(|(_, binding)| binding)
                 .filter(|binding| match &binding.when {
-                    Some(when) => when.matches(KeyContext::NONE),
+                    Some(when) => when
+                        .0
+                        .iter()
+                        .all(|term| KeyContext::NONE.0.contains(&term.key) != term.negated),
                     None => true,
                 })
                 .find_map(|binding| match &binding.shortcut {
@@ -106,7 +115,10 @@ impl From<(&Keymap, KeyCombo, KeyCombo)> for ChordLookup {
         if let Some(matched) = lookup(&pressed) {
             return Self(Some(matched));
         }
-        let inherited = pressed.chord_second_after(&prefix);
+        let mut inherited = pressed;
+        inherited.modifiers.ctrl &= !prefix.modifiers.ctrl;
+        inherited.modifiers.alt &= !prefix.modifiers.alt;
+        inherited.modifiers.super_key &= !prefix.modifiers.super_key;
         if inherited == pressed {
             return Self(None);
         }
@@ -171,19 +183,31 @@ impl KeymapTable {
     }
 
     pub fn direct(&self, pressed: &KeyCombo) -> Option<String> {
-        self.in_context(KeyContext::NONE).direct(pressed)
+        (&self.in_context(KeyContext::NONE))
+            .into_iter()
+            .find_map(|binding| match &binding.shortcut {
+                Shortcut::Direct(combo)
+                    if combo == pressed && self.registered.contains(&binding.command) =>
+                {
+                    Some(binding.command.clone())
+                }
+                _ => None,
+            })
     }
 
     pub fn has_chord_prefix(&self, pressed: &KeyCombo) -> bool {
-        self.in_context(KeyContext::NONE).has_chord_prefix(pressed)
+        (&self.in_context(KeyContext::NONE))
+            .into_iter()
+            .any(|binding| {
+                self.registered.contains(&binding.command)
+                    && matches!(&binding.shortcut, Shortcut::Chord(prefix, _) if prefix == pressed)
+            })
     }
 
     pub fn chord(&self, prefix: &KeyCombo, pressed: &KeyCombo) -> Option<String> {
-        self.in_context(KeyContext::NONE).chord(prefix, pressed)
-    }
-
-    pub fn recognizes(&self, id: &str) -> bool {
-        self.registered.contains(id)
+        ChordLookup::from((self, *prefix, *pressed))
+            .0
+            .map(|matched| matched.command)
     }
 
     pub fn register<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) {
@@ -194,7 +218,7 @@ impl KeymapTable {
         self.bindings
             .extend(bindings.into_iter().map(|binding| (source, binding)));
         self.bindings.sort_by_key(|(source, binding)| {
-            let specificity = binding.when.as_ref().map_or(0, When::specificity);
+            let specificity = binding.when.as_ref().map_or(0, |when| when.0.len());
             (Reverse(*source), Reverse(specificity))
         });
     }
@@ -202,15 +226,15 @@ impl KeymapTable {
     pub fn conflicts(&self) -> Vec<KeymapConflict> {
         let mut found = BTreeSet::new();
         for (index, (_, left)) in self.bindings.iter().enumerate() {
-            if !self.recognizes(&left.command) {
+            if !self.registered.contains(&left.command) {
                 continue;
             }
-            let left_scope = left.when.as_ref().map(When::normalized);
+            let left_scope = left.when.as_ref().map(|when| NormalizedWhen::from(when).0);
             for (_, right) in self.bindings.iter().skip(index + 1) {
-                if left.command == right.command || !self.recognizes(&right.command) {
+                if left.command == right.command || !self.registered.contains(&right.command) {
                     continue;
                 }
-                let right_scope = right.when.as_ref().map(When::normalized);
+                let right_scope = right.when.as_ref().map(|when| NormalizedWhen::from(when).0);
                 if left_scope != right_scope {
                     continue;
                 }
@@ -284,60 +308,17 @@ impl<'a> IntoIterator for &KeymapView<'a> {
 }
 
 impl<'a> KeymapView<'a> {
-    pub fn direct(&self, pressed: &KeyCombo) -> Option<String> {
-        self.into_iter()
-            .find_map(|binding| match &binding.shortcut {
-                Shortcut::Direct(combo)
-                    if combo == pressed && self.keymap.recognizes(&binding.command) =>
-                {
-                    Some(binding.command.clone())
-                }
-                _ => None,
-            })
-    }
-
     pub fn scoped(&self, pressed: &KeyCombo) -> Option<String> {
         self.into_iter()
             .filter(|binding| binding.when.is_some())
             .find_map(|binding| match &binding.shortcut {
                 Shortcut::Direct(combo)
-                    if combo == pressed && self.keymap.recognizes(&binding.command) =>
+                    if combo == pressed && self.keymap.registered.contains(&binding.command) =>
                 {
                     Some(binding.command.clone())
                 }
                 _ => None,
             })
-    }
-
-    pub fn has_chord_prefix(&self, pressed: &KeyCombo) -> bool {
-        self.into_iter().any(|binding| {
-            self.keymap.recognizes(&binding.command)
-                && matches!(&binding.shortcut, Shortcut::Chord(prefix, _) if prefix == pressed)
-        })
-    }
-
-    pub fn chord(&self, prefix: &KeyCombo, pressed: &KeyCombo) -> Option<String> {
-        let lookup = |second: &KeyCombo| {
-            self.into_iter()
-                .find_map(|binding| match &binding.shortcut {
-                    Shortcut::Chord(bound_prefix, bound_second)
-                        if bound_prefix == prefix
-                            && bound_second == second
-                            && self.keymap.recognizes(&binding.command) =>
-                    {
-                        Some(binding.command.clone())
-                    }
-                    _ => None,
-                })
-        };
-        if let Some(command) = lookup(pressed) {
-            return Some(command);
-        }
-        let inherited = pressed.chord_second_after(prefix);
-        if inherited == *pressed {
-            return None;
-        }
-        lookup(&inherited)
     }
 
     pub fn resolves(&self, shortcut: &Shortcut, command: &str) -> bool {
@@ -347,7 +328,8 @@ impl<'a> KeymapView<'a> {
                     return None;
                 }
                 self.keymap
-                    .recognizes(&binding.command)
+                    .registered
+                    .contains(&binding.command)
                     .then_some(binding.command.as_str() == command)
             })
             .unwrap_or(false)
@@ -356,14 +338,16 @@ impl<'a> KeymapView<'a> {
     pub fn claims(&self) -> KeyClaimsUiState {
         let mut keys: Vec<ClaimedKey> = Vec::new();
         for binding in self {
-            if !self.keymap.recognizes(&binding.command) {
+            if !self.keymap.registered.contains(&binding.command) {
                 continue;
             }
             let combo = match &binding.shortcut {
                 Shortcut::Direct(combo) => combo,
                 Shortcut::Chord(prefix, _) => prefix,
             };
-            let Some(claimed) = combo.claimed(&binding.command) else {
+            let Ok(ClaimedCombo(claimed)) =
+                ClaimedCombo::try_from((*combo, binding.command.as_str()))
+            else {
                 continue;
             };
             if keys

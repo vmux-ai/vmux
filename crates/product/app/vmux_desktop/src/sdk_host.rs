@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_app::git::{RepositoryDirectoryPickRequest, RepositoryDirectoryPicked};
 use vmux_ecs::{DomainSet, OperationBundle, OperationState, OperationTarget};
-use vmux_feature::command::{Keymap, Shortcut};
+use vmux_feature::command::{Keymap, NormalizedWhen, Shortcut};
 use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, Context, FlagPlugin};
 use vmux_inspect::{
     InspectOverlayPlugin, InspectOverlaySet, RefreshInspectSnapshotRequest,
@@ -259,13 +259,13 @@ fn sync_global_hotkeys(
     let mut seen = BTreeSet::new();
     let mut specs = Vec::new();
     for binding in keymap.bindings() {
-        if !keymap.recognizes(&binding.command) {
+        if !keymap.registered.contains(&binding.command) {
             continue;
         }
         let is_global = binding
             .when
             .as_ref()
-            .is_some_and(|when| when.normalized() == GLOBAL_HOTKEY_SCOPE);
+            .is_some_and(|when| NormalizedWhen::from(when).0 == GLOBAL_HOTKEY_SCOPE);
         if !is_global || !seen.insert(binding.command.clone()) {
             continue;
         }

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use serde::Deserialize;
+use vmux_feature::cli::CliProviders;
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -120,18 +121,12 @@ fn implicit_some_manifest_parses_identically_to_explicit_some() {
         implicit.cli.as_ref().unwrap().default
     );
     assert_eq!(
-        explicit
-            .cli
-            .as_ref()
+        CliProviders::<BTreeMap<String, SectionConfig>>::try_from(explicit.cli.as_ref().unwrap())
             .unwrap()
-            .providers::<BTreeMap<String, SectionConfig>>()
-            .unwrap(),
-        implicit
-            .cli
-            .as_ref()
+            .0,
+        CliProviders::<BTreeMap<String, SectionConfig>>::try_from(implicit.cli.as_ref().unwrap())
             .unwrap()
-            .providers::<BTreeMap<String, SectionConfig>>()
-            .unwrap()
+            .0
     );
     assert_eq!(
         explicit.policy.parse::<SectionConfig>().unwrap(),
