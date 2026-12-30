@@ -1,5 +1,11 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LanguageIconPath(String);
+pub struct LanguageIconPath(pub String);
+
+impl From<LanguageIconPath> for String {
+    fn from(path: LanguageIconPath) -> Self {
+        path.0
+    }
+}
 
 impl TryFrom<&str> for LanguageIconPath {
     type Error = ();
@@ -83,16 +89,6 @@ impl TryFrom<&str> for LanguageIconPath {
     }
 }
 
-impl LanguageIconPath {
-    pub fn from_hint(hint: &str) -> Option<String> {
-        Self::try_from(hint).ok().map(|path| path.0)
-    }
-
-    pub fn from_text(text: &str) -> Option<String> {
-        text.split_whitespace().find_map(Self::from_hint)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,21 +96,26 @@ mod tests {
     #[test]
     fn resolves_language_names_commands_and_paths() {
         assert_eq!(
-            LanguageIconPath::from_hint("Rust"),
+            LanguageIconPath::try_from("Rust").ok().map(String::from),
             Some("language.rs".into())
         );
         assert_eq!(
-            LanguageIconPath::from_hint("python3"),
+            LanguageIconPath::try_from("python3").ok().map(String::from),
             Some("language.py".into())
         );
         assert_eq!(
-            LanguageIconPath::from_hint("src/main.tsx"),
+            LanguageIconPath::try_from("src/main.tsx")
+                .ok()
+                .map(String::from),
             Some("language.tsx".into())
         );
         assert_eq!(
-            LanguageIconPath::from_text("python -c 'print(1)'"),
+            "python -c 'print(1)'"
+                .split_whitespace()
+                .find_map(|token| LanguageIconPath::try_from(token).ok())
+                .map(String::from),
             Some("language.py".into())
         );
-        assert_eq!(LanguageIconPath::from_hint("read_file"), None);
+        assert_eq!(LanguageIconPath::try_from("read_file").ok(), None);
     }
 }

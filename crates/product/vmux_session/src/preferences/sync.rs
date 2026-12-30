@@ -124,7 +124,7 @@ fn read(
             .spawn((
                 OperationBundle::named("agent-preferences.read"),
                 PendingPreferenceIo {
-                    job: FileJob::read(path, *kind),
+                    job: FileJob::from((path, *kind)),
                 },
                 ExpectedRoot(parent.parent()),
                 EntityTarget::<File>::new(entity),
@@ -167,7 +167,7 @@ fn write(
             .spawn((
                 OperationBundle::named("agent-preferences.write"),
                 PendingPreferenceIo {
-                    job: FileJob::write(path, *kind, update),
+                    job: FileJob::from((path, *kind, update)),
                 },
                 ExpectedRoot(parent.parent()),
                 EntityTarget::<File>::new(entity),
@@ -388,7 +388,7 @@ fn read_exit(
         return;
     }
     if !ready {
-        match FileJob::read(path, *kind).execute_until(request.deadline) {
+        match Content::try_from((&FileJob::from((path, *kind)), request.deadline)) {
             Ok(content) => {
                 commands.trigger(Loaded {
                     file: request.file,
@@ -429,7 +429,7 @@ fn write_exit(
         Kind::Models => super::codec::SectionUpdate::from(preferences.file_models(request.file)),
         Kind::Modes => super::codec::SectionUpdate::from(preferences.file_modes(request.file)),
     };
-    match FileJob::write(path, *kind, update).execute_until(request.deadline) {
+    match Content::try_from((&FileJob::from((path, *kind, update)), request.deadline)) {
         Ok(Content::Written) => {
             commands
                 .entity(request.file)

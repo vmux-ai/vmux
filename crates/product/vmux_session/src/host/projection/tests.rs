@@ -38,7 +38,7 @@ fn guardian_authorization_uses_its_own_activity_instead_of_general_thinking() {
             }],
             ..Default::default()
         };
-        ChatTurnProjection::apply(&mut turn);
+        let () = ChatTurnProjection(&mut turn).into();
         let ChatTurnRow::Tool(call) = &turn.rows[0] else {
             panic!("tool row");
         };
@@ -60,7 +60,7 @@ fn typed_tool_kind_takes_precedence_over_an_agent_specific_title() {
         }],
         ..Default::default()
     };
-    ChatTurnProjection::apply(&mut turn);
+    let () = ChatTurnProjection(&mut turn).into();
     let ChatTurnRow::Tool(call) = &turn.rows[0] else {
         panic!("tool row");
     };
@@ -125,7 +125,7 @@ fn projects_nested_tools_typed_arguments_and_finished_groups() {
         ..Default::default()
     };
 
-    ChatTurnProjection::apply(&mut turn);
+    let () = ChatTurnProjection(&mut turn).into();
 
     let ChatTurnRow::FinishedTools { calls, .. } = &turn.rows[0] else {
         panic!("expected folded tools");
@@ -173,7 +173,7 @@ fn live_tool_stays_expanded_and_diff_lines_are_precomputed() {
         ..Default::default()
     };
 
-    ChatTurnProjection::apply(&mut turn);
+    let () = ChatTurnProjection(&mut turn).into();
 
     assert_eq!(
         turn.activity,
@@ -243,7 +243,7 @@ fn hierarchy_is_owned_by_host_projection() {
         ..Default::default()
     };
 
-    ChatTurnProjection::apply(&mut turn);
+    let () = ChatTurnProjection(&mut turn).into();
     let ChatTurnRow::FinishedTools { calls, .. } = &turn.rows[0] else {
         panic!("expected read tool");
     };
@@ -298,7 +298,7 @@ fn activity_counts_use_projected_turn_state() {
         ],
         ..Default::default()
     };
-    ChatTurnProjection::apply(&mut turn);
+    let () = ChatTurnProjection(&mut turn).into();
 
     assert_eq!(
         <(u32, u32)>::from(ChatActivityCounts(&[ChatItem::Turn(turn)])),
@@ -335,7 +335,7 @@ fn self_parented_and_cyclic_tool_blocks_remain_visible() {
         ],
         ..Default::default()
     };
-    ChatTurnProjection::apply(&mut turn);
+    let () = ChatTurnProjection(&mut turn).into();
     let projected_indices: Vec<u32> = turn
         .rows
         .iter()

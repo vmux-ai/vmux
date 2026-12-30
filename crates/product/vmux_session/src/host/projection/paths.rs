@@ -2,9 +2,9 @@ use std::path::Path;
 
 pub(super) struct ToolArgumentPaths<'a>(pub(super) &'a str);
 
-impl ToolArgumentPaths<'_> {
-    pub(super) fn reads_skill(&self) -> bool {
-        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(self.0) else {
+impl From<ToolArgumentPaths<'_>> for bool {
+    fn from(paths: ToolArgumentPaths<'_>) -> Self {
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(paths.0) else {
             return false;
         };
         while let serde_json::Value::Object(map) = &value {
@@ -41,10 +41,14 @@ impl ToolArgumentPaths<'_> {
         }
         false
     }
+}
 
-    pub(super) fn file_path(&self) -> Option<String> {
-        let parsed = serde_json::from_str::<serde_json::Value>(self.0).ok();
-        let mut stack: Vec<Result<&serde_json::Value, &str>> = vec![Err(self.0)];
+impl TryFrom<ToolArgumentPaths<'_>> for String {
+    type Error = ();
+
+    fn try_from(paths: ToolArgumentPaths<'_>) -> Result<Self, Self::Error> {
+        let parsed = serde_json::from_str::<serde_json::Value>(paths.0).ok();
+        let mut stack: Vec<Result<&serde_json::Value, &str>> = vec![Err(paths.0)];
         if let Some(value) = parsed.as_ref() {
             stack.push(Ok(value));
         }
@@ -55,7 +59,7 @@ impl ToolArgumentPaths<'_> {
                         if let Some(path) = map.get(key).and_then(serde_json::Value::as_str)
                             && !path.trim().is_empty()
                         {
-                            return Some(path.to_string());
+                            return Ok(path.to_string());
                         }
                     }
                     stack.extend(map.values().rev().map(Ok));
@@ -67,7 +71,7 @@ impl ToolArgumentPaths<'_> {
                     for marker in ["*** Update File: ", "*** Add File: ", "*** Delete File: "] {
                         if let Some(path) = text.lines().find_map(|line| line.strip_prefix(marker))
                         {
-                            return Some(path.trim().to_string());
+                            return Ok(path.trim().to_string());
                         }
                     }
                     if let Some(token) = text
@@ -83,11 +87,11 @@ impl ToolArgumentPaths<'_> {
                             })
                         })
                     {
-                        return Some(token.to_owned());
+                        return Ok(token.to_owned());
                     }
                 }
             }
         }
-        None
+        Err(())
     }
 }

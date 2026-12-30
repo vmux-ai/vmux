@@ -1,6 +1,6 @@
 use vmux_api::chat::{
-    ChatBlock, ChatSubagentSummary, ChatToolArguments, ChatToolCall, ChatToolChild,
-    ChatToolChildCall, ChatTurn,
+    ChatActivityKind, ChatBlock, ChatSubagentSummary, ChatToolArguments, ChatToolCall,
+    ChatToolChild, ChatToolChildCall, ChatToolKind, ChatTurn,
 };
 use vmux_api::session::ToolKind;
 
@@ -29,10 +29,10 @@ impl From<ToolCallProjection<'_>> for ChatToolCall {
         Self {
             index: input.index,
             name: input.name.to_string(),
-            kind: classification.tool_kind(),
-            activity: classification.activity(),
+            kind: ChatToolKind::from(classification),
+            activity: ChatActivityKind::from(classification),
             fallback_label: String::from(FallbackToolLabel(input.name)),
-            file_path: ToolArgumentPaths(input.args).file_path(),
+            file_path: String::try_from(ToolArgumentPaths(input.args)).ok(),
             arguments: ChatToolArguments::from(RawToolArguments(input.args)),
             children: Vec::from(ToolChildrenProjection {
                 turn: input.turn,
@@ -60,10 +60,10 @@ impl From<ToolChildCallProjection<'_>> for ChatToolChildCall {
         Self {
             index: u32::try_from(input.index).unwrap_or(u32::MAX),
             name: input.name.to_string(),
-            kind: classification.tool_kind(),
-            activity: classification.activity(),
+            kind: ChatToolKind::from(classification),
+            activity: ChatActivityKind::from(classification),
             fallback_label: String::from(FallbackToolLabel(input.name)),
-            file_path: ToolArgumentPaths(input.args).file_path(),
+            file_path: String::try_from(ToolArgumentPaths(input.args)).ok(),
             arguments: ChatToolArguments::from(RawToolArguments(input.args)),
         }
     }

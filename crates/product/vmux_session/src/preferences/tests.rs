@@ -2,7 +2,7 @@ use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::file::FileJob;
+use super::file::{OnboardingFile, OnboardingSave};
 use super::*;
 use bevy_app::AppExit;
 use bevy_ecs::system::RunSystemOnce;
@@ -617,7 +617,7 @@ fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ro
     .unwrap();
 
     let canonical = directory.path().join("session-preferences.ron");
-    let onboarding = FileJob::load_onboarding(&canonical).unwrap();
+    let onboarding = super::codec::StoredOnboarding::try_from(OnboardingFile(&canonical)).unwrap();
     assert_eq!(onboarding.agent_id, "claude");
     assert!(onboarding.setup_started);
     assert!(canonical.is_file());
@@ -632,7 +632,11 @@ fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ro
 
     let mut updated = onboarding.clone();
     updated.paused = true;
-    FileJob::save_onboarding(&canonical, &updated).unwrap();
+    <()>::try_from(OnboardingSave {
+        path: &canonical,
+        onboarding: &updated,
+    })
+    .unwrap();
 
     let stored =
         super::codec::StoredSessionPreferences::try_from(fs::read(&canonical).unwrap().as_slice())

@@ -6,6 +6,10 @@ use vmux_ecs::{
 };
 
 use commands::CommandsPlugin;
+#[cfg(test)]
+use filters::FilteredGroups;
+pub(crate) use filters::InboxGroups;
+use filters::ManagerProjection;
 use input::InputPlugin;
 use projection::{Membership, ProjectionPlugin};
 
@@ -168,14 +172,17 @@ fn attach(
 #[derive(Clone, Copy)]
 pub(crate) struct ManagerFilterOps<'a>(pub(crate) &'a [SessionFilter]);
 
-impl ManagerFilterOps<'_> {
-    pub(crate) fn from_catalog(
-        stages: &[StageSummary],
-        sessions: &[SessionSummary],
-        search: &str,
-    ) -> Vec<StageGroup> {
+pub(crate) struct CatalogGroups<'a> {
+    pub(crate) stages: &'a [StageSummary],
+    pub(crate) sessions: &'a [SessionSummary],
+    pub(crate) search: &'a str,
+}
+
+impl From<CatalogGroups<'_>> for Vec<StageGroup> {
+    fn from(input: CatalogGroups<'_>) -> Self {
         let now = vmux_ecs::UnixMillis::now().0;
-        let mut groups = stages
+        let mut groups = input
+            .stages
             .iter()
             .cloned()
             .map(|stage| StageGroup {
@@ -183,11 +190,11 @@ impl ManagerFilterOps<'_> {
                 sessions: Vec::new(),
             })
             .collect::<Vec<_>>();
-        for session in sessions {
-            if !SessionSummaryProjection::matches(session, search) {
+        for session in input.sessions {
+            if !SessionSummaryProjection::matches(session, input.search) {
                 continue;
             }
-            if SessionSummaryProjection::is_stale(session, stages, now) {
+            if SessionSummaryProjection::is_stale(session, input.stages, now) {
                 let stale_index = match groups.iter().position(|group| group.stage.id == "stale") {
                     Some(index) => index,
                     None => {
@@ -233,8 +240,15 @@ impl ManagerFilterOps<'_> {
         }
         groups
     }
+}
 
-    pub(super) fn archived(sessions: &[SessionSummary], search: &str) -> Vec<StageGroup> {
+pub(super) struct ArchivedGroups<'a> {
+    pub(super) sessions: &'a [SessionSummary],
+    pub(super) search: &'a str,
+}
+
+impl From<ArchivedGroups<'_>> for Vec<StageGroup> {
+    fn from(input: ArchivedGroups<'_>) -> Self {
         vec![StageGroup {
             stage: StageSummary {
                 id: "archived".into(),
@@ -242,9 +256,10 @@ impl ManagerFilterOps<'_> {
                 order: u32::MAX,
                 terminal: true,
             },
-            sessions: sessions
+            sessions: input
+                .sessions
                 .iter()
-                .filter(|session| SessionSummaryProjection::matches(session, search))
+                .filter(|session| SessionSummaryProjection::matches(session, input.search))
                 .cloned()
                 .collect(),
         }]

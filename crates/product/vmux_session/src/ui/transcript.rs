@@ -1,4 +1,4 @@
-use super::conversation::{Keys, Turn};
+use super::conversation::{AssignedTurns, Excerpt, GroupedTurns, Keys};
 use super::state::Chat;
 use crate::{Failure, FailureKind};
 use dioxus::prelude::*;
@@ -12,6 +12,7 @@ use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::hooks::use_ui_state;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::scroll::{ScrollIntoView, StickySections};
+use vmux_ui::transport::HostEffect;
 
 mod jump_rail;
 mod queued;
@@ -84,7 +85,9 @@ pub(super) fn ChatTranscript(
     chat: Chat,
     #[props(default)] reserve_details_toggle: bool,
 ) -> Element {
-    use_hook(StickySections::install);
+    use_hook(|| {
+        let _ = bool::from(HostEffect::from(StickySections::default()));
+    });
     let section_keys = use_hook(|| Rc::new(RefCell::new(Keys::default())));
     let mut scroll_container = chat.transcript.scroll_container;
     let at_bottom = chat.transcript.at_bottom;
@@ -137,14 +140,21 @@ pub(super) fn ChatTranscript(
     let setup_prompt = ((setup || (chat.setup_busy)()) && items.is_empty())
         .then_some(first_queued)
         .flatten();
-    let mut turns = Turn::group(items, loaded_start as usize);
-    section_keys.borrow_mut().assign(&mut turns);
+    let mut turns = Vec::from(GroupedTurns {
+        items,
+        loaded_start: loaded_start as usize,
+    });
+    let () = AssignedTurns {
+        keys: &mut section_keys.borrow_mut(),
+        turns: &mut turns,
+    }
+    .into();
     let turn_anchors: Vec<TurnAnchor> = turns
         .iter()
         .enumerate()
         .filter_map(|(turn_index, turn)| {
-            let excerpt = turn.prompt()?;
-            let label = excerpt.label();
+            let excerpt = Excerpt::try_from(turn).ok()?;
+            let label = String::from(&excerpt);
             (!label.is_empty()).then_some(TurnAnchor {
                 turn_index,
                 target: excerpt.target,
@@ -153,8 +163,7 @@ pub(super) fn ChatTranscript(
         })
         .collect();
     let has_turns = !transcript_loading && !turns.is_empty();
-    let awaiting_first_reply =
-        has_turns && streaming && turns.last().is_some_and(|turn| turn.awaiting_assistant());
+    let awaiting_first_reply = has_turns && streaming && turns.last().is_some_and(bool::from);
     let show_error_reply = !setup && status == "errored" && !error.is_empty();
     let install_detail = if error.is_empty() {
         translate("agent-preparing")

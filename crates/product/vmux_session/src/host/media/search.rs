@@ -44,7 +44,7 @@ impl From<ComposerFileQuery> for ChatMediaEntries {
             let mime_type = if item.is_dir {
                 String::new()
             } else {
-                super::AttachmentMedia(&path).mime()
+                String::from(super::AttachmentMedia(&path))
             };
             entries.push(ChatMediaEntry {
                 path: path.to_string_lossy().into_owned(),

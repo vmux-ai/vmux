@@ -9,8 +9,8 @@ pub(crate) enum ResumeMenuState {
     Results,
 }
 
-impl ResumeMenuState {
-    pub(crate) fn resolve(active: bool, loading: bool, query: &str, result_count: usize) -> Self {
+impl From<(bool, bool, &str, usize)> for ResumeMenuState {
+    fn from((active, loading, query, result_count): (bool, bool, &str, usize)) -> Self {
         if !active || loading {
             Self::Loading
         } else if result_count == 0 && !query.trim().is_empty() {
@@ -23,15 +23,14 @@ impl ResumeMenuState {
     }
 }
 
-pub(crate) struct ImportedMessages(u32);
+pub(crate) struct ImportedMessages {
+    pub(crate) count: u32,
+    pub(crate) index: usize,
+}
 
-impl ImportedMessages {
-    pub(crate) fn new(count: u32) -> Self {
-        Self(count)
-    }
-
-    pub(crate) fn boundary(&self, message_index: usize) -> bool {
-        self.0 != 0 && message_index + 1 == self.0 as usize
+impl From<ImportedMessages> for bool {
+    fn from(input: ImportedMessages) -> Self {
+        input.count != 0 && input.index + 1 == input.count as usize
     }
 }
 
@@ -42,33 +41,32 @@ mod tests {
     #[test]
     fn resume_menu_distinguishes_loading_from_loaded_empty() {
         assert_eq!(
-            ResumeMenuState::resolve(false, false, "", 0),
+            ResumeMenuState::from((false, false, "", 0)),
             ResumeMenuState::Loading
         );
         assert_eq!(
-            ResumeMenuState::resolve(true, true, "", 0),
+            ResumeMenuState::from((true, true, "", 0)),
             ResumeMenuState::Loading
         );
         assert_eq!(
-            ResumeMenuState::resolve(true, false, "", 0),
+            ResumeMenuState::from((true, false, "", 0)),
             ResumeMenuState::Empty
         );
         assert_eq!(
-            ResumeMenuState::resolve(true, false, "missing", 0),
+            ResumeMenuState::from((true, false, "missing", 0)),
             ResumeMenuState::NoMatch
         );
         assert_eq!(
-            ResumeMenuState::resolve(true, false, "match", 1),
+            ResumeMenuState::from((true, false, "match", 1)),
             ResumeMenuState::Results
         );
     }
 
     #[test]
     fn handoff_divider_appears_after_last_imported_message() {
-        let imported = ImportedMessages::new(2);
-        assert!(!imported.boundary(0));
-        assert!(imported.boundary(1));
-        assert!(!imported.boundary(2));
-        assert!(!ImportedMessages::new(0).boundary(0));
+        assert!(!bool::from(ImportedMessages { count: 2, index: 0 }));
+        assert!(bool::from(ImportedMessages { count: 2, index: 1 }));
+        assert!(!bool::from(ImportedMessages { count: 2, index: 2 }));
+        assert!(!bool::from(ImportedMessages { count: 0, index: 0 }));
     }
 }

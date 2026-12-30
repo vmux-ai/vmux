@@ -178,11 +178,21 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
             ],
         )"#,
     )];
-    let expanded = WorkflowPrompt::expand_slash(manifests.iter(), "/note keep quotes").unwrap();
+    let expanded = String::try_from(WorkflowPrompt {
+        manifests: manifests.iter(),
+        raw: "/note keep quotes",
+    })
+    .unwrap();
     assert!(expanded.contains("Read and save."));
     assert!(expanded.contains("browser_read_page, write_knowledge"));
     assert!(expanded.contains("keep quotes"));
-    assert!(WorkflowPrompt::expand_slash(manifests.iter(), "/unknown").is_none());
+    assert!(
+        String::try_from(WorkflowPrompt {
+            manifests: manifests.iter(),
+            raw: "/unknown",
+        })
+        .is_err()
+    );
 }
 
 #[test]

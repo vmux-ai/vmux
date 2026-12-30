@@ -68,7 +68,7 @@ impl From<(&StageSummary, &[SessionSummary])> for StageGroupPresentation {
             }
         }
         Self {
-            dot: StageVisual::for_id(&stage.id).dot,
+            dot: StageVisual::from(stage.id.as_str()).dot,
             archivable,
             restorable,
         }
@@ -90,20 +90,6 @@ impl From<&SessionSummary> for ArchiveTarget {
     }
 }
 
-impl ArchiveTarget {
-    pub fn from_sessions(sessions: &[SessionSummary]) -> Vec<Self> {
-        let mut targets = Vec::with_capacity(sessions.len());
-        for session in sessions {
-            targets.push(Self::from(session));
-        }
-        targets
-    }
-
-    pub fn all_archived(targets: &[Self]) -> bool {
-        !targets.is_empty() && targets.iter().all(|target| target.archived)
-    }
-}
-
 #[derive(Clone, PartialEq)]
 pub(super) struct DeleteTarget {
     pub id: String,
@@ -121,16 +107,6 @@ impl From<&SessionSummary> for DeleteTarget {
             id: session.id.clone(),
             provider,
         }
-    }
-}
-
-impl DeleteTarget {
-    pub fn from_sessions(sessions: &[SessionSummary]) -> Vec<Self> {
-        let mut targets = Vec::with_capacity(sessions.len());
-        for session in sessions {
-            targets.push(Self::from(session));
-        }
-        targets
     }
 }
 
@@ -273,10 +249,10 @@ impl
             archived: session.archived_at > 0,
             runtime: RuntimeVisual::from(session.runtime.as_str()),
             agent: AgentPresentation::from(session),
-            stage_dot: StageVisual::for_id(stage).dot,
+            stage_dot: StageVisual::from(stage).dot,
             title: summary.title,
             preview: summary.preview,
-            compact_id: SessionIdentity::new(&session.sid).compact(),
+            compact_id: String::from(SessionIdentity(&session.sid)),
             updated,
         }
     }
@@ -287,8 +263,8 @@ pub(super) struct StageVisual {
     pub dot: &'static str,
 }
 
-impl StageVisual {
-    pub fn for_id(id: &str) -> Self {
+impl From<&str> for StageVisual {
+    fn from(id: &str) -> Self {
         let dot = match id {
             "in_progress" => "bg-warning",
             "stale" => "bg-muted-foreground/55",
@@ -335,22 +311,16 @@ impl From<&str> for RuntimeVisual {
     }
 }
 
-pub(super) struct SessionIdentity<'a>(&'a str);
+pub(super) struct SessionIdentity<'a>(pub(super) &'a str);
 
-impl<'a> SessionIdentity<'a> {
-    pub fn new(id: &'a str) -> Self {
-        Self(id)
-    }
-
-    pub fn compact(&self) -> String {
-        let characters = self.0.chars().collect::<Vec<_>>();
+impl From<SessionIdentity<'_>> for String {
+    fn from(identity: SessionIdentity<'_>) -> Self {
+        let characters = identity.0.chars().collect::<Vec<_>>();
         if characters.len() <= 13 {
-            return self.0.to_string();
+            return identity.0.to_string();
         }
-        let start = characters[..6].iter().collect::<String>();
-        let end = characters[characters.len() - 4..]
-            .iter()
-            .collect::<String>();
+        let start = characters[..6].iter().collect::<Self>();
+        let end = characters[characters.len() - 4..].iter().collect::<Self>();
         format!("{start}…{end}")
     }
 }

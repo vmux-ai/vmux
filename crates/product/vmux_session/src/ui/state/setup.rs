@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::{send, use_selector, use_versioned_effect};
 
 use super::Chat;
@@ -102,7 +103,7 @@ pub(super) fn use_chat_effects(chat: Chat) {
         },
         move |focus| {
             if focus {
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             }
         },
     );
@@ -111,7 +112,7 @@ pub(super) fn use_chat_effects(chat: Chat) {
             let effect = root.read().prompt_focus?;
             Some((effect.revision, ()))
         },
-        move |()| PromptFocus::end(PROMPT_INPUT_ID),
+        move |()| FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request(),
     );
     use_effect(move || {
         let native_authentication_pending = chat.snapshot.value.read().authentication_pending
@@ -123,7 +124,7 @@ pub(super) fn use_chat_effects(chat: Chat) {
             requested.set(false);
         }
     });
-    use_effect(move || PromptFocus::end(PROMPT_INPUT_ID));
+    use_effect(move || FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request());
     use_effect(move || {
         let _ = chat.root.read().transcript_revision;
         let _ = (chat.status)();

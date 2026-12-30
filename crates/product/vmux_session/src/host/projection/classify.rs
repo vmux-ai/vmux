@@ -5,96 +5,98 @@ use vmux_ui::LanguageIconPath;
 use super::kind::ToolDescriptor;
 use super::paths::ToolArgumentPaths;
 
+#[derive(Clone, Copy)]
 pub(super) struct ToolClassification<'a> {
     pub(super) kind: Option<ToolKind>,
     pub(super) name: &'a str,
     pub(super) args: &'a str,
 }
 
-impl ToolClassification<'_> {
-    pub(super) fn tool_kind(&self) -> ChatToolKind {
-        match self.kind {
+impl From<ToolClassification<'_>> for ChatToolKind {
+    fn from(classification: ToolClassification<'_>) -> Self {
+        match classification.kind {
             Some(ToolKind::Think)
-                if ChatToolKind::from(ToolDescriptor {
-                    name: self.name,
+                if Self::from(ToolDescriptor {
+                    name: classification.name,
                     args: "",
-                }) == ChatToolKind::Guardian =>
+                }) == Self::Guardian =>
             {
-                ChatToolKind::Guardian
+                Self::Guardian
             }
             Some(ToolKind::Read) => {
-                if ToolArgumentPaths(self.args).reads_skill() {
-                    ChatToolKind::ReadSkill
+                if bool::from(ToolArgumentPaths(classification.args)) {
+                    Self::ReadSkill
                 } else {
-                    ChatToolKind::ReadFile
+                    Self::ReadFile
                 }
             }
-            Some(ToolKind::Edit | ToolKind::Delete | ToolKind::Move) => ChatToolKind::WriteFile,
-            Some(ToolKind::Search) => ChatToolKind::Search,
-            Some(ToolKind::Execute) => ChatToolKind::Command,
-            Some(ToolKind::Fetch) => ChatToolKind::Browser,
-            Some(ToolKind::Think | ToolKind::SwitchMode) => ChatToolKind::Other,
-            _ => ChatToolKind::from(ToolDescriptor {
-                name: self.name,
-                args: self.args,
+            Some(ToolKind::Edit | ToolKind::Delete | ToolKind::Move) => Self::WriteFile,
+            Some(ToolKind::Search) => Self::Search,
+            Some(ToolKind::Execute) => Self::Command,
+            Some(ToolKind::Fetch) => Self::Browser,
+            Some(ToolKind::Think | ToolKind::SwitchMode) => Self::Other,
+            _ => Self::from(ToolDescriptor {
+                name: classification.name,
+                args: classification.args,
             }),
         }
     }
+}
 
-    pub(super) fn activity(&self) -> ChatActivityKind {
-        self.kind
-            .and_then(|kind| self.classified_activity(kind))
-            .unwrap_or_else(|| self.inferred_activity())
-    }
-
-    fn classified_activity(&self, kind: ToolKind) -> Option<ChatActivityKind> {
-        Some(match kind {
-            ToolKind::Read => ChatActivityKind::ReadFile,
-            ToolKind::Edit | ToolKind::Delete | ToolKind::Move => ChatActivityKind::WriteFile,
-            ToolKind::Search => ChatActivityKind::Search,
-            ToolKind::Execute => ChatActivityKind::Command,
-            ToolKind::Think
-                if ChatToolKind::from(ToolDescriptor {
-                    name: self.name,
-                    args: "",
-                }) == ChatToolKind::Guardian =>
-            {
-                ChatActivityKind::Guardian
+impl From<ToolClassification<'_>> for ChatActivityKind {
+    fn from(classification: ToolClassification<'_>) -> Self {
+        if let Some(kind) = classification.kind {
+            let classified = match kind {
+                ToolKind::Read => Some(Self::ReadFile),
+                ToolKind::Edit | ToolKind::Delete | ToolKind::Move => Some(Self::WriteFile),
+                ToolKind::Search => Some(Self::Search),
+                ToolKind::Execute => Some(Self::Command),
+                ToolKind::Think
+                    if ChatToolKind::from(ToolDescriptor {
+                        name: classification.name,
+                        args: "",
+                    }) == ChatToolKind::Guardian =>
+                {
+                    Some(Self::Guardian)
+                }
+                ToolKind::Think => Some(Self::Thinking),
+                ToolKind::Fetch => Some(Self::Browser),
+                _ => None,
+            };
+            if let Some(activity) = classified {
+                return activity;
             }
-            ToolKind::Think => ChatActivityKind::Thinking,
-            ToolKind::Fetch => ChatActivityKind::Browser,
-            _ => return None,
-        })
-    }
-
-    fn inferred_activity(&self) -> ChatActivityKind {
-        if let Some(path) = ToolArgumentPaths(self.args)
-            .file_path()
-            .and_then(|path| LanguageIconPath::from_hint(&path))
-        {
-            return ChatActivityKind::Language(path);
         }
-        if let Some(path) = LanguageIconPath::from_text(self.name)
-            .or_else(|| LanguageIconPath::from_text(self.args))
+        if let Some(path) = String::try_from(ToolArgumentPaths(classification.args))
+            .ok()
+            .and_then(|path| LanguageIconPath::try_from(path.as_str()).ok())
         {
-            return ChatActivityKind::Language(path);
+            return Self::Language(String::from(path));
+        }
+        if let Some(path) = classification
+            .name
+            .split_whitespace()
+            .chain(classification.args.split_whitespace())
+            .find_map(|token| LanguageIconPath::try_from(token).ok())
+        {
+            return Self::Language(String::from(path));
         }
         match ChatToolKind::from(ToolDescriptor {
-            name: self.name,
-            args: self.args,
+            name: classification.name,
+            args: classification.args,
         }) {
-            ChatToolKind::Guardian => ChatActivityKind::Guardian,
-            ChatToolKind::ReadFile | ChatToolKind::ReadSkill => ChatActivityKind::ReadFile,
-            ChatToolKind::WriteFile => ChatActivityKind::WriteFile,
-            ChatToolKind::Layout => ChatActivityKind::Layout,
-            ChatToolKind::Worktree => ChatActivityKind::Worktree,
-            ChatToolKind::Image => ChatActivityKind::Image,
-            ChatToolKind::Screenshot => ChatActivityKind::Screenshot,
-            ChatToolKind::OpenPage => ChatActivityKind::OpenPage,
-            ChatToolKind::Browser => ChatActivityKind::Browser,
-            ChatToolKind::Search => ChatActivityKind::Search,
-            ChatToolKind::Command => ChatActivityKind::Command,
-            ChatToolKind::Other => ChatActivityKind::Tool,
+            ChatToolKind::Guardian => Self::Guardian,
+            ChatToolKind::ReadFile | ChatToolKind::ReadSkill => Self::ReadFile,
+            ChatToolKind::WriteFile => Self::WriteFile,
+            ChatToolKind::Layout => Self::Layout,
+            ChatToolKind::Worktree => Self::Worktree,
+            ChatToolKind::Image => Self::Image,
+            ChatToolKind::Screenshot => Self::Screenshot,
+            ChatToolKind::OpenPage => Self::OpenPage,
+            ChatToolKind::Browser => Self::Browser,
+            ChatToolKind::Search => Self::Search,
+            ChatToolKind::Command => Self::Command,
+            ChatToolKind::Other => Self::Tool,
         }
     }
 }

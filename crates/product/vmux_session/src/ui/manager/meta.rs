@@ -81,7 +81,7 @@ fn SessionProperties(
                     }
                 } else {
                     div { class: "flex min-w-0 items-center gap-2 text-[10px] text-foreground/75",
-                        span { class: "size-1.5 shrink-0 rounded-full {StageVisual::for_id(&session.stage).dot}" }
+                        span { class: "size-1.5 shrink-0 rounded-full {StageVisual::from(session.stage.as_str()).dot}" }
                         span { class: "truncate", {translate_humanized(&session.stage)} }
                     }
                 }
@@ -187,7 +187,7 @@ pub(super) fn StagePicker(
     stages: Vec<StageSummary>,
 ) -> Element {
     let mut open = use_signal(|| false);
-    let stage_dot = StageVisual::for_id(&selected).dot;
+    let stage_dot = StageVisual::from(selected.as_str()).dot;
     let selected_name = stages
         .iter()
         .find(|stage| stage.id == selected)
@@ -232,7 +232,7 @@ fn StagePickerOption(
 ) -> Element {
     let selected = stage.id == selected_id;
     let stage_id = stage.id.clone();
-    let dot = StageVisual::for_id(&stage.id).dot;
+    let dot = StageVisual::from(stage.id.as_str()).dot;
     let name = translate_humanized(&stage.name);
     rsx! {
         button {

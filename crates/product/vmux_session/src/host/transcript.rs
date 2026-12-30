@@ -9,7 +9,8 @@ use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget}
 use vmux_api::session::{EventId, Message as SessionMessage};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
-use super::group::ChatMessages;
+use super::TranscriptPage;
+use super::group::{ChatMessages, TailWithPrompt};
 use super::presentation::ChatPresentation;
 #[cfg(test)]
 use crate::event::ChatItem;
@@ -289,23 +290,25 @@ impl From<ChatProjectionInput<'_>> for ChatProjection {
             event_ids,
         } = input;
         let durations = turn_meta.map_or(&[][..], |m| m.durations.as_slice());
-        let messages = ChatMessages::new(
-            imported_messages,
-            messages,
+        let messages = ChatMessages {
+            imported: imported_messages,
+            live: messages,
             message_times,
             durations,
-            matches!(state, RunState::Streaming | RunState::AwaitingApproval),
-        )
-        .with_event_ids(event_ids);
+            running: matches!(state, RunState::Streaming | RunState::AwaitingApproval),
+            event_ids,
+        };
         let min = CHAT_INITIAL_ITEM_LIMIT as usize;
         let limit = match viewport {
-            Some(v) if !v.following => messages
-                .item_count()
+            Some(v) if !v.following => usize::from(&messages)
                 .saturating_sub(v.loaded_start as usize)
                 .max(min),
             _ => min,
         };
-        let page = messages.tail_with_prompt(limit);
+        let page = TranscriptPage::from(TailWithPrompt {
+            messages: &messages,
+            limit,
+        });
         let user = user_profile.cloned().unwrap_or_else(Profile::user);
         let mut snapshot = ChatSnapshot {
             status: state.as_ref().to_string(),
@@ -336,9 +339,10 @@ impl From<ChatProjectionInput<'_>> for ChatProjection {
             handoff_source: imported.map_or_else(String::new, |i| i.source_agent.clone()),
             handoff_truncated: imported.is_some_and(|i| i.truncated),
             handoff_message_count: imported.map_or(0, |_| {
-                u32::try_from(
-                    ChatMessages::new(imported_messages, &[], &[], &[], false).item_count(),
-                )
+                u32::try_from(usize::from(&ChatMessages {
+                    imported: imported_messages,
+                    ..ChatMessages::default()
+                }))
                 .unwrap_or(u32::MAX)
             }),
             choice_question: choice.map_or_else(String::new, |c| c.question.clone()),
@@ -347,13 +351,17 @@ impl From<ChatProjectionInput<'_>> for ChatProjection {
             paused: queue.paused,
             ..Default::default()
         };
-        ChatPresentation::apply(&mut snapshot, page.items.is_empty());
+        let () = ChatPresentation {
+            snapshot: &mut snapshot,
+            transcript_empty: page.items.is_empty(),
+        }
+        .into();
         Self {
             snapshot,
             transcript: TranscriptTail {
                 items: page.items,
-                start: u32::try_from(page.start).unwrap_or(u32::MAX),
-                total: u32::try_from(page.total).unwrap_or(u32::MAX),
+                start: page.start,
+                total: page.total,
             },
         }
     }

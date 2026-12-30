@@ -189,7 +189,7 @@ fn move_list(
             },
         ),
     );
-    if let Some(menu) = list.composer_menu(selection.index) {
+    if let Ok(menu) = ActiveComposerMenu::try_from((&list, selection.index)) {
         commands.entity(caller).insert(menu);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
@@ -233,7 +233,7 @@ fn select_list(
             },
         ),
     );
-    if let Some(menu) = list.composer_menu(selection.index) {
+    if let Ok(menu) = ActiveComposerMenu::try_from((&list, selection.index)) {
         commands.entity(webview).insert(menu);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(

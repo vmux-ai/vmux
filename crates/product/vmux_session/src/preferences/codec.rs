@@ -138,8 +138,10 @@ pub(crate) enum Content {
 
 impl Content {
     pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
+}
 
-    pub(crate) fn from_store(kind: Kind, store: StoredSessionPreferences) -> Self {
+impl From<(Kind, StoredSessionPreferences)> for Content {
+    fn from((kind, store): (Kind, StoredSessionPreferences)) -> Self {
         match kind {
             Kind::Models => Self::Models(store.models),
             Kind::Modes => Self::Modes(store.modes),

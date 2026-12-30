@@ -18,6 +18,7 @@ use vmux_ui::components::composer::{
 };
 use vmux_ui::components::composer_bar::{ComposerBar, ComposerChip, ComposerChipVisual};
 use vmux_ui::components::mcp_menu::McpMenu;
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
@@ -55,7 +56,7 @@ pub(super) fn ChatDock(chat: Chat) -> Element {
                             connectors_url: Some("vmux://tools/connectors".to_string()),
                             on_toggle_session: move |id| {
                                 let _ = send(&ToggleSessionMcpServer { id });
-                                PromptFocus::end(PROMPT_INPUT_ID);
+                                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
                             },
                             on_select: move |index| {
                                 let _ = send(&ChatListChooseRequest {
@@ -157,7 +158,7 @@ fn ChatComposer(chat: Chat) -> Element {
             action_title,
             action_enabled,
             on_input: move |value| chat.edit_draft.call(value),
-            on_keydown: move |event| keys.on_prompt_keydown(event),
+            on_keydown: move |event| keys.on_prompt_keydown.call(event),
             on_paste: move |_| {
                 let _ = send(&ChatPasteMedia);
             },
@@ -238,7 +239,7 @@ fn ComposerFooter(chat: Chat) -> Element {
             };
             let open = EventHandler::new(move |()| {
                 chat.edit_draft.call("/model ".to_string());
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             });
             Some(ComposerChip {
                 label,
@@ -279,7 +280,7 @@ fn ComposerFooter(chat: Chat) -> Element {
                     menu: Some(ChatComposerMenuKind::Effort),
                     index: 0,
                 });
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             });
             Some(ComposerChip {
                 label,
@@ -323,7 +324,7 @@ fn ComposerFooter(chat: Chat) -> Element {
                     menu: Some(ChatComposerMenuKind::Permission),
                     index: selected as u32,
                 });
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             });
             Some(ComposerChip {
                 label,

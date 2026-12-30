@@ -12,6 +12,7 @@ use vmux_ui::components::composer_bar::{
 };
 use vmux_ui::components::model_menu::ModelMenu;
 use vmux_ui::components::project_picker::ProjectPick;
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 
 #[component]
@@ -71,7 +72,7 @@ impl From<Chat> for ChatMenuSet {
                     agent_key: agent_key.clone(),
                     level,
                 });
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             }),
         };
         let permission_state = chat.mode.read().clone();
@@ -80,7 +81,7 @@ impl From<Chat> for ChatMenuSet {
             current_mode_id: permission_state.current_mode_id,
             on_select: EventHandler::new(move |mode: AcpModeOption| {
                 let _ = send(&SelectMode { mode_id: mode.id });
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             }),
         };
         let on_pick = |pick: ProjectPick| {
@@ -89,7 +90,7 @@ impl From<Chat> for ChatMenuSet {
                 branch: pick.branch,
                 checkout: pick.checkout,
             });
-            PromptFocus::end(PROMPT_INPUT_ID);
+            FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
         };
         let project = ProjectMenuData {
             projects: context.projects.clone(),
@@ -97,7 +98,7 @@ impl From<Chat> for ChatMenuSet {
             on_pick: EventHandler::new(on_pick),
             on_choose_another: EventHandler::new(move |()| {
                 let _ = send(&ChatSelectWorkspace);
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             }),
         };
         let branches = chat.branches.read().clone();
@@ -119,7 +120,7 @@ impl From<Chat> for ChatMenuSet {
                     editor,
                     browser,
                 });
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             }),
         };
 

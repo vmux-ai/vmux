@@ -285,11 +285,11 @@ impl Default for StickySections {
     }
 }
 
-impl StickySections {
-    pub fn install() {
-        let _ = bool::from(HostEffect::RunScript {
-            script: Self::default().0.to_string(),
-        });
+impl From<StickySections> for HostEffect {
+    fn from(sections: StickySections) -> Self {
+        Self::RunScript {
+            script: sections.0.to_string(),
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 use crate::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use crate::components::composer_bar::{ComposerChip, ComposerChipVisual};
+use crate::focus::FocusClaim;
 use crate::hooks::send;
 use crate::i18n::translate;
 use dioxus::prelude::*;
@@ -58,7 +59,7 @@ impl From<(&CommandPaletteComposer, OpenId)> for ComposerChips {
             },
             on_open: Some(EventHandler::new(move |()| {
                 let _ = send(&CommandPaletteAgentMenuToggleRequest { open_id });
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             })),
             ..ComposerChip::default()
         };
@@ -67,7 +68,7 @@ impl From<(&CommandPaletteComposer, OpenId)> for ComposerChips {
             title: translate("agent-change-model"),
             on_open: Some(EventHandler::new(move |()| {
                 let _ = send(&CommandPaletteModelMenuToggleRequest { open_id });
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             })),
             ..ComposerChip::default()
         });
@@ -76,7 +77,7 @@ impl From<(&CommandPaletteComposer, OpenId)> for ComposerChips {
             title: composer.permission_title.clone(),
             on_open: Some(EventHandler::new(move |()| {
                 let _ = send(&CommandPalettePermissionMenuToggleRequest { open_id });
-                PromptFocus::end(PROMPT_INPUT_ID);
+                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
             })),
             ..ComposerChip::default()
         });

@@ -10,7 +10,7 @@ use vmux_job::{
     JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 
-use super::hydration::AttachmentMedia;
+use super::hydration::{AttachmentMedia, AttachmentThumbnail};
 use super::search::ComposerFileQuery;
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 
@@ -201,7 +201,7 @@ fn submit_list(
                         let mime_type = if is_dir {
                             String::new()
                         } else {
-                            AttachmentMedia(&path).mime()
+                            String::from(AttachmentMedia(&path))
                         };
                         if !is_dir
                             && !mime_type.starts_with("image/")
@@ -341,8 +341,10 @@ fn submit_preview(
                     if source_size > remaining_thumbnail_bytes {
                         continue;
                     }
-                    entry.preview_data_url =
-                        AttachmentMedia(Path::new(&entry.path)).thumbnail_data_url(source_size);
+                    entry.preview_data_url = String::from(AttachmentThumbnail {
+                        path: Path::new(&entry.path),
+                        source_size,
+                    });
                     if !entry.preview_data_url.is_empty() {
                         remaining_thumbnail_bytes =
                             remaining_thumbnail_bytes.saturating_sub(source_size);

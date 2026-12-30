@@ -21,7 +21,7 @@ use vmux_ui::i18n::{translate, translate_humanized};
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::navigation::PageNavigation;
 
-use crate::event::SessionRepositories;
+use crate::event::{ManagerSelectionCleared, SessionRepositories};
 use crate::state::ManagerUiState;
 #[cfg(all(test, feature = "app"))]
 use crate::state::SessionCatalogUiState;
@@ -47,18 +47,30 @@ mod virtual_plan;
 pub fn SessionsManager() -> Element {
     use_theme();
     let ui = use_ui_state::<ManagerUiState>();
-    let controls = SessionControls(ui.state);
-    let filter_picker = SessionFilterPicker::use_state();
+    let controls = use_session_controls(ui.state);
+    let filter_picker = use_filter_picker();
     let optimistic_archived = use_signal(HashMap::<String, bool>::new);
     let optimistic_leaving = use_signal(HashSet::<String>::new);
     let presentation = ui.use_selector(|state| state.clone());
     let mut state = presentation();
     let stage_catalog = use_memo(move || presentation.read().snapshot.stages.clone());
-    let mutations = SessionMutations::new(ui.state, optimistic_archived, optimistic_leaving);
+    let mutations = use_session_mutations(
+        Some(ui.state),
+        Some(optimistic_archived),
+        Some(optimistic_leaving),
+    );
     use_effect(move || {
-        mutations.reconcile(&presentation.read());
+        let () = ReconcileMutations {
+            mutations,
+            snapshot: &presentation.read(),
+        }
+        .into();
     });
-    mutations.apply_optimistic(&mut state);
+    let () = OptimisticPresentation {
+        mutations,
+        presentation: &mut state,
+    }
+    .into();
     let delete_confirm_open = use_signal(|| false);
     let compare_open = use_signal(|| false);
     let dialog_open = use_memo(move || delete_confirm_open() || compare_open());
@@ -124,7 +136,7 @@ pub fn SessionCollection(
 ) -> Element {
     let reactive_stages = stages.clone();
     let stage_catalog = use_memo(use_reactive!(|(reactive_stages,)| reactive_stages.clone()));
-    let mutations = SessionMutations::collection();
+    let mutations = use_session_mutations(None, None, None);
     use_context_provider(|| mutations);
     use_context_provider(|| stage_catalog);
     let repositories = SessionRepositories {
@@ -143,13 +155,19 @@ fn SessionsManagerActions(
     mut compare_open: Signal<bool>,
 ) -> Element {
     let selection = use_context::<SessionSelection>();
-    let selected_sessions = selection.visible(&presentation);
+    let selected_sessions = Vec::from(VisibleSelection {
+        selection,
+        presentation: presentation.as_ref(),
+    });
     let selected_count = selected_sessions.len();
-    let selected_targets = ArchiveTarget::from_sessions(&selected_sessions);
-    let selected_archived = ArchiveTarget::all_archived(&selected_targets);
-    let selected_deletable = DeleteTarget::from_sessions(&selected_sessions);
+    let selected_targets: Vec<ArchiveTarget> =
+        selected_sessions.iter().map(ArchiveTarget::from).collect();
+    let selected_archived =
+        !selected_targets.is_empty() && selected_targets.iter().all(|target| target.archived);
+    let selected_deletable: Vec<DeleteTarget> =
+        selected_sessions.iter().map(DeleteTarget::from).collect();
     let mutations = use_context::<SessionMutations>();
-    let deleted_provider_count = mutations.deleted_provider_count();
+    let deleted_provider_count = usize::from(mutations);
     let mut toolbar = Vec::new();
     toolbar.push(
         ToolbarControl::button(translate("onboarding-setup"), move |_| {
@@ -166,7 +184,7 @@ fn SessionsManagerActions(
     if deleted_provider_count > 0 {
         toolbar.push(
             ToolbarControl::button(translate("sessions-restore-deleted"), move |_| {
-                mutations.restore_deleted()
+                mutations.restore_deleted.call(())
             })
             .icon(LineIcon::RotateCcw),
         );
@@ -182,11 +200,11 @@ fn SessionsManagerActions(
                 }),
                 move |_| {
                     if selected_archived {
-                        mutations.restore(selected_targets.clone());
+                        mutations.restore.call(selected_targets.clone());
                     } else {
-                        mutations.archive(selected_targets.clone());
+                        mutations.archive.call(selected_targets.clone());
                     }
-                    selection.clear();
+                    let _ = send(&ManagerSelectionCleared);
                 },
             )
             .icon(if selected_archived {
@@ -204,8 +222,10 @@ fn SessionsManagerActions(
             );
         }
         toolbar.push(
-            ToolbarControl::button(translate("common-cancel"), move |_| selection.clear())
-                .icon(LineIcon::X),
+            ToolbarControl::button(translate("common-cancel"), move |_| {
+                let _ = send(&ManagerSelectionCleared);
+            })
+            .icon(LineIcon::X),
         );
     }
     for (index, filter) in presentation.filters.iter().enumerate() {
@@ -215,17 +235,23 @@ fn SessionsManagerActions(
                 stages: &presentation.snapshot.stages,
             });
         toolbar.push(
-            ToolbarControl::button(filter.label.clone(), move |_| controls.remove_filter(index))
-                .icon(LineIcon::X)
-                .text(),
+            ToolbarControl::button(filter.label.clone(), move |_| {
+                controls.remove_filter.call(index)
+            })
+            .icon(LineIcon::X)
+            .text(),
         );
     }
-    toolbar.extend(ToolbarControl::board(
-        controls.view(),
+    let mut view_controls = ToolbarControl::view(
+        ManagerView::from(controls),
         translate("sessions-view-list"),
         translate("sessions-view-board"),
-        move |view| controls.set_view(view),
-    ));
+        move |view| controls.set_view.call(view),
+    );
+    if let Some(board) = view_controls.pop() {
+        view_controls.push(board.icon(LineIcon::Columns3));
+    }
+    toolbar.extend(view_controls);
     toolbar.push(
         ToolbarControl::button(translate("common-add"), move |_| {
             PageNavigation::replace("vmux://start/");
@@ -237,10 +263,10 @@ fn SessionsManagerActions(
         PageBreadcrumbs { state: location,
             onintent: move |intent| {
                 let AddressIntent::SessionLocation { value } = intent else { return; };
-                if value == SessionLocationBreadcrumb::ARCHIVED { controls.archived(); }
-                else if value == SessionLocationBreadcrumb::INBOX { controls.select_stage(None); }
-                else { controls.select_stage(Some(value)); }
-                controls.set_query(String::new());
+                if value == SessionLocationBreadcrumb::ARCHIVED { controls.archived.call(()); }
+                else if value == SessionLocationBreadcrumb::INBOX { controls.select_stage.call(None); }
+                else { controls.select_stage.call(Some(value)); }
+                controls.set_query.call(String::new());
             },
         }
         PageToolbar { controls: toolbar }
@@ -254,7 +280,6 @@ fn DeleteSessionsDialog(
     mut delete_confirm_open: Signal<bool>,
     selected_deletable: Vec<DeleteTarget>,
 ) -> Element {
-    let selection = use_context::<SessionSelection>();
     let mutations = use_context::<SessionMutations>();
     rsx! {
         ConfirmDialog {
@@ -264,8 +289,8 @@ fn DeleteSessionsDialog(
             confirm_label: translate("sessions-delete"),
             on_confirm: move |_| {
                 delete_confirm_open.set(false);
-                mutations.cleanup_many(selected_deletable.clone());
-                selection.clear();
+                mutations.cleanup_many.call(selected_deletable.clone());
+                let _ = send(&ManagerSelectionCleared);
             },
             on_cancel: move |_| delete_confirm_open.set(false),
         }
@@ -280,14 +305,15 @@ fn SessionsManagerContent(
     delete_confirm_open: Signal<bool>,
     compare_open: Signal<bool>,
 ) -> Element {
-    let location = SessionLocationBreadcrumb::new(&presentation);
+    let location = SessionLocationBreadcrumb::from(presentation.as_ref());
+    let view = ManagerView::from(controls);
     rsx! {
         WorkspaceLayout {
             search: rsx! { SessionSearch { controls, filter_picker, presentation: Rc::clone(&presentation) } },
             toolbar: rsx! {
                 SessionsManagerActions {
                     controls,
-                    location: location.address(),
+                    location: PageAddress::from(location),
                     presentation: Rc::clone(&presentation),
                     delete_confirm_open,
                     compare_open,
@@ -300,18 +326,18 @@ fn SessionsManagerContent(
                     archived: presentation.selected_archived,
                     archived_count: presentation.archived_count,
                     onselect: move |stage| {
-                        controls.select_stage(stage);
-                        controls.set_query(String::new());
+                        controls.select_stage.call(stage);
+                        controls.set_query.call(String::new());
                     },
                     onarchived: move |_| {
-                        controls.archived();
-                        controls.set_query(String::new());
+                        controls.archived.call(());
+                        controls.set_query.call(String::new());
                     },
                 }
             },
             div {
                 id: "sessions-scroll",
-                class: if controls.view() == ManagerView::List && !presentation.loading && presentation.visible_sessions {
+                class: if view == ManagerView::List && !presentation.loading && presentation.visible_sessions {
                     "flex min-h-0 flex-1 flex-col overflow-hidden"
                 } else {
                     "flex min-h-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]"
@@ -330,8 +356,8 @@ fn SessionsManagerContent(
                 SessionGroups {
                     groups: presentation.groups.clone(),
                     repositories: presentation.repositories.clone(),
-                    view: controls.view(),
-                    scrollable: controls.view() == ManagerView::List,
+                    view,
+                    scrollable: view == ManagerView::List,
                 }
             }
             }
@@ -349,21 +375,49 @@ struct SessionLocationBreadcrumb {
 impl SessionLocationBreadcrumb {
     const INBOX: &str = "inbox";
     const ARCHIVED: &str = "archived";
+}
 
-    fn address(&self) -> PageAddress {
-        PageAddress {
+impl From<SessionLocationBreadcrumb> for PageAddress {
+    fn from(location: SessionLocationBreadcrumb) -> Self {
+        Self {
             fixed: vec![AddressCrumb {
-                entry: Self::option(self.label.clone(), &self.value, self.icon),
-                options: self.options.clone(),
+                entry: AddressOption {
+                    label: location.label,
+                    intent: Some(AddressIntent::SessionLocation {
+                        value: location.value,
+                    }),
+                    icon: Some(location.icon),
+                    ..Default::default()
+                },
+                options: location.options,
                 active: true,
                 ..Default::default()
             }],
             ..Default::default()
         }
     }
+}
 
-    fn new(presentation: &ManagerPresentation) -> Self {
-        let mut options = vec![Self::option(
+impl From<&ManagerPresentation> for SessionLocationBreadcrumb {
+    fn from(presentation: &ManagerPresentation) -> Self {
+        let option = |label: String, value: &str, icon: vmux_api::BuiltinIcon| AddressOption {
+            label,
+            intent: Some(AddressIntent::SessionLocation {
+                value: value.to_string(),
+            }),
+            icon: Some(icon),
+            ..Default::default()
+        };
+        let stage_icon = |stage: &StageSummary| {
+            if stage.terminal {
+                vmux_api::BuiltinIcon::CheckCircle
+            } else if stage.id == "stale" {
+                vmux_api::BuiltinIcon::Clock
+            } else {
+                vmux_api::BuiltinIcon::Activity
+            }
+        };
+        let mut options = vec![option(
             translate("sessions-inbox"),
             Self::INBOX,
             vmux_api::BuiltinIcon::MessagesRound,
@@ -372,14 +426,14 @@ impl SessionLocationBreadcrumb {
             if group.sessions.is_empty() {
                 continue;
             }
-            options.push(Self::option(
+            options.push(option(
                 translate_humanized(&group.stage.name),
                 &group.stage.id,
-                Self::stage_icon(&group.stage),
+                stage_icon(&group.stage),
             ));
         }
         if presentation.archived_count > 0 {
-            options.push(Self::option(
+            options.push(option(
                 translate("common-archived"),
                 Self::ARCHIVED,
                 vmux_api::BuiltinIcon::Archive,
@@ -403,7 +457,7 @@ impl SessionLocationBreadcrumb {
                 label: translate_humanized(&group.stage.name),
                 value: selected.to_string(),
                 options,
-                icon: Self::stage_icon(&group.stage),
+                icon: stage_icon(&group.stage),
             };
         }
         Self {
@@ -412,27 +466,6 @@ impl SessionLocationBreadcrumb {
             options,
             icon: vmux_api::BuiltinIcon::MessagesRound,
         }
-    }
-
-    fn option(label: String, value: &str, icon: vmux_api::BuiltinIcon) -> AddressOption {
-        AddressOption {
-            label,
-            intent: Some(AddressIntent::SessionLocation {
-                value: value.to_string(),
-            }),
-            icon: Some(icon),
-            ..Default::default()
-        }
-    }
-
-    fn stage_icon(stage: &StageSummary) -> vmux_api::BuiltinIcon {
-        if stage.terminal {
-            return vmux_api::BuiltinIcon::CheckCircle;
-        }
-        if stage.id == "stale" {
-            return vmux_api::BuiltinIcon::Clock;
-        }
-        vmux_api::BuiltinIcon::Activity
     }
 }
 
@@ -683,9 +716,9 @@ mod tests {
 
     #[test]
     fn session_identity_preserves_both_ends() {
-        let id = SessionIdentity::new("01a0fc43-68f9-7121-a388-59e1891fdc41");
+        let id = SessionIdentity("01a0fc43-68f9-7121-a388-59e1891fdc41");
 
-        assert_eq!(id.compact(), "01a0fc…dc41");
+        assert_eq!(String::from(id), "01a0fc…dc41");
     }
 
     #[test]
