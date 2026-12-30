@@ -1,7 +1,4 @@
-use crate::host::editor::{Edit, EditReadOnly};
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::FileUiStateWrite;
@@ -12,9 +9,10 @@ use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_feature::settings::{MonospaceFont, SettingsSaveRequest};
 
 use crate::EditorSettings;
-
-use crate::host::editor::{Editor, FileDocumentRevision, FileView};
-use crate::host::file_lifecycle::{EditorFileLoadedSet, FileBuffer};
+use crate::host::editor::{
+    Edit, EditReadOnly, Editor, FileDocumentRevision, FileView, FileViewPath,
+};
+use crate::host::file_lifecycle::{EditorFileLoadedSet, FileBuffer, LoadFailure};
 use crate::host::keymap::KeymapConfig;
 use crate::host::markdown::ParsedNote;
 use crate::host::note::{NoteEditing, NoteRevealLine, NoteSent};
@@ -106,14 +104,12 @@ fn send_initial_meta(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        if let Some((reason, message)) =
-            crate::host::file_lifecycle::LoadFailure::parse(&buffer.language)
-        {
+        if let Some((reason, message)) = LoadFailure::parse(&buffer.language) {
             commands.trigger(FileUiStateWrite::from_event(
                 entity,
                 &FileErrorEvent {
                     message: message.to_string(),
-                    undecodable: reason == crate::host::file_lifecycle::LoadFailure::Undecodable,
+                    undecodable: reason == LoadFailure::Undecodable,
                 },
             ));
         }
@@ -169,9 +165,9 @@ fn render_document(
     let shape = crate::shape::BufferShape::detect(&edit.core.buffer.rope);
     let meta = FileMetaEvent {
         revision: revision.0,
-        path: crate::host::editor::FileViewPath(&file.path).display_path(),
+        path: FileViewPath(&file.path).display_path(),
         abs_path: file.path.to_string_lossy().into_owned(),
-        kind: crate::host::editor::FileViewPath(&file.path).document_kind(),
+        kind: FileViewPath(&file.path).document_kind(),
         language: edit.core.buffer.language.clone(),
         total_lines: LineCount::from(&edit.core.buffer.rope).0 as u32,
         indent: shape.indent,
@@ -365,7 +361,12 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::host::edit::EditMode;
+    use crate::host::edit::buffer::LineStart;
+    use crate::host::edit::document::Carets;
     use crate::host::edit::highlight_cache::HighlightCache;
+    use crate::host::editor::EditorBundle;
+    use crate::host::fold::FoldState;
 
     #[test]
     fn file_view_mode_is_shared_across_editors() {
@@ -428,20 +429,14 @@ mod tests {
             path.clone(),
             "Markdown".into(),
             "one\ntwo\nthree\n",
-            crate::host::edit::EditMode::Normal,
+            EditMode::Normal,
         );
-        core.carets = crate::host::edit::document::Carets::at(
-            crate::host::edit::buffer::LineStart::from((&core.buffer, 2)).0,
-        );
+        core.carets = Carets::at(LineStart::from((&core.buffer, 2)).0);
         let entity = app
             .world_mut()
             .spawn((
                 FileView { path: path.clone() },
-                crate::host::editor::EditorBundle::new(
-                    core,
-                    HighlightCache::new(&path),
-                    crate::host::fold::FoldState::default(),
-                ),
+                EditorBundle::new(core, HighlightCache::new(&path), FoldState::default()),
             ))
             .id();
 

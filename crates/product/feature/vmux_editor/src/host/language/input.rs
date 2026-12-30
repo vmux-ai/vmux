@@ -6,7 +6,9 @@ use bevy_ecs::prelude::*;
 use bevy_time::Real;
 use bevy_time::prelude::*;
 use vmux_contract::event::*;
+use vmux_contract::knowledge::{KnowledgeCompletionRequest, LiveKnowledgeVault};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_feature::command::CommandInvocation;
 use vmux_lsp::Lookup;
 
 use super::{
@@ -14,7 +16,12 @@ use super::{
     EditorFormatSelectionRequest, EditorImplementationRequest, EditorRenameRequest,
     EditorTypeDefinitionRequest, FileRenamePrompt, LspChangeElapsed, LspPosition, WordStartCol,
 };
+use crate::edit::command::{Operator, Target};
+use crate::edit::document::Revision;
 use crate::event::*;
+use crate::host::edit::buffer::WikiPrefix;
+use crate::host::editing::document::{OperatorRequest, SelectOccurrencesRequest};
+use crate::host::editing::effects::PasteRequest;
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::markdown::ParsedNote;
 use crate::lsp::manager::{
@@ -137,9 +144,9 @@ fn request_definition(
 
 fn open_command_palette(
     trigger: On<UiEvent<FileEditorCommandPaletteRequest>>,
-    mut command_invocations: MessageWriter<vmux_feature::command::CommandInvocation>,
+    mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
-    command_invocations.write(vmux_feature::command::CommandInvocation::new(
+    command_invocations.write(CommandInvocation::new(
         trigger.event().page,
         "command_bar_open",
     ));
@@ -190,47 +197,47 @@ fn request_rename_prompt(trigger: On<UiEvent<FileEditorRenameRequest>>, mut comm
 
 fn copy_selection(
     trigger: On<UiEvent<FileEditorCopyRequest>>,
-    documents: Query<&crate::edit::document::Revision>,
+    documents: Query<&Revision>,
     mut commands: Commands,
 ) {
     let Ok(revision) = documents.get(trigger.event().page) else {
         return;
     };
-    commands.trigger(crate::host::editing::document::OperatorRequest {
+    commands.trigger(OperatorRequest {
         entity: trigger.event().page,
         document: Some(revision.identity),
-        operator: crate::edit::command::Operator::Yank,
-        target: crate::edit::command::Target::Selection,
+        operator: Operator::Yank,
+        target: Target::Selection,
         register: None,
     });
 }
 
 fn cut_selection(
     trigger: On<UiEvent<FileEditorCutRequest>>,
-    documents: Query<&crate::edit::document::Revision>,
+    documents: Query<&Revision>,
     mut commands: Commands,
 ) {
     let Ok(revision) = documents.get(trigger.event().page) else {
         return;
     };
-    commands.trigger(crate::host::editing::document::OperatorRequest {
+    commands.trigger(OperatorRequest {
         entity: trigger.event().page,
         document: Some(revision.identity),
-        operator: crate::edit::command::Operator::Delete,
-        target: crate::edit::command::Target::Selection,
+        operator: Operator::Delete,
+        target: Target::Selection,
         register: None,
     });
 }
 
 fn paste(
     trigger: On<UiEvent<FileEditorPasteRequest>>,
-    documents: Query<&crate::edit::document::Revision>,
+    documents: Query<&Revision>,
     mut commands: Commands,
 ) {
     let Ok(revision) = documents.get(trigger.event().page) else {
         return;
     };
-    commands.trigger(crate::host::editing::effects::PasteRequest {
+    commands.trigger(PasteRequest {
         entity: trigger.event().page,
         document: Some(revision.identity),
     });
@@ -238,13 +245,13 @@ fn paste(
 
 fn select_occurrences(
     trigger: On<UiEvent<FileEditorChangeAllOccurrencesRequest>>,
-    documents: Query<&crate::edit::document::Revision>,
+    documents: Query<&Revision>,
     mut commands: Commands,
 ) {
     let Ok(revision) = documents.get(trigger.event().page) else {
         return;
     };
-    commands.trigger(crate::host::editing::document::SelectOccurrencesRequest {
+    commands.trigger(SelectOccurrencesRequest {
         entity: trigger.event().page,
         document: Some(revision.identity),
     });
@@ -370,7 +377,7 @@ fn request_completion(
         Option<&LspSynced>,
         Has<Dirty<LspChangeElapsed>>,
     )>,
-    vaults: Query<&vmux_contract::knowledge::LiveKnowledgeVault>,
+    vaults: Query<&LiveKnowledgeVault>,
     lookup: Lookup,
     mut commands: Commands,
 ) {
@@ -382,12 +389,10 @@ fn request_completion(
     if let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded)
         && edit.core.buffer.path.starts_with(&vault.root)
         && ParsedNote::supports(&edit.core.buffer.path)
-        && let Some((line, replace_from_col, prefix)) = crate::host::edit::buffer::WikiPrefix::from(
-            (edit.core.buffer, edit.core.primary().head),
-        )
-        .0
+        && let Some((line, replace_from_col, prefix)) =
+            WikiPrefix::from((edit.core.buffer, edit.core.primary().head)).0
     {
-        commands.trigger(vmux_contract::knowledge::KnowledgeCompletionRequest {
+        commands.trigger(KnowledgeCompletionRequest {
             entity,
             path: edit.core.buffer.path.clone(),
             prefix,

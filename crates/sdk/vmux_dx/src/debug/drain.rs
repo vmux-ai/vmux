@@ -1,6 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
+use vmux_job::blocking::{BlockingRuntime, Lane};
 
 use super::jobs::{
     AcquiredLock, CleanupFlight, CleanupQueue, Flight, FlightPending, PendingReap, PendingValue,
@@ -154,24 +155,20 @@ fn receive_cleanups(cleanup: Single<&CleanupQueue>, mut commands: Commands) {
 }
 
 fn reap(
-    runtime: Res<vmux_job::blocking::BlockingRuntime>,
+    runtime: Res<BlockingRuntime>,
     wake: Res<JobWake>,
     pending: Query<(Entity, &PendingReap), Without<Reaping>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &pending {
         let state = request.data.clone();
-        if let Ok(task) = runtime.try_spawn(
-            vmux_job::blocking::Lane::Process,
-            Some(wake.0.clone()),
-            move || {
-                let data = state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .take();
-                drop(data);
-            },
-        ) {
+        if let Ok(task) = runtime.try_spawn(Lane::Process, Some(wake.0.clone()), move || {
+            let data = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take();
+            drop(data);
+        }) {
             commands.entity(entity).insert(Reaping(task));
         }
     }

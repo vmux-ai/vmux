@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 use url::Url;
@@ -97,7 +98,7 @@ impl fmt::Display for DeepLinkError {
     }
 }
 
-impl std::error::Error for DeepLinkError {}
+impl Error for DeepLinkError {}
 
 impl DeepLinkIntent {
     pub fn parse(raw: &str, scheme: &str) -> Result<Self, DeepLinkError> {

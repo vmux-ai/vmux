@@ -6,6 +6,7 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::event::DocumentConfigInput;
+use crate::host::editing::document::ReplaceTextRequest;
 use crate::host::editor::{EditReadOnly, Editor, FileDocumentRevision, FileView};
 use crate::host::status::{FileInitialMetaSent, SharedFileViewMode};
 
@@ -89,7 +90,7 @@ fn on_edit(
     if updated == text {
         return;
     }
-    commands.trigger(crate::host::editing::document::ReplaceTextRequest {
+    commands.trigger(ReplaceTextRequest {
         entity,
         document: Some(edit.core.revision.identity),
         text: updated,

@@ -1,4 +1,5 @@
 use std::any::TypeId;
+use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::ops::Deref;
@@ -215,8 +216,8 @@ pub enum TaskFailure {
     Panicked,
 }
 
-impl std::fmt::Display for TaskFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for TaskFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Panicked => formatter.write_str("asynchronous task panicked"),
         }
@@ -402,8 +403,12 @@ fn discard<T: Send + Sync + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::task::Wake;
+    use std::thread;
     use std::time::{Duration, Instant};
 
+    use bevy_tasks::futures_lite::future;
     use bevy_tasks::{TaskPool, TaskPoolBuilder};
 
     use super::*;
@@ -452,7 +457,7 @@ mod tests {
                     return;
                 }
                 assert!(Instant::now() < deadline);
-                std::thread::yield_now();
+                thread::yield_now();
             }
         }
 
@@ -577,9 +582,9 @@ mod tests {
         assert_eq!(fixture.app.world().resource::<Applied>().0, [3]);
     }
 
-    struct Notify(std::sync::mpsc::SyncSender<()>);
+    struct Notify(mpsc::SyncSender<()>);
 
-    impl std::task::Wake for Notify {
+    impl Wake for Notify {
         fn wake(self: Arc<Self>) {
             let _ = self.0.try_send(());
         }
@@ -592,8 +597,8 @@ mod tests {
     #[test]
     fn registration_and_completion_wake_the_consumer_without_an_input_frame() {
         let mut fixture = Fixture::new();
-        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
-        let (wake_tx, wake_rx) = std::sync::mpsc::sync_channel(1);
+        let (release_tx, release_rx) = mpsc::sync_channel(1);
+        let (wake_tx, wake_rx) = mpsc::sync_channel(1);
         let entity = fixture
             .app
             .world_mut()
@@ -634,7 +639,7 @@ mod tests {
     fn binding_a_waker_after_insertion_requests_the_first_collection_pass() {
         let mut fixture = Fixture::new();
         let entity = fixture.start(1);
-        let (wake_tx, wake_rx) = std::sync::mpsc::sync_channel(1);
+        let (wake_tx, wake_rx) = mpsc::sync_channel(1);
         let waker = Waker::from(Arc::new(Notify(wake_tx)));
         waker.wake_by_ref();
         fixture
@@ -651,14 +656,14 @@ mod tests {
         assert_eq!(fixture.app.world().resource::<Applied>().0, [1]);
     }
 
-    struct DropNotice(std::sync::mpsc::SyncSender<()>);
+    struct DropNotice(mpsc::SyncSender<()>);
 
     #[test]
     fn replacing_a_task_with_a_bound_waker_requests_collection_before_polling() {
         let mut fixture = Fixture::new();
         let entity = fixture.start(1);
         fixture.ready(entity);
-        let (wake_tx, wake_rx) = std::sync::mpsc::sync_channel(1);
+        let (wake_tx, wake_rx) = mpsc::sync_channel(1);
         fixture
             .app
             .world_mut()
@@ -687,12 +692,12 @@ mod tests {
     #[test]
     fn removing_a_pending_task_owner_cancels_and_releases_its_future() {
         let mut fixture = Fixture::new();
-        let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
-        let (released_tx, released_rx) = std::sync::mpsc::sync_channel(1);
+        let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let (released_tx, released_rx) = mpsc::sync_channel(1);
         let task = fixture.pool.spawn(async move {
             let _notice = DropNotice(released_tx);
             started_tx.send(()).unwrap();
-            bevy_tasks::futures_lite::future::pending::<u32>().await
+            future::pending::<u32>().await
         });
         let entity = fixture.app.world_mut().spawn(AsyncTask::new(task)).id();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();

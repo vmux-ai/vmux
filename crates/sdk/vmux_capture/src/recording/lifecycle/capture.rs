@@ -16,6 +16,8 @@ use super::{
     StopIntent, StopReceipt, TemporaryOutputs, TerminalOutcome, TimedOut,
 };
 use crate::platform::PlatformCapturePlugin;
+#[cfg(test)]
+use crate::recording::ports::TestOpenBackend;
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
 use crate::recording::{
     GIF_FPS, GIF_MAX_EDGE, RECORDING_BITRATE_BPS, RecordingStartRequest, RecordingStartResponse,
@@ -233,7 +235,7 @@ fn prepare_open(
 #[cfg(test)]
 fn submit_open_test(
     ports: Query<&CapturePorts>,
-    test_backend: Option<Res<crate::recording::ports::TestOpenBackend>>,
+    test_backend: Option<Res<TestOpenBackend>>,
     mut requests: Query<(Entity, &mut PendingOpen)>,
     mut commands: Commands,
 ) {

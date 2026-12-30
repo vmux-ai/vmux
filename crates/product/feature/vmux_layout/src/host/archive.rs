@@ -11,6 +11,7 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{CreatedAt, PageMetadata, PageOpenRequest, UnixMillis};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_feature::settings::SettingsSection;
 
 use super::command::LayoutRequestSet;
 use crate::TabLayoutSpawnRequest;
@@ -67,7 +68,7 @@ impl Plugin for ArchivePlugin {
                 .after(topology::TopologySet)
                 .before(restore::RestoreAdmissionSet),
         );
-        <LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(app.world_mut());
+        <LayoutSettings as SettingsSection>::ensure_in(app.world_mut());
     }
 }
 

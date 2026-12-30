@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_contract::session::Record;
 use vmux_ecs::{CreatedAt, Cwd, Description, EntityTarget, OperationError, OperationState};
 
 use super::{
@@ -281,7 +282,7 @@ fn finish(
         Option<&Children>,
         Has<Session>,
     )>,
-    records: Query<&vmux_ecs::Uuid, With<vmux_contract::session::Record>>,
+    records: Query<&vmux_ecs::Uuid, With<Record>>,
     sources: Query<&Generation, With<Source>>,
     entries: Query<
         (

@@ -1,6 +1,11 @@
 #![allow(non_snake_case)]
 
+use std::collections::HashMap;
+
 use dioxus::prelude::*;
+use vmux_api::session::SessionRoute;
+use vmux_api::space::{ProjectRemoveRequest, ProjectRenameRequest};
+use vmux_contract::event::space::ProjectActivateRequest;
 use vmux_contract::event::{ProjectPickerRequest, ProjectRow, ProjectRowKind};
 use vmux_contract::git_url::ParsedGitUrl;
 use vmux_ui::components::avatar::IdentityOrb;
@@ -9,6 +14,7 @@ use vmux_ui::components::project_picker::ProjectSelectPopup;
 use vmux_ui::components::sheet::SheetSelectorRow;
 use vmux_ui::hooks::{send, use_optimistic_map};
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::event::{
     ActiveSession, ActiveWorkspaceProject, SideSheetProjectPageOpenRequest, TabBoundary,
@@ -143,11 +149,8 @@ impl From<(crate::event::TabBoundaryState, Option<&TabBoundary>)> for ActiveWork
 #[component]
 fn CurrentPagePath(url: String) -> Element {
     if matches!(
-        vmux_api::session::SessionRoute::parse(&url),
-        Some(
-            vmux_api::session::SessionRoute::Session(_)
-                | vmux_api::session::SessionRoute::Provider { .. }
-        )
+        SessionRoute::parse(&url),
+        Some(SessionRoute::Session(_) | SessionRoute::Provider { .. })
     ) {
         return rsx! {};
     }
@@ -208,12 +211,9 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
     let mut renaming = use_signal(|| None::<ProjectRow>);
     let mut name_draft = use_signal(String::new);
     let project_key = pane_id;
-    let optimistic_project = use_optimistic_map(std::collections::HashMap::from([(
-        project_key,
-        root.clone(),
-    )]));
+    let optimistic_project = use_optimistic_map(HashMap::from([(project_key, root.clone())]));
     let branch_key = format!("{pane_id}:{project_dir}");
-    let optimistic_branch = use_optimistic_map(std::collections::HashMap::from([(
+    let optimistic_branch = use_optimistic_map(HashMap::from([(
         branch_key.clone(),
         current_branch.clone(),
     )]));
@@ -258,7 +258,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                             Key::Enter => {
                                 event.prevent_default();
                                 if !name_draft().trim().is_empty() {
-                                    let _ = send(&vmux_api::space::ProjectRenameRequest { id: project.identity.clone(), name: name_draft() });
+                                    let _ = send(&ProjectRenameRequest { id: project.identity.clone(), name: name_draft() });
                                     renaming.set(None);
                                 }
                             }
@@ -309,7 +309,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                                     root.clone(),
                                     project.clone(),
                                 );
-                                if send(&vmux_contract::event::space::ProjectActivateRequest {
+                                if send(&ProjectActivateRequest {
                                     path: project.path,
                                     branch: String::new(),
                                     checkout: String::new(),
@@ -346,7 +346,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                             },
                             on_remove_selected: move |project: ProjectRow| {
                                 choosing.set(false);
-                                let _ = send(&vmux_api::space::ProjectRemoveRequest {
+                                let _ = send(&ProjectRemoveRequest {
                                     id: project.identity,
                                 });
                             },
@@ -403,7 +403,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                                                             observed_branch.clone(),
                                                             branch_name.clone(),
                                                         );
-                                                        if send(&vmux_contract::event::space::ProjectActivateRequest {
+                                                        if send(&ProjectActivateRequest {
                                                             path: project_path.clone(),
                                                             branch: branch_name.clone(),
                                                             checkout: checkout.clone(),
@@ -443,7 +443,7 @@ fn ActiveWorkspaceBranchChoice(
                 span { class: "max-w-24 truncate text-[9px] text-muted-foreground", "{branch.label}" }
             }
             if selected {
-                vmux_ui::icon::LineIconView { icon: vmux_ui::icon::LineIcon::Check, class: "ml-auto size-3.5 shrink-0" }
+                LineIconView { icon: LineIcon::Check, class: "ml-auto size-3.5 shrink-0" }
             }
         }
     }

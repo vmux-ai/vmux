@@ -4,6 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::WorkspaceKind;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, PageArchiveRequest};
+use vmux_ecs::page::ArchiveCaptureRequest;
 use vmux_ecs::{Active, CreatedAt, Order, UnixMillis};
 
 use super::TabArchiveLayout;
@@ -198,7 +199,7 @@ fn on_page(request: On<CapturePage>, intents: Query<&PageCaptureIntent>, mut com
         commands.entity(archive).insert(workspace);
     }
     if let Some(source) = intent.source {
-        commands.trigger(vmux_ecs::page::ArchiveCaptureRequest { archive, source });
+        commands.trigger(ArchiveCaptureRequest { archive, source });
     }
     commands.entity(operation).despawn();
 }

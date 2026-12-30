@@ -1,4 +1,5 @@
 use std::any::TypeId;
+use std::error::Error;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -152,13 +153,11 @@ impl<T: Component, E: fmt::Display + Send + Sync + 'static> fmt::Display for Tas
     }
 }
 
-impl<T: Component, E: std::error::Error + Send + Sync + 'static> std::error::Error
-    for TaskError<T, E>
-{
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl<T: Component, E: Error + Send + Sync + 'static> Error for TaskError<T, E> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         self.error
             .as_ref()
-            .map(|error| error as &(dyn std::error::Error + 'static))
+            .map(|error| error as &(dyn Error + 'static))
     }
 }
 
@@ -230,6 +229,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::mpsc;
     use std::task::Wake;
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use bevy_tasks::TaskPoolBuilder;
@@ -291,7 +291,7 @@ mod tests {
                     return;
                 }
                 assert!(Instant::now() < deadline);
-                std::thread::yield_now();
+                thread::yield_now();
             }
         }
     }

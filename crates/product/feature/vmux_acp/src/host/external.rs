@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_contract::session::history::FileFacts;
 use vmux_contract::session::{
-    AgentFamily, ProviderKind, ProviderSessionId, Session, SessionDuplicate,
+    AgentFamily, OperationReceived, ProviderKind, ProviderSessionId, Session, SessionDuplicate,
 };
 use vmux_ecs::SessionSet;
 use vmux_ecs::watch::{
@@ -56,7 +56,7 @@ impl Plugin for ExternalPlugin {
         ))
         .add_message::<InventoryChanged>()
         .add_message::<ProviderConversationChanged>()
-        .add_message::<vmux_contract::session::OperationReceived>()
+        .add_message::<OperationReceived>()
         .add_systems(
             Update,
             reconcile_targets

@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -79,7 +81,7 @@ impl
         if let Some(source) = source {
             aliases.push((source.requested.clone(), source.request.clone()));
         }
-        let mut snapshot = std::mem::take(&mut state.snapshot);
+        let mut snapshot = mem::take(&mut state.snapshot);
         snapshot.loading = false;
         snapshot.fetching = false;
         snapshot.diff_loading = false;
@@ -197,7 +199,7 @@ fn evict_retained_pages(
         let root = PathIdentity::lexical(&repository.repo_root);
         retained.push((touched.0, entity, root));
     }
-    retained.sort_by_key(|(touched, _, _)| std::cmp::Reverse(*touched));
+    retained.sort_by_key(|(touched, _, _)| Reverse(*touched));
     const CAPACITY: usize = 4;
     let mut roots = Vec::new();
     for (_, entity, root) in retained {

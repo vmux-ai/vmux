@@ -27,6 +27,7 @@ use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
 use std::ffi::OsString;
+use std::io::Cursor;
 
 pub(super) struct AssemblePlugin;
 
@@ -223,7 +224,7 @@ fn title_desktop(
                 continue;
             };
             let result = (|| -> crate::Result<Vec<u8>> {
-                let mut value = plist::Value::from_reader(std::io::Cursor::new(&bytes.0))?;
+                let mut value = plist::Value::from_reader(Cursor::new(&bytes.0))?;
                 let dictionary = value
                     .as_dictionary_mut()
                     .ok_or("Invalid application plist")?;

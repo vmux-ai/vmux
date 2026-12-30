@@ -1,8 +1,12 @@
-use std::sync::mpsc;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, mpsc};
 use std::task::Waker;
+use std::thread;
 use std::time::Duration;
 
 use crate::storage::VaultStorage;
+use crate::storage::keys::{NativeKeyAccess, port};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
@@ -88,11 +92,11 @@ impl VaultWatch {
 
     fn new(watch_wake: Option<Waker>) -> Self {
         let (remote_tx, remote_rx) = mpsc::channel();
-        if let Err(error) = std::thread::Builder::new()
+        if let Err(error) = thread::Builder::new()
             .name("vmux-vault-remote-sync".to_string())
             .spawn(move || {
                 loop {
-                    std::thread::sleep(Self::REMOTE_SYNC_INTERVAL);
+                    thread::sleep(Self::REMOTE_SYNC_INTERVAL);
                     if remote_tx.send(()).is_err() {
                         return;
                     }
@@ -111,7 +115,7 @@ impl VaultWatch {
         if batch.need_rescan || batch.overflow {
             return true;
         }
-        let resolved_root = std::path::PathBuf::from(PathIdentity::resolve(storage.root()));
+        let resolved_root = PathBuf::from(PathIdentity::resolve(storage.root()));
         batch.changes.iter().any(|(path, _)| {
             storage.manages(path)
                 || path
@@ -130,7 +134,7 @@ fn spawn(mut commands: Commands) {
         FileWatch::recursive(storage.root().to_path_buf()),
         super::key::RepositoryDirectory(storage.repository().to_path_buf()),
         super::key::AcceptedStorage(storage),
-        super::key::KeyNamespace(crate::storage::keys::NativeKeyAccess::current()),
+        super::key::KeyNamespace(NativeKeyAccess::current()),
         Generation::<super::key::VaultNamespace>::default(),
         super::key::KeyAdmission::default(),
         Name::new("Vault"),
@@ -197,9 +201,7 @@ fn start_scan(
         keys,
         ingress,
         super::key::AcceptedStorage(storage.0.clone()),
-        super::key::KeyCanceled(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
-            false,
-        ))),
+        super::key::KeyCanceled(Arc::new(AtomicBool::new(false))),
         super::key::KeyPermissions {
             load: false,
             observe: true,
@@ -444,7 +446,7 @@ impl VaultSnapshot {
         load_repositories: bool,
         previous: Self,
     ) -> (Self, crate::storage::VaultStatus) {
-        let keys = crate::storage::keys::port::KeyPortIo(keys).observation();
+        let keys = port::KeyPortIo(keys).observation();
         let status = if load_repositories {
             crate::storage::VaultStatus::current_with_repositories(storage, &keys)
         } else {
@@ -498,12 +500,15 @@ impl VaultSnapshot {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use vmux_ecs::time::Clock;
     use vmux_ecs::time::TimePlugin;
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
     use vmux_test::{Driver, JobWake as TestJobWake};
 
     use super::*;
+    use crate::host::key::VaultNamespace;
 
     struct VaultAutoSyncScenario;
 
@@ -547,7 +552,7 @@ mod tests {
     fn vault_notifications_queue_only_managed_changes() {
         let storage = VaultStorage::current();
         let root = storage.root().to_path_buf();
-        let clock = Clock::fake_at(std::time::Instant::now(), 1_700_000_000_000);
+        let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((
@@ -692,7 +697,7 @@ mod tests {
                     ..Default::default()
                 },
                 VaultAutoSync::default(),
-                Generation::<crate::host::key::VaultNamespace>::default(),
+                Generation::<VaultNamespace>::default(),
             ))
             .id();
         let task = IoTaskPool::get().spawn(async {
@@ -714,7 +719,7 @@ mod tests {
             .id();
 
         Driver(&mut app)
-            .drive_until(std::time::Duration::from_secs(5), |world| {
+            .drive_until(Duration::from_secs(5), |world| {
                 world.get_entity(scan).is_err()
             })
             .unwrap();

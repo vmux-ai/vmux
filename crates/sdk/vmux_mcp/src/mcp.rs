@@ -1,11 +1,15 @@
 use std::collections::BTreeMap;
 #[cfg(feature = "host")]
+use std::error::Error;
+#[cfg(feature = "host")]
 use std::fmt;
 
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_tool::ProviderBinding;
+#[cfg(feature = "host")]
+use vmux_tool::observation::Handler;
 
 pub struct McpToolPlugin;
 
@@ -22,9 +26,7 @@ fn spawn(mut commands: Commands) {
         .spawn(ProviderBinding::new::<crate::Feature>(0))
         .id();
     #[cfg(feature = "host")]
-    commands
-        .entity(provider)
-        .insert(vmux_tool::observation::Handler);
+    commands.entity(provider).insert(Handler);
     #[cfg(not(feature = "host"))]
     let _ = provider;
 }
@@ -82,7 +84,7 @@ impl fmt::Display for McpDocumentError {
 }
 
 #[cfg(feature = "host")]
-impl std::error::Error for McpDocumentError {}
+impl Error for McpDocumentError {}
 
 #[cfg(feature = "host")]
 pub struct ConfigDocument {

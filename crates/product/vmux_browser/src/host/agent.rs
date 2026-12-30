@@ -1,3 +1,6 @@
+use std::cmp::Ordering;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
@@ -35,6 +38,7 @@ pub(crate) use crate::tool::{
 use super::agent_pane::{
     AgentBrowserPaneResolution, AgentBrowserTarget, AgentPaneSyncPlugin, AgentPaneSyncSet,
 };
+use crate::page::attach::NavigationUrlPolicy;
 use crate::targets::{BrowserTarget, BrowserTargetKind};
 use devtools::DevToolsQueriesPlugin;
 use interact::InteractQueriesPlugin;
@@ -171,7 +175,7 @@ fn navigate(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        if !crate::page::attach::NavigationUrlPolicy(request.payload.url.trim()).is_allowed() {
+        if !NavigationUrlPolicy(request.payload.url.trim()).is_allowed() {
             commands.write_message(request.reply.response(AgentCommandResult::Error(
                 "browser_navigate: url scheme is not allowed".to_string(),
             )));
@@ -372,8 +376,8 @@ fn search_history(
     >,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis() as i64);
     for request in requests.read() {
         let query = request.payload.query.trim().to_lowercase();
@@ -408,7 +412,7 @@ fn search_history(
         }
         scored.sort_by(|a, b| {
             b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
+                .unwrap_or(Ordering::Equal)
                 .then_with(|| b.1.cmp(&a.1))
         });
         scored.truncate(limit);

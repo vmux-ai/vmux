@@ -1,11 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
+use crate::core::repository::GitCatalogPage;
 use crate::event::{FileStatus, GitFileStatus};
 
 use super::super::diff::FileDiffRefresh;
@@ -71,7 +73,7 @@ impl Plugin for StatusSchedulerPlugin {
 pub(in crate::host) struct GitStatusRefresh {
     pub(super) revision: u64,
     pub(super) due: Instant,
-    pub(super) wake: Option<std::task::Waker>,
+    pub(super) wake: Option<Waker>,
     pub(super) discover_repository: bool,
 }
 
@@ -177,7 +179,7 @@ impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
                 .iter()
                 .map(|request| request.path.clone())
                 .collect::<Vec<_>>();
-            match crate::core::repository::GitCatalogPage::statuses(&repository.0, &paths) {
+            match GitCatalogPage::statuses(&repository.0, &paths) {
                 Ok(events) => {
                     for (request, mut status) in requests.into_iter().zip(events) {
                         if request.dirty {
@@ -458,6 +460,7 @@ fn submit_requests(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::sync::{Arc, mpsc};
     use std::task::Wake;
 
@@ -479,7 +482,7 @@ mod tests {
             .insert_resource(vmux_ecs::JobWake(Arc::new(TestWake(tx)).into()));
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("sample.rs");
-        std::fs::write(&file, "fn main() {}\n").unwrap();
+        fs::write(&file, "fn main() {}\n").unwrap();
         let entity = app
             .world_mut()
             .spawn((

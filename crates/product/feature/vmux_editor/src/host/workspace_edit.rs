@@ -1,3 +1,6 @@
+use std::path::PathBuf;
+
+use super::editing::document::ReplaceTextRequest;
 use crate::edit::buffer::{LspEditedText, TextBuffer};
 use crate::host::editor::EditReadOnly;
 use crate::host::feedback::EditFailure;
@@ -49,7 +52,7 @@ struct ApplyWorkspaceEdit {
     server: Option<Entity>,
     transport: Option<uuid::Uuid>,
     origin: Option<LspOrigin>,
-    root: std::path::PathBuf,
+    root: PathBuf,
     result: Result<lsp_types::WorkspaceEdit, String>,
 }
 
@@ -158,7 +161,7 @@ fn apply(
                             ));
                             break;
                         };
-                        commands.trigger(super::editing::document::ReplaceTextRequest {
+                        commands.trigger(ReplaceTextRequest {
                             entity,
                             document: Some(row.editor.core.revision.identity),
                             text: document.updated.clone(),

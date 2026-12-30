@@ -1,9 +1,13 @@
+use std::fs;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{EntityTarget, OperationBundle};
 use vmux_profile::mcp_credentials::McpCredentialAccess;
+use vmux_tool::io::ObservationIoPlugin;
 
 use super::super::{McpCatalogServer, McpConfiguredServer, McpServerFacts};
 use super::*;
@@ -38,10 +42,10 @@ impl Fixture {
         let access = credentials.access.clone();
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
+            ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::super::McpConnectionPlugin,
         ));
@@ -199,7 +203,7 @@ impl Fixture {
         while self.app.world().get::<SnapshotContext>(operation).is_some() {
             self.app.update();
             assert!(Instant::now() < deadline, "snapshot did not drain");
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 }
@@ -245,7 +249,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
         .write(&config)
         .unwrap();
     let mcp_path = fixture.store.paths.config_dir().join("mcp.ron");
-    let before = std::fs::read(&mcp_path).unwrap();
+    let before = fs::read(&mcp_path).unwrap();
     let operation = fixture.snapshot();
     fixture
         .app
@@ -288,7 +292,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
             .is_some_and(|version| version.valid)
     );
     assert!(fixture.store.execution.lease().is_some());
-    assert_eq!(std::fs::read(&mcp_path).unwrap(), before);
+    assert_eq!(fs::read(&mcp_path).unwrap(), before);
 }
 
 #[test]
@@ -299,7 +303,7 @@ fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentia
         .write(&config)
         .unwrap();
     let mcp_path = fixture.store.paths.config_dir().join("mcp.ron");
-    let before = std::fs::read(&mcp_path).unwrap();
+    let before = fs::read(&mcp_path).unwrap();
     let blocker = fixture.store.execution.lease().unwrap();
     let operation = fixture.snapshot();
     fixture
@@ -334,7 +338,7 @@ fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentia
     );
     drop(blocker);
     fixture.finish(operation);
-    assert_eq!(std::fs::read(&mcp_path).unwrap(), before);
+    assert_eq!(fs::read(&mcp_path).unwrap(), before);
     assert!(fixture.store.execution.lease().is_some());
     assert_eq!(fixture.access.revision(), 0);
     assert!(
@@ -420,7 +424,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
     ] {
         let mut fixture = Fixture::new();
         let (operation, read, gate) = fixture.blocked_read("https://mcp.linear.app/mcp");
-        let before = std::fs::read(fixture.store.paths.config_dir().join("mcp.ron")).unwrap();
+        let before = fs::read(fixture.store.paths.config_dir().join("mcp.ron")).unwrap();
         fixture
             .app
             .world_mut()
@@ -554,7 +558,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
         assert!(fixture.store.execution.lease().is_some());
         assert!(fixture.access.stable_revision().unwrap().is_multiple_of(2));
         assert_eq!(
-            std::fs::read(fixture.store.paths.config_dir().join("mcp.ron")).unwrap(),
+            fs::read(fixture.store.paths.config_dir().join("mcp.ron")).unwrap(),
             before
         );
         assert!(
@@ -669,9 +673,9 @@ fn snapshot_from_an_old_profile_cannot_replace_current_global_observations() {
 fn failed_manifest_read_drains_without_credential_io_or_authorization() {
     let mut fixture = Fixture::new();
     let config_dir = fixture.store.paths.config_dir().to_path_buf();
-    std::fs::create_dir_all(&config_dir).unwrap();
+    fs::create_dir_all(&config_dir).unwrap();
     let mcp_path = fixture.store.paths.config_dir().join("mcp.ron");
-    std::fs::write(&mcp_path, "(version: 999)\n").unwrap();
+    fs::write(&mcp_path, "(version: 999)\n").unwrap();
     let operation = fixture.snapshot();
     fixture
         .app
@@ -704,10 +708,7 @@ fn failed_manifest_read_drains_without_credential_io_or_authorization() {
             .is_none()
     );
     assert!(fixture.store.execution.lease().is_some());
-    assert_eq!(
-        std::fs::read_to_string(&mcp_path).unwrap(),
-        "(version: 999)\n"
-    );
+    assert_eq!(fs::read_to_string(&mcp_path).unwrap(), "(version: 999)\n");
     assert_eq!(fixture.access.revision(), 0);
 }
 

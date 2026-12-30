@@ -1,4 +1,6 @@
 use std::ffi::OsStr;
+use std::path::PathBuf;
+use std::str;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bevy_app::{App, Update};
@@ -206,7 +208,7 @@ fn sign_binary(
         let entitlements = settings
             .0
             .get("VMUX_HOST_ENTITLEMENTS")
-            .map(std::path::PathBuf::from)
+            .map(PathBuf::from)
             .unwrap_or_else(|| checkout.root.join("packaging/macos/Vmux.entitlements"));
         let namespace = settings
             .0
@@ -291,7 +293,7 @@ fn verify(
                 )?,
             )?;
             let signature_text =
-                String::from_utf8(STANDARD.decode(std::str::from_utf8(&signature.0)?.trim())?)?;
+                String::from_utf8(STANDARD.decode(str::from_utf8(&signature.0)?.trim())?)?;
             let public_key = MinisignPublicKey::try_from(key_text.as_str())?;
             let parsed_signature = MinisignSignature::try_from(signature_text.as_str())?;
             VerifiedMinisign::try_from(MinisignVerification {

@@ -36,9 +36,11 @@ use crate::storage_runtime::jobs::ToolOutput;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
+use std::collections::HashSet;
 use std::ffi::OsString;
-use std::fs::OpenOptions;
-use std::path::PathBuf;
+use std::fs::{OpenOptions, TryLockError};
+use std::path::{Path, PathBuf};
+use std::str;
 use vmux_ecs::{Cwd, JobWake, Ready};
 
 pub(super) struct MeasurePlugin;
@@ -137,7 +139,7 @@ fn collect_usage(
             {
                 continue;
             }
-            let text = match std::str::from_utf8(&output.0.stdout) {
+            let text = match str::from_utf8(&output.0.stdout) {
                 Ok(text) => text,
                 Err(error) => {
                     commands
@@ -150,13 +152,13 @@ fn collect_usage(
             let Ok(capture) = captures.get(receipt) else {
                 continue;
             };
-            let expected_paths: std::collections::HashSet<_> = capture
+            let expected_paths: HashSet<_> = capture
                 .arguments
                 .iter()
                 .skip(1)
                 .map(PathBuf::from)
                 .collect();
-            let mut matched = std::collections::HashSet::new();
+            let mut matched = HashSet::new();
             let mut invalid = false;
             for line in text.lines() {
                 let Some((blocks, path)) = line.split_once('\t') else {
@@ -176,7 +178,7 @@ fn collect_usage(
                     if root.0 != entity
                         || removed
                         || !expected_paths.contains(&cwd.0)
-                        || cwd.0 != std::path::Path::new(path)
+                        || cwd.0 != Path::new(path)
                     {
                         continue;
                     }
@@ -437,8 +439,8 @@ fn locks(
                 Ok(()) => {
                     commands.entity(*profile).insert(Lock(file.clone()));
                 }
-                Err(std::fs::TryLockError::WouldBlock) => {}
-                Err(std::fs::TryLockError::Error(error)) => {
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(error)) => {
                     commands
                         .entity(entity)
                         .insert(Failed(Failure::message(error.to_string())));

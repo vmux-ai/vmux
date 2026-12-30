@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::task::Waker;
+use std::task::{Wake, Waker};
 
 use bevy_app::{App, First, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Res, Resource};
@@ -77,7 +77,7 @@ impl WinitWake {
     }
 }
 
-impl std::task::Wake for WinitWake {
+impl Wake for WinitWake {
     fn wake(self: Arc<Self>) {
         self.now();
     }
@@ -89,7 +89,7 @@ impl std::task::Wake for WinitWake {
 
 struct EventLoopWake(EventLoopProxy<WinitUserEvent>);
 
-impl std::task::Wake for EventLoopWake {
+impl Wake for EventLoopWake {
     fn wake(self: Arc<Self>) {
         let _ = self.0.send_event(WinitUserEvent::WakeUp);
     }

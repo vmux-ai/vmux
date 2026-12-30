@@ -1,4 +1,6 @@
+use std::any;
 use std::collections::VecDeque;
+use std::mem;
 
 use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -245,13 +247,13 @@ fn tap_operations(
     for (target, operation) in &changed {
         let req = TraceRecordRequest {
             boundary: TraceBoundary::ProcessJob,
-            type_name: std::any::type_name::<Operation>().to_string(),
+            type_name: any::type_name::<Operation>().to_string(),
             summary: format!("{target}: {operation:?}"),
             entity: Some(target.entity.to_bits()),
             correlation_id: None,
             producer: "vmux_ecs::Operation".to_string(),
             consumer: "OperationLifecycle".to_string(),
-            byte_size: std::mem::size_of::<Operation>() as u64,
+            byte_size: mem::size_of::<Operation>() as u64,
         };
         writer.record(now, &req);
     }

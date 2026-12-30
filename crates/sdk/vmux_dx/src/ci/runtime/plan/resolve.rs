@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
@@ -121,7 +123,7 @@ fn start(
         };
         if event == "pull_request" {
             let path = match EnvText::try_from((&settings.0, "GITHUB_EVENT_PATH")) {
-                Ok(value) => std::path::PathBuf::from(value.0),
+                Ok(value) => PathBuf::from(value.0),
                 Err(error) => {
                     commands.entity(entity).insert(Completed::from(error));
                     continue;

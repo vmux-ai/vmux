@@ -10,6 +10,7 @@ use vmux_api::command_bar::{
 use vmux_api::open_target::{OpenTarget, PaneDirection};
 use vmux_contract::ContributedCommandChosen;
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
+use vmux_contract::team::User;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_feature::command::{
@@ -106,7 +107,7 @@ fn wake_inline_transition(
 
 fn emit_invocation(
     trigger: On<InvokeCommand>,
-    users: Query<Entity, With<vmux_contract::team::User>>,
+    users: Query<Entity, With<User>>,
     mut invocations: MessageWriter<CommandInvocation>,
 ) {
     let caller = users.single().unwrap_or(Entity::PLACEHOLDER);

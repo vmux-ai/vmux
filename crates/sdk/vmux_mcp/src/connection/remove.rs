@@ -168,9 +168,12 @@ fn begin(
 mod tests {
     use super::*;
     use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
+    use std::thread;
     use std::time::{Duration, Instant};
+    use vmux_ecs::time::TimePlugin;
     use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState, TaskError};
-    use vmux_profile::mcp_credentials::McpCredentialAccess;
+    use vmux_profile::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
+    use vmux_tool::io::ObservationIoPlugin;
 
     #[test]
     fn credential_removal_failure_restores_configuration_and_reports_rollback_failure() {
@@ -199,17 +202,17 @@ mod tests {
         let store_lease = future::block_on(store.execution.lease_async());
         let credentials = McpCredentials {
             access: access.clone(),
-            storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
+            storage: McpCredentialStorage::at(
                 vmux_profile::Profile::named("native-disconnect-contract"),
                 vmux_profile::Paths::current(),
             ),
         };
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
+            ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::super::McpConnectionPlugin,
         ));
@@ -253,7 +256,7 @@ mod tests {
                 Instant::now() < deadline,
                 "disconnect rollback did not drain"
             );
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
             ConfigFile::try_from(&crate::mcp_config::McpConfigStore::from(
@@ -290,17 +293,14 @@ mod tests {
         let expected_store = Store::new(paths.config(), paths.home());
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),
-            storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
-                profile,
-                paths.clone(),
-            ),
+            storage: McpCredentialStorage::at(profile, paths.clone()),
         };
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
+            ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::super::McpConnectionPlugin,
         ));

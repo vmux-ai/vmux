@@ -3,7 +3,9 @@ use bevy_ecs::prelude::*;
 
 use super::{ApplyDocumentEdit, NONE, PER_CARET, PREVIEW_ALLOWED};
 use crate::edit::EditMode;
+use crate::edit::command::VerticalDirection;
 use crate::edit::core::EditCoreItem;
+use crate::host::edit::buffer::{BufferCoords, BufferOffset};
 
 pub(super) struct CommandsPlugin;
 
@@ -129,7 +131,7 @@ pub(crate) struct AddCaretRequest {
     #[event_target]
     pub(crate) entity: Entity,
     pub(crate) document: Option<uuid::Uuid>,
-    pub(crate) direction: crate::edit::command::VerticalDirection,
+    pub(crate) direction: VerticalDirection,
 }
 
 #[derive(EntityEvent)]
@@ -369,9 +371,9 @@ fn on_completion_insert(trigger: On<CompletionInsertRequest>, mut commands: Comm
         flags: NONE,
         accepted_text: None,
         op: move |core: &mut EditCoreItem<'_, '_>| {
-            let start = crate::host::edit::buffer::BufferOffset::from((
+            let start = BufferOffset::from((
                 &core.buffer,
-                crate::host::edit::buffer::BufferCoords(line as usize, replace_from_col as usize),
+                BufferCoords(line as usize, replace_from_col as usize),
             ))
             .0;
             let head = core.primary().head;

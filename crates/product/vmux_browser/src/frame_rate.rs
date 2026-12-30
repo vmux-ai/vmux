@@ -415,6 +415,8 @@ fn sync_layout_cef(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use vmux_api::command_bar::CommandBarOpenEvent;
 
@@ -468,7 +470,7 @@ mod tests {
             .add_observer(request_layout_frame_burst);
         app.world_mut().insert_non_send(Browsers::default());
         let wake_policy = MessageLoopWake::default();
-        wake_policy.set_min_wake_interval(std::time::Duration::from_millis(250));
+        wake_policy.set_min_wake_interval(Duration::from_millis(250));
         app.insert_resource(wake_policy.clone());
         let other = app.world_mut().spawn_empty().id();
         app.world_mut()
@@ -495,10 +497,7 @@ mod tests {
             app.world().get::<WebviewMaxFrameRate>(layout).unwrap().0,
             LayoutFrameRateState::LAYOUT_ACTIVE
         );
-        assert_eq!(
-            wake_policy.min_wake_interval(),
-            std::time::Duration::from_millis(16)
-        );
+        assert_eq!(wake_policy.min_wake_interval(), Duration::from_millis(16));
 
         app.world_mut()
             .entity_mut(layout)

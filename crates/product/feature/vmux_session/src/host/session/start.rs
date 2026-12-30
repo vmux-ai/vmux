@@ -1,17 +1,27 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::PromptRequest;
+use vmux_api::protocol::AgentAttachment;
+use vmux_api::session;
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested, WorkspaceSelectionState};
 pub use vmux_contract::session::surface::StartRequest;
 use vmux_contract::{PendingPrompt, PendingPromptAttachments};
 use vmux_ecs::{EntityTarget, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::{
-    CommandBarDismiss, CommandBarWorkspaceSnapshot, ContributedPage, ContributedPromptUrl,
+    CommandBarDismiss, CommandBarWorkDirectory, CommandBarWorkspaceSnapshot, ContributedPage,
+    ContributedPromptUrl,
 };
+use vmux_feature::manifest::FeatureManifest;
 use vmux_session::{
     AgentConversationTitle, AgentId, CreateRequest, Created, QueuedPrompts, Route, Session,
     SessionId,
 };
+use vmux_ui::i18n::translate;
+
+use crate::host::workflow::WorkflowPrompt;
 
 pub(super) struct StartPlugin;
 
@@ -81,7 +91,7 @@ fn activate_started(
             ));
             commands.write_message(vmux_session::ConversationAppendReceived {
                 session: id.clone(),
-                messages: vec![vmux_api::session::Message::user_with_attachments(
+                messages: vec![session::Message::user_with_attachments(
                     request.prompt.clone(),
                     request.attachments.clone(),
                 )],
@@ -135,11 +145,11 @@ fn start(
     pending: Query<(Entity, &PendingStart, &vmux_ecs::OperationState)>,
     mut commands: Commands,
 ) {
-    let mut existing = std::collections::HashMap::new();
+    let mut existing = HashMap::new();
     for (entity, id, prompt_submitted) in &sessions {
         existing.insert(id.clone(), (entity, prompt_submitted));
     }
-    let mut active = std::collections::HashMap::new();
+    let mut active = HashMap::new();
     for (entity, request, state) in &pending {
         if matches!(
             state,
@@ -192,7 +202,7 @@ fn start(
         }
         let mut create = request.create.clone();
         if create.name.is_empty() {
-            create.name = vmux_ui::i18n::translate("sessions-new");
+            create.name = translate("sessions-new");
         }
         creates.write(create);
     }
@@ -287,19 +297,17 @@ fn submit_from_command_bar(
         Has<HostsLauncher>,
         Option<&ChildOf>,
         Option<&WorkspaceSelectionState>,
-        Option<&vmux_feature::command::CommandBarWorkDirectory>,
+        Option<&CommandBarWorkDirectory>,
     )>,
     contributed_pages: Query<&ContributedPage>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
-    manifests: Query<&vmux_feature::manifest::FeatureManifest>,
+    manifests: Query<&FeatureManifest>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let mut request = trigger.event().payload.clone();
-    if let Some(expanded) =
-        crate::host::workflow::WorkflowPrompt::expand_slash(manifests.iter(), &request.text)
-    {
+    if let Some(expanded) = WorkflowPrompt::expand_slash(manifests.iter(), &request.text) {
         request.text = expanded;
     }
     let webview_node = nodes.get(webview).ok();
@@ -316,7 +324,7 @@ fn submit_from_command_bar(
         .attachments
         .iter()
         .filter(|attachment| !attachment.path.is_empty())
-        .map(|attachment| vmux_api::protocol::AgentAttachment {
+        .map(|attachment| AgentAttachment {
             path: attachment.path.clone(),
             name: attachment.name.clone(),
             mime_type: attachment.mime_type.clone(),
@@ -336,13 +344,13 @@ fn submit_from_command_bar(
         if let Some(agent) = Route::requested_agent_id(&url).map(AgentId) {
             let cwd = if is_launcher && let Some(cwd) = webview_node.and_then(|(_, _, _, cwd)| cwd)
             {
-                std::path::PathBuf::from(&cwd.0)
+                PathBuf::from(&cwd.0)
             } else {
                 nodes
                     .get(stack)
                     .ok()
                     .and_then(|(_, _, _, cwd)| cwd)
-                    .map(|cwd| std::path::PathBuf::from(&cwd.0))
+                    .map(|cwd| PathBuf::from(&cwd.0))
                     .or_else(|| workspace.project_root.as_deref().map(Into::into))
                     .unwrap_or_default()
             };

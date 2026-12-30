@@ -5,6 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use vmux_ecs::CreatedAt;
+use vmux_ecs::page::{PageItemHistory, ReopenItemRequest};
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 
 use super::restore::{Claimed, RestoreAdmissionSet, RestoreIntent, RestoreRequest};
@@ -67,7 +68,7 @@ fn start(
     active_tab: ActiveTabParam,
     focus: crate::stack::LayoutFocus,
     surfaces: crate::hosted_page::StackSurface,
-    item_history: Query<&vmux_ecs::page::PageItemHistory>,
+    item_history: Query<&PageItemHistory>,
     mut commands: Commands,
 ) {
     reader.clear();
@@ -85,7 +86,7 @@ fn start(
                 .is_ok_and(|history| history.closed_at >= latest)
         });
     if let Some(page) = item_page {
-        let request = vmux_ecs::page::ReopenItemRequest::new(page, latest);
+        let request = ReopenItemRequest::new(page, latest);
         let handled = Arc::clone(&request.handled);
         commands.trigger(request);
         commands.spawn(PendingReopen {

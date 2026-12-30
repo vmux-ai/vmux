@@ -12,7 +12,9 @@ use super::super::{
     Sequence,
 };
 use super::hydrate::Receipt;
-use super::{Configuration, FactsSlot, ListedSlot, PrintSlot, Snapshot, SourceStep};
+use super::{
+    Configuration, FactsSlot, ListedSlot, NullSeparatedPaths, PrintSlot, Snapshot, SourceStep,
+};
 use crate::Settings;
 use crate::ci::runtime::io::fs::{
     Bytes, CapturedSources, DirectoryFact, DirectoryProbe, Location, OptionalBytes, OptionalRead,
@@ -246,7 +248,7 @@ fn checkpoint_capture(
                 continue;
             };
             let paths = match listed {
-                Ok(value) => crate::ci::runtime::sources::NullSeparatedPaths::from(value).0,
+                Ok(value) => NullSeparatedPaths::from(value).0,
                 Err(error) => {
                     commands.entity(entity).insert(Completed::from(error));
                     continue;

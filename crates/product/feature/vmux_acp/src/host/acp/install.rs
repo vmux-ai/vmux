@@ -1,7 +1,12 @@
 use super::*;
 use crate::host::acp::registry::{Catalog, CatalogSource};
+use crate::host::onboarding::AgentKey;
+use crate::host::page_opener::RetryRequested;
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, On, Query, Remove, Res, SystemSet, With, Without};
+use vmux_contract::session::{AgentId, Preparation, PreparationPhase, SessionId};
+use vmux_job::blocking::SpawnError;
+use vmux_os::installer::store::PackageStore;
 use vmux_profile::ActiveProfileQuery;
 
 mod delivery;
@@ -110,9 +115,7 @@ fn prepare(
                     package::PendingInstall {
                         agent: agent.clone(),
                         version: key.version.clone(),
-                        store: vmux_os::installer::store::PackageStore::from(
-                            request.agents.clone(),
-                        ),
+                        store: PackageStore::from(request.agents.clone()),
                     },
                 ))
                 .id();
@@ -182,7 +185,7 @@ fn environment(
         let shell = key.shell.clone();
         match workers.spawn_process(wake.clone(), move || AcpInstallTaskOutcome {
             agent,
-            login_env: crate::host::onboarding::AgentKey(&agent_id).environment(
+            login_env: AgentKey(&agent_id).environment(
                 vmux_process::LoginShellEnvironment::get(&shell),
                 &application_data,
             ),
@@ -191,7 +194,7 @@ fn environment(
                 job.task = Some(task);
                 commands.entity(entity).remove::<AgentReady>();
             }
-            Err(vmux_job::blocking::SpawnError::Full) => {}
+            Err(SpawnError::Full) => {}
             Err(error) => {
                 job.outcome = Some(AcpInstallOutcome {
                     launch: Err(error.to_string()),
@@ -215,14 +218,7 @@ fn poll(
     >,
     packages: Query<(), With<package::Released>>,
     progress: Query<&InstallState, With<package::PendingInstall>>,
-    sessions: Query<
-        (
-            &vmux_contract::session::SessionId,
-            &vmux_contract::session::AgentId,
-            &AcpInstallWaiter,
-        ),
-        Without<crate::host::page_opener::RetryRequested>,
-    >,
+    sessions: Query<(&SessionId, &AgentId, &AcpInstallWaiter), Without<RetryRequested>>,
     profiles: Query<ActiveProfileQuery>,
     catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
     policies: Query<&crate::policy::AcpRegistryPolicy>,
@@ -286,13 +282,11 @@ fn poll(
                         && waiter.sid == sid.0
                         && waiter.agent_id == agent_id.0
                     {
-                        commands.entity(waiter_entity).insert(
-                            vmux_contract::session::Preparation {
-                                phase: vmux_contract::session::PreparationPhase::Installing,
-                                detail: state.message.clone(),
-                                percent: state.pct,
-                            },
-                        );
+                        commands.entity(waiter_entity).insert(Preparation {
+                            phase: PreparationPhase::Installing,
+                            detail: state.message.clone(),
+                            percent: state.pct,
+                        });
                     }
                 }
             }
