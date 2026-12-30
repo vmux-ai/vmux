@@ -47,6 +47,8 @@ pub(crate) struct PageLaunch {
     mouse_enabled: bool,
     start_init: Option<StartInitRequest>,
     with_service: bool,
+    #[cfg(test)]
+    pub(crate) page: Option<Entity>,
 }
 
 impl From<(StartInitRequest, bool)> for PageLaunch {
@@ -56,6 +58,8 @@ impl From<(StartInitRequest, bool)> for PageLaunch {
             mouse_enabled,
             start_init: Some(init),
             with_service: true,
+            #[cfg(test)]
+            page: None,
         }
     }
 }
@@ -67,6 +71,8 @@ impl From<(String, bool)> for PageLaunch {
             mouse_enabled,
             start_init: None,
             with_service: true,
+            #[cfg(test)]
+            page: None,
         }
     }
 }
@@ -139,7 +145,7 @@ impl From<PageLaunch> for CliOutcome {
             vmux_job::JobsPlugin,
             TuiDomPlugin::interactive(options).with_palette(palette),
         ));
-        if let Err(error) = launch.configure(&mut app) {
+        if let Err(error) = PageLaunch::try_from((launch, &mut app)) {
             return CliOutcome(Err(error));
         }
         match TuiRunOutcome::try_from((TuiRunner { options }, app)) {
@@ -150,8 +156,8 @@ impl From<PageLaunch> for CliOutcome {
     }
 }
 
+#[cfg(test)]
 impl PageLaunch {
-    #[cfg(test)]
     pub(crate) fn for_test(
         url: impl Into<String>,
         start_init: Option<StartInitRequest>,
@@ -162,15 +168,20 @@ impl PageLaunch {
             mouse_enabled: false,
             start_init,
             with_service,
+            page: None,
         }
     }
+}
 
-    pub(crate) fn configure(self, app: &mut App) -> Result<Entity, String> {
-        let url = self.url.as_str();
+impl TryFrom<(PageLaunch, &mut App)> for PageLaunch {
+    type Error = String;
+
+    fn try_from((launch, app): (PageLaunch, &mut App)) -> Result<Self, String> {
+        let url = launch.url.as_str();
         let catalog = PageCatalog::from(&mut *app);
         let resolved = PageInstaller::try_from((&catalog, url))?;
         let is_start = url.starts_with(START_PAGE_URL) || url.starts_with(SESSIONS_PAGE_URL);
-        if is_start && self.with_service {
+        if is_start && launch.with_service {
             app.add_plugins(ServiceBridgePlugin::default());
         }
         let mut manifest_page: Option<ManifestPage> = None;
@@ -227,7 +238,7 @@ impl PageLaunch {
         if resolved.registration.owns_subtree {
             surface = surface.owning_subtree();
         }
-        surface.metadata.url = self.url.clone();
+        surface.metadata.url = launch.url.clone();
         let page = app
             .world_mut()
             .spawn((surface, PagePresented, TuiPage::new(resolved.component)))
@@ -246,11 +257,18 @@ impl PageLaunch {
             page,
             url,
             is_start,
-            start_init: self.start_init,
+            start_init: launch.start_init,
         }) {
             app.world_mut().write_message(event);
         }
-        Ok(page)
+        Ok(Self {
+            url: launch.url,
+            mouse_enabled: launch.mouse_enabled,
+            start_init: None,
+            with_service: launch.with_service,
+            #[cfg(test)]
+            page: Some(page),
+        })
     }
 }
 

@@ -1,7 +1,7 @@
 use crate::cn::cn;
 use crate::components::motion::Collapsible;
 use crate::icon::{LineIcon, LineIconView};
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,7 +92,7 @@ pub fn Accordion(
                                             event.prevent_default();
                                             let target =
                                                 format!("{nav_prefix}-trigger-{}", nav_ids[target_idx]);
-                                            HostBinding::emit_effect(HostEffect::Focus {
+                                            let _ = bool::from(HostEffect::Focus {
                                                 element: target,
                                             });
                                         }

@@ -4,6 +4,7 @@ use vmux_api::bookmark::{
     BookmarkMenuPinRequest, BookmarkOpenRequest, BookmarkRemoveRequest, BookmarkRow,
     BookmarkUnpinRequest,
 };
+use vmux_api::open_target::OpenTarget;
 use vmux_ui::components::context_menu::ContextMenuItem;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -96,7 +97,9 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                                 let _ = send(&BookmarkOpenRequest {
                                     url: u.clone(),
                                     force_new: false,
-                                    open: NavigationGesture::from_mouse(&event).bookmark_target(),
+                                    open: Option::<OpenTarget>::from(NavigationGesture::from_mouse(
+                                        &event,
+                                    )),
                                 });
                             }
                         },

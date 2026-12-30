@@ -356,7 +356,7 @@ pub fn Page() -> Element {
                     width: Val::Percent(55.0),
                     height: Val::Percent(100.0),
                     bg: BG_SURFACE,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     Text { text: "TASKS".to_string(), fg: FG_ACCENT, bold: true }
                     for (idx, task) in state
                         .tasks
@@ -383,7 +383,7 @@ pub fn Page() -> Element {
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     bg: BG_PANEL,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     if let Some(task) = selected_task {
                         Text { text: format!("{} · {}", task.id, task.title), fg: FG_PRIMARY, bold: true }
                         Text { text: format!("status: {}   priority: {}", task.status, task.priority), fg: FG_YELLOW }

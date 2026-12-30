@@ -323,7 +323,9 @@ fn BookmarkPageForm(
                     aria_label: translate("layout-bookmark"),
                     autofocus: true,
                     autocomplete: "off",
-                    onmounted: move |_| DomCaret::select_all_in_next_frame(&mounted_id),
+                    onmounted: move |_| {
+                        let _ = bool::from(DomCaret(&mounted_id));
+                    },
                     onfocus: move |_| {
                         let _ = send(&BookmarkTextInputRequest { active: true });
                     },

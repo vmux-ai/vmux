@@ -30,17 +30,19 @@ pub struct SectionNavigation {
     cursor: Signal<LocationCursor>,
 }
 
-impl SectionNavigation {
-    pub fn use_state() -> Self {
-        Self::with_active(use_signal(String::new))
-    }
-
-    pub fn with_active(active: Signal<String>) -> Self {
+impl From<Signal<String>> for SectionNavigation {
+    fn from(active: Signal<String>) -> Self {
         Self {
             active,
             reveal: use_signal(Target::default),
             cursor: use_signal(LocationCursor::default),
         }
+    }
+}
+
+impl SectionNavigation {
+    pub fn use_state() -> Self {
+        Self::from(use_signal(String::new))
     }
 
     pub fn select(mut self, target: String, fragment: String) {
@@ -258,19 +260,21 @@ pub struct ScrollIntoView<'a>(&'a str);
 impl<'a> ScrollIntoView<'a> {
     pub async fn section_at_top(container: &'a str) -> Option<u32> {
         let target = Self(container);
-        let answer = HostBinding::with_current(|host| match &host.measure {
-            Some(handler) => handler(HostMeasurement::SectionAtTop {
-                container: target.0.to_string(),
-            }),
-            None => Box::pin(ready(None)),
-        })
-        .unwrap_or_else(|_| Box::pin(ready(None)));
+        let answer = HostBinding::current()
+            .and_then(|binding| {
+                binding.0.measure.as_ref().map(|handler| {
+                    handler(HostMeasurement::SectionAtTop {
+                        container: target.0.to_string(),
+                    })
+                })
+            })
+            .unwrap_or_else(|| Box::pin(ready(None)));
         answer.await
     }
 
     pub fn section(container: &'a str, element: &str, behavior: ScrollBehavior) {
         let target = Self(container);
-        HostBinding::emit_effect(HostEffect::ScrollSection {
+        let _ = bool::from(HostEffect::ScrollSection {
             container: target.0.to_string(),
             element: element.to_string(),
             behavior,
@@ -279,7 +283,7 @@ impl<'a> ScrollIntoView<'a> {
 
     pub fn nearest(element_id: &'a str) -> bool {
         let target = Self(element_id);
-        HostBinding::emit_effect(HostEffect::ScrollIntoView {
+        let _ = bool::from(HostEffect::ScrollIntoView {
             element: target.0.to_string(),
         });
         true
@@ -287,7 +291,7 @@ impl<'a> ScrollIntoView<'a> {
 
     pub fn element_to(element_id: &'a str, top: f64) {
         let target = Self(element_id);
-        HostBinding::emit_effect(HostEffect::ScrollTo {
+        let _ = bool::from(HostEffect::ScrollTo {
             element: target.0.to_string(),
             top: top.max(0.0),
         });
@@ -295,21 +299,21 @@ impl<'a> ScrollIntoView<'a> {
 
     pub fn element_to_smooth(element_id: &'a str, top: f64) {
         let target = Self(element_id);
-        HostBinding::emit_effect(HostEffect::ScrollToSmooth {
+        let _ = bool::from(HostEffect::ScrollToSmooth {
             element: target.0.to_string(),
             top: top.max(0.0),
         });
     }
 
     pub fn first_rendered(element_ids: &[&str]) {
-        HostBinding::emit_effect(HostEffect::RevealFirstRendered {
+        let _ = bool::from(HostEffect::RevealFirstRendered {
             elements: element_ids.iter().map(|id| (*id).to_string()).collect(),
             centered: false,
         });
     }
 
     pub fn first_rendered_centered(element_ids: &[&str]) {
-        HostBinding::emit_effect(HostEffect::RevealFirstRendered {
+        let _ = bool::from(HostEffect::RevealFirstRendered {
             elements: element_ids.iter().map(|id| (*id).to_string()).collect(),
             centered: true,
         });
@@ -339,7 +343,7 @@ impl Default for StickySections {
 
 impl StickySections {
     pub fn install() {
-        HostBinding::emit_effect(HostEffect::RunScript {
+        let _ = bool::from(HostEffect::RunScript {
             script: Self::default().0.to_string(),
         });
     }

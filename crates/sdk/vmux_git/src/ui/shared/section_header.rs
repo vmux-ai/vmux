@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use dioxus::prelude::*;
+use vmux_api::open_target::{OpenRequest, OpenTarget};
 use vmux_ui::components::button::{Button, ButtonVariant};
 use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 use vmux_ui::components::sheet::SheetHeaderChevron;
@@ -10,7 +11,6 @@ use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::navigation::PageNavigation;
 
 use crate::event::{FileGitState, PushRequest};
 
@@ -106,7 +106,12 @@ pub(super) fn DiffSectionHeader(
                     r#type: "button",
                     class: "min-w-0 flex-1 truncate text-left font-mono transition-colors hover:text-primary hover:underline",
                     title: file_path.clone(),
-                    onclick: move |_| { PageNavigation::stack(file_url.clone()); },
+                    onclick: move |_| {
+                        let _ = send(&OpenRequest {
+                            value: file_url.clone(),
+                            open: Some(OpenTarget::InNewStack),
+                        });
+                    },
                     "{file_path}"
                 }
             }

@@ -24,7 +24,7 @@ pub(crate) struct StartPage;
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    let state: Signal<CommandBarUiState> = CommandBarUi::use_state().state;
+    let state: Signal<CommandBarUiState> = CommandBarUi::from(()).state;
     let readiness = use_ui_state::<SetupReadinessUiState>().state;
     let composer = state.read().palette.projection.composer.clone();
     let setup = readiness.read().pending || composer.agent_url.is_empty();

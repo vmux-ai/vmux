@@ -1,15 +1,13 @@
 use crate::transport::{HostBinding, HostEffect};
 
 #[derive(Clone, Copy)]
-pub struct DomCaret {
-    pub element_id: &'static str,
-}
+pub struct DomCaret<'a>(pub &'a str);
 
-impl DomCaret {
-    pub fn select_all_in_next_frame(element_id: &str) {
-        HostBinding::emit_effect(HostEffect::OfferText {
-            element: element_id.to_string(),
-        });
+impl From<DomCaret<'_>> for bool {
+    fn from(caret: DomCaret<'_>) -> Self {
+        Self::from(HostEffect::OfferText {
+            element: caret.0.to_string(),
+        })
     }
 }
 
@@ -21,7 +19,14 @@ pub struct DomSelection {
 
 impl From<&str> for DomSelection {
     fn from(element_id: &str) -> Self {
-        let (start, end) = HostBinding::with_current(|host| host.event_field_selection(element_id))
+        let (start, end) = HostBinding::current()
+            .and_then(|binding| {
+                binding
+                    .0
+                    .field_selection
+                    .as_ref()
+                    .map(|handler| handler(element_id))
+            })
             .unwrap_or((0, 0));
         Self { start, end }
     }
@@ -34,6 +39,12 @@ impl DomSelection {
     }
 
     pub fn in_document() -> bool {
-        HostBinding::with_current(|host| host.event_document_has_selection()).unwrap_or(false)
+        HostBinding::current().is_some_and(|binding| {
+            binding
+                .0
+                .document_has_selection
+                .as_ref()
+                .is_some_and(|handler| handler())
+        })
     }
 }

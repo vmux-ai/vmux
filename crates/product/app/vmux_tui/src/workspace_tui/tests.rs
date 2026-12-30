@@ -52,9 +52,10 @@ fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
-    let page = PageLaunch::for_test(EDITOR_PAGE_URL, None, false)
-        .configure(&mut app)
-        .expect("editor page");
+    let page = PageLaunch::try_from((PageLaunch::for_test(EDITOR_PAGE_URL, None, false), &mut app))
+        .expect("editor page")
+        .page
+        .unwrap();
     app.world_mut().write_message(UiReceiveRaw::from_event(
         page,
         EDITOR_PAGE_URL,
@@ -99,9 +100,10 @@ fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() 
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
-    let page = PageLaunch::for_test(EDITOR_PAGE_URL, None, false)
-        .configure(&mut app)
-        .expect("editor page");
+    let page = PageLaunch::try_from((PageLaunch::for_test(EDITOR_PAGE_URL, None, false), &mut app))
+        .expect("editor page")
+        .page
+        .unwrap();
     app.world_mut().write_message(UiReceiveRaw::from_event(
         page,
         EDITOR_PAGE_URL,
@@ -167,9 +169,13 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
-    let k_page = PageLaunch::for_test(KNOWLEDGE_PAGE_URL, None, false)
-        .configure(&mut k_app)
-        .expect("knowledge");
+    let k_page = PageLaunch::try_from((
+        PageLaunch::for_test(KNOWLEDGE_PAGE_URL, None, false),
+        &mut k_app,
+    ))
+    .expect("knowledge")
+    .page
+    .unwrap();
     k_app.world_mut().write_message(UiReceiveRaw::from_event(
         k_page,
         KNOWLEDGE_PAGE_URL,
@@ -192,9 +198,13 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
-    let t_page = PageLaunch::for_test(TASKS_PAGE_URL, None, false)
-        .configure(&mut t_app)
-        .expect("tasks");
+    let t_page = PageLaunch::try_from((
+        PageLaunch::for_test(TASKS_PAGE_URL, None, false),
+        &mut t_app,
+    ))
+    .expect("tasks")
+    .page
+    .unwrap();
     t_app.world_mut().write_message(UiReceiveRaw::from_event(
         t_page,
         TASKS_PAGE_URL,
@@ -221,9 +231,13 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
-    let w_page = PageLaunch::for_test(WORKFLOWS_PAGE_URL, None, false)
-        .configure(&mut w_app)
-        .expect("workflows");
+    let w_page = PageLaunch::try_from((
+        PageLaunch::for_test(WORKFLOWS_PAGE_URL, None, false),
+        &mut w_app,
+    ))
+    .expect("workflows")
+    .page
+    .unwrap();
     w_app.world_mut().write_message(UiReceiveRaw::from_event(
         w_page,
         WORKFLOWS_PAGE_URL,
@@ -244,9 +258,11 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
-    PageLaunch::for_test(CONTAINERS_PAGE_URL, None, false)
-        .configure(&mut c_app)
-        .expect("containers");
+    PageLaunch::try_from((
+        PageLaunch::for_test(CONTAINERS_PAGE_URL, None, false),
+        &mut c_app,
+    ))
+    .expect("containers");
     for _ in 0..4 {
         c_app.update();
     }

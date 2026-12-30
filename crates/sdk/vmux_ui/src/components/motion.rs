@@ -1,5 +1,5 @@
 use crate::platform::Platform;
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 use dioxus::core::Task;
 use dioxus::prelude::*;
 
@@ -104,7 +104,7 @@ impl Disclosure {
     const RUNTIME: &str = include_str!("disclosure.js");
 
     pub fn install() {
-        HostBinding::emit_effect(HostEffect::RunScript {
+        let _ = bool::from(HostEffect::RunScript {
             script: String::from(Self::default()),
         });
     }

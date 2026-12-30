@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
-use vmux_ui::components::virtual_list::VirtualIndex;
+use vmux_ui::components::virtual_list::{VirtualIndex, VirtualScrollOffset};
 use vmux_ui::components::virtual_list::{VirtualLayout, VirtualRange};
 
 use crate::event::GitDiffRow;
@@ -162,7 +162,7 @@ impl DiffVirtualModel {
 
     pub(super) fn file_offset(&self, path: &str) -> Option<f64> {
         let index = self.file_headers.get(path).copied()?;
-        Some(self.virtual_layout.item_offset(index))
+        Some(VirtualScrollOffset::from((&self.virtual_layout, index)).0)
     }
 
     pub(super) fn file_at_offset(&self, offset: f64) -> Option<String> {
@@ -193,16 +193,15 @@ impl DiffVirtualModel {
         scroll_top: f64,
         viewport_height: f64,
     ) -> Option<String> {
-        let viewport_only = VirtualLayout::from((
+        let viewport_only_layout = VirtualLayout::from((
             self.items.len(),
             DIFF_LINE_HEIGHT,
             0,
             self.measured_heights.clone(),
-        ))
-        .visible_range(scroll_top, viewport_height);
-        let overscan = self
-            .virtual_layout
-            .visible_range(scroll_top, viewport_height);
+        ));
+        let viewport_only =
+            VirtualRange::from((&viewport_only_layout, scroll_top, viewport_height));
+        let overscan = VirtualRange::from((&self.virtual_layout, scroll_top, viewport_height));
         for (start, end) in [
             (viewport_only.start, viewport_only.end),
             (overscan.start, overscan.end),

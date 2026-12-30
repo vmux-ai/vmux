@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::env::consts;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -111,7 +111,10 @@ fn binary(
         let validated = name.and_then(|name| {
             PackageName::try_from(filename.as_str()).map_err(|error| error.to_string())?;
             let package_dir = PackageDir::from((&request.store, &name)).0;
-            let command = target.command_path(&package_dir, &filename)?;
+            let command = PathBuf::from(
+                ResolvedAgent::try_from((target, package_dir.as_path(), filename.as_str()))?
+                    .command,
+            );
             let relative = command
                 .strip_prefix(&package_dir)
                 .map_err(|error| error.to_string())?;
@@ -268,7 +271,7 @@ impl From<(&PackageDist, Option<&str>, &Path, &Path)> for ResolvedAgent {
             "--registry=https://registry.npmjs.org/".into(),
             "--ignore-scripts=false".into(),
             "-y".into(),
-            distribution.spec(version),
+            PackageDist::from((distribution, version)).package,
         ];
         args.extend(distribution.args.iter().cloned());
         let mut env: Vec<_> = distribution
@@ -339,7 +342,7 @@ fn uv(
             }
         };
         let directory = PackageDir::from((&request.store, &name)).0.join(&dirname);
-        let mut args = vec![distribution.spec(request.version.as_deref())];
+        let mut args = vec![PackageDist::from((distribution, request.version.as_deref())).package];
         args.extend(distribution.args.iter().cloned());
         commands.entity(entity).insert((
             Plan {

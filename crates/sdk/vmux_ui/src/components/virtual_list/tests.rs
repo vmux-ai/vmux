@@ -6,21 +6,21 @@ fn fixed_layout_windows_with_overscan_and_clamps_bounds() {
     let layout = VirtualLayout::from((100, 40.0, 2));
     assert_eq!(f64::from(&layout), 4000.0);
 
-    let top = layout.visible_range(0.0, 200.0);
+    let top = VirtualRange::from((&layout, 0.0, 200.0));
     assert_eq!(top.start, 0);
     assert_eq!(top.end, 7);
     assert_eq!(top.offset_top, 0.0);
 
-    let middle = layout.visible_range(1000.0, 200.0);
+    let middle = VirtualRange::from((&layout, 1000.0, 200.0));
     assert_eq!(middle.start, 23);
     assert_eq!(middle.end, 32);
     assert_eq!(middle.offset_top, 920.0);
 
-    let bottom = layout.visible_range(3900.0, 200.0);
+    let bottom = VirtualRange::from((&layout, 3900.0, 200.0));
     assert_eq!(bottom.end, 100);
     assert_eq!(bottom.start, 93);
 
-    let beyond = layout.visible_range(99_999.0, 200.0);
+    let beyond = VirtualRange::from((&layout, 99_999.0, 200.0));
     assert_eq!(beyond.end, 100);
     assert_eq!(beyond.start, 93);
 }
@@ -29,11 +29,11 @@ fn fixed_layout_windows_with_overscan_and_clamps_bounds() {
 fn variable_layout_tracks_measured_heights_accurately() {
     let layout = VirtualLayout::from((5, 40.0, 1, vec![Some(100.0), None, Some(80.0), None, None]));
     assert_eq!(f64::from(&layout), 300.0);
-    assert_eq!(layout.item_offset(1), 100.0);
-    assert_eq!(layout.item_offset(2), 140.0);
-    assert_eq!(layout.item_offset(3), 220.0);
+    assert_eq!(VirtualScrollOffset::from((&layout, 1)).0, 100.0);
+    assert_eq!(VirtualScrollOffset::from((&layout, 2)).0, 140.0);
+    assert_eq!(VirtualScrollOffset::from((&layout, 3)).0, 220.0);
 
-    let range = layout.visible_range(150.0, 90.0);
+    let range = VirtualRange::from((&layout, 150.0, 90.0));
     assert_eq!(range.start, 1);
     assert_eq!(range.end, 5);
     assert_eq!(range.offset_top, 100.0);
@@ -57,7 +57,7 @@ fn fenwick_tree_handles_ten_thousand_variable_rows_accurately() {
     assert!((f64::from(&layout) - expected_prefix[count]).abs() < 1e-6);
     for probe in [0, 1, 7, 128, 1024, 5432, 9999, 11_999, 12_000] {
         assert!(
-            (layout.item_offset(probe) - expected_prefix[probe]).abs() < 1e-6,
+            (VirtualScrollOffset::from((&layout, probe)).0 - expected_prefix[probe]).abs() < 1e-6,
             "mismatch at {probe}"
         );
     }
@@ -71,9 +71,11 @@ fn fenwick_tree_handles_ten_thousand_variable_rows_accurately() {
     let old_h = measured[500].unwrap();
     assert!((delta - (200.0 - old_h)).abs() < 1e-6);
     assert!((f64::from(&layout) - (expected_prefix[count] + delta)).abs() < 1e-6);
-    assert!((layout.item_offset(501) - (expected_prefix[501] + delta)).abs() < 1e-6);
+    assert!(
+        (VirtualScrollOffset::from((&layout, 501)).0 - (expected_prefix[501] + delta)).abs() < 1e-6
+    );
 
-    let range = layout.visible_range(expected_prefix[8000] + delta, 400.0);
+    let range = VirtualRange::from((&layout, expected_prefix[8000] + delta, 400.0));
     assert!(range.start <= 8000);
     assert!(range.end > 8000);
 }
@@ -167,14 +169,14 @@ fn sticky_header_extraction_keeps_active_header_mounted_and_computes_push_offset
 #[test]
 fn focus_pinning_keeps_indices_mounted_outside_overscan_and_deduplicates() {
     let layout = VirtualLayout::from((100, 30.0, 1));
-    let (extracted, rows) = VirtualRangePlan {
+    let (extracted, rows): (ExtractedVirtualRange, Vec<VirtualListRow>) = VirtualRangePlan {
         layout: &layout,
         scroll_top: 900.0,
         viewport_height: 120.0,
         sticky_indices: &[0, 20],
         pinned_indices: &[2, 95, 31, 999],
     }
-    .rows();
+    .into();
 
     assert_eq!(extracted.active_sticky, Some(20));
     assert!(extracted.indices.contains(&2));
@@ -195,7 +197,10 @@ fn focus_pinning_keeps_indices_mounted_outside_overscan_and_deduplicates() {
 #[test]
 fn empty_layout_returns_zero_range_and_zero_scroll_offset() {
     let layout = VirtualLayout::from((0, 40.0, 3));
-    assert_eq!(layout.visible_range(50.0, 200.0), VirtualRange::default());
+    assert_eq!(
+        VirtualRange::from((&layout, 50.0, 200.0)),
+        VirtualRange::default()
+    );
     assert_eq!(
         VirtualScrollOffset::from((
             VirtualScrollTarget {
@@ -314,8 +319,8 @@ fn grid_virtualizer_computes_2d_ranges_cells_scroll_targets_and_resizes() {
         cols: VirtualLayout::from((50, 120.0, 1)),
     };
     let range = GridVirtualRange {
-        rows: grid.rows.visible_range(400.0, 200.0),
-        cols: grid.cols.visible_range(600.0, 360.0),
+        rows: VirtualRange::from((&grid.rows, 400.0, 200.0)),
+        cols: VirtualRange::from((&grid.cols, 600.0, 360.0)),
     };
     assert_eq!(range.rows.start, 9);
     assert_eq!(range.rows.end, 16);

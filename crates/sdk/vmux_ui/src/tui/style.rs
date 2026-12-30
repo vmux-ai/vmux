@@ -271,26 +271,26 @@ pub struct CellStyle {
     pub modifiers: CellModifiers,
 }
 
-impl CellStyle {
-    pub fn merge(self, parent: Self) -> Self {
+impl From<(CellStyle, CellStyle)> for CellStyle {
+    fn from((style, parent): (CellStyle, CellStyle)) -> Self {
         Self {
-            fg: if self.fg == Color::Reset {
+            fg: if style.fg == Color::Reset {
                 parent.fg
             } else {
-                self.fg
+                style.fg
             },
-            bg: if self.bg == Color::Reset {
+            bg: if style.bg == Color::Reset {
                 parent.bg
             } else {
-                self.bg
+                style.bg
             },
             modifiers: CellModifiers {
-                bold: self.modifiers.bold || parent.modifiers.bold,
-                dim: self.modifiers.dim || parent.modifiers.dim,
-                italic: self.modifiers.italic || parent.modifiers.italic,
-                underline: self.modifiers.underline || parent.modifiers.underline,
-                strikethrough: self.modifiers.strikethrough || parent.modifiers.strikethrough,
-                reverse: self.modifiers.reverse || parent.modifiers.reverse,
+                bold: style.modifiers.bold || parent.modifiers.bold,
+                dim: style.modifiers.dim || parent.modifiers.dim,
+                italic: style.modifiers.italic || parent.modifiers.italic,
+                underline: style.modifiers.underline || parent.modifiers.underline,
+                strikethrough: style.modifiers.strikethrough || parent.modifiers.strikethrough,
+                reverse: style.modifiers.reverse || parent.modifiers.reverse,
             },
         }
     }
@@ -357,8 +357,8 @@ pub struct EdgeInsets {
     pub bottom: u16,
 }
 
-impl EdgeInsets {
-    pub const fn all(value: u16) -> Self {
+impl From<u16> for EdgeInsets {
+    fn from(value: u16) -> Self {
         Self {
             left: value,
             right: value,
@@ -366,7 +366,9 @@ impl EdgeInsets {
             bottom: value,
         }
     }
+}
 
+impl EdgeInsets {
     pub const fn xy(x: u16, y: u16) -> Self {
         Self {
             left: x,

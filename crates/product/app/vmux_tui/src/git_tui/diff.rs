@@ -40,7 +40,7 @@ pub(super) fn DiffPane() -> Element {
             View {
                 flex_grow: 1.0,
                 height: Val::Percent(100.0),
-                padding: EdgeInsets::all(1),
+                padding: EdgeInsets::from(1),
                 Text { text: "—".to_string(), fg: Color::Ansi(8), dim: true }
             }
         };
@@ -51,7 +51,7 @@ pub(super) fn DiffPane() -> Element {
             View {
                 flex_grow: 1.0,
                 height: Val::Percent(100.0),
-                padding: EdgeInsets::all(1),
+                padding: EdgeInsets::from(1),
                 Text { text: viewport.error, fg: Color::Rgb(240, 110, 110) }
             }
         };

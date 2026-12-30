@@ -118,8 +118,8 @@ pub struct DesktopConfig {
     pub isolated_config: bool,
 }
 
-impl DesktopConfig {
-    pub fn load_for_profile(cwd: &Path, profile: Profile) -> Self {
+impl From<(&Path, Profile)> for DesktopConfig {
+    fn from((cwd, profile): (&Path, Profile)) -> Self {
         Self {
             profile,
             layout: None,
@@ -131,8 +131,10 @@ impl DesktopConfig {
             isolated_config: false,
         }
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl DesktopConfig {
     pub fn for_test(cwd: &Path) -> Self {
         let terminal = TerminalSettings {
             shell: Some("/bin/sh".into()),

@@ -56,7 +56,7 @@ impl From<(&VirtualLayout, f64, f64)> for VirtualRange {
                 layout.item_count
             } else {
                 let last = VirtualIndex::from((layout, bottom)).0;
-                if layout.item_offset(last) < bottom {
+                if VirtualScrollOffset::from((layout, last)).0 < bottom {
                     (last + 1).min(layout.item_count)
                 } else {
                     last.max(start + 1).min(layout.item_count)
@@ -72,7 +72,7 @@ impl From<(&VirtualLayout, f64, f64)> for VirtualRange {
             start,
             end,
             total_height,
-            offset_top: layout.item_offset(start),
+            offset_top: VirtualScrollOffset::from((layout, start)).0,
         }
     }
 }
@@ -123,7 +123,21 @@ impl From<(usize, f64, usize, Vec<Option<f64>>)> for VirtualLayout {
 
 impl From<&VirtualLayout> for f64 {
     fn from(layout: &VirtualLayout) -> Self {
-        layout.item_offset(layout.item_count)
+        VirtualScrollOffset::from((layout, layout.item_count)).0
+    }
+}
+
+impl From<(&VirtualLayout, usize)> for VirtualScrollOffset {
+    fn from((layout, index): (&VirtualLayout, usize)) -> Self {
+        let clamped = index.min(layout.item_count);
+        Self(
+            layout
+                .tree
+                .as_ref()
+                .map_or(clamped as f64 * layout.estimated_height, |t| {
+                    FenwickSize::from((t, clamped)).0
+                }),
+        )
     }
 }
 
@@ -182,7 +196,7 @@ impl From<(&mut VirtualLayout, usize, f64, f64)> for VirtualScrollDelta {
         {
             return Self(0.0);
         }
-        let item_top = layout.item_offset(index);
+        let item_top = VirtualScrollOffset::from((&*layout, index)).0;
         let (count, est) = (layout.item_count, layout.estimated_height);
         let tree = layout
             .tree
@@ -230,21 +244,6 @@ impl From<(&mut VirtualLayout, usize)> for VirtualLayoutCount {
     }
 }
 
-impl VirtualLayout {
-    pub fn item_offset(&self, index: usize) -> f64 {
-        let clamped = index.min(self.item_count);
-        self.tree
-            .as_ref()
-            .map_or(clamped as f64 * self.estimated_height, |t| {
-                FenwickSize::from((t, clamped)).0
-            })
-    }
-
-    pub fn visible_range(&self, scroll_top: f64, viewport_height: f64) -> VirtualRange {
-        VirtualRange::from((self, scroll_top, viewport_height))
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VirtualScrollTarget {
     pub index: usize,
@@ -262,7 +261,7 @@ impl From<(VirtualScrollTarget, &VirtualLayout)> for VirtualScrollOffset {
             return Self(0.0);
         }
         let target = target_spec.index.min(layout.item_count.saturating_sub(1));
-        let item_top = layout.item_offset(target);
+        let item_top = VirtualScrollOffset::from((layout, target)).0;
         let item_height = VirtualItemHeight::from((layout, target)).0;
         let viewport =
             if target_spec.viewport_height.is_finite() && target_spec.viewport_height > 0.0 {

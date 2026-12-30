@@ -7,9 +7,9 @@ use dioxus::prelude::*;
 use crate::platform::Platform;
 
 #[derive(Clone)]
-struct Pending<V> {
+pub struct Pending<V> {
     baseline: V,
-    expected: V,
+    pub expected: V,
     superseded: Vec<V>,
     generation: u64,
 }
@@ -28,24 +28,28 @@ impl<K: 'static, V: 'static> Clone for OptimisticMap<K, V> {
 
 impl<K: 'static, V: 'static> Copy for OptimisticMap<K, V> {}
 
-impl<K, V> OptimisticMap<K, V>
+impl<K, V> TryFrom<(OptimisticMap<K, V>, &K)> for Pending<V>
 where
     K: Clone + Eq + Hash + 'static,
     V: Clone + PartialEq + 'static,
 {
-    pub fn value(self, key: &K, observed: &V) -> V {
-        self.pending
-            .read()
-            .get(key)
-            .map(|pending| pending.expected.clone())
-            .unwrap_or_else(|| observed.clone())
-    }
+    type Error = ();
 
-    pub fn set(mut self, key: K, baseline: V, expected: V) {
-        let generation = (self.generation)().wrapping_add(1).max(1);
-        self.generation.set(generation);
+    fn try_from((map, key): (OptimisticMap<K, V>, &K)) -> Result<Self, ()> {
+        map.pending.read().get(key).cloned().ok_or(())
+    }
+}
+
+impl<K, V> From<(OptimisticMap<K, V>, K, V, V)> for OptimisticMap<K, V>
+where
+    K: Clone + Eq + Hash + 'static,
+    V: Clone + PartialEq + 'static,
+{
+    fn from((mut map, key, baseline, expected): (OptimisticMap<K, V>, K, V, V)) -> Self {
+        let generation = (map.generation)().wrapping_add(1).max(1);
+        map.generation.set(generation);
         let inserted = {
-            let mut pending = self.pending.write();
+            let mut pending = map.pending.write();
             let mut superseded = Vec::new();
             if let Some(previous) = pending.remove(&key) {
                 superseded = previous.superseded;
@@ -69,19 +73,27 @@ where
             }
         };
         if !inserted {
-            return;
+            return map;
         }
-        let owner = self.owner;
+        let owner = map.owner;
         Runtime::current().spawn(owner, async move {
             Platform::sleep(10_000).await;
-            if let Ok(mut pending) = self.pending.try_write() {
+            if let Ok(mut pending) = map.pending.try_write() {
                 pending.retain(|k, pending| k != &key || pending.generation != generation);
             }
         });
+        map
     }
+}
 
-    pub fn clear(mut self, key: &K) {
-        self.pending.write().remove(key);
+impl<K, V> From<(OptimisticMap<K, V>, &K)> for OptimisticMap<K, V>
+where
+    K: Clone + Eq + Hash + 'static,
+    V: Clone + PartialEq + 'static,
+{
+    fn from((mut map, key): (OptimisticMap<K, V>, &K)) -> Self {
+        map.pending.write().remove(key);
+        map
     }
 }
 

@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::open_target::{OpenRequest, OpenTarget};
 use vmux_api::team::{
     ProfileRow, TeamAccountCancelRequest, TeamAccountConnectRequest, TeamAccountDisconnectRequest,
     TeamAccountError, TeamAccountState, TeamAgentPresentation, TeamAgentSubtitle, TeamMemberRow,
@@ -118,7 +119,12 @@ fn AccountSection(state: TeamAccountState) -> Element {
                 div { class: "mt-3 flex items-center gap-3 rounded-md border border-border/60 bg-background/70 px-3 py-2",
                     code { class: "font-mono text-base tracking-widest", "{code}" }
                     button { id: "verify-account", r#type: "button", class: "text-xs font-medium text-foreground underline underline-offset-2",
-                        onclick: move |_| { vmux_ui::navigation::PageNavigation::stack(uri.clone()); },
+                        onclick: move |_| {
+                            let _ = send(&OpenRequest {
+                                value: uri.clone(),
+                                open: Some(OpenTarget::InNewStack),
+                            });
+                        },
                         {translate("team-account-verify")}
                     }
                 }

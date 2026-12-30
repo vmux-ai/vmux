@@ -19,7 +19,7 @@ use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, PageHost};
 
 #[component]
 fn StartFocusFixture() -> Element {
-    let state = CommandBarUi::use_state().state;
+    let state = CommandBarUi::from(()).state;
     rsx! { CommandPalette {
         state,
         surface: CommandPaletteSurface::Start,

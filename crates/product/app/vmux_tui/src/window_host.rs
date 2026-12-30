@@ -11,6 +11,8 @@ use vmux_path::{DirectoryTreeCreated, DirectoryTreeRemoved};
 use crate::grid::{AnsiApplied, TuiGrid};
 use crate::render::RenderedFrame;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
+use vmux_ui::tui::theme::BarPosition;
+
 use crate::theme::{Palette, Theme, ThemePreset, ThemeStore};
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 use vmux_profile::Profile;
@@ -48,12 +50,12 @@ impl From<(u16, u16, PathBuf, Option<ThemePreset>)> for TuiWindowHost {
         let id = NEXT_WINDOW_HOST_ID.fetch_add(1, Ordering::Relaxed);
         let store_dir = env::temp_dir().join(format!("vmux-tui-win-{}-{id}", process::id()));
         let store_guard = StoreDirGuard::from(store_dir.clone());
-        let saved_theme = ThemeStore::load_explicit();
+        let saved_theme = Option::<ThemePreset>::from(ThemeStore::default());
         let is_explicit = explicit_theme.is_some() || saved_theme.is_some();
         let theme = explicit_theme.or(saved_theme).unwrap_or_default();
-        let bar_position = ThemeStore::load_bar_position();
-        let sidebar_width = ThemeStore::load_sidebar_width();
-        let config = DesktopConfig::load_for_profile(&cwd, Profile::current());
+        let bar_position = BarPosition::from(ThemeStore::default());
+        let sidebar_width = Option::<u16>::from(ThemeStore::default());
+        let config = DesktopConfig::from((cwd.as_path(), Profile::current()));
         let mut app = App::new();
         app.add_plugins((
             TuiRuntimePlugin {

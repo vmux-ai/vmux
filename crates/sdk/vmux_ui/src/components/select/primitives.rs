@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::components::icon::Icon;
 use crate::components::popup::{Dismissal, Surface, SurfaceStyle};
 use crate::i18n::translate;
-use crate::navigation::{ListKeyNav, ListNavIntent};
+use crate::navigation::ListNavIntent;
 use crate::primitives::{Attributes, use_controlled_state};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
@@ -318,7 +318,7 @@ pub fn SelectList(props: SelectListProps) -> Element {
     let resolved_id = (props.id)().unwrap_or_else(|| (state.listbox_id)());
     let merged = Attributes::new()
         .class(format!("{list_class} {animation}"))
-        .style(motion_style)
+        .attr("style", motion_style)
         .attr("data-vmux-popup-kind", <&str>::from(Surface::Select))
         .merge(props.attributes);
     rsx! {
@@ -330,9 +330,10 @@ pub fn SelectList(props: SelectListProps) -> Element {
             onkeydown: move |event: KeyboardEvent| {
                 let len = (state.max_index)().saturating_add(1);
                 let looping = (state.roving_loop)();
-                match ListKeyNav::intent_optional(len, (state.focused_index)(), looping, &event.key()) {
-                    Some(ListNavIntent::Move(next)) => state.focused_index.set(Some(next)),
-                    Some(ListNavIntent::Cancel) => (state.close_and_focus).call(()),
+                match ListNavIntent::try_from((len, (state.focused_index)(), looping, &event.key()))
+                {
+                    Ok(ListNavIntent::Move(next)) => state.focused_index.set(Some(next)),
+                    Ok(ListNavIntent::Cancel) => (state.close_and_focus).call(()),
                     _ => return,
                 }
                 event.prevent_default();

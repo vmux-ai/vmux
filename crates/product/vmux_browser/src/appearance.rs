@@ -14,7 +14,7 @@ use vmux_ecs::{UiPageReady, UiStatePlugin, UiStateWrite};
 use vmux_path::{BoundedFile, EntryMetadata};
 use vmux_profile::Paths;
 use vmux_ui::i18n::Locale;
-use vmux_ui::theme::{ThemePreset, ThemeScheme, ThemeUiState};
+use vmux_ui::theme::{ThemeScheme, ThemeUiState};
 
 const MAX_CATALOG_BYTES: u64 = 1024 * 1024;
 
@@ -79,7 +79,7 @@ impl
                 ResolvedScheme::Light => ThemeScheme::Light,
                 ResolvedScheme::Dark => ThemeScheme::Dark,
             },
-            preset: ThemePreset::from_id(&appearance.preset).unwrap_or_default(),
+            preset: appearance.preset.parse().unwrap_or_default(),
             project_icon: appearance.project_icon,
         })
     }

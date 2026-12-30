@@ -4,7 +4,7 @@ use crate::components::popup::Dismissal;
 use crate::focus::FocusTrap;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -96,7 +96,7 @@ fn DrawerPanel(
         let trap = FocusTrap {
             element_id: drop_id,
         };
-        HostBinding::emit_effect(HostEffect::from((&trap, false)));
+        let _ = bool::from(HostEffect::from((&trap, false)));
     });
     let side_class = match side {
         DrawerSide::Right => {
@@ -126,9 +126,9 @@ fn DrawerPanel(
                 let trap = FocusTrap {
                     element_id: mount_id.clone(),
                 };
-                HostBinding::emit_effect(HostEffect::from((&trap, true)));
+                let _ = bool::from(HostEffect::from((&trap, true)));
                 #[cfg(target_arch = "wasm32")]
-                HostBinding::emit_effect(HostEffect::Focus {
+                let _ = bool::from(HostEffect::Focus {
                     element: mount_id.clone(),
                 });
             },

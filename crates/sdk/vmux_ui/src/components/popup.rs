@@ -60,11 +60,15 @@ impl Dismissal {
             }
             task.set(Some(spawn(async move {
                 loop {
-                    let answer = HostBinding::with_current(|host| match &host.watch_dismiss {
-                        Some(handler) => handler(DismissWatch::Window),
-                        None => Box::pin(ready(false)),
-                    })
-                    .unwrap_or_else(|_| Box::pin(ready(false)));
+                    let answer = HostBinding::current()
+                        .and_then(|binding| {
+                            binding
+                                .0
+                                .watch_dismiss
+                                .as_ref()
+                                .map(|handler| handler(DismissWatch::Window))
+                        })
+                        .unwrap_or_else(|| Box::pin(ready(false)));
                     if !answer.await {
                         break;
                     }

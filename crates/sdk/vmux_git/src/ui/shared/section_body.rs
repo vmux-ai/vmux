@@ -64,7 +64,7 @@ pub(super) fn DiffVirtualItemView(
                     collapsed,
                     viewed,
                     on_viewed_change: move |checked| {
-                        Height::transition(&viewed_height);
+                        let _ = bool::from(Height(&viewed_height));
                         let mut viewed_files = viewed_state.viewed_files;
                         let mut collapsed_files = viewed_state.collapsed_files;
                         let mut viewed = viewed_files.write();
@@ -97,7 +97,7 @@ pub(super) fn DiffVirtualItemView(
                         }
                     },
                     on_toggle_collapse: move |_| {
-                        Height::transition(&height_element);
+                        let _ = bool::from(Height(&height_element));
                         let mut collapsed_files = collapse_state.collapsed_files;
                         let mut files = collapsed_files.write();
                         if !files.remove(&collapse_key) {

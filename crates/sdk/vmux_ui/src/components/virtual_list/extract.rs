@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use super::layout::{VirtualItemHeight, VirtualLayout, VirtualListRow, VirtualRange};
+use super::layout::{
+    VirtualItemHeight, VirtualLayout, VirtualListRow, VirtualRange, VirtualScrollOffset,
+};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExtractedVirtualRange {
@@ -21,9 +23,7 @@ pub struct VirtualRangePlan<'a> {
 
 impl From<VirtualRangePlan<'_>> for ExtractedVirtualRange {
     fn from(plan: VirtualRangePlan<'_>) -> Self {
-        let range = plan
-            .layout
-            .visible_range(plan.scroll_top, plan.viewport_height);
+        let range = VirtualRange::from((plan.layout, plan.scroll_top, plan.viewport_height));
         let count = plan.layout.item_count;
         if count == 0 {
             return Self {
@@ -50,7 +50,7 @@ impl From<VirtualRangePlan<'_>> for ExtractedVirtualRange {
             if sticky >= count {
                 continue;
             }
-            let offset = plan.layout.item_offset(sticky);
+            let offset = VirtualScrollOffset::from((plan.layout, sticky)).0;
             if offset <= top {
                 if active_sticky.is_none_or(|prev| sticky > prev) {
                     active_sticky = Some(sticky);
@@ -62,7 +62,7 @@ impl From<VirtualRangePlan<'_>> for ExtractedVirtualRange {
         let sticky_push_offset = match (active_sticky, next_sticky) {
             (Some(active), Some(next)) => {
                 let active_height = VirtualItemHeight::from((plan.layout, active)).0;
-                let next_offset = plan.layout.item_offset(next);
+                let next_offset = VirtualScrollOffset::from((plan.layout, next)).0;
                 (next_offset - top - active_height).min(0.0)
             }
             _ => 0.0,
@@ -88,17 +88,17 @@ impl From<VirtualRangePlan<'_>> for ExtractedVirtualRange {
     }
 }
 
-impl VirtualRangePlan<'_> {
-    pub fn rows(self) -> (ExtractedVirtualRange, Vec<VirtualListRow>) {
-        let extracted = ExtractedVirtualRange::from(self);
+impl From<VirtualRangePlan<'_>> for (ExtractedVirtualRange, Vec<VirtualListRow>) {
+    fn from(plan: VirtualRangePlan<'_>) -> Self {
+        let extracted = ExtractedVirtualRange::from(plan);
         let mut rows = Vec::with_capacity(extracted.indices.len());
         for &index in &extracted.indices {
             rows.push(VirtualListRow {
                 index,
-                offset_top: self.layout.item_offset(index),
-                height: VirtualItemHeight::from((self.layout, index)).0,
+                offset_top: VirtualScrollOffset::from((plan.layout, index)).0,
+                height: VirtualItemHeight::from((plan.layout, index)).0,
                 is_sticky: extracted.active_sticky == Some(index),
-                is_pinned: self.pinned_indices.contains(&index),
+                is_pinned: plan.pinned_indices.contains(&index),
             });
         }
         (extracted, rows)

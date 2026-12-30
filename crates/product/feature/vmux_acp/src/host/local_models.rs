@@ -88,12 +88,42 @@ impl From<(&str, Option<&AcpAgentConfig>, Option<&AcpEnvConfig>)> for LocalAgent
         let is_ollama = lower == "ollama" || lower.starts_with("ollama:");
         let is_lmstudio =
             matches!(lower.as_str(), "lmstudio" | "lm-studio") || lower.starts_with("lmstudio:");
-        if is_ollama
-            && !LoopbackEndpoint::env_allows(&["VMUX_OLLAMA_URL", "OLLAMA_HOST"], config, env)
-        {
+        let env_value = |var: &str| {
+            env.and_then(|env| match var {
+                "VMUX_OLLAMA_URL" => env.ollama_url.as_deref(),
+                "OLLAMA_HOST" => env.ollama_host.as_deref(),
+                "VMUX_LMSTUDIO_URL" => env.lmstudio_url.as_deref(),
+                _ => None,
+            })
+        };
+        let env_allows = |vars: &[&str], cfg: Option<&AcpAgentConfig>| {
+            let config_env = cfg.map(|c| c.env.as_slice()).unwrap_or_default();
+            for var in vars {
+                if config_env.iter().any(|(key, value)| {
+                    key.eq_ignore_ascii_case(var)
+                        && !value.trim().is_empty()
+                        && !bool::from(LoopbackEndpoint(value))
+                }) {
+                    return false;
+                }
+                if let Some(value) = env_value(var)
+                    && !value.trim().is_empty()
+                    && !bool::from(LoopbackEndpoint(value))
+                {
+                    return false;
+                }
+            }
+            true
+        };
+        let is_llm_base_url_key = |key: &str| {
+            "OPENAI_BASE_URL|OPENAI_API_BASE|ANTHROPIC_BASE_URL|OLLAMA_HOST|OLLAMA_BASE_URL|VMUX_OLLAMA_URL|VMUX_LMSTUDIO_URL|LMSTUDIO_BASE_URL|GEMINI_BASE_URL|MISTRAL_BASE_URL|MISTRAL_API_BASE|LITELLM_BASE_URL|LLM_BASE_URL|API_BASE_URL|BASE_URL"
+                .split('|')
+                .any(|candidate| key.eq_ignore_ascii_case(candidate))
+        };
+        if is_ollama && !env_allows(&["VMUX_OLLAMA_URL", "OLLAMA_HOST"], config) {
             return Self(false);
         }
-        if is_lmstudio && !LoopbackEndpoint::env_allows(&["VMUX_LMSTUDIO_URL"], config, env) {
+        if is_lmstudio && !env_allows(&["VMUX_LMSTUDIO_URL"], config) {
             return Self(false);
         }
         if is_ollama
@@ -107,9 +137,9 @@ impl From<(&str, Option<&AcpAgentConfig>, Option<&AcpEnvConfig>)> for LocalAgent
             return Self(false);
         };
         let has_remote_llm_env = config.env.iter().any(|(key, value)| {
-            LoopbackEndpoint::is_llm_base_url_key(key)
+            is_llm_base_url_key(key)
                 && !value.trim().is_empty()
-                && !LoopbackEndpoint(value).is_valid()
+                && !bool::from(LoopbackEndpoint(value))
         });
         if has_remote_llm_env {
             return Self(false);
@@ -120,19 +150,18 @@ impl From<(&str, Option<&AcpAgentConfig>, Option<&AcpEnvConfig>)> for LocalAgent
             .unwrap_or(config.command.as_str())
             .to_ascii_lowercase();
         if matches!(command.as_str(), "ollama" | "lms" | "llama-server") {
-            return Self(LoopbackEndpoint::env_allows(
+            return Self(env_allows(
                 &["VMUX_OLLAMA_URL", "OLLAMA_HOST", "VMUX_LMSTUDIO_URL"],
                 Some(config),
-                env,
             ));
         }
         Self(
             config
                 .args
                 .iter()
-                .any(|arg| LoopbackEndpoint(arg).is_valid())
+                .any(|arg| bool::from(LoopbackEndpoint(arg)))
                 || config.env.iter().any(|(key, value)| {
-                    LoopbackEndpoint::is_llm_base_url_key(key) && LoopbackEndpoint(value).is_valid()
+                    is_llm_base_url_key(key) && bool::from(LoopbackEndpoint(value))
                 }),
         )
     }
@@ -169,9 +198,14 @@ fn spawn_endpoints(
     for (id, name, vars, default_url, path, kind, rank) in specs {
         let base_url = vars
             .iter()
-            .filter_map(|var| LoopbackEndpoint::env_value(var, &env))
+            .filter_map(|var| match *var {
+                "VMUX_OLLAMA_URL" => env.ollama_url.as_deref(),
+                "OLLAMA_HOST" => env.ollama_host.as_deref(),
+                "VMUX_LMSTUDIO_URL" => env.lmstudio_url.as_deref(),
+                _ => None,
+            })
             .map(str::trim)
-            .find(|t| !t.is_empty() && LoopbackEndpoint(t).is_valid())
+            .find(|t| !t.is_empty() && bool::from(LoopbackEndpoint(t)))
             .map(|t| {
                 if t.starts_with("http://") || t.starts_with("https://") {
                     t.to_string()

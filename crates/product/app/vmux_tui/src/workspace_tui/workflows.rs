@@ -189,7 +189,7 @@ pub fn Page() -> Element {
                     width: Val::Px(32.0),
                     height: Val::Percent(100.0),
                     bg: BG_SURFACE,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     Text { text: "WORKFLOWS".to_string(), fg: FG_ACCENT, bold: true }
                     for (idx, wf) in state
                         .workflows
@@ -215,7 +215,7 @@ pub fn Page() -> Element {
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     bg: BG_PANEL,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     if let Some(wf) = selected {
                         Text { text: format!("{} ({})", wf.name, wf.path), fg: FG_ACCENT, bold: true }
                         for (idx, line) in wf.body.lines().enumerate().take(25) {

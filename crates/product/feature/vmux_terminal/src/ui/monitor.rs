@@ -25,20 +25,19 @@ pub fn Page() -> Element {
     let connected = snapshot.connected;
     let has_processes = snapshot.total_count != 0;
     let has_managed_processes = snapshot.managed_count != 0;
-    let mut toolbar = vec![ToolbarControl::search(
+    let mut toolbar = vec![ToolbarControl::from((
         snapshot.query.clone(),
         translate("services-filter"),
         move |query| {
             let _ = send(&ProcessSearchRequest { query });
         },
-    )];
+    ))];
     if has_managed_processes {
-        toolbar.push(
-            ToolbarControl::button(translate("services-kill-all"), move |_| {
-                let _ = send(&ProcessKillAllEvent { kill_all: true });
-            })
-            .danger(),
-        );
+        let mut kill_all = ToolbarControl::button(translate("services-kill-all"), move |_| {
+            let _ = send(&ProcessKillAllEvent { kill_all: true });
+        });
+        kill_all.danger = true;
+        toolbar.push(kill_all);
     }
 
     let empty_detail = format!(

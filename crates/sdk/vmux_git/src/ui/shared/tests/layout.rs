@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use vmux_ui::components::virtual_list::VirtualRangePlan;
+use vmux_ui::components::virtual_list::{
+    ExtractedVirtualRange, VirtualListRow, VirtualRange, VirtualRangePlan,
+};
 
 use crate::event::{DiffKind, DiffLine, GitDiffRow, GitDiffViewport, StyledSpan};
 
@@ -313,14 +315,14 @@ fn virtualized_diff_keeps_the_full_scroll_height_and_sticky_header() {
         sections: vec![section],
     };
     let model = DiffVirtualModel::from((&layout, "branch", &HashSet::new()));
-    let (extracted, rows) = VirtualRangePlan {
+    let (extracted, rows): (ExtractedVirtualRange, Vec<VirtualListRow>) = VirtualRangePlan {
         layout: &model.virtual_layout,
         scroll_top: 5_000.0,
         viewport_height: 800.0,
         sticky_indices: &model.sticky_indices,
         pinned_indices: &[],
     }
-    .rows();
+    .into();
 
     assert!(rows.len() < 120);
     assert_eq!(extracted.active_sticky, Some(0));
@@ -389,7 +391,7 @@ fn a_window_past_the_diff_clamps_to_the_last_section() {
         sections: vec![section],
     };
     let model = DiffVirtualModel::from((&layout, "branch", &HashSet::new()));
-    let range = model.virtual_layout.visible_range(10_000.0, 1.0);
+    let range = VirtualRange::from((&model.virtual_layout, 10_000.0, 1.0));
 
     assert_eq!(range.start, 0);
     assert_eq!(range.end, 2);

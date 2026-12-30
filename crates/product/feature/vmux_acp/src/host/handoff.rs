@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_app::prelude::*;
@@ -66,18 +66,22 @@ struct HandoffRecord {
 
 impl HandoffRecord {
     const LIMIT: usize = 16 * 1024 * 1024;
+}
 
-    fn path(root: &Path, agent_id: &str, session_id: &str) -> PathBuf {
-        root.join(Self::hex_component(agent_id))
-            .join(format!("{}.json", Self::hex_component(session_id)))
-    }
-
-    fn hex_component(value: &str) -> String {
-        let mut encoded = String::with_capacity(value.len() * 2);
-        for byte in value.as_bytes() {
-            encoded.push_str(&format!("{byte:02x}"));
-        }
-        encoded
+impl From<(&HandoffRoot, &str, &str)> for PendingLoadHandoff {
+    fn from((root, agent_id, session_id): (&HandoffRoot, &str, &str)) -> Self {
+        let hex_component = |value: &str| {
+            let mut encoded = String::with_capacity(value.len() * 2);
+            for byte in value.as_bytes() {
+                encoded.push_str(&format!("{byte:02x}"));
+            }
+            encoded
+        };
+        Self(
+            root.0
+                .join(hex_component(agent_id))
+                .join(format!("{}.json", hex_component(session_id))),
+        )
     }
 }
 
@@ -268,7 +272,7 @@ fn request_load(
     mut commands: Commands,
 ) {
     for (session, agent_id, session_id) in &sessions {
-        let path = HandoffRecord::path(&root.0, &agent_id.0, &session_id.0);
+        let load = PendingLoadHandoff::from((*root, agent_id.0.as_str(), session_id.0.as_str()));
         commands.spawn((
             OperationBundle::named("acp.handoff.load"),
             LoadHandoff {
@@ -276,7 +280,7 @@ fn request_load(
                 agent_id: agent_id.0.clone(),
                 acp_session_id: session_id.clone(),
             },
-            PendingLoadHandoff(path),
+            load,
         ));
     }
 }
@@ -368,7 +372,7 @@ fn request_save(
                 continue;
             }
         };
-        let path = HandoffRecord::path(&root.0, &agent_id.0, remote_id);
+        let path = PendingLoadHandoff::from((*root, agent_id.0.as_str(), remote_id)).0;
         commands.entity(session).insert(HandoffSaved);
         commands.spawn((
             OperationBundle::named("acp.handoff.save"),
@@ -447,7 +451,12 @@ mod tests {
         }
 
         fn path(&self, agent_id: &str, session_id: &str) -> PathBuf {
-            HandoffRecord::path(self.directory.path(), agent_id, session_id)
+            PendingLoadHandoff::from((
+                &HandoffRoot(self.directory.path().to_path_buf()),
+                agent_id,
+                session_id,
+            ))
+            .0
         }
 
         fn save_and_wait(

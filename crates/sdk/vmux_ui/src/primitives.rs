@@ -24,12 +24,6 @@ impl Attributes {
         self
     }
 
-    pub fn style(mut self, value: impl Into<String>) -> Self {
-        self.0
-            .push(Attribute::new("style", value.into(), None, false));
-        self
-    }
-
     pub fn attr(mut self, name: &'static str, value: impl Into<String>) -> Self {
         self.0.push(Attribute::new(name, value.into(), None, false));
         self
@@ -106,13 +100,13 @@ mod tests {
     fn attributes_merge_combines_classes_styles_and_overrides_scalars() {
         let base = Attributes::new()
             .class("base")
-            .style("color:red")
+            .attr("style", "color:red")
             .attr("data-slot", "card")
             .attr("id", "first");
         let extra = Vec::from(
             Attributes::new()
                 .class("override")
-                .style("margin:0")
+                .attr("style", "margin:0")
                 .attr("id", "second"),
         );
         let merged = base.merge(extra);

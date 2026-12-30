@@ -55,7 +55,7 @@ impl
             let bounds = (left, top, right, bottom);
             let rect = CellRect::from_signed_bounds(left, top, right, bottom);
             let z_index = base_z.saturating_add(node.spec.style.z_index);
-            let style = node.spec.style.cell.merge(inherited);
+            let style = CellStyle::from((node.spec.style.cell, inherited));
 
             if matches!(node.spec.kind, NodeKind::Modal { backdrop: true }) {
                 let _ = BoxPainter::from(&mut *grid);

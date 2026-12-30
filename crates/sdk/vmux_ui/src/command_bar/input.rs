@@ -1,10 +1,9 @@
 use super::readline::Edited;
-use crate::dom::{DomCaret, DomSelection};
-use crate::focus::FocusClaim;
+use crate::dom::DomSelection;
 use crate::hooks::KeyClaim;
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
-use vmux_api::command_bar::{CommandBarOpenEvent, OpenId};
+use vmux_api::command_bar::OpenId;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct PaletteInput {
@@ -12,37 +11,12 @@ pub struct PaletteInput {
     pub last_host_input: Signal<(OpenId, u64)>,
 }
 
-impl PaletteInput {
-    pub fn use_hook() -> Self {
+impl From<()> for PaletteInput {
+    fn from((): ()) -> Self {
         Self {
             last_focus_open_id: use_signal(|| OpenId(u64::MAX)),
             last_host_input: use_signal(|| (OpenId(u64::MAX), 0)),
         }
-    }
-    pub fn refocus(&mut self, open_id: OpenId) -> bool {
-        if !open_id.should_refocus((self.last_focus_open_id)()) {
-            return false;
-        }
-        self.last_focus_open_id.set(open_id);
-        true
-    }
-
-    pub fn apply_host_input(&mut self, open_id: OpenId, revision: u64, input_id: &'static str) {
-        if revision == 0 {
-            return;
-        }
-        let (last_open_id, last_revision) = (self.last_host_input)();
-        if last_open_id != open_id {
-            self.last_host_input.set((open_id, revision));
-            return;
-        }
-        if revision <= last_revision {
-            return;
-        }
-        self.last_host_input.set((open_id, revision));
-        HostBinding::emit_effect(HostEffect::CaretToEnd {
-            element: input_id.to_string(),
-        });
     }
 }
 
@@ -68,8 +42,9 @@ impl TryFrom<&KeyboardEvent> for TypedDigit {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct CommandBarField {
-    input_id: &'static str,
+    pub input_id: &'static str,
 }
 
 impl CommandBarField {
@@ -77,33 +52,19 @@ impl CommandBarField {
     pub const DEFAULT: Self = Self {
         input_id: Self::INPUT_ID,
     };
-
-    pub fn focus(&self, opened: &CommandBarOpenEvent) {
-        if opened.caret_at_end {
-            FocusClaim::new(self.input_id).caret_at_end().request();
-            return;
-        }
-        FocusClaim::new(self.input_id).request();
-        DomCaret::select_all_in_next_frame(self.input_id);
-    }
 }
 
+#[derive(Clone, Copy)]
 pub struct Readline {
-    input_id: &'static str,
+    pub input_id: &'static str,
 }
 
-impl Readline {
-    pub const fn new(input_id: &'static str) -> Self {
-        Self { input_id }
-    }
+impl TryFrom<(Readline, &KeyboardEvent, KeyClaim, &str, &str)> for Edited {
+    type Error = ();
 
-    pub fn chord(
-        &self,
-        event: &KeyboardEvent,
-        keys: KeyClaim,
-        query: &str,
-        ghost: &str,
-    ) -> Option<String> {
+    fn try_from(
+        (readline, event, keys, query, ghost): (Readline, &KeyboardEvent, KeyClaim, &str, &str),
+    ) -> Result<Self, ()> {
         let modifiers = event.modifiers();
         let plain_meta = modifiers.contains(Modifiers::META)
             && !modifiers.contains(Modifiers::CONTROL)
@@ -112,29 +73,31 @@ impl Readline {
         if plain_meta && event.code() == Code::KeyA {
             event.prevent_default();
             event.stop_propagation();
-            HostBinding::emit_effect(HostEffect::SelectText {
-                element: self.input_id.to_string(),
+            let _ = bool::from(HostEffect::SelectText {
+                element: readline.input_id.to_string(),
             });
-            return Some(query.to_string());
+            return Ok(Self {
+                value: query.to_string(),
+                caret: query.len(),
+            });
         }
-        let command = keys.command(event)?;
-        if Edited::try_from((command.as_str(), "", 0, "")).is_err() {
-            return None;
+        let command = keys.command(event).ok_or(())?;
+        if Self::try_from((command.as_str(), "", 0, "")).is_err() {
+            return Err(());
         }
 
         event.prevent_default();
         event.stop_propagation();
-        let edited = Edited::try_from((
+        let edited = Self::try_from((
             command.as_str(),
             query,
-            DomSelection::from(self.input_id).start,
+            DomSelection::from(readline.input_id).start,
             ghost,
-        ))
-        .ok()?;
-        HostBinding::emit_effect(HostEffect::PlaceCaret {
-            element: self.input_id.to_string(),
+        ))?;
+        let _ = bool::from(HostEffect::PlaceCaret {
+            element: readline.input_id.to_string(),
             byte: edited.caret,
         });
-        Some(edited.value)
+        Ok(edited)
     }
 }

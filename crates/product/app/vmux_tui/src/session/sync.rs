@@ -146,7 +146,7 @@ fn apply_leader_key_display(
             }
             b'u' => {
                 display.bar_position = display.bar_position.toggle();
-                let _ = ThemeStore::save_bar_position(display.bar_position);
+                let _ = <()>::try_from(ThemeStore::from(display.bar_position));
                 display.full_clear = true;
             }
             b'g' => {
@@ -158,7 +158,7 @@ fn apply_leader_key_display(
             b't' => {
                 display.theme = display.theme.next();
                 display.explicit_theme = true;
-                let _ = ThemeStore::save(display.theme);
+                let _ = <()>::try_from(ThemeStore::from(display.theme));
                 display.full_clear = true;
             }
             b']' => {

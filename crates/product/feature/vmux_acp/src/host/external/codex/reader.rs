@@ -10,7 +10,7 @@ use vmux_contract::session::{ArchiveState, ProviderSession};
 use vmux_path::ReadOnlyFile;
 
 use super::CodexLine;
-use super::archive::{ArchiveFailure, CodexArchiveReadJob, CodexArchiveWriteJob};
+use super::archive::CodexArchiveReadJob;
 use super::rollout::{RolloutLocator, RolloutScanner, SessionIndex};
 use crate::host::external::conversation::{FileConversation, ReadResult};
 
@@ -47,18 +47,6 @@ impl Reader {
             sessions: root.join("sessions"),
             hints: HashMap::new(),
         }
-    }
-
-    pub(crate) fn set_archive(
-        &self,
-        sid: &str,
-        archived: bool,
-    ) -> Result<ArchiveState, ArchiveFailure> {
-        ArchiveState::try_from(CodexArchiveWriteJob {
-            root: self.root.clone(),
-            sid: sid.to_string(),
-            archived,
-        })
     }
 
     pub(crate) fn locate_rollout(

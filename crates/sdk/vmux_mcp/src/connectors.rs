@@ -6,6 +6,7 @@ use vmux_api::mcp::{
     ConnectorSetupRoute, McpServerCancelRequest, McpServerEntry, McpServerRequest, McpServerStatus,
     McpServersUiState,
 };
+use vmux_api::open_target::{OpenRequest, OpenTarget};
 use vmux_ecs::PageMetadata;
 use vmux_tool::CONNECTORS_ROUTE;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
@@ -106,7 +107,12 @@ fn Account(server: McpServerEntry, view: ManagerView, pending: bool) -> Element 
                         disabled: pending,
                         onclick: move |_| {
                             if connected { let _ = send(&McpServerRequest { id: id.clone() }); }
-                            else { PageNavigation::stack(ConnectorSetupRoute(id.clone()).url(&scheme)); }
+                            else {
+                                let _ = send(&OpenRequest {
+                                    value: ConnectorSetupRoute(id.clone()).url(&scheme),
+                                    open: Some(OpenTarget::InNewStack),
+                                });
+                            }
                         },
                         {translate(if connected { "mobile-pair-disconnect" } else { "vault-connect" })}
                     }

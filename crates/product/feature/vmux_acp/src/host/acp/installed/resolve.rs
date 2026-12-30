@@ -1,4 +1,5 @@
 use std::env::consts::{ARCH, OS};
+use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -11,7 +12,7 @@ use super::{
 };
 use crate::host::acp::installer::ResolvedAgent;
 use crate::host::acp::package::jobs::Exists;
-use crate::host::acp::registry::BinaryTarget;
+use crate::host::acp::registry::{BinaryTarget, PackageDist};
 
 pub(super) struct ResolvePlugin;
 
@@ -57,30 +58,19 @@ fn binary(
             continue;
         }
         let store = PackageStore::from(probe_source.path.clone());
-        let path = match target.command_path(
-            &PackageDir::from((&store, &receipt.name)).0,
-            <&str>::from(target),
-        ) {
-            Ok(path) => path,
-            Err(_) => {
-                commands.entity(entity).insert(Finished);
-                continue;
-            }
-        };
-        commands.entity(entity).insert(InstalledLaunch {
-            agent: ResolvedAgent {
-                command: path.to_string_lossy().into_owned(),
-                args: target.args.clone(),
-                env: target
-                    .env
-                    .iter()
-                    .map(|(key, value)| (key.clone(), value.clone()))
-                    .collect(),
-                path_prepend: None,
-                package_added: false,
-            },
-            npmrc: None,
-        });
+        let package_dir = PackageDir::from((&store, &receipt.name)).0;
+        let agent =
+            match ResolvedAgent::try_from((target, package_dir.as_path(), <&str>::from(target))) {
+                Ok(agent) => agent,
+                Err(_) => {
+                    commands.entity(entity).insert(Finished);
+                    continue;
+                }
+            };
+        let path = PathBuf::from(&agent.command);
+        commands
+            .entity(entity)
+            .insert(InstalledLaunch { agent, npmrc: None });
         commands.spawn((
             Name::new("Installed ACP executable"),
             File,
@@ -189,7 +179,7 @@ fn uv(
             .join("packages/uv")
             .join(format!("uv-{target}"));
         let path = directory.join("uvx");
-        let mut args = vec![distribution.spec(receipt.version.as_deref())];
+        let mut args = vec![PackageDist::from((distribution, receipt.version.as_deref())).package];
         args.extend(distribution.args.iter().cloned());
         commands.entity(entity).insert(InstalledLaunch {
             agent: ResolvedAgent {

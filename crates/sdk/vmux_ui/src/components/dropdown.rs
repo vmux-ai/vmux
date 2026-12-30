@@ -194,15 +194,17 @@ pub fn DropdownPopup(
         }
         registered.set(Some(activation));
         let popup_id = owner.to_string();
-        let watch = HostBinding::with_current(|host| match &host.watch_dismiss {
-            Some(handler) => handler(DismissWatch::Dropdown {
-                popup: popup_id.clone(),
-                activation,
-            }),
-            None => Box::pin(ready(false)),
-        })
-        .unwrap_or_else(|_| Box::pin(ready(false)));
-        HostBinding::emit_effect(HostEffect::ShowDropdownPopover {
+        let watch = HostBinding::current()
+            .and_then(|binding| {
+                binding.0.watch_dismiss.as_ref().map(|handler| {
+                    handler(DismissWatch::Dropdown {
+                        popup: popup_id.clone(),
+                        activation,
+                    })
+                })
+            })
+            .unwrap_or_else(|| Box::pin(ready(false)));
+        let _ = bool::from(HostEffect::ShowDropdownPopover {
             element: popup_id.clone(),
         });
         let install_script = DropdownPopupOwner::POPUP_SCRIPT
@@ -212,7 +214,7 @@ pub fn DropdownPopup(
                 DropdownPopupOwner::CONNECTION_WATCHER,
             )
             .replace("__VMUX_DROPDOWN_POPUP__", &popup_id);
-        HostBinding::emit_effect(HostEffect::RunScript {
+        let _ = bool::from(HostEffect::RunScript {
             script: install_script,
         });
         listener.set(Some(spawn(async move {
@@ -238,7 +240,7 @@ pub fn DropdownPopup(
         .class(format!(
             "invisible fixed left-0 top-0 z-[1000] isolate m-0 origin-top rounded-lg bg-popover shadow-[0_12px_32px_rgba(0,0,0,0.28)] [backdrop-filter:none] [-webkit-backdrop-filter:none] {animation} will-change-opacity"
         ))
-        .style(format!("--vmux-motion-ms:{duration}ms;"))
+        .attr("style", format!("--vmux-motion-ms:{duration}ms;"))
         .merge(attributes);
     let align_str = match align {
         DropdownAlign::Start => "start",
@@ -284,7 +286,7 @@ fn DropdownKeyboardNavigation(root_id: String) -> Element {
                 DropdownPopupOwner::CONNECTION_WATCHER,
             )
             .replace("__VMUX_DROPDOWN_ROOT__", &root_json);
-        HostBinding::emit_effect(HostEffect::RunScript { script });
+        let _ = bool::from(HostEffect::RunScript { script });
     }));
     rsx! {}
 }

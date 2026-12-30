@@ -30,7 +30,7 @@ pub(super) fn GitDashboard() -> Element {
     let state = use_context::<PageState>();
     let snapshot = state.snapshot;
     let repository_loaded = use_memo(move || snapshot.read().repository.is_some());
-    let navigation = SectionNavigation::with_active(state.active_branch_file);
+    let navigation = SectionNavigation::from(state.active_branch_file);
     let file_query = use_signal(String::new);
     let viewed_count = use_signal(|| 0usize);
     let empty = use_memo(move || {

@@ -138,7 +138,7 @@ impl TryFrom<PublicDnsHost<'_>> for String {
     }
 }
 
-struct FaviconUrl<'a>(&'a str);
+pub struct FaviconUrl<'a>(pub &'a str);
 
 impl<'a> TryFrom<FaviconUrl<'a>> for &'a str {
     type Error = ();
@@ -265,10 +265,6 @@ impl FaviconSource {
             return None;
         }
         Some(raw)
-    }
-
-    pub fn host(page_url: &str) -> Option<&str> {
-        <&str>::try_from(FaviconUrl(page_url)).ok()
     }
 
     pub fn agent(agent_id: &str) -> Option<String> {
@@ -413,7 +409,7 @@ mod tests {
     #[test]
     fn host_extracted_from_https_url() {
         assert_eq!(
-            FaviconSource::host("https://example.com/path"),
+            <&str>::try_from(FaviconUrl("https://example.com/path")).ok(),
             Some("example.com")
         );
     }
@@ -421,7 +417,7 @@ mod tests {
     #[test]
     fn host_extracted_from_http_url() {
         assert_eq!(
-            FaviconSource::host("http://example.com/"),
+            <&str>::try_from(FaviconUrl("http://example.com/")).ok(),
             Some("example.com")
         );
     }
@@ -429,7 +425,7 @@ mod tests {
     #[test]
     fn host_extracted_when_query_string_present() {
         assert_eq!(
-            FaviconSource::host("https://www.google.com/search?q=mistral.ai"),
+            <&str>::try_from(FaviconUrl("https://www.google.com/search?q=mistral.ai")).ok(),
             Some("www.google.com")
         );
     }
@@ -437,21 +433,21 @@ mod tests {
     #[test]
     fn host_extracted_when_fragment_present() {
         assert_eq!(
-            FaviconSource::host("https://example.com#frag"),
+            <&str>::try_from(FaviconUrl("https://example.com#frag")).ok(),
             Some("example.com")
         );
     }
 
     #[test]
     fn host_none_for_non_http_scheme() {
-        assert_eq!(FaviconSource::host("vmux://history/"), None);
-        assert_eq!(FaviconSource::host("ftp://example.com"), None);
-        assert_eq!(FaviconSource::host(""), None);
+        assert_eq!(<&str>::try_from(FaviconUrl("vmux://history/")).ok(), None);
+        assert_eq!(<&str>::try_from(FaviconUrl("ftp://example.com")).ok(), None);
+        assert_eq!(<&str>::try_from(FaviconUrl("")).ok(), None);
     }
 
     #[test]
     fn host_none_when_empty_after_scheme() {
-        assert_eq!(FaviconSource::host("https://"), None);
+        assert_eq!(<&str>::try_from(FaviconUrl("https://")).ok(), None);
     }
 
     #[test]
@@ -601,19 +597,19 @@ mod tests {
     #[test]
     fn host_strips_userinfo_and_port_and_preserves_ipv6() {
         assert_eq!(
-            FaviconSource::host("https://user:pass@example.com/path"),
+            <&str>::try_from(FaviconUrl("https://user:pass@example.com/path")).ok(),
             Some("example.com")
         );
         assert_eq!(
-            FaviconSource::host("https://user@corp:secret@example.com:8443/path"),
+            <&str>::try_from(FaviconUrl("https://user@corp:secret@example.com:8443/path")).ok(),
             Some("example.com")
         );
         assert_eq!(
-            FaviconSource::host("https://example.com:8080/path"),
+            <&str>::try_from(FaviconUrl("https://example.com:8080/path")).ok(),
             Some("example.com")
         );
         assert_eq!(
-            FaviconSource::host("https://user:pass@[::1]:8080/path"),
+            <&str>::try_from(FaviconUrl("https://user:pass@[::1]:8080/path")).ok(),
             Some("[::1]")
         );
         assert_eq!(
@@ -624,14 +620,29 @@ mod tests {
 
     #[test]
     fn host_rejects_query_injection_and_malformed_authorities() {
-        assert_eq!(FaviconSource::host("https://evil.com&sz=128/path"), None);
+        assert_eq!(
+            <&str>::try_from(FaviconUrl("https://evil.com&sz=128/path")).ok(),
+            None
+        );
         assert_eq!(
             FaviconSource::resolve("", "https://evil.com&sz=128/path", "vmux"),
             None
         );
-        assert_eq!(FaviconSource::host("https://evil.com%26x=1/path"), None);
-        assert_eq!(FaviconSource::host("https://bad host.com/path"), None);
-        assert_eq!(FaviconSource::host("https://example.com:abc/path"), None);
-        assert_eq!(FaviconSource::host("https://user:pass@/path"), None);
+        assert_eq!(
+            <&str>::try_from(FaviconUrl("https://evil.com%26x=1/path")).ok(),
+            None
+        );
+        assert_eq!(
+            <&str>::try_from(FaviconUrl("https://bad host.com/path")).ok(),
+            None
+        );
+        assert_eq!(
+            <&str>::try_from(FaviconUrl("https://example.com:abc/path")).ok(),
+            None
+        );
+        assert_eq!(
+            <&str>::try_from(FaviconUrl("https://user:pass@/path")).ok(),
+            None
+        );
     }
 }

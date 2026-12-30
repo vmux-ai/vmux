@@ -1,5 +1,5 @@
 use crate::listener_guard::{DeliveredEvent, GuardedListener};
-use crate::transport::event_listener::send;
+use crate::transport::event_listener::{EventListenerError, send};
 use crate::transport::{HostBinding, HostPayload};
 use dioxus::core::{Runtime, current_scope_id};
 use dioxus::prelude::*;
@@ -144,34 +144,44 @@ where
         let scope = current_scope_id();
         let typed_listener = listener.clone();
         let typed_runtime = runtime.clone();
-        match HostBinding::with_current(|host| {
-            if let Some(handler) = &host.listen_typed {
-                let _ = handler(
-                    T::id(),
-                    Box::new(move |value| {
-                        value
-                            .downcast_ref::<UiStateFrame<T, T::Update>>()
-                            .is_none_or(|frame| {
-                                typed_runtime.in_scope(scope, || {
-                                    DeliveredEvent::from((&typed_listener, frame.clone())).0
+        let listen_result = match HostBinding::current() {
+            Some(binding) => {
+                let host = binding.0.as_ref();
+                let typed = if let Some(handler) = &host.listen_typed {
+                    handler(
+                        T::id(),
+                        Box::new(move |value| {
+                            value
+                                .downcast_ref::<UiStateFrame<T, T::Update>>()
+                                .is_none_or(|frame| {
+                                    typed_runtime.in_scope(scope, || {
+                                        DeliveredEvent::from((&typed_listener, frame.clone())).0
+                                    })
                                 })
-                            })
-                    }),
-                )?;
+                        }),
+                    )
+                    .map(|_| ())
+                } else {
+                    Ok(())
+                };
+                typed.and_then(|()| {
+                    (host.listen)(
+                        T::id(),
+                        Box::new(move |bytes| {
+                            HostPayload::try_from(bytes)
+                                .ok()
+                                .is_none_or(|HostPayload(frame)| {
+                                    runtime.in_scope(scope, || {
+                                        DeliveredEvent::from((&listener, frame)).0
+                                    })
+                                })
+                        }),
+                    )
+                })
             }
-            (host.listen)(
-                T::id(),
-                Box::new(move |bytes| {
-                    HostPayload::try_from(bytes)
-                        .ok()
-                        .is_none_or(|HostPayload(frame)| {
-                            runtime.in_scope(scope, || DeliveredEvent::from((&listener, frame)).0)
-                        })
-                }),
-            )
-        })
-        .and_then(|result| result)
-        {
+            None => Err(EventListenerError::NoHost),
+        };
+        match listen_result {
             Ok(()) => {
                 listening.set(true);
                 error.set(None);

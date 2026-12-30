@@ -130,7 +130,7 @@ pub fn Progress(props: ProgressProps) -> Element {
     let mut base = Attributes::new()
         .class("group relative h-1.5 w-full overflow-hidden rounded-full bg-surface-active");
     if !style.is_empty() {
-        base = base.style(style);
+        base = base.attr("style", style);
     }
     let merged = base.merge(props.attributes);
     rsx! {

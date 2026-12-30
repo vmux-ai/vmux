@@ -153,7 +153,7 @@ pub fn ActionInput(
             return;
         }
         observed_selection_key.set(selection_key);
-        DomCaret::select_all_in_next_frame(&selection_id);
+        let _ = bool::from(DomCaret(&selection_id));
     }));
     rsx! {
         div {
@@ -175,7 +175,7 @@ pub fn ActionInput(
                 autocomplete: "off",
                 onmounted: move |_| {
                     if select_all {
-                        DomCaret::select_all_in_next_frame(&mounted_id);
+                        let _ = bool::from(DomCaret(&mounted_id));
                     }
                 },
                 onclick: move |event| {
@@ -212,7 +212,7 @@ pub fn ActionInput(
                 onclick: move |event| {
                     event.stop_propagation();
                     onaction.call(());
-                    DomCaret::select_all_in_next_frame(&action_id);
+                    let _ = bool::from(DomCaret(&action_id));
                 },
                 {children}
             }

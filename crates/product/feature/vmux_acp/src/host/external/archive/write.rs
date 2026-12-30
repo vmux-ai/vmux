@@ -181,7 +181,13 @@ fn start_queued(
         &mut commands,
         entity,
         Lane::Short,
-        move |_| ArchiveWriteOutcome(Some(codex::Reader::at(&root).set_archive(&sid, archived))),
+        move |_| {
+            ArchiveWriteOutcome(Some(ArchiveState::try_from(codex::CodexArchiveWriteJob {
+                root,
+                sid,
+                archived,
+            })))
+        },
     ))
     .0
     {

@@ -8,8 +8,8 @@ use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::browser::ExternalBrowserMenuItem;
 use vmux_ui::components::context_menu::{ContextMenuItem, ContextMenuTrigger};
 use vmux_ui::components::progress::LoadingIcon;
-use vmux_ui::favicon::FaviconSource;
-use vmux_ui::hooks::send;
+use vmux_ui::favicon::FaviconUrl;
+use vmux_ui::hooks::{OptimisticMap, send};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
 
@@ -106,9 +106,14 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
                                 .find(|stack| stack.is_active)
                                 .map(|stack| stack.id)
                         };
-                        layout.selected_stacks.set(pane_id, observed, Some(stack_id));
+                        let _ = OptimisticMap::from((
+                            layout.selected_stacks,
+                            pane_id,
+                            observed,
+                            Some(stack_id),
+                        ));
                         if send(&crate::event::SideSheetStackActivateRequest { pane_id, stack_id }).is_err() {
-                            layout.selected_stacks.clear(&pane_id);
+                            let _ = OptimisticMap::from((layout.selected_stacks, &pane_id));
                         }
                     },
                     div { class: "flex size-6 shrink-0 items-center justify-center",
@@ -268,7 +273,7 @@ impl From<&StackNode> for StackDisplayTitle {
             }
             return Self(title);
         }
-        if let Some(host) = FaviconSource::host(&stack.url) {
+        if let Ok(host) = <&str>::try_from(FaviconUrl(&stack.url)) {
             return Self(host.to_string());
         }
         if stack.is_loading {

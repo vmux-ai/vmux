@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::task::Waker;
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
@@ -327,7 +329,26 @@ fn reconcile(
         let Some(dom) = store.pages.get_mut(&page) else {
             continue;
         };
-        let rendered = TuiDomMut(dom).render(&waker);
+        let rendered = if !dom.rebuilt {
+            TuiDomMut(dom).rebuild(&waker);
+            true
+        } else {
+            let mut context = Context::from_waker(&waker);
+            let has_work = matches!(
+                pin!(dom.dom.wait_for_work()).poll(&mut context),
+                Poll::Ready(())
+            );
+            if !has_work {
+                dom.tree.is_dirty()
+            } else {
+                dom.dom.render_immediate(&mut dom.tree);
+                let mut context = Context::from_waker(&waker);
+                if pin!(dom.dom.wait_for_work()).poll(&mut context).is_ready() {
+                    waker.wake_by_ref();
+                }
+                true
+            }
+        };
         if bool::from(dom.host().as_ref()) {
             waker.wake_by_ref();
         }

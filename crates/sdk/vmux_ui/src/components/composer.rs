@@ -6,6 +6,7 @@ pub use vmux_api::media::PromptComposerAttachment;
 use crate::cn::cn;
 use crate::components::popup::Dismissal;
 use crate::components::prompt_box::{PromptBox, PromptMenuRow, PromptPopup, PromptPopupPlacement};
+use crate::focus::{Caret, FocusClaim};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use crate::ime::{ImeInput, use_ime_guard};
@@ -410,9 +411,11 @@ pub struct PromptFocus(Cow<'static, str>);
 impl PromptFocus {
     pub fn end(input_id: impl Into<Cow<'static, str>>) {
         let target = Self(input_id.into());
-        crate::focus::FocusClaim::new(target.0)
-            .caret_at_end()
-            .request();
+        FocusClaim {
+            caret: Caret::ToEnd,
+            ..FocusClaim::new(target.0)
+        }
+        .request();
     }
 }
 

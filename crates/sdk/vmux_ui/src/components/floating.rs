@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FloatingCollision {
@@ -17,7 +17,7 @@ impl FloatingCollision {
     }
 
     pub fn adjust(&self) {
-        HostBinding::emit_effect(HostEffect::RunScript {
+        let _ = bool::from(HostEffect::RunScript {
             script: self.to_string(),
         });
     }

@@ -11,6 +11,7 @@ use vmux_git::state::RepositoryUiState;
 use vmux_transport::{ServiceConnected, ServiceRequest};
 use vmux_ui::tui::{TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiTerminalInput};
 
+use crate::cli::StartCliSummary;
 use crate::workspace_tui::contract::{ContainersTuiKeyRequest, EditorTuiKeyRequest};
 
 use super::*;
@@ -46,9 +47,11 @@ fn sessions_route_registers_permissions_under_sessions_url() {
         agent: Some("claude".to_string()),
         ..StartInitRequest::default()
     };
-    PageLaunch::for_test(SESSIONS_PAGE_URL, Some(init), false)
-        .configure(&mut app)
-        .expect("sessions route should configure");
+    PageLaunch::try_from((
+        PageLaunch::for_test(SESSIONS_PAGE_URL, Some(init), false),
+        &mut app,
+    ))
+    .expect("sessions route should configure");
 
     for _ in 0..4 {
         app.update();
@@ -96,7 +99,7 @@ fn scriptable_start_formats_plain_stdout_without_tty_or_json() {
         resume_latest: true,
         initial_prompt: Some("Fix failing tests".to_string()),
     };
-    let output = crate::cli::StartCliSummary(&init).format();
+    let output = String::from(StartCliSummary(&init));
     assert!(output.contains("workspace: /work/pulse-api"));
     assert!(output.contains("agent: claude"));
     assert!(output.contains("resume: latest"));
@@ -115,9 +118,10 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
         TuiPlugin::headless(100, 30),
     ));
     let url = "git:///tmp/repo";
-    let page = PageLaunch::for_test(url, None, false)
-        .configure(&mut app)
-        .expect("git route should configure");
+    let page = PageLaunch::try_from((PageLaunch::for_test(url, None, false), &mut app))
+        .expect("git route should configure")
+        .page
+        .unwrap();
 
     let title = app
         .world()
@@ -156,8 +160,7 @@ fn workspace_route_scopes_permissions_to_its_own_plugin() {
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 30),
     ));
-    PageLaunch::for_test(EDITOR_PAGE_URL, None, false)
-        .configure(&mut app)
+    PageLaunch::try_from((PageLaunch::for_test(EDITOR_PAGE_URL, None, false), &mut app))
         .expect("editor route should configure");
 
     let permissions: Vec<UiEventPermissions> = {

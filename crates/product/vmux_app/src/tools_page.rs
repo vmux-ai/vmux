@@ -49,7 +49,7 @@ mod tests {
 
     #[component]
     fn ReadyTools() -> Element {
-        use_context_provider(HostBinding::noop);
+        use_context_provider(HostBinding::default);
         let mut tools = use_ui_state::<ToolsUiState>().state;
         let mut connectors = use_ui_state::<McpServersUiState>().state;
         use_hook(move || {
