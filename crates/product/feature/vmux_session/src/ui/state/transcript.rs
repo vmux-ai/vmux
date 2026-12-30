@@ -1,106 +1,105 @@
-use dioxus::html::ScrollBehavior;
 use dioxus::prelude::*;
 use vmux_ui::hooks::send;
-use vmux_ui::scroll::ScrollIntoView;
 
 use super::super::scroll;
-use crate::event::{ChatHistoryMoreRequest, ChatTranscriptState};
+use super::scroll_state::{use_scroll_controls, use_scroll_observation};
+use crate::event::ChatHistoryMoreRequest;
 use crate::state::ChatUiState;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Transcript {
     pub(super) root: Signal<ChatUiState>,
-    pub(super) session: Signal<String>,
+    pub(in super::super) session: Signal<String>,
     pub at_bottom: Signal<bool>,
     pub initial_follow: Signal<bool>,
     pub(super) last_top: Signal<i32>,
     pub scroll_container: scroll::Container,
     pub(super) generation: Signal<u64>,
+    pub ready: Memo<bool>,
+    pub initial_scroll: Memo<String>,
+    pub(in super::super) observe_scroll: Callback<(i32, i32, i32)>,
+    pub(in super::super) scrolled: Callback<ScrollEvent>,
+    pub(in super::super) follow: Callback<()>,
+    pub(in super::super) reveal: Callback<String>,
+    pub(in super::super) note_scroll_input: Callback<()>,
+    pub(in super::super) scroll_input: Callback<()>,
+    pub(in super::super) jump_to_bottom: Callback<()>,
 }
 
 pub fn use_transcript(root: Signal<ChatUiState>, session: String) -> Transcript {
-    Transcript {
-        root,
-        session: use_signal(move || session),
-        at_bottom: use_signal(|| true),
-        initial_follow: use_signal(|| true),
-        last_top: use_signal(|| 0),
-        scroll_container: use_signal(|| None),
-        generation: use_signal(|| 0),
-    }
-}
-
-impl Transcript {
-    pub(in super::super) fn session_id(self) -> String {
-        (self.session)()
-    }
-
-    pub fn current(self) -> ChatTranscriptState {
-        self.root.read().transcript.clone()
-    }
-
-    pub fn activity_counts(self) -> (u32, u32) {
-        let root = self.root.read();
-        (
-            root.transcript.active_subagents,
-            root.transcript.active_tasks,
-        )
-    }
-
-    pub fn ready(self) -> bool {
-        let root = self.root.read();
-        root.transcript_revision > 0
-            && (self.session.peek().is_empty() || root.viewport.session == *self.session.peek())
-    }
-
-    pub fn revision(self) -> u64 {
-        self.root.read().transcript_revision
-    }
-
-    pub(in super::super) fn initial_scroll(self) -> String {
-        let root = self.root.read();
-        if !self.ready() || root.snapshot.transcript_loading && root.snapshot.status != "errored" {
+    let session = use_signal(move || session);
+    let mut at_bottom = use_signal(|| true);
+    let mut initial_follow = use_signal(|| true);
+    let mut last_top = use_signal(|| 0);
+    let scroll_container: scroll::Container = use_signal(|| None);
+    let mut generation = use_signal(|| 0);
+    let ready = use_memo(move || {
+        let state = root.read();
+        state.transcript_revision > 0
+            && (session.peek().is_empty() || state.viewport.session == *session.peek())
+    });
+    let initial_scroll = use_memo(move || {
+        let state = root.read();
+        if !ready() || state.snapshot.transcript_loading && state.snapshot.status != "errored" {
             return String::new();
         }
-        if let Some(position) = root.viewport.position
+        if let Some(position) = state.viewport.position
             && !position.following
         {
             return position.top.max(0).to_string();
         }
         "bottom".to_string()
-    }
-
-    pub(in super::super) fn note_scroll_input(self) {
-        if *self.initial_follow.peek() {
-            let mut initial_follow = self.initial_follow;
-            initial_follow.set(false);
+    });
+    let (observe_scroll, scrolled) =
+        use_scroll_observation(root, session, at_bottom, initial_follow, last_top);
+    let (reveal, note_scroll_input, scroll_input, jump_to_bottom) =
+        use_scroll_controls(root, at_bottom, initial_follow, last_top);
+    let follow = use_callback(move |()| {
+        if !ready() || scroll_container.peek().is_none() {
+            return;
         }
-    }
-
-    pub(in super::super) fn scroll_input(self) {
-        self.note_scroll_input();
-        if *self.last_top.peek() <= 0
-            && (self.root.peek().transcript.loaded_start > 0
-                || self.root.peek().transcript.has_older)
-        {
-            self.stop_following();
-            self.request_history();
+        let next_generation = root.read().transcript.generation;
+        if next_generation != *generation.peek() {
+            let first = *generation.peek() == 0;
+            generation.set(next_generation);
+            if first
+                && let Some(position) = root.peek().viewport.position
+                && !position.following
+            {
+                initial_follow.set(false);
+                at_bottom.set(false);
+                return;
+            }
+            if !first && !session.peek().is_empty() && !*at_bottom.peek() && !*initial_follow.peek()
+            {
+                return;
+            }
+            initial_follow.set(true);
+            at_bottom.set(true);
+            last_top.set(0);
         }
+    });
+    Transcript {
+        root,
+        session,
+        at_bottom,
+        initial_follow,
+        last_top,
+        scroll_container,
+        generation,
+        ready,
+        initial_scroll,
+        observe_scroll,
+        scrolled,
+        follow,
+        reveal,
+        note_scroll_input,
+        scroll_input,
+        jump_to_bottom,
     }
+}
 
-    pub(super) fn stop_following(self) {
-        self.note_scroll_input();
-        if *self.at_bottom.peek() {
-            let mut at_bottom = self.at_bottom;
-            at_bottom.set(false);
-        }
-    }
-
-    pub(in super::super) fn reveal(self, target: &str) {
-        self.stop_following();
-        ScrollIntoView::section("chat-scroll", target, ScrollBehavior::Smooth);
-    }
-
+impl Transcript {
     pub(in super::super) fn request_history(self) {
         if *self.initial_follow.peek() {
             return;

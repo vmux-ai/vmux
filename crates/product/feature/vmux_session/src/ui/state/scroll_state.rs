@@ -1,44 +1,60 @@
-use dioxus::html::{ScrollBehavior, ScrollData};
+use dioxus::html::ScrollBehavior;
 use dioxus::prelude::*;
 use vmux_ui::hooks::send;
 use vmux_ui::scroll::{ScrollIntoView, ScrollPreload};
 
 use super::super::scroll;
-use super::transcript::Transcript;
-use crate::event::ChatViewportChanged;
+use crate::event::{ChatHistoryMoreRequest, ChatViewportChanged};
+use crate::state::ChatUiState;
 
-impl Transcript {
-    pub(in super::super) fn observe_scroll(self, top: i32, distance: i32, height: i32) {
-        if height <= 0
-            || self.initial_scroll().is_empty()
-            || self.root.peek().transcript.items.is_empty()
-        {
+pub(super) fn use_scroll_observation(
+    root: Signal<ChatUiState>,
+    session: Signal<String>,
+    mut at_bottom: Signal<bool>,
+    mut initial_follow: Signal<bool>,
+    mut last_top: Signal<i32>,
+) -> (Callback<(i32, i32, i32)>, Callback<ScrollEvent>) {
+    let observe_scroll = use_callback(move |(top, distance, height): (i32, i32, i32)| {
+        let (is_ready, placement_empty, items_empty, loaded_start) = {
+            let state = root.peek();
+            let is_ready = state.transcript_revision > 0
+                && (session.peek().is_empty() || state.viewport.session == *session.peek());
+            let placement_empty = !is_ready
+                || state.snapshot.transcript_loading && state.snapshot.status != "errored";
+            (
+                is_ready,
+                placement_empty,
+                state.transcript.items.is_empty(),
+                state.transcript.loaded_start,
+            )
+        };
+        if height <= 0 || placement_empty || items_empty {
             return;
         }
-        let mut last_top = self.last_top;
         let previous = *last_top.peek();
         last_top.set(top);
-        if (scroll::Observation {
+        if bool::from(scroll::Observation {
             top,
             previous,
             distance,
-            initial: *self.initial_follow.peek(),
-        })
-        .pauses_following()
-        {
-            self.stop_following();
+            initial: *initial_follow.peek(),
+        }) {
+            if *initial_follow.peek() {
+                initial_follow.set(false);
+            }
+            if *at_bottom.peek() {
+                at_bottom.set(false);
+            }
         }
-        if *self.initial_follow.peek() {
+        if *initial_follow.peek() {
             return;
         }
-        if distance <= 1 && !*self.at_bottom.peek() {
-            let mut at_bottom = self.at_bottom;
+        if distance <= 1 && !*at_bottom.peek() {
             at_bottom.set(true);
         }
-        if self.ready() && !self.session.peek().is_empty() {
-            let loaded_start = self.root.peek().transcript.loaded_start;
+        if is_ready && !session.peek().is_empty() {
             let _ = send(&ChatViewportChanged {
-                session: self.session.peek().clone(),
+                session: session.peek().clone(),
                 viewport: crate::event::ChatViewport {
                     top: top.max(0),
                     loaded_start,
@@ -46,9 +62,8 @@ impl Transcript {
                 },
             });
         }
-    }
-
-    pub(in super::super) fn scrolled(self, event: &ScrollData) {
+    });
+    let scrolled = use_callback(move |event: ScrollEvent| {
         if event.client_height() <= 0 {
             return;
         }
@@ -58,52 +73,67 @@ impl Transcript {
             (f64::from(event.scroll_height()) - scroll_top - f64::from(event.client_height()))
                 .round()
                 .max(0.0) as i32;
-        self.observe_scroll(top, distance, event.client_height());
-        if ScrollPreload::HISTORY.reached_start(event) {
-            self.request_history();
+        observe_scroll.call((top, distance, event.client_height()));
+        if ScrollPreload::HISTORY.reached_start(&event) && !*initial_follow.peek() {
+            let unavailable = {
+                let state = root.peek();
+                state.transcript.loading
+                    || state.transcript.loaded_start == 0 && !state.transcript.has_older
+            };
+            if !unavailable {
+                let _ = send(&ChatHistoryMoreRequest);
+            }
         }
-    }
+    });
+    (observe_scroll, scrolled)
+}
 
-    pub(in super::super) fn follow(self) {
-        if !self.ready() || self.scroll_container.peek().is_none() {
-            return;
+pub(super) fn use_scroll_controls(
+    root: Signal<ChatUiState>,
+    mut at_bottom: Signal<bool>,
+    mut initial_follow: Signal<bool>,
+    last_top: Signal<i32>,
+) -> (Callback<String>, Callback<()>, Callback<()>, Callback<()>) {
+    let note_scroll_input = use_callback(move |()| {
+        if *initial_follow.peek() {
+            initial_follow.set(false);
         }
-        let generation = self.root.read().transcript.generation;
-        if generation != *self.generation.peek() {
-            let first = *self.generation.peek() == 0;
-            let mut current = self.generation;
-            current.set(generation);
-            if first
-                && let Some(position) = self.root.peek().viewport.position
-                && !position.following
-            {
-                let mut initial_follow = self.initial_follow;
-                initial_follow.set(false);
-                let mut at_bottom = self.at_bottom;
+    });
+    let scroll_input = use_callback(move |()| {
+        if *initial_follow.peek() {
+            initial_follow.set(false);
+        }
+        let can_load_older = {
+            let state = root.peek();
+            state.transcript.loaded_start > 0 || state.transcript.has_older
+        };
+        if *last_top.peek() <= 0 && can_load_older {
+            if *at_bottom.peek() {
                 at_bottom.set(false);
-                return;
             }
-            if !first
-                && !self.session.peek().is_empty()
-                && !*self.at_bottom.peek()
-                && !*self.initial_follow.peek()
-            {
-                return;
+            let unavailable = {
+                let state = root.peek();
+                state.transcript.loading
+                    || state.transcript.loaded_start == 0 && !state.transcript.has_older
+            };
+            if !unavailable {
+                let _ = send(&ChatHistoryMoreRequest);
             }
-            let mut initial_follow = self.initial_follow;
-            initial_follow.set(true);
-            let mut at_bottom = self.at_bottom;
-            at_bottom.set(true);
-            let mut last_top = self.last_top;
-            last_top.set(0);
         }
-    }
-
-    pub(in super::super) fn jump_to_bottom(self) {
-        let mut initial_follow = self.initial_follow;
+    });
+    let reveal = use_callback(move |target: String| {
+        if *initial_follow.peek() {
+            initial_follow.set(false);
+        }
+        if *at_bottom.peek() {
+            at_bottom.set(false);
+        }
+        ScrollIntoView::section("chat-scroll", &target, ScrollBehavior::Smooth);
+    });
+    let jump_to_bottom = use_callback(move |()| {
         initial_follow.set(false);
-        let mut at_bottom = self.at_bottom;
         at_bottom.set(true);
         ScrollIntoView::section("chat-scroll", "chat-bottom", ScrollBehavior::Smooth);
-    }
+    });
+    (reveal, note_scroll_input, scroll_input, jump_to_bottom)
 }

@@ -5,55 +5,77 @@ use super::error::ChatFeedback;
 use super::keys::ChatKeys;
 use super::state::Chat;
 use super::transcript::QueuedPrompts;
-use crate::event::{ChatPasteMedia, ChatPickFiles};
+use crate::event::{
+    ChatComposerMenuKind, ChatComposerMenuRequest, ChatDismissSelectorRequest,
+    ChatListChooseRequest, ChatListKind, ChatListSelectionChanged, ChatPasteMedia, ChatPickFiles,
+    ChatRemoveAttachment, ChatStop, ToggleSessionMcpServer,
+};
 use dioxus::prelude::*;
 use vmux_api::space::ProjectRow;
 use vmux_ui::agent_accent::AgentAccent;
-use vmux_ui::components::composer::PromptComposer;
+use vmux_ui::components::composer::{
+    PROMPT_INPUT_ID, PromptComposer, PromptComposerMode, PromptFocus,
+};
 use vmux_ui::components::composer_bar::{ComposerBar, ComposerChip};
 use vmux_ui::components::mcp_menu::McpMenu;
 use vmux_ui::hooks::send;
-use vmux_ui::i18n::translate;
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 #[component]
 pub(super) fn ChatDock(chat: Chat) -> Element {
-    let show_scroll_bottom = !chat.setup_pending()
-        && !chat.transcript_loading()
+    let setup_pending = (chat.setup_pending)();
+    let in_use = (chat.in_use)();
+    let show_scroll_bottom = !setup_pending
+        && !chat.snapshot.value.read().transcript_loading
         && !(chat.transcript.at_bottom)()
-        && !chat.transcript.current().items.is_empty();
+        && !chat.root.read().transcript.items.is_empty();
+    let active_selector = chat.selector.read().active;
     rsx! {
         super::surface::Dock {
             if show_scroll_bottom {
                 ScrollToBottomButton { chat }
             }
-            if chat.setup_pending() {
+            if setup_pending {
                 super::setup::Controls { chat }
             } else {
-                if !chat.in_use() {
-                    if chat.media_menu_open() {
+                if !in_use {
+                    if active_selector == Some(ChatListKind::Media) {
                         MediaMenu { chat }
                     }
-                    if chat.command_menu_open() {
+                    if active_selector == Some(ChatListKind::Command) {
                         CommandMenu { chat }
                     }
-                    if chat.mcp_menu_open() {
+                    if active_selector == Some(ChatListKind::Mcp) {
                         McpMenu {
-                            state: chat.mcp.value.read().clone(),
-                            entries: chat.filtered_mcp_servers(),
-                            selected: chat.list_selection(),
+                            state: chat.mcp.read().clone(),
+                            entries: chat.selector.read().mcp_servers.clone(),
+                            selected: (chat.list_selection)(),
                             disabled_servers: chat.mcp_scope.read().disabled_servers.clone(),
                             connectors_url: Some("vmux://tools/connectors".to_string()),
-                            on_toggle_session: move |id| chat.toggle_session_mcp_server(id),
-                            on_select: move |index| chat.choose_list(index),
-                            on_hover: move |index| chat.point_at_list(index),
-                            on_dismiss: move |()| chat.dismiss_selector(),
+                            on_toggle_session: move |id| {
+                                let _ = send(&ToggleSessionMcpServer { id });
+                                PromptFocus::end(PROMPT_INPUT_ID);
+                            },
+                            on_select: move |index| {
+                                let _ = send(&ChatListChooseRequest {
+                                    index: index as u32,
+                                });
+                            },
+                            on_hover: move |index| {
+                                let _ = send(&ChatListSelectionChanged {
+                                    index: index as u32,
+                                });
+                            },
+                            on_dismiss: move |()| {
+                                let _ = send(&ChatDismissSelectorRequest);
+                            },
                         }
                     }
-                    if chat.resume_menu_open() {
+                    if active_selector == Some(ChatListKind::Session) {
                         ResumeMenu { chat }
                     }
-                    if chat.model_menu_open() {
+                    if active_selector == Some(ChatListKind::Model) {
                         ChatModelMenu { chat }
                     }
                 }
@@ -77,7 +99,7 @@ fn ScrollToBottomButton(chat: Chat) -> Element {
             class: "absolute -top-10 left-1/2 z-30 flex h-7 -translate-x-1/2 cursor-pointer items-center gap-1 rounded-full border border-border bg-card/95 px-2.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm transition hover:bg-card hover:text-foreground",
             title: "{label}",
             aria_label: "{label}",
-            onclick: move |_| chat.transcript.jump_to_bottom(),
+            onclick: move |_| chat.transcript.jump_to_bottom.call(()),
             LineIconView { icon: LineIcon::ArrowDown, class: "h-3.5 w-3.5".to_string() }
             span { "{label}" }
         }
@@ -86,27 +108,55 @@ fn ScrollToBottomButton(chat: Chat) -> Element {
 
 #[component]
 fn ChatComposer(chat: Chat) -> Element {
-    let accent = AgentAccent::for_agent(&chat.agent());
+    let (agent_id, accent_color, streaming, choice_pending, queued_empty) = {
+        let snapshot = chat.snapshot.value.read();
+        (
+            snapshot.agent_id.clone(),
+            snapshot.accent_color.clone(),
+            snapshot.streaming,
+            snapshot.choice_pending,
+            snapshot.queued.is_empty(),
+        )
+    };
+    let accent = AgentAccent::for_agent(&agent_id);
     let keys = use_context::<ChatKeys>();
-    let drafted = chat.draft();
+    let in_use = (chat.in_use)();
+    let drafted = chat.root.read().composer_draft.clone();
+    let mode = if streaming && queued_empty {
+        PromptComposerMode::Stop
+    } else {
+        PromptComposerMode::Send
+    };
+    let action_title = if streaming && !queued_empty {
+        translate("agent-send-all-queued")
+    } else if streaming {
+        translate("common-stop")
+    } else {
+        translate("agent-send")
+    };
+    let action_enabled = !in_use
+        && !choice_pending
+        && (streaming
+            || !drafted.trim().is_empty()
+            || !chat.attachments.read().attachments.is_empty());
     rsx! {
         PromptComposer {
             shared_transition: true,
-            disabled: chat.in_use(),
+            disabled: in_use,
             show_send_button: false,
             value: drafted,
             preview: String::new(),
-            attachments: chat.composer_attachments(),
-            placeholder: if chat.in_use() { translate("sessions-busy-title") } else if chat.choice_pending() { translate("agent-choose-option") } else { translate("command-composer-placeholder") },
-            accent_color: chat.accent().css,
+            attachments: chat.root.read().composer_media.attachments.clone(),
+            placeholder: if in_use { translate("sessions-busy-title") } else if choice_pending { translate("agent-choose-option") } else { translate("command-composer-placeholder") },
+            accent_color,
             accent_gradient: accent.grad.to_string(),
             footer: Some(rsx! {
                 ComposerFooter { chat }
             }),
-            mode: chat.prompt_mode(),
-            action_title: chat.prompt_action_title(),
-            action_enabled: chat.prompt_action_enabled(),
-            on_input: move |value| chat.edit_draft(value),
+            mode,
+            action_title,
+            action_enabled,
+            on_input: move |value| chat.edit_draft.call(value),
             on_keydown: move |event| keys.on_prompt_keydown(event),
             on_paste: move |_| {
                 let _ = send(&ChatPasteMedia);
@@ -114,14 +164,24 @@ fn ChatComposer(chat: Chat) -> Element {
             on_attach: move |_| {
                 let _ = send(&ChatPickFiles);
             },
-            on_remove_attachment: move |index| chat.remove_attachment(index),
+            on_remove_attachment: move |index: usize| {
+                let attachments = chat.attachments.read();
+                let Some(attachment) = attachments.attachments.get(index) else {
+                    return;
+                };
+                let _ = send(&ChatRemoveAttachment {
+                    path: attachment.path.clone(),
+                });
+            },
             on_action: move |_| {
-                if chat.streaming() {
-                    chat.stop_or_flush();
-                } else if chat.mcp_menu_open() {
-                    chat.choose_list(chat.list_selection());
+                if chat.snapshot.value.read().streaming {
+                    let _ = send(&ChatStop);
+                } else if chat.selector.read().active == Some(ChatListKind::Mcp) {
+                    let _ = send(&ChatListChooseRequest {
+                        index: (chat.list_selection)() as u32,
+                    });
                 } else {
-                    chat.submit();
+                    chat.submit.call(());
                 }
             },
         }
@@ -130,18 +190,128 @@ fn ChatComposer(chat: Chat) -> Element {
 
 #[component]
 fn ComposerFooter(chat: Chat) -> Element {
-    let context = chat.slash.context();
-    let (active_subagents, active_tasks) = chat.transcript.activity_counts();
-    let queued = chat.queue.queued();
-    let mut status = chat.status();
-    let mut model = chat.model_chip();
-    let mut effort = chat.effort_chip();
-    let mut permission = chat.permission_chip();
+    let context = chat.composer.value.read().clone();
+    let (active_subagents, active_tasks) = {
+        let root = chat.root.read();
+        (
+            root.transcript.active_subagents,
+            root.transcript.active_tasks,
+        )
+    };
+    let (header_name, agent_icon, agent_id, queued_count) = {
+        let snapshot = chat.snapshot.value.read();
+        (
+            snapshot.header_name.clone(),
+            snapshot.agent_icon.clone(),
+            snapshot.agent_id.clone(),
+            snapshot.queued.len(),
+        )
+    };
+    let agent_chip = ComposerChip::ready(header_name.clone(), header_name)
+        .with_agent(agent_icon.into(), agent_id);
+    let mut status = (chat.status)();
+    let mut model = if !(chat.model.ready)() {
+        Some(ComposerChip::loading())
+    } else {
+        let model_state = chat.model.value.read();
+        let name = model_state.current_model_name.clone();
+        if name.is_empty() {
+            None
+        } else {
+            let label = match model_state.current_model_id == model_state.default_model_id {
+                true => translate_with(
+                    "agent-option-default",
+                    &[("value", TranslationValue::String(&name))],
+                ),
+                false => name,
+            };
+            let open = EventHandler::new(move |()| {
+                chat.edit_draft.call("/model ".to_string());
+                PromptFocus::end(PROMPT_INPUT_ID);
+            });
+            Some(ComposerChip::ready(label, translate("agent-change-model")).opens(open))
+        }
+    };
+    let mut effort = if !(chat.model.ready)() {
+        Some(ComposerChip::loading())
+    } else {
+        let effort_state = chat.model.value.read();
+        if effort_state.effort_levels.is_empty() {
+            None
+        } else {
+            let selected = effort_state.effort_current.clone();
+            let label = match selected.is_empty() {
+                false => selected,
+                true => translate_with(
+                    "agent-option-default",
+                    &[(
+                        "value",
+                        TranslationValue::String(&effort_state.effort_default),
+                    )],
+                ),
+            };
+            let open = EventHandler::new(move |()| {
+                if chat
+                    .selector
+                    .read()
+                    .active
+                    .is_some_and(ChatListKind::is_selector)
+                {
+                    let _ = send(&ChatDismissSelectorRequest);
+                }
+                let _ = send(&ChatComposerMenuRequest {
+                    menu: Some(ChatComposerMenuKind::Effort),
+                    index: 0,
+                });
+                PromptFocus::end(PROMPT_INPUT_ID);
+            });
+            Some(ComposerChip::ready(label, translate("agent-effort-tooltip")).opens(open))
+        }
+    };
+    let mut permission = {
+        let state = chat.mode.read();
+        if state.modes.is_empty() {
+            None
+        } else {
+            let current = state
+                .modes
+                .iter()
+                .find(|mode| mode.id == state.current_mode_id);
+            let label = current
+                .map(|mode| mode.name.clone())
+                .unwrap_or_else(|| state.current_mode_id.clone());
+            let title = current
+                .and_then(|mode| mode.description.clone())
+                .filter(|description| !description.is_empty())
+                .unwrap_or_else(|| translate("composer-permission-change"));
+            let selected = state
+                .modes
+                .iter()
+                .position(|mode| mode.id == state.current_mode_id)
+                .unwrap_or(0);
+            let open = EventHandler::new(move |()| {
+                if chat
+                    .selector
+                    .read()
+                    .active
+                    .is_some_and(ChatListKind::is_selector)
+                {
+                    let _ = send(&ChatDismissSelectorRequest);
+                }
+                let _ = send(&ChatComposerMenuRequest {
+                    menu: Some(ChatComposerMenuKind::Permission),
+                    index: selected as u32,
+                });
+                PromptFocus::end(PROMPT_INPUT_ID);
+            });
+            Some(ComposerChip::ready(label, title).opens(open))
+        }
+    };
     let project_seed = match ProjectRow::for_directory(&context.projects, &context.cwd) {
         Some(project) => project.identity_seed(),
         None => context.cwd.as_str(),
     };
-    let project = if !chat.projects.context_ready() {
+    let project = if !(chat.composer.ready)() {
         Some(ComposerChip::loading())
     } else if context.cwd.is_empty() {
         None
@@ -155,7 +325,7 @@ fn ComposerFooter(chat: Chat) -> Element {
         ComposerChip::ready(context.branch.clone(), context.branch.clone())
             .with_identity(context.branch.clone())
     });
-    if chat.in_use() {
+    if (chat.in_use)() {
         status.clear();
         model = model.map(|chip| chip.readonly());
         effort = effort.map(|chip| chip.readonly());
@@ -163,8 +333,8 @@ fn ComposerFooter(chat: Chat) -> Element {
     }
     rsx! {
         ComposerBar {
-            opened: chat.menu.opened(),
-            agent: Some(chat.agent_chip()),
+            opened: (chat.opened_menu)(),
+            agent: Some(agent_chip),
             model,
             effort,
             permission,
@@ -178,7 +348,7 @@ fn ComposerFooter(chat: Chat) -> Element {
             status,
             active_subagents: active_subagents as usize,
             active_tasks: active_tasks as usize,
-            queued_count: queued.len(),
+            queued_count,
         }
     }
 }

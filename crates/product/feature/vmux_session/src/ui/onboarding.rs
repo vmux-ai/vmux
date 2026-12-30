@@ -69,7 +69,7 @@ fn AgentSelector(state: OnboardingUiState) -> Element {
         String::new()
     };
     let mut choice = use_signal(move || initial_choice);
-    let candidates = Candidates::of(&state, &query());
+    let candidates = Candidates::from((&state, query().as_str()));
     let loading = state.agents.is_empty();
     let pending = state.starting;
     let searched = candidates.clone();
@@ -126,8 +126,36 @@ fn AgentSelector(state: OnboardingUiState) -> Element {
                     disabled: pending || loading,
                     inherit_color: true,
                     onsearch: move |value| { query.set(value); selected.set(0); },
-                    onkeydown: Some(EventHandler::new(move |event| {
-                        if !pending { searched.key(event, selected, choice, false); }
+                    onkeydown: Some(EventHandler::new(move |event: KeyboardEvent| {
+                        if pending {
+                            return;
+                        }
+                        let Some(key) = ChoiceKey::of(&event, false) else {
+                            return;
+                        };
+                        if searched.0.is_empty() {
+                            return;
+                        }
+                        let current = selected().min(searched.0.len() - 1);
+                        let target = match key {
+                            ChoiceKey::Next => {
+                                let next = (current + 1).min(searched.0.len() - 1);
+                                selected.set(next);
+                                next
+                            }
+                            ChoiceKey::Previous => {
+                                let previous = current.saturating_sub(1);
+                                selected.set(previous);
+                                previous
+                            }
+                            ChoiceKey::Submit => current,
+                            ChoiceKey::Number(index) => index,
+                        };
+                        if let Some(agent) = searched.0.get(target) {
+                            choice.set(agent.id.clone());
+                        }
+                        event.prevent_default();
+                        event.stop_propagation();
                     })),
                 }
             }
@@ -172,8 +200,8 @@ fn AgentSelector(state: OnboardingUiState) -> Element {
 #[derive(Clone)]
 struct Candidates(Vec<AgentOption>);
 
-impl Candidates {
-    fn of(state: &OnboardingUiState, query: &str) -> Self {
+impl From<(&OnboardingUiState, &str)> for Candidates {
+    fn from((state, query): (&OnboardingUiState, &str)) -> Self {
         let needle = query.trim().to_lowercase();
         let mut agents = Vec::new();
         if !needle.is_empty() {
@@ -190,7 +218,16 @@ impl Candidates {
         for family in 0..6 {
             let mut candidate: Option<&AgentOption> = None;
             for agent in &state.agents {
-                if Self::family(&agent.id) != Some(family) {
+                let agent_family = match agent.id.as_str() {
+                    "claude" | "claude-acp" => Some(0),
+                    "codex" | "codex-acp" => Some(1),
+                    "mistral-vibe" | "vibe" | "vibe-acp" => Some(2),
+                    "gemini" | "gemini-cli" => Some(3),
+                    "opencode" | "opencode-acp" => Some(4),
+                    "goose" | "goose-acp" => Some(5),
+                    _ => None,
+                };
+                if agent_family != Some(family) {
                     continue;
                 }
                 let rank =
@@ -225,56 +262,6 @@ impl Candidates {
         remaining.sort_by(|l, r| l.name.cmp(&r.name).then_with(|| l.id.cmp(&r.id)));
         agents.extend(remaining);
         Self(agents)
-    }
-
-    fn family(id: &str) -> Option<usize> {
-        match id {
-            "claude" | "claude-acp" => Some(0),
-            "codex" | "codex-acp" => Some(1),
-            "mistral-vibe" | "vibe" | "vibe-acp" => Some(2),
-            "gemini" | "gemini-cli" => Some(3),
-            "opencode" | "opencode-acp" => Some(4),
-            "goose" | "goose-acp" => Some(5),
-            _ => None,
-        }
-    }
-
-    fn choose(&self, index: usize, mut choice: Signal<String>) {
-        if let Some(agent) = self.0.get(index) {
-            choice.set(agent.id.clone());
-        }
-    }
-
-    fn key(
-        &self,
-        event: KeyboardEvent,
-        mut selected: Signal<usize>,
-        choice: Signal<String>,
-        numbers: bool,
-    ) {
-        let Some(key) = ChoiceKey::of(&event, numbers) else {
-            return;
-        };
-        if self.0.is_empty() {
-            return;
-        }
-        let current = selected().min(self.0.len() - 1);
-        match key {
-            ChoiceKey::Next => {
-                let next = (current + 1).min(self.0.len() - 1);
-                selected.set(next);
-                self.choose(next, choice);
-            }
-            ChoiceKey::Previous => {
-                let previous = current.saturating_sub(1);
-                selected.set(previous);
-                self.choose(previous, choice);
-            }
-            ChoiceKey::Submit => self.choose(current, choice),
-            ChoiceKey::Number(index) => self.choose(index, choice),
-        }
-        event.prevent_default();
-        event.stop_propagation();
     }
 }
 
@@ -523,7 +510,7 @@ mod tests {
                 ..Default::default()
             });
         }
-        let suggestions = Candidates::of(&state, "");
+        let suggestions = Candidates::from((&state, ""));
         assert_eq!(
             suggestions
                 .0
@@ -541,16 +528,16 @@ mod tests {
             ]
         );
         assert_eq!(
-            Candidates::of(&state, "codex")
+            Candidates::from((&state, "codex"))
                 .0
                 .iter()
                 .map(|agent| agent.id.as_str())
                 .collect::<Vec<_>>(),
             ["codex", "codex-acp"]
         );
-        assert_eq!(Candidates::of(&state, "bob").0[0].id, "bob");
-        assert_eq!(Candidates::of(&state, "vibe").0[0].id, "mistral-vibe");
-        assert_eq!(Candidates::of(&state, " ").0.len(), state.agents.len());
+        assert_eq!(Candidates::from((&state, "bob")).0[0].id, "bob");
+        assert_eq!(Candidates::from((&state, "vibe")).0[0].id, "mistral-vibe");
+        assert_eq!(Candidates::from((&state, " ")).0.len(), state.agents.len());
     }
 
     #[test]
@@ -568,10 +555,10 @@ mod tests {
                 ..Default::default()
             });
         }
-        assert_eq!(Candidates::of(&state, "").0.len(), 4);
-        assert_eq!(Candidates::of(&state, "agent").0.len(), 4);
-        assert_eq!(Candidates::of(&state, "D").0[0].id, "d");
-        assert!(Candidates::of(&state, "missing").0.is_empty());
+        assert_eq!(Candidates::from((&state, "")).0.len(), 4);
+        assert_eq!(Candidates::from((&state, "agent")).0.len(), 4);
+        assert_eq!(Candidates::from((&state, "D")).0[0].id, "d");
+        assert!(Candidates::from((&state, "missing")).0.is_empty());
     }
 
     #[test]

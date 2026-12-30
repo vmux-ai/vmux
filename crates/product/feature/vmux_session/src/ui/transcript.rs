@@ -23,17 +23,17 @@ fn SetupReplies(chat: Chat) -> Element {
         .state
         .read()
         .clone();
-    let visible_count = if state.session_id == chat.transcript.session_id() {
+    let visible_count = if state.session_id == (chat.transcript.session)() {
         state.replies.len()
     } else {
         0
     };
     use_effect(use_reactive!(|(visible_count, chat)| {
         if visible_count > 0 && (chat.transcript.at_bottom)() {
-            chat.transcript.follow();
+            chat.transcript.follow.call(());
         }
     }));
-    if state.session_id != chat.transcript.session_id() {
+    if state.session_id != (chat.transcript.session)() {
         return rsx! {};
     }
     rsx! {
@@ -55,11 +55,25 @@ fn SetupReplyTurn(chat: Chat, reply: crate::onboarding::SetupReply) -> Element {
     } else {
         translate(&reply.label_key)
     };
+    let (agent_name, user_name, user_color) = {
+        let snapshot = chat.snapshot.value.read();
+        let user_name = if snapshot.user_name.is_empty() {
+            translate("team-you")
+        } else {
+            snapshot.user_name.clone()
+        };
+        let user_color = if snapshot.user_color.is_empty() {
+            "#3b82f6".to_string()
+        } else {
+            snapshot.user_color.clone()
+        };
+        (snapshot.header_name.clone(), user_name, user_color)
+    };
     rsx! {
-        super::setup::Turn { agent_name: chat.header_name(),
+        super::setup::Turn { agent_name,
             p { class: "text-sm leading-relaxed", "{question}" }
         }
-        super::item::UserBubble { avatar_name: chat.user.name(), avatar_color: chat.user.color(), copy_text: text.clone(),
+        super::item::UserBubble { avatar_name: user_name, avatar_color: user_color, copy_text: text.clone(),
             "{text}"
         }
     }
@@ -74,23 +88,56 @@ pub(super) fn ChatTranscript(
     let section_keys = use_hook(|| Rc::new(RefCell::new(Keys::default())));
     let mut scroll_container = chat.transcript.scroll_container;
     let at_bottom = chat.transcript.at_bottom;
-    let transcript = chat.transcript.current();
-    let setup = chat.setup_pending();
-    let transcript_loading = !setup
-        && (!chat.transcript.ready() || (chat.status() != "errored" && chat.transcript_loading()));
+    let transcript = chat.root.read().transcript.clone();
+    let setup = (chat.setup_pending)();
+    let status = (chat.status)();
+    let (
+        header_name,
+        streaming,
+        error,
+        snapshot_loading,
+        paused,
+        first_queued,
+        user_name,
+        user_color,
+    ) = {
+        let snapshot = chat.snapshot.value.read();
+        let user_name = if snapshot.user_name.is_empty() {
+            translate("team-you")
+        } else {
+            snapshot.user_name.clone()
+        };
+        let user_color = if snapshot.user_color.is_empty() {
+            "#3b82f6".to_string()
+        } else {
+            snapshot.user_color.clone()
+        };
+        (
+            snapshot.header_name.clone(),
+            snapshot.streaming,
+            snapshot.error.clone(),
+            snapshot.transcript_loading,
+            snapshot.paused,
+            snapshot.queued.first().cloned(),
+            user_name,
+            user_color,
+        )
+    };
+    let transcript_loading =
+        !setup && (!(chat.transcript.ready)() || (status != "errored" && snapshot_loading));
     let generation = transcript.generation;
     let prepend_revision = transcript.prepend_revision;
     let loaded_start = transcript.loaded_start;
     let history_loading = transcript.loading;
     let has_older = transcript.has_older;
     let items = transcript.items;
-    let initial_scroll = chat.transcript.initial_scroll();
+    let initial_scroll = (chat.transcript.initial_scroll)();
     let placement_pending = !transcript_loading && !items.is_empty() && initial_scroll.is_empty();
     let latest_index = loaded_start as usize + items.len().saturating_sub(1);
+    let setup_prompt = ((setup || (chat.setup_busy)()) && items.is_empty())
+        .then_some(first_queued)
+        .flatten();
     let mut turns = Turn::group(items, loaded_start as usize);
-    let setup_prompt = chat.setup_prompt();
-    let user_name = chat.user.name();
-    let user_color = chat.user.color();
     section_keys.borrow_mut().assign(&mut turns);
     let turn_anchors: Vec<TurnAnchor> = turns
         .iter()
@@ -107,8 +154,13 @@ pub(super) fn ChatTranscript(
         .collect();
     let has_turns = !transcript_loading && !turns.is_empty();
     let awaiting_first_reply =
-        has_turns && chat.streaming() && turns.last().is_some_and(|turn| turn.awaiting_assistant());
-    let show_error_reply = !setup && chat.status() == "errored" && !chat.run.error().is_empty();
+        has_turns && streaming && turns.last().is_some_and(|turn| turn.awaiting_assistant());
+    let show_error_reply = !setup && status == "errored" && !error.is_empty();
+    let install_detail = if error.is_empty() {
+        translate("agent-preparing")
+    } else {
+        error.clone()
+    };
     let header_el = (has_turns && (loaded_start > 0 || has_older)).then(|| {
         rsx! { HistorySentinel { loading: history_loading } }
     });
@@ -116,13 +168,13 @@ pub(super) fn ChatTranscript(
         rsx! {
             if awaiting_first_reply {
                 StreamingThinkingSkeleton {
-                    agent_name: chat.header_name(),
+                    agent_name: header_name.clone(),
                 }
             }
             if show_error_reply {
                 ErrorReply {
-                    agent_name: chat.header_name(),
-                    error: chat.run.error(),
+                    agent_name: header_name.clone(),
+                    error: error.clone(),
                 }
             }
             div {
@@ -130,11 +182,11 @@ pub(super) fn ChatTranscript(
                 class: "h-px shrink-0",
                 onmounted: move |_| {
                     if *at_bottom.peek() {
-                        chat.transcript.follow();
+                        chat.transcript.follow.call(());
                     }
                 },
             }
-            if chat.queue.paused() {
+            if paused {
                 div { class: "flex items-center gap-3 py-1 text-xs text-muted-foreground",
                     span { class: "h-px flex-1 bg-foreground/10" }
                     span { class: "shrink-0", {translate("agent-interrupted")} }
@@ -148,7 +200,7 @@ pub(super) fn ChatTranscript(
             TurnJumpRail {
                 anchors: turn_anchors,
                 on_jump: move |(turn_index, target): (usize, String)| {
-                    chat.transcript.reveal(&target);
+                    chat.transcript.reveal.call(target);
                     ScrollIntoView::element_to_smooth(
                         "chat-transcript-virtual-list",
                         turn_index as f64 * TRANSCRIPT_TURN_HEIGHT,
@@ -161,32 +213,32 @@ pub(super) fn ChatTranscript(
             placement_pending,
             at_bottom: at_bottom(),
             filled: transcript_loading,
-            busy: chat.in_use(),
+            busy: (chat.in_use)(),
             reserve_details_toggle,
             virtualized: has_turns,
             on_mounted: move |e: MountedEvent| {
                 scroll_container.set(Some(e.data()));
                 if *at_bottom.peek() {
-                    chat.transcript.follow();
+                    chat.transcript.follow.call(());
                 }
             },
             on_keydown: move |event: KeyboardEvent| {
                 if matches!(event.key(), Key::ArrowUp | Key::PageUp | Key::Home) {
-                    chat.transcript.note_scroll_input();
+                    chat.transcript.note_scroll_input.call(());
                 }
             },
             on_wheel: move |event: WheelEvent| {
                 if event.delta().strip_units().y < 0.0 {
-                    chat.transcript.scroll_input();
+                    chat.transcript.scroll_input.call(());
                 } else {
-                    chat.transcript.note_scroll_input();
+                    chat.transcript.note_scroll_input.call(());
                 }
             },
-            on_touchmove: move |_| chat.transcript.scroll_input(),
-            on_scroll: move |event: ScrollEvent| chat.transcript.scrolled(&event),
-            on_scrollend: move |event: ScrollEvent| chat.transcript.scrolled(&event),
+            on_touchmove: move |_| chat.transcript.scroll_input.call(()),
+            on_scroll: move |event: ScrollEvent| chat.transcript.scrolled.call(event),
+            on_scrollend: move |event: ScrollEvent| chat.transcript.scrolled.call(event),
             on_resize: move |_| {
-                if *chat.transcript.initial_follow.peek() || *at_bottom.peek() { chat.transcript.follow(); }
+                if *chat.transcript.initial_follow.peek() || *at_bottom.peek() { chat.transcript.follow.call(()); }
             },
                 if setup { super::setup::ConnectedWelcome { chat } }
                 if transcript_loading {
@@ -203,17 +255,17 @@ pub(super) fn ChatTranscript(
                     }
                 }
                 SetupReplies { chat }
-                if !transcript_loading && chat.status() == "authentication" {
+                if !transcript_loading && status == "authentication" {
                     super::authentication::Authentication { chat }
-                } else if !transcript_loading && chat.status() == "errored" && setup {
+                } else if !transcript_loading && status == "errored" && setup {
                     super::setup::Turn { p { class: "text-sm leading-relaxed", {translate("onboarding-setup-failed")} } }
-                } else if !transcript_loading && setup && chat.setup_busy() {
-                    InstallIntro { chat, detail: chat.install_detail() }
-                } else if !transcript_loading && !setup && chat.status() == "preparing" {
+                } else if !transcript_loading && setup && (chat.setup_busy)() {
+                    InstallIntro { chat, detail: install_detail }
+                } else if !transcript_loading && !setup && status == "preparing" {
                     StreamingThinkingSkeleton {
-                        agent_name: chat.header_name(),
+                        agent_name: header_name.clone(),
                     }
-                } else if !transcript_loading && turns.is_empty() && chat.status() == "idle" {
+                } else if !transcript_loading && turns.is_empty() && status == "idle" {
                     ReadyIntro { chat }
                 }
                 if has_turns {
@@ -234,8 +286,8 @@ pub(super) fn ChatTranscript(
                 } else {
                     if show_error_reply && !transcript_loading {
                         ErrorReply {
-                            agent_name: chat.header_name(),
-                            error: chat.run.error(),
+                            agent_name: header_name,
+                            error,
                         }
                     }
                     div {
@@ -243,11 +295,11 @@ pub(super) fn ChatTranscript(
                         class: "h-px shrink-0",
                         onmounted: move |_| {
                             if *at_bottom.peek() {
-                                chat.transcript.follow();
+                                chat.transcript.follow.call(());
                             }
                         },
                     }
-                    if chat.queue.paused() {
+                    if paused {
                         div { class: "flex items-center gap-3 py-1 text-xs text-muted-foreground",
                             span { class: "h-px flex-1 bg-foreground/10" }
                             span { class: "shrink-0", {translate("agent-interrupted")} }
@@ -324,22 +376,32 @@ pub(super) fn TranscriptSkeleton() -> Element {
 
 #[component]
 fn InstallIntro(chat: Chat, detail: String) -> Element {
-    let phase = if chat.installing() || chat.installing_splash() || chat.status() == "installing" {
+    let (installing, installing_splash, header_name, percent) = {
+        let snapshot = chat.snapshot.value.read();
+        (
+            snapshot.installing,
+            snapshot.installing_splash,
+            snapshot.header_name.clone(),
+            snapshot.install_percent,
+        )
+    };
+    let phase = if installing || installing_splash || (chat.status)() == "installing" {
         super::setup::Phase::Installation
     } else {
         super::setup::Phase::Preparation
     };
     rsx! {
-        super::setup::ProgressTurn { phase, agent_name: chat.header_name(), detail, percent: chat.install_percent() }
+        super::setup::ProgressTurn { phase, agent_name: header_name, detail, percent }
     }
 }
 
 #[component]
 fn ReadyIntro(chat: Chat) -> Element {
+    let agent_name = chat.snapshot.value.read().header_name.clone();
     rsx! {
-        super::setup::Turn { agent_name: chat.header_name(),
+        super::setup::Turn { agent_name: agent_name.clone(),
             p { class: "text-sm leading-relaxed",
-                {translate_with("onboarding-ready", &[("agent", TranslationValue::String(&chat.header_name()))])}
+                {translate_with("onboarding-ready", &[("agent", TranslationValue::String(&agent_name))])}
             }
         }
     }

@@ -3,6 +3,7 @@ use super::state::Chat;
 use dioxus::prelude::*;
 use vmux_api::input::KeyContextRequest;
 use vmux_ui::components::composer::PROMPT_INPUT_ID;
+use vmux_ui::components::composer_bar::ComposerMenuKind;
 use vmux_ui::dom::DomSelection;
 use vmux_ui::hooks::Unclaimed;
 use vmux_ui::hooks::{KeyClaim, send, use_key_claim};
@@ -17,10 +18,14 @@ pub fn use_chat_keys(chat: Chat) -> ChatKeys {
     let keys = ChatKeys {
         chat,
         claim: use_key_claim(Unclaimed::Types, move || {
-            if chat.in_use() && !chat.menu.navigation_open() {
+            let navigation_open = matches!(
+                (chat.opened_menu)(),
+                Some(ComposerMenuKind::Project | ComposerMenuKind::Branch)
+            );
+            if (chat.in_use)() && !navigation_open {
                 Vec::new()
             } else {
-                chat.selector.value.read().key_context.clone()
+                chat.selector.read().key_context.clone()
             }
         }),
     };
@@ -39,11 +44,11 @@ impl ChatKeys {
             && !modifiers.ctrl()
             && !modifiers.alt()
             && !modifiers.meta()
-            && self.chat.menu.opened().is_none()
-            && self.chat.selector.value.read().active.is_none();
+            && (self.chat.opened_menu)().is_none()
+            && self.chat.selector.read().active.is_none();
         if submits {
             event.prevent_default();
-            self.chat.submit();
+            self.chat.submit.call(());
             return;
         }
         if self.claim.resolves() {
@@ -62,10 +67,10 @@ impl ChatKeys {
                         "KeyN" | "KeyP" => stroke.mods.ctrl,
                         _ => false,
                     };
-                if !moves_caret || chat.selector.value.read().active.is_some() {
+                if !moves_caret || chat.selector.read().active.is_some() {
                     return false;
                 }
-                let draft = chat.draft();
+                let draft = chat.root.read().composer_draft.clone();
                 let (start, end) = DomSelection::in_field(PROMPT_INPUT_ID);
                 PromptHistoryDirection::from_key(&stroke.key, stroke.mods.ctrl, &draft, start, end)
                     .is_none()

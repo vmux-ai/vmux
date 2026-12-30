@@ -8,6 +8,7 @@ use vmux_ui::i18n::translate;
 
 use crate::event::ChatSubmit;
 
+use super::format::ImportedMessages;
 use super::item::{ChatItemRow, UserBubble};
 use super::state::Chat;
 use super::transcript::HandoffDivider;
@@ -24,15 +25,41 @@ pub(super) fn Section(
     let has_header = prompt.is_some();
     let start = turn.start;
     let turn_key = turn.key();
-    let handoff_source = chat.handoff.source();
-    let handoff_truncated = chat.handoff.truncated();
-    let icon = chat.identity.icon();
+    let (
+        handoff_source,
+        handoff_truncated,
+        handoff_count,
+        icon,
+        agent,
+        agent_name,
+        agent_color,
+        user_name,
+        user_color,
+    ) = {
+        let snapshot = chat.snapshot.value.read();
+        let user_name = if snapshot.user_name.is_empty() {
+            translate("team-you")
+        } else {
+            snapshot.user_name.clone()
+        };
+        let user_color = if snapshot.user_color.is_empty() {
+            "#3b82f6".to_string()
+        } else {
+            snapshot.user_color.clone()
+        };
+        (
+            snapshot.handoff_source.clone(),
+            snapshot.handoff_truncated,
+            snapshot.handoff_message_count,
+            snapshot.agent_icon.clone(),
+            snapshot.agent_id.clone(),
+            snapshot.header_name.clone(),
+            snapshot.accent_color.clone(),
+            user_name,
+            user_color,
+        )
+    };
     let agent_avatar = (!icon.is_empty()).then_some(icon);
-    let agent = chat.agent();
-    let agent_name = chat.header_name();
-    let agent_color = chat.accent().css;
-    let user_name = chat.user.name();
-    let user_color = chat.user.color();
     rsx! {
         section {
             class: "relative",
@@ -62,21 +89,21 @@ pub(super) fn Section(
                         let item_id = Turn::anchor(&item_key);
                         let user_anchor = matches!(&item, ChatItem::User { .. });
                         let edit_action: Option<EventHandler<()>> = match &item {
-                            ChatItem::User { text, .. } if !text.trim().is_empty() && !chat.in_use() => {
+                            ChatItem::User { text, .. } if !text.trim().is_empty() && !(chat.in_use)() => {
                                 let draft_text = text.clone();
                                 Some(EventHandler::new(move |()| {
-                                    chat.edit_draft(draft_text.clone());
+                                    chat.edit_draft.call(draft_text.clone());
                                 }))
                             }
                             _ => None,
                         };
                         let retry_action: Option<EventHandler<()>> = match &item {
-                            ChatItem::Turn(turn_data) if !turn_data.running && !chat.in_use() => {
+                            ChatItem::Turn(turn_data) if !turn_data.running && !(chat.in_use)() => {
                                 prompt_text.clone().map(|retry_text| {
                                     EventHandler::new(move |()| {
                                         let text = retry_text.trim().to_string();
                                         if !text.is_empty()
-                                            && !chat.in_use()
+                                            && !(chat.in_use)()
                                             && send(&ChatSubmit { text }).is_ok()
                                         {
                                             let mut at_bottom = chat.transcript.at_bottom;
@@ -106,12 +133,12 @@ pub(super) fn Section(
                                     latest: index == latest_index,
                                     on_media_load: move |_| {
                                         if *chat.transcript.at_bottom.peek() {
-                                            chat.transcript.follow();
+                                            chat.transcript.follow.call(());
                                         }
                                     },
                                 }
                             }
-                            if !handoff_source.is_empty() && chat.handoff.boundary(index) {
+                            if !handoff_source.is_empty() && ImportedMessages::new(handoff_count).boundary(index) {
                                 HandoffDivider { source: handoff_source.clone(), truncated: handoff_truncated }
                             }
                         }
@@ -139,7 +166,7 @@ fn PinnedMessage(
                 class: "block min-w-0 truncate text-left text-sm leading-5 text-foreground/90",
                 aria_label: label,
                 title: excerpt.text,
-                onclick: move |_| chat.transcript.reveal(&target),
+                onclick: move |_| chat.transcript.reveal.call(target.clone()),
                 "{text}"
             }
         }

@@ -46,13 +46,23 @@ pub(super) struct SessionListVirtualPlan {
     pub pinned_indices: Vec<usize>,
 }
 
-impl SessionListVirtualPlan {
-    pub(super) fn build(
-        groups: &[StageGroup],
-        collapsed: &HashSet<String>,
-        selected_ids: &HashSet<String>,
-        preview: Option<usize>,
-        preview_limits: &HashMap<String, usize>,
+impl
+    From<(
+        &[StageGroup],
+        &HashSet<String>,
+        &HashSet<String>,
+        Option<usize>,
+        &HashMap<String, usize>,
+    )> for SessionListVirtualPlan
+{
+    fn from(
+        (groups, collapsed, selected_ids, preview, preview_limits): (
+            &[StageGroup],
+            &HashSet<String>,
+            &HashSet<String>,
+            Option<usize>,
+            &HashMap<String, usize>,
+        ),
     ) -> Self {
         let mut rows = Vec::new();
         let mut measured_heights = Vec::new();
@@ -68,7 +78,10 @@ impl SessionListVirtualPlan {
             rows.push(SessionListRow {
                 header: Some(SessionGroupHeaderRow {
                     stage: group.stage.clone(),
-                    presentation: StageGroupPresentation::new(&group.stage, &group.sessions),
+                    presentation: StageGroupPresentation::from((
+                        &group.stage,
+                        group.sessions.as_slice(),
+                    )),
                     total,
                     collapsed: is_collapsed,
                 }),
@@ -120,23 +133,6 @@ impl SessionListVirtualPlan {
             pinned_indices,
         }
     }
-
-    pub(super) fn initial_collapsed(preview: Option<usize>) -> HashSet<String> {
-        let mut collapsed = HashSet::new();
-        if preview.is_some() {
-            collapsed.insert("stale".to_string());
-        }
-        collapsed
-    }
-
-    pub(super) fn next_preview_limit(
-        current: usize,
-        total: usize,
-        preview: Option<usize>,
-    ) -> usize {
-        let step = preview.unwrap_or(1).max(1);
-        current.saturating_add(step).min(total)
-    }
 }
 
 pub(super) struct SessionBoardVirtualPlan {
@@ -144,11 +140,9 @@ pub(super) struct SessionBoardVirtualPlan {
     pub pinned_indices: Vec<usize>,
 }
 
-impl SessionBoardVirtualPlan {
-    pub(super) fn build(
-        sessions: &[SessionSummary],
-        selected_ids: &HashSet<String>,
-        limit: Option<usize>,
+impl From<(&[SessionSummary], &HashSet<String>, Option<usize>)> for SessionBoardVirtualPlan {
+    fn from(
+        (sessions, selected_ids, limit): (&[SessionSummary], &HashSet<String>, Option<usize>),
     ) -> Self {
         let visible_count = limit.map_or(sessions.len(), |cap| cap.min(sessions.len()));
         let mut pinned_indices = Vec::new();

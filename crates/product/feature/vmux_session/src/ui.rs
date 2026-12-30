@@ -111,7 +111,7 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
         vmux_ui::hooks::UiStateBinding::<crate::state::SessionDetailUiState>::use_context();
     let keys = use_chat_keys(chat);
     use_context_provider(|| keys);
-    let accent = chat.accent();
+    let accent_color = chat.snapshot.value.read().accent_color.clone();
     let details = {
         let state = detail.state.read();
         state
@@ -134,8 +134,8 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
 
     rsx! {
         surface::Page {
-            accent: accent.css,
-            setup: chat.setup_pending(),
+            accent: accent_color,
+            setup: (chat.setup_pending)(),
             on_keydown: move |event: KeyboardEvent| {
                 if keys.claim.resolves() {
                     keys.claim.on_keydown(&event, |stroke| {
@@ -152,10 +152,10 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                                 "KeyN" | "KeyP" => stroke.mods.ctrl,
                                 _ => false,
                             };
-                        if !moves_caret || chat.selector.value.read().active.is_some() {
+                        if !moves_caret || chat.selector.read().active.is_some() {
                             return false;
                         }
-                        let draft = chat.draft();
+                        let draft = chat.root.read().composer_draft.clone();
                         let (start, end) = DomSelection::in_field(PROMPT_INPUT_ID);
                         PromptHistoryDirection::from_key(
                             &stroke.key,
@@ -167,11 +167,11 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                         .is_none()
                     });
                 }
-                if event.default_action_enabled() && !chat.in_use() && !chat.setup_pending() {
+                if event.default_action_enabled() && !(chat.in_use)() && !(chat.setup_pending)() {
                     let modifiers = event.modifiers();
                     if !(modifiers.meta() || modifiers.ctrl() || modifiers.alt()) {
                         let key = event.key().to_string();
-                        let mut updated = chat.draft();
+                        let mut updated = chat.root.read().composer_draft.clone();
                         let handled = match key.as_str() {
                             "Backspace" => {
                                 updated.pop();
@@ -186,13 +186,13 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                         };
                         if handled {
                             event.prevent_default();
-                            chat.edit_draft(updated);
+                            chat.edit_draft.call(updated);
                             PromptFocus::end(PROMPT_INPUT_ID);
                         }
                     }
                 }
             },
-            if !chat.setup_pending() { DetailsToggle {
+            if !(chat.setup_pending)() { DetailsToggle {
                 details_available,
                 details_open: details_open(),
                 plan_summary,

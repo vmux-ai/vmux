@@ -10,9 +10,9 @@ pub(super) struct Observation {
     pub initial: bool,
 }
 
-impl Observation {
-    pub fn pauses_following(&self) -> bool {
-        !self.initial && self.distance > 1 && self.top < self.previous
+impl From<Observation> for bool {
+    fn from(observation: Observation) -> Self {
+        !observation.initial && observation.distance > 1 && observation.top < observation.previous
     }
 }
 
@@ -60,19 +60,19 @@ mod tests {
         dom.rebuild_to_vec();
         let (mut root, transcript) = probe.borrow().unwrap();
         dom.runtime().in_scope(ScopeId::ROOT, || {
-            assert!(transcript.ready());
-            transcript.observe_scroll(0, 0, 800);
+            assert!((transcript.ready)());
+            transcript.observe_scroll.call((0, 0, 800));
             assert!(*transcript.initial_follow.peek());
             root.write().snapshot.transcript_loading = false;
-            assert_eq!(transcript.initial_scroll(), "bottom");
-            transcript.observe_scroll(0, 0, 0);
+            assert_eq!((transcript.initial_scroll)(), "bottom");
+            transcript.observe_scroll.call((0, 0, 0));
             assert!(*transcript.initial_follow.peek());
-            transcript.observe_scroll(500, 400, 800);
+            transcript.observe_scroll.call((500, 400, 800));
             assert!(*transcript.initial_follow.peek());
-            transcript.observe_scroll(900, 0, 800);
+            transcript.observe_scroll.call((900, 0, 800));
             assert!(*transcript.initial_follow.peek());
             assert!(*transcript.at_bottom.peek());
-            transcript.note_scroll_input();
+            transcript.note_scroll_input.call(());
             assert!(!*transcript.initial_follow.peek());
             assert!(*transcript.at_bottom.peek());
         });
@@ -91,14 +91,14 @@ mod tests {
         let (mut root, transcript) = probe.borrow().unwrap();
         dom.runtime().in_scope(ScopeId::ROOT, || {
             root.write().snapshot.transcript_loading = false;
-            transcript.observe_scroll(900, 0, 800);
-            transcript.note_scroll_input();
+            transcript.observe_scroll.call((900, 0, 800));
+            transcript.note_scroll_input.call(());
             assert!(*transcript.at_bottom.peek());
-            transcript.observe_scroll(895, 5, 800);
+            transcript.observe_scroll.call((895, 5, 800));
             assert!(!*transcript.at_bottom.peek());
-            transcript.observe_scroll(900, 0, 800);
+            transcript.observe_scroll.call((900, 0, 800));
             assert!(*transcript.at_bottom.peek());
-            transcript.note_scroll_input();
+            transcript.note_scroll_input.call(());
             assert!(*transcript.at_bottom.peek());
         });
     }
@@ -116,10 +116,10 @@ mod tests {
         let (mut root, transcript) = probe.borrow().unwrap();
         dom.runtime().in_scope(ScopeId::ROOT, || {
             root.write().snapshot.transcript_loading = false;
-            transcript.reveal("chat-item-0");
+            transcript.reveal.call("chat-item-0".to_string());
             assert!(!*transcript.initial_follow.peek());
             assert!(!*transcript.at_bottom.peek());
-            transcript.observe_scroll(500, 100, 800);
+            transcript.observe_scroll.call((500, 100, 800));
             assert!(!*transcript.at_bottom.peek());
         });
     }
@@ -132,7 +132,7 @@ mod tests {
             distance: 5,
             initial: false,
         };
-        assert!(moved.pauses_following());
+        assert!(bool::from(moved));
     }
 
     #[test]
@@ -145,7 +145,7 @@ mod tests {
                     distance,
                     initial,
                 };
-                assert!(!observed.pauses_following());
+                assert!(!bool::from(observed));
             }
         }
     }
@@ -158,13 +158,13 @@ mod tests {
             distance: 400,
             initial: true,
         };
-        assert!(!initial.pauses_following());
+        assert!(!bool::from(initial));
         let manual = Observation {
             top: 8000,
             previous: 8193,
             distance: 400,
             initial: false,
         };
-        assert!(manual.pauses_following());
+        assert!(bool::from(manual));
     }
 }

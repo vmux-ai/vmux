@@ -4,14 +4,16 @@ use vmux_ui::components::avatar::{IdentityOrb, ProviderThumbnail};
 use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 use vmux_ui::components::manager::ManagerView;
 use vmux_ui::components::motion::Collapse;
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::navigation::{NavigationGesture, PageNavigation};
 
 use super::super::manager_controller::*;
 use super::super::manager_model::*;
 use super::actions::{
     MetadataPill, SessionActions, SessionContextView, SessionIdPill, SessionRowMenu,
 };
-use crate::event::SessionRepository;
+use crate::event::{ManagerSelectionChanged, SessionRepository};
 use crate::state::ManagerUiState;
 
 #[component]
@@ -25,8 +27,15 @@ pub(super) fn SessionItem(
 ) -> Element {
     let stage_catalog = use_context::<Memo<Vec<StageSummary>>>();
     let stages = stage_catalog.read();
-    let leaving = use_context::<SessionMutations>().is_leaving(&session.id);
-    let presentation = SessionPresentation::new(&session, repository, &stages, &stage);
+    let mutations = use_context::<SessionMutations>();
+    let leaving = mutations
+        .state
+        .is_some_and(|state| state.read().leaving_ids.contains(&session.id))
+        || mutations
+            .optimistic_leaving
+            .is_some_and(|leaving| leaving.read().contains(&session.id));
+    let presentation =
+        SessionPresentation::from((&session, repository, stages.as_slice(), stage.as_str()));
     let resume = ResumeTarget::from(&session);
     let menu_title = presentation.title.clone();
     let collapse_class = if leaving {
@@ -64,7 +73,12 @@ fn SessionSelectionToggle(selection: SessionSelection, id: String, size: String)
                 checked: selected,
                 tone: CheckboxTone::Neutral,
                 aria_label: translate("common-select"),
-                on_checked_change: move |checked| selection.toggle(id.clone(), checked),
+                on_checked_change: move |checked| {
+                    let _ = send(&ManagerSelectionChanged {
+                        id: id.clone(),
+                        selected: checked,
+                    });
+                },
             }
         }
     }
@@ -85,7 +99,10 @@ fn SessionListItem(
             class: "group relative flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-xs transition-colors hover:bg-foreground/[0.03]",
             onclick: move |event| {
                 if !leaving {
-                    open_session.click(&event);
+                    PageNavigation::gesture(
+                        String::from(&open_session),
+                        NavigationGesture::from_mouse(&event),
+                    );
                 }
             },
             if let Some(selection) = selection {
@@ -133,7 +150,7 @@ fn SessionListItem(
                 if presentation.runtime.visible {
                     MetadataPill {
                         dot: presentation.runtime.dot.to_string(),
-                        label: RuntimeVisual::label(&session.runtime),
+                        label: translate(presentation.runtime.label_key),
                     }
                 }
                 time { class: "w-10 text-right text-[10px] tabular-nums text-muted-foreground/65", "{presentation.updated}" }
@@ -162,7 +179,10 @@ fn SessionBoardItem(
             class: "group relative cursor-pointer rounded-lg border border-border/60 bg-card/55 px-2.5 py-2.5 transition-colors hover:border-foreground/20 hover:bg-card",
             onclick: move |event| {
                 if !leaving {
-                    open_session.click(&event);
+                    PageNavigation::gesture(
+                        String::from(&open_session),
+                        NavigationGesture::from_mouse(&event),
+                    );
                 }
             },
             div { class: "flex items-start gap-2",
@@ -203,7 +223,7 @@ fn SessionBoardItem(
                     class: "size-4 shrink-0 text-[5px]".to_string(),
                 }
                 if presentation.runtime.visible {
-                    MetadataPill { dot: presentation.runtime.dot.to_string(), label: RuntimeVisual::label(&session.runtime) }
+                    MetadataPill { dot: presentation.runtime.dot.to_string(), label: translate(presentation.runtime.label_key) }
                 }
                 SessionContextView {
                     context: presentation.context.clone(),

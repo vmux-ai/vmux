@@ -141,8 +141,13 @@ fn virtual_plan_pins_selected_sessions_and_tracks_sticky_group_headers() {
         },
     ];
     let selected = HashSet::from(["session-750".to_string()]);
-    let plan =
-        SessionListVirtualPlan::build(&groups, &HashSet::new(), &selected, None, &HashMap::new());
+    let plan = SessionListVirtualPlan::from((
+        groups.as_slice(),
+        &HashSet::new(),
+        &selected,
+        None,
+        &HashMap::new(),
+    ));
 
     assert_eq!(plan.rows.len(), 1_002);
     assert_eq!(plan.sticky_indices, vec![0, 501]);
@@ -187,16 +192,16 @@ fn virtual_plan_honors_collapsed_groups_and_preview_expansion() {
                 .collect(),
         },
     ];
-    let collapsed = SessionListVirtualPlan::initial_collapsed(Some(5));
+    let collapsed = HashSet::from(["stale".to_string()]);
     assert!(collapsed.contains("stale"));
 
-    let plan = SessionListVirtualPlan::build(
-        &groups,
+    let plan = SessionListVirtualPlan::from((
+        groups.as_slice(),
         &collapsed,
         &HashSet::new(),
         Some(5),
         &HashMap::new(),
-    );
+    ));
     assert_eq!(plan.rows.len(), 1 + 5 + 1 + 1);
     assert_eq!(
         plan.rows[6].show_more.as_ref().map(|more| more.remaining),
