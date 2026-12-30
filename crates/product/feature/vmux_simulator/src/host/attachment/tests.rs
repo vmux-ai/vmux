@@ -304,7 +304,7 @@ fn canonical_device_selection_uses_the_newest_available_runtime_and_stable_order
     let page = fixture.page("vmux://simulator");
     let device = fixture.selected(page);
     assert_eq!(device.udid, "FIRST");
-    assert_eq!(device.version.unwrap().as_str(), "10.0");
+    assert_eq!(device.version.unwrap().as_ref(), "10.0");
     fixture.wait_action("describe-ui --udid FIRST");
     assert_eq!(
         fixture

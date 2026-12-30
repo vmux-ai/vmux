@@ -17,6 +17,7 @@ use crate::state::{SettingsSelectOption, SettingsUiState};
 use crate::{AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsSyncSet};
 
 pub(super) use items::DefaultLookup;
+#[cfg(test)]
 use sections::SectionProjector;
 
 mod chord;
@@ -160,14 +161,14 @@ fn project_fields(
         {
             continue;
         }
-        let next = SectionProjector::build_state(
+        let next = SettingsUiState::from((
             &document.values,
             baseline,
-            &schema,
+            &*schema,
             &status.0,
             &locale,
-            &view,
-        );
+            &*view,
+        ));
         if projection.0 != next {
             projection.0 = next;
         }
@@ -346,22 +347,20 @@ mod projection_tests {
                 "spaces",
             ]
         );
-        let language = SettingsPath::from("appearance.locale")
-            .find_in(&schema.fields)
-            .expect("language field");
+        let language =
+            Option::<&FieldSpec>::from(SettingsPath("appearance.locale", &schema.fields))
+                .expect("language field");
         assert_eq!(language.widget, Some(WidgetKind::Select));
         assert_eq!(language.options.first().unwrap().value, "system");
         assert_eq!(
-            SettingsPath::from("agent.acp[0].command")
-                .find_in(&schema.fields)
+            Option::<&FieldSpec>::from(SettingsPath("agent.acp[0].command", &schema.fields))
                 .unwrap()
                 .label
                 .as_deref(),
             Some("Command")
         );
         assert_eq!(
-            SettingsPath::from("spaces.personal.startup_dir")
-                .find_in(&schema.fields)
+            Option::<&FieldSpec>::from(SettingsPath("spaces.personal.startup_dir", &schema.fields))
                 .unwrap()
                 .label
                 .as_deref(),
@@ -412,7 +411,7 @@ mod projection_tests {
             fields_out: Vec::new(),
             items_out: Vec::new(),
         };
-        let sections = projector.project_sections();
+        let sections = Vec::from(&mut projector);
 
         assert!(sections[0].search_text.contains("agent behavior"));
         assert!(sections[0].search_text.contains("command"));

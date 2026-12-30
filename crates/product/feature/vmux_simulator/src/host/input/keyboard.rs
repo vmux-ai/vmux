@@ -28,8 +28,7 @@ impl AxeKeyboardStep {
     }
 
     pub(super) fn modified_key(code: u16, modifiers: SimulatorKeyModifiers) -> Self {
-        let modifiers = modifiers
-            .hid_codes()
+        let modifiers = Vec::<u8>::from(modifiers)
             .iter()
             .map(u8::to_string)
             .collect::<Vec<_>>()
@@ -43,7 +42,7 @@ impl AxeKeyboardStep {
     pub(super) fn hardware_button(button: HardwareButton) -> Self {
         Self {
             text: None,
-            command: Some(format!("button {}", button.as_arg())),
+            command: Some(format!("button {}", <&str>::from(button))),
         }
     }
 }
@@ -53,8 +52,10 @@ pub(crate) struct SimulatorKeyboard {
     pub(super) sender: mpsc::Sender<AxeKeyboardStep>,
 }
 
-impl SimulatorKeyboard {
-    pub fn start(axe: &Axe, device: &SimulatorDevice) -> io::Result<Self> {
+impl TryFrom<(&Axe, &SimulatorDevice)> for SimulatorKeyboard {
+    type Error = io::Error;
+
+    fn try_from((axe, device): (&Axe, &SimulatorDevice)) -> Result<Self, Self::Error> {
         const MAX_BATCH_KEYS: usize = 256;
         let axe = axe.path.clone();
         let udid = device.udid.clone();

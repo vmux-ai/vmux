@@ -20,22 +20,12 @@ pub struct PageRegistrationId(pub usize);
 
 #[derive(Default)]
 pub struct PageCatalog {
-    registrations: Vec<(&'static Page, Option<ReadInstance>)>,
+    pub(super) registrations: Vec<(&'static Page, Option<ReadInstance>)>,
     pub(crate) hosted: HashMap<Entity, &'static Page>,
-    startup: Option<&'static Page>,
+    pub startup: Option<&'static Page>,
 }
 
 impl PageCatalog {
-    pub(super) fn register(
-        &mut self,
-        page: &'static Page,
-        instance: Option<ReadInstance>,
-    ) -> PageRegistrationId {
-        let id = PageRegistrationId(self.registrations.len());
-        self.registrations.push((page, instance));
-        id
-    }
-
     pub fn page(&self, id: PageRegistrationId) -> &'static Page {
         self.registrations[id.0].0
     }
@@ -49,18 +39,6 @@ impl PageCatalog {
 
     pub fn hosted(&self, entity: Entity) -> Option<&'static Page> {
         self.hosted.get(&entity).copied()
-    }
-
-    pub fn remove_hosted(&mut self, entity: Entity) {
-        self.hosted.remove(&entity);
-    }
-
-    pub fn set_startup(&mut self, page: Option<&'static Page>) {
-        self.startup = page;
-    }
-
-    pub fn startup(&self) -> Option<&'static Page> {
-        self.startup
     }
 }
 

@@ -17,12 +17,14 @@ pub(in crate::host) struct PngVisualDiff<'a> {
     pub(in crate::host) channel_threshold: u8,
 }
 
-impl PngVisualDiff<'_> {
-    pub(in crate::host) fn compare(&self) -> Result<VisualDiffOutcome, String> {
-        let base_img = image::load_from_memory_with_format(self.baseline, ImageFormat::Png)
+impl TryFrom<PngVisualDiff<'_>> for VisualDiffOutcome {
+    type Error = String;
+
+    fn try_from(diff: PngVisualDiff<'_>) -> Result<Self, Self::Error> {
+        let base_img = image::load_from_memory_with_format(diff.baseline, ImageFormat::Png)
             .map_err(|error| format!("invalid baseline PNG: {error}"))?
             .to_rgba8();
-        let curr_img = image::load_from_memory_with_format(self.current, ImageFormat::Png)
+        let curr_img = image::load_from_memory_with_format(diff.current, ImageFormat::Png)
             .map_err(|error| format!("invalid current PNG: {error}"))?
             .to_rgba8();
         if base_img.dimensions() != curr_img.dimensions() {
@@ -41,7 +43,7 @@ impl PngVisualDiff<'_> {
         for (x, y, base_px) in base_img.enumerate_pixels() {
             let curr_px = curr_img.get_pixel(x, y);
             let changed = (0..4).any(|channel| {
-                base_px[channel].abs_diff(curr_px[channel]) > self.channel_threshold
+                base_px[channel].abs_diff(curr_px[channel]) > diff.channel_threshold
             });
             if changed {
                 mismatched_pixels += 1;
@@ -64,7 +66,7 @@ impl PngVisualDiff<'_> {
         diff_img
             .write_to(&mut Cursor::new(&mut diff_png), ImageFormat::Png)
             .map_err(|error| format!("failed to encode diff PNG: {error}"))?;
-        Ok(VisualDiffOutcome {
+        Ok(Self {
             width,
             height,
             mismatched_pixels,
@@ -91,12 +93,11 @@ mod tests {
     fn identical_pngs_report_zero_visual_diff() {
         let baseline = solid_png(4, 4, [24, 32, 48, 255]);
         let current = solid_png(4, 4, [24, 32, 48, 255]);
-        let outcome = PngVisualDiff {
+        let outcome = VisualDiffOutcome::try_from(PngVisualDiff {
             baseline: &baseline,
             current: &current,
             channel_threshold: 4,
-        }
-        .compare()
+        })
         .unwrap();
         assert_eq!(outcome.mismatched_pixels, 0);
         assert_eq!(outcome.total_pixels, 16);
@@ -113,12 +114,11 @@ mod tests {
         curr.write_to(&mut Cursor::new(&mut current), ImageFormat::Png)
             .unwrap();
 
-        let outcome = PngVisualDiff {
+        let outcome = VisualDiffOutcome::try_from(PngVisualDiff {
             baseline: &baseline,
             current: &current,
             channel_threshold: 4,
-        }
-        .compare()
+        })
         .unwrap();
         assert_eq!(outcome.mismatched_pixels, 1);
         assert_eq!(outcome.total_pixels, 4);
@@ -133,12 +133,11 @@ mod tests {
     fn dimension_mismatch_returns_error() {
         let baseline = solid_png(4, 4, [0, 0, 0, 255]);
         let current = solid_png(8, 4, [0, 0, 0, 255]);
-        let error = PngVisualDiff {
+        let error = VisualDiffOutcome::try_from(PngVisualDiff {
             baseline: &baseline,
             current: &current,
             channel_threshold: 4,
-        }
-        .compare()
+        })
         .err()
         .unwrap();
         assert!(error.contains("dimension mismatch"));

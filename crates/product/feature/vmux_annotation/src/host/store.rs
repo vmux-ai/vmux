@@ -212,9 +212,9 @@ fn on_created(
 
 pub(super) struct StoreFilePath<'a>(pub(super) &'a Path, pub(super) &'a str);
 
-impl StoreFilePath<'_> {
-    pub(super) fn resolve(self) -> PathBuf {
-        let safe: String = self
+impl From<StoreFilePath<'_>> for PathBuf {
+    fn from(path: StoreFilePath<'_>) -> Self {
+        let safe: String = path
             .1
             .chars()
             .map(|ch| {
@@ -226,15 +226,16 @@ impl StoreFilePath<'_> {
             })
             .collect();
         let name = if safe.is_empty() { "default" } else { &safe };
-        self.0.join(format!("{name}.ron"))
+        path.0.join(format!("{name}.ron"))
     }
 }
 
 pub(super) struct WallTimestamp(pub(super) SystemTime);
 
-impl WallTimestamp {
-    pub(super) fn secs(self) -> u64 {
-        self.0
+impl From<WallTimestamp> for u64 {
+    fn from(timestamp: WallTimestamp) -> Self {
+        timestamp
+            .0
             .duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_secs())
     }
@@ -295,7 +296,7 @@ fn sync_document_path(mut space: Single<(&AnnotationState, &mut RonDocumentPath)
         .store_root
         .clone()
         .unwrap_or_else(|| vmux_profile::Paths::current().profile().join("annotations"));
-    let target = StoreFilePath(&root, &state.active_space_id).resolve();
+    let target = PathBuf::from(StoreFilePath(&root, &state.active_space_id));
     if doc_path.0 != target {
         doc_path.0 = target;
     }
@@ -469,7 +470,7 @@ mod tests {
     use vmux_ecs::UiEvent;
 
     fn read_stored(dir: &Path, space: &str) -> StoredSpaceAnnotations {
-        let path = StoreFilePath(dir, space).resolve();
+        let path = PathBuf::from(StoreFilePath(dir, space));
         let raw = vmux_path::BoundedFile::read_regular_to_string(&path, MAX_STORE_BYTES).unwrap();
         ron::from_str(&raw).unwrap()
     }

@@ -272,9 +272,9 @@ pub fn AnnotationTray(
 
 struct AnchorSummary<'a>(&'a AnnotationAnchor);
 
-impl AnchorSummary<'_> {
-    fn label(self) -> String {
-        match self.0 {
+impl From<AnchorSummary<'_>> for String {
+    fn from(summary: AnchorSummary<'_>) -> Self {
+        match summary.0 {
             AnnotationAnchor::VisualRegion {
                 url,
                 page_kind,
@@ -329,7 +329,7 @@ impl AnchorSummary<'_> {
 #[component]
 fn TrayDraftComposer(draft: AnnotationDraft) -> Element {
     let ime = use_ime_guard();
-    let anchor_label = AnchorSummary(&draft.anchor).label();
+    let anchor_label = String::from(AnchorSummary(&draft.anchor));
     let excerpt = match &draft.anchor {
         AnnotationAnchor::DiffLine { code_excerpt, .. }
         | AnnotationAnchor::CodeRange { code_excerpt, .. } => code_excerpt.clone(),
@@ -417,7 +417,7 @@ fn AnnotationRow(item: AnnotationItem) -> Element {
     let jump_id = item.id.clone();
     let toggle_id = item.id.clone();
     let delete_id = item.id.clone();
-    let anchor_text = AnchorSummary(&item.anchor).label();
+    let anchor_text = String::from(AnchorSummary(&item.anchor));
 
     rsx! {
         div { class: "rounded-lg border border-border/60 bg-card/55 p-2 text-xs",

@@ -110,8 +110,10 @@ impl Plugin for PageHostPlugin {
             app.world_mut()
                 .spawn((Name::new("Page host config"), self.config.clone()));
         }
-        if let Some(page) = self.startup_page {
-            page.register_contract(app);
+        if let Some(page) = self.startup_page
+            && let Some(install) = page.contract
+        {
+            install(app);
         }
         app.init_resource::<RegisteredPermissions>()
             .init_non_send::<crate::PageCatalog>()
@@ -133,9 +135,7 @@ impl Plugin for PageHostPlugin {
                     .chain()
                     .in_set(PageHostSet::Manage),
             );
-        app.world_mut()
-            .non_send_mut::<crate::PageCatalog>()
-            .set_startup(self.startup_page);
+        app.world_mut().non_send_mut::<crate::PageCatalog>().startup = self.startup_page;
         #[cfg(native_host)]
         app.init_non_send::<native::NativeRenderer>()
             .configure_sets(
@@ -161,7 +161,7 @@ fn attach_startup(
     let Ok(window) = primary.single() else {
         return;
     };
-    let Some(page) = catalog.startup() else {
+    let Some(page) = catalog.startup else {
         return;
     };
     let mut page_entity = commands.spawn((
@@ -227,7 +227,7 @@ fn sync_permissions(
 }
 
 fn on_discard(trigger: On<Discard<HostedPage>>, mut catalog: NonSendMut<crate::PageCatalog>) {
-    catalog.remove_hosted(trigger.event_target());
+    catalog.hosted.remove(&trigger.event_target());
 }
 
 fn mount(
@@ -278,11 +278,11 @@ fn mount(
         let target_window = windows.target(child_of, is_root);
         let resolved_bounds = computed
             .filter(|node| !vmux_flex::NodeRect::from(*node).is_empty())
-            .map(PageBounds::from_computed)
+            .map(PageBounds::from)
             .or_else(|| {
                 target_window
                     .and_then(|window| windows.get(window))
-                    .map(PageBounds::from_window)
+                    .map(PageBounds::from)
             })
             .unwrap_or(PageBounds {
                 left: 0.0,

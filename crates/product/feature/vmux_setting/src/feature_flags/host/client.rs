@@ -137,9 +137,9 @@ impl
 
 #[derive(Clone)]
 pub(super) struct AdminHttpClient {
-    url: Url,
+    pub(super) url: Url,
     pub(super) environment: String,
-    bearer: Option<String>,
+    pub(super) bearer: Option<String>,
     pub(super) schema: u32,
 }
 
@@ -201,89 +201,63 @@ impl
     }
 }
 
-impl AdminHttpClient {
-    fn draft_url(&self, legacy: &str, draft_id: &str) -> Result<Url, String> {
-        if !Snapshot::valid_identifier(draft_id) {
-            return Err("invalid draft identifier".into());
-        }
-        let mut url = self.url.clone();
-        if self.schema == 1 {
-            return url.join(legacy).map_err(|error| error.to_string());
-        }
-        {
-            let mut segments = url
-                .path_segments_mut()
-                .map_err(|()| "invalid administration endpoint url".to_string())?;
-            segments.clear();
-            segments.push("v1");
-            segments.push("flag-environments");
-            segments.push(&self.environment);
-            segments.push("drafts");
-            segments.push(draft_id);
-        }
-        Ok(url)
-    }
-
-    fn path(&self, legacy: &str, operation: &str) -> String {
-        if self.schema == 1 {
-            return legacy.into();
-        }
-        format!("/v1/flag-environments/{}{}", self.environment, operation)
-    }
-
-    fn request(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>, String> {
-        let url = self.url.join(path).map_err(|error| error.to_string())?;
-        self.request_url(method, url, body)
-    }
-
-    fn request_url(
-        &self,
-        method: Method,
-        url: Url,
-        body: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>, String> {
-        let client = Client::new(ClientConfig {
-            redirect: RedirectPolicy::None,
-            connect_timeout: Duration::from_secs(3),
-            timeout: Duration::from_secs(8),
-            ..Default::default()
-        })
-        .map_err(|error| error.to_string())?;
-        let mut request = ClientRequest::new(method, url);
-        if let Some(credential) = &self.bearer {
-            request = request
-                .bearer_auth(credential)
-                .map_err(|error| error.to_string())?;
-        }
-        if let Some(body) = body {
-            request = request
-                .header(
-                    HeaderName::from_static("content-type"),
-                    HeaderValue::from_static("application/json"),
-                )
-                .body(body);
-        }
-        let response = client.send(request).map_err(|error| error.to_string())?;
-        let status = response.status();
-        let bytes = response
-            .read_bounded(2 * 1024 * 1024, "Feature response")
+impl
+    From<(
+        &AdminHttpClient,
+        Method,
+        Result<Url, String>,
+        Option<Vec<u8>>,
+    )> for SnapshotOutcome
+{
+    fn from(
+        (client, method, url, body): (
+            &AdminHttpClient,
+            Method,
+            Result<Url, String>,
+            Option<Vec<u8>>,
+        ),
+    ) -> Self {
+        let result = (|| {
+            let url = url?;
+            let http = Client::new(ClientConfig {
+                redirect: RedirectPolicy::None,
+                connect_timeout: Duration::from_secs(3),
+                timeout: Duration::from_secs(8),
+                ..Default::default()
+            })
             .map_err(|error| error.to_string())?;
-        if !status.is_success() {
-            let detail = match serde_json::from_slice::<administration::Refusal>(&bytes) {
-                Ok(refusal) => refusal.message,
-                Err(_) => String::from_utf8_lossy(&bytes).into_owned(),
-            };
-            return Err(format!(
-                "HTTP {status}: {}",
-                detail.chars().take(512).collect::<String>()
-            ));
-        }
-        Ok(bytes)
+            let mut request = ClientRequest::new(method, url);
+            if let Some(credential) = &client.bearer {
+                request = request
+                    .bearer_auth(credential)
+                    .map_err(|error| error.to_string())?;
+            }
+            if let Some(body) = body {
+                request = request
+                    .header(
+                        HeaderName::from_static("content-type"),
+                        HeaderValue::from_static("application/json"),
+                    )
+                    .body(body);
+            }
+            let response = http.send(request).map_err(|error| error.to_string())?;
+            let status = response.status();
+            let bytes = response
+                .read_bounded(2 * 1024 * 1024, "Feature response")
+                .map_err(|error| error.to_string())?;
+            if !status.is_success() {
+                let detail = match serde_json::from_slice::<administration::Refusal>(&bytes) {
+                    Ok(refusal) => refusal.message,
+                    Err(_) => String::from_utf8_lossy(&bytes).into_owned(),
+                };
+                return Err(format!(
+                    "HTTP {status}: {}",
+                    detail.chars().take(512).collect::<String>()
+                ));
+            }
+            Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
+        })();
+        Self(Some(result))
     }
 }
 

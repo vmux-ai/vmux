@@ -4,10 +4,11 @@ use super::{
     Candidates, Failure, NativePaths, NativeTask, Phase, Probe, ProvisionSet, Reported, Selecting,
 };
 use crate::storage::axe::AxeProcess;
-use crate::storage::simctl::SimctlProcess;
+use crate::storage::simctl::{SimctlBootFn, SimctlListFn, SimctlProcess};
 use crate::url::IosVersion;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::process::Output;
 use vmux_ecs::{JobWake, OperationState, Order};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,10 +73,10 @@ fn probe(
                 );
                 let xcrun = paths.xcrun.clone();
                 let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-                let task = NativeTask::spawn(
-                    async move { Ok(Booted(SimctlProcess(&xcrun).list_booted())) },
+                let task = NativeTask::from((
+                    async move { Ok(Booted(SimctlListFn::from(SimctlProcess(&xcrun))("booted"))) },
                     wake,
-                );
+                ));
                 commands.entity(entity).insert((
                     AttemptAxe {
                         path: result.path.clone(),
@@ -95,13 +96,13 @@ fn probe(
             continue;
         };
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
+        let task = NativeTask::from((
             async move {
-                let output = AxeProcess(&path).probe_version();
+                let output = Output::try_from(AxeProcess(&path));
                 Ok(Probe { path, output })
             },
             wake,
-        );
+        ));
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -173,7 +174,13 @@ fn materialize(
         let mut order = 0;
         if let Some(runtimes) = runtimes {
             for (runtime, entries) in runtimes {
-                let Some(version) = IosVersion::from_runtime_key(runtime) else {
+                let Some(digits) = runtime
+                    .rsplit_once(".SimRuntime.")
+                    .and_then(|(_, suffix)| suffix.strip_prefix("iOS-"))
+                else {
+                    continue;
+                };
+                let Ok(version) = IosVersion::try_from(digits.replace('-', ".").as_str()) else {
                     continue;
                 };
                 let Some(entries) = entries.as_array() else {
@@ -233,11 +240,12 @@ fn select(
             }
             commands.entity(candidate).despawn();
             let candidate_device = SimulatorDevice::from(device);
-            let matches_route = route.0.version().is_none_or(|version| {
+            let matches_route = route.0.version.as_ref().is_none_or(|version| {
                 candidate_device.version.as_ref() == Some(version)
                     && route
                         .0
-                        .device_name()
+                        .device_name
+                        .as_deref()
                         .is_none_or(|name| name == candidate_device.name)
             });
             if !reported.0 || !matches_route {
@@ -259,22 +267,28 @@ fn select(
             if *phase == Phase::Booted {
                 let xcrun = paths.xcrun.clone();
                 let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-                let task = NativeTask::spawn(
-                    async move { Ok(Available(SimctlProcess(&xcrun).list_available())) },
+                let task = NativeTask::from((
+                    async move {
+                        Ok(Available(SimctlListFn::from(SimctlProcess(&xcrun))(
+                            "available",
+                        )))
+                    },
                     wake,
-                );
+                ));
                 commands
                     .entity(entity)
                     .insert((Phase::Available, Busy, task));
             } else {
                 let runtime = route
                     .0
-                    .version()
+                    .version
+                    .as_ref()
                     .map(|version| format!(" for iOS {version}"))
                     .unwrap_or_default();
                 let model = route
                     .0
-                    .device_name()
+                    .device_name
+                    .as_deref()
                     .map(|name| format!(" named {name}"))
                     .unwrap_or_default();
                 commands.entity(entity).insert(Failure(format!(
@@ -293,10 +307,14 @@ fn select(
         let xcrun = paths.xcrun.clone();
         let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
-            async move { Ok(Boot(SimctlProcess(&xcrun).boot(&udid))) },
+        let task = NativeTask::from((
+            async move {
+                Ok(Boot(SimctlBootFn::from(SimctlProcess(&xcrun))(
+                    &udid, false,
+                )))
+            },
             wake,
-        );
+        ));
         commands
             .entity(entity)
             .insert((device.clone(), Phase::Booting, Busy, task));
@@ -327,10 +345,14 @@ fn boot(
         let xcrun = paths.xcrun.clone();
         let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
-            async move { Ok(BootReady(SimctlProcess(&xcrun).bootstatus(&udid))) },
+        let task = NativeTask::from((
+            async move {
+                Ok(BootReady(SimctlBootFn::from(SimctlProcess(&xcrun))(
+                    &udid, true,
+                )))
+            },
             wake,
-        );
+        ));
         commands
             .entity(entity)
             .insert((Phase::BootReady, Busy, task));

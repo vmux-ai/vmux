@@ -119,29 +119,29 @@ pub struct SimulatorLogsRefreshRequest;
 #[vmux_api::ui_event]
 pub struct SimulatorLogsClearRequest;
 
-impl HardwareButton {
-    pub fn as_arg(&self) -> &'static str {
-        match self {
-            Self::Home => "home",
-            Self::Lock => "lock",
-            Self::Siri => "siri",
+impl From<HardwareButton> for &'static str {
+    fn from(button: HardwareButton) -> Self {
+        match button {
+            HardwareButton::Home => "home",
+            HardwareButton::Lock => "lock",
+            HardwareButton::Siri => "siri",
         }
     }
 }
 
-impl SimulatorKeyModifiers {
-    pub fn hid_codes(self) -> Vec<u8> {
-        let mut codes = Vec::with_capacity(4);
-        if self.control {
+impl From<SimulatorKeyModifiers> for Vec<u8> {
+    fn from(modifiers: SimulatorKeyModifiers) -> Self {
+        let mut codes = Self::with_capacity(4);
+        if modifiers.control {
             codes.push(224);
         }
-        if self.shift {
+        if modifiers.shift {
             codes.push(225);
         }
-        if self.alt {
+        if modifiers.alt {
             codes.push(226);
         }
-        if self.meta {
+        if modifiers.meta {
             codes.push(227);
         }
         codes

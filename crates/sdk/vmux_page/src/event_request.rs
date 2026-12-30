@@ -47,9 +47,9 @@ impl Error for EventRequestError {}
 #[derive(Default, Serialize)]
 pub struct EventOutcome {
     #[serde(rename = "preventDefault")]
-    prevent_default: bool,
+    pub prevent_default: bool,
     #[serde(rename = "stopPropagation")]
-    stop_propagation: bool,
+    pub stop_propagation: bool,
 }
 
 impl From<(bool, bool)> for EventOutcome {
@@ -71,12 +71,6 @@ impl From<&EventOutcome> for Vec<u8> {
 impl From<EventOutcome> for Vec<u8> {
     fn from(outcome: EventOutcome) -> Self {
         Self::from(&outcome)
-    }
-}
-
-impl EventOutcome {
-    pub fn prevent_default(&self) -> bool {
-        self.prevent_default
     }
 }
 
@@ -139,7 +133,7 @@ mod tests {
             r#"{"preventDefault":false,"stopPropagation":true}"#
         );
         let refused = EventOutcome::from((true, true));
-        assert!(refused.prevent_default());
+        assert!(refused.prevent_default);
         assert!(refused.stop_propagation);
     }
 }

@@ -1,5 +1,5 @@
 use std::env;
-use std::path::{Component as PathComponent, Path, PathBuf};
+use std::path::{Component as PathComponent, Path};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -144,11 +144,11 @@ enum AppearanceArg {
     Dark,
 }
 
-impl AppearanceArg {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Light => "light",
-            Self::Dark => "dark",
+impl From<AppearanceArg> for &'static str {
+    fn from(arg: AppearanceArg) -> Self {
+        match arg {
+            AppearanceArg::Light => "light",
+            AppearanceArg::Dark => "dark",
         }
     }
 }
@@ -170,21 +170,23 @@ enum ContentSizeArg {
     AccessibilityExtraExtraExtraLarge,
 }
 
-impl ContentSizeArg {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::ExtraSmall => "extra-small",
-            Self::Small => "small",
-            Self::Medium => "medium",
-            Self::Large => "large",
-            Self::ExtraLarge => "extra-large",
-            Self::ExtraExtraLarge => "extra-extra-large",
-            Self::ExtraExtraExtraLarge => "extra-extra-extra-large",
-            Self::AccessibilityMedium => "accessibility-medium",
-            Self::AccessibilityLarge => "accessibility-large",
-            Self::AccessibilityExtraLarge => "accessibility-extra-large",
-            Self::AccessibilityExtraExtraLarge => "accessibility-extra-extra-large",
-            Self::AccessibilityExtraExtraExtraLarge => "accessibility-extra-extra-extra-large",
+impl From<ContentSizeArg> for &'static str {
+    fn from(arg: ContentSizeArg) -> Self {
+        match arg {
+            ContentSizeArg::ExtraSmall => "extra-small",
+            ContentSizeArg::Small => "small",
+            ContentSizeArg::Medium => "medium",
+            ContentSizeArg::Large => "large",
+            ContentSizeArg::ExtraLarge => "extra-large",
+            ContentSizeArg::ExtraExtraLarge => "extra-extra-large",
+            ContentSizeArg::ExtraExtraExtraLarge => "extra-extra-extra-large",
+            ContentSizeArg::AccessibilityMedium => "accessibility-medium",
+            ContentSizeArg::AccessibilityLarge => "accessibility-large",
+            ContentSizeArg::AccessibilityExtraLarge => "accessibility-extra-large",
+            ContentSizeArg::AccessibilityExtraExtraLarge => "accessibility-extra-extra-large",
+            ContentSizeArg::AccessibilityExtraExtraExtraLarge => {
+                "accessibility-extra-extra-extra-large"
+            }
         }
     }
 }
@@ -300,22 +302,28 @@ fn button(
     outcomes
 }
 
-pub(super) struct SimulatorPathCheck<'a>(pub(super) &'a str);
+pub(super) struct SimulatorPathCheck<'a> {
+    pub(super) raw: &'a str,
+    pub(super) field: &'a str,
+    pub(super) roots: Option<(&'a Path, Option<&'a Path>)>,
+}
 
-impl SimulatorPathCheck<'_> {
-    pub(super) fn validate(&self, field: &str) -> Result<String, String> {
-        let temp_root = env::temp_dir();
-        let cwd = env::current_dir().ok();
-        self.validate_with_roots(field, &temp_root, cwd.as_deref())
-    }
+impl TryFrom<SimulatorPathCheck<'_>> for String {
+    type Error = String;
 
-    fn validate_with_roots(
-        &self,
-        field: &str,
-        temp_root: &Path,
-        cwd: Option<&Path>,
-    ) -> Result<String, String> {
-        let trimmed = self.0.trim();
+    fn try_from(check: SimulatorPathCheck<'_>) -> Result<Self, Self::Error> {
+        let owned_temp;
+        let owned_cwd;
+        let (temp_root, cwd) = match check.roots {
+            Some(roots) => roots,
+            None => {
+                owned_temp = env::temp_dir();
+                owned_cwd = env::current_dir().ok();
+                (owned_temp.as_path(), owned_cwd.as_deref())
+            }
+        };
+        let field = check.field;
+        let trimmed = check.raw.trim();
         if trimmed.is_empty()
             || trimmed.starts_with('-')
             || trimmed.contains('\0')
@@ -352,14 +360,6 @@ impl SimulatorPathCheck<'_> {
             "invalid {field} path: must be inside the workspace or temp directory"
         ))
     }
-
-    pub(super) fn validate_optional(
-        raw: Option<&str>,
-        field: &str,
-    ) -> Result<Option<PathBuf>, String> {
-        raw.map(|value| SimulatorPathCheck(value).validate(field).map(PathBuf::from))
-            .transpose()
-    }
 }
 
 fn record_video(
@@ -371,7 +371,13 @@ fn record_video(
         let query = args
             .output
             .as_deref()
-            .map(|path| SimulatorPathCheck(path).validate("simulator_record_video.output"))
+            .map(|raw| {
+                String::try_from(SimulatorPathCheck {
+                    raw,
+                    field: "simulator_record_video.output",
+                    roots: None,
+                })
+            })
             .transpose()
             .and_then(|output| {
                 AgentRequest::try_from(AgentPayload(&AgentSimulatorRecordVideo { start, output }))
@@ -387,17 +393,32 @@ fn visual_diff(
     let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let query = (|| {
-            let baseline =
-                SimulatorPathCheck(&args.baseline).validate("simulator_visual_diff.baseline")?;
+            let baseline = String::try_from(SimulatorPathCheck {
+                raw: &args.baseline,
+                field: "simulator_visual_diff.baseline",
+                roots: None,
+            })?;
             let current = args
                 .current
                 .as_deref()
-                .map(|path| SimulatorPathCheck(path).validate("simulator_visual_diff.current"))
+                .map(|raw| {
+                    String::try_from(SimulatorPathCheck {
+                        raw,
+                        field: "simulator_visual_diff.current",
+                        roots: None,
+                    })
+                })
                 .transpose()?;
             let diff_output = args
                 .diff_output
                 .as_deref()
-                .map(|path| SimulatorPathCheck(path).validate("simulator_visual_diff.diff_output"))
+                .map(|raw| {
+                    String::try_from(SimulatorPathCheck {
+                        raw,
+                        field: "simulator_visual_diff.diff_output",
+                        roots: None,
+                    })
+                })
                 .transpose()?;
             AgentRequest::try_from(AgentPayload(&AgentSimulatorVisualDiff {
                 baseline,
@@ -436,8 +457,10 @@ fn ui_config(
             Err("simulator_ui_config requires appearance or content_size".to_string())
         } else {
             AgentRequest::try_from(AgentPayload(&AgentSimulatorUiConfig {
-                appearance: args.appearance.map(|value| value.as_str().to_string()),
-                content_size: args.content_size.map(|value| value.as_str().to_string()),
+                appearance: args.appearance.map(|value| <&str>::from(value).to_string()),
+                content_size: args
+                    .content_size
+                    .map(|value| <&str>::from(value).to_string()),
             }))
         };
         outcomes.push((entity, query));
@@ -634,20 +657,29 @@ mod tests {
         let root = Path::new("/");
 
         assert!(
-            SimulatorPathCheck(outside_file.to_str().unwrap())
-                .validate_with_roots("output", &temp_root, Some(root))
-                .is_err()
+            String::try_from(SimulatorPathCheck {
+                raw: outside_file.to_str().unwrap(),
+                field: "output",
+                roots: Some((&temp_root, Some(root))),
+            })
+            .is_err()
         );
         assert!(
-            SimulatorPathCheck("relative.png")
-                .validate_with_roots("output", &temp_root, Some(root))
-                .is_err()
+            String::try_from(SimulatorPathCheck {
+                raw: "relative.png",
+                field: "output",
+                roots: Some((&temp_root, Some(root))),
+            })
+            .is_err()
         );
         let inside_temp = temp_root.join("recording.mp4");
         assert!(
-            SimulatorPathCheck(inside_temp.to_str().unwrap())
-                .validate_with_roots("output", &temp_root, Some(root))
-                .is_ok()
+            String::try_from(SimulatorPathCheck {
+                raw: inside_temp.to_str().unwrap(),
+                field: "output",
+                roots: Some((&temp_root, Some(root))),
+            })
+            .is_ok()
         );
     }
 }

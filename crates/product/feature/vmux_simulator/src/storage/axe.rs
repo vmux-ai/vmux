@@ -7,20 +7,29 @@ use std::time::Duration;
 
 pub(crate) struct AxeProcess<'a>(pub(crate) &'a Path);
 
-impl AxeProcess<'_> {
-    pub(crate) fn probe_version(&self) -> Result<Output, String> {
-        Command::new(self.0)
+impl TryFrom<AxeProcess<'_>> for Output {
+    type Error = String;
+
+    fn try_from(process: AxeProcess<'_>) -> Result<Self, Self::Error> {
+        Command::new(process.0)
             .arg("--version")
             .output()
             .map_err(|error| error.to_string())
     }
+}
 
-    pub(crate) fn describe_ui(&self, udid: &str) -> Option<Vec<u8>> {
-        let output = Command::new(self.0)
-            .args(["describe-ui", "--udid", udid])
-            .output()
-            .ok()?;
-        output.status.success().then_some(output.stdout)
+pub(crate) type AxeDescribeUiFn<'a> = Box<dyn Fn(&str) -> Option<Vec<u8>> + 'a>;
+
+impl<'a> From<AxeProcess<'a>> for AxeDescribeUiFn<'a> {
+    fn from(process: AxeProcess<'a>) -> Self {
+        let path = process.0;
+        Box::new(move |udid| {
+            let output = Command::new(path)
+                .args(["describe-ui", "--udid", udid])
+                .output()
+                .ok()?;
+            output.status.success().then_some(output.stdout)
+        })
     }
 }
 
@@ -107,55 +116,48 @@ impl<'a> From<AxeProcess<'a>> for AxeSpawnStreamFn<'a> {
     }
 }
 
-pub(crate) struct AxeScreenshot<'a>(pub(crate) &'a Path);
+pub(crate) struct AxeScreenshot<'a> {
+    pub(crate) axe: &'a Path,
+    pub(crate) udid: &'a str,
+    pub(crate) output: &'a Path,
+    pub(crate) max_bytes: u64,
+    pub(crate) remove_after: bool,
+}
 
-impl AxeScreenshot<'_> {
-    pub(crate) fn capture_to(
-        &self,
-        udid: &str,
-        path: &Path,
-        max_bytes: u64,
-    ) -> Result<Vec<u8>, String> {
-        let output = Command::new(self.0)
+impl From<AxeScreenshot<'_>> for Result<Vec<u8>, String> {
+    fn from(screenshot: AxeScreenshot<'_>) -> Self {
+        let output = Command::new(screenshot.axe)
             .stdin(Stdio::null())
-            .args(["screenshot", "--udid", udid, "--output"])
-            .arg(path)
+            .args(["screenshot", "--udid", screenshot.udid, "--output"])
+            .arg(screenshot.output)
             .output()
-            .map_err(|error| format!("could not capture simulator screenshot: {error}"))?;
-        if !output.status.success() {
-            return Err(format!(
-                "could not capture simulator screenshot: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
+            .map_err(|error| format!("could not capture simulator screenshot: {error}"));
+        let captured = output.and_then(|output| {
+            if !output.status.success() {
+                return Err(format!(
+                    "could not capture simulator screenshot: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ));
+            }
+            let _ = fs::symlink_metadata(screenshot.output)
+                .map_err(|error| format!("could not read simulator screenshot: {error}"))?;
+            vmux_path::BoundedFile::read_regular(screenshot.output, screenshot.max_bytes)
+                .map_err(|error| format!("could not read simulator screenshot: {error}"))
+        });
+        if screenshot.remove_after {
+            let _ = fs::remove_file(screenshot.output);
         }
-        let _ = fs::symlink_metadata(path)
-            .map_err(|error| format!("could not read simulator screenshot: {error}"))?;
-        vmux_path::BoundedFile::read_regular(path, max_bytes)
-            .map_err(|error| format!("could not read simulator screenshot: {error}"))
-    }
-
-    pub(crate) fn capture_temp(
-        &self,
-        udid: &str,
-        temp: &Path,
-        max_bytes: u64,
-    ) -> Result<Vec<u8>, String> {
-        let captured = self.capture_to(udid, temp, max_bytes);
-        let _ = fs::remove_file(temp);
         captured
     }
+}
 
-    pub(crate) fn capture_temp_retrying(
-        &self,
-        udid: &str,
-        temp: &Path,
-        max_bytes: u64,
-    ) -> Option<Vec<u8>> {
+impl From<AxeScreenshot<'_>> for Option<Vec<u8>> {
+    fn from(screenshot: AxeScreenshot<'_>) -> Self {
         let mut status = None;
         for attempt in 0..5 {
-            match Command::new(self.0)
-                .args(["screenshot", "--udid", udid, "--output"])
-                .arg(temp)
+            match Command::new(screenshot.axe)
+                .args(["screenshot", "--udid", screenshot.udid, "--output"])
+                .arg(screenshot.output)
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()
@@ -172,11 +174,11 @@ impl AxeScreenshot<'_> {
         }
         let status = status?;
         if !status.success() {
-            let _ = fs::remove_file(temp);
+            let _ = fs::remove_file(screenshot.output);
             return None;
         }
-        let bytes = vmux_path::BoundedFile::read_regular(temp, max_bytes);
-        let _ = fs::remove_file(temp);
+        let bytes = vmux_path::BoundedFile::read_regular(screenshot.output, screenshot.max_bytes);
+        let _ = fs::remove_file(screenshot.output);
         bytes.ok()
     }
 }

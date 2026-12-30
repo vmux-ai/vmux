@@ -28,7 +28,9 @@ impl Plugin for PageContractPlugin {
         pages.push(self.page);
         pages.extend_from_slice(&self.aliases);
         for &page in &pages {
-            page.register_contract(app);
+            if let Some(install) = page.contract {
+                install(app);
+            }
         }
         app.add_systems(PreStartup, move |mut commands: Commands| {
             let mut document_urls = Vec::new();

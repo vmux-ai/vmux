@@ -10,12 +10,12 @@ use crate::state::{
     SettingsRenderItem, SettingsRenderItemId,
 };
 
-pub(crate) struct DefaultLookup<'a>(pub(crate) &'a Value);
+pub(crate) struct DefaultLookup<'a>(pub(crate) &'a Value, pub(crate) &'a str);
 
-impl<'a> DefaultLookup<'a> {
-    pub(crate) fn get(&self, path: &str) -> Option<&'a Value> {
-        let mut cursor = self.0;
-        for segment in path.split('.') {
+impl<'a> From<DefaultLookup<'a>> for Option<&'a Value> {
+    fn from(lookup: DefaultLookup<'a>) -> Self {
+        let mut cursor = lookup.0;
+        for segment in lookup.1.split('.') {
             if segment.is_empty() {
                 return None;
             }
@@ -59,8 +59,7 @@ impl From<(&mut FieldProjector<'_>, &Value, &str)> for ProjectedObjectFields {
         let Some(object) = value.as_object() else {
             return Self(Vec::new());
         };
-        let order = SettingsPath::from(parent_path)
-            .find_in(&projector.schema.fields)
+        let order = Option::<&FieldSpec>::from(SettingsPath(parent_path, &projector.schema.fields))
             .map(|field| field.order.as_slice())
             .unwrap_or_default();
         let mut keys = Vec::new();
@@ -100,10 +99,10 @@ impl From<(&mut FieldProjector<'_>, &str, &Value, &str)> for ProjectedField {
         } else {
             format!("{parent_path}.{name}")
         };
-        let spec = SettingsPath::from(path.as_str())
-            .find_in(&projector.schema.fields)
-            .cloned()
-            .unwrap_or_default();
+        let spec =
+            Option::<&FieldSpec>::from(SettingsPath(path.as_str(), &projector.schema.fields))
+                .cloned()
+                .unwrap_or_default();
         if spec.omit {
             return Self(None);
         }
@@ -228,7 +227,7 @@ impl
         let (is_modified, default_display) = if resettable {
             match projector
                 .defaults
-                .and_then(|root| DefaultLookup(root).get(&path))
+                .and_then(|root| Option::<&Value>::from(DefaultLookup(root, &path)))
             {
                 Some(default_value) => {
                     let display = match default_value {

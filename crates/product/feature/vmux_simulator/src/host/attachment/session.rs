@@ -8,7 +8,7 @@ use super::{
     Points, SessionSet,
 };
 use crate::platform::HidBrokerStarted;
-use crate::storage::axe::{AxeProcess, AxeScreenshot};
+use crate::storage::axe::{AxeDescribeUiFn, AxeProcess, AxeScreenshot};
 use crate::url::SimulatorRoute;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -90,15 +90,14 @@ fn read_points(
         let axe = axe.path.clone();
         let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
+        let task = NativeTask::from((
             async move {
-                let points = AxeProcess(&axe)
-                    .describe_ui(&udid)
+                let points = AxeDescribeUiFn::from(AxeProcess(&axe))(&udid)
                     .and_then(|stdout| Option::<(f32, f32)>::from(AccessibilityTree(&stdout)));
                 Ok(Points(points))
             },
             wake,
-        );
+        ));
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -131,20 +130,25 @@ fn read_pixels(
         let axe = axe.path.clone();
         let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
+        let task = NativeTask::from((
             async move {
                 let temp = env::temp_dir().join(format!(
                     "vmux-simulator-{}-{}.png",
                     process::id(),
                     uuid::Uuid::new_v4().simple()
                 ));
-                let pixels = AxeScreenshot(&axe)
-                    .capture_temp_retrying(&udid, &temp, MAX_MEDIA_READ_BYTES)
-                    .and_then(|bytes| Option::<(u32, u32)>::from(PngHeader(&bytes)));
+                let pixels = Option::<Vec<u8>>::from(AxeScreenshot {
+                    axe: &axe,
+                    udid: &udid,
+                    output: &temp,
+                    max_bytes: MAX_MEDIA_READ_BYTES,
+                    remove_after: true,
+                })
+                .and_then(|bytes| Option::<(u32, u32)>::from(PngHeader(&bytes)));
                 Ok(Pixels(pixels))
             },
             wake,
-        );
+        ));
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -179,14 +183,14 @@ fn connect_hid(
         let axe_path = axe.path.clone();
         let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
+        let task = NativeTask::from((
             async move {
                 HidBrokerStarted::try_from((&handle, axe_path, udid))
                     .map(|started| HidBroker { sender: started.0 })
                     .map_err(|error| format!("could not start simulator input: {error}"))
             },
             wake,
-        );
+        ));
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -219,13 +223,13 @@ fn connect_clipboard(
         let axe = Axe::at(axe.path.clone());
         let device = SimulatorDevice::from(device);
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
+        let task = NativeTask::from((
             async move {
-                SimulatorClipboard::start(&axe, &device)
+                SimulatorClipboard::try_from((&axe, &device))
                     .map_err(|error| format!("could not start simulator clipboard: {error}"))
             },
             wake,
-        );
+        ));
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -258,13 +262,13 @@ fn connect_keyboard(
         let axe = Axe::at(axe.path.clone());
         let device = SimulatorDevice::from(device);
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
+        let task = NativeTask::from((
             async move {
-                SimulatorKeyboard::start(&axe, &device)
+                SimulatorKeyboard::try_from((&axe, &device))
                     .map_err(|error| format!("could not start simulator keyboard: {error}"))
             },
             wake,
-        );
+        ));
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -299,13 +303,13 @@ fn start_stream(
         let device = SimulatorDevice::from(device);
         let pixels = pixels.0;
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(
+        let task = NativeTask::from((
             async move {
-                StreamServer::new(&axe, device, pixels)
+                StreamServer::try_from((&axe, device, pixels))
                     .map_err(|error| format!("could not serve the simulator stream: {error}"))
             },
             wake,
-        );
+        ));
         commands.entity(entity).insert((Busy, task));
     }
 }

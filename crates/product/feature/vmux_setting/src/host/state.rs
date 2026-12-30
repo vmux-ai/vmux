@@ -112,10 +112,9 @@ fn settings_request(
     mut local_edits: Query<&mut LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let Some(registry) = registries.iter().next() else {
-        return;
-    };
-    let Some(mut document) = documents.iter_mut().next() else {
+    let (Some(registry), Some(mut document)) =
+        (registries.iter().next(), documents.iter_mut().next())
+    else {
         return;
     };
     let event = trigger.event();
@@ -155,27 +154,29 @@ fn settings_request(
     }
 }
 
-struct NumericBounds {
+struct NumericBounds<'a> {
     min: Option<f64>,
     max: Option<f64>,
+    value: f64,
+    locale: &'a Locale,
 }
 
-impl NumericBounds {
-    fn check(&self, value: f64, locale: &Locale) -> Result<(), String> {
-        if let Some(min) = self.min
-            && value < min
+impl From<NumericBounds<'_>> for Result<(), String> {
+    fn from(bounds: NumericBounds<'_>) -> Self {
+        if let Some(min) = bounds.min
+            && bounds.value < min
         {
             let text = min.to_string();
-            return Err(locale.translate_with(
+            return Err(bounds.locale.translate_with(
                 "settings-error-below-min",
                 &[("min", TranslationValue::String(&text))],
             ));
         }
-        if let Some(max) = self.max
-            && value > max
+        if let Some(max) = bounds.max
+            && bounds.value > max
         {
             let text = max.to_string();
-            return Err(locale.translate_with(
+            return Err(bounds.locale.translate_with(
                 "settings-error-above-max",
                 &[("max", TranslationValue::String(&text))],
             ));
@@ -193,10 +194,9 @@ fn edit(
     mut local_edits: Query<&mut LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let Some(registry) = registries.iter().next() else {
-        return;
-    };
-    let Some(mut document) = documents.iter_mut().next() else {
+    let (Some(registry), Some(mut document)) =
+        (registries.iter().next(), documents.iter_mut().next())
+    else {
         return;
     };
     let event = trigger.event();
@@ -215,10 +215,6 @@ fn edit(
         .map(|a| a.locale.as_str())
         .unwrap_or("system");
     let locale = Locale::requested(Some(locale_str));
-    let bounds = NumericBounds {
-        min: field.min,
-        max: field.max,
-    };
     let value = match &field.kind {
         crate::state::SettingsRenderFieldKind::Integer { .. } => {
             if draft.trim().is_empty() {
@@ -231,7 +227,12 @@ fn edit(
                     );
                     return;
                 };
-                if let Err(err) = bounds.check(parsed as f64, &locale) {
+                if let Err(err) = Result::from(NumericBounds {
+                    min: field.min,
+                    max: field.max,
+                    value: parsed as f64,
+                    locale: &locale,
+                }) {
                     view.errors.insert(path.clone(), err);
                     return;
                 }
@@ -239,21 +240,24 @@ fn edit(
             }
         }
         crate::state::SettingsRenderFieldKind::Number { .. } => {
-            let Ok(parsed) = draft.trim().parse::<f64>() else {
+            let Some(parsed) = draft
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite())
+            else {
                 view.errors.insert(
                     path.clone(),
                     locale.translate("settings-error-invalid-number"),
                 );
                 return;
             };
-            if !parsed.is_finite() {
-                view.errors.insert(
-                    path.clone(),
-                    locale.translate("settings-error-invalid-number"),
-                );
-                return;
-            }
-            if let Err(err) = bounds.check(parsed, &locale) {
+            if let Err(err) = Result::from(NumericBounds {
+                min: field.min,
+                max: field.max,
+                value: parsed,
+                locale: &locale,
+            }) {
                 view.errors.insert(path.clone(), err);
                 return;
             }
@@ -318,10 +322,9 @@ fn reset(
     defaults: Query<&SettingsDefaults>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let Some(registry) = registries.iter().next() else {
-        return;
-    };
-    let Some(mut document) = documents.iter_mut().next() else {
+    let (Some(registry), Some(mut document)) =
+        (registries.iter().next(), documents.iter_mut().next())
+    else {
         return;
     };
     let event = trigger.event();
@@ -335,7 +338,8 @@ fn reset(
         _ => &fallback,
     };
     let root = serde_json::Value::Object(baseline.clone());
-    let default_value = super::projection::DefaultLookup(&root).get(path).cloned();
+    let default_value =
+        Option::<&serde_json::Value>::from(super::projection::DefaultLookup(&root, path)).cloned();
     let Some(default_value) = default_value else {
         let error = format!("unknown default setting path: {path}");
         tracing::warn!("settings: reset {path} rejected: {error}");

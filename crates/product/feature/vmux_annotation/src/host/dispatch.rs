@@ -199,7 +199,7 @@ fn on_session(
     mut commands: Commands,
 ) {
     let req = &trigger.event().payload;
-    let now = WallTimestamp(SystemTime::now()).secs();
+    let now = u64::from(WallTimestamp(SystemTime::now()));
     let mut selected = Vec::new();
     for mut record in &mut records {
         if record.item.space_id != state.active_space_id {

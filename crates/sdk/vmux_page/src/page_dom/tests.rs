@@ -289,7 +289,7 @@ fn a_handler_that_prevents_the_default_is_reported_to_the_page() {
     page.rebuild();
 
     assert!(
-        page.handle(click_on(ElementId(1)), ()).prevent_default(),
+        page.handle(click_on(ElementId(1)), ()).prevent_default,
         "a page that blocks navigation depends on this answer arriving before it returns"
     );
 }
@@ -304,7 +304,7 @@ fn a_handler_that_does_not_prevent_the_default_lets_the_browser_act() {
     let mut page = PageDom::mount(Plain, crate::Instance::default());
     page.rebuild();
 
-    assert!(!page.handle(click_on(ElementId(1)), ()).prevent_default());
+    assert!(!page.handle(click_on(ElementId(1)), ()).prevent_default);
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn an_event_for_an_element_that_has_no_handler_is_answered_rather_than_dropped()
     page.rebuild();
 
     assert!(
-        !page.handle(click_on(ElementId(9999)), ()).prevent_default(),
+        !page.handle(click_on(ElementId(9999)), ()).prevent_default,
         "the page blocks on the reply, so an unrecognised element still has to be answered"
     );
 }

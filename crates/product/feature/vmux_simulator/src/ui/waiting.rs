@@ -8,19 +8,20 @@ pub(super) fn Waiting(route: Option<SimulatorRoute>, status: String, error: Stri
     let (phone_style, screen_style) = <(String, String)>::from(SimulatorFrame::default());
     let target = match route.as_ref().and_then(|route| {
         route
-            .version()
-            .map(|version| (version, route.device_name()))
+            .version
+            .as_ref()
+            .map(|version| (version, route.device_name.as_deref()))
     }) {
         Some((version, Some(device))) => translate_with(
             "simulator-waiting-device",
             &[
                 ("device", TranslationValue::String(device)),
-                ("version", TranslationValue::String(version.as_str())),
+                ("version", TranslationValue::String(version.as_ref())),
             ],
         ),
         Some((version, None)) => translate_with(
             "simulator-waiting-version",
-            &[("version", TranslationValue::String(version.as_str()))],
+            &[("version", TranslationValue::String(version.as_ref()))],
         ),
         _ => translate("simulator-title"),
     };

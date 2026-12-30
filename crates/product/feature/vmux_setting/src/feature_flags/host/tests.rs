@@ -8,7 +8,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use vmux_api::BinEvent;
 use vmux_api::page::UiPermissionQuery;
-use vmux_ecs::UiEvent;
+use vmux_ecs::{OperationBundle, UiEvent};
 use vmux_feature::RegistryPlugin;
 use vmux_feature::manifest::{
     FeatureDeclaration, FeatureManifest, FeatureManifestOwner, FeaturePlugin,
@@ -356,7 +356,15 @@ impl Fixture {
         context.environment = endpoint.environment.clone();
         let operation = commands
             .spawn((
-                Pending::read(page, owner, &context),
+                OperationBundle::named("feature.inspect"),
+                ChildOf(page),
+                Pending {
+                    endpoint: owner,
+                    generation: context.generation,
+                    configuration: context.configuration,
+                    preserve: true,
+                    read_only: true,
+                },
                 client::Load(client::AdminHttpClient::from(&endpoint)),
             ))
             .id();
@@ -631,7 +639,15 @@ fn an_unrelated_snapshot_cannot_acknowledge_a_saved_draft() {
     let mut commands = fixture.app.world_mut().commands();
     let operation = commands
         .spawn((
-            Pending::write(fixture.page, context.endpoint.unwrap(), &context),
+            OperationBundle::named("feature.admin"),
+            ChildOf(fixture.page),
+            Pending {
+                endpoint: context.endpoint.unwrap(),
+                generation: context.generation,
+                configuration: context.configuration,
+                preserve: false,
+                read_only: false,
+            },
             request,
             client::Save(client::AdminHttpClient::from(&endpoint)),
         ))

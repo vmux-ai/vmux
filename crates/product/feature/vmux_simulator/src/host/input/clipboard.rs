@@ -12,8 +12,10 @@ pub(crate) struct SimulatorClipboard {
     pub(super) sender: mpsc::Sender<SimulatorClipboardInput>,
 }
 
-impl SimulatorClipboard {
-    pub fn start(axe: &Axe, device: &SimulatorDevice) -> io::Result<Self> {
+impl TryFrom<(&Axe, &SimulatorDevice)> for SimulatorClipboard {
+    type Error = io::Error;
+
+    fn try_from((axe, device): (&Axe, &SimulatorDevice)) -> Result<Self, Self::Error> {
         let axe = axe.path.clone();
         let udid = device.udid.clone();
         let (sender, receiver) = mpsc::channel();

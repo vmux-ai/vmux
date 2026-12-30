@@ -28,17 +28,6 @@ pub struct Snapshot<F = Configuration> {
     pub history: Vec<Publication<F>>,
 }
 
-impl Snapshot {
-    pub(crate) fn valid_identifier(value: &str) -> bool {
-        !value.is_empty()
-            && value.len() <= 128
-            && !matches!(value, "." | "..")
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-    }
-}
-
 struct ValidFlags;
 
 impl TryFrom<&BTreeMap<String, Configuration>> for ValidFlags {
@@ -83,8 +72,15 @@ impl TryFrom<(&[u8], &str)> for Snapshot {
         {
             return Err("invalid administration snapshot".into());
         }
-        if let Some(draft) = &snapshot.draft
-            && (!Self::valid_identifier(&draft.id)
+        if let Some(draft) = &snapshot.draft {
+            let valid_id = !draft.id.is_empty()
+                && draft.id.len() <= 128
+                && !matches!(draft.id.as_str(), "." | "..")
+                && draft
+                    .id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
+            if !valid_id
                 || draft.revision == 0
                 || draft.base_revision == 0
                 || draft.base_revision > snapshot.revision
@@ -95,16 +91,26 @@ impl TryFrom<(&[u8], &str)> for Snapshot {
                 || ValidFlags::try_from(&draft.flags).is_err()
                 || draft
                     .reviewed_revision
-                    .is_some_and(|revision| revision != draft.revision))
-        {
-            return Err("invalid administration draft".into());
+                    .is_some_and(|revision| revision != draft.revision)
+            {
+                return Err("invalid administration draft".into());
+            }
         }
         let mut previous = 0;
         for entry in &snapshot.history {
+            let valid_ids = [&entry.operation_id, &entry.draft_id]
+                .into_iter()
+                .all(|id| {
+                    !id.is_empty()
+                        && id.len() <= 128
+                        && !matches!(id.as_str(), "." | "..")
+                        && id.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                        })
+                });
             if entry.revision <= previous
                 || entry.revision > snapshot.revision
-                || !Self::valid_identifier(&entry.operation_id)
-                || !Self::valid_identifier(&entry.draft_id)
+                || !valid_ids
                 || entry.draft_revision == 0
                 || entry.actor.is_empty()
                 || entry.actor.len() > 128
@@ -293,10 +299,19 @@ impl TryFrom<(&[u8], &str, &ListAudit)> for AuditPage {
         }
         let mut previous = request.before;
         for entry in &page.publications {
+            let valid_ids = [&entry.operation_id, &entry.draft_id]
+                .into_iter()
+                .all(|id| {
+                    !id.is_empty()
+                        && id.len() <= 128
+                        && !matches!(id.as_str(), "." | "..")
+                        && id.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                        })
+                });
             if entry.revision == 0
                 || previous.is_some_and(|revision| entry.revision >= revision)
-                || !Snapshot::valid_identifier(&entry.operation_id)
-                || !Snapshot::valid_identifier(&entry.draft_id)
+                || !valid_ids
                 || entry.draft_revision == 0
                 || entry.actor.is_empty()
                 || entry.actor.len() > 128

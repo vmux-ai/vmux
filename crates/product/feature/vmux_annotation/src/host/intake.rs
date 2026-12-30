@@ -10,7 +10,7 @@ use vmux_api::annotation::{
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
     AnnotationDraftCancelRequest, AnnotationDraftCommitRequest, AnnotationDraftOpenRequest,
     AnnotationDragEndRequest, AnnotationDragOrigin, AnnotationDragPreview,
-    AnnotationDragStartRequest, AnnotationHoverClearRequest, AnnotationItem,
+    AnnotationDragStartRequest, AnnotationHoverClearRequest, AnnotationHoverTarget, AnnotationItem,
     AnnotationModeToggleRequest, AnnotationPointerMoveRequest, AnnotationQuickNoteBodyRequest,
     AnnotationStatus, AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest,
     AnnotationUpdateRequest, VisualRegion,
@@ -180,20 +180,23 @@ fn on_pointer_move(
         return;
     }
     cache.last_pointer = Some((req.url.clone(), x, y));
-    let now = WallTimestamp(SystemTime::now()).secs();
+    let now = u64::from(WallTimestamp(SystemTime::now()));
+    let cached_norm = String::from(NormalizedUrl(&cache.url));
+    let req_norm = String::from(NormalizedUrl(&req.url));
     if !cache.inflight
-        && (!NormalizedUrl(&cache.url).matches(&req.url)
+        && (cached_norm.is_empty()
+            || cached_norm != req_norm
             || now.saturating_sub(cache.fetched_at_secs) >= HOVER_CACHE_TTL_SECS)
     {
         hover_requests.write(HoverSnapshotRequest);
     }
-    let next_hover = HoverHitQuery {
+    let next_hover = Option::<AnnotationHoverTarget>::from(HoverHitQuery {
         cached_url: &cache.url,
         url: &req.url,
         x_bp: x,
         y_bp: y,
-    }
-    .pick(cached_nodes.iter());
+        nodes: cached_nodes.iter(),
+    });
     if state.hover_target != next_hover {
         state.hover_target = next_hover;
         state.dirty_ui = true;
@@ -232,10 +235,11 @@ fn on_drag_end(
     let dy = sy.abs_diff(ey);
     let is_pin = state.tool == AnnotationTool::Pin || (dx < DRAG_MIN_BP && dy < DRAG_MIN_BP);
     let snapped_hover = if is_pin && state.tool == AnnotationTool::Auto {
-        state
-            .hover_target
-            .take()
-            .filter(|hover| NormalizedUrl(&hover.url).matches(&req.url))
+        let req_norm = String::from(NormalizedUrl(&req.url));
+        state.hover_target.take().filter(|hover| {
+            let hover_norm = String::from(NormalizedUrl(&hover.url));
+            !hover_norm.is_empty() && hover_norm == req_norm
+        })
     } else {
         state.hover_target = None;
         None
@@ -341,7 +345,7 @@ fn on_draft_commit(
     }
     let number = state.next_number.max(1);
     state.next_number = number.saturating_add(1);
-    let now = WallTimestamp(SystemTime::now()).secs();
+    let now = u64::from(WallTimestamp(SystemTime::now()));
     let item = AnnotationItem {
         id: format!("ann-{}-{number}", state.active_space_id),
         number,
@@ -390,7 +394,7 @@ fn on_create(
     }
     let number = state.next_number.max(1);
     state.next_number = number.saturating_add(1);
-    let now = WallTimestamp(SystemTime::now()).secs();
+    let now = u64::from(WallTimestamp(SystemTime::now()));
     let item = AnnotationItem {
         id: format!("ann-{}-{number}", state.active_space_id),
         number,
@@ -422,7 +426,7 @@ fn on_update(
     for mut record in &mut records {
         if record.item.id == req.id {
             record.item.body = trimmed;
-            record.item.updated_at_secs = WallTimestamp(SystemTime::now()).secs();
+            record.item.updated_at_secs = u64::from(WallTimestamp(SystemTime::now()));
             state.dirty_store = true;
             state.dirty_ui = true;
             break;
@@ -439,7 +443,7 @@ fn on_status(
     for mut record in &mut records {
         if record.item.id == req.id {
             record.item.status = req.status;
-            record.item.updated_at_secs = WallTimestamp(SystemTime::now()).secs();
+            record.item.updated_at_secs = u64::from(WallTimestamp(SystemTime::now()));
             state.dirty_store = true;
             state.dirty_ui = true;
             break;

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Revision, UiEvent};
+use vmux_ecs::{OperationBundle, Revision, UiEvent};
 
 use super::client::{self, AdminHttpClient, Endpoint};
 use super::{Context, Draft, FlagEntry, FlagStatus, Pending, PublicationAttempt, Selection};
@@ -53,7 +53,15 @@ fn edit(
             flag.desired.value = Value::Boolean(request.enabled);
             flag.staged = true;
             if !drafts.iter().any(|owner| owner.parent() == page) {
-                commands.spawn(Draft::local(page, context.revision));
+                commands.spawn((
+                    Name::new(uuid::Uuid::new_v4().to_string()),
+                    Revision(0),
+                    ChildOf(page),
+                    Draft {
+                        base: context.revision,
+                        reviewed: None,
+                    },
+                ));
             }
             break;
         }
@@ -117,7 +125,15 @@ fn configure(
             selection.configuration_input = None;
         }
         if !drafts.iter().any(|parent| parent.parent() == page) {
-            commands.spawn(Draft::local(page, context.revision));
+            commands.spawn((
+                Name::new(uuid::Uuid::new_v4().to_string()),
+                Revision(0),
+                ChildOf(page),
+                Draft {
+                    base: context.revision,
+                    reviewed: None,
+                },
+            ));
         }
         break;
     }
@@ -185,7 +201,15 @@ fn save(
     };
     let operation = commands
         .spawn((
-            Pending::write(page, endpoint_entity, &context),
+            OperationBundle::named("feature.admin"),
+            ChildOf(page),
+            Pending {
+                endpoint: endpoint_entity,
+                generation: context.generation,
+                configuration: context.configuration,
+                preserve: false,
+                read_only: false,
+            },
             request,
             client::Save(http),
         ))
@@ -256,7 +280,15 @@ fn review(
     };
     let operation = commands
         .spawn((
-            Pending::write(page, endpoint_entity, &context),
+            OperationBundle::named("feature.admin"),
+            ChildOf(page),
+            Pending {
+                endpoint: endpoint_entity,
+                generation: context.generation,
+                configuration: context.configuration,
+                preserve: false,
+                read_only: false,
+            },
             request,
             client::Review(http),
         ))
@@ -344,7 +376,15 @@ fn publish(
         .insert(PublicationAttempt(publication.clone()));
     let operation = commands
         .spawn((
-            Pending::write(page, endpoint_entity, &context),
+            OperationBundle::named("feature.admin"),
+            ChildOf(page),
+            Pending {
+                endpoint: endpoint_entity,
+                generation: context.generation,
+                configuration: context.configuration,
+                preserve: false,
+                read_only: false,
+            },
             publication,
             client::Publish(http),
         ))
@@ -415,7 +455,15 @@ fn discard(
     };
     let operation = commands
         .spawn((
-            Pending::write(page, endpoint_entity, &context),
+            OperationBundle::named("feature.admin"),
+            ChildOf(page),
+            Pending {
+                endpoint: endpoint_entity,
+                generation: context.generation,
+                configuration: context.configuration,
+                preserve: false,
+                read_only: false,
+            },
             request,
             client::Discard(http),
         ))

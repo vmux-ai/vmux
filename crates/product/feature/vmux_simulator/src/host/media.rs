@@ -28,7 +28,7 @@ use crate::event::{
     SimulatorRecordToggleRequest, SimulatorSaveBaselineRequest, SimulatorVisualDiffRequest,
 };
 use crate::platform::ChildInterrupted;
-use crate::storage::simctl::SimctlProcess;
+use crate::storage::simctl::{SimctlProcess, SimctlStartRecordingFn};
 
 pub(super) struct SimulatorMediaPlugin;
 
@@ -188,7 +188,8 @@ fn on_record_toggle(
     }
     commands.entity(entity).insert(RecordStartPending);
     let path = PathBuf::from(TempMediaPath("recording", "mp4"));
-    let started = SimctlProcess(Path::new("xcrun")).start_recording(&device.udid, &path);
+    let started =
+        SimctlStartRecordingFn::from(SimctlProcess(Path::new("xcrun")))(&device.udid, &path);
     match started {
         Ok(child) => {
             commands.entity(entity).insert(SimulatorRecordingState {

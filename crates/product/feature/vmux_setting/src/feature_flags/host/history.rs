@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Revision, UiEvent};
+use vmux_ecs::{OperationBundle, Revision, UiEvent};
 use vmux_flag::Now;
 use vmux_flag::http::{Credential, CredentialSource};
 
@@ -57,7 +57,15 @@ fn rollback(
             flag.staged = true;
         }
     }
-    commands.spawn(Draft::local(page, context.revision));
+    commands.spawn((
+        Name::new(uuid::Uuid::new_v4().to_string()),
+        Revision(0),
+        ChildOf(page),
+        Draft {
+            base: context.revision,
+            reviewed: None,
+        },
+    ));
 }
 
 fn restore(
@@ -127,7 +135,15 @@ fn restore(
     });
     let operation = commands
         .spawn((
-            Pending::write(page, provider, &context),
+            OperationBundle::named("feature.admin"),
+            ChildOf(page),
+            Pending {
+                endpoint: provider,
+                generation: context.generation,
+                configuration: context.configuration,
+                preserve: false,
+                read_only: false,
+            },
             request,
             client::Rollback(http),
         ))

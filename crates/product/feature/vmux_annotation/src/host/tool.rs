@@ -210,7 +210,7 @@ fn answer_add(
                     };
                     let number = state.next_number.max(1);
                     state.next_number = number.saturating_add(1);
-                    let now = WallTimestamp(SystemTime::now()).secs();
+                    let now = u64::from(WallTimestamp(SystemTime::now()));
                     let item = AnnotationItem {
                         id: format!("ann-{}-{number}", state.active_space_id),
                         number,
@@ -249,7 +249,7 @@ fn answer_resolve(
                 for mut record in &mut records {
                     if record.item.id == query.payload.id {
                         record.item.status = AnnotationStatus::Resolved;
-                        record.item.updated_at_secs = WallTimestamp(SystemTime::now()).secs();
+                        record.item.updated_at_secs = u64::from(WallTimestamp(SystemTime::now()));
                         state.dirty_store = true;
                         state.dirty_ui = true;
                         found = Some(record.item.clone());

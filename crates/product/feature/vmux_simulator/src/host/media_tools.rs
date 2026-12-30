@@ -19,9 +19,9 @@ use super::{
     SimulatorScreenshotResponse, SimulatorToolHandleSet, ViewSelector,
 };
 use crate::SimulatorPlugin;
-use crate::storage::simctl::SimctlProcess;
+use crate::storage::simctl::{SimctlProcess, SimctlStartRecordingFn};
 
-pub(super) use diff::PngVisualDiff;
+pub(super) use diff::{PngVisualDiff, VisualDiffOutcome};
 
 mod apply;
 mod diff;
@@ -224,25 +224,34 @@ fn control_recording(
             {
                 Ok(format!("already recording to {existing}"))
             } else {
-                super::tool::SimulatorPathCheck::validate_optional(
-                    request.output.as_deref(),
-                    "simulator_record_video.output",
-                )
-                .and_then(|opt| {
-                    let path =
-                        opt.unwrap_or_else(|| PathBuf::from(TempMediaPath("recording", "mp4")));
-                    let child =
-                        SimctlProcess(Path::new("xcrun")).start_recording(&device.udid, &path)?;
-                    let saved = path.to_string_lossy().into_owned();
-                    let handle = Arc::new(Mutex::new(Some(child)));
-                    started_this_tick.insert(entity, (saved.clone(), Arc::clone(&handle)));
-                    stopped_this_tick.remove(&entity);
-                    commands.entity(entity).insert(SimulatorRecordingState {
-                        output_path: saved.clone(),
-                        handle,
-                    });
-                    Ok(format!("recording started: {saved}"))
-                })
+                request
+                    .output
+                    .as_deref()
+                    .map(|raw| {
+                        String::try_from(super::tool::SimulatorPathCheck {
+                            raw,
+                            field: "simulator_record_video.output",
+                            roots: None,
+                        })
+                        .map(PathBuf::from)
+                    })
+                    .transpose()
+                    .and_then(|opt| {
+                        let path =
+                            opt.unwrap_or_else(|| PathBuf::from(TempMediaPath("recording", "mp4")));
+                        let child = SimctlStartRecordingFn::from(SimctlProcess(Path::new(
+                            "xcrun",
+                        )))(&device.udid, &path)?;
+                        let saved = path.to_string_lossy().into_owned();
+                        let handle = Arc::new(Mutex::new(Some(child)));
+                        started_this_tick.insert(entity, (saved.clone(), Arc::clone(&handle)));
+                        stopped_this_tick.remove(&entity);
+                        commands.entity(entity).insert(SimulatorRecordingState {
+                            output_path: saved.clone(),
+                            handle,
+                        });
+                        Ok(format!("recording started: {saved}"))
+                    })
             };
             responses.push(SimulatorControlResponse { request_id, result });
         } else if let Some((saved, handle)) = started_this_tick.remove(&entity).or(active_rec) {
@@ -300,19 +309,38 @@ fn request_visual_diff(
             });
             continue;
         };
-        let validated = super::tool::SimulatorPathCheck(&request.baseline)
-            .validate("simulator_visual_diff.baseline")
-            .and_then(|baseline| {
-                let current = super::tool::SimulatorPathCheck::validate_optional(
-                    request.current.as_deref(),
-                    "simulator_visual_diff.current",
-                )?;
-                let diff = super::tool::SimulatorPathCheck::validate_optional(
-                    request.diff_output.as_deref(),
-                    "simulator_visual_diff.diff_output",
-                )?;
-                Ok((PathBuf::from(baseline), current, diff))
-            });
+        let validated = String::try_from(super::tool::SimulatorPathCheck {
+            raw: &request.baseline,
+            field: "simulator_visual_diff.baseline",
+            roots: None,
+        })
+        .and_then(|baseline| {
+            let current = request
+                .current
+                .as_deref()
+                .map(|raw| {
+                    String::try_from(super::tool::SimulatorPathCheck {
+                        raw,
+                        field: "simulator_visual_diff.current",
+                        roots: None,
+                    })
+                    .map(PathBuf::from)
+                })
+                .transpose()?;
+            let diff = request
+                .diff_output
+                .as_deref()
+                .map(|raw| {
+                    String::try_from(super::tool::SimulatorPathCheck {
+                        raw,
+                        field: "simulator_visual_diff.diff_output",
+                        roots: None,
+                    })
+                    .map(PathBuf::from)
+                })
+                .transpose()?;
+            Ok((PathBuf::from(baseline), current, diff))
+        });
         let (baseline_path, current_path, diff_output) = match validated {
             Ok(paths) => paths,
             Err(error) => {

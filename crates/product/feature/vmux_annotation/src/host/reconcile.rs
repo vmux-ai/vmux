@@ -31,56 +31,11 @@ impl Plugin for ReconcilePlugin {
     }
 }
 
-struct SnapshotElementMatcher<'a>(&'a Value);
-
-impl SnapshotElementMatcher<'_> {
-    fn url(&self) -> Option<&str> {
-        self.0.get("url").and_then(Value::as_str)
-    }
-
-    fn contains(&self, css_selector: &str, role: &str, accessible_name: &str) -> bool {
-        let Some(nodes) = self.0.get("nodes").and_then(Value::as_array) else {
-            return true;
-        };
-        let expected_ref = css_selector
-            .strip_prefix("[data-vmux-ref='")
-            .and_then(|rest| rest.strip_suffix("']"))
-            .and_then(|digits| digits.parse::<u64>().ok());
-        let expected_role = role.trim().to_ascii_lowercase();
-        let expected_name = accessible_name.trim().to_ascii_lowercase();
-        for node in nodes {
-            let node_role = node
-                .get("role")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            let node_name = node
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            if !expected_name.is_empty() {
-                if node_role == expected_role && node_name == expected_name {
-                    return true;
-                }
-            } else if let Some(ref_id) = expected_ref
-                && node.get("ref").and_then(Value::as_u64) == Some(ref_id)
-                && (expected_role.is_empty() || node_role == expected_role)
-            {
-                return true;
-            }
-        }
-        false
-    }
-}
-
 struct FileAnchorVerifier<'a>(&'a AnnotationAnchor);
 
-impl FileAnchorVerifier<'_> {
-    fn is_stale(&self) -> bool {
-        let (path, start_line, end_line, excerpt) = match self.0 {
+impl From<FileAnchorVerifier<'_>> for bool {
+    fn from(verifier: FileAnchorVerifier<'_>) -> Self {
+        let (path, start_line, end_line, excerpt) = match verifier.0 {
             AnnotationAnchor::CodeRange {
                 file_path,
                 start_line,
@@ -142,7 +97,7 @@ fn browser_snapshots(
     mut records: Populated<&mut AnnotationRecord>,
     mut state: Single<&mut AnnotationState>,
 ) {
-    let now = WallTimestamp(SystemTime::now()).secs();
+    let now = u64::from(WallTimestamp(SystemTime::now()));
     for response in responses.read() {
         let Ok(raw_json) = &response.result else {
             continue;
@@ -150,10 +105,10 @@ fn browser_snapshots(
         let Ok(parsed) = serde_json::from_str::<Value>(raw_json) else {
             continue;
         };
-        let matcher = SnapshotElementMatcher(&parsed);
-        let Some(snapshot_url) = matcher.url() else {
+        let Some(snapshot_url) = parsed.get("url").and_then(Value::as_str) else {
             continue;
         };
+        let nodes = parsed.get("nodes").and_then(Value::as_array);
         for mut record in &mut records {
             if record.item.space_id != state.active_space_id {
                 continue;
@@ -177,7 +132,46 @@ fn browser_snapshots(
             if url != snapshot_url {
                 continue;
             }
-            if !matcher.contains(css_selector, role, accessible_name) {
+            let contained = match nodes {
+                None => true,
+                Some(nodes) => {
+                    let expected_ref = css_selector
+                        .strip_prefix("[data-vmux-ref='")
+                        .and_then(|rest| rest.strip_suffix("']"))
+                        .and_then(|digits| digits.parse::<u64>().ok());
+                    let expected_role = role.trim().to_ascii_lowercase();
+                    let expected_name = accessible_name.trim().to_ascii_lowercase();
+                    let mut found = false;
+                    for node in nodes {
+                        let node_role = node
+                            .get("role")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_ascii_lowercase();
+                        let node_name = node
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_ascii_lowercase();
+                        if !expected_name.is_empty() {
+                            if node_role == expected_role && node_name == expected_name {
+                                found = true;
+                                break;
+                            }
+                        } else if let Some(ref_id) = expected_ref
+                            && node.get("ref").and_then(Value::as_u64) == Some(ref_id)
+                            && (expected_role.is_empty() || node_role == expected_role)
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    found
+                }
+            };
+            if !contained {
                 record.item.status = AnnotationStatus::Stale;
                 record.item.updated_at_secs = now;
                 state.dirty_store = true;
@@ -192,7 +186,7 @@ fn on_request(
     mut records: Query<&mut AnnotationRecord>,
     mut state: Single<&mut AnnotationState>,
 ) {
-    let now = WallTimestamp(SystemTime::now()).secs();
+    let now = u64::from(WallTimestamp(SystemTime::now()));
     for mut record in &mut records {
         if record.item.space_id != state.active_space_id {
             continue;
@@ -203,7 +197,7 @@ fn on_request(
         ) {
             continue;
         }
-        if FileAnchorVerifier(&record.item.anchor).is_stale() {
+        if bool::from(FileAnchorVerifier(&record.item.anchor)) {
             record.item.status = AnnotationStatus::Stale;
             record.item.updated_at_secs = now;
             state.dirty_store = true;
@@ -221,7 +215,7 @@ fn on_tray_open(
     if !opening {
         return;
     }
-    let now = WallTimestamp(SystemTime::now()).secs();
+    let now = u64::from(WallTimestamp(SystemTime::now()));
     for mut record in &mut records {
         if record.item.space_id != state.active_space_id {
             continue;
@@ -232,7 +226,7 @@ fn on_tray_open(
         ) {
             continue;
         }
-        if FileAnchorVerifier(&record.item.anchor).is_stale() {
+        if bool::from(FileAnchorVerifier(&record.item.anchor)) {
             record.item.status = AnnotationStatus::Stale;
             record.item.updated_at_secs = now;
             state.dirty_store = true;

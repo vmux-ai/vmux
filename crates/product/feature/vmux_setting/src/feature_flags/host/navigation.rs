@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{PageMetadata, Revision, UiEvent, UiPageReady};
+use vmux_ecs::{OperationBundle, PageMetadata, Revision, UiEvent, UiPageReady};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_flag::Now;
 use vmux_flag::flag::Configuration;
@@ -81,7 +81,17 @@ fn load(
         context.configuration = summary.fingerprint;
         context.environment = endpoint.environment.clone();
         let operation = commands
-            .spawn(Pending::read(request.page, request.endpoint, &context))
+            .spawn((
+                OperationBundle::named("feature.inspect"),
+                ChildOf(request.page),
+                Pending {
+                    endpoint: request.endpoint,
+                    generation: context.generation,
+                    configuration: context.configuration,
+                    preserve: true,
+                    read_only: true,
+                },
+            ))
             .id();
         if summary.writable {
             commands.entity(operation).insert(client::Load(client));
@@ -282,7 +292,15 @@ fn audit(
     };
     let operation = commands
         .spawn((
-            Pending::read(page, provider, &context),
+            OperationBundle::named("feature.inspect"),
+            ChildOf(page),
+            Pending {
+                endpoint: provider,
+                generation: context.generation,
+                configuration: context.configuration,
+                preserve: true,
+                read_only: true,
+            },
             request,
             client::Audit(http),
         ))

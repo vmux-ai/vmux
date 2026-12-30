@@ -15,7 +15,7 @@ use vmux_job::{
 };
 
 use super::media::TempMediaPath;
-use super::media_tools::PngVisualDiff;
+use super::media_tools::{PngVisualDiff, VisualDiffOutcome};
 use crate::platform::{ChildInterrupted, InterruptedStatus, ProcessGroupKilled};
 use crate::storage::axe::AxeScreenshot;
 use crate::storage::simctl::{BoundedProcess, RecordingOutput};
@@ -162,7 +162,7 @@ fn submit_stop_recording(
                         );
                     }
                     if let Some(path) = job.verify_output {
-                        RecordingOutput(&path).verify_non_empty()?;
+                        Result::from(RecordingOutput(&path))?;
                     }
                     Ok(())
                 })();
@@ -203,8 +203,13 @@ fn submit_screenshot(
             entity,
             Lane::Process,
             move |_| {
-                let result =
-                    AxeScreenshot(&job.axe).capture_to(&job.udid, &job.path, MAX_MEDIA_READ_BYTES);
+                let result = Result::<Vec<u8>, String>::from(AxeScreenshot {
+                    axe: &job.axe,
+                    udid: &job.udid,
+                    output: &job.path,
+                    max_bytes: MAX_MEDIA_READ_BYTES,
+                    remove_after: false,
+                });
                 ScreenshotOutcome(result)
             },
         ))
@@ -256,16 +261,21 @@ fn submit_visual_diff(
                         )?
                     } else if let Some((axe, udid)) = job.capture {
                         let temp = PathBuf::from(TempMediaPath("diff-current", "png"));
-                        AxeScreenshot(&axe).capture_temp(&udid, &temp, MAX_MEDIA_READ_BYTES)?
+                        Result::<Vec<u8>, String>::from(AxeScreenshot {
+                            axe: &axe,
+                            udid: &udid,
+                            output: &temp,
+                            max_bytes: MAX_MEDIA_READ_BYTES,
+                            remove_after: true,
+                        })?
                     } else {
                         return Err("no current screenshot source available".to_string());
                     };
-                    let outcome = PngVisualDiff {
+                    let outcome = VisualDiffOutcome::try_from(PngVisualDiff {
                         baseline: &baseline,
                         current: &current_bytes,
                         channel_threshold: 4,
-                    }
-                    .compare()?;
+                    })?;
                     let diff_path = job
                         .diff_output
                         .unwrap_or_else(|| PathBuf::from(TempMediaPath("diff", "png")));
@@ -319,11 +329,10 @@ fn submit_bounded_command(
             Lane::Process,
             move |_| {
                 let result = (|| -> Result<(Vec<u8>, Vec<u8>, bool), String> {
-                    let mut child = BoundedProcess {
+                    let mut child = Child::try_from(BoundedProcess {
                         program: &job.program,
                         args: &job.args,
-                    }
-                    .spawn_piped()?;
+                    })?;
                     let mut stdout = child.stdout.take();
                     let mut stderr = child.stderr.take();
                     let max_stdout = job.max_stdout;

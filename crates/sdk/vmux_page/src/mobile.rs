@@ -35,41 +35,48 @@ impl MobilePlugin {
 
     pub fn titled(title: impl Into<String>) -> Self {
         Self {
-            config: MobileConfig::new(title),
+            config: MobileConfig {
+                title: title.into(),
+                ..Default::default()
+            },
         }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
-            config: MobileConfig::new(title).headless(),
+            config: MobileConfig {
+                title: title.into(),
+                headless: true,
+                ..Default::default()
+            },
         }
     }
 
     pub fn page(mut self, page: &'static Page) -> Self {
-        self.config = self.config.page(page);
+        self.config.startup_page = Some(page);
         self
     }
 
     pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.config = self.config.appearance(appearance);
+        self.config.appearance = appearance;
         self
     }
 
     pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.config = self.config.stylesheet(css);
+        self.config.stylesheet = Some(css.into());
         self
     }
 
     fn run_headless(app: App) -> AppExit {
-        let runtime = MobileRuntime::from_app(app);
-        runtime.tick();
+        let runtime = MobileRuntime::from(app);
+        let () = (&runtime).into();
         AppExit::Success
     }
 
     #[cfg(feature = "mobile-native")]
     fn run_mobile(app: App) -> AppExit {
-        let runtime = MobileRuntime::from_app(app);
-        let background = match runtime.appearance() {
+        let runtime = MobileRuntime::from(app);
+        let background = match runtime.0.config.appearance {
             PageAppearance::Light => (248, 249, 250, 255),
             PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
         };
@@ -78,14 +85,22 @@ impl MobilePlugin {
             .with_background_color(background)
             .with_custom_event_handler(move |event, _| match event {
                 Event::Resumed => {
-                    event_runtime.report_lifecycle(AppLifecycle::Running);
-                    event_runtime.tick();
+                    *event_runtime.0.lifecycle.borrow_mut() = AppLifecycle::Running;
+                    if let Ok(mut app) = event_runtime.0.app.try_borrow_mut() {
+                        app.world_mut().write_message(AppLifecycle::Running);
+                    }
+                    let () = (&event_runtime).into();
                 }
                 Event::Suspended => {
-                    event_runtime.report_lifecycle(AppLifecycle::Suspended);
-                    event_runtime.tick();
+                    *event_runtime.0.lifecycle.borrow_mut() = AppLifecycle::Suspended;
+                    if let Ok(mut app) = event_runtime.0.app.try_borrow_mut() {
+                        app.world_mut().write_message(AppLifecycle::Suspended);
+                    }
+                    let () = (&event_runtime).into();
                 }
-                Event::MainEventsCleared => event_runtime.tick(),
+                Event::MainEventsCleared => {
+                    let () = (&event_runtime).into();
+                }
                 _ => {}
             });
         let mut virtual_dom = VirtualDom::new(MobilePageRoot);
@@ -107,9 +122,7 @@ impl Plugin for MobilePlugin {
             .add_message::<AppLifecycle>()
             .add_systems(Startup, spawn_startup)
             .add_observer(collect_ui_emits);
-        app.world_mut()
-            .non_send_mut::<crate::PageCatalog>()
-            .set_startup(self.config.startup_page);
+        app.world_mut().non_send_mut::<crate::PageCatalog>().startup = self.config.startup_page;
         let active_config = ActiveMobileConfig::from(&self.config);
         let existing_config = app
             .world_mut()
@@ -134,8 +147,10 @@ impl Plugin for MobilePlugin {
             app.world_mut()
                 .spawn((Name::new("Mobile page slot"), MobilePageSlot::default()));
         }
-        if let Some(page) = self.config.startup_page {
-            page.register_contract(app);
+        if let Some(page) = self.config.startup_page
+            && let Some(install) = page.contract
+        {
+            install(app);
         }
         if self.config.headless {
             app.set_runner(Self::run_headless);
@@ -177,75 +192,57 @@ impl Default for MobileConfig {
     }
 }
 
-impl MobileConfig {
-    pub fn new(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            ..Default::default()
-        }
-    }
-
-    pub fn page(mut self, page: &'static Page) -> Self {
-        self.startup_page = Some(page);
-        self
-    }
-
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.appearance = appearance;
-        self
-    }
-
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.stylesheet = Some(css.into());
-        self
-    }
-
-    pub fn headless(mut self) -> Self {
-        self.headless = true;
-        self
-    }
-}
-
 #[derive(Clone)]
 pub struct MobileRuntime(Rc<MobileRuntimeInner>);
 
-impl MobileRuntime {
-    pub fn from_app(mut app: App) -> Self {
+impl From<App> for MobileRuntime {
+    fn from(mut app: App) -> Self {
         while app.plugins_state() == PluginsState::Adding {
             thread::yield_now();
         }
         app.finish();
         app.cleanup();
-        let startup_page = app
-            .world()
-            .get_non_send::<crate::PageCatalog>()
-            .and_then(crate::PageCatalog::startup);
-        let config = app
-            .world_mut()
-            .query::<&ActiveMobileConfig>()
-            .iter(app.world())
-            .next()
-            .map(|res| MobileConfig {
-                title: res.title.clone(),
-                startup_page,
-                appearance: res.appearance,
-                stylesheet: res.stylesheet.clone(),
-                headless: res.headless,
-            })
-            .unwrap_or_default();
-        let runtime = Self(Rc::new(MobileRuntimeInner {
+        #[cfg(feature = "mobile-native")]
+        let config = {
+            let startup_page = app
+                .world()
+                .get_non_send::<crate::PageCatalog>()
+                .and_then(|catalog| catalog.startup);
+            app.world_mut()
+                .query::<&ActiveMobileConfig>()
+                .iter(app.world())
+                .next()
+                .map(|res| MobileConfig {
+                    startup_page,
+                    appearance: res.appearance,
+                    stylesheet: res.stylesheet.clone(),
+                    ..Default::default()
+                })
+                .unwrap_or_default()
+        };
+        if app.should_exit().is_none() {
+            app.update();
+            let _: Vec<MobileUiEmit> = app
+                .world_mut()
+                .get_non_send_mut::<MobileEmitQueue>()
+                .map(|mut queue| mem::take(&mut queue.0))
+                .unwrap_or_default();
+        }
+        Self(Rc::new(MobileRuntimeInner {
             app: RefCell::new(app),
+            #[cfg(feature = "mobile-native")]
             config,
             listeners: RefCell::new(ListenerRegistry::default()),
+            #[cfg(feature = "mobile-native")]
             lifecycle: RefCell::new(AppLifecycle::Running),
-        }));
-        runtime.tick();
-        runtime
+        }))
     }
+}
 
-    pub fn tick(&self) {
+impl From<&MobileRuntime> for () {
+    fn from(runtime: &MobileRuntime) {
         let emits = {
-            let Ok(mut app) = self.0.app.try_borrow_mut() else {
+            let Ok(mut app) = runtime.0.app.try_borrow_mut() else {
                 tracing::error!("mobile runtime re-entered while ECS update was active");
                 return;
             };
@@ -258,27 +255,25 @@ impl MobileRuntime {
                 .map(|mut queue| mem::take(&mut queue.0))
                 .unwrap_or_default()
         };
+        let mut listeners = runtime.0.listeners.borrow_mut();
         for emit in emits {
-            self.0.listeners.borrow_mut().deliver(emit);
-        }
-    }
-
-    pub fn page(&self) -> Option<&'static Page> {
-        self.0.config.startup_page
-    }
-
-    pub fn stylesheet(&self) -> Option<&str> {
-        self.0.config.stylesheet.as_deref()
-    }
-
-    pub fn appearance(&self) -> PageAppearance {
-        self.0.config.appearance
-    }
-
-    pub fn report_lifecycle(&self, lifecycle: AppLifecycle) {
-        *self.0.lifecycle.borrow_mut() = lifecycle;
-        if let Ok(mut app) = self.0.app.try_borrow_mut() {
-            app.world_mut().write_message(lifecycle);
+            let key = emit.id.to_string();
+            let mut delivered_typed = false;
+            if let Some(value) = &emit.typed
+                && let Some(mut registered) = listeners.typed.remove(&key)
+            {
+                delivered_typed = !registered.is_empty();
+                registered.retain_mut(|listener| listener(value.as_ref()));
+                if !registered.is_empty() {
+                    listeners.typed.insert(key.clone(), registered);
+                }
+            }
+            if !delivered_typed && let Some(mut registered) = listeners.bytes.remove(&key) {
+                registered.retain_mut(|listener| listener(&emit.bytes));
+                if !registered.is_empty() {
+                    listeners.bytes.insert(key, registered);
+                }
+            }
         }
     }
 }
@@ -316,7 +311,7 @@ impl From<MobileRuntime> for HostBinding {
                     true
                 };
                 if queued {
-                    send_runtime.tick();
+                    let () = (&send_runtime).into();
                 }
                 Ok(())
             }),
@@ -325,7 +320,10 @@ impl From<MobileRuntime> for HostBinding {
                     .0
                     .listeners
                     .borrow_mut()
-                    .register_bytes(id, on_bytes);
+                    .bytes
+                    .entry(id.to_string())
+                    .or_default()
+                    .push(on_bytes);
                 Ok(())
             }),
             listen_typed: Some(Box::new(move |id, on_value| {
@@ -333,7 +331,10 @@ impl From<MobileRuntime> for HostBinding {
                     .0
                     .listeners
                     .borrow_mut()
-                    .register_typed(id, on_value);
+                    .typed
+                    .entry(id.to_string())
+                    .or_default()
+                    .push(on_value);
                 Ok(true)
             })),
             ..PageHost::default()
@@ -343,26 +344,24 @@ impl From<MobileRuntime> for HostBinding {
 
 struct MobileRuntimeInner {
     app: RefCell<App>,
+    #[cfg(feature = "mobile-native")]
     config: MobileConfig,
     listeners: RefCell<ListenerRegistry>,
+    #[cfg(feature = "mobile-native")]
     lifecycle: RefCell<AppLifecycle>,
 }
 
 #[derive(Component, Clone)]
 struct ActiveMobileConfig {
-    title: String,
     appearance: PageAppearance,
     stylesheet: Option<String>,
-    headless: bool,
 }
 
 impl From<&MobileConfig> for ActiveMobileConfig {
     fn from(config: &MobileConfig) -> Self {
         Self {
-            title: config.title.clone(),
             appearance: config.appearance,
             stylesheet: config.stylesheet.clone(),
-            headless: config.headless,
         }
     }
 }
@@ -392,43 +391,13 @@ struct ListenerRegistry {
     typed: HashMap<String, Vec<TypedListener>>,
 }
 
-impl ListenerRegistry {
-    fn register_bytes(&mut self, id: &str, listener: BytesListener) {
-        self.bytes.entry(id.to_string()).or_default().push(listener);
-    }
-
-    fn register_typed(&mut self, id: &str, listener: TypedListener) {
-        self.typed.entry(id.to_string()).or_default().push(listener);
-    }
-
-    fn deliver(&mut self, emit: MobileUiEmit) {
-        let key = emit.id.to_string();
-        let mut delivered_typed = false;
-        if let Some(value) = &emit.typed
-            && let Some(mut listeners) = self.typed.remove(&key)
-        {
-            delivered_typed = !listeners.is_empty();
-            listeners.retain_mut(|listener| listener(value.as_ref()));
-            if !listeners.is_empty() {
-                self.typed.insert(key.clone(), listeners);
-            }
-        }
-        if !delivered_typed && let Some(mut listeners) = self.bytes.remove(&key) {
-            listeners.retain_mut(|listener| listener(&emit.bytes));
-            if !listeners.is_empty() {
-                self.bytes.insert(key, listeners);
-            }
-        }
-    }
-}
-
 fn spawn_startup(
     catalog: NonSend<crate::PageCatalog>,
     config: Single<&ActiveMobileConfig>,
     mut slot: Single<&mut MobilePageSlot>,
     mut commands: Commands,
 ) {
-    let Some(page) = catalog.startup() else {
+    let Some(page) = catalog.startup else {
         return;
     };
     commands.spawn(page.page_permissions());
@@ -491,9 +460,11 @@ fn collect_ui_emits(
 #[component]
 fn MobilePageRoot() -> Element {
     let runtime = use_context::<MobileRuntime>();
-    let stylesheet = runtime.stylesheet().map(str::to_string);
+    let stylesheet = runtime.0.config.stylesheet.clone();
     let body = runtime
-        .page()
+        .0
+        .config
+        .startup_page
         .map(|page| (page.component)())
         .unwrap_or_else(|| rsx! {});
     rsx! {
