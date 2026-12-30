@@ -20,6 +20,7 @@ use crate::edit::command::{Operator, Target};
 use crate::edit::document::Revision;
 use crate::event::*;
 use crate::host::edit::buffer::WikiPrefix;
+use crate::host::edit::core::PrimarySelection;
 use crate::host::editing::document::{OperatorRequest, SelectOccurrencesRequest};
 use crate::host::editing::effects::PasteRequest;
 use crate::host::editor::{EditReadOnly, FileView};
@@ -389,8 +390,11 @@ fn request_completion(
     if let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded)
         && edit.core.buffer.path.starts_with(&vault.root)
         && ParsedNote::supports(&edit.core.buffer.path)
-        && let Some((line, replace_from_col, prefix)) =
-            WikiPrefix::from((edit.core.buffer, edit.core.primary().head)).0
+        && let Some((line, replace_from_col, prefix)) = WikiPrefix::from((
+            edit.core.buffer,
+            PrimarySelection::from(edit.core.carets).0.head,
+        ))
+        .0
     {
         commands.trigger(KnowledgeCompletionRequest {
             entity,

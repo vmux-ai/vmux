@@ -15,7 +15,7 @@ use crate::doctor::{DoctorProbeSnapshot, StandaloneDoctor};
 use crate::environment::ProcessEnvironment;
 use crate::platform::SignalPending;
 use crate::project_config::{HasProjectManifest, IsWorkspaceManifest};
-use crate::project_kind::ProjectKind;
+use crate::project_kind::IsExternalProjectRoot;
 use crate::repository::{Checkout, ConfiguredTarget, Read};
 use crate::{Accepted, Completed};
 
@@ -176,7 +176,7 @@ fn seed(
                             || path.join("dx/feature.ron").is_file()
                             || path.join("docker-compose.yml").is_file()
                             || path.join(".gitmodules").is_file()),
-                    external: input.allow_external && ProjectKind::is_external_root(&path),
+                    external: input.allow_external && IsExternalProjectRoot::from(path.as_path()).0,
                 },
                 Order(order),
                 ChildOf(entity),
@@ -407,7 +407,8 @@ fn finish(
             || root.join("dx/feature.ron").is_file()
             || root.join("docker-compose.yml").is_file()
             || root.join(".gitmodules").is_file();
-        let is_external = input.allow_external && !is_cloud && ProjectKind::is_external_root(&root);
+        let is_external =
+            input.allow_external && !is_cloud && IsExternalProjectRoot::from(root.as_path()).0;
         if !is_external && !HasProjectManifest::from(root.as_path()).0 {
             let nested = root.join("client");
             if HasProjectManifest::from(nested.as_path()).0 {

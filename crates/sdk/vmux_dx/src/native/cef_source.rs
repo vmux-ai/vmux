@@ -7,8 +7,8 @@ use depot::{BootstrappedDepotTools, DepotGitCommand, DepotGitPatch};
 use distribution::{CefDistribution, CefDistributionInput};
 use vmux_path::{AtomicFile, BoundedFile};
 
-use super::cef::CefManifest;
-use super::{Native, NativeCargo, NativeText};
+use super::cef::CefManifestValue;
+use super::{Native, NativeCargo, NativeEnvEq, NativeText};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::CreateDirAll;
@@ -83,7 +83,7 @@ impl TryFrom<(&Native, &str)> for PrintedCefManifest {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, key): (&Native, &str)) -> Result<Self> {
-        println!("{}", CefManifest(native.clone()).value(key)?);
+        println!("{}", CefManifestValue::try_from((native, key))?.0);
         Ok(Self)
     }
 }
@@ -148,12 +148,11 @@ impl TryFrom<&Native> for CefSourcePreflight {
                     .into(),
             );
         }
-        let manifest = CefManifest(native.clone());
-        let cef_commit = manifest.value("cef_commit")?;
-        let chromium_version = manifest.value("chromium_version")?;
-        let depot_commit = manifest.value("depot_tools_commit")?;
-        let expected = manifest.value("artifact_sha256")?;
-        if expected.is_empty() && !native.env_eq("CEF_ALLOW_UNPINNED", "1") {
+        let cef_commit = CefManifestValue::try_from((native, "cef_commit"))?.0;
+        let chromium_version = CefManifestValue::try_from((native, "chromium_version"))?.0;
+        let depot_commit = CefManifestValue::try_from((native, "depot_tools_commit"))?.0;
+        let expected = CefManifestValue::try_from((native, "artifact_sha256"))?.0;
+        if expected.is_empty() && !NativeEnvEq::from((native, "CEF_ALLOW_UNPINNED", "1")).0 {
             return Err("CEF sources require a published archive checksum".into());
         }
         if !expected.is_empty()
@@ -203,7 +202,7 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
             "--no-chromium-history".into(),
             "--with-pgo-profiles".into(),
         ];
-        if native.env_eq("CEF_RESUME", "1") {
+        if NativeEnvEq::from((native, "CEF_RESUME", "1")).0 {
             if !source.join(".git").is_dir() || !cef.is_dir() {
                 return Err("CEF_RESUME requires initialized Chromium and CEF sources".into());
             }

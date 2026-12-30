@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use vmux_path::BoundedFile;
 
 use super::super::dependencies::DownloadedTool;
-use super::super::{Native, NativeRun};
+use super::super::{Native, NativeEnvRequired, NativeRun};
 use super::MAX_CEF_TEXT_BYTES;
 use crate::Result;
 use crate::execution::Execution;
@@ -89,7 +89,7 @@ impl TryFrom<(&Native, &Path, &str, &str)> for BootstrappedDepotTools {
             MAX_CEF_TEXT_BYTES,
         )?;
         let python = depot.join(python_rel.trim());
-        let old_path = native.env_required("PATH")?;
+        let old_path = NativeEnvRequired::try_from((native, "PATH"))?.0;
         native.env_set(
             "PATH",
             format!(

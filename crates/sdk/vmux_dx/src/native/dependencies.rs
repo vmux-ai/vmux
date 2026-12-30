@@ -10,8 +10,12 @@ pub(crate) use toolchains::{DioxusBinary, DioxusInstaller, TailwindInstaller};
 use vmux_path::BoundedFile;
 
 use super::cef::CefInstaller;
-use super::{Native, NativeCopy, NativeRun, NativeText};
+use super::{
+    Native, NativeCopy, NativeEnvEq, NativeEnvPresent, NativeEnvValue, NativeHome, NativeRun,
+    NativeText,
+};
 use crate::Result;
+use crate::environment::Environment;
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDirAll, OpenAppend, Rename};
 use crate::platform::Host;
@@ -131,7 +135,7 @@ impl TryFrom<(&Native, &Path, &Path, &str, &str)> for BinaryInstaller {
         }
         Rename::try_from((binary, destination.to_path_buf()))?;
         let _ = crate::platform::QuarantineCleared::from((
-            &native.env_snapshot(),
+            &Environment::from(native),
             native.checkout.root.as_path(),
             destination,
         ));
@@ -143,8 +147,10 @@ impl TryFrom<&Native> for BinaryInstaller {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        let home = native.home()?;
-        let xdg_cache = native.env_get("XDG_CACHE_HOME").map(PathBuf::from);
+        let home = NativeHome::try_from(native)?.0;
+        let xdg_cache = NativeEnvValue::from((native, "XDG_CACHE_HOME"))
+            .0
+            .map(PathBuf::from);
         Ok(Self(
             crate::platform::ToolCacheDir::from((home.as_path(), xdg_cache.as_deref())).0,
         ))
@@ -155,7 +161,7 @@ impl TryFrom<(&Native, &Path)> for BinaryInstaller {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, executable): (&Native, &Path)) -> Result<Self> {
-        if let Some(path) = native.env_get("GITHUB_PATH") {
+        if let Some(path) = NativeEnvValue::from((native, "GITHUB_PATH")).0 {
             let parent = executable.parent().ok_or("Missing tool directory")?;
             let value = parent.to_string_lossy();
             if value.contains(['\r', '\n']) {
@@ -189,8 +195,8 @@ impl TryFrom<&Native> for EnsuredNativeTools {
         }
         if Host::IS_MACOS {
             CefInstaller::try_from(native)?;
-        } else if !native
-            .home()?
+        } else if !NativeHome::try_from(native)?
+            .0
             .join(".local/share/Chromium Embedded Framework.framework")
             .is_dir()
         {
@@ -243,8 +249,10 @@ impl TryFrom<&Native> for InstalledBinaryen {
 
     fn try_from(native: &Native) -> Result<Self> {
         let version = ToolVersion::try_from((native, "BINARYEN_VERSION"))?.0;
-        let home = native.home()?;
-        let xdg_data = native.env_get("XDG_DATA_HOME").map(PathBuf::from);
+        let home = NativeHome::try_from(native)?.0;
+        let xdg_data = NativeEnvValue::from((native, "XDG_DATA_HOME"))
+            .0
+            .map(PathBuf::from);
         let base = crate::platform::BinaryenHomeDir::from((home.as_path(), xdg_data.as_deref())).0;
         let directory = PathBuf::from(native.get("DX_HOME", base))
             .join("tools")
@@ -295,22 +303,24 @@ impl TryFrom<&Native> for CargoEnvironment {
         );
         native.env_set("VMUX_BUILD_STORAGE_ROOT", native.checkout.root.as_os_str());
         native.env_set("VMUX_DX_BIN", env::current_exe()?.as_os_str());
-        if let Some(binary) = native
-            .env_get("TAILWINDCSS_BIN")
+        if let Some(binary) = NativeEnvValue::from((native, "TAILWINDCSS_BIN"))
+            .0
             .filter(|value| !value.is_empty())
         {
             native.env_set("TAILWINDCSS", binary);
-        } else if let Some(binary) = native
-            .env_get("TAILWINDCSS")
+        } else if let Some(binary) = NativeEnvValue::from((native, "TAILWINDCSS"))
+            .0
             .filter(|value| !value.is_empty())
         {
             native.env_set("TAILWINDCSS_BIN", binary);
         }
-        let cache = match native.env_get("VMUX_CEF_SDK_CACHE") {
+        let cache = match NativeEnvValue::from((native, "VMUX_CEF_SDK_CACHE")).0 {
             Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
-            _ if !native.env_eq("CI", "true") => {
-                let home = native.home()?;
-                let xdg_cache = native.env_get("XDG_CACHE_HOME").map(PathBuf::from);
+            _ if !NativeEnvEq::from((native, "CI", "true")).0 => {
+                let home = NativeHome::try_from(native)?.0;
+                let xdg_cache = NativeEnvValue::from((native, "XDG_CACHE_HOME"))
+                    .0
+                    .map(PathBuf::from);
                 Some(
                     crate::platform::CefSdkCacheDir::from((home.as_path(), xdg_cache.as_deref())).0,
                 )
@@ -322,12 +332,14 @@ impl TryFrom<&Native> for CargoEnvironment {
             CreateDirAll::try_from(cache.clone())?;
             native.env_set("CEF_PATH", cache.as_os_str());
         }
-        if native.env_eq("VMUX_BUILD_PROFILE", "dev") && !native.env_present("CARGO_INCREMENTAL") {
+        if NativeEnvEq::from((native, "VMUX_BUILD_PROFILE", "dev")).0
+            && !NativeEnvPresent::from((native, "CARGO_INCREMENTAL")).0
+        {
             native.env_set("CARGO_INCREMENTAL", "1");
         }
         let mut probe = native.command("sccache");
         probe.arg("--version");
-        if !native.env_eq("VMUX_DISABLE_SCCACHE", "1")
+        if !NativeEnvEq::from((native, "VMUX_DISABLE_SCCACHE", "1")).0
             && Execution::new(probe)
                 .output_any(None)
                 .is_ok_and(|output| output.status.success())
@@ -340,13 +352,13 @@ impl TryFrom<&Native> for CargoEnvironment {
                 .is_ok_and(|output| output.status.success())
             {
                 for name in ["CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"] {
-                    if !native.env_present(name) {
+                    if !NativeEnvPresent::from((native, name)).0 {
                         native.env_set(name, "sccache");
                     }
                 }
-                if !native.env_eq("CI", "true")
-                    && !native.env_present("RUSTC_WRAPPER")
-                    && !native.env_eq("CARGO_INCREMENTAL", "1")
+                if !NativeEnvEq::from((native, "CI", "true")).0
+                    && !NativeEnvPresent::from((native, "RUSTC_WRAPPER")).0
+                    && !NativeEnvEq::from((native, "CARGO_INCREMENTAL", "1")).0
                 {
                     native.env_set("RUSTC_WRAPPER", "sccache");
                 }

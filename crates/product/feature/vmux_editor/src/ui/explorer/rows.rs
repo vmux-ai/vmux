@@ -9,7 +9,7 @@ use vmux_contract::event::{OutlineRow, TreeRow};
 use vmux_ui::scroll::ScrollIntoView;
 
 use super::MotionRow;
-use crate::ui::note::NoteCursor;
+use crate::ui::note::NoteBlockIndex;
 use crate::ui::outline_navigation::OutlineNavigation;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -20,10 +20,14 @@ pub(super) struct TreeRows {
 
 impl TreeRows {
     pub(super) const MOTION_MS: u32 = 170;
+}
 
-    pub(super) fn reconcile(self, next: Vec<TreeRow>) {
-        let mut rows = self.rows;
-        let mut generation = self.generation;
+pub(super) struct TreeRowsReconcile(pub(super) TreeRows, pub(super) Vec<TreeRow>);
+
+impl From<TreeRowsReconcile> for () {
+    fn from(TreeRowsReconcile(tree, next): TreeRowsReconcile) -> Self {
+        let mut rows = tree.rows;
+        let mut generation = tree.generation;
         let id = generation().wrapping_add(1);
         generation.set(id);
         let next_paths: HashSet<String> = next.iter().map(|row| row.path.clone()).collect();
@@ -60,7 +64,7 @@ impl TreeRows {
             }
             rows.set(opening);
 
-            Platform::sleep(Self::MOTION_MS).await;
+            Platform::sleep(TreeRows::MOTION_MS).await;
             if generation() != id {
                 return;
             }
@@ -111,12 +115,6 @@ pub(super) struct StickySection {
 
 impl StickySection {
     pub(super) const DEPTH_MAX: usize = 5;
-
-    pub(super) fn new() -> Self {
-        Self {
-            top: use_signal(|| 0usize),
-        }
-    }
 
     pub(super) fn set_top(mut self, index: usize) {
         if *self.top.peek() != index {
@@ -182,7 +180,8 @@ impl TreeFocus {
             let target = if !(navigation.note)() {
                 Some(format!("file-line-{line}"))
             } else {
-                NoteCursor::block_index_for_line(navigation.blocks.read().as_slice(), line)
+                NoteBlockIndex::from((navigation.blocks.read().as_slice(), line))
+                    .0
                     .map(|index| format!("note-block-{index}"))
             };
             let Some(target) = target else {
@@ -204,27 +203,6 @@ impl TreeFocus {
             path: String::new(),
             line,
         });
-    }
-
-    pub(super) fn schedule(path: String, mut generation: Signal<u32>, reveal: ExplorerReveal) {
-        let id = generation().wrapping_add(1);
-        generation.set(id);
-        spawn(async move {
-            Platform::sleep(TreeRows::MOTION_MS + 20).await;
-            if generation() != id {
-                return;
-            }
-            let row = Self::row_id(&path);
-            ScrollIntoView::nearest(&row);
-            if reveal == ExplorerReveal::Requested {
-                FocusClaim::new(row).request();
-            }
-        });
-    }
-
-    pub(super) fn cancel(mut generation: Signal<u32>) {
-        let id = generation.peek().wrapping_add(1);
-        generation.set(id);
     }
 
     pub(super) fn at(self, key: String) {
@@ -249,5 +227,32 @@ impl TreeFocus {
         self.at(key);
         ScrollIntoView::nearest(&id);
         FocusClaim::new(id).request();
+    }
+}
+
+pub(super) struct TreeFocusSchedule {
+    pub(super) path: String,
+    pub(super) generation: Signal<u32>,
+    pub(super) reveal: ExplorerReveal,
+}
+
+impl From<TreeFocusSchedule> for () {
+    fn from(mut schedule: TreeFocusSchedule) -> Self {
+        let id = (schedule.generation)().wrapping_add(1);
+        schedule.generation.set(id);
+        let generation = schedule.generation;
+        let path = schedule.path;
+        let reveal = schedule.reveal;
+        spawn(async move {
+            Platform::sleep(TreeRows::MOTION_MS + 20).await;
+            if generation() != id {
+                return;
+            }
+            let row = TreeFocus::row_id(&path);
+            ScrollIntoView::nearest(&row);
+            if reveal == ExplorerReveal::Requested {
+                FocusClaim::new(row).request();
+            }
+        });
     }
 }

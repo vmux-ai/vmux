@@ -20,7 +20,7 @@ use super::input::{EditorFocus, EditorInput};
 use super::markdown_diff::MarkdownRevisionDiffView;
 use super::menu::{EditorContextMenu, ReferencesPanel};
 use super::sidebar::{ExplorerSidebar, PaneWidth};
-use super::state::FileUi;
+use super::state::{FileUi, FileUiRevision};
 use super::status::EncodingRecovery;
 use super::text_geometry::{CellMetrics, GutterWidth};
 use config_pane::WorkspaceConfigPane;
@@ -48,14 +48,14 @@ pub fn Page() -> Element {
     use_ui_state::<PageLocationUiState>();
     use_ui_state::<KeyClaimsUiState>();
     use_ui_state::<ExplorerSearchPaginationUiState>();
-    FileUi::use_root();
+    use_ui_state::<FileUiState>();
     rsx! { EditorWorkspace {} }
 }
 
 #[component]
 fn EditorWorkspace() -> Element {
     let ui = FileUi::current();
-    let document_revision = ui.use_revision()();
+    let document_revision = FileUiRevision::from(ui).0();
     let ws = use_workspace_state(ui);
     use_context_provider(|| ws);
     use_workspace_effects(ws);
@@ -81,7 +81,7 @@ fn EditorWorkspace() -> Element {
             let _ = send(&FileDirectoryToggleHiddenRequest);
         }),
     };
-    let gw = GutterWidth((ws.vp.total_lines)()).columns();
+    let gw = usize::from(GutterWidth((ws.vp.total_lines)()));
     let editor_tabs = ws
         .open_editors
         .read()
@@ -143,16 +143,21 @@ fn EditorWorkspace() -> Element {
                     id: EditorFocus::CONTAINER_ID,
                     tabindex: "0",
                     class: "relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-background text-foreground font-mono text-sm leading-normal outline-none",
-                    style: "--iw:{(ws.doc.indent)().width};{(ws.vp.cell_dims)().vars()}{ws.doc.theme_style}",
+                    style: format!(
+                        "--iw:{};{}{}",
+                        (ws.doc.indent)().width,
+                        String::from((ws.vp.cell_dims)()),
+                        ws.doc.theme_style
+                    ),
 
                     onmousedown: move |e: Event<MouseData>| {
                         match (ws.doc.mode)() {
                             Mode::Text => {
-                                if !(ws.doc.reading_note)() || ws.cn.note_cursor.editing() {
+                                if !(ws.doc.reading_note)() || (ws.cn.note_cursor.editing)() {
                                     e.prevent_default();
                                 }
                                 if (ws.doc.file_view_mode)() == FileViewMode::Note && (ws.doc.is_markdown)() {
-                                    if ws.cn.note_cursor.editing() {
+                                    if (ws.cn.note_cursor.editing)() {
                                         EditorFocus::FILE.request();
                                     } else {
                                         EditorFocus::CONTAINER.request();
@@ -178,7 +183,7 @@ fn EditorWorkspace() -> Element {
                         if current_mode == Mode::Text
                             && (ws.doc.file_view_mode)() == FileViewMode::Note
                             && (ws.doc.is_markdown)()
-                            && !ws.cn.note_cursor.editing()
+                            && !(ws.cn.note_cursor.editing)()
                         {
                             let _ = bool::from(EditorInput(document_revision, &e, (ws.cn.ed_mode)()));
                             return;
@@ -382,8 +387,11 @@ pub enum Mode {
     Media(MediaKind),
 }
 
-impl Mode {
-    fn button_class(active: bool) -> &'static str {
+#[derive(Clone, Copy)]
+struct ToggleButtonClass(bool);
+
+impl From<ToggleButtonClass> for &'static str {
+    fn from(ToggleButtonClass(active): ToggleButtonClass) -> Self {
         if active {
             "rounded-md bg-foreground/[0.07] px-2 py-1 text-foreground transition-colors duration-150"
         } else {
@@ -412,15 +420,16 @@ enum NoteCursorActivation {
     PreserveViewport(u32),
 }
 
-impl NoteCursorActivation {
-    fn resolve(
-        reveal_line: Option<u32>,
-        restore_vim_cursor: bool,
-        cursor_line: u32,
-    ) -> Option<Self> {
+impl TryFrom<(Option<u32>, bool, u32)> for NoteCursorActivation {
+    type Error = ();
+
+    fn try_from(
+        (reveal_line, restore_vim_cursor, cursor_line): (Option<u32>, bool, u32),
+    ) -> Result<Self, Self::Error> {
         reveal_line
             .map(Self::Center)
             .or_else(|| restore_vim_cursor.then_some(Self::PreserveViewport(cursor_line)))
+            .ok_or(())
     }
 }
 
@@ -534,13 +543,13 @@ mod tests {
     #[test]
     fn cursor_restore_preserves_viewport_until_explicit_reveal() {
         assert_eq!(
-            NoteCursorActivation::resolve(Some(12), true, 8),
+            NoteCursorActivation::try_from((Some(12), true, 8)).ok(),
             Some(NoteCursorActivation::Center(12))
         );
         assert_eq!(
-            NoteCursorActivation::resolve(None, true, 8),
+            NoteCursorActivation::try_from((None, true, 8)).ok(),
             Some(NoteCursorActivation::PreserveViewport(8))
         );
-        assert_eq!(NoteCursorActivation::resolve(None, false, 8), None);
+        assert_eq!(NoteCursorActivation::try_from((None, false, 8)).ok(), None);
     }
 }

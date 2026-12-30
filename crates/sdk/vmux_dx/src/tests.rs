@@ -8,6 +8,7 @@ use vmux_ecs::{Cwd, OperationBundle};
 
 use super::*;
 use crate::steps::ResolvedIdentity;
+use crate::target_lock::TryTargetLock;
 
 mod cargo_steps;
 mod workflows;
@@ -211,8 +212,9 @@ fn lock_inheritance_uses_the_process_contract_and_rejects_configuration_override
         String::from_utf8_lossy(&child.stderr)
     );
     assert!(
-        TargetLock::try_acquire(&checkout.root, &checkout.target)
+        TryTargetLock::try_from((checkout.root.as_path(), checkout.target.as_path()))
             .unwrap()
+            .0
             .is_none()
     );
     let mut settings = fixture

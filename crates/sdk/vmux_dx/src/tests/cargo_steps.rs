@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::Fixture;
+use crate::target_lock::TryTargetLock;
 use crate::*;
 
 #[test]
@@ -285,8 +286,9 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
     };
     assert!(crate::platform::SignalAlive::from(pid).0);
     assert!(
-        TargetLock::try_acquire(&checkout.root, &checkout.target)
+        TryTargetLock::try_from((checkout.root.as_path(), checkout.target.as_path()))
             .unwrap()
+            .0
             .is_none()
     );
     fixture
@@ -324,8 +326,9 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
         .entity_mut(fixture.operation)
         .remove::<Lease>();
     assert!(
-        TargetLock::try_acquire(&checkout.root, &checkout.target)
+        TryTargetLock::try_from((checkout.root.as_path(), checkout.target.as_path()))
             .unwrap()
+            .0
             .is_some()
     );
 }

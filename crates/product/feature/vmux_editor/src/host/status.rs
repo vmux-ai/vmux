@@ -281,7 +281,7 @@ fn send_file_keymap(
 ) {
     let settings = settings.iter().next();
     let event = FileKeymapEvent {
-        keymap: KeymapConfig::resolve(settings.as_deref()).kind(),
+        keymap: KeymapConfig::resolve(settings.as_deref()).kind,
     };
     for entity in &pending {
         if !browsers.can_emit_to(&entity) {

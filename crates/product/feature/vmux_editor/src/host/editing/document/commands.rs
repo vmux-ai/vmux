@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use super::{ApplyDocumentEdit, NONE, PER_CARET, PREVIEW_ALLOWED, TextInserted, TextOvertyped};
 use crate::edit::EditMode;
 use crate::edit::command::VerticalDirection;
-use crate::edit::core::EditCoreItem;
+use crate::edit::core::{EditCoreItem, PrimarySelection};
 use crate::host::edit::buffer::{BufferCoords, BufferOffset};
 
 #[derive(Clone, Copy)]
@@ -395,7 +395,7 @@ fn on_committed_text(trigger: On<CommittedTextRequest>, mut commands: Commands) 
         accepted_text: Some(accepted),
         op: move |core: &mut EditCoreItem<'_, '_>| {
             if core.mode.value == EditMode::Replace {
-                TextOvertyped::from((core, text.as_str())).0
+                (TextOvertyped::from((core, text.as_str())).0, None)
             } else {
                 (TextInserted::from((core, text.as_str())).0, None)
             }
@@ -418,7 +418,7 @@ fn on_completion_insert(trigger: On<CompletionInsertRequest>, mut commands: Comm
                 BufferCoords(line as usize, replace_from_col as usize),
             ))
             .0;
-            let head = core.primary().head;
+            let head = PrimarySelection::from(&*core.carets).0.head;
             core.carets.selections = vec![crate::edit::Selection {
                 anchor: start.min(head),
                 head: start.max(head),

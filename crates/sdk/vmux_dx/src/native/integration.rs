@@ -15,10 +15,12 @@ use super::dependencies::{
 use super::ios::resources::{IosResources, IosVerifier};
 use super::ios::{IosRelease, PackagedIosRelease};
 use super::release::{NightlyVersion, ReleaseMetadataUpdater, WorkspaceRelease};
-use super::{Native, NativeCopy, NativeRun, NativeText};
+use super::{Native, NativeCopy, NativeIncremental, NativeRun, NativeText};
 use crate::Result;
+use crate::environment::Environment;
 use crate::execution::Execution;
 use crate::fs_jobs::CreateDirAll;
+use crate::product::ProductMetadata;
 
 pub(crate) struct IntegrationDispatcher(pub(crate) Native);
 
@@ -26,7 +28,7 @@ impl IntegrationDispatcher {
     pub(crate) fn run(&self, task: &str, args: &[OsString]) -> Result<()> {
         match task {
             "host-config" => {
-                println!("{}", self.0.product()?.json());
+                println!("{}", ProductMetadata::try_from(&self.0)?.json());
                 Ok(())
             }
             "package-binaries" | "before-package" | "finalize-package" | "verify-web-bundle"
@@ -98,10 +100,12 @@ pub(crate) struct GitHooks(pub(crate) Native);
 
 impl GitHooks {
     pub(crate) fn install(&self) -> Result<()> {
-        let binary =
-            crate::repository::CheckoutToolsRoot::from((&self.0.checkout, &self.0.env_snapshot()))
-                .0
-                .join(".vmux/bin/vmux");
+        let binary = crate::repository::CheckoutToolsRoot::from((
+            &self.0.checkout,
+            &Environment::from(&self.0),
+        ))
+        .0
+        .join(".vmux/bin/vmux");
         NativeCopy::try_from((env::current_exe()?.as_path(), binary.as_path()))?;
         let path = NativeText::try_from((
             &self.0,
@@ -146,10 +150,12 @@ impl TryFrom<Native> for GitHooks {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: Native) -> Result<Self> {
-        let target =
-            crate::repository::CheckoutToolsRoot::from((&native.checkout, &native.env_snapshot()))
-                .0
-                .join(".vmux/cargo");
+        let target = crate::repository::CheckoutToolsRoot::from((
+            &native.checkout,
+            &Environment::from(&native),
+        ))
+        .0
+        .join(".vmux/cargo");
         native.env_set("CARGO_TARGET_DIR", target.as_os_str());
         for args in [
             vec!["test", "-p", "vmux_dx", "--lib"],
@@ -191,7 +197,7 @@ impl TryFrom<Native> for GitHooks {
             let mut command = native.command(native.get("CARGO_BIN", "cargo"));
             command.env(
                 "CARGO_INCREMENTAL",
-                native.env_incremental(Some(OsStr::new(args[0]))),
+                NativeIncremental::from((&native, Some(OsStr::new(args[0])))).0,
             );
             command.args(args);
             Execution::new(command).run()?;

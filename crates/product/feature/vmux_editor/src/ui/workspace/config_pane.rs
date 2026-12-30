@@ -16,8 +16,8 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::event::DocumentConfigInput;
 
-use super::Mode;
 use super::SCROLL_ID;
+use super::ToggleButtonClass;
 use super::model::WorkspaceState;
 
 #[component]
@@ -66,7 +66,7 @@ pub(super) fn EditorViewModeToggle(
                 if visible {
                     button {
                         key: "{label_key}",
-                        class: Mode::button_class(active),
+                        class: <&str>::from(ToggleButtonClass(active)),
                         title: translate(title_key),
                         onclick: move |_| {
                             let _ = send(&FileViewModeSet { mode });

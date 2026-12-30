@@ -151,7 +151,7 @@ fn validate_cef(
                 {
                     continue;
                 };
-                if let Some(version) = CefVersion::from_manifest(&bytes.0) {
+                if let Ok(version) = CefVersion::try_from(bytes.0.as_slice()) {
                     expected = Some(version.0);
                 }
                 commands.entity(receipt).despawn();

@@ -3,12 +3,13 @@ use bevy_ecs::prelude::*;
 
 use super::{ApplyDocumentEdit, CLIPBOARD_REGISTER, NONE, PER_CARET};
 use crate::edit::core::EditCoreItem;
-use crate::edit::{EditOutcome, Operator, RegisterValue, Target};
+use crate::edit::{EditOutcome, Operator, Target};
 
 #[derive(Clone, Copy)]
 pub(crate) struct TextInserted(pub(crate) bool);
 
-pub(crate) struct TextOvertyped(pub(crate) (bool, Option<RegisterValue>));
+#[derive(Clone, Copy)]
+pub(crate) struct TextOvertyped(pub(crate) bool);
 
 #[derive(Clone, Copy)]
 pub(crate) struct TextReplaced(pub(crate) bool);
@@ -22,9 +23,11 @@ pub(crate) struct ForwardDeleteApplied(pub(crate) bool);
 #[derive(Clone, Copy)]
 pub(crate) struct WordBackDeleteApplied(pub(crate) bool);
 
-pub(crate) struct PutApplied(pub(crate) (bool, Option<RegisterValue>));
+#[derive(Clone, Copy)]
+pub(crate) struct PutApplied(pub(crate) bool);
 
-pub(crate) struct CharReplaced(pub(crate) (bool, Option<RegisterValue>));
+#[derive(Clone, Copy)]
+pub(crate) struct CharReplaced(pub(crate) bool);
 
 pub(super) struct TextPlugin;
 
@@ -173,7 +176,9 @@ fn on_overtype(trigger: On<OvertypeTextRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| TextOvertyped::from((core, text.as_str())).0,
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (TextOvertyped::from((core, text.as_str())).0, None)
+        },
     });
 }
 
@@ -265,7 +270,7 @@ fn on_put(trigger: On<PutRequest>, mut commands: Commands) {
         flags: CLIPBOARD_REGISTER,
         accepted_text: None,
         op: move |core: &mut EditCoreItem<'_, '_>| {
-            PutApplied::from((core, before, count, register)).0
+            (PutApplied::from((core, before, count, register)).0, None)
         },
     });
 }
@@ -278,7 +283,7 @@ fn on_replace_char(trigger: On<ReplaceCharRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| CharReplaced::from((core, ch, count)).0,
+        op: move |core: &mut EditCoreItem<'_, '_>| (CharReplaced::from((core, ch, count)).0, None),
     });
 }
 

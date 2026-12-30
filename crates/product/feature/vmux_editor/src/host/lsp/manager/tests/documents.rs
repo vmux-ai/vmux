@@ -160,7 +160,8 @@ fn decoded_reload_resynchronizes_before_initial_metadata_requests() {
                 path: path.clone(),
             });
         fixture.app.update();
-        let decoded = DecodedText::read(&path).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let decoded = DecodedText::try_from(bytes.as_slice()).unwrap();
         fixture
             .app
             .world_mut()

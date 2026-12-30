@@ -50,7 +50,7 @@ impl RatchetOutcome {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BaselineSet {
-    entries: BTreeSet<String>,
+    pub entries: BTreeSet<String>,
 }
 
 impl FromStr for BaselineSet {
@@ -79,23 +79,9 @@ impl FromStr for BaselineSet {
     }
 }
 
-impl BaselineSet {
-    pub fn entries(&self) -> &BTreeSet<String> {
-        &self.entries
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BaselineCounts {
-    entries: BTreeMap<String, usize>,
+    pub entries: BTreeMap<String, usize>,
 }
 
 impl FromStr for BaselineCounts {
@@ -148,14 +134,8 @@ impl FromStr for BaselineCounts {
     }
 }
 
-impl BaselineCounts {
-    pub fn entries(&self) -> &BTreeMap<String, usize> {
-        &self.entries
-    }
-}
-
 pub struct Ratchet {
-    config: RatchetConfig,
+    pub config: RatchetConfig,
     base_ref: Option<String>,
 }
 
@@ -176,36 +156,6 @@ impl Ratchet {
         }
     }
 
-    pub fn evaluate(
-        &self,
-        current: &BTreeSet<String>,
-        baseline_head: Option<&BTreeSet<String>>,
-        baseline_merge_base: Option<&BTreeSet<String>>,
-    ) -> RatchetOutcome {
-        let counts: BTreeMap<String, usize> =
-            current.iter().map(|key| (key.clone(), 1usize)).collect();
-        let head: Option<BTreeMap<String, usize>> =
-            baseline_head.map(|set| set.iter().map(|key| (key.clone(), 1usize)).collect());
-        let base: Option<BTreeMap<String, usize>> =
-            baseline_merge_base.map(|set| set.iter().map(|key| (key.clone(), 1usize)).collect());
-        self.evaluate_counted_map(&counts, head.as_ref(), base.as_ref())
-    }
-
-    pub fn evaluate_counted_map(
-        &self,
-        current: &BTreeMap<String, usize>,
-        baseline_head: Option<&BTreeMap<String, usize>>,
-        baseline_merge_base: Option<&BTreeMap<String, usize>>,
-    ) -> RatchetOutcome {
-        RatchetOutcome::from((
-            self.config.rule_id.as_str(),
-            self.config.retired,
-            current,
-            baseline_head,
-            baseline_merge_base,
-        ))
-    }
-
     pub fn evaluate_workspace<F>(&self, root: &Path, scan: F) -> RatchetOutcome
     where
         F: FnOnce(&Path) -> BTreeSet<String>,
@@ -213,6 +163,38 @@ impl Ratchet {
         let counts: BTreeMap<String, usize> =
             scan(root).into_iter().map(|key| (key, 1usize)).collect();
         SetWorkspaceOutcome::from((self, root, &counts)).0
+    }
+}
+
+impl
+    From<(
+        &Ratchet,
+        &BTreeSet<String>,
+        Option<&BTreeSet<String>>,
+        Option<&BTreeSet<String>>,
+    )> for RatchetOutcome
+{
+    fn from(
+        (ratchet, current, baseline_head, baseline_merge_base): (
+            &Ratchet,
+            &BTreeSet<String>,
+            Option<&BTreeSet<String>>,
+            Option<&BTreeSet<String>>,
+        ),
+    ) -> Self {
+        let counts: BTreeMap<String, usize> =
+            current.iter().map(|key| (key.clone(), 1usize)).collect();
+        let head: Option<BTreeMap<String, usize>> =
+            baseline_head.map(|set| set.iter().map(|key| (key.clone(), 1usize)).collect());
+        let base: Option<BTreeMap<String, usize>> =
+            baseline_merge_base.map(|set| set.iter().map(|key| (key.clone(), 1usize)).collect());
+        Self::from((
+            ratchet.config.rule_id.as_str(),
+            ratchet.config.retired,
+            &counts,
+            head.as_ref(),
+            base.as_ref(),
+        ))
     }
 }
 
@@ -322,13 +304,13 @@ impl From<(&Ratchet, &Path, &BTreeMap<String, usize>)> for SetWorkspaceOutcome {
                 None => LoadedBaselines(None, None, Vec::new()),
             };
         let head_map: Option<BTreeMap<String, usize>> = head.as_ref().map(|set| {
-            set.entries()
+            set.entries
                 .iter()
                 .map(|key| (key.clone(), 1usize))
                 .collect()
         });
         let base_map: Option<BTreeMap<String, usize>> = base.as_ref().map(|set| {
-            set.entries()
+            set.entries
                 .iter()
                 .map(|key| (key.clone(), 1usize))
                 .collect()
@@ -365,8 +347,8 @@ impl From<(&Ratchet, &Path, &BTreeMap<String, usize>)> for CountedWorkspaceOutco
             ratchet.config.rule_id.as_str(),
             ratchet.config.retired,
             current,
-            head.as_ref().map(BaselineCounts::entries),
-            base.as_ref().map(BaselineCounts::entries),
+            head.as_ref().map(|counts| &counts.entries),
+            base.as_ref().map(|counts| &counts.entries),
         ));
         load_violations.extend(outcome.violations);
         outcome.violations = load_violations;

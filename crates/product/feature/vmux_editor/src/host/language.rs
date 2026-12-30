@@ -2,10 +2,11 @@ use std::time::Duration;
 
 use crate::event::*;
 use crate::host::edit::buffer::BufferCoords;
+use crate::host::edit::core::PrimarySelection;
 use crate::host::editor::EditReadOnlyItem;
 use crate::lsp::manager::LspLine;
 use crate::rope::{LineCount, LineSlice};
-use crate::text::DisplayCells;
+use crate::text::CellCharIndex;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::event::*;
@@ -212,14 +213,14 @@ impl From<(&EditReadOnlyItem<'_, '_>, u32, u32)> for LspPosition {
             .into_iter()
             .filter(|character| *character != '\n' && *character != '\r')
             .collect();
-        let char_col = DisplayCells::from(line_text.as_str()).char_at(cell);
+        let char_col = CellCharIndex::from((line_text.as_str(), cell)).0;
         Self::from((line, line_text, char_col))
     }
 }
 
 impl From<&EditReadOnlyItem<'_, '_>> for LspPosition {
     fn from(edit: &EditReadOnlyItem<'_, '_>) -> Self {
-        let head = edit.core.primary().head;
+        let head = PrimarySelection::from(edit.core.carets).0.head;
         let BufferCoords(line, char_col) = BufferCoords::from((edit.core.buffer, head));
         Self::from((edit, line as u32, char_col))
     }

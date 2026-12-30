@@ -1,4 +1,5 @@
 use super::*;
+use crate::edit::motion::FirstNonBlank;
 use crate::host::editing::document::{ChangeListNavigated, JumpListNavigated, MarkJumped, MarkSet};
 
 pub(super) const MAX_CHANGE_LIST: usize = 256;
@@ -78,7 +79,7 @@ pub(super) struct JumpPushed;
 
 impl From<&mut EditCoreItem<'_, '_>> for JumpPushed {
     fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
-        let at = core.primary().head;
+        let at = PrimarySelection::from(&*core.carets).0.head;
         let _ = JumpRecorded::from((&mut *core.navigation, at));
         Self
     }
@@ -86,7 +87,7 @@ impl From<&mut EditCoreItem<'_, '_>> for JumpPushed {
 
 impl From<(&mut EditCoreItem<'_, '_>, char)> for MarkSet {
     fn from((core, name): (&mut EditCoreItem<'_, '_>, char)) -> Self {
-        let head = core.primary().head;
+        let head = PrimarySelection::from(&*core.carets).0.head;
         core.navigation.marks.insert(name, head);
         Self(false)
     }
@@ -98,14 +99,14 @@ impl From<(&mut EditCoreItem<'_, '_>, char, bool)> for MarkJumped {
             let at = at.min(CharLen::from(&core.buffer.rope).0);
             let _ = JumpPushed::from(&mut *core);
             let target = if linewise {
-                core.first_non_blank(at)
+                FirstNonBlank::from((&*core.buffer, at)).0
             } else {
                 at
             };
             if core.mode.value.is_visual() {
-                core.set_head(target);
+                let _ = CaretHeadSet::from((core, target));
             } else {
-                core.set_caret(target);
+                let _ = CaretSet::from((core, target));
             }
         }
         Self(false)
@@ -114,9 +115,10 @@ impl From<(&mut EditCoreItem<'_, '_>, char, bool)> for MarkJumped {
 
 impl From<(&mut EditCoreItem<'_, '_>, bool, usize)> for JumpListNavigated {
     fn from((core, back, count): (&mut EditCoreItem<'_, '_>, bool, usize)) -> Self {
-        let here = core.primary().head;
+        let here = PrimarySelection::from(&*core.carets).0.head;
         if let Some(at) = JumpStepped::from((&mut *core.navigation, here, back, count)).0 {
-            core.set_caret(at.min(CharLen::from(&core.buffer.rope).0));
+            let target = at.min(CharLen::from(&core.buffer.rope).0);
+            let _ = CaretSet::from((core, target));
         }
         Self(false)
     }
@@ -132,7 +134,8 @@ impl From<(&mut EditCoreItem<'_, '_>, bool, usize)> for ChangeListNavigated {
                 (core.navigation.change_index + count.max(1)).min(last)
             };
             let at = core.navigation.changes[core.navigation.change_index.min(last)];
-            core.set_caret(at.min(CharLen::from(&core.buffer.rope).0));
+            let target = at.min(CharLen::from(&core.buffer.rope).0);
+            let _ = CaretSet::from((core, target));
         }
         Self(false)
     }

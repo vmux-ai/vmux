@@ -12,7 +12,7 @@ use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
 use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, CompactPath, TerminalMode};
 use crate::{Completed, Predecessor, Predecessors, Running, Step};
 
-use super::progress_feed::ProgressFeed;
+use super::progress_feed::{CurrentDetail, LockHolder, ProgressFeed};
 use super::{Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet, StepTiming, TerminalIo};
 
 pub(super) struct HudLivePlugin;
@@ -205,8 +205,8 @@ fn render_expanded(
         Option<Entity>,
         Option<(&'static str, Option<String>, Duration)>,
     ) = if let Some((_, target, started)) = hud.active_lock.as_ref() {
-        let detail = ProgressFeed::global()
-            .lock_holder()
+        let detail = LockHolder::from(ProgressFeed::global())
+            .0
             .unwrap_or_else(|| CompactPath(target).fit(32));
         (
             first_session,
@@ -221,7 +221,7 @@ fn render_expanded(
             first_session,
             Some((
                 "Updating development CLI",
-                ProgressFeed::global().current(),
+                CurrentDetail::from(ProgressFeed::global()).0,
                 now.saturating_duration_since(started),
             )),
         )
@@ -304,8 +304,8 @@ fn render_inline(
         if !hud.live_session_active {
             io.start_ticker();
         }
-        let detail = ProgressFeed::global()
-            .lock_holder()
+        let detail = LockHolder::from(ProgressFeed::global())
+            .0
             .unwrap_or_else(|| CompactPath(target).fit(32));
         (
             first_session,
@@ -323,7 +323,7 @@ fn render_inline(
             first_session,
             Some((
                 "Updating development CLI",
-                ProgressFeed::global().current(),
+                CurrentDetail::from(ProgressFeed::global()).0,
                 now.saturating_duration_since(started),
             )),
         )
@@ -413,7 +413,7 @@ impl From<(&Query<'_, '_, StepRow, With<Step>>, Option<Entity>)> for OrderedLive
         let Some(root) = root else {
             return Self(Vec::new());
         };
-        let live_detail = ProgressFeed::global().current();
+        let live_detail = CurrentDetail::from(ProgressFeed::global()).0;
         let mut indegree: HashMap<Entity, usize> = HashMap::new();
         let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
         let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();

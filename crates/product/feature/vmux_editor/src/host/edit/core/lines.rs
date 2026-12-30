@@ -1,4 +1,5 @@
 use super::history::CheckpointRecorded;
+use super::ranges::LineIndent;
 use super::*;
 use crate::host::editing::document::{LineOpened, LinesJoined};
 
@@ -6,7 +7,8 @@ impl From<(&mut EditCoreItem<'_, '_>, usize, bool)> for LinesJoined {
     fn from((core, count, spaces): (&mut EditCoreItem<'_, '_>, usize, bool)) -> Self {
         let mut text_changed = false;
         for _ in 0..count.max(2) - 1 {
-            let BufferCoords(line, _) = (&core.buffer, core.primary().head).into();
+            let head = PrimarySelection::from(&*core.carets).0.head;
+            let BufferCoords(line, _) = (&core.buffer, head).into();
             if line + 1 >= LineCount::from(&core.buffer.rope).0 {
                 break;
             }
@@ -26,16 +28,16 @@ impl From<(&mut EditCoreItem<'_, '_>, usize, bool)> for LinesJoined {
             if !text_changed {
                 let _ = CheckpointRecorded::from((&mut *core, Group::Other));
             }
-            core.buf_remove(end..next + skip);
+            let _ = BufferRemoved::from((&mut *core, end..next + skip));
             if spaces
                 && end > start
                 && end < CharLen::from(&core.buffer.rope).0
                 && !matches!(CharAt::from((&core.buffer.rope, end)).0, Some('\n' | ')'))
                 && CharAt::from((&core.buffer.rope, end - 1)).0 != Some(' ')
             {
-                core.buf_insert(end, " ");
+                let _ = BufferInserted::from((&mut *core, end, " "));
             }
-            core.set_caret(end);
+            let _ = CaretSet::from((&mut *core, end));
             text_changed = true;
         }
         Self(text_changed)
@@ -44,20 +46,20 @@ impl From<(&mut EditCoreItem<'_, '_>, usize, bool)> for LinesJoined {
 
 impl From<(&mut EditCoreItem<'_, '_>, bool)> for LineOpened {
     fn from((core, above): (&mut EditCoreItem<'_, '_>, bool)) -> Self {
-        let head = core.primary().head;
+        let head = PrimarySelection::from(&*core.carets).0.head;
         let BufferCoords(line, _) = (&core.buffer, head).into();
-        let indent = core.line_indent(line);
+        let indent = LineIndent::from((&*core.buffer, line)).0;
         let _ = CheckpointRecorded::from((&mut *core, Group::Other));
         core.mode.value = EditMode::Insert;
         if above {
             let at = LineStart::from((&core.buffer, line)).0;
-            core.buf_insert(at, &format!("{indent}\n"));
-            core.set_caret(at + indent.chars().count());
+            let _ = BufferInserted::from((&mut *core, at, format!("{indent}\n").as_str()));
+            let _ = CaretSet::from((&mut *core, at + indent.chars().count()));
         } else {
             let at =
                 LineStart::from((&core.buffer, line)).0 + LineLength::from((&core.buffer, line)).0;
-            core.buf_insert(at, &format!("\n{indent}"));
-            core.set_caret(at + 1 + indent.chars().count());
+            let _ = BufferInserted::from((&mut *core, at, format!("\n{indent}").as_str()));
+            let _ = CaretSet::from((&mut *core, at + 1 + indent.chars().count()));
         }
         Self(true)
     }

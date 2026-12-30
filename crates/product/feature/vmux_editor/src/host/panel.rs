@@ -6,6 +6,7 @@ use vmux_contract::event::{
 use vmux_ecs::UiIpcEventPlugin;
 
 use crate::host::edit::buffer::BufferCoords;
+use crate::host::edit::core::PrimarySelection;
 use crate::host::editor::EditReadOnlyItem;
 use crate::lsp::manager::LspOrigin;
 use crate::rope::LineSlice;
@@ -49,7 +50,7 @@ impl
         ),
     ) -> Self {
         *out = None;
-        let head = edit.core.primary().head;
+        let head = PrimarySelection::from(edit.core.carets).0.head;
         let BufferCoords(line, caret) = BufferCoords::from((edit.core.buffer, head));
         if line as u32 != source.line {
             return Self;

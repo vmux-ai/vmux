@@ -2,7 +2,7 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use super::{Native, NativeCargo, NativeRun};
+use super::{Native, NativeCargo, NativeEnvRequired, NativeRun};
 use crate::Result;
 use crate::fs_jobs::CreateDirAll;
 use crate::project_config::DxProjectConfig;
@@ -20,7 +20,7 @@ impl TryFrom<Native> for ConformanceRunner {
         let conformance = config
             .conformance
             .ok_or("Missing [conformance] section in vmux.toml")?;
-        let chrome = native.env_required("CHROME_BIN")?;
+        let chrome = NativeEnvRequired::try_from((&native, "CHROME_BIN"))?.0;
         let default = crate::repository::CheckoutDirectory::from((&native.checkout, "debug"))
             .0
             .join(&conformance.desktop_bin);
@@ -39,7 +39,7 @@ impl TryFrom<Native> for ConformanceRunner {
             }
             cargo.cargo(&args)?;
         } else {
-            native.env_required("VMUX_CONFORMANCE_BUILD_PROFILE")?;
+            NativeEnvRequired::try_from((&native, "VMUX_CONFORMANCE_BUILD_PROFILE"))?;
             let args: Vec<OsString> = vec![
                 "build".into(),
                 "-p".into(),

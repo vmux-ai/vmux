@@ -14,7 +14,7 @@ use crate::Result;
 use crate::environment::Environment;
 use crate::fs_jobs::{CreateDirAll, ReadSymlinkMetadata};
 use crate::platform::{OpenedLockNofollow, PermissionsModeSet, SignalChecked};
-use crate::tui::progress_feed::ProgressFeed;
+use crate::tui::progress_feed::{LockHolder, LockHolderSet, ProgressFeed};
 use crate::tui::terminal::TerminalProbe;
 
 struct TargetLockGuard(Arc<File>);
@@ -31,11 +31,6 @@ pub struct TargetLock {
 }
 
 impl TargetLock {
-    pub fn try_acquire(root: &Path, target: &Path) -> Result<Option<Self>> {
-        let path = TargetLockPath::try_from((root, target))?.0;
-        Ok(OptionalTargetLock::try_from(path.as_path())?.0)
-    }
-
     pub fn acquire(root: &Path, target: &Path) -> Result<Self> {
         Self::acquire_cancellable(root, target, &CancelToken::none())
     }
@@ -47,7 +42,7 @@ impl TargetLock {
             path.as_path(),
             || {
                 if !TerminalProbe::current().interactive {
-                    if let Some(holder) = ProgressFeed::global().lock_holder() {
+                    if let Some(holder) = LockHolder::from(ProgressFeed::global()).0 {
                         eprintln!(
                             "waiting for target cache lock: {} (held by {holder})",
                             target.display()
@@ -83,7 +78,7 @@ impl<F: FnMut()> TryFrom<(&Path, F, &CancelToken)> for TargetLock {
                     Some(cmd) => format!("PID {pid}: {cmd}"),
                     None => format!("PID {pid}"),
                 });
-                ProgressFeed::global().set_lock_holder(holder);
+                let _ = LockHolderSet::from((ProgressFeed::global(), holder));
             }
             if !waiting {
                 on_wait();
@@ -92,7 +87,7 @@ impl<F: FnMut()> TryFrom<(&Path, F, &CancelToken)> for TargetLock {
             thread::sleep(Duration::from_millis(100));
         }
         let _ = WrittenLockHolder::from(file.as_ref());
-        ProgressFeed::global().set_lock_holder(None);
+        let _ = LockHolderSet::from((ProgressFeed::global(), None));
         ActiveAcquisition::try_from(cancel)?;
         Ok(Self {
             _guard: TargetLockGuard(file),
@@ -100,9 +95,9 @@ impl<F: FnMut()> TryFrom<(&Path, F, &CancelToken)> for TargetLock {
     }
 }
 
-struct OptionalTargetLock(Option<TargetLock>);
+pub struct TryTargetLock(pub Option<TargetLock>);
 
-impl TryFrom<&Path> for OptionalTargetLock {
+impl TryFrom<&Path> for TryTargetLock {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(path: &Path) -> Result<Self> {
@@ -117,6 +112,15 @@ impl TryFrom<&Path> for OptionalTargetLock {
             Err(TryLockError::WouldBlock) => Ok(Self(None)),
             Err(TryLockError::Error(error)) => Err(error.into()),
         }
+    }
+}
+
+impl TryFrom<(&Path, &Path)> for TryTargetLock {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, target): (&Path, &Path)) -> Result<Self> {
+        let path = TargetLockPath::try_from((root, target))?.0;
+        Self::try_from(path.as_path())
     }
 }
 
@@ -316,19 +320,9 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(LockHolderPid::from(path.as_path()).0, Some(process::id()));
-        assert!(
-            OptionalTargetLock::try_from(path.as_path())
-                .unwrap()
-                .0
-                .is_none()
-        );
+        assert!(TryTargetLock::try_from(path.as_path()).unwrap().0.is_none());
         drop(held);
         assert_eq!(fs::metadata(&path).unwrap().len(), 0);
-        assert!(
-            OptionalTargetLock::try_from(path.as_path())
-                .unwrap()
-                .0
-                .is_some()
-        );
+        assert!(TryTargetLock::try_from(path.as_path()).unwrap().0.is_some());
     }
 }

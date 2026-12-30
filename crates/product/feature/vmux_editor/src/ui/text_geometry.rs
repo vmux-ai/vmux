@@ -1,7 +1,9 @@
 use dioxus::html::geometry::ElementPoint;
 use vmux_contract::event::{FileLine, FileLineLayout};
 
-use crate::text::DisplayCells;
+#[cfg(test)]
+use crate::text::CellCharIndex;
+use crate::text::{CharCells, DisplayCells};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct CellMetrics {
@@ -10,29 +12,30 @@ pub(super) struct CellMetrics {
     pub(super) height: f64,
 }
 
-impl CellMetrics {
-    pub(super) fn measured(self) -> bool {
-        self.narrow > 0.0 && self.height > 0.0
+impl From<CellMetrics> for bool {
+    fn from(metrics: CellMetrics) -> Self {
+        metrics.narrow > 0.0 && metrics.height > 0.0
     }
+}
 
-    pub(super) fn vars(self) -> String {
-        if !self.measured() {
+impl From<CellMetrics> for String {
+    fn from(metrics: CellMetrics) -> Self {
+        if !bool::from(metrics) {
             return String::new();
         }
-        format!("--cw:{}px;--ch:{}px;", self.narrow, self.height)
+        format!("--cw:{}px;--ch:{}px;", metrics.narrow, metrics.height)
     }
 }
 
 pub(super) struct ColumnRuler<'a> {
-    text: &'a str,
-    metrics: CellMetrics,
+    pub(super) text: &'a str,
 }
 
-impl<'a> From<(&'a str, CellMetrics, u16, u32)> for ColumnRuler<'a> {
-    fn from((text, metrics, wrap_columns, index): (&'a str, CellMetrics, u16, u32)) -> Self {
+impl<'a> From<(&'a str, u16, u32)> for ColumnRuler<'a> {
+    fn from((text, wrap_columns, index): (&'a str, u16, u32)) -> Self {
         let columns = u32::from(wrap_columns);
-        if columns == 0 || (index == 0 && columns >= DisplayCells::from(text).width()) {
-            return Self::new(text, metrics);
+        if columns == 0 || (index == 0 && columns >= u32::from(DisplayCells::from(text))) {
+            return Self { text };
         }
         let skip = index.saturating_mul(columns);
         let mut start = None;
@@ -46,10 +49,12 @@ impl<'a> From<(&'a str, CellMetrics, u16, u32)> for ColumnRuler<'a> {
                 end = at;
                 break;
             }
-            cells += DisplayCells::width_of(character);
+            cells += CharCells::from(character).0;
         }
         let start = start.unwrap_or(text.len());
-        Self::new(text.get(start..end.max(start)).unwrap_or(""), metrics)
+        Self {
+            text: text.get(start..end.max(start)).unwrap_or(""),
+        }
     }
 }
 
@@ -67,17 +72,14 @@ impl From<(ElementPoint, f64, CellMetrics, &str, u16, bool)> for PointerColumn {
         ),
     ) -> Self {
         let x = at.x - gutter;
-        if !metrics.measured() {
+        if !bool::from(metrics) {
             return Self(x, 0);
         }
         let (segment, ruler) = if wrap_columns == 0 {
-            (0, ColumnRuler::new(text, metrics))
+            (0, ColumnRuler { text })
         } else {
             let segment = (at.y.max(0.0) / metrics.height).floor() as u32;
-            (
-                segment,
-                ColumnRuler::from((text, metrics, wrap_columns, segment)),
-            )
+            (segment, ColumnRuler::from((text, wrap_columns, segment)))
         };
         let local = if x <= 0.0 {
             0
@@ -86,7 +88,7 @@ impl From<(ElementPoint, f64, CellMetrics, &str, u16, bool)> for PointerColumn {
             let mut cursor_x = 0.0;
             let mut resolved = None;
             for character in ruler.text.chars() {
-                let width = DisplayCells::width_of(character);
+                let width = CharCells::from(character).0;
                 if width == 0 {
                     continue;
                 }
@@ -132,141 +134,148 @@ impl From<(ElementPoint, f64, CellMetrics, &str, u16, bool)> for PointerColumn {
     }
 }
 
-impl<'a> ColumnRuler<'a> {
-    pub(super) fn new(text: &'a str, metrics: CellMetrics) -> Self {
-        Self { text, metrics }
-    }
+pub(super) struct CharColumnX(pub(super) f64);
 
-    pub(super) fn x_of_char(&self, char_col: u32) -> f64 {
+impl From<(&str, CellMetrics, u32)> for CharColumnX {
+    fn from((text, metrics, char_col): (&str, CellMetrics, u32)) -> Self {
         let mut seen = 0;
         let mut x = 0.0;
-        for character in self.text.chars() {
+        for character in text.chars() {
             if seen >= char_col {
-                return x;
+                return Self(x);
             }
             seen += 1;
-            x += match DisplayCells::width_of(character) {
+            x += match CharCells::from(character).0 {
                 0 => 0.0,
-                2 if self.metrics.wide > 0.0 => self.metrics.wide,
-                2 => self.metrics.narrow * 2.0,
-                cells => self.metrics.narrow * f64::from(cells),
+                2 if metrics.wide > 0.0 => metrics.wide,
+                2 => metrics.narrow * 2.0,
+                cells => metrics.narrow * f64::from(cells),
             };
         }
-        x + f64::from(char_col - seen) * self.metrics.narrow
+        Self(x + f64::from(char_col - seen) * metrics.narrow)
     }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct GutterWidth(pub(super) u32);
 
-impl GutterWidth {
-    pub(super) fn columns(self) -> usize {
-        let digits = self.0.max(1).to_string().len();
+impl From<GutterWidth> for usize {
+    fn from(width: GutterWidth) -> Self {
+        let digits = width.0.max(1).to_string().len();
         digits.max(3)
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct RowRuler<'a> {
-    lines: &'a [FileLine],
-    layouts: &'a [FileLineLayout],
-    metrics: CellMetrics,
-    wrap_columns: u16,
+    pub(super) lines: &'a [FileLine],
+    pub(super) layouts: &'a [FileLineLayout],
+    pub(super) metrics: CellMetrics,
+    pub(super) wrap_columns: u16,
 }
 
-impl<'a> RowRuler<'a> {
-    pub(super) fn new(
-        lines: &'a [FileLine],
-        layouts: &'a [FileLineLayout],
-        metrics: CellMetrics,
-        wrap_columns: u16,
-    ) -> Self {
-        Self {
-            lines,
-            layouts,
-            metrics,
-            wrap_columns,
-        }
-    }
+pub(super) struct RowX(pub(super) f64);
 
-    pub(super) fn x_of(&self, row: u32, col: u32) -> f64 {
-        let m = self.metrics;
-        let layout = self
+impl From<(RowRuler<'_>, u32, u32)> for RowX {
+    fn from((ruler, row, col): (RowRuler<'_>, u32, u32)) -> Self {
+        let m = ruler.metrics;
+        let layout = ruler
             .layouts
             .iter()
             .find(|l| row >= l.row && row - l.row < l.rows as u32);
-        let line = layout.and_then(|l| self.lines.iter().find(|f| f.line_no == l.line_no));
+        let line = layout.and_then(|l| ruler.lines.iter().find(|f| f.line_no == l.line_no));
         let (Some(layout), Some(line)) = (layout, line) else {
-            return f64::from(col) * m.narrow;
+            return Self(f64::from(col) * m.narrow);
         };
         let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
-        let ruler = ColumnRuler::from((text.as_str(), m, self.wrap_columns, row - layout.row));
+        let column = ColumnRuler::from((text.as_str(), ruler.wrap_columns, row - layout.row));
         let wide = if m.wide > 0.0 { m.wide } else { m.narrow * 2.0 };
         let (mut cells, mut x) = (0, 0.0);
-        for ch in ruler.text.chars() {
+        for ch in column.text.chars() {
             if cells >= col {
-                return x;
+                return Self(x);
             }
-            let w = DisplayCells::width_of(ch);
+            let w = CharCells::from(ch).0;
             let adv = if w == 2 { wide } else { m.narrow * w as f64 };
             if cells + w > col {
-                return x + adv * f64::from(col - cells) / f64::from(w);
+                return Self(x + adv * f64::from(col - cells) / f64::from(w));
             }
             cells += w;
             x += adv;
         }
-        x + f64::from(col.saturating_sub(cells)) * m.narrow
+        Self(x + f64::from(col.saturating_sub(cells)) * m.narrow)
     }
+}
 
-    pub(super) fn width_between(&self, row: u32, start: u32, end: u32) -> f64 {
-        (self.x_of(row, end) - self.x_of(row, start)).max(0.0)
+pub(super) struct RowSpanWidth(pub(super) f64);
+
+impl From<(RowRuler<'_>, u32, u32, u32)> for RowSpanWidth {
+    fn from((ruler, row, start, end): (RowRuler<'_>, u32, u32, u32)) -> Self {
+        Self((RowX::from((ruler, row, end)).0 - RowX::from((ruler, row, start)).0).max(0.0))
     }
+}
 
-    pub(super) fn advance_at(&self, row: u32, col: u32) -> f64 {
-        let m = self.metrics;
-        let layout = self
+pub(super) struct RowAdvance(pub(super) f64);
+
+impl From<(RowRuler<'_>, u32, u32)> for RowAdvance {
+    fn from((ruler, row, col): (RowRuler<'_>, u32, u32)) -> Self {
+        let m = ruler.metrics;
+        let layout = ruler
             .layouts
             .iter()
             .find(|l| row >= l.row && row - l.row < l.rows as u32);
-        let line = layout.and_then(|l| self.lines.iter().find(|f| f.line_no == l.line_no));
+        let line = layout.and_then(|l| ruler.lines.iter().find(|f| f.line_no == l.line_no));
         let (Some(layout), Some(line)) = (layout, line) else {
-            return m.narrow;
+            return Self(m.narrow);
         };
         let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
-        let ruler = ColumnRuler::from((text.as_str(), m, self.wrap_columns, row - layout.row));
+        let column = ColumnRuler::from((text.as_str(), ruler.wrap_columns, row - layout.row));
         let wide = if m.wide > 0.0 { m.wide } else { m.narrow * 2.0 };
         let mut cells = 0;
-        for ch in ruler.text.chars() {
-            let w = DisplayCells::width_of(ch);
+        for ch in column.text.chars() {
+            let w = CharCells::from(ch).0;
             if w > 0 && cells >= col {
-                return if w == 2 { wide } else { m.narrow * w as f64 };
+                return Self(if w == 2 { wide } else { m.narrow * w as f64 });
             }
             cells += w;
         }
-        m.narrow
+        Self(m.narrow)
     }
+}
 
-    pub(super) fn row_of_char(&self, line_no: u32, char_col: u32) -> Option<u32> {
-        let index = self.lines.iter().position(|line| line.line_no == line_no)?;
-        let layout = self.layouts.get(index)?;
-        if self.wrap_columns == 0 {
-            return Some(layout.row);
+pub(super) struct CharRow(pub(super) Option<u32>);
+
+impl From<(RowRuler<'_>, u32, u32)> for CharRow {
+    fn from((ruler, line_no, char_col): (RowRuler<'_>, u32, u32)) -> Self {
+        let Some(index) = ruler.lines.iter().position(|line| line.line_no == line_no) else {
+            return Self(None);
+        };
+        let Some(layout) = ruler.layouts.get(index) else {
+            return Self(None);
+        };
+        if ruler.wrap_columns == 0 {
+            return Self(Some(layout.row));
         }
-        let spans = &self.lines[index].spans;
+        let spans = &ruler.lines[index].spans;
         let text: String = spans.iter().map(|s| s.text.as_str()).collect();
         let mut cells = 0u32;
         for ch in text.chars().take(char_col as usize) {
-            cells += DisplayCells::width_of(ch);
+            cells += CharCells::from(ch).0;
         }
-        let seg = (cells / self.wrap_columns as u32).min(layout.rows.saturating_sub(1) as u32);
-        Some(layout.row + seg)
+        let seg = (cells / ruler.wrap_columns as u32).min(layout.rows.saturating_sub(1) as u32);
+        Self(Some(layout.row + seg))
     }
+}
 
-    pub(super) fn x_of_char(&self, line_no: u32, char_col: u32) -> f64 {
-        if let Some(line) = self.lines.iter().find(|l| l.line_no == line_no) {
+pub(super) struct LineCharX(pub(super) f64);
+
+impl From<(RowRuler<'_>, u32, u32)> for LineCharX {
+    fn from((ruler, line_no, char_col): (RowRuler<'_>, u32, u32)) -> Self {
+        if let Some(line) = ruler.lines.iter().find(|l| l.line_no == line_no) {
             let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
-            return ColumnRuler::new(&text, self.metrics).x_of_char(char_col);
+            return Self(CharColumnX::from((text.as_str(), ruler.metrics, char_col)).0);
         }
-        f64::from(char_col) * self.metrics.narrow
+        Self(f64::from(char_col) * ruler.metrics.narrow)
     }
 }
 
@@ -301,7 +310,17 @@ mod tests {
             row: 0,
             rows: (row + 1) as u16,
         }];
-        RowRuler::new(&lines, &layouts, CellMetrics::MENLO, wrap_columns).x_of(row, col)
+        RowX::from((
+            RowRuler {
+                lines: &lines,
+                layouts: &layouts,
+                metrics: CellMetrics::MENLO,
+                wrap_columns,
+            },
+            row,
+            col,
+        ))
+        .0
     }
 
     fn col_at(text: &str, x: f64, snap: bool, wrap_columns: u16, row: u32) -> u32 {
@@ -318,10 +337,10 @@ mod tests {
 
     #[test]
     fn gutter_width_has_a_three_character_minimum() {
-        assert_eq!(GutterWidth(0).columns(), 3);
-        assert_eq!(GutterWidth(9).columns(), 3);
-        assert_eq!(GutterWidth(1000).columns(), 4);
-        assert_eq!(GutterWidth(99999).columns(), 5);
+        assert_eq!(usize::from(GutterWidth(0)), 3);
+        assert_eq!(usize::from(GutterWidth(9)), 3);
+        assert_eq!(usize::from(GutterWidth(1000)), 4);
+        assert_eq!(usize::from(GutterWidth(99999)), 5);
     }
 
     #[test]
@@ -341,12 +360,12 @@ mod tests {
     fn a_mixed_line_round_trips_every_character_boundary() {
         let text = "ab今c😀d\u{0301}e";
 
-        assert_eq!(DisplayCells::from(text).width(), 9);
+        assert_eq!(u32::from(DisplayCells::from(text)), 9);
 
         let mut boundaries = vec![0];
         let mut cells = 0;
         for character in text.chars() {
-            cells += DisplayCells::width_of(character);
+            cells += CharCells::from(character).0;
             boundaries.push(cells);
         }
         boundaries.dedup();
@@ -430,10 +449,10 @@ mod tests {
 
     #[test]
     fn cell_and_character_columns_diverge_on_wide_text() {
-        assert_eq!(DisplayCells::from("今日の予定は？").width(), 14);
-        assert_eq!(DisplayCells::from("今日の予定は？").char_at(14), 7);
-        assert_eq!(DisplayCells::from("今日の予定は？").char_at(4), 2);
-        assert_eq!(DisplayCells::from("ab今").char_at(3), 2);
-        assert_eq!(DisplayCells::from("ab今").char_at(4), 3);
+        assert_eq!(u32::from(DisplayCells::from("今日の予定は？")), 14);
+        assert_eq!(CellCharIndex::from(("今日の予定は？", 14)).0, 7);
+        assert_eq!(CellCharIndex::from(("今日の予定は？", 4)).0, 2);
+        assert_eq!(CellCharIndex::from(("ab今", 3)).0, 2);
+        assert_eq!(CellCharIndex::from(("ab今", 4)).0, 3);
     }
 }

@@ -40,8 +40,7 @@ impl WrapView {
                     .into_iter()
                     .filter(|c| !matches!(c, '\n' | '\r'))
                     .collect();
-                DisplayCells::from(text.as_str())
-                    .width()
+                u32::from(DisplayCells::from(text.as_str()))
                     .max(1)
                     .div_ceil(columns as u32)
             }

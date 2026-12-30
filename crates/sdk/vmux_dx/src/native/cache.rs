@@ -6,14 +6,14 @@ use std::str;
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::dependencies::CargoEnvironment;
-use super::{Native, NativeText};
+use super::{Native, NativeEnvEq, NativeEnvValue, NativeText};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{
     CreateDirAll, ReadDir, ReadMetadata, ReadSymlinkMetadata, RemoveDirAll, Rename,
 };
 use crate::platform::Host;
-use crate::target_lock::TargetLock;
+use crate::target_lock::TryTargetLock;
 use crate::temporary::Temporary;
 
 const MAX_RELOCATE_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -79,7 +79,7 @@ impl TryFrom<&Native> for SeedKey {
         ))?
         .0;
         let mut input = format!("cargo={}\nrustc={}\n", cargo.trim_end(), rustc.trim_end());
-        if native.env_eq("VMUX_DX_PLATFORM", "web") {
+        if NativeEnvEq::from((native, "VMUX_DX_PLATFORM", "web")).0 {
             input.push_str("vmux-dx-platform=web\n");
         }
         for (label, key) in [
@@ -149,7 +149,7 @@ impl TryFrom<(&Native, &str)> for SeedSource {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, key): (&Native, &str)) -> Result<Self> {
-        if let Some(source) = native.env_get("VMUX_TARGET_SEED") {
+        if let Some(source) = NativeEnvValue::from((native, "VMUX_TARGET_SEED")).0 {
             return Ok(Self(Some(PathBuf::from(source))));
         }
         let text = NativeText::try_from((
@@ -200,7 +200,7 @@ impl TryFrom<&Native> for TargetSeeder {
 
     fn try_from(native: &Native) -> Result<Self> {
         if native.checkout.target.exists()
-            || native.env_eq("CI", "true")
+            || NativeEnvEq::from((native, "CI", "true")).0
             || !native.checkout.root.join(".git").exists()
         {
             return Ok(Self);
@@ -221,7 +221,9 @@ impl TryFrom<&Native> for TargetSeeder {
         if source == native.checkout.target {
             return Ok(Self);
         }
-        let Some(_source_lock) = TargetLock::try_acquire(&native.checkout.root, &source)? else {
+        let Some(_source_lock) =
+            TryTargetLock::try_from((native.checkout.root.as_path(), source.as_path()))?.0
+        else {
             println!("Compatible target seed is busy; building without seed");
             return Ok(Self);
         };

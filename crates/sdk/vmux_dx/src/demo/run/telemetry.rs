@@ -95,15 +95,17 @@ pub(crate) struct ProcessSample {
     pub by_group_cpu_pct: BTreeMap<String, f64>,
 }
 
-impl ProcessSample {
-    pub(crate) fn parse_ps(
-        stdout: &str,
-        root_pid: u32,
-        demo_app: &str,
-        data_dir: &str,
-        desktop_binary: &str,
-        self_pid: u32,
-        phase: SamplePhase,
+impl From<(&str, u32, &str, &str, &str, u32, SamplePhase)> for ProcessSample {
+    fn from(
+        (stdout, root_pid, demo_app, data_dir, desktop_binary, self_pid, phase): (
+            &str,
+            u32,
+            &str,
+            &str,
+            &str,
+            u32,
+            SamplePhase,
+        ),
     ) -> Self {
         let mut rows: Vec<(u32, u32, f64, u64, &str)> = Vec::new();
         let mut children: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -470,7 +472,7 @@ mod tests {
   200     1  42.0 999999 /Applications/Vmux.app/Contents/MacOS/vmux_desktop --profile personal
   300     1   5.0  40960 /usr/local/bin/vmux dx demo --only layout
 ";
-        let sample = ProcessSample::parse_ps(
+        let sample = ProcessSample::from((
             ps,
             100,
             "/tmp/Vmux (demo-vid-layout-9).app",
@@ -478,7 +480,7 @@ mod tests {
             "vmux_desktop",
             999,
             SamplePhase::Idle,
-        );
+        ));
         assert_eq!(sample.process_count, 4);
         assert_eq!(sample.total_rss_kib, 204800 + 307200 + 51200 + 20480);
         assert_eq!(sample.total_cpu_pct, 13.6);

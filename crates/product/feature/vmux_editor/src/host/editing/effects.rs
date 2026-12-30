@@ -3,6 +3,7 @@ use super::*;
 use crate::edit::command::ScrollPlacement;
 use crate::edit::document::Revision;
 use crate::host::edit::buffer::LineStart;
+use crate::host::edit::core::{CaretCursorPos, CaretSet, DocumentSaved, PrimarySelection};
 use crate::host::editor::FileView;
 use crate::host::fold::{
     FoldClosed, FoldOpened, FoldRecursiveToggled, FoldState, FoldToggled, HidingFoldHeader,
@@ -172,7 +173,7 @@ fn save(
             let encoding_changed = edit.core.buffer.encoding != encoding;
             edit.core.buffer.encoding = encoding;
             let was_dirty = edit.core.revision.dirty;
-            edit.core.mark_saved();
+            let _ = DocumentSaved::from(&mut edit.core);
             if was_dirty {
                 commands.trigger(Edited {
                     cursor_changed: false,
@@ -294,7 +295,11 @@ fn scroll_cursor(
     {
         return;
     }
-    let cursor = edit.core.cursor_pos();
+    let cursor = CaretCursorPos::from((
+        &*edit.core.buffer,
+        PrimarySelection::from(&*edit.core.carets).0,
+    ))
+    .0;
     let row = WrapPosition::from((edit.wrapped_view(&vp), cursor.line, cursor.col)).0;
     let rows = vp.rows.max(1) as u32;
     let target = match event.placement {
@@ -325,12 +330,17 @@ fn toggle(trigger: On<FoldToggleRequest>, mut views: Query<Edit>, mut commands: 
     {
         return;
     }
-    let line = edit.core.cursor_pos().line;
+    let line = CaretCursorPos::from((
+        &*edit.core.buffer,
+        PrimarySelection::from(&*edit.core.carets).0,
+    ))
+    .0
+    .line;
     let _ = FoldToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
-        edit.core.set_caret(at);
+        let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -349,12 +359,17 @@ fn open(trigger: On<FoldOpenRequest>, mut views: Query<Edit>, mut commands: Comm
     {
         return;
     }
-    let line = edit.core.cursor_pos().line;
+    let line = CaretCursorPos::from((
+        &*edit.core.buffer,
+        PrimarySelection::from(&*edit.core.carets).0,
+    ))
+    .0
+    .line;
     let _ = FoldOpened::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
-        edit.core.set_caret(at);
+        let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -373,12 +388,17 @@ fn close(trigger: On<FoldCloseRequest>, mut views: Query<Edit>, mut commands: Co
     {
         return;
     }
-    let line = edit.core.cursor_pos().line;
+    let line = CaretCursorPos::from((
+        &*edit.core.buffer,
+        PrimarySelection::from(&*edit.core.carets).0,
+    ))
+    .0
+    .line;
     let _ = FoldClosed::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
-        edit.core.set_caret(at);
+        let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -401,12 +421,17 @@ fn toggle_recursive(
     {
         return;
     }
-    let line = edit.core.cursor_pos().line;
+    let line = CaretCursorPos::from((
+        &*edit.core.buffer,
+        PrimarySelection::from(&*edit.core.carets).0,
+    ))
+    .0
+    .line;
     let _ = FoldRecursiveToggled::from((&mut *edit.folds, line));
     edit.sync_fold_view();
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
-        edit.core.set_caret(at);
+        let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -425,12 +450,17 @@ fn fold_all(trigger: On<FoldAllRequest>, mut views: Query<Edit>, mut commands: C
     {
         return;
     }
-    let line = edit.core.cursor_pos().line;
+    let line = CaretCursorPos::from((
+        &*edit.core.buffer,
+        PrimarySelection::from(&*edit.core.carets).0,
+    ))
+    .0
+    .line;
     edit.folds.collapsed = edit.folds.regions.iter().map(|r| r.start).collect();
     edit.sync_fold_view();
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
-        edit.core.set_caret(at);
+        let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -449,12 +479,17 @@ fn unfold_all(trigger: On<UnfoldAllRequest>, mut views: Query<Edit>, mut command
     {
         return;
     }
-    let line = edit.core.cursor_pos().line;
+    let line = CaretCursorPos::from((
+        &*edit.core.buffer,
+        PrimarySelection::from(&*edit.core.carets).0,
+    ))
+    .0
+    .line;
     edit.folds.collapsed.clear();
     edit.sync_fold_view();
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
-        edit.core.set_caret(at);
+        let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));

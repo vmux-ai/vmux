@@ -80,15 +80,15 @@ impl From<(u32, &Path, &Path, &str, SamplePhase)> for SampledProcesses {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let app_needle = demo_app.display().to_string();
         let data_needle = data_dir.display().to_string();
-        Self(Some(ProcessSample::parse_ps(
-            &stdout,
+        Self(Some(ProcessSample::from((
+            stdout.as_ref(),
             root_pid,
-            &app_needle,
-            &data_needle,
+            app_needle.as_str(),
+            data_needle.as_str(),
             desktop_binary,
             process::id(),
             phase,
-        )))
+        ))))
     }
 }
 

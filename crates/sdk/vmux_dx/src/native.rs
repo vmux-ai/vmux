@@ -41,22 +41,6 @@ impl Native {
         }
     }
 
-    pub(crate) fn env_get(&self, name: &str) -> Option<OsString> {
-        self.environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(name)
-            .map(OsStr::to_os_string)
-    }
-
-    pub(crate) fn env_eq(&self, name: &str, expected: &str) -> bool {
-        self.environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(name)
-            == Some(OsStr::new(expected))
-    }
-
     pub fn env_set(&self, name: &str, value: impl Into<OsString>) {
         self.environment
             .lock()
@@ -71,22 +55,6 @@ impl Native {
             .remove(name);
     }
 
-    pub(crate) fn env_present(&self, name: &str) -> bool {
-        self.environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .present(name)
-    }
-
-    pub(crate) fn env_required(&self, name: &str) -> Result<OsString> {
-        Ok(self
-            .environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .required(name)?
-            .to_os_string())
-    }
-
     pub fn env_command(&self, program: impl AsRef<OsStr>, dir: &Path) -> Command {
         self.environment
             .lock()
@@ -94,36 +62,120 @@ impl Native {
             .command(program, dir)
     }
 
-    pub(crate) fn env_incremental(&self, subcommand: Option<&OsStr>) -> OsString {
-        self.environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .incremental(subcommand)
-            .to_os_string()
-    }
-
-    pub(crate) fn env_snapshot(&self) -> Environment {
-        self.environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-    }
-
-    pub(crate) fn product(&self) -> Result<ProductMetadata> {
-        self.env_snapshot().product(&self.checkout.root)
-    }
-
     pub(crate) fn command(&self, program: impl AsRef<OsStr>) -> Command {
         self.env_command(program, &self.checkout.root)
     }
 
     pub fn get(&self, name: &str, default: impl AsRef<OsStr>) -> OsString {
-        self.env_get(name)
+        NativeEnvValue::from((self, name))
+            .0
             .unwrap_or_else(|| default.as_ref().to_owned())
     }
+}
 
-    pub(crate) fn home(&self) -> Result<PathBuf> {
-        Ok(PathBuf::from(self.env_required("HOME")?))
+impl From<&Native> for Environment {
+    fn from(native: &Native) -> Self {
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+impl TryFrom<&Native> for ProductMetadata {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        Environment::from(native).product(&native.checkout.root)
+    }
+}
+
+pub(crate) struct NativeEnvValue(pub(crate) Option<OsString>);
+
+impl From<(&Native, &str)> for NativeEnvValue {
+    fn from((native, name): (&Native, &str)) -> Self {
+        Self(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(name)
+                .map(OsStr::to_os_string),
+        )
+    }
+}
+
+pub(crate) struct NativeEnvEq(pub(crate) bool);
+
+impl From<(&Native, &str, &str)> for NativeEnvEq {
+    fn from((native, name, expected): (&Native, &str, &str)) -> Self {
+        Self(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(name)
+                == Some(OsStr::new(expected)),
+        )
+    }
+}
+
+pub(crate) struct NativeEnvPresent(pub(crate) bool);
+
+impl From<(&Native, &str)> for NativeEnvPresent {
+    fn from((native, name): (&Native, &str)) -> Self {
+        Self(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .present(name),
+        )
+    }
+}
+
+pub(crate) struct NativeEnvRequired(pub(crate) OsString);
+
+impl TryFrom<(&Native, &str)> for NativeEnvRequired {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, name): (&Native, &str)) -> Result<Self> {
+        Ok(Self(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .required(name)?
+                .to_os_string(),
+        ))
+    }
+}
+
+pub(crate) struct NativeIncremental(pub(crate) OsString);
+
+impl From<(&Native, Option<&OsStr>)> for NativeIncremental {
+    fn from((native, subcommand): (&Native, Option<&OsStr>)) -> Self {
+        Self(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .incremental(subcommand)
+                .to_os_string(),
+        )
+    }
+}
+
+pub(crate) struct NativeHome(pub(crate) PathBuf);
+
+impl TryFrom<&Native> for NativeHome {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        Ok(Self(PathBuf::from(
+            NativeEnvRequired::try_from((native, "HOME"))?.0,
+        )))
     }
 }
 
@@ -237,7 +289,7 @@ impl NativeCargo {
             _ => None,
         };
         let program_path = key
-            .and_then(|key| self.0.env_get(key))
+            .and_then(|key| NativeEnvValue::from((&self.0, key)).0)
             .unwrap_or_else(|| program.to_os_string());
         let mut command = self.0.command(program_path);
         command.args(args);
@@ -252,10 +304,9 @@ impl NativeCargo {
     }
 
     pub(crate) fn cargo(&self, args: &[OsString]) -> Result<()> {
-        let original = self.0.env_get("CARGO_INCREMENTAL");
-        let incremental = self
-            .0
-            .env_incremental(args.first().map(OsString::as_os_str));
+        let original = NativeEnvValue::from((&self.0, "CARGO_INCREMENTAL")).0;
+        let incremental =
+            NativeIncremental::from((&self.0, args.first().map(OsString::as_os_str))).0;
         dependencies::CargoEnvironment::try_from(&self.0)?;
         self.0.env_set("CARGO_INCREMENTAL", incremental);
         let result = (|| -> Result<()> {
@@ -263,7 +314,7 @@ impl NativeCargo {
             if matches!(
                 args.first().and_then(|arg| arg.to_str()),
                 Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
-            ) && !self.0.env_eq("CI", "true")
+            ) && !NativeEnvEq::from((&self.0, "CI", "true")).0
             {
                 cache::RecordedSeed::try_from(&self.0)?;
             }
@@ -324,7 +375,7 @@ impl NativeWeb {
                     .into(),
             );
         }
-        let mut environment = self.0.env_snapshot();
+        let mut environment = Environment::from(&self.0);
         for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
             environment.remove(key);
         }

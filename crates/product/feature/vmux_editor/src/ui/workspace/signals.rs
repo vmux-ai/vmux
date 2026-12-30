@@ -6,7 +6,7 @@ use vmux_api::knowledge::{KnowledgeProperty, KnowledgeReference};
 use vmux_contract::event::*;
 use vmux_git::event::{FileGitState, GitDiffRow, GitDiffViewport, GitLineStatus};
 
-use crate::ui::note::NoteCursor;
+use crate::ui::note::{NoteCursor, use_note_cursor};
 use crate::ui::state::FileUi;
 
 #[derive(Clone, Copy)]
@@ -250,7 +250,7 @@ fn use_note_memos(
         use_memo(move || note_state.read().as_ref().is_some_and(|note| note.editing));
     let note_edit_line =
         use_memo(move || note_state.read().as_ref().and_then(|note| note.edit_line));
-    let note_cursor = NoteCursor::new(note_active, note_editing, note_edit_line);
+    let note_cursor = use_note_cursor(note_active, note_editing, note_edit_line);
     (
         note_blocks,
         note_properties,

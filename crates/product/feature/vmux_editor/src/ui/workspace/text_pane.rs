@@ -8,10 +8,13 @@ use super::frame::EditorLoadingSkeleton;
 use super::model::WorkspaceState;
 use super::{PointerDrag, SCROLL_ID};
 use crate::event::DocumentTextInput;
+use crate::ui::dom::CenterRow;
 use crate::ui::editor::{EditorLines, StickyScope};
 use crate::ui::input::{EditorFocus, EditorInput};
 use crate::ui::menu::{CodeActionMenu, RenameInput};
-use crate::ui::text_geometry::{ColumnRuler, RowRuler};
+use crate::ui::text_geometry::{
+    CharColumnX, CharRow, LineCharX, RowAdvance, RowRuler, RowSpanWidth, RowX,
+};
 use crate::ui::text_style::StyledSpanStyle;
 
 #[component]
@@ -33,27 +36,27 @@ pub(super) fn WorkspaceTextPane(
     let (cw, ch) = (cell.narrow, cell.height);
     let overlay_lines = (ws.vp.lines)();
     let overlay_layouts = (ws.vp.line_layouts)();
-    let ruler = RowRuler::new(
-        &overlay_lines,
-        &overlay_layouts,
-        cell,
-        (ws.vp.wrap_columns)(),
-    );
+    let ruler = RowRuler {
+        lines: &overlay_lines,
+        layouts: &overlay_layouts,
+        metrics: cell,
+        wrap_columns: (ws.vp.wrap_columns)(),
+    };
     let gutter = gw as f64 * cw + 48.0;
     let cur = (ws.cn.cursor)();
     let ed_mode = (ws.cn.ed_mode)();
-    let cx = gutter + ruler.x_of(cur.row, cur.col);
+    let cx = gutter + RowX::from((ruler, cur.row, cur.col)).0;
     let cy = cur.row as f64 * ch;
     let cursor_style = if ed_mode.accepts_text() {
         format!("left:{cx}px;top:{cy}px;height:{ch}px;width:2px;background:currentColor;")
     } else {
         format!(
             "left:{cx}px;top:{cy}px;height:{ch}px;width:{}px;background:color-mix(in srgb,currentColor 28%,transparent);outline:1px solid currentColor;",
-            ruler.advance_at(cur.row, cur.col).max(2.0)
+            RowAdvance::from((ruler, cur.row, cur.col)).0.max(2.0)
         )
     };
     let cursor_key = format!("{}:{}:{:?}", cur.row, cur.col, ed_mode);
-    let source_ready = cell.measured() && ws.vp.viewport_state.read().is_some();
+    let source_ready = bool::from(cell) && ws.vp.viewport_state.read().is_some();
     let spacer = if source_ready {
         (ws.vp.total_rows)() as f64 * ch
     } else {
@@ -105,18 +108,32 @@ pub(super) fn WorkspaceTextPane(
                 editor_drag_origin.set(None);
             },
             onmounted: move |event: Event<MountedData>| {
-                ws.vp.dom.mounted(event.data());
+                let mut current = ws.vp.dom.element;
+                current.set(Some(event.data()));
+                spawn(async move {
+                    let Some(element) = ws.vp.dom.element.peek().clone() else {
+                        return;
+                    };
+                    let Ok(rect) = element.get_client_rect().await else {
+                        return;
+                    };
+                    let mut geometry = ws.vp.dom.geometry;
+                    geometry.write().size = (rect.size.width, rect.size.height);
+                });
             },
             onresize: move |event: Event<ResizeData>| {
                 let Ok(size) = event.get_border_box_size() else {
                     return;
                 };
-                ws.vp.dom.resized((size.width, size.height));
+                let next = (size.width, size.height);
+                let mut geometry = ws.vp.dom.geometry;
+                if geometry.peek().size != next {
+                    geometry.write().size = next;
+                }
             },
             onscroll: move |event: Event<ScrollData>| {
-                ws.vp
-                    .dom
-                    .scrolled_to((event.scroll_left(), event.scroll_top()));
+                let mut offset = ws.vp.dom.offset;
+                offset.set((event.scroll_left(), event.scroll_top()));
                 let ch = (ws.vp.cell_dims)().height;
                 if ch <= 0.0 {
                     return;
@@ -147,7 +164,13 @@ pub(super) fn WorkspaceTextPane(
                     lines: (ws.vp.sticky_lines)(),
                     cell_height: ch,
                     gutter_chars: gw,
-                    on_pick: move |row: u32| ws.vp.dom.center_row(row, ch),
+                    on_pick: move |row: u32| {
+                        let () = From::from(CenterRow {
+                            dom: ws.vp.dom,
+                            row,
+                            char_height: ch,
+                        });
+                    },
                 }
             }
             div { class: "group/editor relative", style: "height:{spacer}px;",
@@ -201,8 +224,8 @@ pub(super) fn WorkspaceTextPane(
                     for s in (ws.cn.word_spans)().iter() {
                         {
                             let top = s.row as f64 * ch;
-                            let left = gutter + ruler.x_of(s.row, s.start);
-                            let w = ruler.width_between(s.row, s.start, s.end);
+                            let left = gutter + RowX::from((ruler, s.row, s.start)).0;
+                            let w = RowSpanWidth::from((ruler, s.row, s.start, s.end)).0;
                             let style = format!("left:{left}px;top:{top}px;height:{ch}px;width:{w}px;");
                             rsx! {
                                 div {
@@ -216,8 +239,8 @@ pub(super) fn WorkspaceTextPane(
                     for s in (ws.cn.search_spans)().iter() {
                         {
                             let top = s.row as f64 * ch;
-                            let left = gutter + ruler.x_of(s.row, s.start);
-                            let w = ruler.width_between(s.row, s.start, s.end);
+                            let left = gutter + RowX::from((ruler, s.row, s.start)).0;
+                            let w = RowSpanWidth::from((ruler, s.row, s.start, s.end)).0;
                             let style = format!("left:{left}px;top:{top}px;height:{ch}px;width:{w}px;");
                             rsx! {
                                 div {
@@ -231,11 +254,11 @@ pub(super) fn WorkspaceTextPane(
                     for s in (ws.cn.sel)().iter() {
                         {
                             let top = s.row as f64 * ch;
-                            let left = gutter + ruler.x_of(s.row, s.start);
+                            let left = gutter + RowX::from((ruler, s.row, s.start)).0;
                             let style = if s.end == u32::MAX {
                                 format!("left:{left}px;top:{top}px;height:{ch}px;right:0;")
                             } else {
-                                let w = ruler.width_between(s.row, s.start, s.end);
+                                let w = RowSpanWidth::from((ruler, s.row, s.start, s.end)).0;
                                 format!("left:{left}px;top:{top}px;height:{ch}px;width:{w}px;")
                             };
                             rsx! {
@@ -256,7 +279,7 @@ pub(super) fn WorkspaceTextPane(
                     }
                     for extra in (ws.cn.carets)().iter().filter(|c| **c != cur) {
                         {
-                            let ex = gutter + ruler.x_of(extra.row, extra.col);
+                            let ex = gutter + RowX::from((ruler, extra.row, extra.col)).0;
                             let ey = extra.row as f64 * ch;
                             let style = format!(
                                 "left:{ex}px;top:{ey}px;height:{ch}px;width:2px;background-color:currentColor;"
@@ -275,7 +298,8 @@ pub(super) fn WorkspaceTextPane(
                         value: "{ws.typed}",
                         readonly: (ws.doc.read_only)(),
                         onmounted: move |event: Event<MountedData>| {
-                            ws.vp.dom.field_mounted(event.data());
+                            let mut field = ws.vp.dom.field;
+                            field.set(Some(event.data()));
                             if (ws.doc.file_view_mode)() != FileViewMode::Note || !(ws.doc.is_markdown)() {
                                 EditorFocus::FILE.request();
                             }
@@ -336,11 +360,11 @@ pub(super) fn WorkspaceTextPane(
                             for span in &overlay_lines[i].spans {
                                 hovered.push_str(&span.text);
                             }
-                            let hrow = ruler
-                                .row_of_char(h.line, h.col)
+                            let hrow = CharRow::from((ruler, h.line, h.col))
+                                .0
                                 .unwrap_or((ws.vp.first_row)() + i as u32);
                             let top = hrow as f64 * ch + ch;
-                            let left = gutter + ColumnRuler::new(&hovered, cell).x_of_char(h.col);
+                            let left = gutter + CharColumnX::from((hovered.as_str(), cell, h.col)).0;
                             rsx! {
                                 div {
                                     class: "absolute z-30 max-h-64 max-w-2xl overflow-auto rounded-xl bg-foreground/[0.05] px-3 py-2 text-xs leading-snug text-foreground/90 ring-1 ring-inset ring-primary/20 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
@@ -378,25 +402,25 @@ pub(super) fn WorkspaceTextPane(
                             .map(|actions| actions.selected)
                             .unwrap_or_default(),
                         top: cur.row as f64 * ch + ch,
-                        left: gutter + ruler.x_of(cur.row, cur.col),
+                        left: gutter + RowX::from((ruler, cur.row, cur.col)).0,
                     }
                     if let Some(rename) = (ws.lg.rename)().filter(|rename| rename.open) {
                         RenameInput {
-                            top: ruler
-                                .row_of_char(rename.line, rename.col)
+                            top: CharRow::from((ruler, rename.line, rename.col))
+                                .0
                                 .unwrap_or(cur.row) as f64
                                 * ch
                                 + ch,
-                            left: gutter + ruler.x_of_char(rename.line, rename.col),
+                            left: gutter + LineCharX::from((ruler, rename.line, rename.col)).0,
                             rename,
                         }
                     }
                     {
                         comp_open.then(|| {
                             let (cline, cfrom) = comp_anchor;
-                            let crow = ruler.row_of_char(cline, cfrom).unwrap_or(cur.row);
+                            let crow = CharRow::from((ruler, cline, cfrom)).0.unwrap_or(cur.row);
                             let top = crow as f64 * ch + ch;
-                            let left = gutter + ruler.x_of_char(cline, cfrom);
+                            let left = gutter + LineCharX::from((ruler, cline, cfrom)).0;
                             rsx! {
                                 div {
                                     class: "absolute z-40 max-h-56 min-w-48 overflow-auto rounded-lg bg-foreground/[0.06] py-1 text-xs text-foreground/90 ring-1 ring-inset ring-primary/20 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",

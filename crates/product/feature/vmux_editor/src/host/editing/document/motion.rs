@@ -9,7 +9,8 @@ use crate::edit::core::EditCoreItem;
 use crate::edit::ex::ExRange;
 use crate::edit::{EditMode, EditOutcome, Motion, RegisterValue};
 
-pub(crate) struct CaretMoved(pub(crate) (bool, Option<RegisterValue>));
+#[derive(Clone, Copy)]
+pub(crate) struct CaretMoved(pub(crate) bool);
 
 #[derive(Clone, Copy)]
 pub(crate) struct CaretSelected(pub(crate) bool);
@@ -26,7 +27,8 @@ pub(crate) struct RedoApplied(pub(crate) bool);
 #[derive(Clone, Copy)]
 pub(crate) struct UndoTimeApplied(pub(crate) bool);
 
-pub(crate) struct SearchSet(pub(crate) (bool, Option<RegisterValue>));
+#[derive(Clone, Copy)]
+pub(crate) struct SearchSet(pub(crate) bool);
 
 pub(crate) struct WordSearched(pub(crate) (bool, Option<RegisterValue>));
 
@@ -171,7 +173,7 @@ fn on_move(trigger: On<MoveRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET | PREVIEW_ALLOWED | vertical,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| CaretMoved::from((core, motion)).0,
+        op: move |core: &mut EditCoreItem<'_, '_>| (CaretMoved::from((core, motion)).0, None),
     });
 }
 
@@ -251,7 +253,7 @@ fn on_search(trigger: On<SearchRequest>, mut commands: Commands) {
         flags: PREVIEW_ALLOWED | RENDER_CURSOR,
         accepted_text: None,
         op: move |core: &mut EditCoreItem<'_, '_>| {
-            SearchSet::from((core, pattern.clone(), forward)).0
+            (SearchSet::from((core, pattern.clone(), forward)).0, None)
         },
     });
 }

@@ -66,10 +66,54 @@ impl Policy {
         Ok(())
     }
 
-    pub(crate) fn prunable_deps(
-        &self,
-        entries: &[(PathBuf, Metadata)],
-    ) -> Vec<(PathBuf, Metadata)> {
+    #[cfg(test)]
+    pub fn environment() -> Result<Self> {
+        let minimum = env::var("VMUX_BUILD_STORAGE_MIN_GIB").unwrap_or_else(|_| "20".into());
+        let warning = env::var("VMUX_BUILD_STORAGE_WARN_GIB").unwrap_or_else(|_| "50".into());
+        let cache = env::var("VMUX_BUILD_STORAGE_CACHE_GIB").unwrap_or_else(|_| "50".into());
+        let keep = env::var("VMUX_BUILD_STORAGE_LOCAL_KEEP").unwrap_or_else(|_| "3".into());
+        let incremental =
+            env::var("VMUX_BUILD_STORAGE_INCREMENTAL_GIB").unwrap_or_else(|_| "8".into());
+        let deps = env::var("VMUX_BUILD_STORAGE_DEPS_GIB").unwrap_or_else(|_| "16".into());
+        Self::try_from([
+            minimum.as_str(),
+            warning.as_str(),
+            cache.as_str(),
+            keep.as_str(),
+            incremental.as_str(),
+            deps.as_str(),
+        ])
+    }
+}
+
+impl TryFrom<[&str; 6]> for Policy {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(values: [&str; 6]) -> Result<Self> {
+        let minimum = ByteThreshold::try_from(values[0])?.0;
+        let warning = ByteThreshold::try_from(values[1])?.0;
+        let cache_limit = ByteThreshold::try_from(values[2])?.0;
+        let local_keep = values[3].parse()?;
+        let incremental_limit = ByteThreshold::try_from(values[4])?.0;
+        let deps_limit = ByteThreshold::try_from(values[5])?.0;
+        if local_keep < 1 || warning < minimum {
+            return Err("Keep at least one local app and set warning >= minimum".into());
+        }
+        Ok(Self {
+            minimum,
+            warning,
+            cache_limit,
+            incremental_limit,
+            deps_limit,
+            local_keep,
+        })
+    }
+}
+
+pub(crate) struct PrunableDeps(pub(crate) Vec<(PathBuf, Metadata)>);
+
+impl From<&[(PathBuf, Metadata)]> for PrunableDeps {
+    fn from(entries: &[(PathBuf, Metadata)]) -> Self {
         let mut selected = Vec::new();
         for (path, metadata) in entries {
             if path
@@ -80,16 +124,16 @@ impl Policy {
             }
             selected.push((path.clone(), metadata.clone()));
         }
-        selected
+        Self(selected)
     }
+}
 
-    pub(crate) fn stale_deps(
-        &self,
-        entries: &[(PathBuf, Metadata)],
-        usage: u64,
-    ) -> (Vec<(PathBuf, Metadata)>, u64) {
-        if usage <= self.deps_limit {
-            return (Vec::new(), usage);
+pub(crate) struct StaleDeps(pub(crate) Vec<(PathBuf, Metadata)>, pub(crate) u64);
+
+impl From<(&Policy, &[(PathBuf, Metadata)], u64)> for StaleDeps {
+    fn from((policy, entries, usage): (&Policy, &[(PathBuf, Metadata)], u64)) -> Self {
+        if usage <= policy.deps_limit {
+            return Self(Vec::new(), usage);
         }
         let mut by_stem = BTreeMap::new();
         for (path, metadata) in entries {
@@ -144,62 +188,26 @@ impl Policy {
         let mut remaining = usage;
         let mut selected = Vec::new();
         for (_, size, files) in superseded {
-            if remaining <= self.deps_limit {
+            if remaining <= policy.deps_limit {
                 break;
             }
             selected.extend(files);
             remaining = remaining.saturating_sub(size);
         }
-        (selected, remaining)
-    }
-
-    pub(crate) fn is_hashed_artifact(path: &Path) -> bool {
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| HashedArtifact::try_from(name).is_ok())
-    }
-
-    #[cfg(test)]
-    pub fn environment() -> Result<Self> {
-        let minimum = env::var("VMUX_BUILD_STORAGE_MIN_GIB").unwrap_or_else(|_| "20".into());
-        let warning = env::var("VMUX_BUILD_STORAGE_WARN_GIB").unwrap_or_else(|_| "50".into());
-        let cache = env::var("VMUX_BUILD_STORAGE_CACHE_GIB").unwrap_or_else(|_| "50".into());
-        let keep = env::var("VMUX_BUILD_STORAGE_LOCAL_KEEP").unwrap_or_else(|_| "3".into());
-        let incremental =
-            env::var("VMUX_BUILD_STORAGE_INCREMENTAL_GIB").unwrap_or_else(|_| "8".into());
-        let deps = env::var("VMUX_BUILD_STORAGE_DEPS_GIB").unwrap_or_else(|_| "16".into());
-        Self::try_from([
-            minimum.as_str(),
-            warning.as_str(),
-            cache.as_str(),
-            keep.as_str(),
-            incremental.as_str(),
-            deps.as_str(),
-        ])
+        Self(selected, remaining)
     }
 }
 
-impl TryFrom<[&str; 6]> for Policy {
-    type Error = Box<dyn Error + Send + Sync>;
+#[derive(Clone, Copy)]
+pub(crate) struct IsHashedArtifact(pub(crate) bool);
 
-    fn try_from(values: [&str; 6]) -> Result<Self> {
-        let minimum = ByteThreshold::try_from(values[0])?.0;
-        let warning = ByteThreshold::try_from(values[1])?.0;
-        let cache_limit = ByteThreshold::try_from(values[2])?.0;
-        let local_keep = values[3].parse()?;
-        let incremental_limit = ByteThreshold::try_from(values[4])?.0;
-        let deps_limit = ByteThreshold::try_from(values[5])?.0;
-        if local_keep < 1 || warning < minimum {
-            return Err("Keep at least one local app and set warning >= minimum".into());
-        }
-        Ok(Self {
-            minimum,
-            warning,
-            cache_limit,
-            incremental_limit,
-            deps_limit,
-            local_keep,
-        })
+impl From<&Path> for IsHashedArtifact {
+    fn from(path: &Path) -> Self {
+        Self(
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| HashedArtifact::try_from(name).is_ok()),
+        )
     }
 }
 

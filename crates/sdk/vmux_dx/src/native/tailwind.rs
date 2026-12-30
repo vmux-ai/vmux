@@ -1,8 +1,8 @@
 use std::env;
 use std::ffi::OsString;
 
-use super::Native;
 use super::dependencies::TailwindInstaller;
+use super::{Native, NativeEnvPresent, NativeEnvValue};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDirAll, ReadMetadata};
@@ -13,12 +13,12 @@ pub struct NativeTailwind(pub Native);
 
 impl NativeTailwind {
     pub(crate) fn configured(&self) -> Option<OsString> {
-        self.0
-            .env_get("TAILWINDCSS")
+        NativeEnvValue::from((&self.0, "TAILWINDCSS"))
+            .0
             .filter(|value| !value.is_empty())
             .or_else(|| {
-                self.0
-                    .env_get("TAILWINDCSS_BIN")
+                NativeEnvValue::from((&self.0, "TAILWINDCSS_BIN"))
+                    .0
                     .filter(|value| !value.is_empty())
             })
     }
@@ -29,7 +29,7 @@ impl NativeTailwind {
             self.0.env_set("TAILWINDCSS_BIN", binary.clone());
             return Ok(binary);
         }
-        if let Some(path_env) = self.0.env_get("PATH") {
+        if let Some(path_env) = NativeEnvValue::from((&self.0, "PATH")).0 {
             for directory in env::split_paths(&path_env) {
                 let candidate = directory.join("tailwindcss");
                 if ReadMetadata::try_from(candidate.clone()).is_ok_and(|metadata| {
@@ -52,7 +52,7 @@ impl NativeTailwind {
     }
 
     pub fn compile(&self, plan: &TailwindPlan) -> Result<Option<OsString>> {
-        if self.0.env_present("VMUX_SKIP_DX_BUILD") {
+        if NativeEnvPresent::from((&self.0, "VMUX_SKIP_DX_BUILD")).0 {
             return Ok(None);
         }
         let binary = self.prepare()?;

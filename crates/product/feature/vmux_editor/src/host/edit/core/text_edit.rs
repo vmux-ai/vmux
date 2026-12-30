@@ -1,4 +1,5 @@
 use super::history::CheckpointRecorded;
+use super::motion::MotionStep;
 use super::*;
 use crate::host::editing::document::{TextInserted, TextOvertyped, TextPasted, TextReplaced};
 
@@ -61,14 +62,15 @@ struct InsertedText(bool);
 impl From<(&mut EditCoreItem<'_, '_>, &str)> for InsertedText {
     fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
         let _ = CheckpointRecorded::from((&mut *core, Group::Insert));
-        if !core.primary().is_empty() {
-            let r = core.primary().range();
-            core.buf_remove(r.clone());
-            core.set_caret(r.start);
+        let primary = PrimarySelection::from(&*core.carets).0;
+        if !primary.is_empty() {
+            let r = primary.range();
+            let _ = BufferRemoved::from((&mut *core, r.clone()));
+            let _ = CaretSet::from((&mut *core, r.start));
         }
-        let at = core.primary().head;
-        core.buf_insert(at, text);
-        core.set_caret(at + text.chars().count());
+        let at = PrimarySelection::from(&*core.carets).0.head;
+        let _ = BufferInserted::from((&mut *core, at, text));
+        let _ = CaretSet::from((&mut *core, at + text.chars().count()));
         Self(true)
     }
 }
@@ -83,25 +85,29 @@ impl From<(&mut EditCoreItem<'_, '_>, &str)> for TextOvertyped {
     fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
         let _ = CheckpointRecorded::from((&mut *core, Group::Insert));
         for ch in text.chars() {
-            let at = core.primary().head;
-            let line_end = core.resolve_motion(at, Motion::LineEnd);
+            let at = PrimarySelection::from(&*core.carets).0.head;
+            let line_end = {
+                let view = EditCoreReadOnlyItem::from(&*core);
+                MotionStep::from((&view, at, Motion::LineEnd)).0
+            };
+            let slot = CaretMemoryIndex::from(&mut *core.carets).0;
             if at < line_end {
                 let covered = CharAt::from((&core.buffer.rope, at)).0;
-                core.memory().replaced.push(covered);
-                core.buf_remove(at..at + 1);
+                core.carets.memory[slot].replaced.push(covered);
+                let _ = BufferRemoved::from((&mut *core, at..at + 1));
             } else {
-                core.memory().replaced.push(None);
+                core.carets.memory[slot].replaced.push(None);
             }
-            core.buf_insert(at, &ch.to_string());
-            core.set_caret(at + 1);
+            let _ = BufferInserted::from((&mut *core, at, ch.to_string().as_str()));
+            let _ = CaretSet::from((&mut *core, at + 1));
         }
-        Self((true, None))
+        Self(true)
     }
 }
 
 impl From<(&mut EditCoreItem<'_, '_>, &str)> for TextReplaced {
     fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
-        let caret = core.primary().head;
+        let caret = PrimarySelection::from(&*core.carets).0.head;
         let next_caret =
             TranslatedCaret::from((core.buffer.rope.to_string().as_str(), text, caret)).0;
         let _ = CheckpointRecorded::from((&mut *core, Group::Other));
@@ -109,16 +115,16 @@ impl From<(&mut EditCoreItem<'_, '_>, &str)> for TextReplaced {
         core.navigation.marks.clear();
         core.carets.selections.truncate(1);
         core.carets.active = 0;
-        core.set_caret(next_caret);
+        let _ = CaretSet::from((&mut *core, next_caret));
         Self(true)
     }
 }
 
 impl From<(&mut EditCoreItem<'_, '_>, &str)> for TextPasted {
     fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
-        core.break_group();
+        core.transaction.last_group = None;
         let changed = InsertedText::from((&mut *core, text)).0;
-        core.break_group();
+        core.transaction.last_group = None;
         Self(changed)
     }
 }

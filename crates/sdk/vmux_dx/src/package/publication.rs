@@ -608,7 +608,7 @@ mod tests {
         fs::write(fixture.destination.join("app/blocker"), "keep").unwrap();
         fixture.run();
         assert!(fixture.app.world().get::<Failed>(fixture.request).is_some());
-        assert!(fixture.staging.retention().load(Ordering::Acquire));
+        assert!(Arc::<AtomicBool>::from(fixture.staging.as_ref()).load(Ordering::Acquire));
         assert_eq!(
             fs::read_to_string(fixture.staging.path().join(".previous-0")).unwrap(),
             "old app"

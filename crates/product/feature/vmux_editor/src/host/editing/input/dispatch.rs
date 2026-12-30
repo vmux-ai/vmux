@@ -8,6 +8,7 @@ use vmux_feature::command::CommandInvocation;
 use super::syntax::ParsedFixtureRequest;
 use super::syntax::{CommandBatch, ExInputRequest, KeyInputRequest};
 use crate::edit::command::{HandlesModeTransition, PreviewAllowed};
+use crate::edit::core::{CaretCursorPos, PrimarySelection};
 use crate::edit::document::Revision;
 use crate::edit::ex::ExLineEdits;
 use crate::edit::{EditCommand, EditCore};
@@ -118,7 +119,10 @@ fn decode_key(
         && let Some(blocks) =
             cache.and_then(|c| c.parsed_note.as_ref().map(|note| note.blocks.as_slice()))
     {
-        let _ = CommandBatch::from((&mut decoded, blocks, core.cursor_pos().line));
+        let line = CaretCursorPos::from((&*core.buffer, PrimarySelection::from(&*core.carets).0))
+            .0
+            .line;
+        let _ = CommandBatch::from((&mut decoded, blocks, line));
     }
     if read_only
         && decoded

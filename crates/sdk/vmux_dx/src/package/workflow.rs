@@ -183,19 +183,28 @@ pub(super) enum Stage {
 #[derive(Component)]
 pub(super) struct CefVersion(pub(super) String);
 
-impl CefVersion {
-    pub(super) fn from_manifest(bytes: &[u8]) -> Option<Self> {
-        let text = str::from_utf8(bytes).ok()?;
-        let table = text.parse::<toml::Table>().ok()?;
-        let mut parts = table.get("cef_version")?.as_str()?.split('.');
-        let major = parts.next()?.parse::<u64>().ok()?;
-        let minor = parts.next()?.parse::<u64>().ok()?;
-        let patch = parts.next()?.parse::<u64>().ok()?;
+impl TryFrom<&[u8]> for CefVersion {
+    type Error = ();
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
+        let text = str::from_utf8(bytes).map_err(|_| ())?;
+        let table = text.parse::<toml::Table>().map_err(|_| ())?;
+        let mut parts = table
+            .get("cef_version")
+            .and_then(toml::Value::as_str)
+            .ok_or(())?
+            .split('.');
+        let major = parts.next().ok_or(())?.parse::<u64>().map_err(|_| ())?;
+        let minor = parts.next().ok_or(())?.parse::<u64>().map_err(|_| ())?;
+        let patch = parts.next().ok_or(())?.parse::<u64>().map_err(|_| ())?;
         if parts.next().is_some() {
-            return None;
+            return Err(());
         }
-        let compatibility = major.checked_mul(10)?.checked_add(minor)?;
-        Some(Self(format!("{compatibility}.0.{patch}")))
+        let compatibility = major
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(minor))
+            .ok_or(())?;
+        Ok(Self(format!("{compatibility}.0.{patch}")))
     }
 }
 

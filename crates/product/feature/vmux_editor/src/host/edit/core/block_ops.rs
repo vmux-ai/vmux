@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use super::history::CheckpointRecorded;
+use super::ranges::LineShift;
 use super::text_edit::TransformedCase;
 use super::*;
 use crate::edit::register::{RegisterDelete, RegisterYank};
@@ -37,7 +38,7 @@ impl
             Operator::Yank => {
                 let _ = RegisterYank::from((&mut *core.registers, register, value.clone()));
                 core.mode.value = EditMode::Normal;
-                core.set_caret(caret);
+                let _ = CaretSet::from((&mut *core, caret));
                 (false, Some(value))
             }
             Operator::Delete | Operator::Change => {
@@ -45,7 +46,7 @@ impl
                 let _ = CheckpointRecorded::from((&mut *core, Group::Other));
                 for row in rows.iter().rev() {
                     if !row.is_empty() {
-                        core.buf_remove(row.clone());
+                        let _ = BufferRemoved::from((&mut *core, row.clone()));
                     }
                 }
                 let caret_pos = caret.min(CharLen::from(&core.buffer.rope).0);
@@ -59,7 +60,7 @@ impl
                 } else {
                     EditMode::Normal
                 };
-                core.set_caret(caret_pos);
+                let _ = CaretSet::from((&mut *core, caret_pos));
                 (true, Some(value))
             }
             Operator::Upper | Operator::Lower | Operator::ToggleCase => {
@@ -70,18 +71,18 @@ impl
                     }
                     let src: String = RopeSlice::from((&core.buffer.rope, row.clone())).to_string();
                     let out = TransformedCase::from((src.as_str(), operator)).0;
-                    core.buf_remove(row.clone());
-                    core.buf_insert(row.start, &out);
+                    let _ = BufferRemoved::from((&mut *core, row.clone()));
+                    let _ = BufferInserted::from((&mut *core, row.start, out.as_str()));
                 }
                 core.mode.value = EditMode::Normal;
-                core.set_caret(caret);
+                let _ = CaretSet::from((&mut *core, caret));
                 (true, None)
             }
             Operator::Indent | Operator::Outdent => {
                 let span = rows.first().map(|r| r.start).unwrap_or_default()
                     ..rows.last().map(|r| r.end).unwrap_or_default();
                 core.mode.value = EditMode::Normal;
-                super::ranges::LineShift::from((core, operator, span)).0
+                LineShift::from((core, operator, span)).0
             }
         })
     }

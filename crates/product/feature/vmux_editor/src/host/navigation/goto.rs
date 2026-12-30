@@ -13,6 +13,7 @@ use vmux_ecs::time::Deadline;
 use super::{FileVisit, Navigated, PendingGoto, Resume};
 use crate::edit::Selection;
 use crate::host::edit::buffer::{BufferCoords, BufferOffset};
+use crate::host::edit::core::CaretSet;
 use crate::host::editor::{
     Edit, EditorBundle, FileDocumentRevision, FileNavigateRequest, FilePathReplaced, FileView,
     FileViewPath,
@@ -329,7 +330,7 @@ fn apply(
                 BufferCoords(line, character_column as usize),
             ))
             .0;
-            edit.core.set_caret(caret);
+            let _ = CaretSet::from((&mut edit.core, caret));
             if let Some(top) = AutoscrollTarget::from((&*viewport, &mut edit)).0
                 && let Some(scroll) = ViewportScrollDelta::from((&mut *viewport, top)).0
                 && browsers.can_emit_to(&goto.entity)
@@ -369,7 +370,7 @@ fn apply_pending(
         let lsp_line = LspLine::new(line_text);
         let start = lsp_line.char_col(pending.utf16_col) as usize;
         let caret = BufferOffset::from((&edit.core.buffer, BufferCoords(line, start))).0;
-        edit.core.set_caret(caret);
+        let _ = CaretSet::from((&mut edit.core, caret));
         if let Some(top) = AutoscrollTarget::from((&*viewport, &mut edit)).0
             && let Some(scroll) = ViewportScrollDelta::from((&mut *viewport, top)).0
             && browsers.can_emit_to(&entity)

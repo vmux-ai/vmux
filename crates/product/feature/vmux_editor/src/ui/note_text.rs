@@ -4,7 +4,7 @@ pub(super) use vmux_markdown::{
     InlineSpanKind as NoteInlineKind, InlineSpanNode as NoteInlineNode,
 };
 
-use crate::text::DisplayCells;
+use crate::text::{CellCharIndex, CharCells};
 
 #[derive(Clone, Copy)]
 pub(super) struct NoteCellPosition<'a>(pub(super) &'a str, pub(super) u32, pub(super) u32);
@@ -28,7 +28,7 @@ impl From<NoteCellPosition<'_>> for (u32, u32) {
             .unwrap_or_default();
         let mut cells = 0;
         for character in text.chars().take(column as usize) {
-            cells += DisplayCells::width_of(character);
+            cells += CharCells::from(character).0;
         }
         (line, cells)
     }
@@ -45,26 +45,12 @@ impl From<NoteRenderedPosition<'_>> for (u32, u32) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct NoteText<'a> {
-    source: &'a str,
-}
+pub(super) struct NoteCharOffset(pub(super) u32);
 
-impl<'a> NoteText<'a> {
-    pub(super) fn new(source: &'a str) -> Self {
-        Self { source }
-    }
-
-    pub(super) fn list_marker_prefix_len(line: &str) -> Option<(usize, usize)> {
-        InlineSource::list_marker_prefix_len(line)
-    }
-
-    pub(super) fn inline_nodes(self, heading_level: Option<u8>) -> Vec<NoteInlineNode> {
-        InlineSource::new(self.source).parse_nodes(heading_level)
-    }
-
-    pub(super) fn offset(self, start_line: u32, line: u32, col: u32) -> u32 {
+impl From<(&str, u32, u32, u32)> for NoteCharOffset {
+    fn from((source, start_line, line, col): (&str, u32, u32, u32)) -> Self {
         let target = line.saturating_sub(start_line) as usize;
-        let lines = self.source.split('\n').collect::<Vec<_>>();
+        let lines = source.split('\n').collect::<Vec<_>>();
         let before = lines
             .iter()
             .take(target.min(lines.len()))
@@ -73,15 +59,15 @@ impl<'a> NoteText<'a> {
         let length = lines
             .get(target)
             .map_or(0, |line| line.chars().count() as u32);
-        before + col.min(length)
+        Self(before + col.min(length))
     }
+}
 
-    pub(super) fn selection_ranges(
-        self,
-        start_line: u32,
-        selections: &[SelSpan],
-    ) -> Vec<(u32, u32)> {
-        let lines = self.source.split('\n').collect::<Vec<_>>();
+pub(super) struct NoteSelectionRanges(pub(super) Vec<(u32, u32)>);
+
+impl From<(&str, u32, &[SelSpan])> for NoteSelectionRanges {
+    fn from((source, start_line, selections): (&str, u32, &[SelSpan])) -> Self {
+        let lines = source.split('\n').collect::<Vec<_>>();
         let mut ranges = Vec::new();
         for selection in selections {
             if selection.line < start_line || (selection.line - start_line) as usize >= lines.len()
@@ -89,21 +75,20 @@ impl<'a> NoteText<'a> {
                 continue;
             }
             let line_text = lines[(selection.line - start_line) as usize];
-            let cells = DisplayCells::from(line_text);
-            let start_col = cells.char_at(selection.start) as u32;
-            let start = self.offset(start_line, selection.line, start_col);
+            let start_col = CellCharIndex::from((line_text, selection.start)).0 as u32;
+            let start = NoteCharOffset::from((source, start_line, selection.line, start_col)).0;
             let end_col = if selection.end == u32::MAX {
                 line_text.chars().count() as u32
             } else {
-                cells.char_at(selection.end) as u32
+                CellCharIndex::from((line_text, selection.end)).0 as u32
             };
-            let end = self.offset(start_line, selection.line, end_col);
+            let end = NoteCharOffset::from((source, start_line, selection.line, end_col)).0;
             let (low, high) = (start.min(end), start.max(end));
             if low < high {
                 ranges.push((low, high));
             }
         }
-        ranges
+        Self(ranges)
     }
 }
 
@@ -136,47 +121,47 @@ mod tests {
         );
     }
 
-    impl<'a> NoteText<'a> {
-        fn live_preview(source: &'a str, caret: u32) -> String {
-            let chars = source.chars().collect::<Vec<_>>();
-            let nodes = Self::new(source).inline_nodes(None);
-            let mut output = String::new();
-            Self::append_live_nodes(&chars, &nodes, caret, &mut output);
-            output
-        }
+    fn live_preview(source: &str, caret: u32) -> String {
+        let chars = source.chars().collect::<Vec<_>>();
+        let nodes = InlineSource::new(source).parse_nodes(None);
+        let mut output = String::new();
+        append_live_nodes(&chars, &nodes, caret, &mut output);
+        output
+    }
 
-        fn append_live_nodes(
-            source: &[char],
-            nodes: &[NoteInlineNode],
-            caret: u32,
-            output: &mut String,
-        ) {
-            for node in nodes {
-                match node {
-                    NoteInlineNode::Text { start, end } => {
-                        output.extend(source[*start as usize..*end as usize].iter().map(
-                            |character| match *character == '\n' {
+    fn append_live_nodes(
+        source: &[char],
+        nodes: &[NoteInlineNode],
+        caret: u32,
+        output: &mut String,
+    ) {
+        for node in nodes {
+            match node {
+                NoteInlineNode::Text { start, end } => {
+                    output.extend(
+                        source[*start as usize..*end as usize]
+                            .iter()
+                            .map(|character| match *character == '\n' {
                                 true => ' ',
                                 false => *character,
-                            },
-                        ));
+                            }),
+                    );
+                }
+                NoteInlineNode::Syntax {
+                    start,
+                    prefix_end,
+                    suffix_start,
+                    end,
+                    children,
+                    ..
+                } => {
+                    let reveal = *start <= caret && caret <= *end;
+                    if reveal {
+                        output.extend(source[*start as usize..*prefix_end as usize].iter());
                     }
-                    NoteInlineNode::Syntax {
-                        start,
-                        prefix_end,
-                        suffix_start,
-                        end,
-                        children,
-                        ..
-                    } => {
-                        let reveal = *start <= caret && caret <= *end;
-                        if reveal {
-                            output.extend(source[*start as usize..*prefix_end as usize].iter());
-                        }
-                        Self::append_live_nodes(source, children, caret, output);
-                        if reveal {
-                            output.extend(source[*suffix_start as usize..*end as usize].iter());
-                        }
+                    append_live_nodes(source, children, caret, output);
+                    if reveal {
+                        output.extend(source[*suffix_start as usize..*end as usize].iter());
                     }
                 }
             }
@@ -185,45 +170,41 @@ mod tests {
 
     #[test]
     fn list_prefix_excludes_marker_and_task_checkbox() {
-        assert_eq!(NoteText::list_marker_prefix_len("- item"), Some((0, 2)));
-        assert_eq!(NoteText::list_marker_prefix_len("  12. item"), Some((2, 6)));
-        assert_eq!(NoteText::list_marker_prefix_len("- [ ] task"), Some((0, 6)));
+        assert_eq!(InlineSource::list_marker_prefix_len("- item"), Some((0, 2)));
         assert_eq!(
-            NoteText::list_marker_prefix_len("  * [x] done"),
+            InlineSource::list_marker_prefix_len("  12. item"),
+            Some((2, 6))
+        );
+        assert_eq!(
+            InlineSource::list_marker_prefix_len("- [ ] task"),
+            Some((0, 6))
+        );
+        assert_eq!(
+            InlineSource::list_marker_prefix_len("  * [x] done"),
             Some((2, 8))
         );
-        assert_eq!(NoteText::list_marker_prefix_len("paragraph"), None);
+        assert_eq!(InlineSource::list_marker_prefix_len("paragraph"), None);
     }
 
     #[test]
     fn live_preview_preserves_paragraph_flow() {
         let source = "first line\nsecond line\nthird line";
-        let text = NoteText::new(source);
-        assert_eq!(
-            NoteText::live_preview(source, 4),
-            "first line second line third line"
-        );
-        assert_eq!(text.offset(5, 7, 3), 26);
+        assert_eq!(live_preview(source, 4), "first line second line third line");
+        assert_eq!(NoteCharOffset::from((source, 5, 7, 3)).0, 26);
         assert_eq!(<(u32, u32)>::from(NoteCellPosition(source, 5, 26)), (7, 3));
     }
 
     #[test]
     fn live_preview_reveals_only_active_inline_syntax() {
         let source = "plain `code` and **bold** with [link](https://vmux.ai)";
+        assert_eq!(live_preview(source, 2), "plain code and bold with link");
+        assert_eq!(live_preview(source, 8), "plain `code` and bold with link");
         assert_eq!(
-            NoteText::live_preview(source, 2),
-            "plain code and bold with link"
-        );
-        assert_eq!(
-            NoteText::live_preview(source, 8),
-            "plain `code` and bold with link"
-        );
-        assert_eq!(
-            NoteText::live_preview(source, 20),
+            live_preview(source, 20),
             "plain code and **bold** with link"
         );
         assert_eq!(
-            NoteText::live_preview(source, 35),
+            live_preview(source, 35),
             "plain code and bold with [link](https://vmux.ai)"
         );
     }
@@ -231,9 +212,9 @@ mod tests {
     #[test]
     fn live_preview_uses_wiki_link_label() {
         let source = "See [[projects/vmux|vmux project]] now";
-        assert_eq!(NoteText::live_preview(source, 1), "See vmux project now");
+        assert_eq!(live_preview(source, 1), "See vmux project now");
         assert_eq!(
-            NoteText::live_preview(source, 10),
+            live_preview(source, 10),
             "See [[projects/vmux|vmux project]] now"
         );
     }

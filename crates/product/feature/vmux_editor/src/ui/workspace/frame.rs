@@ -14,6 +14,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use super::Mode;
+use super::ToggleButtonClass;
 use super::config_pane::EditorViewModeToggle;
 use super::model::WorkspaceState;
 use crate::ui::address::EditorAddress;
@@ -88,7 +89,7 @@ fn DirectoryBoardToggle(board_mode: bool) -> Element {
         div { class: "flex shrink-0 items-center gap-0.5 text-[10px] font-medium",
             button {
                 r#type: "button",
-                class: Mode::button_class(!board_mode),
+                class: <&str>::from(ToggleButtonClass(!board_mode)),
                 onclick: move |_| {
                     let _ = send(&vmux_api::knowledge::KnowledgeBoardToggleRequest { board_mode: false });
                 },
@@ -96,7 +97,7 @@ fn DirectoryBoardToggle(board_mode: bool) -> Element {
             }
             button {
                 r#type: "button",
-                class: Mode::button_class(board_mode),
+                class: <&str>::from(ToggleButtonClass(board_mode)),
                 onclick: move |_| {
                     let _ = send(&vmux_api::knowledge::KnowledgeBoardToggleRequest { board_mode: true });
                 },
@@ -139,14 +140,14 @@ fn EditorKeymapToggle(keymap: KeymapKind) -> Element {
             class: "flex shrink-0 items-center gap-0.5 text-[10px] font-medium",
             title: translate("schema-keymap"),
             button {
-                class: Mode::button_class(keymap == KeymapKind::Vscode),
+                class: <&str>::from(ToggleButtonClass(keymap == KeymapKind::Vscode)),
                 onclick: move |_| {
                     let _ = send(&FileKeymapSet { keymap: KeymapKind::Vscode });
                 },
                 {translate("editor-keymap-standard")}
             }
             button {
-                class: Mode::button_class(keymap == KeymapKind::Vim),
+                class: <&str>::from(ToggleButtonClass(keymap == KeymapKind::Vim)),
                 onclick: move |_| {
                     let _ = send(&FileKeymapSet { keymap: KeymapKind::Vim });
                 },
@@ -410,26 +411,30 @@ pub(super) fn WorkspaceNotices() -> Element {
 #[component]
 pub(super) fn WorkspaceFooter() -> Element {
     let ws = use_context::<WorkspaceState>();
-    let status_scope = FileStatusScope::new(
-        (ws.doc.mode)(),
-        (ws.doc.file_view_mode)(),
-        (ws.doc.is_markdown)(),
-        (ws.lg.git_has_diff)(),
-    );
-    let status_caret = match status_scope.reading_note() {
+    let status_scope = FileStatusScope {
+        mode: (ws.doc.mode)(),
+        view: (ws.doc.file_view_mode)(),
+        markdown: (ws.doc.is_markdown)(),
+        has_diff: (ws.lg.git_has_diff)(),
+    };
+    let reading_note = status_scope.mode == Mode::Text
+        && status_scope.view == FileViewMode::Note
+        && status_scope.markdown;
+    let shows_anything = status_scope.mode == Mode::Text;
+    let status_caret = match reading_note {
         true => (ws.cn.source_cursor)(),
         false => (ws.cn.cursor)(),
     };
     rsx! {
         GitFooter {
             git_state: ws.lg.git_state,
-            always_visible: status_scope.shows_anything(),
+            always_visible: shows_anything,
             leading: rsx! {
                 if (ws.doc.mode)() == Mode::Text && (ws.cn.keymap)() == KeymapKind::Vim {
                     VimStatus { label: (ws.cn.ed_label)() }
                 }
             },
-            if !status_scope.reading_note() {
+            if !reading_note {
                 {
                     (ws.lg.lsp_status)().and_then(|s| (s.state != LspServerState::Ready).then_some(s)).map(|s| {
                         let (dot, label) = match s.state {
@@ -460,7 +465,7 @@ pub(super) fn WorkspaceFooter() -> Element {
                     })
                 }
             }
-            if status_scope.shows_anything() {
+            if shows_anything {
                 FileStatusInfo {
                     scope: status_scope,
                     line: status_caret.line + 1,

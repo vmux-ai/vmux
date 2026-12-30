@@ -11,11 +11,12 @@ impl From<(&mut EditCoreItem<'_, '_>, Restored)> for HistoryRestored {
         core.buffer.rope = state.rope;
         core.carets.selections = state.selections;
         core.carets.active = 0;
-        core.memory().replaced.clear();
+        let slot = CaretMemoryIndex::from(&mut *core.carets).0;
+        core.carets.memory[slot].replaced.clear();
         core.revision.current = state.rev;
         core.search.cache = None;
         core.revision.dirty = core.revision.saved != Some(core.revision.current);
-        core.break_group();
+        core.transaction.last_group = None;
         let len = CharLen::from(&core.buffer.rope).0;
         for mark in core.navigation.marks.values_mut() {
             *mark = (*mark).min(len);
@@ -40,7 +41,7 @@ impl From<(&mut EditCoreItem<'_, '_>, Group)> for CheckpointRecorded {
         }
         core.transaction.last_group = Some(group);
         let _ = RevisionChanged::from(&mut *core.revision);
-        let at = core.primary().head;
+        let at = PrimarySelection::from(&*core.carets).0.head;
         let _ = super::marks::ChangeRecorded::from((&mut *core.navigation, at));
         Self
     }

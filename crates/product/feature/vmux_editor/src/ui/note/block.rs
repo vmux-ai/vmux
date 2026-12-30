@@ -3,17 +3,23 @@ use std::collections::HashMap;
 use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
 use vmux_api::editor::{CursorPos, KeymapKind, SelSpan};
-use vmux_contract::event::{CompletionItem, FilePanelPick, NoteBlock, NoteBlockKind};
+use vmux_contract::event::{
+    CompletionItem, FileNoteEditRequest, FilePanelPick, NoteBlock, NoteBlockKind,
+};
 use vmux_git::event::GitLineStatus;
+use vmux_markdown::InlineSource;
 use vmux_ui::diff::DiffTone;
 use vmux_ui::dom::DomSelection;
 use vmux_ui::hooks::send;
 
 use super::inline::{NoteCaret, NoteInlineNodes, RenderedNoteBlock};
-use super::{NoteCursor, NoteSourceChunk};
-use crate::text::DisplayCells;
-use crate::ui::markdown::{CaretStyle, ListEditLine, ListLineHit, NoteLineChunk};
-use crate::ui::note_text::NoteText;
+use super::{
+    BlockPlacement, ListPlacement, NoteBlockDiffMarker, NoteCursor, NoteEditBlockClass,
+    NotePointerLine, RenderedPlacement, SourcePlacement,
+};
+use crate::text::CellCharIndex;
+use crate::ui::markdown::{CaretStyle, ListEditLine, ListLineHit, NoteLineChunks};
+use crate::ui::note_text::{NoteCharOffset, NoteSelectionRanges};
 use crate::ui::text_style::GitLineTone;
 
 #[component]
@@ -32,7 +38,12 @@ pub(in crate::ui) fn NoteBlockView(
     comp_filtered: Vec<CompletionItem>,
     comp_sel_clamped: usize,
 ) -> Element {
-    use_drop(move || note_cursor.unmounted(index));
+    use_drop(move || {
+        let mut mounted = note_cursor.mounted;
+        if let Ok(mut elements) = mounted.try_write() {
+            elements.remove(&index);
+        }
+    });
     let Some(note_block) = note_blocks.read().get(index).cloned() else {
         return rsx! {};
     };
@@ -47,7 +58,7 @@ pub(in crate::ui) fn NoteBlockView(
         Vec::new()
     };
     let active_edit_line = if editing {
-        note_cursor.edit_line().unwrap_or(current.line)
+        (note_cursor.edit_line)().unwrap_or(current.line)
     } else {
         0
     };
@@ -58,9 +69,9 @@ pub(in crate::ui) fn NoteBlockView(
     );
     let start = note_block.start_line;
     let end = note_block.end_line;
-    let note_diff_marker_class =
-        NoteSourceChunk::note_block_diff_marker(&diff_markers.read(), start, end)
-            .map(|marker| DiffTone::from(GitLineTone(marker)).marker_class());
+    let note_diff_marker_class = NoteBlockDiffMarker::from((&*diff_markers.read(), start, end))
+        .0
+        .map(|marker| DiffTone::from(GitLineTone(marker)).marker_class());
     let source = note_block.source.clone();
     let pointer_source = source.clone();
     let live_pointer_source = source.clone();
@@ -77,7 +88,7 @@ pub(in crate::ui) fn NoteBlockView(
             .lines()
             .nth(active_edit_line.saturating_sub(start) as usize)
             .unwrap_or_default();
-        let prefix = NoteText::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix);
+        let prefix = InlineSource::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix);
         vec![(
             active_edit_line,
             raw.chars().skip(prefix).collect::<String>(),
@@ -92,47 +103,49 @@ pub(in crate::ui) fn NoteBlockView(
             .map(|(offset, raw)| (start + offset as u32, raw.to_string(), 0))
             .collect::<Vec<_>>()
     };
-    let edit_class = NoteSourceChunk::note_edit_block_class(&note_block.block);
+    let edit_class = NoteEditBlockClass::from(&note_block.block).0;
     let heading_level = match &note_block.block {
         NoteBlockKind::Heading { level, .. } => Some(*level),
         _ => None,
     };
     let (live_nodes, live_source, live_caret, live_selections) = if editing && is_live_inline {
         (
-            NoteText::new(&source).inline_nodes(heading_level),
+            InlineSource::new(&source).parse_nodes(heading_level),
             source.chars().collect::<Vec<_>>(),
-            NoteText::new(&source).offset(start, current.line, current.char_col),
-            NoteText::new(&source).selection_ranges(start, &selections),
+            NoteCharOffset::from((source.as_str(), start, current.line, current.char_col)).0,
+            NoteSelectionRanges::from((source.as_str(), start, selections.as_slice())).0,
         )
     } else {
         (Vec::new(), Vec::new(), 0, Vec::new())
     };
-    let caret_width_class = CaretStyle(keymap).width();
+    let caret_width_class = <&str>::from(CaretStyle(keymap));
     let caret_class = CaretStyle::BAR;
     let line_chunks = |line: u32, raw: &str, prefix: u32| {
         let full_line = source
             .lines()
             .nth(line.saturating_sub(start) as usize)
             .unwrap_or(raw);
-        let cells = DisplayCells::from(full_line);
         let selection = selections
             .iter()
             .find(|selection| selection.line == line)
             .map(|selection| SelSpan {
                 line: selection.line,
                 row: selection.row,
-                start: (cells.char_at(selection.start) as u32).saturating_sub(prefix),
+                start: (CellCharIndex::from((full_line, selection.start)).0 as u32)
+                    .saturating_sub(prefix),
                 end: if selection.end == u32::MAX {
                     u32::MAX
                 } else {
-                    (cells.char_at(selection.end) as u32).saturating_sub(prefix)
+                    (CellCharIndex::from((full_line, selection.end)).0 as u32)
+                        .saturating_sub(prefix)
                 },
             });
-        NoteLineChunk::split(
+        NoteLineChunks::from((
             raw,
             (line == current.line).then_some(current.char_col.saturating_sub(prefix)),
             selection,
-        )
+        ))
+        .0
     };
     let list_edit = match edit_lines.first() {
         Some((line, raw, prefix)) if is_list => Some(ListEditLine {
@@ -150,7 +163,7 @@ pub(in crate::ui) fn NoteBlockView(
             .nth(line.saturating_sub(start) as usize)
             .unwrap_or_default();
         if is_list {
-            NoteText::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
+            InlineSource::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
         } else {
             0
         }
@@ -166,21 +179,22 @@ pub(in crate::ui) fn NoteBlockView(
                     .nth(line.saturating_sub(block.start_line) as usize)
                     .unwrap_or_default();
                 let prefix = if matches!(block.block, NoteBlockKind::List { .. }) {
-                    NoteText::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
+                    InlineSource::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
                 } else {
                     0
                 };
                 (raw.to_string(), prefix)
             },
         );
-        super::NoteSourcePlacement(note_cursor).place(
-            format!("note-line-{line}"),
+        let () = From::from(SourcePlacement {
+            cursor: note_cursor,
+            element_id: format!("note-line-{line}"),
             line,
-            line_source,
+            source: line_source,
             prefix,
             at,
             extend,
-        );
+        });
     });
 
     rsx! {
@@ -189,7 +203,10 @@ pub(in crate::ui) fn NoteBlockView(
             "data-note-block": "{index}",
             "data-vmux-scroll-section": matches!(note_block.block, NoteBlockKind::Heading { .. }).then(|| start.to_string()),
             class: "relative flow-root w-full cursor-text",
-            onmounted: move |event: Event<MountedData>| note_cursor.mounted(index, event.data()),
+            onmounted: move |event: Event<MountedData>| {
+                let mut mounted = note_cursor.mounted;
+                mounted.write().insert(index, event.data());
+            },
             onresize: move |event: Event<ResizeData>| {
                 if let Ok(size) = event.get_border_box_size() {
                     block_height.set(size.height);
@@ -198,8 +215,14 @@ pub(in crate::ui) fn NoteBlockView(
             onclick: move |event: Event<MouseData>| {
                 event.stop_propagation();
                 if editing && is_live_inline {
-                    note_cursor.edit();
-                    note_cursor.place_block(index, start, live_pointer_source.clone(), event.client_coordinates());
+                    let _ = send(&FileNoteEditRequest);
+                    let () = From::from(BlockPlacement {
+                        cursor: note_cursor,
+                        index,
+                        start_line: start,
+                        source: live_pointer_source.clone(),
+                        at: event.client_coordinates(),
+                    });
                     return;
                 }
                 if DomSelection::in_document() {
@@ -207,25 +230,38 @@ pub(in crate::ui) fn NoteBlockView(
                 }
                 let at = event.client_coordinates();
                 if !editing {
-                    note_cursor.place_rendered(index, start, pointer_source.clone(), at, event.modifiers().shift());
+                    let () = From::from(RenderedPlacement {
+                        cursor: note_cursor,
+                        index,
+                        start,
+                        source: pointer_source.clone(),
+                        at,
+                        extend: event.modifiers().shift(),
+                    });
                     return;
                 }
-                let line = NoteSourceChunk::note_pointer_line(
+                let line = NotePointerLine::from((
                     event.element_coordinates(),
                     block_height(),
                     start,
                     end,
                     &pointer_block,
                     list_hit(),
-                );
-                note_cursor.edit();
+                ))
+                .0;
+                let _ = send(&FileNoteEditRequest);
                 if is_list && line != active_edit_line {
                     let source = pointer_source
                         .lines()
                         .nth(line.saturating_sub(start) as usize)
                         .unwrap_or_default()
                         .to_string();
-                    note_cursor.place_list( line, source, at);
+                    let () = From::from(ListPlacement {
+                        cursor: note_cursor,
+                        line,
+                        source,
+                        at,
+                    });
                     return;
                 }
                 let line_source = pointer_source
@@ -233,14 +269,15 @@ pub(in crate::ui) fn NoteBlockView(
                     .nth(line.saturating_sub(start) as usize)
                     .unwrap_or_default()
                     .to_string();
-                super::NoteSourcePlacement(note_cursor).place(
-                    format!("note-line-{line}"),
+                let () = From::from(SourcePlacement {
+                    cursor: note_cursor,
+                    element_id: format!("note-line-{line}"),
                     line,
-                    line_source,
-                    marker_prefix(&pointer_source, line),
+                    source: line_source,
+                    prefix: marker_prefix(&pointer_source, line),
                     at,
-                    false,
-                );
+                    extend: false,
+                });
             },
             if let Some(marker_class) = note_diff_marker_class {
                 span {
@@ -271,12 +308,13 @@ pub(in crate::ui) fn NoteBlockView(
                                 event.stop_propagation();
                                 event.prevent_default();
                                 note_dragging.set(true);
-                                note_cursor.place_block(
+                                let () = From::from(BlockPlacement {
+                                    cursor: note_cursor,
                                     index,
-                                    start,
-                                    live_down_source.clone(),
-                                    event.client_coordinates(),
-                                );
+                                    start_line: start,
+                                    source: live_down_source.clone(),
+                                    at: event.client_coordinates(),
+                                });
                             },
                             onmousedown: move |event: Event<MouseData>| {
                                 event.stop_propagation();
