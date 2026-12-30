@@ -1,11 +1,11 @@
 use std::borrow::Cow;
 
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 
 #[derive(Clone)]
 pub struct FocusClaim {
-    element_id: Cow<'static, str>,
-    caret: Caret,
+    pub element_id: Cow<'static, str>,
+    pub caret: Caret,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,17 +22,12 @@ impl FocusClaim {
         }
     }
 
-    pub fn caret_at_end(mut self) -> Self {
-        self.caret = Caret::ToEnd;
-        self
-    }
-
     pub fn request(self) {
-        HostBinding::emit_effect(HostEffect::Focus {
+        let _ = bool::from(HostEffect::Focus {
             element: self.element_id.to_string(),
         });
         if self.caret == Caret::ToEnd {
-            HostBinding::emit_effect(HostEffect::CaretToEnd {
+            let _ = bool::from(HostEffect::CaretToEnd {
                 element: self.element_id.into_owned(),
             });
         }

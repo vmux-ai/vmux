@@ -36,9 +36,8 @@ impl TuiModals<'_, '_> {
                 if path.ends_with(".color_scheme")
                     && let Some(preset) = value.as_str().and_then(ThemePreset::parse)
                 {
-                    display.theme = preset;
-                    display.explicit_theme = true;
-                    let _ = ThemeStore::save(preset);
+                    (display.theme, display.explicit_theme) = (preset, true);
+                    let _ = <()>::try_from(ThemeStore::from(preset));
                 } else if path == "appearance.mode" {
                     display.explicit_theme = false;
                 }
@@ -59,10 +58,8 @@ impl TuiModals<'_, '_> {
                 payload: SettingsFilterRequest { query },
             }),
             SettingsMutation::OpenPathPicker { path, current } => {
-                let start =
-                    SettingPickerStart::from((current.as_str(), boot.cwd.as_path(), projection)).0;
                 self.commands.spawn(FileNavigator::from((
-                    start,
+                    SettingPickerStart::from((current.as_str(), boot.cwd.as_path(), projection)).0,
                     NavigatorMode::PickSettingPath { setting_path: path },
                 )));
             }

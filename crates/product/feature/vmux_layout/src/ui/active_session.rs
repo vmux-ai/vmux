@@ -12,7 +12,7 @@ use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::dropdown::{DropdownPlacement, DropdownPopup};
 use vmux_ui::components::project_picker::ProjectSelectPopup;
 use vmux_ui::components::sheet::SheetSelectorRow;
-use vmux_ui::hooks::{send, use_optimistic_map};
+use vmux_ui::hooks::{OptimisticMap, Pending, send, use_optimistic_map};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -217,12 +217,16 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
         branch_key.clone(),
         current_branch.clone(),
     )]));
-    let selected_project = optimistic_project.value(&project_key, &root);
+    let selected_project = Pending::try_from((optimistic_project, &project_key))
+        .map(|pending| pending.expected)
+        .unwrap_or_else(|()| root.clone());
     let selected_path = selected_project.path.clone();
     let selected_identity = selected_project.identity_seed().to_string();
     let selected_label = selected_project.label.clone();
     let selected_display_path = selected_project.display_path.clone();
-    let selected_branch = optimistic_branch.value(&branch_key, &current_branch);
+    let selected_branch = Pending::try_from((optimistic_branch, &branch_key))
+        .map(|pending| pending.expected)
+        .unwrap_or_else(|()| current_branch.clone());
     let current_branch_label = if selected_branch.is_empty() {
         "HEAD".to_string()
     } else {
@@ -304,18 +308,19 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                             class: "max-h-64 min-w-0 overflow-y-auto".to_string(),
                             on_pick: move |project: ProjectRow| {
                                 choosing.set(false);
-                                optimistic_project.set(
+                                let _ = OptimisticMap::from((
+                                    optimistic_project,
                                     project_key,
                                     root.clone(),
                                     project.clone(),
-                                );
+                                ));
                                 if send(&ProjectActivateRequest {
                                     path: project.path,
                                     branch: String::new(),
                                     checkout: String::new(),
                                     pane_id: Some(pane_id),
                                 }).is_err() {
-                                    optimistic_project.clear(&project_key);
+                                    let _ = OptimisticMap::from((optimistic_project, &project_key));
                                 }
                             },
                             on_add: move |_| {
@@ -398,18 +403,19 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
                                                         if selected {
                                                             return;
                                                         }
-                                                        optimistic_branch.set(
+                                                        let _ = OptimisticMap::from((
+                                                            optimistic_branch,
                                                             optimistic_key.clone(),
                                                             observed_branch.clone(),
                                                             branch_name.clone(),
-                                                        );
+                                                        ));
                                                         if send(&ProjectActivateRequest {
                                                             path: project_path.clone(),
                                                             branch: branch_name.clone(),
                                                             checkout: checkout.clone(),
                                                             pane_id: Some(pane_id),
                                                         }).is_err() {
-                                                            optimistic_branch.clear(&optimistic_key);
+                                                            let _ = OptimisticMap::from((optimistic_branch, &optimistic_key));
                                                         }
                                                     },
                                                 }
@@ -475,7 +481,7 @@ mod tests {
             "vmux://error/",
         ] {
             let mut dom = VirtualDom::new_with_props(Controls, ControlsProps { url: url.into() });
-            dom.provide_root_context(HostBinding::noop());
+            dom.provide_root_context(HostBinding::default());
             dom.rebuild_in_place();
             let html = dioxus_ssr::render(&dom);
             assert!(html.contains(&translate("agent-project-select")), "{url}");
@@ -490,7 +496,7 @@ mod tests {
                 url: "file:///tmp/vmux-demo-shot/projects/pulse-api/src/router.rs".into(),
             },
         );
-        file_dom.provide_root_context(HostBinding::noop());
+        file_dom.provide_root_context(HostBinding::default());
         file_dom.rebuild_in_place();
         let file_html = dioxus_ssr::render(&file_dom);
         assert!(
@@ -505,7 +511,7 @@ mod tests {
                 url: "vmux://sql/?query=SELECT%201&run=1".into(),
             },
         );
-        vmux_dom.provide_root_context(HostBinding::noop());
+        vmux_dom.provide_root_context(HostBinding::default());
         vmux_dom.rebuild_in_place();
         let vmux_html = dioxus_ssr::render(&vmux_dom);
         assert!(
@@ -520,7 +526,7 @@ mod tests {
                     .into(),
             },
         );
-        git_dom.provide_root_context(HostBinding::noop());
+        git_dom.provide_root_context(HostBinding::default());
         git_dom.rebuild_in_place();
         let git_html = dioxus_ssr::render(&git_dom);
         assert!(

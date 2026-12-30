@@ -208,7 +208,7 @@ pub(crate) fn NavigationPreview(state: GalleryUiState) -> Element {
                     PageToolbar { controls: vec![
                         ToolbarControl::badge("ToolbarControl"),
                         ToolbarControl::button("Button", move |_| { let _ = send(&GalleryClickRequest { revision, label: "PageToolbar.button".into() }); }),
-                        ToolbarControl::search(state.text.clone(), translate("gallery-search"), move |text| { let _ = send(&GalleryTextRequest { revision, text }); }),
+                        ToolbarControl::from((state.text.clone(), translate("gallery-search"), move |text| { let _ = send(&GalleryTextRequest { revision, text }); })),
                     ] }
                 },
                 Story::Breadcrumbs => rsx! {

@@ -2,7 +2,7 @@ use crate::cn::cn;
 use crate::components::a11y::{RovingNext, RovingOrientation, RovingTabindex};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -176,7 +176,7 @@ fn TabStripTab(
                     {
                         event.prevent_default();
                         on_select.call(target.clone());
-                        HostBinding::emit_effect(HostEffect::Focus {
+                        let _ = bool::from(HostEffect::Focus {
                             element: format!("vmux-tab-strip-{scope_id}-{target}"),
                         });
                     }

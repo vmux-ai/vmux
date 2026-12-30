@@ -347,7 +347,7 @@ pub fn Page() -> Element {
                     width: Val::Percent(45.0),
                     height: Val::Percent(100.0),
                     bg: BG_SURFACE,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     Text { text: "CONTAINERS".to_string(), fg: FG_ACCENT, bold: true }
                     for (idx, row) in state
                         .containers
@@ -373,7 +373,7 @@ pub fn Page() -> Element {
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     bg: BG_PANEL,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     Text { text: "LOGS".to_string(), fg: FG_ACCENT, bold: true }
                     for (idx, line) in state.logs.iter().enumerate().take(25) {
                         Text { key: "{idx}", text: line.clone(), fg: FG_MUTED }

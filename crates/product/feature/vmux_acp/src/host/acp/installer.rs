@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage, ManagedMcpServer};
 use vmux_contract::event::InstallPhase;
@@ -160,17 +160,22 @@ impl InstallState {
     }
 }
 
-impl PackageDist {
-    pub(super) fn spec(&self, version: Option<&str>) -> String {
-        match version.map(str::trim) {
+impl From<(&PackageDist, Option<&str>)> for PackageDist {
+    fn from((dist, version): (&PackageDist, Option<&str>)) -> Self {
+        let package = match version.map(str::trim) {
             Some(version) if !version.is_empty() => {
-                let package = match self.package.rfind('@') {
-                    Some(at) if at > 0 => self.package.get(..at).unwrap_or(&self.package),
-                    _ => &self.package,
+                let package = match dist.package.rfind('@') {
+                    Some(at) if at > 0 => dist.package.get(..at).unwrap_or(&dist.package),
+                    _ => &dist.package,
                 };
                 format!("{package}@{version}")
             }
-            _ => self.package.clone(),
+            _ => dist.package.clone(),
+        };
+        Self {
+            package,
+            args: dist.args.clone(),
+            env: dist.env.clone(),
         }
     }
 }
@@ -188,23 +193,35 @@ impl<'a> From<&'a BinaryTarget> for &'a str {
     }
 }
 
-impl BinaryTarget {
-    pub(super) fn command_path(
-        &self,
-        package_dir: &Path,
-        archive: &str,
-    ) -> Result<PathBuf, String> {
-        let stripped = self.cmd.trim_start_matches("./").trim_start_matches(".\\");
+impl TryFrom<(&BinaryTarget, &Path, &str)> for ResolvedAgent {
+    type Error = String;
+
+    fn try_from(
+        (target, package_dir, archive): (&BinaryTarget, &Path, &str),
+    ) -> Result<Self, String> {
+        let stripped = target
+            .cmd
+            .trim_start_matches("./")
+            .trim_start_matches(".\\");
         let relative = PackagePath::try_from(stripped.replace('\\', "/").as_str())
             .map_err(|error| error.to_string())?;
-        match ArchiveKind::from(archive) {
+        let path = match ArchiveKind::from(archive) {
             ArchiveKind::TarGz | ArchiveKind::Zip => {
-                Ok(package_dir.join(AsRef::<Path>::as_ref(&relative)))
+                package_dir.join(AsRef::<Path>::as_ref(&relative))
             }
-            ArchiveKind::Gz | ArchiveKind::Raw => {
-                Ok(package_dir.join(CommandBasename::from(self).0))
-            }
-        }
+            ArchiveKind::Gz | ArchiveKind::Raw => package_dir.join(CommandBasename::from(target).0),
+        };
+        Ok(Self {
+            command: path.to_string_lossy().into_owned(),
+            args: target.args.clone(),
+            env: target
+                .env
+                .iter()
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+            path_prepend: None,
+            package_added: false,
+        })
     }
 }
 
@@ -241,10 +258,16 @@ mod tests {
             args: Vec::new(),
             env: Default::default(),
         };
-        assert_eq!(scoped.spec(None), "@scope/pkg");
-        assert_eq!(scoped.spec(Some("1.2.3")), "@scope/pkg@1.2.3");
-        assert_eq!(plain.spec(Some("  ")), "pkg");
-        assert_eq!(plain.spec(Some("1.0.0")), "pkg@1.0.0");
+        assert_eq!(PackageDist::from((&scoped, None)).package, "@scope/pkg");
+        assert_eq!(
+            PackageDist::from((&scoped, Some("1.2.3"))).package,
+            "@scope/pkg@1.2.3"
+        );
+        assert_eq!(PackageDist::from((&plain, Some("  "))).package, "pkg");
+        assert_eq!(
+            PackageDist::from((&plain, Some("1.0.0"))).package,
+            "pkg@1.0.0"
+        );
     }
 
     #[test]
@@ -259,9 +282,18 @@ mod tests {
             args: Vec::new(),
             env: Default::default(),
         };
-        assert_eq!(scoped.spec(Some("1.1.8")), "@scope/pkg@1.1.8");
-        assert_eq!(plain.spec(Some("1.1.8")), "pkg@1.1.8");
-        assert_eq!(scoped.spec(None), "@scope/pkg@1.1.9");
+        assert_eq!(
+            PackageDist::from((&scoped, Some("1.1.8"))).package,
+            "@scope/pkg@1.1.8"
+        );
+        assert_eq!(
+            PackageDist::from((&plain, Some("1.1.8"))).package,
+            "pkg@1.1.8"
+        );
+        assert_eq!(
+            PackageDist::from((&scoped, None)).package,
+            "@scope/pkg@1.1.9"
+        );
     }
 
     #[test]
@@ -313,8 +345,10 @@ mod tests {
             env: Default::default(),
         };
         assert_eq!(
-            tar.command_path(pkg, "a.tar.gz").unwrap(),
-            Path::new("/pkg/bin/agent")
+            ResolvedAgent::try_from((&tar, pkg, "a.tar.gz"))
+                .unwrap()
+                .command,
+            "/pkg/bin/agent"
         );
         let gz = BinaryTarget {
             archive: "https://x/a.gz".into(),
@@ -324,8 +358,8 @@ mod tests {
             env: Default::default(),
         };
         assert_eq!(
-            gz.command_path(pkg, "a.gz").unwrap(),
-            Path::new("/pkg/agent")
+            ResolvedAgent::try_from((&gz, pkg, "a.gz")).unwrap().command,
+            "/pkg/agent"
         );
         let escaping = BinaryTarget {
             archive: "https://x/a.tar.gz".into(),
@@ -334,6 +368,6 @@ mod tests {
             args: vec![],
             env: Default::default(),
         };
-        assert!(escaping.command_path(pkg, "a.tar.gz").is_err());
+        assert!(ResolvedAgent::try_from((&escaping, pkg, "a.tar.gz")).is_err());
     }
 }

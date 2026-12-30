@@ -1,6 +1,6 @@
 use crate::cn::cn;
 use crate::focus::FocusTrap as DomFocusTrap;
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -137,13 +137,13 @@ pub fn FocusTrap(
         let trap = DomFocusTrap {
             element_id: effect_id,
         };
-        HostBinding::emit_effect(HostEffect::from((&trap, active)));
+        let _ = bool::from(HostEffect::from((&trap, active)));
     }));
     use_drop(move || {
         let trap = DomFocusTrap {
             element_id: drop_id,
         };
-        HostBinding::emit_effect(HostEffect::from((&trap, false)));
+        let _ = bool::from(HostEffect::from((&trap, false)));
     });
 
     rsx! {
@@ -222,7 +222,7 @@ pub fn RovingGroup(
                     event.prevent_default();
                     on_active_change.call(target_id.clone());
                     if !focus_prefix.is_empty() {
-                        HostBinding::emit_effect(HostEffect::Focus {
+                        let _ = bool::from(HostEffect::Focus {
                             element: format!("{focus_prefix}{target_id}"),
                         });
                     }

@@ -1,3 +1,4 @@
+use crate::transport::HostEffect;
 pub struct MediaElement {
     element_id: String,
 }
@@ -10,7 +11,7 @@ impl MediaElement {
     }
 
     pub fn toggle_playback(&self) {
-        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::ToggleMedia {
+        let _ = bool::from(HostEffect::ToggleMedia {
             element: self.element_id.clone(),
         });
     }

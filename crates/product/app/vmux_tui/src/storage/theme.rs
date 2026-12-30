@@ -89,6 +89,8 @@ pub struct ThemeStore {
     tui_bar: Option<String>,
     tui_theme: Option<String>,
     pending_sidebar_width: Option<u16>,
+    pending_theme: Option<ThemePreset>,
+    pending_bar_position: Option<BarPosition>,
 }
 
 impl Default for ThemeStore {
@@ -110,6 +112,8 @@ impl Default for ThemeStore {
             tui_bar: env.tui_bar,
             tui_theme: env.tui_theme,
             pending_sidebar_width: None,
+            pending_theme: None,
+            pending_bar_position: None,
         }
     }
 }
@@ -118,6 +122,24 @@ impl From<u16> for ThemeStore {
     fn from(width: u16) -> Self {
         Self {
             pending_sidebar_width: Some(width),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<ThemePreset> for ThemeStore {
+    fn from(preset: ThemePreset) -> Self {
+        Self {
+            pending_theme: Some(preset),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<BarPosition> for ThemeStore {
+    fn from(bar_position: BarPosition) -> Self {
+        Self {
+            pending_bar_position: Some(bar_position),
             ..Self::default()
         }
     }
@@ -159,11 +181,25 @@ impl TryFrom<ThemeStore> for () {
     type Error = io::Error;
 
     fn try_from(store: ThemeStore) -> io::Result<()> {
-        let (Some(path), Some(width)) = (store.config, store.pending_sidebar_width) else {
+        let Some(path) = store.config else {
             return Ok(());
         };
+        if store.pending_sidebar_width.is_none()
+            && store.pending_theme.is_none()
+            && store.pending_bar_position.is_none()
+        {
+            return Ok(());
+        }
         let mut prefs = StoredPreferences::try_from(path.as_path())?;
-        prefs.sidebar_width = Some(width);
+        if let Some(width) = store.pending_sidebar_width {
+            prefs.sidebar_width = Some(width);
+        }
+        if let Some(preset) = store.pending_theme {
+            prefs.theme = preset.id().to_owned();
+        }
+        if let Some(bar_position) = store.pending_bar_position {
+            prefs.bar_position = bar_position;
+        }
         let text = String::try_from(prefs)?;
         <()>::try_from(ThemeStorageFile {
             path: path.as_path(),
@@ -172,9 +208,8 @@ impl TryFrom<ThemeStore> for () {
     }
 }
 
-impl ThemeStore {
-    pub fn load_explicit() -> Option<ThemePreset> {
-        let store = Self::default();
+impl From<ThemeStore> for Option<ThemePreset> {
+    fn from(store: ThemeStore) -> Self {
         if let Some(name) = store.tui_theme.as_deref()
             && let Some(preset) = ThemePreset::parse(name)
         {
@@ -184,11 +219,12 @@ impl ThemeStore {
         let stored = StoredPreferences::try_from(path).ok()?;
         ThemePreset::parse(&stored.theme)
     }
+}
 
-    pub fn load_bar_position() -> BarPosition {
-        let store = Self::default();
+impl From<ThemeStore> for BarPosition {
+    fn from(store: ThemeStore) -> Self {
         if let Some(value) = store.tui_bar.as_deref()
-            && let Some(position) = BarPosition::parse(value)
+            && let Some(position) = Self::parse(value)
         {
             return position;
         }
@@ -199,39 +235,15 @@ impl ThemeStore {
             .map(|stored| stored.bar_position)
             .unwrap_or_default()
     }
+}
 
-    pub fn load_sidebar_width() -> Option<u16> {
-        Self::default()
+impl From<ThemeStore> for Option<u16> {
+    fn from(store: ThemeStore) -> Self {
+        store
             .config
             .as_deref()
             .and_then(|path| StoredPreferences::try_from(path).ok())
             .and_then(|stored| stored.sidebar_width)
-    }
-
-    pub fn save(preset: ThemePreset) -> io::Result<()> {
-        let Some(path) = Self::default().config else {
-            return Ok(());
-        };
-        let mut prefs = StoredPreferences::try_from(path.as_path())?;
-        prefs.theme = preset.id().to_owned();
-        let text = String::try_from(prefs)?;
-        <()>::try_from(ThemeStorageFile {
-            path: path.as_path(),
-            payload: text.as_bytes(),
-        })
-    }
-
-    pub fn save_bar_position(bar_position: BarPosition) -> io::Result<()> {
-        let Some(path) = Self::default().config else {
-            return Ok(());
-        };
-        let mut prefs = StoredPreferences::try_from(path.as_path())?;
-        prefs.bar_position = bar_position;
-        let text = String::try_from(prefs)?;
-        <()>::try_from(ThemeStorageFile {
-            path: path.as_path(),
-            payload: text.as_bytes(),
-        })
     }
 }
 

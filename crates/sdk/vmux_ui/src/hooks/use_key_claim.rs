@@ -16,8 +16,7 @@ pub fn use_key_claim(
     context: impl Fn() -> Vec<String> + 'static,
 ) -> KeyClaim {
     let claims = use_ui_state::<KeyClaimsUiState>().state;
-    let resolves =
-        use_hook(|| HostBinding::with_current(|host| host.resolves_keys).unwrap_or(false));
+    let resolves = use_hook(|| HostBinding::current().is_some_and(|host| host.0.resolves_keys));
 
     use_effect(move || {
         if !resolves {

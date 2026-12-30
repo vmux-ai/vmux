@@ -187,14 +187,14 @@ pub fn VirtualList(
         }
     }));
 
-    let (extracted, rows) = VirtualRangePlan {
+    let (extracted, rows): (ExtractedVirtualRange, Vec<VirtualListRow>) = VirtualRangePlan {
         layout: &layout,
         scroll_top: scroll_offset(),
         viewport_height: active_viewport,
         sticky_indices: &sticky_indices,
         pinned_indices: &pinned_indices,
     }
-    .rows();
+    .into();
     let range = extracted.range;
     let sticky_push = extracted.sticky_push_offset;
 
@@ -289,7 +289,7 @@ pub fn VirtualList(
                 } else {
                     active_viewport
                 };
-                let next_range = scroll_layout.visible_range(next_offset, effective_viewport);
+                let next_range = VirtualRange::from((&scroll_layout, next_offset, effective_viewport));
                 if *last_range.peek() != Some(next_range) {
                     last_range.set(Some(next_range));
                     if let Some(handler) = on_range_change {

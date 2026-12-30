@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use vmux_api::avatar::IdenticonVariant;
 
 #[vmux_api::contract(Copy, Eq, Default)]
@@ -102,6 +104,22 @@ impl From<&ThemeUiState> for UiThemeTokens {
     }
 }
 
+impl FromStr for ThemePreset {
+    type Err = ();
+
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        match id {
+            "default" => Ok(Self::Default),
+            "paper" => Ok(Self::Paper),
+            "latte" => Ok(Self::Latte),
+            "sakura" => Ok(Self::Sakura),
+            "ocean" => Ok(Self::Ocean),
+            "studio-dusk" => Ok(Self::StudioDusk),
+            _ => Err(()),
+        }
+    }
+}
+
 impl ThemePreset {
     pub const ALL: [Self; 6] = [
         Self::Default,
@@ -120,18 +138,6 @@ impl ThemePreset {
             Self::Sakura => "sakura",
             Self::Ocean => "ocean",
             Self::StudioDusk => "studio-dusk",
-        }
-    }
-
-    pub fn from_id(id: &str) -> Option<Self> {
-        match id {
-            "default" => Some(Self::Default),
-            "paper" => Some(Self::Paper),
-            "latte" => Some(Self::Latte),
-            "sakura" => Some(Self::Sakura),
-            "ocean" => Some(Self::Ocean),
-            "studio-dusk" => Some(Self::StudioDusk),
-            _ => None,
         }
     }
 
@@ -459,7 +465,7 @@ mod tests {
     #[test]
     fn every_theme_preset_meets_wcag_aa_contrast_in_light_and_dark() {
         for preset in ThemePreset::ALL {
-            assert_eq!(ThemePreset::from_id(preset.as_str()), Some(preset));
+            assert_eq!(preset.as_str().parse::<ThemePreset>(), Ok(preset));
             let swatch = preset.swatch();
             let light_bg_ratio = contrast_ratio(swatch.light_fg, swatch.light_bg);
             let light_surface_ratio = contrast_ratio(swatch.light_fg, swatch.light_surface);

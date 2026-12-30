@@ -2,7 +2,7 @@ use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
 use crate::focus::FocusTrap;
 use crate::primitives::{Attributes, use_controlled_state};
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -124,7 +124,7 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
         let trap = FocusTrap {
             element_id: drop_id,
         };
-        HostBinding::emit_effect(HostEffect::from((&trap, false)));
+        let _ = bool::from(HostEffect::from((&trap, false)));
     });
     let state = if (context.open)() { "open" } else { "closed" };
     let merged = Attributes::new()
@@ -143,9 +143,9 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
                 let trap = FocusTrap {
                     element_id: mount_id.clone(),
                 };
-                HostBinding::emit_effect(HostEffect::from((&trap, true)));
+                let _ = bool::from(HostEffect::from((&trap, true)));
                 #[cfg(target_arch = "wasm32")]
-                HostBinding::emit_effect(HostEffect::Focus {
+                let _ = bool::from(HostEffect::Focus {
                     element: mount_id.clone(),
                 });
             },

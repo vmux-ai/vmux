@@ -107,7 +107,7 @@ fn WorkspaceApp() -> Element {
                     width: Val::Px(22.0),
                     height: Val::Percent(100.0),
                     bg: Color::Rgb(24, 24, 37),
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     Text { text: "SPACES".to_string(), fg: Color::Rgb(137, 180, 250), bold: true }
                     for (idx, name) in spaces.iter().enumerate() {
                         Text {
@@ -127,7 +127,7 @@ fn WorkspaceApp() -> Element {
                         height: Val::Percent(100.0),
                         border: BorderStyle::Rounded,
                         border_color: if idx == active_pane() { Color::Rgb(137, 180, 250) } else { Color::Rgb(69, 71, 90) },
-                        padding: EdgeInsets::all(1),
+                        padding: EdgeInsets::from(1),
                         Text { text: (*title).to_string(), fg: Color::Rgb(137, 180, 250), bold: true }
                         for (line_idx, line) in lines.iter().enumerate() {
                             Text { key: "{line_idx}", text: (*line).to_string(), fg: Color::Rgb(205, 214, 244) }

@@ -53,48 +53,9 @@ impl From<ProcessAcpEnv> for AcpEnvConfig {
 
 pub(in crate::host) struct LoopbackEndpoint<'a>(pub(in crate::host) &'a str);
 
-impl LoopbackEndpoint<'_> {
-    pub(in crate::host) fn env_value<'a>(var: &str, env: &'a AcpEnvConfig) -> Option<&'a str> {
-        match var {
-            "VMUX_OLLAMA_URL" => env.ollama_url.as_deref(),
-            "OLLAMA_HOST" => env.ollama_host.as_deref(),
-            "VMUX_LMSTUDIO_URL" => env.lmstudio_url.as_deref(),
-            _ => None,
-        }
-    }
-
-    pub(in crate::host) fn env_allows(
-        vars: &[&str],
-        config: Option<&crate::AcpAgentConfig>,
-        env: Option<&AcpEnvConfig>,
-    ) -> bool {
-        let config_env = config.map(|cfg| cfg.env.as_slice()).unwrap_or_default();
-        for var in vars {
-            if config_env.iter().any(|(key, value)| {
-                key.eq_ignore_ascii_case(var)
-                    && !value.trim().is_empty()
-                    && !LoopbackEndpoint(value).is_valid()
-            }) {
-                return false;
-            }
-            if let Some(value) = env.and_then(|env| Self::env_value(var, env))
-                && !value.trim().is_empty()
-                && !LoopbackEndpoint(value).is_valid()
-            {
-                return false;
-            }
-        }
-        true
-    }
-
-    pub(in crate::host) fn is_llm_base_url_key(key: &str) -> bool {
-        "OPENAI_BASE_URL|OPENAI_API_BASE|ANTHROPIC_BASE_URL|OLLAMA_HOST|OLLAMA_BASE_URL|VMUX_OLLAMA_URL|VMUX_LMSTUDIO_URL|LMSTUDIO_BASE_URL|GEMINI_BASE_URL|MISTRAL_BASE_URL|MISTRAL_API_BASE|LITELLM_BASE_URL|LLM_BASE_URL|API_BASE_URL|BASE_URL"
-            .split('|')
-            .any(|candidate| key.eq_ignore_ascii_case(candidate))
-    }
-
-    pub(in crate::host) fn is_valid(&self) -> bool {
-        let trimmed = self.0.trim();
+impl From<LoopbackEndpoint<'_>> for bool {
+    fn from(endpoint: LoopbackEndpoint<'_>) -> Self {
+        let trimmed = endpoint.0.trim();
         if trimmed.is_empty() {
             return false;
         }

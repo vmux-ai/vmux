@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use crate::cn::cn;
 use crate::components::popup::{Dismissal, Surface, SurfaceRuntime, SurfaceStyle};
-use crate::navigation::{ListKeyNav, ListNavIntent};
-use crate::transport::{HostBinding, HostEffect};
+use crate::navigation::ListNavIntent;
+use crate::transport::HostEffect;
 use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
@@ -214,13 +214,13 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
             "data-vmux-popup-activation": "{(state.activation)()}",
             tabindex: "-1",
             onmounted: move |_| {
-                HostBinding::emit_effect(HostEffect::RunScript {
+                let _ = bool::from(HostEffect::RunScript {
                     script: String::from(SurfaceRuntime),
                 });
-                HostBinding::emit_effect(HostEffect::ShowPopover {
+                let _ = bool::from(HostEffect::ShowPopover {
                     element: mount_id.clone(),
                 });
-                HostBinding::emit_effect(HostEffect::Focus {
+                let _ = bool::from(HostEffect::Focus {
                     element: mount_id.clone(),
                 });
             },
@@ -234,14 +234,14 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
             },
             onkeydown: move |event: Event<KeyboardData>| {
                 let len = (state.max_index)().saturating_add(1);
-                match ListKeyNav::intent_optional(
+                match ListNavIntent::try_from((
                     len,
                     (state.focused)(),
                     (state.roving_loop)(),
                     &event.key(),
-                ) {
-                    Some(ListNavIntent::Cancel) => state.set_open.call(false),
-                    Some(ListNavIntent::Move(next)) => state.focused.set(Some(next)),
+                )) {
+                    Ok(ListNavIntent::Cancel) => state.set_open.call(false),
+                    Ok(ListNavIntent::Move(next)) => state.focused.set(Some(next)),
                     _ => return,
                 }
                 event.prevent_default();

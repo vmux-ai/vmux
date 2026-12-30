@@ -193,7 +193,7 @@ mod tests {
             component: EmptyPage,
             renderer: Renderer::Html,
             snapshots: UiStateSnapshots::default(),
-            host: Some(HostBinding::noop()),
+            host: Some(HostBinding::default()),
         });
         assert_eq!(
             html_dom.runtime().in_scope(ScopeId::ROOT, use_renderer),

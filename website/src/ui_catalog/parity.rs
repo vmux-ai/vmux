@@ -328,7 +328,10 @@ pub(super) fn ParityAdvancedSections() -> Element {
                             items: vec![
                                 ToggleOption::new("bold", "Bold"),
                                 ToggleOption::new("italic", "Italic"),
-                                ToggleOption::new("code", "Code").with_icon(LineIcon::Terminal),
+                                ToggleOption {
+                                    icon: Some(LineIcon::Terminal),
+                                    ..ToggleOption::new("code", "Code")
+                                },
                             ],
                         }
                     }

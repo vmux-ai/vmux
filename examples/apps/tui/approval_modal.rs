@@ -80,7 +80,7 @@ fn ApprovalModalApp() -> Element {
             View {
                 direction: Direction::Column,
                 flex_grow: 1.0,
-                padding: EdgeInsets::all(2),
+                padding: EdgeInsets::from(2),
                 Text { text: "User: Run pulse-api integration tests before opening the PR.".to_string(), fg: Color::Rgb(205, 214, 244) }
                 Text { text: "Agent: Requesting approval to run shell command in worktree.".to_string(), fg: Color::Rgb(147, 153, 178) }
                 Modal {

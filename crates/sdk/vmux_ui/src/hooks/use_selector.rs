@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::transport::HostBinding;
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
 
 pub fn use_selector(
@@ -14,6 +14,6 @@ pub fn use_selector(
         if !mounted.replace(true) {
             return;
         }
-        HostBinding::emit_effect(crate::transport::HostEffect::ScrollIntoView { element: id });
+        let _ = bool::from(HostEffect::ScrollIntoView { element: id });
     });
 }

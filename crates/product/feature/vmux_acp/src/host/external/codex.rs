@@ -7,7 +7,7 @@ use vmux_api::media::MediaKind;
 use vmux_api::session::{AgentAttachment, AssistantBlock, Message};
 use vmux_contract::session::SourceUpdatedAt;
 
-pub(super) use self::archive::ArchiveFailure;
+pub(super) use self::archive::{ArchiveFailure, CodexArchiveWriteJob};
 pub(super) use self::reader::Reader;
 use super::conversation::JsonText;
 

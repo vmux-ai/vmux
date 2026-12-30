@@ -31,9 +31,11 @@ impl NavigationGesture {
             OpenTarget::InPlace
         }
     }
+}
 
-    pub fn bookmark_target(self) -> Option<OpenTarget> {
-        self.meta.then_some(OpenTarget::InNewTab)
+impl From<NavigationGesture> for Option<OpenTarget> {
+    fn from(gesture: NavigationGesture) -> Self {
+        gesture.meta.then_some(OpenTarget::InNewTab)
     }
 }
 
@@ -62,13 +64,6 @@ impl PageNavigation {
         let _ = send(&OpenRequest::from(Self {
             url: url.into(),
             target: OpenTarget::InPlace,
-        }));
-    }
-
-    pub fn stack(url: impl Into<String>) {
-        let _ = send(&OpenRequest::from(Self {
-            url: url.into(),
-            target: OpenTarget::InNewStack,
         }));
     }
 }
@@ -125,30 +120,28 @@ impl TryFrom<(ListKeyNav, &Key)> for ListNavIntent {
     }
 }
 
-impl ListKeyNav {
-    pub fn intent_optional(
-        len: usize,
-        selected: Option<usize>,
-        wrap: bool,
-        key: &Key,
-    ) -> Option<ListNavIntent> {
+impl TryFrom<(usize, Option<usize>, bool, &Key)> for ListNavIntent {
+    type Error = ();
+
+    fn try_from(
+        (len, selected, wrap, key): (usize, Option<usize>, bool, &Key),
+    ) -> Result<Self, ()> {
         if len == 0 {
-            return matches!(key, Key::Escape).then_some(ListNavIntent::Cancel);
+            return matches!(key, Key::Escape).then_some(Self::Cancel).ok_or(());
         }
         match (selected, key) {
-            (None, Key::ArrowDown | Key::Home) => Some(ListNavIntent::Move(0)),
-            (None, Key::ArrowUp | Key::End) => Some(ListNavIntent::Move(len - 1)),
-            (None, Key::Escape) => Some(ListNavIntent::Cancel),
-            (None, _) => None,
-            (Some(current), _) => ListNavIntent::try_from((
-                Self {
+            (None, Key::ArrowDown | Key::Home) => Ok(Self::Move(0)),
+            (None, Key::ArrowUp | Key::End) => Ok(Self::Move(len - 1)),
+            (None, Key::Escape) => Ok(Self::Cancel),
+            (None, _) => Err(()),
+            (Some(current), _) => Self::try_from((
+                ListKeyNav {
                     len,
                     selected: current,
                     wrap,
                 },
                 key,
-            ))
-            .ok(),
+            )),
         }
     }
 }
@@ -206,15 +199,15 @@ mod tests {
             None
         );
         assert_eq!(
-            ListKeyNav::intent_optional(4, None, false, &Key::ArrowDown),
+            ListNavIntent::try_from((4, None, false, &Key::ArrowDown)).ok(),
             Some(ListNavIntent::Move(0))
         );
         assert_eq!(
-            ListKeyNav::intent_optional(4, None, false, &Key::ArrowUp),
+            ListNavIntent::try_from((4, None, false, &Key::ArrowUp)).ok(),
             Some(ListNavIntent::Move(3))
         );
         assert_eq!(
-            ListKeyNav::intent_optional(4, None, false, &Key::Escape),
+            ListNavIntent::try_from((4, None, false, &Key::Escape)).ok(),
             Some(ListNavIntent::Cancel)
         );
     }

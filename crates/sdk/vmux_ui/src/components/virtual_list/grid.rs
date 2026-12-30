@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::cn::cn;
 use dioxus::prelude::*;
 
-use super::layout::{VirtualItemHeight, VirtualLayout, VirtualRange};
+use super::layout::{VirtualItemHeight, VirtualLayout, VirtualRange, VirtualScrollOffset};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GridVirtualRange {
@@ -74,8 +74,8 @@ pub fn VirtualGrid(
         }
     };
     let range = GridVirtualRange {
-        rows: grid.rows.visible_range(scroll_top(), active_height),
-        cols: grid.cols.visible_range(scroll_left(), active_width),
+        rows: VirtualRange::from((&grid.rows, scroll_top(), active_height)),
+        cols: VirtualRange::from((&grid.cols, scroll_left(), active_width)),
     };
     use_effect(use_reactive!(|range| {
         if *last_range.peek() != Some(range) {
@@ -89,14 +89,14 @@ pub fn VirtualGrid(
     let col_len = range.cols.end.saturating_sub(range.cols.start);
     let mut cells = Vec::with_capacity(row_len.saturating_mul(col_len));
     for row in range.rows.start..range.rows.end {
-        let offset_top = grid.rows.item_offset(row);
+        let offset_top = VirtualScrollOffset::from((&grid.rows, row)).0;
         let height = VirtualItemHeight::from((&grid.rows, row)).0;
         for col in range.cols.start..range.cols.end {
             cells.push(GridVirtualCell {
                 row,
                 col,
                 offset_top,
-                offset_left: grid.cols.item_offset(col),
+                offset_left: VirtualScrollOffset::from((&grid.cols, col)).0,
                 height,
                 width: VirtualItemHeight::from((&grid.cols, col)).0,
             });

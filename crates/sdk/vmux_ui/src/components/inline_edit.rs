@@ -1,4 +1,8 @@
-use crate::{focus::FocusClaim, ime::use_ime_guard, platform::Platform};
+use crate::{
+    focus::{Caret, FocusClaim},
+    ime::use_ime_guard,
+    platform::Platform,
+};
 use dioxus::prelude::*;
 
 #[component]
@@ -378,7 +382,11 @@ fn use_inline_editing_controller(
             spawn(async move {
                 let _ = event.data().set_focus(true).await;
                 if caret_at_end && let Some(id) = id {
-                    FocusClaim::new(id).caret_at_end().request();
+                    FocusClaim {
+                        caret: Caret::ToEnd,
+                        ..FocusClaim::new(id)
+                    }
+                    .request();
                 }
             });
         },

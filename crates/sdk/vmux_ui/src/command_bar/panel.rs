@@ -6,7 +6,7 @@ use vmux_api::command_bar::{DeactivateRequest, DismissRequest};
 
 #[component]
 pub fn CommandBarPanel() -> Element {
-    let state = CommandBarUi::use_state().state;
+    let state = CommandBarUi::from(()).state;
     let close = EventHandler::new(move |()| {
         let _ = send(&DismissRequest);
     });

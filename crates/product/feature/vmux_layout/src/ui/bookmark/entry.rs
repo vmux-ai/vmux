@@ -4,6 +4,7 @@ use vmux_api::bookmark::{
     BookmarkEditState, BookmarkMenuEntryRequest, BookmarkMoveRequest, BookmarkOpenRequest,
     BookmarkPinRequest, BookmarkRemoveRequest, BookmarkRenameEditOpenRequest, BookmarkUnpinRequest,
 };
+use vmux_api::open_target::OpenTarget;
 use vmux_ui::components::context_menu::ContextMenuItem;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -99,7 +100,9 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                                 let _ = send(&BookmarkOpenRequest {
                                     url: u.clone(),
                                     force_new: false,
-                                    open: NavigationGesture::from_mouse(&event).bookmark_target(),
+                                    open: Option::<OpenTarget>::from(NavigationGesture::from_mouse(
+                                        &event,
+                                    )),
                                 });
                             }
                         },

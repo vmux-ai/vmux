@@ -8,7 +8,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::components::virtual_list::{
-    VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign,
+    VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign, VirtualScrollOffset,
 };
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
@@ -221,7 +221,7 @@ pub fn DiffView(
         let Some(&header_index) = cache.model.file_headers.get(&path) else {
             return;
         };
-        let offset = cache.model.virtual_layout.item_offset(header_index);
+        let offset = VirtualScrollOffset::from((&cache.model.virtual_layout, header_index)).0;
         revealed_file.set(key);
         if request.behavior == ScrollBehavior::Smooth {
             ScrollIntoView::element_to_smooth("git-diff-viewport", offset);

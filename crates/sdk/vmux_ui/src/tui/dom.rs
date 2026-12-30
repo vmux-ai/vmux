@@ -2,7 +2,7 @@ use std::future::Future;
 use std::mem;
 use std::pin::pin;
 use std::rc::Rc;
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Waker};
 
 use crate::hooks::UiStateSnapshots;
 use crate::surface::{PageMountConfig, Renderer};
@@ -29,7 +29,7 @@ pub struct TuiDom {
     pub(super) host: Rc<TuiPageHost>,
     snapshots: UiStateSnapshots,
     pub(super) focused: Option<ElementId>,
-    rebuilt: bool,
+    pub(super) rebuilt: bool,
 }
 
 pub(crate) struct TuiDomMut<'a>(pub(crate) &'a mut TuiDom);
@@ -160,29 +160,5 @@ impl<'a> TuiDomMut<'a> {
         {
             waker.wake_by_ref();
         }
-    }
-
-    pub fn render(self, waker: &Waker) -> bool {
-        if !self.0.rebuilt {
-            TuiDomMut(self.0).rebuild(waker);
-            return true;
-        }
-        let mut context = Context::from_waker(waker);
-        let has_work = matches!(
-            pin!(self.0.dom.wait_for_work()).poll(&mut context),
-            Poll::Ready(())
-        );
-        if !has_work {
-            return self.0.tree.is_dirty();
-        }
-        self.0.dom.render_immediate(&mut self.0.tree);
-        let mut context = Context::from_waker(waker);
-        if pin!(self.0.dom.wait_for_work())
-            .poll(&mut context)
-            .is_ready()
-        {
-            waker.wake_by_ref();
-        }
-        true
     }
 }

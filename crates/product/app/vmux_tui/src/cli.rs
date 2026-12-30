@@ -11,6 +11,8 @@ use vmux_path::DirectoryTreeCreated;
 use vmux_profile::{Paths, Profile};
 use vmux_store::{AutoSave, StorePath};
 
+use vmux_ui::tui::theme::BarPosition;
+
 use crate::page_host::PageLaunch;
 use crate::platform::{
     ColorSupported, InteractiveTty, ProcessTuiEnv, StdoutWritten, TerminalDimensions, TuiEnvConfig,
@@ -60,8 +62,8 @@ fn launch_interactive(
             .0
             .map(Profile::named)
             .unwrap_or_else(Profile::current);
-        let config = DesktopConfig::load_for_profile(&cwd, profile);
-        let saved_theme = ThemeStore::load_explicit();
+        let config = DesktopConfig::from((cwd.as_path(), profile));
+        let saved_theme = Option::<ThemePreset>::from(ThemeStore::default());
         let mut explicit_theme = saved_theme.is_some();
         let mut theme = saved_theme.unwrap_or_default();
         let color = ColorSupported::from(()).0;
@@ -78,7 +80,7 @@ fn launch_interactive(
                     .insert(CliOutcome(Err(format!("Unknown TUI theme: {name}"))));
                 continue;
             };
-            if let Err(error) = ThemeStore::save(preset) {
+            if let Err(error) = <()>::try_from(ThemeStore::from(preset)) {
                 commands.entity(entity).insert(CliOutcome(Err(format!(
                     "Failed to save TUI theme: {error}"
                 ))));
@@ -104,7 +106,7 @@ fn launch_interactive(
         if !login_session
             && tui_env.process_id.is_some()
             && !CliFlag::from((invocation, "inline")).0
-            && (TuiWindowRequest {
+            && <()>::try_from(TuiWindowRequest {
                 cwd: cwd.clone(),
                 theme: explicit_theme.then_some(theme),
                 anchor: tui_env
@@ -112,7 +114,6 @@ fn launch_interactive(
                     .as_deref()
                     .and_then(|value| value.parse().ok()),
             })
-            .send()
             .is_ok()
         {
             commands.entity(entity).insert(CliOutcome::default());
@@ -154,7 +155,7 @@ fn launch_start(
                             .into(),
                     ))
                 } else if !is_tui && !InteractiveTty::from(()).0 && !flag("interactive") {
-                    let summary = StartCliSummary(&init).format();
+                    let summary = String::from(StartCliSummary(&init));
                     let _ = StdoutWritten::from(summary.as_str());
                     CliOutcome::default()
                 } else {
@@ -235,9 +236,9 @@ impl TryFrom<&CliInvocation> for StartInitRequest {
 
 pub(crate) struct StartCliSummary<'a>(pub(crate) &'a StartInitRequest);
 
-impl StartCliSummary<'_> {
-    pub(crate) fn format(self) -> String {
-        let init = self.0;
+impl From<StartCliSummary<'_>> for String {
+    fn from(summary: StartCliSummary<'_>) -> Self {
+        let init = summary.0;
         let mut lines = vec![format!("workspace: {}", init.workspace)];
         if let Some(agent) = init.agent.as_deref() {
             lines.push(format!("agent: {agent}"));
@@ -294,8 +295,8 @@ impl From<TuiSessionLaunch> for CliOutcome {
             TuiSessionPlugin {
                 cols,
                 rows,
-                bar_position: ThemeStore::load_bar_position(),
-                sidebar_width: ThemeStore::load_sidebar_width(),
+                bar_position: BarPosition::from(ThemeStore::default()),
+                sidebar_width: Option::<u16>::from(ThemeStore::default()),
                 theme: launch.theme,
                 explicit_theme: launch.explicit_theme,
                 color: launch.color,

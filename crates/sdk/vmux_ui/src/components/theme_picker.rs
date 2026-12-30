@@ -31,7 +31,8 @@ fn ThemePresetSwatch(
     selected: bool,
     onselect: EventHandler<String>,
 ) -> Element {
-    let swatch = ThemePreset::from_id(&preset_id)
+    let swatch = preset_id
+        .parse::<ThemePreset>()
         .unwrap_or_default()
         .swatch();
     let [lb_r, lb_g, lb_b] = swatch.light_bg;

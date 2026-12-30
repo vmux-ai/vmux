@@ -24,17 +24,19 @@ pub(crate) struct TuiWindowRequest {
     pub(crate) anchor: Option<ProcessId>,
 }
 
-impl TuiWindowRequest {
-    pub(crate) fn send(self) -> Result<(), String> {
+impl TryFrom<TuiWindowRequest> for () {
+    type Error = String;
+
+    fn try_from(request: TuiWindowRequest) -> Result<Self, String> {
         let socket = vmux_profile::ServicePaths::current().socket();
         if !socket.exists() {
             return Err("Desktop service unavailable".into());
         }
-        let anchor = self.anchor;
+        let anchor = request.anchor;
         let runtime = TokioRuntime::new();
         let payload = AgentTuiWindowOpen {
-            cwd: Some(self.cwd.to_string_lossy().into_owned()),
-            theme: self.theme.map(|preset| preset.id().to_owned()),
+            cwd: Some(request.cwd.to_string_lossy().into_owned()),
+            theme: request.theme.map(|preset| preset.id().to_owned()),
         };
         let request_id = AgentRequestId::new();
         runtime.handle.block_on(async move {

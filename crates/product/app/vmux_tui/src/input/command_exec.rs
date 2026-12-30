@@ -332,7 +332,7 @@ impl TuiModals<'_, '_> {
             TuiPromptCommand::Theme(preset) => {
                 display.theme = preset;
                 display.explicit_theme = true;
-                let _ = ThemeStore::save(preset);
+                let _ = <()>::try_from(ThemeStore::from(preset));
             }
             TuiPromptCommand::Detach => display.exit = Some(Ok(())),
             other => {

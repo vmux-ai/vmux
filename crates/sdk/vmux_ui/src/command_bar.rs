@@ -3,15 +3,18 @@ use std::rc::Rc;
 use crate::command_bar::controls::PaletteResultsPopup;
 use crate::command_bar::input::{CommandBarField, PaletteInput, Readline, TypedDigit};
 use crate::command_bar::modal_input::PaletteModalBox;
+use crate::command_bar::readline::Edited;
 use crate::command_bar::start_input::PaletteStartBox;
 use crate::components::composer::{PROMPT_INPUT_ID, PromptFocus};
-use crate::dom::DomSelection;
+use crate::dom::{DomCaret, DomSelection};
+use crate::focus::{Caret, FocusClaim};
 use crate::hooks::{
     Unclaimed, send, use_key_claim, use_keyed_versioned_effect, use_ui_state, use_versioned_effect,
 };
 use crate::ime::use_ime_guard;
 use crate::prompt_recall::PromptHistoryDirection;
 use crate::scroll::ScrollIntoView;
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteDraftRequest, CommandPaletteHighlightRequest,
@@ -41,8 +44,8 @@ pub struct CommandBarUi {
     pub state: Signal<CommandBarUiState>,
 }
 
-impl CommandBarUi {
-    pub fn use_state() -> Self {
+impl From<()> for CommandBarUi {
+    fn from((): ()) -> Self {
         let ui = use_ui_state::<CommandBarUiState>();
         let state = ui.state;
         use_versioned_effect(
@@ -63,7 +66,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
     let on_close = props.on_close;
     let on_activity = props.on_activity;
 
-    let mut input = PaletteInput::use_hook();
+    let mut input = PaletteInput::from(());
     let tree = props.state;
     let state = use_memo(move || tree().snapshot);
     let host_state = use_memo(move || tree().palette);
@@ -75,8 +78,18 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
 
     use_effect(move || {
         let opened = state();
-        if !is_start && input.refocus(opened.open_id) {
-            CommandBarField::DEFAULT.focus(&opened);
+        if !is_start && opened.open_id.should_refocus((input.last_focus_open_id)()) {
+            input.last_focus_open_id.set(opened.open_id);
+            if opened.caret_at_end {
+                FocusClaim {
+                    caret: Caret::ToEnd,
+                    ..FocusClaim::new(CommandBarField::DEFAULT.input_id)
+                }
+                .request();
+            } else {
+                FocusClaim::new(CommandBarField::DEFAULT.input_id).request();
+                let _ = bool::from(DomCaret(CommandBarField::DEFAULT.input_id));
+            }
         }
     });
 
@@ -112,7 +125,18 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             return;
         }
         let projection = &snapshot.projection;
-        input.apply_host_input(opened.open_id, projection.input_revision, input_id);
+        let revision = projection.input_revision;
+        if revision != 0 {
+            let (last_open_id, last_revision) = (input.last_host_input)();
+            if last_open_id != opened.open_id {
+                input.last_host_input.set((opened.open_id, revision));
+            } else if revision > last_revision {
+                input.last_host_input.set((opened.open_id, revision));
+                let _ = bool::from(HostEffect::CaretToEnd {
+                    element: input_id.to_string(),
+                });
+            }
+        }
     });
     use_keyed_versioned_effect(
         None,
@@ -191,12 +215,18 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         let projection = projection.clone();
         let query = q.clone();
         move |e: KeyboardEvent| {
-            if let Some(edited) =
-                Readline::new(PROMPT_INPUT_ID).chord(&e, keys, &query, &projection.ghost)
-            {
+            if let Ok(edited) = Edited::try_from((
+                Readline {
+                    input_id: PROMPT_INPUT_ID,
+                },
+                &e,
+                keys,
+                query.as_str(),
+                projection.ghost.as_str(),
+            )) {
                 let _ = send(&CommandPaletteDraftRequest {
                     open_id: state().open_id,
-                    query: edited,
+                    query: edited.value,
                     start: is_start,
                 });
                 return;
@@ -363,12 +393,18 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             if ime.swallows(&e) {
                 return;
             }
-            if let Some(edited) =
-                Readline::new(CommandBarField::INPUT_ID).chord(&e, keys, &query, &ghost)
-            {
+            if let Ok(edited) = Edited::try_from((
+                Readline {
+                    input_id: CommandBarField::INPUT_ID,
+                },
+                &e,
+                keys,
+                query.as_str(),
+                ghost.as_str(),
+            )) {
                 let _ = send(&CommandPaletteDraftRequest {
                     open_id: state().open_id,
-                    query: vmux_api::UrlPresentation::new(&canonical).edit(&edited),
+                    query: vmux_api::UrlPresentation::new(&canonical).edit(&edited.value),
                     start: is_start,
                 });
                 return;
@@ -476,7 +512,7 @@ mod tests {
 
     #[component]
     fn StartFocusFixture() -> Element {
-        let state = CommandBarUi::use_state().state;
+        let state = CommandBarUi::from(()).state;
         rsx! { CommandPalette {
             state,
             surface: CommandPaletteSurface::Start,

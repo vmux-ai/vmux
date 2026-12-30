@@ -163,30 +163,33 @@ impl PageHost {
     pub fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
         (self.listen)(id, on_bytes)
     }
-
-    pub fn event_field_selection(&self, element_id: &str) -> (usize, usize) {
-        self.field_selection
-            .as_ref()
-            .map_or((0, 0), |handler| handler(element_id))
-    }
-
-    pub fn event_document_has_selection(&self) -> bool {
-        self.document_has_selection
-            .as_ref()
-            .is_some_and(|handler| handler())
-    }
 }
 
 #[derive(Clone)]
 pub struct HostBinding(pub Rc<PageHost>);
 
+impl Default for HostBinding {
+    fn default() -> Self {
+        Self::new(PageHost::default())
+    }
+}
+
+impl From<HostEffect> for bool {
+    fn from(effect: HostEffect) -> Self {
+        let Some(binding) = HostBinding::current() else {
+            return false;
+        };
+        let Some(handler) = &binding.0.effect else {
+            return false;
+        };
+        handler(effect);
+        true
+    }
+}
+
 impl HostBinding {
     pub fn new(host: PageHost) -> Self {
         Self(Rc::new(host))
-    }
-
-    pub fn noop() -> Self {
-        Self::new(PageHost::default())
     }
 
     pub fn navigation_revision(&self) -> u64 {
@@ -203,32 +206,20 @@ impl HostBinding {
         None
     }
 
-    pub(crate) fn with_current<R>(f: impl FnOnce(&PageHost) -> R) -> Result<R, EventListenerError> {
-        Self::current()
-            .map(|binding| f(binding.0.as_ref()))
-            .ok_or(EventListenerError::NoHost)
-    }
-
-    pub(crate) fn emit_effect(effect: HostEffect) {
-        let _ = Self::with_current(|host| {
-            if let Some(handler) = &host.effect {
-                handler(effect);
-            }
-        });
-    }
-
     pub(crate) fn watch_outside_dismiss(
         element_id: &str,
         open_attribute: Option<&str>,
     ) -> DismissAnswer {
-        Self::with_current(|host| match &host.watch_dismiss {
-            Some(handler) => handler(DismissWatch::Outside {
-                element: element_id.to_string(),
-                open_attribute: open_attribute.map(str::to_string),
-            }),
-            None => Box::pin(ready(false)),
-        })
-        .unwrap_or_else(|_| Box::pin(ready(false)))
+        Self::current()
+            .and_then(|binding| {
+                binding.0.watch_dismiss.as_ref().map(|handler| {
+                    handler(DismissWatch::Outside {
+                        element: element_id.to_string(),
+                        open_attribute: open_attribute.map(str::to_string),
+                    })
+                })
+            })
+            .unwrap_or_else(|| Box::pin(ready(false)))
     }
 }
 
@@ -355,27 +346,21 @@ mod tests {
         with_host(host.binding(), || {
             let seen = Rc::new(RefCell::new(Vec::<Ping>::new()));
             let sink = seen.clone();
-            HostBinding::with_current(|host| {
-                (host.listen)(
-                    "ping",
-                    Box::new(move |bytes| {
-                        if let Ok(HostPayload(ping)) = HostPayload::<Ping>::try_from(bytes) {
-                            sink.borrow_mut().push(ping);
-                        }
-                        true
-                    }),
-                )
-            })
-            .unwrap()
+            let binding = HostBinding::current().unwrap();
+            (binding.0.listen)(
+                "ping",
+                Box::new(move |bytes| {
+                    if let Ok(HostPayload(ping)) = HostPayload::<Ping>::try_from(bytes) {
+                        sink.borrow_mut().push(ping);
+                    }
+                    true
+                }),
+            )
             .unwrap();
 
             let bytes = rkyv::to_bytes::<rancor::Error>(&Ping { value: 7 }).unwrap();
-            HostBinding::with_current(|host| (host.send)("ping", &bytes))
-                .unwrap()
-                .unwrap();
-            HostBinding::with_current(|host| (host.send)("other", &bytes))
-                .unwrap()
-                .unwrap();
+            (binding.0.send)("ping", &bytes).unwrap();
+            (binding.0.send)("other", &bytes).unwrap();
 
             assert_eq!(*seen.borrow(), vec![Ping { value: 7 }]);
         });
@@ -385,16 +370,11 @@ mod tests {
     fn an_inactive_listener_is_removed_after_delivery() {
         let host = Rc::new(LoopbackHost::default());
         with_host(host.binding(), || {
-            HostBinding::with_current(|host| (host.listen)("once", Box::new(|_| false)))
-                .unwrap()
-                .unwrap();
+            let binding = HostBinding::current().unwrap();
+            (binding.0.listen)("once", Box::new(|_| false)).unwrap();
 
-            HostBinding::with_current(|host| (host.send)("once", &[]))
-                .unwrap()
-                .unwrap();
-            HostBinding::with_current(|host| (host.send)("once", &[]))
-                .unwrap()
-                .unwrap();
+            (binding.0.send)("once", &[]).unwrap();
+            (binding.0.send)("once", &[]).unwrap();
         });
 
         assert!(host.listeners.borrow().is_empty());
@@ -462,29 +442,18 @@ mod tests {
         let second = Rc::new(CountingHost::default());
 
         with_host(first.binding(), || {
-            HostBinding::with_current(|host| (host.send)("a", &[]))
-                .unwrap()
-                .unwrap();
+            (HostBinding::current().unwrap().0.send)("a", &[]).unwrap();
             with_host(second.binding(), || {
-                HostBinding::with_current(|host| (host.send)("b", &[]))
-                    .unwrap()
-                    .unwrap();
-                HostBinding::with_current(|host| (host.send)("c", &[]))
-                    .unwrap()
-                    .unwrap();
+                (HostBinding::current().unwrap().0.send)("b", &[]).unwrap();
+                (HostBinding::current().unwrap().0.send)("c", &[]).unwrap();
             });
-            HostBinding::with_current(|host| (host.send)("d", &[]))
-                .unwrap()
-                .unwrap();
+            (HostBinding::current().unwrap().0.send)("d", &[]).unwrap();
         });
 
         assert_eq!(*first.sent.borrow(), 2, "the outer page sent 'a' and 'd'");
         assert_eq!(*second.sent.borrow(), 2, "the inner page sent 'b' and 'c'");
         assert!(
-            matches!(
-                HostBinding::with_current(|host| (host.send)("e", &[])),
-                Err(EventListenerError::NoHost)
-            ),
+            HostBinding::current().is_none(),
             "outside any runtime context leaves no host installed"
         );
     }

@@ -15,7 +15,7 @@ use crate::hooks::send;
 use crate::i18n::translate;
 use crate::icon::{BuiltinIconView, LineIcon, LineIconView};
 use crate::scroll::{PreloadDecision, ScrollPreload};
-use crate::transport::{HostBinding, HostEffect};
+use crate::transport::HostEffect;
 
 #[component]
 pub fn AddressTrail(
@@ -57,11 +57,11 @@ pub fn AddressTrail(
                 "__VMUX_ADDRESS_DURATION__",
                 &crate::motion::Motion::LAYOUT_MS.to_string(),
             );
-        HostBinding::emit_effect(HostEffect::RunScript { script });
+        let _ = bool::from(HostEffect::RunScript { script });
     });
     let motion_id = root_id.clone();
     use_drop(move || {
-        HostBinding::emit_effect(HostEffect::RunScript {
+        let _ = bool::from(HostEffect::RunScript {
             script: format!("globalThis.__vmuxAddressMotion?.get({motion_id:?})?.();"),
         });
     });

@@ -6,7 +6,7 @@ use vmux_ui::animation::Movement;
 use vmux_ui::components::icon::Icon;
 use vmux_ui::components::motion::Collapsible;
 use vmux_ui::components::sheet::{SHEET_SECTION, SheetHeaderChevron};
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{Pending, send};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -20,9 +20,9 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
         .iter()
         .find(|stack| stack.is_active)
         .map(|stack| stack.id);
-    let selected = LayoutUi::current()
-        .selected_stacks
-        .value(&pane.id, &observed);
+    let selected = Pending::try_from((LayoutUi::current().selected_stacks, &pane.id))
+        .map(|pending| pending.expected)
+        .unwrap_or(observed);
     for stack in &mut pane.stacks {
         stack.is_active = selected == Some(stack.id);
     }
@@ -33,7 +33,7 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
         .replace(Some(stack_order.clone()))
         .is_some_and(|previous| previous != stack_order)
     {
-        Movement::transition(&list_id);
+        let _ = bool::from(Movement(&list_id));
     }
     let label = translate_with(
         "layout-stack-number",

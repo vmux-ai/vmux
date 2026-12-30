@@ -29,7 +29,7 @@ pub(super) fn ChangesPanel() -> Element {
     if files.is_empty() {
         return rsx! {
             View {
-                padding: EdgeInsets::all(1),
+                padding: EdgeInsets::from(1),
                 Text {
                     text: translate("git-status-clean"),
                     fg: Color::Ansi(8),
@@ -375,7 +375,7 @@ pub(super) fn StashPanel() -> Element {
     if stashes.is_empty() {
         return rsx! {
             View {
-                padding: EdgeInsets::all(1),
+                padding: EdgeInsets::from(1),
                 Text { text: translate("git-stashes"), fg: Color::Ansi(8), dim: true }
             }
         };

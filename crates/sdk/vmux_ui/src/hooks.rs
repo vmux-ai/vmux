@@ -3,7 +3,7 @@ pub use crate::transport;
 pub use crate::transport::event_listener::{DeferredSend, EventListenerError, send};
 pub use use_collection_controller::{CollectionController, use_collection_controller};
 pub use use_key_claim::{KeyClaim, Unclaimed, use_key_claim};
-pub use use_optimistic::{OptimisticMap, use_optimistic_map};
+pub use use_optimistic::{OptimisticMap, Pending, use_optimistic_map};
 pub use use_selector::use_selector;
 pub use use_theme::use_theme;
 pub use use_ui_state::{UiStateBinding, UiStateSnapshots, use_ui_state};

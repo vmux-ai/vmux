@@ -261,7 +261,7 @@ pub(super) fn EmptyRepository() -> Element {
             direction: Direction::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
-            padding: EdgeInsets::all(1),
+            padding: EdgeInsets::from(1),
             row_gap: 1,
             Text { text: translate("git-title"), bold: true, fg: Color::Rgb(110, 180, 255) }
             if !workspace.is_empty() {

@@ -404,7 +404,7 @@ pub fn Page() -> Element {
                         width: Val::Px(22.0),
                         height: Val::Percent(100.0),
                         bg: bg_surface,
-                        padding: EdgeInsets::all(1),
+                        padding: EdgeInsets::from(1),
                         Text { text: "FILES".to_string(), fg: fg_accent, bold: true }
                         for (idx, file) in visible_files {
                             View {
@@ -425,7 +425,7 @@ pub fn Page() -> Element {
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     bg: bg_panel,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     for (idx, line) in visible_lines {
                         {
                             let row_bg = if idx == state.cursor_line { bg_active } else { bg_panel };

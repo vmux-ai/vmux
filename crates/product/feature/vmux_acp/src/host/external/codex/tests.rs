@@ -248,7 +248,12 @@ fn codex_writer_updates_the_native_archive_state() {
     fixture.archive(sid, false, None, 1_760_806_000);
     let reader = Reader::at(fixture.path());
 
-    let archived = reader.set_archive(sid, true).unwrap();
+    let archived = ArchiveState::try_from(super::CodexArchiveWriteJob {
+        root: fixture.path().to_path_buf(),
+        sid: sid.to_string(),
+        archived: true,
+    })
+    .unwrap();
     let states = Option::<HashMap<String, ArchiveState>>::try_from(&reader)
         .unwrap()
         .unwrap();
@@ -256,7 +261,12 @@ fn codex_writer_updates_the_native_archive_state() {
     assert!(matches!(archived, ArchiveState::Archived(_)));
     assert_eq!(states.get(sid), Some(&archived));
 
-    let active = reader.set_archive(sid, false).unwrap();
+    let active = ArchiveState::try_from(super::CodexArchiveWriteJob {
+        root: fixture.path().to_path_buf(),
+        sid: sid.to_string(),
+        archived: false,
+    })
+    .unwrap();
     let states = Option::<HashMap<String, ArchiveState>>::try_from(&reader)
         .unwrap()
         .unwrap();

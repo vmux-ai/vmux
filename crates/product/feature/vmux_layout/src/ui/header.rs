@@ -42,7 +42,7 @@ pub(crate) fn HeaderView() -> Element {
         .replace(Some(current_order.clone()))
         .is_some_and(|previous| previous != current_order)
     {
-        Movement::transition("layout-tab-strip");
+        let _ = bool::from(Movement("layout-tab-strip"));
     }
     let geometry: Memo<Option<crate::event::LayoutGeometry>> = layout.use_selector(|ui| ui.layout);
     let Some(state) = geometry() else {

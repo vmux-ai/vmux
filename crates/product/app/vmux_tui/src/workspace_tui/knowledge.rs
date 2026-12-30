@@ -263,7 +263,7 @@ pub fn Page() -> Element {
                     width: Val::Px(28.0),
                     height: Val::Percent(100.0),
                     bg: BG_SURFACE,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     Text { text: "NOTES".to_string(), fg: FG_ACCENT, bold: true }
                     for (idx, note) in visible_notes {
                         View {
@@ -283,7 +283,7 @@ pub fn Page() -> Element {
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
                     bg: BG_PANEL,
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     for (idx, line) in content_lines {
                         Text { key: "{idx}", text: line, fg: FG_PRIMARY }
                     }

@@ -108,7 +108,7 @@ fn DiffTableApp() -> Element {
                     width: Val::Px(34.0),
                     height: Val::Percent(100.0),
                     bg: Color::Rgb(24, 24, 37),
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     Text { text: "CHANGED FILES".to_string(), fg: Color::Rgb(137, 180, 250), bold: true }
                     for (idx, (status, path, stat, _)) in rows.iter().enumerate() {
                         View {
@@ -128,7 +128,7 @@ fn DiffTableApp() -> Element {
                     direction: Direction::Column,
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
-                    padding: EdgeInsets::all(1),
+                    padding: EdgeInsets::from(1),
                     for (idx, line) in active_diff.lines().enumerate() {
                         Text {
                             key: "{idx}",

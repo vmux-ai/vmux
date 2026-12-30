@@ -75,14 +75,14 @@ fn PageToolbarControl(control: ToolbarControl) -> Element {
             let icon = crate::icon::LineIcon::parse(&description.icon);
             rsx! {
                 crate::components::button::Button {
-                    variant: if description.danger { crate::components::button::ButtonVariant::Destructive } else if description.primary { crate::components::button::ButtonVariant::Primary } else { crate::components::button::ButtonVariant::Ghost },
+                    variant: if control.danger { crate::components::button::ButtonVariant::Destructive } else if description.primary { crate::components::button::ButtonVariant::Primary } else { crate::components::button::ButtonVariant::Ghost },
                     size: crate::components::button::ButtonSize::Xs,
                     r#type: "button", disabled: description.disabled,
                     class: if description.active { "h-7 whitespace-nowrap bg-surface-active" } else { "h-7 whitespace-nowrap" },
                     title: description.label.clone(), aria_label: description.label.clone(),
                     onclick: move |_| { if let Some(callback) = control.callback { callback.call(String::new()); } },
                     if let Some(icon) = icon { crate::icon::LineIconView { icon, class: "size-3.5" } }
-                    if icon.is_none() || description.primary || description.danger || description.show_label { span { "{description.label}" } }
+                    if icon.is_none() || description.primary || control.danger || description.show_label { span { "{description.label}" } }
                 }
             }
         }
@@ -98,7 +98,6 @@ struct ControlDescription {
     active: bool,
     primary: bool,
     show_label: bool,
-    danger: bool,
     kind: ControlKind,
 }
 
@@ -121,6 +120,22 @@ enum ControlKind {
 pub struct ToolbarControl {
     description: ControlDescription,
     callback: Option<EventHandler<String>>,
+    pub danger: bool,
+}
+
+impl<F: FnMut(String) + 'static> From<(String, String, F)> for ToolbarControl {
+    fn from((value, placeholder, callback): (String, String, F)) -> Self {
+        Self {
+            description: ControlDescription {
+                kind: ControlKind::Search,
+                value,
+                label: placeholder,
+                ..Default::default()
+            },
+            callback: Some(EventHandler::new(callback)),
+            danger: false,
+        }
+    }
 }
 
 impl ToolbarControl {
@@ -132,22 +147,7 @@ impl ToolbarControl {
                 ..Default::default()
             },
             callback: Some(EventHandler::new(move |_| callback.call(()))),
-        }
-    }
-
-    pub fn search(
-        value: String,
-        placeholder: String,
-        callback: impl FnMut(String) + 'static,
-    ) -> Self {
-        Self {
-            description: ControlDescription {
-                kind: ControlKind::Search,
-                value,
-                label: placeholder,
-                ..Default::default()
-            },
-            callback: Some(EventHandler::new(callback)),
+            danger: false,
         }
     }
 
@@ -159,6 +159,7 @@ impl ToolbarControl {
                 ..Default::default()
             },
             callback: None,
+            danger: false,
         }
     }
 
@@ -208,11 +209,6 @@ impl ToolbarControl {
 
     pub fn text(mut self) -> Self {
         self.description.show_label = true;
-        self
-    }
-
-    pub fn danger(mut self) -> Self {
-        self.description.danger = true;
         self
     }
 }
