@@ -128,21 +128,16 @@ pub(crate) struct KeyWriteReceipt {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VaultCredentialTarget {
-    service: String,
-    vault_id: String,
+    pub service: String,
+    pub vault_id: String,
 }
 
-impl VaultCredentialTarget {
-    pub fn new(service: impl Into<String>, vault_id: impl Into<String>) -> Self {
-        Self {
-            service: service.into(),
-            vault_id: vault_id.into(),
-        }
-    }
+impl TryFrom<&VaultCredentialTarget> for String {
+    type Error = String;
 
-    pub fn target_name(&self) -> Result<String, String> {
-        let service = self.service.trim();
-        let vault_id = self.vault_id.trim();
+    fn try_from(target: &VaultCredentialTarget) -> Result<Self, Self::Error> {
+        let service = target.service.trim();
+        let vault_id = target.vault_id.trim();
         if service.is_empty() || vault_id.is_empty() {
             return Err("Vault credential target requires non-empty service and vault id".into());
         }
@@ -151,10 +146,6 @@ impl VaultCredentialTarget {
         }
         let encoded = SafeStorageName::of(vault_id);
         Ok(format!("{service}:vault:{encoded}"))
-    }
-
-    pub fn user_name(&self) -> &str {
-        self.vault_id.trim()
     }
 }
 
@@ -165,24 +156,31 @@ pub struct VaultKeyBlob {
 
 impl VaultKeyBlob {
     const MAGIC: &'static [u8] = b"vmux-vault-key-v1\0";
+}
 
-    pub fn new(vault_id: impl Into<String>, key: &[u8]) -> Result<Self, String> {
-        let vault_id = vault_id.into();
+impl TryFrom<(&str, &[u8])> for VaultKeyBlob {
+    type Error = String;
+
+    fn try_from((vault_id, key): (&str, &[u8])) -> Result<Self, Self::Error> {
         if vault_id.is_empty() || vault_id.len() > u16::MAX as usize {
             return Err("invalid Vault id for credential blob".into());
         }
         VaultCrypto::try_from(key)?;
         Ok(Self {
-            vault_id,
+            vault_id: vault_id.to_string(),
             key: Zeroizing::new(key.to_vec()),
         })
     }
+}
 
-    pub fn key_for(&self, expected_vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        if self.vault_id != expected_vault_id {
+impl TryFrom<(&VaultKeyBlob, &str)> for VaultKeyRead {
+    type Error = String;
+
+    fn try_from((blob, expected_vault_id): (&VaultKeyBlob, &str)) -> Result<Self, Self::Error> {
+        if blob.vault_id != expected_vault_id {
             return Err("Vault credential blob does not match expected Vault id".into());
         }
-        Ok(Zeroizing::new(self.key.to_vec()))
+        Ok(Self(Zeroizing::new(blob.key.to_vec())))
     }
 }
 
@@ -219,7 +217,7 @@ impl TryFrom<&[u8]> for VaultKeyBlob {
         let (id_bytes, key_bytes) = payload.split_at(id_len);
         let stored_id = str::from_utf8(id_bytes)
             .map_err(|_| "invalid UTF-8 Vault id in credential blob".to_string())?;
-        Self::new(stored_id, key_bytes)
+        Self::try_from((stored_id, key_bytes))
     }
 }
 
@@ -238,58 +236,64 @@ mod tests {
 
     #[test]
     fn credential_target_name_is_deterministic_injective_and_bounded() {
-        let a = VaultCredentialTarget::new("ai.vmux.safe-storage", "work.vault")
-            .target_name()
-            .unwrap();
-        let b = VaultCredentialTarget::new("ai.vmux.safe-storage", "work-vault")
-            .target_name()
-            .unwrap();
+        let a = String::try_from(&VaultCredentialTarget {
+            service: "ai.vmux.safe-storage".into(),
+            vault_id: "work.vault".into(),
+        })
+        .unwrap();
+        let b = String::try_from(&VaultCredentialTarget {
+            service: "ai.vmux.safe-storage".into(),
+            vault_id: "work-vault".into(),
+        })
+        .unwrap();
         assert_ne!(a, b);
         assert!(a.starts_with("ai.vmux.safe-storage:vault:"));
         assert!(a.is_ascii());
 
         let long_id = format!("vault-{}", "segment-".repeat(30));
-        let long_target = VaultCredentialTarget::new("ai.vmux.safe-storage", &long_id)
-            .target_name()
-            .unwrap();
+        let long_target = String::try_from(&VaultCredentialTarget {
+            service: "ai.vmux.safe-storage".into(),
+            vault_id: long_id,
+        })
+        .unwrap();
         assert!(long_target.len() < 128);
         assert!(
-            VaultCredentialTarget::new("", "vault-1")
-                .target_name()
-                .is_err()
+            String::try_from(&VaultCredentialTarget {
+                service: String::new(),
+                vault_id: "vault-1".into(),
+            })
+            .is_err()
         );
         assert!(
-            VaultCredentialTarget::new("svc", "   ")
-                .target_name()
-                .is_err()
+            String::try_from(&VaultCredentialTarget {
+                service: "svc".into(),
+                vault_id: "   ".into(),
+            })
+            .is_err()
         );
         assert!(
-            VaultCredentialTarget::new("svc", "a\0b")
-                .target_name()
-                .is_err()
+            String::try_from(&VaultCredentialTarget {
+                service: "svc".into(),
+                vault_id: "a\0b".into(),
+            })
+            .is_err()
         );
     }
 
     #[test]
     fn vault_key_blob_round_trips_and_rejects_mismatched_or_corrupt_payloads() {
         let key = [0x42u8; KEY_LEN];
-        let blob = VaultKeyBlob::new("vault-abc", &key).unwrap();
+        let blob = VaultKeyBlob::try_from(("vault-abc", key.as_slice())).unwrap();
         let encoded = Zeroizing::<Vec<u8>>::from(&blob);
-        let decoded = VaultKeyBlob::try_from(encoded.as_slice())
-            .unwrap()
-            .key_for("vault-abc")
-            .unwrap();
+        let parsed = VaultKeyBlob::try_from(encoded.as_slice()).unwrap();
+        let decoded = VaultKeyRead::try_from((&parsed, "vault-abc")).unwrap().0;
         assert_eq!(decoded.as_slice(), &key);
 
-        assert!(
-            VaultKeyBlob::try_from(encoded.as_slice())
-                .unwrap()
-                .key_for("vault-other")
-                .is_err()
-        );
+        let mismatched = VaultKeyBlob::try_from(encoded.as_slice()).unwrap();
+        assert!(VaultKeyRead::try_from((&mismatched, "vault-other")).is_err());
         assert!(VaultKeyBlob::try_from(b"wrong-magic".as_slice()).is_err());
         assert!(VaultKeyBlob::try_from(&encoded[..encoded.len() - 1]).is_err());
-        assert!(VaultKeyBlob::new("", &key).is_err());
-        assert!(VaultKeyBlob::new("vault-abc", &[1u8; 16]).is_err());
+        assert!(VaultKeyBlob::try_from(("", key.as_slice())).is_err());
+        assert!(VaultKeyBlob::try_from(("vault-abc", [1u8; 16].as_slice())).is_err());
     }
 }

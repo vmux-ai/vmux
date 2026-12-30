@@ -84,8 +84,11 @@ impl From<(&VaultWorkflowState, &VaultUiState, bool)> for VaultWorkflowState {
             p.selected_owner.clone_from(&vault.github_owner);
         }
         if snapshot_changed && vault.repositories_loaded && p.repository_name == "vmux-vault" {
-            p.repository_name =
-                WorkflowHelpers(&p.selected_owner).suggested_repository_name(&vault.repositories);
+            p.repository_name = VaultRepositoryNameRequest::from((
+                p.selected_owner.as_str(),
+                vault.repositories.as_slice(),
+            ))
+            .name;
         }
         if vault.unlocked {
             p.recovery_input.clear();
@@ -93,11 +96,12 @@ impl From<(&VaultWorkflowState, &VaultUiState, bool)> for VaultWorkflowState {
         if state.generated_recovery_key.is_empty() {
             p.recovery_confirmation.clear();
         }
-        p.recovery_confirmation_complete =
-            WorkflowHelpers(&p.recovery_confirmation).recovery_key_complete();
-        p.recovery_confirmation_matches = WorkflowHelpers(&state.generated_recovery_key)
-            .recovery_keys_match(&p.recovery_confirmation);
-        p.recovery_input_complete = WorkflowHelpers(&p.recovery_input).recovery_key_complete();
+        let confirmation = String::try_from(WorkflowHelpers(&p.recovery_confirmation)).ok();
+        p.recovery_confirmation_complete = confirmation.is_some();
+        p.recovery_confirmation_matches = confirmation.is_some()
+            && confirmation
+                == String::try_from(WorkflowHelpers(&state.generated_recovery_key)).ok();
+        p.recovery_input_complete = String::try_from(WorkflowHelpers(&p.recovery_input)).is_ok();
         p.owners = vault
             .github_owners
             .iter()
@@ -130,10 +134,12 @@ impl From<(&VaultWorkflowState, &VaultUiState, bool)> for VaultWorkflowState {
         }
         let op = state.operation.as_ref();
         p.connected = vault.initialized && !vault.remote.is_empty();
-        p.pending = op.filter(|op| op.is_pending()).map(|op| op.kind);
+        p.pending = op
+            .filter(|op| !matches!(op.state, VaultOperationState::Completed(_)))
+            .map(|op| op.kind);
         let gh_ready = !vault.github_owner.is_empty() && vault.repositories_loaded;
         p.authenticated = p.provider.is_some_and(|provider| {
-            if provider.is_github() {
+            if provider == VaultConnectionProvider::Github {
                 gh_ready
             } else {
                 !state.cloud_root.is_empty()
@@ -145,7 +151,9 @@ impl From<(&VaultWorkflowState, &VaultUiState, bool)> for VaultWorkflowState {
                 VaultOperationKind::ConnectGithub | VaultOperationKind::ConnectCloud
             )
         }) || p.provider.is_some_and(|provider| {
-            provider.is_github() && !vault.github_owner.is_empty() && !vault.repositories_loaded
+            provider == VaultConnectionProvider::Github
+                && !vault.github_owner.is_empty()
+                && !vault.repositories_loaded
         });
         let pending_changes = vault
             .dirty
@@ -223,52 +231,46 @@ impl From<WorkflowNotice<'_>> for Option<VaultNotice> {
 
 pub(super) struct WorkflowHelpers<'a>(pub(super) &'a str);
 
-impl WorkflowHelpers<'_> {
-    pub(super) fn suggested_repository_name(&self, repositories: &[VaultRepository]) -> String {
-        let prefix = format!("{}/", self.0);
+impl From<(&str, &[VaultRepository])> for VaultRepositoryNameRequest {
+    fn from((owner, repositories): (&str, &[VaultRepository])) -> Self {
+        let prefix = format!("{owner}/");
         let names = repositories
             .iter()
             .filter_map(|repository| repository.name.strip_prefix(&prefix))
             .collect::<BTreeSet<_>>();
         if !names.contains("vmux-vault") {
-            return "vmux-vault".to_string();
+            return Self {
+                name: "vmux-vault".to_string(),
+            };
         }
         let mut suffix = 2usize;
         loop {
             let candidate = format!("vmux-vault-{suffix}");
             if !names.contains(candidate.as_str()) {
-                return candidate;
+                return Self { name: candidate };
             }
             suffix += 1;
         }
     }
-
-    pub(super) fn recovery_key_complete(&self) -> bool {
-        let normalized = String::from(self);
-        let encoded = normalized.strip_prefix("vmux").unwrap_or(&normalized);
-        encoded.len() == 64 && encoded.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }
-
-    pub(super) fn recovery_keys_match(&self, actual: &str) -> bool {
-        let actual = WorkflowHelpers(actual);
-        if !self.recovery_key_complete() || !actual.recovery_key_complete() {
-            return false;
-        }
-        let left = String::from(self);
-        let right = String::from(&actual);
-        left.strip_prefix("vmux").unwrap_or(&left) == right.strip_prefix("vmux").unwrap_or(&right)
-    }
 }
 
-impl From<&WorkflowHelpers<'_>> for String {
-    fn from(helpers: &WorkflowHelpers<'_>) -> Self {
-        helpers
+impl TryFrom<WorkflowHelpers<'_>> for String {
+    type Error = ();
+
+    fn try_from(helpers: WorkflowHelpers<'_>) -> Result<Self, ()> {
+        let normalized = helpers
             .0
             .trim()
             .to_ascii_lowercase()
             .chars()
             .filter(|character| !character.is_ascii_whitespace() && *character != '-')
-            .collect()
+            .collect::<Self>();
+        let encoded = normalized.strip_prefix("vmux").unwrap_or(&normalized);
+        if encoded.len() == 64 && encoded.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            Ok(encoded.to_string())
+        } else {
+            Err(())
+        }
     }
 }
 

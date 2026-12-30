@@ -100,11 +100,14 @@ impl TryFrom<(&str, &str)> for WindowsCredentialStore {
     type Error = String;
 
     fn try_from((service, vault_id): (&str, &str)) -> Result<Self, String> {
-        let target = VaultCredentialTarget::new(service, vault_id);
-        let target_name = target.target_name()?;
+        let target = VaultCredentialTarget {
+            service: service.to_string(),
+            vault_id: vault_id.to_string(),
+        };
+        let target_name = String::try_from(&target)?;
         Ok(Self {
             target: WideNullString::try_from(target_name.as_str())?,
-            user: WideNullString::try_from(target.user_name())?,
+            user: WideNullString::try_from(target.vault_id.trim())?,
         })
     }
 }
@@ -244,9 +247,8 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
         let store = WindowsCredentialStore::try_from((context.service.as_str(), vault_id))?;
         let raw =
             Option::<Zeroizing<Vec<u8>>>::try_from(&store)?.ok_or_else(|| LOCKED.to_string())?;
-        VaultKeyBlob::try_from(raw.as_slice())?
-            .key_for(vault_id)
-            .map(Self)
+        let blob = VaultKeyBlob::try_from(raw.as_slice())?;
+        Self::try_from((&blob, vault_id))
     }
 }
 
@@ -258,9 +260,8 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
         let Some(raw) = Option::<Zeroizing<Vec<u8>>>::try_from(&store)? else {
             return Ok(Self(None));
         };
-        VaultKeyBlob::try_from(raw.as_slice())?
-            .key_for(vault_id)
-            .map(|key| Self(Some(key)))
+        let blob = VaultKeyBlob::try_from(raw.as_slice())?;
+        VaultKeyRead::try_from((&blob, vault_id)).map(|key| Self(Some(key.0)))
     }
 }
 
@@ -281,7 +282,7 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
 
     fn try_from((context, vault_id, key): (&VaultKeyContext, &str, &[u8])) -> Result<Self, String> {
         let mut store = WindowsCredentialStore::try_from((context.service.as_str(), vault_id))?;
-        let blob = VaultKeyBlob::new(vault_id, key)?;
+        let blob = VaultKeyBlob::try_from((vault_id, key))?;
         let mut payload = Zeroizing::<Vec<u8>>::from(&blob);
         let created = Option::<Zeroizing<Vec<u8>>>::try_from(&store)?.is_none();
         let blob_len = u32::try_from(payload.len())

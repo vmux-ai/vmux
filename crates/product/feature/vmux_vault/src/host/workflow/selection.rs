@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{RecordRecent, UiEvent};
 
 use crate::state::{
-    VaultConnectCloudRequest, VaultConnectGithubRequest, VaultDestination,
+    VaultConnectCloudRequest, VaultConnectGithubRequest, VaultConnectionProvider, VaultDestination,
     VaultDestinationSelectRequest, VaultOwnerSelectRequest, VaultPrivacyRequest,
     VaultProviderSelectRequest, VaultRepositoryNameRequest, VaultRepositorySelectRequest,
 };
@@ -37,7 +37,7 @@ fn select_provider(
     workflow.state.provider = Some(provider);
     workflow.state.destination = VaultDestination::Create;
     workflow.state.selected_repository.clear();
-    if provider.is_github() {
+    if provider == VaultConnectionProvider::Github {
         if subscriber.state.vault.github_owner.is_empty() {
             commands.trigger(UiEvent {
                 page: webview,
@@ -50,7 +50,7 @@ fn select_provider(
     commands.trigger(UiEvent {
         page: webview,
         payload: VaultConnectCloudRequest {
-            provider: provider.name().to_string(),
+            provider: <&str>::from(provider).to_string(),
         },
     });
 }
@@ -77,8 +77,11 @@ fn select_owner(
         return;
     }
     workflow.state.selected_owner.clone_from(owner);
-    workflow.state.repository_name = super::WorkflowHelpers(owner)
-        .suggested_repository_name(&subscriber.state.vault.repositories);
+    workflow.state.repository_name = VaultRepositoryNameRequest::from((
+        owner.as_str(),
+        subscriber.state.vault.repositories.as_slice(),
+    ))
+    .name;
     workflow.state.selected_repository.clear();
 }
 
@@ -109,7 +112,7 @@ fn select_repository(
         let provider = workflow
             .state
             .provider
-            .map_or("vault", |provider| provider.name())
+            .map_or("vault", <&str>::from)
             .to_string();
         recents.write(RecordRecent {
             key: repository.clone(),

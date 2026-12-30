@@ -23,7 +23,10 @@ pub(crate) struct VaultLocalStateFile<'a>(
     pub(crate) &'a BTreeMap<String, LocalEntry>,
 );
 
-pub(super) struct ManagedPath<'a>(pub(super) &'a Path);
+pub(super) struct ManagedPath<'a> {
+    pub(super) path: &'a Path,
+    pub(super) include_suffixes: bool,
+}
 
 pub(crate) struct LocalPath<'a>(pub(crate) &'a Path);
 
@@ -50,7 +53,10 @@ impl TryFrom<VaultSync<'_>> for Vec<(String, PathBuf, EntryKind, Metadata)> {
                 let relative = path
                     .strip_prefix(sync.0)
                     .map_err(|error| error.to_string())?;
-                if ManagedPath(relative).ignored() {
+                if bool::from(ManagedPath {
+                    path: relative,
+                    include_suffixes: true,
+                }) {
                     continue;
                 }
                 let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
@@ -140,28 +146,16 @@ impl TryFrom<VaultSync<'_>> for BTreeMap<String, LocalFingerprint> {
     }
 }
 
-impl ManagedPath<'_> {
-    pub(super) fn ignored(&self) -> bool {
-        if bool::from(ManagedPath(self.0)) {
-            return true;
-        }
-        self.0
-            .file_name()
-            .and_then(|value| value.to_str())
-            .is_some_and(|name| {
-                vmux_profile::VAULT_IGNORED_SUFFIXES
-                    .iter()
-                    .any(|suffix| name.ends_with(suffix))
-            })
-    }
-}
-
 impl From<ManagedPath<'_>> for bool {
-    fn from(path: ManagedPath<'_>) -> Self {
-        if path.0.file_name().is_some_and(|name| name == ".DS_Store") {
+    fn from(managed: ManagedPath<'_>) -> Self {
+        if managed
+            .path
+            .file_name()
+            .is_some_and(|name| name == ".DS_Store")
+        {
             return true;
         }
-        if path.0.components().any(|component| {
+        if managed.path.components().any(|component| {
             matches!(
                 component,
                 Component::Normal(value) if value == ".git" || value == ".vmux-vault"
@@ -169,15 +163,27 @@ impl From<ManagedPath<'_>> for bool {
         }) {
             return true;
         }
-        let first = path
-            .0
+        let first = managed
+            .path
             .components()
             .next()
             .and_then(|component| match component {
                 Component::Normal(value) => value.to_str(),
                 _ => None,
             });
-        first.is_some_and(|name| vmux_profile::VAULT_IGNORED_ROOTS.contains(&name))
+        if first.is_some_and(|name| vmux_profile::VAULT_IGNORED_ROOTS.contains(&name)) {
+            return true;
+        }
+        managed.include_suffixes
+            && managed
+                .path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .is_some_and(|name| {
+                    vmux_profile::VAULT_IGNORED_SUFFIXES
+                        .iter()
+                        .any(|suffix| name.ends_with(suffix))
+                })
     }
 }
 
