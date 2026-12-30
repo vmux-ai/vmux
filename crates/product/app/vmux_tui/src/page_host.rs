@@ -22,7 +22,7 @@ use crate::git_tui::GitTuiPlugin;
 use crate::platform::{ProcessTuiEnv, TuiEnvConfig};
 use crate::service::ServiceBridgePlugin;
 use crate::start_tui::{SESSIONS_PAGE_URL, START_PAGE_URL, StartInitRequest, StartTuiPlugin};
-use crate::storage::theme::ThemeStore;
+use crate::theme::{ThemePreset, ThemeStore};
 use crate::workspace_tui::containers::ContainersTuiPlugin;
 use crate::workspace_tui::editor::EditorTuiPlugin;
 use crate::workspace_tui::knowledge::KnowledgeTuiPlugin;
@@ -131,7 +131,7 @@ impl From<PageLaunch> for CliOutcome {
             color_profile: ColorProfile::from_env(env.colorterm.as_deref(), env.term.as_deref()),
             ..TerminalOptions::default()
         };
-        let palette = ThemeStore::load().palette();
+        let palette = ThemePreset::from(ThemeStore::default()).palette();
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
@@ -189,6 +189,7 @@ impl PageLaunch {
                 }
             }
         }
+
         const WORKSPACE_TITLES: [(&str, &str); 6] = [
             (EDITOR_PAGE_URL, "Editor"),
             (FILE_PAGE_PREFIX, "Editor"),

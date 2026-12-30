@@ -9,7 +9,7 @@ use crate::session::{TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
 
 use super::command_exec::PromptExecContext;
-use super::command_parse::TuiPromptParser;
+use super::command_parse::{TuiPromptCommand, TuiPromptParser};
 use super::prompt_byte::{PromptBufferEdit, PromptHistoryLog, PromptKey, PromptKeyParser};
 
 impl TuiModals<'_, '_> {
@@ -30,7 +30,8 @@ impl TuiModals<'_, '_> {
         let Ok((entity, _)) = self.command_prompts.single_mut() else {
             return None;
         };
-        let Some((key, consumed)) = PromptKeyParser(bytes).parse() else {
+        let Some((key, consumed)) = Option::<(PromptKey, usize)>::from(PromptKeyParser(bytes))
+        else {
             let fallback = if matches!(bytes, [0x1b, b'O', _, ..]) {
                 3
             } else {
@@ -48,10 +49,9 @@ impl TuiModals<'_, '_> {
                     .command_prompts
                     .get(entity)
                     .map_or_else(|_| String::new(), |(_, prompt)| prompt.input.clone());
-                PromptHistoryLog(&mut prompt_ctx.history.entries).record(&raw);
-                let result = TuiPromptParser(&raw)
-                    .parse()
-                    .and_then(|parsed| match parsed {
+                () = <()>::from(PromptHistoryLog(&mut prompt_ctx.history.entries, &raw));
+                let result = Option::<TuiPromptCommand>::try_from(TuiPromptParser(&raw)).and_then(
+                    |parsed| match parsed {
                         None => Ok(None),
                         Some(cmd) => prompt_ctx.execute(
                             self,
@@ -62,7 +62,8 @@ impl TuiModals<'_, '_> {
                             space_config,
                             (settings_saves, command_invocations, service_requests),
                         ),
-                    });
+                    },
+                );
                 match result {
                     Ok(None) => {
                         self.commands.entity(entity).try_despawn();
@@ -90,7 +91,7 @@ impl TuiModals<'_, '_> {
             edit_key => {
                 if let Ok((_, mut prompt)) = self.command_prompts.get_mut(entity) {
                     let prompt = &mut *prompt;
-                    PromptBufferEdit {
+                    () = <()>::from(PromptBufferEdit {
                         input: &mut prompt.input,
                         cursor: &mut prompt.cursor,
                         history: &prompt.history,
@@ -99,8 +100,8 @@ impl TuiModals<'_, '_> {
                         draft: &mut prompt.draft,
                         error: &mut prompt.error,
                         notice: &mut prompt.notice,
-                    }
-                    .apply(edit_key);
+                        key: edit_key,
+                    });
                 }
             }
         }

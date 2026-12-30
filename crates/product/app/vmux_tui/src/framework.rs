@@ -39,37 +39,12 @@ impl Default for TuiHostConfig {
             title: "Vmux TUI".to_owned(),
             cols,
             rows,
-            theme: ThemeStore::load(),
+            theme: ThemePreset::from(ThemeStore::default()),
             color: ColorSupported::from(()).0,
             headless: !InteractiveTty::from(()).0,
             mouse_motion: false,
             poll_ms: 16,
         }
-    }
-}
-
-impl TuiHostConfig {
-    pub fn new(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            ..Default::default()
-        }
-    }
-
-    pub fn size(mut self, cols: u16, rows: u16) -> Self {
-        self.cols = cols.max(20);
-        self.rows = rows.max(6);
-        self
-    }
-
-    pub fn color(mut self, enabled: bool) -> Self {
-        self.color = enabled;
-        self
-    }
-
-    pub fn headless(mut self) -> Self {
-        self.headless = true;
-        self
     }
 }
 
@@ -85,18 +60,26 @@ impl TuiHostPlugin {
 
     pub fn titled(title: impl Into<String>) -> Self {
         Self {
-            config: TuiHostConfig::new(title),
+            config: TuiHostConfig {
+                title: title.into(),
+                ..Default::default()
+            },
         }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
-            config: TuiHostConfig::new(title).headless(),
+            config: TuiHostConfig {
+                title: title.into(),
+                headless: true,
+                ..Default::default()
+            },
         }
     }
 
     pub fn size(mut self, cols: u16, rows: u16) -> Self {
-        self.config = self.config.size(cols, rows);
+        self.config.cols = cols.max(20);
+        self.config.rows = rows.max(6);
         self
     }
 
@@ -166,31 +149,6 @@ pub struct TuiRect {
     pub h: u16,
 }
 
-impl TuiRect {
-    pub fn new(x: u16, y: u16, w: u16, h: u16) -> Self {
-        Self { x, y, w, h }
-    }
-
-    pub fn contains(self, col: u16, row: u16) -> bool {
-        col >= self.x
-            && col < self.x.saturating_add(self.w)
-            && row >= self.y
-            && row < self.y.saturating_add(self.h)
-    }
-
-    pub fn split_horizontal(self, top_h: u16) -> (Self, Self) {
-        let clamped = top_h.min(self.h);
-        let top = Self::new(self.x, self.y, self.w, clamped);
-        let bottom = Self::new(
-            self.x,
-            self.y.saturating_add(clamped),
-            self.w,
-            self.h.saturating_sub(clamped),
-        );
-        (top, bottom)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TuiKeyCode {
     Char,
@@ -218,11 +176,9 @@ pub struct TuiKeyEvent {
     pub shift: bool,
 }
 
-pub struct TuiKeyOps(pub TuiKeyEvent);
-
-impl TuiKeyOps {
-    pub fn key(code: TuiKeyCode) -> TuiKeyEvent {
-        TuiKeyEvent {
+impl From<TuiKeyCode> for TuiKeyEvent {
+    fn from(code: TuiKeyCode) -> Self {
+        Self {
             code,
             ch: None,
             ctrl: false,
@@ -230,33 +186,17 @@ impl TuiKeyOps {
             shift: false,
         }
     }
+}
 
-    pub fn char(ch: char) -> TuiKeyEvent {
-        TuiKeyEvent {
+impl From<char> for TuiKeyEvent {
+    fn from(ch: char) -> Self {
+        Self {
             code: TuiKeyCode::Char,
             ch: Some(ch),
             ctrl: false,
             alt: false,
             shift: ch.is_uppercase(),
         }
-    }
-
-    pub fn is_key(&self, code: TuiKeyCode) -> bool {
-        self.0.code == code && !self.0.ctrl && !self.0.alt
-    }
-
-    pub fn is_char(&self, expected: char) -> bool {
-        self.0.code == TuiKeyCode::Char
-            && self.0.ch == Some(expected)
-            && !self.0.ctrl
-            && !self.0.alt
-    }
-
-    pub fn is_ctrl(&self, expected: char) -> bool {
-        self.0.code == TuiKeyCode::Char
-            && self.0.ch == Some(expected.to_ascii_lowercase())
-            && self.0.ctrl
-            && !self.0.alt
     }
 }
 
@@ -266,14 +206,6 @@ pub struct TuiMouseEvent {
     pub col: u16,
     pub row: u16,
     pub pressed: bool,
-}
-
-pub struct TuiMouseOps(pub TuiMouseEvent);
-
-impl TuiMouseOps {
-    pub fn is_left_click(&self) -> bool {
-        self.0.pressed && self.0.button == 0
-    }
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -291,15 +223,20 @@ pub struct TuiScreen {
     pub full_clear: bool,
 }
 
-pub struct TuiScreenOps(pub TuiScreen);
-
-impl TuiScreenOps {
-    pub fn theme(self) -> Theme {
-        Theme::new(self.0.theme, self.0.color)
+impl From<TuiScreen> for Theme {
+    fn from(screen: TuiScreen) -> Self {
+        Self::new(screen.theme, screen.color)
     }
+}
 
-    pub fn rect(self) -> TuiRect {
-        TuiRect::new(1, 1, self.0.cols, self.0.rows)
+impl From<TuiScreen> for TuiRect {
+    fn from(screen: TuiScreen) -> Self {
+        Self {
+            x: 1,
+            y: 1,
+            w: screen.cols,
+            h: screen.rows,
+        }
     }
 }
 
@@ -374,7 +311,9 @@ fn poll_input(
             idx += mouse.consumed;
             continue;
         }
-        if let Some((event, consumed)) = RawKeyInput(&bytes[idx..]).parse() {
+        if let Some((event, consumed)) =
+            Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(&bytes[idx..]))
+        {
             keys.write(event);
             idx += consumed;
             continue;
@@ -427,12 +366,14 @@ mod tests {
     #[test]
     fn framework_plugin_bootstraps_screen_and_renders_boxed_frame_headlessly() {
         let mut app = App::new();
-        app.add_plugins(TuiHostPlugin::new(
-            TuiHostConfig::new("Demo")
-                .size(60, 12)
-                .color(false)
-                .headless(),
-        ))
+        app.add_plugins(TuiHostPlugin::new(TuiHostConfig {
+            title: "Demo".to_owned(),
+            cols: 60,
+            rows: 12,
+            color: false,
+            headless: true,
+            ..Default::default()
+        }))
         .add_systems(
             Last,
             (|mut screens: Query<(&TuiScreen, &mut TuiFrame)>| {
@@ -440,15 +381,20 @@ mod tests {
                     frame.content.clear();
                     frame.content.push_str("\x1b[?25l\x1b[0m");
                     frame.dirty = false;
-                    let full = TuiScreenOps(screen).rect();
-                    let left = TuiRect::new(full.x, full.y, 30.min(full.w), full.h);
-                    let right = TuiRect::new(
-                        full.x.saturating_add(left.w),
-                        full.y,
-                        full.w.saturating_sub(left.w),
-                        full.h,
-                    );
-                    let theme = TuiScreenOps(screen).theme();
+                    let full = TuiRect::from(screen);
+                    let left = TuiRect {
+                        x: full.x,
+                        y: full.y,
+                        w: 30.min(full.w),
+                        h: full.h,
+                    };
+                    let right = TuiRect {
+                        x: full.x.saturating_add(left.w),
+                        y: full.y,
+                        w: full.w.saturating_sub(left.w),
+                        h: full.h,
+                    };
+                    let theme = Theme::from(screen);
                     let _ = write!(
                         frame.content,
                         "{}",

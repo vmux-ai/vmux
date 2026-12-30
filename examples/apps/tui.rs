@@ -10,9 +10,15 @@ use vmux_tui::prelude::*;
 
 fn main() {
     // Launch a terminal workspace driven by ECS flex layout and pane selection.
-    let mut config = TuiHostConfig::new("Vmux TUI Workspace").size(80, 18);
+    let mut config = TuiHostConfig {
+        title: "Vmux TUI Workspace".to_owned(),
+        cols: 80,
+        rows: 18,
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless().color(false);
+        config.headless = true;
+        config.color = false;
     }
     App::new()
         .add_plugins((
@@ -168,91 +174,86 @@ fn handle_input(
     let Ok((split, children)) = splits.single() else {
         return;
     };
-    let ordered: Vec<Entity> = children
-        .iter()
-        .filter(|entity| panes.contains(*entity))
-        .collect();
+    let ordered: Vec<Entity> = children.iter().filter(|e| panes.contains(*e)).collect();
     if ordered.is_empty() {
         return;
     }
+    let root = workspace.layout_root;
     let current = workspace
         .active_pane
-        .and_then(|active| ordered.iter().position(|entity| *entity == active))
+        .and_then(|active| ordered.iter().position(|e| *e == active))
         .unwrap_or(0);
 
     for mouse in mice.read() {
-        if !TuiMouseOps(*mouse).is_left_click() {
+        if !(mouse.pressed && mouse.button == 0) {
             continue;
         }
-        for (entity, pane) in &panes {
-            if pane.rect.contains(mouse.col, mouse.row) {
-                select.write(PaneSelectRequest {
-                    root: workspace.layout_root,
-                    pane: entity,
-                });
+        for (pane, data) in &panes {
+            let r = data.rect;
+            if (r.x..r.x.saturating_add(r.w)).contains(&mouse.col)
+                && (r.y..r.y.saturating_add(r.h)).contains(&mouse.row)
+            {
+                select.write(PaneSelectRequest { root, pane });
             }
         }
     }
 
     for key in keys.read() {
-        let key = TuiKeyOps(*key);
-        if key.is_char('q') || key.is_key(TuiKeyCode::Esc) || key.is_ctrl('c') {
-            exits.write(AppExit::Success);
-            return;
+        if key.alt {
+            continue;
         }
-        if key.is_char('l') || key.is_key(TuiKeyCode::Right) || key.is_key(TuiKeyCode::Tab) {
-            let next = (current + 1) % ordered.len();
-            select.write(PaneSelectRequest {
-                root: workspace.layout_root,
-                pane: ordered[next],
-            });
-        } else if key.is_char('h') || key.is_key(TuiKeyCode::Left) {
-            let prev = (current + ordered.len() - 1) % ordered.len();
-            select.write(PaneSelectRequest {
-                root: workspace.layout_root,
-                pane: ordered[prev],
-            });
-        } else if key.is_char('t') {
-            for mut screen in &mut screens {
-                screen.theme = screen.theme.next();
-                screen.full_clear = true;
+        match (key.code, key.ch, key.ctrl) {
+            (TuiKeyCode::Esc, _, false)
+            | (TuiKeyCode::Char, Some('q'), false)
+            | (TuiKeyCode::Char, Some('c'), true) => {
+                exits.write(AppExit::Success);
+                return;
             }
-        } else if key.is_char('s') {
-            let id = workspace.next_id;
-            workspace.next_id += 1;
-            let flex_node = commands
-                .spawn((TuiPane::flex_node(), ChildOf(workspace.flex_row)))
-                .id();
-            let created = commands
-                .spawn((
-                    Pane,
-                    PaneId(format!("pane-{id}")),
-                    TuiPane::new(
-                        format!("Pane {id}"),
-                        vec![
-                            "Live ECS pane".into(),
-                            "Managed by LayoutPlugin + FlexPlugin".into(),
-                        ],
-                        flex_node,
-                    ),
-                    ChildOf(split),
-                ))
-                .id();
-            select.write(PaneSelectRequest {
-                root: workspace.layout_root,
-                pane: created,
-            });
-        } else if key.is_char('x') && ordered.len() > 1 {
-            let target = ordered[current];
-            if let Ok((_, pane)) = panes.get(target) {
-                commands.entity(pane.flex_node).despawn();
+            (TuiKeyCode::Right | TuiKeyCode::Tab, _, false)
+            | (TuiKeyCode::Char, Some('l'), false) => {
+                let pane = ordered[(current + 1) % ordered.len()];
+                select.write(PaneSelectRequest { root, pane });
             }
-            commands.entity(target).despawn();
-            let next = if current == 0 { 1 } else { current - 1 };
-            select.write(PaneSelectRequest {
-                root: workspace.layout_root,
-                pane: ordered[next],
-            });
+            (TuiKeyCode::Left, _, false) | (TuiKeyCode::Char, Some('h'), false) => {
+                let pane = ordered[(current + ordered.len() - 1) % ordered.len()];
+                select.write(PaneSelectRequest { root, pane });
+            }
+            (TuiKeyCode::Char, Some('t'), false) => {
+                for mut screen in &mut screens {
+                    screen.theme = screen.theme.next();
+                    screen.full_clear = true;
+                }
+            }
+            (TuiKeyCode::Char, Some('s'), false) => {
+                let id = workspace.next_id;
+                workspace.next_id += 1;
+                let node = commands
+                    .spawn((TuiPane::flex_node(), ChildOf(workspace.flex_row)))
+                    .id();
+                let lines = vec![
+                    "Live ECS pane".into(),
+                    "Managed by LayoutPlugin + FlexPlugin".into(),
+                ];
+                let pane = commands
+                    .spawn((
+                        Pane,
+                        PaneId(format!("pane-{id}")),
+                        TuiPane::new(format!("Pane {id}"), lines, node),
+                        ChildOf(split),
+                    ))
+                    .id();
+                select.write(PaneSelectRequest { root, pane });
+            }
+            (TuiKeyCode::Char, Some('x'), false) if ordered.len() > 1 => {
+                let target = ordered[current];
+                if let Ok((_, data)) = panes.get(target) {
+                    commands.entity(data.flex_node).despawn();
+                }
+                commands.entity(target).despawn();
+                let pane = ordered[if current == 0 { 1 } else { current - 1 }];
+                select.write(PaneSelectRequest { root, pane });
+            }
+            _ => {}
         }
     }
 }
@@ -284,11 +285,29 @@ fn render_workspace(
     let Ok((screen, mut frame)) = screens.single_mut() else {
         return;
     };
-    let theme = TuiScreenOps(*screen).theme();
-    let full = TuiScreenOps(*screen).rect();
-    let (header_rect, rest) = full.split_horizontal(1);
-    let body_h = rest.h.saturating_sub(1);
-    let (body_rect, footer_rect) = rest.split_horizontal(body_h);
+    let theme = Theme::from(*screen);
+    let full = TuiRect::from(*screen);
+    let header_h = 1u16.min(full.h);
+    let header_rect = TuiRect {
+        x: full.x,
+        y: full.y,
+        w: full.w,
+        h: header_h,
+    };
+    let rest_h = full.h.saturating_sub(header_h);
+    let body_h = rest_h.saturating_sub(1);
+    let body_rect = TuiRect {
+        x: full.x,
+        y: full.y.saturating_add(header_h),
+        w: full.w,
+        h: body_h,
+    };
+    let footer_rect = TuiRect {
+        x: full.x,
+        y: body_rect.y.saturating_add(body_h),
+        w: full.w,
+        h: rest_h.saturating_sub(body_h),
+    };
 
     frame.content.clear();
     frame.content.push_str("\x1b[?25l\x1b[0m");
@@ -311,7 +330,7 @@ fn render_workspace(
         let max_h = body_rect.y.saturating_add(body_rect.h).saturating_sub(y0);
         let w = (logical.size.x.round().max(4.0) as u16).min(max_w);
         let h = (logical.size.y.round().max(3.0) as u16).min(max_h);
-        pane.rect = TuiRect::new(x0, y0, w, h);
+        pane.rect = TuiRect { x: x0, y: y0, w, h };
         let focused = workspace.active_pane == Some(entity);
         if focused {
             active_title.clone_from(&pane.title);

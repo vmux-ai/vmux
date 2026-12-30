@@ -7,8 +7,8 @@ pub use cli::TuiPlugin;
 pub use frame::{TuiBarDraw, TuiBoxDraw, TuiFrameSnapshot};
 #[cfg(feature = "framework")]
 pub use framework::{
-    TuiFrame, TuiFrameSet, TuiHostConfig, TuiHostPlugin, TuiKeyCode, TuiKeyEvent, TuiKeyOps,
-    TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen, TuiScreenOps,
+    TuiFrame, TuiFrameSet, TuiHostConfig, TuiHostPlugin, TuiKeyCode, TuiKeyEvent, TuiMouseEvent,
+    TuiRect, TuiResizeEvent, TuiScreen,
 };
 pub use grid::{TuiCell, TuiGrid};
 #[cfg(feature = "framework")]
@@ -40,8 +40,8 @@ pub(crate) mod theme {
 pub mod prelude {
     pub use crate::frame::{TuiBarDraw, TuiBoxDraw, TuiFrameSnapshot};
     pub use crate::framework::{
-        TuiFrame, TuiFrameSet, TuiHostConfig, TuiHostPlugin, TuiKeyCode, TuiKeyEvent, TuiKeyOps,
-        TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen, TuiScreenOps,
+        TuiFrame, TuiFrameSet, TuiHostConfig, TuiHostPlugin, TuiKeyCode, TuiKeyEvent,
+        TuiMouseEvent, TuiRect, TuiResizeEvent, TuiScreen,
     };
     pub use crate::grid::{TuiCell, TuiGrid};
     pub use crate::storage::theme::ThemeStore;

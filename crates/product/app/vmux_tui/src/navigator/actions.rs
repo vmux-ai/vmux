@@ -1,9 +1,11 @@
+use std::path::PathBuf;
+
 use super::browse::{NavigatorListing, NavigatorPreview, NavigatorSnapshot};
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
 impl From<&FileNavigator> for NavigatorAction {
     fn from(nav: &FileNavigator) -> Self {
-        let chosen = NavigatorListing::from(nav).target_dir(&nav.current_dir);
+        let chosen = PathBuf::from(NavigatorListing::from(nav));
         match &nav.mode {
             NavigatorMode::Explore => Self::CdTerminal(chosen),
             NavigatorMode::PickProject => Self::ActivateProject(chosen),
@@ -24,12 +26,12 @@ impl TryFrom<NavigatorNavigation<'_>> for NavigatorAction {
         NavigatorNavigation(nav, delta, select_name): NavigatorNavigation<'_>,
     ) -> Result<Self, Self::Error> {
         if delta == 0 {
-            let snap = NavigatorSnapshot::load(
-                &nav.current_dir,
+            let snap = NavigatorSnapshot::from((
+                nav.current_dir.as_path(),
                 nav.show_hidden,
-                &nav.filter,
+                nav.filter.as_str(),
                 select_name,
-            );
+            ));
             nav.entries = snap.entries;
             nav.parent_entries = snap.parent_entries;
             nav.selected = snap.selected;
@@ -57,7 +59,7 @@ impl TryFrom<(&mut FileNavigator, ())> for NavigatorAction {
 
     fn try_from((nav, ()): (&mut FileNavigator, ())) -> Result<Self, Self::Error> {
         let entry = NavigatorListing::from(&*nav).selected_entry().cloned();
-        let preview = NavigatorPreview::load(entry.as_ref(), nav.show_hidden);
+        let preview = NavigatorPreview::from((entry.as_ref(), nav.show_hidden));
         nav.preview_lines = preview.lines;
         nav.preview_is_dir = preview.is_dir;
         Err(())

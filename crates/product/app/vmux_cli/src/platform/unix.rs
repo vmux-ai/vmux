@@ -4,7 +4,7 @@ use std::mem::MaybeUninit;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 
-use vmux_tui::{Rgb, Theme};
+use vmux_tui::{Rgb, Theme, ThemePreset, ThemeStore};
 
 use super::{InteractiveSelection, NonblockingReadFlags};
 
@@ -66,7 +66,7 @@ struct SelectorView<'a> {
 
 impl<'a> From<(&'a str, &'a [String])> for SelectorView<'a> {
     fn from((label, values): (&'a str, &'a [String])) -> Self {
-        let preset = vmux_tui::ThemeStore::load();
+        let preset = ThemePreset::from(ThemeStore::default());
         let palette = Theme::new(preset, false).palette();
         let ansi = |c: Rgb| format!("\x1b[38;2;{};{};{}m", c.0, c.1, c.2);
         Self {

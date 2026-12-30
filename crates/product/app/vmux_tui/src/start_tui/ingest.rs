@@ -86,11 +86,11 @@ impl From<SharedEventIngest<'_>> for () {
                 if session.active_session_id.as_deref() != Some(sid.as_str()) {
                     return;
                 }
-                session.pending_approval = Some(PendingApproval {
-                    call_id: call_id.clone(),
-                    tool_name: name.clone(),
-                    args_preview: PendingApproval::args_preview(args),
-                });
+                session.pending_approval = Some(PendingApproval::from((
+                    call_id.as_str(),
+                    name.as_str(),
+                    args,
+                )));
                 session.dirty = true;
             }
             SharedEvent::AgentApprovalResolved { sid, call_id } => {
@@ -111,7 +111,17 @@ impl From<SharedEventIngest<'_>> for () {
                     return;
                 }
                 session.phase = StartPhase::Active;
-                session.messages = TranscriptEntry::flatten_messages(messages);
+                session.messages.clear();
+                for msg in messages {
+                    match TranscriptEntry::try_from(msg) {
+                        Ok(entry) => session.messages.push(entry),
+                        Err(blocks) => {
+                            session
+                                .messages
+                                .extend(blocks.iter().map(TranscriptEntry::from));
+                        }
+                    }
+                }
                 session.streaming_delta.clear();
                 session.dirty = true;
             }
@@ -265,12 +275,11 @@ fn service(
                     new_text,
                     ..
                 } if session.active_session_id.as_deref() == Some(sid.as_str()) => {
-                    session.messages.push(TranscriptEntry {
-                        kind: TranscriptKind::Diff,
-                        title: path.clone(),
-                        body: TranscriptEntry::diff_preview(old_text.as_deref(), new_text),
-                        is_error: false,
-                    });
+                    session.messages.push(TranscriptEntry::from((
+                        path.as_str(),
+                        old_text.as_deref(),
+                        new_text.as_str(),
+                    )));
                     session.dirty = true;
                 }
                 ServiceMessage::Shared(event) => <()>::from(SharedEventIngest {

@@ -1,5 +1,6 @@
 use std::mem;
 
+use crate::framework::TuiKeyEvent;
 use crate::input::{CsiInput, RawKeyInput};
 
 use super::command_parse::TuiPromptTokens;
@@ -48,9 +49,9 @@ impl TryFrom<u8> for PromptKey {
 
 pub(super) struct PromptKeyParser<'a>(pub(super) &'a [u8]);
 
-impl PromptKeyParser<'_> {
-    pub(super) fn parse(self) -> Option<(PromptKey, usize)> {
-        let bytes = self.0;
+impl From<PromptKeyParser<'_>> for Option<(PromptKey, usize)> {
+    fn from(input: PromptKeyParser<'_>) -> Self {
+        let bytes = input.0;
         match bytes {
             [0x1b, b'[' | b'O', b'A', ..] => return Some((PromptKey::HistoryPrev, 3)),
             [0x1b, b'[' | b'O', b'B', ..] => return Some((PromptKey::HistoryNext, 3)),
@@ -64,7 +65,7 @@ impl PromptKeyParser<'_> {
             [0x1b, b'[', b'Z', ..] => return Some((PromptKey::CompletePrev, 3)),
             _ => {}
         }
-        if let Some((byte, consumed)) = CsiInput(bytes).modal_byte() {
+        if let Some((byte, consumed)) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             return PromptKey::try_from(byte).ok().map(|key| (key, consumed));
         }
         if CsiInput(bytes).csi_len().is_some() || matches!(bytes, [0x1b, b'O', _, ..]) {
@@ -75,7 +76,7 @@ impl PromptKeyParser<'_> {
         {
             return PromptKey::try_from(first).ok().map(|key| (key, 1));
         }
-        if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
+        if let Some((event, consumed)) = Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes)) {
             return event.ch.map(|ch| (PromptKey::Insert(ch), consumed));
         }
         None
@@ -91,112 +92,114 @@ pub(super) struct PromptBufferEdit<'a> {
     pub(super) draft: &'a mut String,
     pub(super) error: &'a mut Option<String>,
     pub(super) notice: &'a mut Option<String>,
+    pub(super) key: PromptKey,
 }
 
-impl PromptBufferEdit<'_> {
-    pub(super) fn apply(self, key: PromptKey) {
+impl From<PromptBufferEdit<'_>> for () {
+    fn from(edit: PromptBufferEdit<'_>) {
+        let key = edit.key;
         let byte_at = |text: &str, char_idx: usize| {
             text.char_indices()
                 .nth(char_idx)
                 .map_or(text.len(), |(idx, _)| idx)
         };
-        let char_len = self.input.chars().count();
-        *self.cursor = (*self.cursor).min(char_len);
+        let char_len = edit.input.chars().count();
+        *edit.cursor = (*edit.cursor).min(char_len);
         let mut edited = false;
         match key {
-            PromptKey::Left => *self.cursor = self.cursor.saturating_sub(1),
-            PromptKey::Right => *self.cursor = (*self.cursor + 1).min(char_len),
-            PromptKey::Home => *self.cursor = 0,
-            PromptKey::End => *self.cursor = char_len,
-            PromptKey::Backspace if *self.cursor > 0 => {
-                let start = byte_at(self.input, *self.cursor - 1);
-                let end = byte_at(self.input, *self.cursor);
-                self.input.replace_range(start..end, "");
-                *self.cursor -= 1;
+            PromptKey::Left => *edit.cursor = edit.cursor.saturating_sub(1),
+            PromptKey::Right => *edit.cursor = (*edit.cursor + 1).min(char_len),
+            PromptKey::Home => *edit.cursor = 0,
+            PromptKey::End => *edit.cursor = char_len,
+            PromptKey::Backspace if *edit.cursor > 0 => {
+                let start = byte_at(edit.input, *edit.cursor - 1);
+                let end = byte_at(edit.input, *edit.cursor);
+                edit.input.replace_range(start..end, "");
+                *edit.cursor -= 1;
                 edited = true;
             }
-            PromptKey::Delete if *self.cursor < char_len => {
-                let start = byte_at(self.input, *self.cursor);
-                let end = byte_at(self.input, *self.cursor + 1);
-                self.input.replace_range(start..end, "");
+            PromptKey::Delete if *edit.cursor < char_len => {
+                let start = byte_at(edit.input, *edit.cursor);
+                let end = byte_at(edit.input, *edit.cursor + 1);
+                edit.input.replace_range(start..end, "");
                 edited = true;
             }
-            PromptKey::KillBefore if *self.cursor > 0 => {
-                let end = byte_at(self.input, *self.cursor);
-                self.input.replace_range(..end, "");
-                *self.cursor = 0;
+            PromptKey::KillBefore if *edit.cursor > 0 => {
+                let end = byte_at(edit.input, *edit.cursor);
+                edit.input.replace_range(..end, "");
+                *edit.cursor = 0;
                 edited = true;
             }
-            PromptKey::KillAfter if *self.cursor < char_len => {
-                let start = byte_at(self.input, *self.cursor);
-                self.input.truncate(start);
+            PromptKey::KillAfter if *edit.cursor < char_len => {
+                let start = byte_at(edit.input, *edit.cursor);
+                edit.input.truncate(start);
                 edited = true;
             }
             PromptKey::KillWord => {
-                let chars: Vec<char> = self.input.chars().collect();
-                let mut next = (*self.cursor).min(chars.len());
+                let chars: Vec<char> = edit.input.chars().collect();
+                let mut next = (*edit.cursor).min(chars.len());
                 while next > 0 && chars[next - 1].is_whitespace() {
                     next -= 1;
                 }
                 while next > 0 && !chars[next - 1].is_whitespace() {
                     next -= 1;
                 }
-                let start = byte_at(self.input, next);
-                let end = byte_at(self.input, *self.cursor);
+                let start = byte_at(edit.input, next);
+                let end = byte_at(edit.input, *edit.cursor);
                 if start < end {
-                    self.input.replace_range(start..end, "");
-                    *self.cursor = next;
+                    edit.input.replace_range(start..end, "");
+                    *edit.cursor = next;
                 }
                 edited = true;
             }
             PromptKey::HistoryPrev | PromptKey::HistoryNext => <()>::from(PromptHistoryBrowse {
-                input: self.input,
-                cursor: self.cursor,
-                history: self.history,
-                history_index: self.history_index,
-                completions: self.completions,
-                draft: self.draft,
-                error: self.error,
-                notice: self.notice,
+                input: edit.input,
+                cursor: edit.cursor,
+                history: edit.history,
+                history_index: edit.history_index,
+                completions: edit.completions,
+                draft: edit.draft,
+                error: edit.error,
+                notice: edit.notice,
                 older: matches!(key, PromptKey::HistoryPrev),
             }),
             PromptKey::CompleteNext | PromptKey::CompletePrev => <()>::from(PromptCompleter {
-                input: self.input,
-                cursor: self.cursor,
-                completions: self.completions,
-                error: self.error,
-                notice: self.notice,
+                input: edit.input,
+                cursor: edit.cursor,
+                completions: edit.completions,
+                error: edit.error,
+                notice: edit.notice,
                 reverse: matches!(key, PromptKey::CompletePrev),
             }),
             PromptKey::Insert(ch) => {
-                let byte_idx = byte_at(self.input, *self.cursor);
-                self.input.insert(byte_idx, ch);
-                *self.cursor += 1;
+                let byte_idx = byte_at(edit.input, *edit.cursor);
+                edit.input.insert(byte_idx, ch);
+                *edit.cursor += 1;
                 edited = true;
             }
             _ => {}
         }
         if edited {
-            *self.error = None;
-            *self.notice = None;
-            *self.history_index = None;
-            *self.completions = Vec::from(TuiPromptTokens(self.input));
+            *edit.error = None;
+            *edit.notice = None;
+            *edit.history_index = None;
+            *edit.completions = Vec::from(TuiPromptTokens(edit.input));
         }
     }
 }
 
-pub(super) struct PromptHistoryLog<'a>(pub(super) &'a mut Vec<String>);
+pub(super) struct PromptHistoryLog<'a>(pub(super) &'a mut Vec<String>, pub(super) &'a str);
 
-impl PromptHistoryLog<'_> {
-    pub(super) fn record(self, raw: &str) {
+impl From<PromptHistoryLog<'_>> for () {
+    fn from(PromptHistoryLog(entries, raw): PromptHistoryLog<'_>) {
         let trimmed = raw.trim();
-        if trimmed.is_empty() || self.0.last().map(String::as_str) == Some(trimmed) {
+        if trimmed.is_empty() || entries.last().map(String::as_str) == Some(trimmed) {
             return;
         }
-        self.0.push(trimmed.to_string());
-        if self.0.len() > 200 {
-            let excess = self.0.len() - 200;
-            self.0.drain(..excess);
+        entries.push(trimmed.to_string());
+        if entries.len() > 200 {
+            let excess = entries.len() - 200;
+            entries.drain(..excess);
         }
     }
 }
@@ -318,7 +321,7 @@ mod tests {
     use crate::session::CommandPromptModal;
 
     fn apply(prompt: &mut CommandPromptModal, key: PromptKey) {
-        PromptBufferEdit {
+        () = <()>::from(PromptBufferEdit {
             input: &mut prompt.input,
             cursor: &mut prompt.cursor,
             history: &prompt.history,
@@ -327,8 +330,8 @@ mod tests {
             draft: &mut prompt.draft,
             error: &mut prompt.error,
             notice: &mut prompt.notice,
-        }
-        .apply(key);
+            key,
+        });
     }
 
     #[test]
@@ -385,55 +388,20 @@ mod tests {
 
     #[test]
     fn decodes_escape_and_control_editing_sequences() {
-        assert_eq!(
-            PromptKeyParser(b"\x1b[D").parse(),
-            Some((PromptKey::Left, 3))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x1b[C").parse(),
-            Some((PromptKey::Right, 3))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x1b[A").parse(),
-            Some((PromptKey::HistoryPrev, 3))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x1b[B").parse(),
-            Some((PromptKey::HistoryNext, 3))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x1b[H").parse(),
-            Some((PromptKey::Home, 3))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x1b[F").parse(),
-            Some((PromptKey::End, 3))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x1b[3~").parse(),
-            Some((PromptKey::Delete, 4))
-        );
-        assert_eq!(PromptKeyParser(b"\x01").parse(), Some((PromptKey::Home, 1)));
-        assert_eq!(PromptKeyParser(b"\x05").parse(), Some((PromptKey::End, 1)));
-        assert_eq!(
-            PromptKeyParser(b"\x17").parse(),
-            Some((PromptKey::KillWord, 1))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x15").parse(),
-            Some((PromptKey::KillBefore, 1))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x10").parse(),
-            Some((PromptKey::HistoryPrev, 1))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\x0e").parse(),
-            Some((PromptKey::HistoryNext, 1))
-        );
-        assert_eq!(
-            PromptKeyParser(b"\t").parse(),
-            Some((PromptKey::CompleteNext, 1))
-        );
+        let parse = |bytes| Option::<(PromptKey, usize)>::from(PromptKeyParser(bytes));
+        assert_eq!(parse(b"\x1b[D"), Some((PromptKey::Left, 3)));
+        assert_eq!(parse(b"\x1b[C"), Some((PromptKey::Right, 3)));
+        assert_eq!(parse(b"\x1b[A"), Some((PromptKey::HistoryPrev, 3)));
+        assert_eq!(parse(b"\x1b[B"), Some((PromptKey::HistoryNext, 3)));
+        assert_eq!(parse(b"\x1b[H"), Some((PromptKey::Home, 3)));
+        assert_eq!(parse(b"\x1b[F"), Some((PromptKey::End, 3)));
+        assert_eq!(parse(b"\x1b[3~"), Some((PromptKey::Delete, 4)));
+        assert_eq!(parse(b"\x01"), Some((PromptKey::Home, 1)));
+        assert_eq!(parse(b"\x05"), Some((PromptKey::End, 1)));
+        assert_eq!(parse(b"\x17"), Some((PromptKey::KillWord, 1)));
+        assert_eq!(parse(b"\x15"), Some((PromptKey::KillBefore, 1)));
+        assert_eq!(parse(b"\x10"), Some((PromptKey::HistoryPrev, 1)));
+        assert_eq!(parse(b"\x0e"), Some((PromptKey::HistoryNext, 1)));
+        assert_eq!(parse(b"\t"), Some((PromptKey::CompleteNext, 1)));
     }
 }

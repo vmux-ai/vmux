@@ -121,9 +121,12 @@ impl TryFrom<u8> for DecodedKey {
     }
 }
 
-impl DecodedKey {
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
-        if let Some((codepoint, mods, consumed)) = CsiInput(bytes).parse_csi_u()
+impl TryFrom<&[u8]> for DecodedKey {
+    type Error = ();
+
+    fn try_from(bytes: &[u8]) -> Result<Self, ()> {
+        if let Some((codepoint, mods, consumed)) =
+            Option::<(u32, u32, usize)>::from(CsiInput(bytes))
             && let Ok(byte) = u8::try_from(codepoint)
         {
             let mut decoded = if byte == 0x1b {
@@ -133,7 +136,7 @@ impl DecodedKey {
             } else if (0x20..=0x7e).contains(&byte) {
                 Self::from((KeyCode::Space, consumed))
             } else {
-                return None;
+                return Err(());
             };
             decoded.shift |= (mods & 1) != 0;
             decoded.alt |= (mods & 2) != 0;
@@ -141,23 +144,29 @@ impl DecodedKey {
             decoded.super_key |= (mods & 8) != 0;
             decoded.consumed = consumed;
             decoded.csi_byte = Some(byte);
-            return Some(decoded);
+            return Ok(decoded);
         }
         match bytes {
-            [0x1b, b'[' | b'O', b'A', ..] => Some(Self::from((KeyCode::ArrowUp, 3))),
-            [0x1b, b'[' | b'O', b'B', ..] => Some(Self::from((KeyCode::ArrowDown, 3))),
-            [0x1b, b'[' | b'O', b'C', ..] => Some(Self::from((KeyCode::ArrowRight, 3))),
-            [0x1b, b'[' | b'O', b'D', ..] => Some(Self::from((KeyCode::ArrowLeft, 3))),
-            [0x1b, b'[', ..] | [0x1b, b'O', _, ..] => None,
+            [0x1b, b'[' | b'O', b'A', ..] => Ok(Self::from((KeyCode::ArrowUp, 3))),
+            [0x1b, b'[' | b'O', b'B', ..] => Ok(Self::from((KeyCode::ArrowDown, 3))),
+            [0x1b, b'[' | b'O', b'C', ..] => Ok(Self::from((KeyCode::ArrowRight, 3))),
+            [0x1b, b'[' | b'O', b'D', ..] => Ok(Self::from((KeyCode::ArrowLeft, 3))),
+            [0x1b, b'[', ..] | [0x1b, b'O', _, ..] => Err(()),
             [0x1b, byte, ..] if byte.is_ascii_graphic() => {
-                let mut inner = Self::try_from(*byte).ok()?;
+                let mut inner = Self::try_from(*byte)?;
                 inner.alt = true;
                 inner.consumed = 2;
-                Some(inner)
+                Ok(inner)
             }
-            [0x1b] => Some(Self::from((KeyCode::Escape, 1))),
-            [byte, ..] => Self::try_from(*byte).ok(),
-            [] => None,
+            [0x1b] => Ok(Self::from((KeyCode::Escape, 1))),
+            [byte, ..] => Self::try_from(*byte),
+            [] => Err(()),
         }
+    }
+}
+
+impl DecodedKey {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        Self::try_from(bytes).ok()
     }
 }

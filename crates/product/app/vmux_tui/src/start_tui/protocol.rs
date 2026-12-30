@@ -131,46 +131,20 @@ impl StartTuiUiState {
     }
 }
 
-impl PendingApproval {
-    pub(crate) fn args_preview(args: &JsonValue) -> String {
+impl From<(&str, &str, &JsonValue)> for PendingApproval {
+    fn from((call_id, tool_name, args): (&str, &str, &JsonValue)) -> Self {
         let raw = serde_json::to_string_pretty(args).unwrap_or_else(|_| format!("{args:?}"));
-        raw.lines().take(12).collect::<Vec<_>>().join("\n")
+        let args_preview = raw.lines().take(12).collect::<Vec<_>>().join("\n");
+        Self {
+            call_id: call_id.to_owned(),
+            tool_name: tool_name.to_owned(),
+            args_preview,
+        }
     }
 }
 
-impl TranscriptEntry {
-    pub(crate) fn flatten_messages(messages: &[Message]) -> Vec<Self> {
-        let mut entries = Vec::new();
-        for message in messages {
-            match message {
-                Message::User { text, .. } => {
-                    entries.push(Self::plain(
-                        TranscriptKind::User,
-                        String::new(),
-                        text.clone(),
-                    ));
-                }
-                Message::Assistant { blocks } => {
-                    for block in blocks {
-                        Self::push_block(&mut entries, block);
-                    }
-                }
-                Message::ToolResult {
-                    call_id,
-                    content,
-                    is_error,
-                } => entries.push(Self {
-                    kind: TranscriptKind::ToolResult,
-                    title: call_id.clone(),
-                    body: content.clone(),
-                    is_error: *is_error,
-                }),
-            }
-        }
-        entries
-    }
-
-    pub(crate) fn diff_preview(old_text: Option<&str>, new_text: &str) -> String {
+impl From<(&str, Option<&str>, &str)> for TranscriptEntry {
+    fn from((path, old_text, new_text): (&str, Option<&str>, &str)) -> Self {
         let mut lines = Vec::new();
         if let Some(old) = old_text {
             for line in old.lines().take(4) {
@@ -180,55 +154,87 @@ impl TranscriptEntry {
         for line in new_text.lines().take(6) {
             lines.push(format!("+ {line}"));
         }
-        lines.join("\n")
+        Self {
+            kind: TranscriptKind::Diff,
+            title: path.to_owned(),
+            body: lines.join("\n"),
+            is_error: false,
+        }
     }
+}
 
-    fn push_block(entries: &mut Vec<Self>, block: &AssistantBlock) {
-        let entry = match block {
-            AssistantBlock::Text(text) => {
-                Self::plain(TranscriptKind::Assistant, String::new(), text.clone())
-            }
-            AssistantBlock::Thinking(text) => Self::plain(
-                TranscriptKind::Thinking,
-                "Thinking".to_string(),
-                text.clone(),
-            ),
-            AssistantBlock::ToolUse { name, args, .. } => {
-                Self::plain(TranscriptKind::ToolUse, name.clone(), args.clone())
-            }
-            AssistantBlock::Subagent(subagent) => Self::plain(
-                TranscriptKind::ToolUse,
-                subagent.title.clone(),
-                subagent.activity.clone(),
-            ),
+impl From<&AssistantBlock> for TranscriptEntry {
+    fn from(block: &AssistantBlock) -> Self {
+        match block {
+            AssistantBlock::Text(text) => Self {
+                kind: TranscriptKind::Assistant,
+                title: String::new(),
+                body: text.clone(),
+                is_error: false,
+            },
+            AssistantBlock::Thinking(text) => Self {
+                kind: TranscriptKind::Thinking,
+                title: "Thinking".to_string(),
+                body: text.clone(),
+                is_error: false,
+            },
+            AssistantBlock::ToolUse { name, args, .. } => Self {
+                kind: TranscriptKind::ToolUse,
+                title: name.clone(),
+                body: args.clone(),
+                is_error: false,
+            },
+            AssistantBlock::Subagent(subagent) => Self {
+                kind: TranscriptKind::ToolUse,
+                title: subagent.title.clone(),
+                body: subagent.activity.clone(),
+                is_error: false,
+            },
             AssistantBlock::Diff {
                 path,
                 old_text,
                 new_text,
                 ..
-            } => Self::plain(
-                TranscriptKind::Diff,
-                path.clone(),
-                Self::diff_preview(old_text.as_deref(), new_text),
-            ),
+            } => Self::from((path.as_str(), old_text.as_deref(), new_text.as_str())),
             AssistantBlock::Plan { steps } => {
                 let body = steps
                     .iter()
                     .map(|step| format!("[{}] {}", step.status, step.content))
                     .collect::<Vec<_>>()
                     .join("\n");
-                Self::plain(TranscriptKind::Plan, "Plan".to_string(), body)
+                Self {
+                    kind: TranscriptKind::Plan,
+                    title: "Plan".to_string(),
+                    body,
+                    is_error: false,
+                }
             }
-        };
-        entries.push(entry);
+        }
     }
+}
 
-    fn plain(kind: TranscriptKind, title: String, body: String) -> Self {
-        Self {
-            kind,
-            title,
-            body,
-            is_error: false,
+impl<'a> TryFrom<&'a Message> for TranscriptEntry {
+    type Error = &'a [AssistantBlock];
+
+    fn try_from(message: &'a Message) -> Result<Self, Self::Error> {
+        match message {
+            Message::User { text, .. } => Ok(Self {
+                kind: TranscriptKind::User,
+                title: String::new(),
+                body: text.clone(),
+                is_error: false,
+            }),
+            Message::Assistant { blocks } => Err(blocks.as_slice()),
+            Message::ToolResult {
+                call_id,
+                content,
+                is_error,
+            } => Ok(Self {
+                kind: TranscriptKind::ToolResult,
+                title: call_id.clone(),
+                body: content.clone(),
+                is_error: *is_error,
+            }),
         }
     }
 }

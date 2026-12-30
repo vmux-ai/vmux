@@ -35,7 +35,7 @@ impl TuiModals<'_, '_> {
                 };
                 display.sidebar_width = Some(width);
                 if !boot.isolated_config {
-                    let _ = ThemeStore::save_sidebar_width(width);
+                    let _ = <()>::try_from(ThemeStore::from(width));
                 }
             }
             if !pane_drag.targets.is_empty() && !mouse.pressed {
@@ -82,13 +82,7 @@ impl TuiModals<'_, '_> {
             {
                 continue;
             }
-            let (previous_grow, next_grow) = target.resized_weights(mouse.col, mouse.row);
-            pane_resizes.write(PaneWeightResize {
-                previous: target.previous,
-                next: target.next,
-                previous_grow,
-                next_grow,
-            });
+            pane_resizes.write(PaneWeightResize::from((target, mouse.col, mouse.row)));
             any_valid = true;
         }
         any_valid

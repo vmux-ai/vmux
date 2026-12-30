@@ -1,6 +1,6 @@
 use std::str;
 
-use crate::framework::{TuiKeyCode, TuiKeyEvent, TuiKeyOps};
+use crate::framework::{TuiKeyCode, TuiKeyEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MouseEvent {
@@ -45,9 +45,9 @@ impl MouseEvent {
 #[derive(Clone, Copy)]
 pub(crate) struct CsiInput<'a>(pub(crate) &'a [u8]);
 
-impl CsiInput<'_> {
-    pub(crate) fn parse_csi_u(self) -> Option<(u32, u32, usize)> {
-        let bytes = self.0;
+impl From<CsiInput<'_>> for Option<(u32, u32, usize)> {
+    fn from(input: CsiInput<'_>) -> Self {
+        let bytes = input.0;
         if bytes.len() < 4 || bytes[0] != 0x1b || bytes[1] != b'[' {
             return None;
         }
@@ -75,7 +75,45 @@ impl CsiInput<'_> {
         };
         Some((codepoint, mods, end + 1))
     }
+}
 
+#[cfg(feature = "runtime")]
+impl From<CsiInput<'_>> for Option<(u8, usize)> {
+    fn from(input: CsiInput<'_>) -> Self {
+        let (codepoint, mods, consumed) = Option::<(u32, u32, usize)>::from(input)?;
+        let shift = (mods & 1) != 0;
+        let alt = (mods & 2) != 0;
+        let ctrl = (mods & 4) != 0;
+        let super_key = (mods & 8) != 0;
+        if alt || super_key {
+            return None;
+        }
+        let byte = u8::try_from(codepoint).ok()?;
+        if ctrl {
+            let lower = byte.to_ascii_lowercase();
+            let mapped = if lower.is_ascii_lowercase() {
+                lower - b'a' + 1
+            } else if byte == b'[' {
+                0x1b
+            } else {
+                return None;
+            };
+            return Some((mapped, consumed));
+        }
+        let mapped = match byte {
+            0x1b => 0x1b,
+            0x0d | 0x0a => b'\r',
+            0x09 => b'\t',
+            0x7f | 0x08 => 0x7f,
+            0x20..=0x7e if shift && byte.is_ascii_lowercase() => byte.to_ascii_uppercase(),
+            0x20..=0x7e => byte,
+            _ => return None,
+        };
+        Some((mapped, consumed))
+    }
+}
+
+impl CsiInput<'_> {
     pub(crate) fn csi_len(self) -> Option<usize> {
         let [0x1b, b'[', rest @ ..] = self.0 else {
             return None;
@@ -112,81 +150,49 @@ impl CsiInput<'_> {
         }
         false
     }
-
-    #[cfg(feature = "runtime")]
-    pub(crate) fn modal_byte(self) -> Option<(u8, usize)> {
-        let (codepoint, mods, consumed) = self.parse_csi_u()?;
-        let shift = (mods & 1) != 0;
-        let alt = (mods & 2) != 0;
-        let ctrl = (mods & 4) != 0;
-        let super_key = (mods & 8) != 0;
-        if alt || super_key {
-            return None;
-        }
-        let byte = u8::try_from(codepoint).ok()?;
-        if ctrl {
-            let lower = byte.to_ascii_lowercase();
-            let mapped = if lower.is_ascii_lowercase() {
-                lower - b'a' + 1
-            } else if byte == b'[' {
-                0x1b
-            } else {
-                return None;
-            };
-            return Some((mapped, consumed));
-        }
-        let mapped = match byte {
-            0x1b => 0x1b,
-            0x0d | 0x0a => b'\r',
-            0x09 => b'\t',
-            0x7f | 0x08 => 0x7f,
-            0x20..=0x7e if shift && byte.is_ascii_lowercase() => byte.to_ascii_uppercase(),
-            0x20..=0x7e => byte,
-            _ => return None,
-        };
-        Some((mapped, consumed))
-    }
 }
 
 pub(crate) struct RawKeyInput<'a>(pub(crate) &'a [u8]);
 
-impl RawKeyInput<'_> {
-    pub(crate) fn parse(&self) -> Option<(TuiKeyEvent, usize)> {
+impl From<RawKeyInput<'_>> for Option<(TuiKeyEvent, usize)> {
+    fn from(input: RawKeyInput<'_>) -> Self {
         let from_ascii = |byte: u8| -> Option<TuiKeyEvent> {
             match byte {
                 0x01..=0x1a => {
-                    let mut event = TuiKeyOps::char((b'a' + byte - 1) as char);
+                    let mut event = TuiKeyEvent::from((b'a' + byte - 1) as char);
                     event.ctrl = true;
                     Some(event)
                 }
                 0x20..=0x7e => {
                     let ch = byte as char;
-                    let mut event = TuiKeyOps::char(ch);
+                    let mut event = TuiKeyEvent::from(ch);
                     event.shift = ch.is_ascii_uppercase();
                     Some(event)
                 }
                 _ => None,
             }
         };
-        let bytes = self.0;
+        let bytes = input.0;
         let mut offset = 0usize;
         while offset < bytes.len() {
             let slice = &bytes[offset..];
-            if let Some((codepoint, mods, consumed)) = CsiInput(slice).parse_csi_u() {
+            if let Some((codepoint, mods, consumed)) =
+                Option::<(u32, u32, usize)>::from(CsiInput(slice))
+            {
                 if (mods & 8) != 0 {
                     return None;
                 }
                 let mut event = match codepoint {
-                    0x1b => TuiKeyOps::key(TuiKeyCode::Esc),
-                    0x0d | 0x0a => TuiKeyOps::key(TuiKeyCode::Enter),
-                    0x09 => TuiKeyOps::key(TuiKeyCode::Tab),
-                    0x7f | 0x08 => TuiKeyOps::key(TuiKeyCode::Backspace),
+                    0x1b => TuiKeyEvent::from(TuiKeyCode::Esc),
+                    0x0d | 0x0a => TuiKeyEvent::from(TuiKeyCode::Enter),
+                    0x09 => TuiKeyEvent::from(TuiKeyCode::Tab),
+                    0x7f | 0x08 => TuiKeyEvent::from(TuiKeyCode::Backspace),
                     cp => {
                         let ch = char::from_u32(cp)?;
                         if ch.is_ascii() {
                             from_ascii(ch as u8)?
                         } else {
-                            TuiKeyOps::char(ch)
+                            TuiKeyEvent::from(ch)
                         }
                     }
                 };
@@ -196,15 +202,15 @@ impl RawKeyInput<'_> {
                 return Some((event, offset + consumed));
             }
             let (event, consumed) = match slice {
-                [0x1b, b'[' | b'O', b'A', ..] => (TuiKeyOps::key(TuiKeyCode::Up), 3),
-                [0x1b, b'[' | b'O', b'B', ..] => (TuiKeyOps::key(TuiKeyCode::Down), 3),
-                [0x1b, b'[' | b'O', b'C', ..] => (TuiKeyOps::key(TuiKeyCode::Right), 3),
-                [0x1b, b'[' | b'O', b'D', ..] => (TuiKeyOps::key(TuiKeyCode::Left), 3),
-                [0x1b, b'[' | b'O', b'H', ..] => (TuiKeyOps::key(TuiKeyCode::Home), 3),
-                [0x1b, b'[' | b'O', b'F', ..] => (TuiKeyOps::key(TuiKeyCode::End), 3),
-                [0x1b, b'[', b'3', b'~', ..] => (TuiKeyOps::key(TuiKeyCode::Delete), 4),
-                [0x1b, b'[', b'5', b'~', ..] => (TuiKeyOps::key(TuiKeyCode::PageUp), 4),
-                [0x1b, b'[', b'6', b'~', ..] => (TuiKeyOps::key(TuiKeyCode::PageDown), 4),
+                [0x1b, b'[' | b'O', b'A', ..] => (TuiKeyEvent::from(TuiKeyCode::Up), 3),
+                [0x1b, b'[' | b'O', b'B', ..] => (TuiKeyEvent::from(TuiKeyCode::Down), 3),
+                [0x1b, b'[' | b'O', b'C', ..] => (TuiKeyEvent::from(TuiKeyCode::Right), 3),
+                [0x1b, b'[' | b'O', b'D', ..] => (TuiKeyEvent::from(TuiKeyCode::Left), 3),
+                [0x1b, b'[' | b'O', b'H', ..] => (TuiKeyEvent::from(TuiKeyCode::Home), 3),
+                [0x1b, b'[' | b'O', b'F', ..] => (TuiKeyEvent::from(TuiKeyCode::End), 3),
+                [0x1b, b'[', b'3', b'~', ..] => (TuiKeyEvent::from(TuiKeyCode::Delete), 4),
+                [0x1b, b'[', b'5', b'~', ..] => (TuiKeyEvent::from(TuiKeyCode::PageUp), 4),
+                [0x1b, b'[', b'6', b'~', ..] => (TuiKeyEvent::from(TuiKeyCode::PageDown), 4),
                 [0x1b, b'[', ..] if !slice.starts_with(b"\x1b[<") => {
                     offset += CsiInput(slice).csi_len()?;
                     continue;
@@ -219,10 +225,10 @@ impl RawKeyInput<'_> {
                     event.alt = true;
                     (event, 2)
                 }
-                [0x1b, ..] => (TuiKeyOps::key(TuiKeyCode::Esc), 1),
-                [0x7f, ..] | [0x08, ..] => (TuiKeyOps::key(TuiKeyCode::Backspace), 1),
-                [b'\r', ..] | [b'\n', ..] => (TuiKeyOps::key(TuiKeyCode::Enter), 1),
-                [b'\t', ..] => (TuiKeyOps::key(TuiKeyCode::Tab), 1),
+                [0x1b, ..] => (TuiKeyEvent::from(TuiKeyCode::Esc), 1),
+                [0x7f, ..] | [0x08, ..] => (TuiKeyEvent::from(TuiKeyCode::Backspace), 1),
+                [b'\r', ..] | [b'\n', ..] => (TuiKeyEvent::from(TuiKeyCode::Enter), 1),
+                [b'\t', ..] => (TuiKeyEvent::from(TuiKeyCode::Tab), 1),
                 [byte, ..] if *byte < 0x80 => (from_ascii(*byte)?, 1),
                 _ => {
                     let valid = match str::from_utf8(slice) {
@@ -233,14 +239,16 @@ impl RawKeyInput<'_> {
                         Err(_) => return None,
                     };
                     let ch = valid.chars().next()?;
-                    (TuiKeyOps::char(ch), ch.len_utf8())
+                    (TuiKeyEvent::from(ch), ch.len_utf8())
                 }
             };
             return Some((event, offset + consumed));
         }
         None
     }
+}
 
+impl RawKeyInput<'_> {
     pub(crate) fn is_incomplete_utf8(&self) -> bool {
         let bytes = self.0;
         bytes.first().is_some_and(|b| *b >= 0x80)
@@ -259,40 +267,45 @@ mod tests {
 
     #[test]
     fn raw_key_parser_decodes_arrows_ctrl_and_csi_u() {
+        let parse_raw = |bytes: &[u8]| Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes));
         assert_eq!(
-            RawKeyInput(b"\x1b[A").parse(),
-            Some((TuiKeyOps::key(TuiKeyCode::Up), 3))
+            parse_raw(b"\x1b[A"),
+            Some((TuiKeyEvent::from(TuiKeyCode::Up), 3))
         );
-        let (ctrl_c, consumed) = RawKeyInput(b"\x03").parse().unwrap();
+        let (ctrl_c, consumed) = parse_raw(b"\x03").unwrap();
         assert_eq!(consumed, 1);
-        assert!(crate::framework::TuiKeyOps(ctrl_c).is_ctrl('c'));
-        let (csi_c, csi_len) = RawKeyInput(b"\x1b[99;5u").parse().unwrap();
+        assert!(
+            ctrl_c.code == TuiKeyCode::Char && ctrl_c.ch == Some('c') && ctrl_c.ctrl && !ctrl_c.alt
+        );
+        let (csi_c, csi_len) = parse_raw(b"\x1b[99;5u").unwrap();
         assert_eq!(csi_len, 7);
-        assert!(crate::framework::TuiKeyOps(csi_c).is_ctrl('c'));
+        assert!(
+            csi_c.code == TuiKeyCode::Char && csi_c.ch == Some('c') && csi_c.ctrl && !csi_c.alt
+        );
 
         assert_eq!(
-            RawKeyInput(b"\r\r").parse(),
-            Some((TuiKeyOps::key(TuiKeyCode::Enter), 1))
+            parse_raw(b"\r\r"),
+            Some((TuiKeyEvent::from(TuiKeyCode::Enter), 1))
         );
         assert_eq!(
-            RawKeyInput(b"\n!").parse(),
-            Some((TuiKeyOps::key(TuiKeyCode::Enter), 1))
+            parse_raw(b"\n!"),
+            Some((TuiKeyEvent::from(TuiKeyCode::Enter), 1))
         );
         assert_eq!(
-            RawKeyInput(b"\t!").parse(),
-            Some((TuiKeyOps::key(TuiKeyCode::Tab), 1))
+            parse_raw(b"\t!"),
+            Some((TuiKeyEvent::from(TuiKeyCode::Tab), 1))
         );
         assert_eq!(
-            RawKeyInput(b"\x7f!").parse(),
-            Some((TuiKeyOps::key(TuiKeyCode::Backspace), 1))
+            parse_raw(b"\x7f!"),
+            Some((TuiKeyEvent::from(TuiKeyCode::Backspace), 1))
         );
         assert_eq!(
-            RawKeyInput(b"\x08!").parse(),
-            Some((TuiKeyOps::key(TuiKeyCode::Backspace), 1))
+            parse_raw(b"\x08!"),
+            Some((TuiKeyEvent::from(TuiKeyCode::Backspace), 1))
         );
         assert_eq!(
-            RawKeyInput(b"\x1b ").parse(),
-            Some((TuiKeyOps::key(TuiKeyCode::Esc), 1))
+            parse_raw(b"\x1b "),
+            Some((TuiKeyEvent::from(TuiKeyCode::Esc), 1))
         );
     }
 
@@ -330,21 +343,19 @@ mod tests {
 
     #[test]
     fn rejects_non_csi_u_and_consumes_unrecognized_csi_sequences_cleanly() {
+        let parse_raw = |bytes: &[u8]| Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes));
+        assert_eq!(parse_raw(b"\x1b[1;5Cu"), Some((TuiKeyEvent::from('u'), 7)));
+        assert_eq!(parse_raw(b"\x1b[1;5C"), None);
+        assert_eq!(parse_raw(b"\x1b[200~"), None);
+        assert_eq!(parse_raw(b"\x1b[99;0u"), None);
+        assert_eq!(parse_raw(b"\x1b[99;u"), None);
+        assert_eq!(parse_raw(b"\x1b[113;9u"), None);
+        assert_eq!(parse_raw(b"\x1b[99;9u"), None);
+        assert_eq!(parse_raw(b"\x1b[200~x"), Some((TuiKeyEvent::from('x'), 7)));
         assert_eq!(
-            RawKeyInput(b"\x1b[1;5Cu").parse(),
-            Some((TuiKeyOps::char('u'), 7))
+            Option::<(u32, u32, usize)>::from(CsiInput(b"\x1b[1;5Cu")),
+            None
         );
-        assert_eq!(RawKeyInput(b"\x1b[1;5C").parse(), None);
-        assert_eq!(RawKeyInput(b"\x1b[200~").parse(), None);
-        assert_eq!(RawKeyInput(b"\x1b[99;0u").parse(), None);
-        assert_eq!(RawKeyInput(b"\x1b[99;u").parse(), None);
-        assert_eq!(RawKeyInput(b"\x1b[113;9u").parse(), None);
-        assert_eq!(RawKeyInput(b"\x1b[99;9u").parse(), None);
-        assert_eq!(
-            RawKeyInput(b"\x1b[200~x").parse(),
-            Some((TuiKeyOps::char('x'), 7))
-        );
-        assert_eq!(CsiInput(b"\x1b[1;5Cu").parse_csi_u(), None);
         assert_eq!(CsiInput(b"\x1b[1;5C").csi_len(), Some(6));
     }
 
@@ -355,11 +366,23 @@ mod tests {
         assert_eq!(DecodedKey::parse(b"\x1b[1;5C"), None);
         assert_eq!(DecodedKey::parse(b"\x1b[99;0u"), None);
         assert_eq!(DecodedKey::parse(b"\x1b[99;u"), None);
-        assert_eq!(CsiInput(b"\x1b[27u").modal_byte(), Some((0x1b, 5)));
-        assert_eq!(CsiInput(b"\x1b[110;5u").modal_byte(), Some((0x0e, 8)));
-        assert_eq!(CsiInput(b"\x1b[112;5u").modal_byte(), Some((0x10, 8)));
-        assert_eq!(CsiInput(b"\x1b[117;5u").modal_byte(), Some((0x15, 8)));
-        assert_eq!(CsiInput(b"\x1b[1;5Cu").modal_byte(), None);
+        assert_eq!(
+            Option::<(u8, usize)>::from(CsiInput(b"\x1b[27u")),
+            Some((0x1b, 5))
+        );
+        assert_eq!(
+            Option::<(u8, usize)>::from(CsiInput(b"\x1b[110;5u")),
+            Some((0x0e, 8))
+        );
+        assert_eq!(
+            Option::<(u8, usize)>::from(CsiInput(b"\x1b[112;5u")),
+            Some((0x10, 8))
+        );
+        assert_eq!(
+            Option::<(u8, usize)>::from(CsiInput(b"\x1b[117;5u")),
+            Some((0x15, 8))
+        );
+        assert_eq!(Option::<(u8, usize)>::from(CsiInput(b"\x1b[1;5Cu")), None);
     }
 
     #[test]
@@ -367,14 +390,17 @@ mod tests {
         let mut chunk = "日本".as_bytes().to_vec();
         chunk.extend_from_slice(&[0xe8, 0xaa]);
         assert_eq!(
-            RawKeyInput(&chunk).parse(),
-            Some((TuiKeyOps::char('日'), 3))
+            Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(&chunk)),
+            Some((TuiKeyEvent::from('日'), 3))
         );
         assert_eq!(
-            RawKeyInput(&chunk[3..]).parse(),
-            Some((TuiKeyOps::char('本'), 3))
+            Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(&chunk[3..])),
+            Some((TuiKeyEvent::from('本'), 3))
         );
-        assert_eq!(RawKeyInput(&chunk[6..]).parse(), None);
+        assert_eq!(
+            Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(&chunk[6..])),
+            None
+        );
         assert!(RawKeyInput(&chunk[6..]).is_incomplete_utf8());
         assert!(!RawKeyInput(b"\xff").is_incomplete_utf8());
     }

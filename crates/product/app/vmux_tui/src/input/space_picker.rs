@@ -5,6 +5,7 @@ use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
 };
 
+use crate::framework::TuiKeyEvent;
 use crate::input::{CsiInput, RawKeyInput};
 use crate::session::{SpacePickerModal, SpacePickerMode, TuiDisplay, TuiModals};
 use crate::world::LayoutProjection;
@@ -42,7 +43,7 @@ impl TuiModals<'_, '_> {
             }
             return Some(3);
         }
-        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
+        let (byte, consumed) = if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {
             return Some(len);
@@ -127,7 +128,7 @@ impl From<SpacePickerEditor<'_, '_, '_, '_, '_>> for usize {
             bytes,
             display,
         } = editor;
-        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
+        let (byte, consumed) = if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {
             return len;
@@ -137,7 +138,9 @@ impl From<SpacePickerEditor<'_, '_, '_, '_, '_>> for usize {
             && first < 0x80
         {
             (first, 1)
-        } else if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
+        } else if let Some((event, consumed)) =
+            Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes))
+        {
             if let Some(ch) = event.ch {
                 match &mut picker.mode {
                     SpacePickerMode::Create { draft } | SpacePickerMode::Rename { draft, .. } => {

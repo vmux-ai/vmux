@@ -194,38 +194,6 @@ impl From<TuiPromptTokens<'_>> for Vec<String> {
     }
 }
 
-impl TuiPromptTokens<'_> {
-    pub(crate) fn flag_value(args: &[String], flag: &str) -> Option<String> {
-        args.windows(2)
-            .find(|pair| pair[0] == flag)
-            .map(|pair| pair[1].clone())
-    }
-
-    pub(crate) fn reject_target(args: &[String], cmd: &str) -> Result<(), String> {
-        if args.iter().any(|arg| arg == "-t") {
-            return Err(format!(":{cmd} does not support explicit -t targets"));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn positional(args: &[String], value_flags: &[&str]) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut idx = 0usize;
-        while idx < args.len() {
-            let arg = args[idx].as_str();
-            if value_flags.contains(&arg) {
-                idx += 2;
-            } else if arg.starts_with('-') && arg.len() > 1 {
-                idx += 1;
-            } else {
-                out.push(args[idx].clone());
-                idx += 1;
-            }
-        }
-        out
-    }
-}
-
 pub(crate) struct TuiPromptParser<'a>(pub(crate) &'a str);
 
 impl From<TuiPromptParser<'_>> for Vec<String> {
@@ -285,8 +253,9 @@ impl TryFrom<(&str, &[String])> for TuiPromptCommand {
     type Error = String;
 
     fn try_from((cmd, args): (&str, &[String])) -> Result<Self, Self::Error> {
-        let target =
-            |flag: &str| TuiPromptTokens::flag_value(args, flag).or_else(|| args.first().cloned());
+        let target = |flag: &str| {
+            Option::<String>::from(TmuxPromptArgs(args, flag)).or_else(|| args.first().cloned())
+        };
         match cmd {
             "new" | "new-session" | "new-space" => Ok(Self::from(args)),
             "rename" | "rename-session" | "rename-space" => {
@@ -346,14 +315,16 @@ impl TryFrom<(&str, &[String])> for TuiPromptCommand {
                 Ok(Self::Theme(preset))
             }
             "detach" | "detach-client" | "q" | "quit" => Ok(Self::Detach),
-            _ => TmuxPromptArgs(args).parse(cmd),
+            _ => Self::try_from(TmuxPromptArgs(args, cmd)),
         }
     }
 }
 
-impl TuiPromptParser<'_> {
-    pub(crate) fn parse(self) -> Result<Option<TuiPromptCommand>, String> {
-        let trimmed = self.0.trim().trim_start_matches(':').trim();
+impl TryFrom<TuiPromptParser<'_>> for Option<TuiPromptCommand> {
+    type Error = String;
+
+    fn try_from(input: TuiPromptParser<'_>) -> Result<Self, Self::Error> {
+        let trimmed = input.0.trim().trim_start_matches(':').trim();
         if trimmed.is_empty() {
             return Ok(None);
         }
@@ -365,10 +336,10 @@ impl TuiPromptParser<'_> {
     }
 }
 
-pub(crate) struct PromptPathResolver<'a>(pub(crate) &'a Path);
+pub(crate) struct PromptPathResolver<'a>(pub(crate) &'a Path, pub(crate) &'a str);
 
-impl PromptPathResolver<'_> {
-    pub(crate) fn expand(&self, raw: &str) -> PathBuf {
+impl From<PromptPathResolver<'_>> for PathBuf {
+    fn from(PromptPathResolver(base, raw): PromptPathResolver<'_>) -> Self {
         let trimmed = raw.trim();
         let home = HomeDir::from(()).0;
         if trimmed == "~" {
@@ -377,11 +348,11 @@ impl PromptPathResolver<'_> {
         if let Some(rest) = trimmed.strip_prefix("~/") {
             return home.join(rest);
         }
-        let path = PathBuf::from(trimmed);
+        let path = Self::from(trimmed);
         if path.is_absolute() {
             return path;
         }
-        let candidate = self.0.join(&path);
+        let candidate = base.join(&path);
         if candidate.is_dir() {
             return candidate;
         }
@@ -399,141 +370,132 @@ mod tests {
 
     #[test]
     fn parses_tmux_and_space_project_commands() {
+        let parse = |raw| Option::<TuiPromptCommand>::try_from(TuiPromptParser(raw));
         assert_eq!(
-            TuiPromptParser("new-session -s mistral -c ~/dashboard").parse(),
+            parse("new-session -s mistral -c ~/dashboard"),
             Ok(Some(TuiPromptCommand::NewSpace {
                 name: "mistral".into(),
                 dir: Some("~/dashboard".into()),
             }))
         );
         assert_eq!(
-            TuiPromptParser("rename-window dev").parse(),
+            parse("rename-window dev"),
             Ok(Some(TuiPromptCommand::RenameTab { name: "dev".into() }))
         );
         assert_eq!(
-            TuiPromptParser("breakp").parse(),
+            parse("breakp"),
             Ok(Some(TuiPromptCommand::InvokeCommand("break_pane")))
         );
         assert_eq!(
-            TuiPromptParser("join-pane -v -s 1").parse(),
+            parse("join-pane -v -s 1"),
             Ok(Some(TuiPromptCommand::JoinPane {
                 target: Some("1".into()),
                 vertical: true,
             }))
         );
         assert_eq!(
-            TuiPromptParser("selectl tiled").parse(),
+            parse("selectl tiled"),
             Ok(Some(TuiPromptCommand::InvokeCommand("layout_tiled")))
         );
         assert_eq!(
-            TuiPromptParser("select-layout").parse(),
+            parse("select-layout"),
             Ok(Some(TuiPromptCommand::InvokeCommand("next_layout")))
         );
-        assert!(
-            TuiPromptParser("select-layout invalid-preset")
-                .parse()
-                .is_err()
-        );
+        assert!(parse("select-layout invalid-preset").is_err());
         assert_eq!(
-            TuiPromptParser("nextl").parse(),
+            parse("nextl"),
             Ok(Some(TuiPromptCommand::InvokeCommand("next_layout")))
         );
         assert_eq!(
-            TuiPromptParser("sync-panes on").parse(),
+            parse("sync-panes on"),
             Ok(Some(TuiPromptCommand::SynchronizePanes {
                 state: Some(true),
             }))
         );
         assert_eq!(
-            TuiPromptParser("setw synchronize-panes").parse(),
+            parse("setw synchronize-panes"),
             Ok(Some(TuiPromptCommand::SynchronizePanes { state: None }))
         );
         assert_eq!(
-            TuiPromptParser("respawnp -k").parse(),
+            parse("respawnp -k"),
             Ok(Some(TuiPromptCommand::RespawnPane { kill: true }))
         );
         assert_eq!(
-            TuiPromptParser("pipep /tmp/out.log").parse(),
+            parse("pipep /tmp/out.log"),
             Ok(Some(TuiPromptCommand::PipePane {
                 path: Some("/tmp/out.log".into()),
             }))
         );
+        assert_eq!(parse("lsk"), Ok(Some(TuiPromptCommand::ListKeys)));
         assert_eq!(
-            TuiPromptParser("lsk").parse(),
-            Ok(Some(TuiPromptCommand::ListKeys))
-        );
-        assert_eq!(
-            TuiPromptParser("set -g layout.pane.gap 8").parse(),
+            parse("set -g layout.pane.gap 8"),
             Ok(Some(TuiPromptCommand::SetOption {
                 path: "layout.pane.gap".into(),
                 value: "8".into(),
             }))
         );
         assert_eq!(
-            TuiPromptParser("show-options layout.pane.gap").parse(),
+            parse("show-options layout.pane.gap"),
             Ok(Some(TuiPromptCommand::ShowOptions {
                 path: Some("layout.pane.gap".into()),
             }))
         );
         assert_eq!(
-            TuiPromptParser("capturep -p").parse(),
+            parse("capturep -p"),
             Ok(Some(TuiPromptCommand::CapturePane { print: true }))
         );
         assert_eq!(
-            TuiPromptParser("send-keys -l echo C-c").parse(),
+            parse("send-keys -l echo C-c"),
             Ok(Some(TuiPromptCommand::SendKeys {
                 keys: vec!["echo".into(), "C-c".into()],
                 literal: true,
                 hex: false,
             }))
         );
+        assert_eq!(parse("lsb"), Ok(Some(TuiPromptCommand::ListBuffers)));
         assert_eq!(
-            TuiPromptParser("lsb").parse(),
-            Ok(Some(TuiPromptCommand::ListBuffers))
-        );
-        assert_eq!(
-            TuiPromptParser("pasteb -b buffer2").parse(),
+            parse("pasteb -b buffer2"),
             Ok(Some(TuiPromptCommand::PasteBuffer { index: Some(2) }))
         );
         assert!(Vec::<String>::from(TuiPromptTokens("ren")).contains(&"rename-window".to_string()));
         assert!(Vec::<String>::from(TuiPromptTokens("set")).contains(&"set-option".to_string()));
         assert_eq!(
-            TuiPromptParser("break-pane").parse(),
+            parse("break-pane"),
             Ok(Some(TuiPromptCommand::InvokeCommand("break_pane")))
         );
         assert_eq!(
-            TuiPromptParser("join-pane -v -t 2").parse(),
+            parse("join-pane -v -t 2"),
             Ok(Some(TuiPromptCommand::JoinPane {
                 target: Some("2".into()),
                 vertical: true,
             }))
         );
         assert_eq!(
-            TuiPromptParser("select-layout tiled").parse(),
+            parse("select-layout tiled"),
             Ok(Some(TuiPromptCommand::InvokeCommand("layout_tiled")))
         );
         assert_eq!(
-            TuiPromptParser("respawn-pane").parse(),
+            parse("respawn-pane"),
             Ok(Some(TuiPromptCommand::RespawnPane { kill: false }))
         );
         assert_eq!(
-            TuiPromptParser("pipe-pane /tmp/out.log").parse(),
+            parse("pipe-pane /tmp/out.log"),
             Ok(Some(TuiPromptCommand::PipePane {
                 path: Some("/tmp/out.log".into()),
             }))
         );
         assert_eq!(
-            TuiPromptParser("rename-window build").parse(),
+            parse("rename-window build"),
             Ok(Some(TuiPromptCommand::RenameTab {
                 name: "build".into(),
             }))
         );
         assert_eq!(
-            TuiPromptParser("choose-tree").parse(),
+            parse("choose-tree"),
             Ok(Some(TuiPromptCommand::InvokeCommand("choose_tree")))
         );
         assert_eq!(
-            TuiPromptParser("find-window api").parse(),
+            parse("find-window api"),
             Ok(Some(TuiPromptCommand::FindWindow {
                 query: Some("api".into()),
             }))
@@ -549,12 +511,12 @@ mod tests {
             "capture-pane -t 1 -p",
         ] {
             assert!(
-                TuiPromptParser(rejected).parse().is_err(),
+                parse(rejected).is_err(),
                 "must reject explicit -t in {rejected:?}"
             );
         }
         assert_eq!(
-            TuiPromptParser("send-keys -- -t").parse(),
+            parse("send-keys -- -t"),
             Ok(Some(TuiPromptCommand::SendKeys {
                 keys: vec!["-t".into()],
                 literal: false,

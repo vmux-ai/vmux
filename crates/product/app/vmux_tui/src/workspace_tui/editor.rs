@@ -55,13 +55,26 @@ fn on_init(
     let req = &trigger.event().payload;
     let root = PathBuf::from(&req.workspace);
     let files = Vec::from(ListWorkspaceFiles {
-        root,
+        root: root.clone(),
         ext_filter: None,
     });
     let active_file = req
         .file
         .as_deref()
-        .map(|raw| EditorDisplayPath::from((req.workspace.as_str(), raw)).0)
+        .map(|raw| {
+            let candidate = PathBuf::from(raw);
+            if let Ok(rel) = candidate.strip_prefix(&root) {
+                rel.to_string_lossy().into_owned()
+            } else if let (Ok(cf), Ok(cr)) = (candidate.canonicalize(), root.canonicalize())
+                && let Ok(rel) = cf.strip_prefix(&cr)
+            {
+                rel.to_string_lossy().into_owned()
+            } else if candidate.is_absolute() {
+                candidate.to_string_lossy().into_owned()
+            } else {
+                raw.trim_start_matches("./").to_string()
+            }
+        })
         .or_else(|| files.first().cloned())
         .unwrap_or_default();
     let clean_active = active_file.trim_start_matches("./");
@@ -90,7 +103,7 @@ fn on_init(
         search_query: String::new(),
         status_message: String::new(),
     };
-    EditorFileLoader(&mut data).load(&active_file);
+    () = <()>::from(EditorFileLoader(&mut data, Some(&active_file)));
     let next = EditorPageState {
         data,
         dirty_ui: true,
@@ -109,7 +122,10 @@ fn on_open_file(
     let Ok(mut state) = pages.get_mut(trigger.event().page) else {
         return;
     };
-    EditorFileLoader(&mut state.data).load(&trigger.event().payload.path);
+    () = <()>::from(EditorFileLoader(
+        &mut state.data,
+        Some(trigger.event().payload.path.as_str()),
+    ));
     state.dirty_ui = true;
 }
 
@@ -122,7 +138,7 @@ fn on_key(
         return;
     };
     let req = &trigger.event().payload;
-    if EditorKeyHandler(&mut state.data).apply(&req.key, req.ctrl) {
+    if bool::from(EditorKeyHandler(&mut state.data, &req.key, req.ctrl)) {
         exit.write(AppExit::Success);
     }
     state.dirty_ui = true;
@@ -141,19 +157,51 @@ fn project_state(
     }
 }
 
-pub(super) struct EditorFileLoader<'a>(pub(super) &'a mut EditorTuiUiState);
+pub(super) struct EditorFileLoader<'a>(
+    pub(super) &'a mut EditorTuiUiState,
+    pub(super) Option<&'a str>,
+);
 
-impl EditorFileLoader<'_> {
-    pub(super) fn load(self, rel_or_abs: &str) {
+impl From<EditorFileLoader<'_>> for () {
+    fn from(EditorFileLoader(state, rel_or_abs): EditorFileLoader<'_>) {
+        let Some(rel_or_abs) = rel_or_abs else {
+            if state.active_file.is_empty() {
+                return;
+            }
+            let path = PathBuf::from(&state.workspace).join(&state.active_file);
+            let content = format!("{}\n", state.lines.join("\n"));
+            match vmux_path::AtomicFile::write_with_mode(&path, content.as_bytes(), 0o644) {
+                Ok(()) => {
+                    state.dirty = false;
+                    state.status_message = format!("saved {}", state.active_file);
+                }
+                Err(error) => {
+                    state.status_message = error.to_string();
+                }
+            }
+            return;
+        };
         if rel_or_abs.is_empty() {
             return;
         }
-        let path = PathBuf::from(&self.0.workspace).join(rel_or_abs);
-        let display = EditorDisplayPath::from((self.0.workspace.as_str(), rel_or_abs)).0;
+        let path = PathBuf::from(&state.workspace).join(rel_or_abs);
+        let candidate = PathBuf::from(rel_or_abs);
+        let root = PathBuf::from(&state.workspace);
+        let display = if let Ok(rel) = candidate.strip_prefix(&root) {
+            rel.to_string_lossy().into_owned()
+        } else if let (Ok(cf), Ok(cr)) = (candidate.canonicalize(), root.canonicalize())
+            && let Ok(rel) = cf.strip_prefix(&cr)
+        {
+            rel.to_string_lossy().into_owned()
+        } else if candidate.is_absolute() {
+            candidate.to_string_lossy().into_owned()
+        } else {
+            rel_or_abs.trim_start_matches("./").to_string()
+        };
         let text = match vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024) {
             Ok(text) => text,
             Err(error) => {
-                self.0.status_message = error.to_string();
+                state.status_message = error.to_string();
                 return;
             }
         };
@@ -162,65 +210,26 @@ impl EditorFileLoader<'_> {
             lines.push(String::new());
         }
         let clean = display.trim_start_matches("./");
-        if let Some(index) = self
-            .0
+        if let Some(index) = state
             .files
             .iter()
             .position(|item| item == clean)
             .or_else(|| {
-                self.0
+                state
                     .files
                     .iter()
                     .position(|item| item.ends_with(&format!("/{clean}")))
             })
         {
-            self.0.selected_file = index;
+            state.selected_file = index;
         }
-        self.0.active_file = display.clone();
-        self.0.lines = lines;
-        self.0.cursor_line = 0;
-        self.0.cursor_col = 0;
-        self.0.scroll_top = 0;
-        self.0.dirty = false;
-        self.0.status_message = format!("opened {display}");
-    }
-
-    pub(super) fn save(self) {
-        if self.0.active_file.is_empty() {
-            return;
-        }
-        let path = PathBuf::from(&self.0.workspace).join(&self.0.active_file);
-        let content = format!("{}\n", self.0.lines.join("\n"));
-        match vmux_path::AtomicFile::write_with_mode(&path, content.as_bytes(), 0o644) {
-            Ok(()) => {
-                self.0.dirty = false;
-                self.0.status_message = format!("saved {}", self.0.active_file);
-            }
-            Err(error) => {
-                self.0.status_message = error.to_string();
-            }
-        }
-    }
-}
-
-struct EditorDisplayPath(String);
-
-impl From<(&str, &str)> for EditorDisplayPath {
-    fn from((workspace, file): (&str, &str)) -> Self {
-        let candidate = PathBuf::from(file);
-        let root = PathBuf::from(workspace);
-        if let Ok(rel) = candidate.strip_prefix(&root) {
-            return Self(rel.to_string_lossy().into_owned());
-        }
-        if let (Ok(canon_file), Ok(canon_root)) = (candidate.canonicalize(), root.canonicalize())
-            && let Ok(rel) = canon_file.strip_prefix(&canon_root)
-        {
-            return Self(rel.to_string_lossy().into_owned());
-        }
-        if candidate.is_absolute() {
-            return Self(candidate.to_string_lossy().into_owned());
-        }
-        Self(file.trim_start_matches("./").to_string())
+        state.active_file = display.clone();
+        state.lines = lines;
+        state.cursor_line = 0;
+        state.cursor_col = 0;
+        state.scroll_top = 0;
+        state.dirty = false;
+        state.status_message = format!("opened {display}");
     }
 }
 

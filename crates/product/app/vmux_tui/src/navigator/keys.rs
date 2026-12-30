@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use crate::input::CsiInput;
 use crate::platform::HomeDir;
 
@@ -19,7 +21,7 @@ impl From<NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
             [0x1b, b'[' | b'O', b'C', ..] => (b'l', 3),
             [0x1b, b'[' | b'O', b'D', ..] => (b'h', 3),
             _ => {
-                if let Some(decoded) = CsiInput(bytes).modal_byte() {
+                if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
                     decoded
                 } else if let Some(len) = CsiInput(bytes).csi_len() {
                     return (len, None);
@@ -95,12 +97,12 @@ impl From<NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
                 None
             }
             b' ' | b's' => Some(NavigatorAction::from(&*nav)),
-            b'p' => Some(NavigatorAction::ActivateProject(
-                NavigatorListing::from(&*nav).target_dir(&nav.current_dir),
-            )),
-            b'c' => Some(NavigatorAction::CdTerminal(
-                NavigatorListing::from(&*nav).target_dir(&nav.current_dir),
-            )),
+            b'p' => Some(NavigatorAction::ActivateProject(PathBuf::from(
+                NavigatorListing::from(&*nav),
+            ))),
+            b'c' => Some(NavigatorAction::CdTerminal(PathBuf::from(
+                NavigatorListing::from(&*nav),
+            ))),
             b'\r' | b'\n' => NavigatorAction::try_from(nav).ok(),
             _ => None,
         };

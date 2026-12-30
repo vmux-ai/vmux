@@ -88,6 +88,7 @@ pub struct ThemeStore {
     shared_settings: Option<PathBuf>,
     tui_bar: Option<String>,
     tui_theme: Option<String>,
+    pending_sidebar_width: Option<u16>,
 }
 
 impl Default for ThemeStore {
@@ -108,16 +109,37 @@ impl Default for ThemeStore {
             shared_settings,
             tui_bar: env.tui_bar,
             tui_theme: env.tui_theme,
+            pending_sidebar_width: None,
         }
     }
 }
 
-impl ThemeStore {
-    pub fn load() -> ThemePreset {
-        Self::load_explicit()
-            .or_else(|| {
-                let store = Self::default();
-                let path = store.shared_settings.as_deref()?;
+impl From<u16> for ThemeStore {
+    fn from(width: u16) -> Self {
+        Self {
+            pending_sidebar_width: Some(width),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<ThemeStore> for ThemePreset {
+    fn from(store: ThemeStore) -> Self {
+        if let Some(name) = store.tui_theme.as_deref()
+            && let Some(preset) = Self::parse(name)
+        {
+            return preset;
+        }
+        if let Some(path) = store.config.as_deref()
+            && let Ok(stored) = StoredPreferences::try_from(path)
+            && let Some(preset) = Self::parse(&stored.theme)
+        {
+            return preset;
+        }
+        store
+            .shared_settings
+            .as_deref()
+            .and_then(|path| {
                 if !fs::symlink_metadata(path).ok()?.file_type().is_file() {
                     return None;
                 }
@@ -127,11 +149,30 @@ impl ThemeStore {
                 })
                 .ok()?;
                 let source = str::from_utf8(&bytes).ok()?;
-                Option::<ThemePreset>::from(SharedSettings(source))
+                Option::<Self>::from(SharedSettings(source))
             })
             .unwrap_or_default()
     }
+}
 
+impl TryFrom<ThemeStore> for () {
+    type Error = io::Error;
+
+    fn try_from(store: ThemeStore) -> io::Result<()> {
+        let (Some(path), Some(width)) = (store.config, store.pending_sidebar_width) else {
+            return Ok(());
+        };
+        let mut prefs = StoredPreferences::try_from(path.as_path())?;
+        prefs.sidebar_width = Some(width);
+        let text = String::try_from(prefs)?;
+        <()>::try_from(ThemeStorageFile {
+            path: path.as_path(),
+            payload: text.as_bytes(),
+        })
+    }
+}
+
+impl ThemeStore {
     pub fn load_explicit() -> Option<ThemePreset> {
         let store = Self::default();
         if let Some(name) = store.tui_theme.as_deref()
@@ -186,19 +227,6 @@ impl ThemeStore {
         };
         let mut prefs = StoredPreferences::try_from(path.as_path())?;
         prefs.bar_position = bar_position;
-        let text = String::try_from(prefs)?;
-        <()>::try_from(ThemeStorageFile {
-            path: path.as_path(),
-            payload: text.as_bytes(),
-        })
-    }
-
-    pub fn save_sidebar_width(width: u16) -> io::Result<()> {
-        let Some(path) = Self::default().config else {
-            return Ok(());
-        };
-        let mut prefs = StoredPreferences::try_from(path.as_path())?;
-        prefs.sidebar_width = Some(width);
         let text = String::try_from(prefs)?;
         <()>::try_from(ThemeStorageFile {
             path: path.as_path(),

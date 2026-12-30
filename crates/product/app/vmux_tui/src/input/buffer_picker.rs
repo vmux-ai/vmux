@@ -3,7 +3,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::Order;
 use vmux_terminal::{DeletePasteBufferRequest, PasteBuffer, PasteBufferEntityRequest};
 
-use crate::framework::{TuiKeyCode, TuiKeyOps};
+use crate::framework::{TuiKeyCode, TuiKeyEvent};
 use crate::input::RawKeyInput;
 use crate::session::{PasteBufferPickerModal, TuiDisplay, TuiModals};
 
@@ -87,9 +87,8 @@ struct BufferPickerStep {
 
 impl From<(&[Entity], &[u8], &mut usize)> for BufferPickerStep {
     fn from((entities, bytes, selected): (&[Entity], &[u8], &mut usize)) -> Self {
-        let (event, consumed) = RawKeyInput(bytes)
-            .parse()
-            .unwrap_or((TuiKeyOps::key(TuiKeyCode::Esc), 1));
+        let (event, consumed) = Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes))
+            .unwrap_or((TuiKeyEvent::from(TuiKeyCode::Esc), 1));
         let len = entities.len();
         if len > 0 && *selected >= len {
             *selected = len - 1;

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_ecs::prelude::{Entity, Query};
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
@@ -28,7 +30,7 @@ impl TryFrom<(&LayoutProjection<'_, '_>, &BootConfig, Option<String>)> for PipeP
             });
         };
         let active_dir = projection.active_project_dir(&boot.cwd);
-        let resolved = PromptPathResolver(&active_dir).expand(&raw);
+        let resolved = PathBuf::from(PromptPathResolver(&active_dir, &raw));
         let _ = PipeTargetValidated::try_from(resolved.as_path())?;
         let resolved_str = resolved.to_string_lossy().into_owned();
         Ok(Self {
