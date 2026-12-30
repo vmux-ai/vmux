@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::mpsc::{SyncSender, TrySendError};
 use std::time::Duration;
 
-use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::task::{JoinHandle, block_in_place};
@@ -282,7 +282,7 @@ impl
         &Handle,
         AsyncHttpResponse,
         Vec<u8>,
-        Sender<Value>,
+        SyncSender<Value>,
     )> for SsePumpTask
 {
     fn from(
@@ -291,7 +291,7 @@ impl
             &Handle,
             AsyncHttpResponse,
             Vec<u8>,
-            Sender<Value>,
+            SyncSender<Value>,
         ),
     ) -> Self {
         let max_bytes = pump.max_bytes;

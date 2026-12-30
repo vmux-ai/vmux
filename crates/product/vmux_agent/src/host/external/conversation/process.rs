@@ -1,9 +1,9 @@
 use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin};
+use std::sync::mpsc::{Receiver, channel};
 
 use bevy_tasks::{IoTaskPool, TaskPool};
-use crossbeam_channel::{Receiver, unbounded};
 #[cfg(test)]
 use vmux_api::session::Message;
 use vmux_contract::session::history::Received;
@@ -117,7 +117,7 @@ impl TryFrom<Child> for ProcessReader {
     fn try_from(mut child: Child) -> Result<Self, Self::Error> {
         let input = child.stdin.take().ok_or("history reader has no input")?;
         let stdout = child.stdout.take().ok_or("history reader has no output")?;
-        let (sender, output) = unbounded();
+        let (sender, output) = channel();
         let process = Self {
             child,
             input,

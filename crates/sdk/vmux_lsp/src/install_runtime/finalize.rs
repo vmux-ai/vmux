@@ -310,7 +310,7 @@ fn linked(
 
 fn progress(mut downloads: Query<(&Source, &Downloading, &mut Progress)>) {
     for (source, updates, mut progress) in &mut downloads {
-        for update in updates.0.try_iter() {
+        for update in updates.0.drain() {
             let pct = update
                 .total
                 .filter(|total| *total > 0)
@@ -388,7 +388,7 @@ fn drain(
             commands
                 .entity(entity)
                 .remove::<(Creating, TemporaryTransfer)>();
-            if let Ok(staging) = transfer.receiver.try_recv() {
+            if let Some(staging) = transfer.receiver.try_recv() {
                 commands.entity(entity).insert(staging);
                 continue;
             }

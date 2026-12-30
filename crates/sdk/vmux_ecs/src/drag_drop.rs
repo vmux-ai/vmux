@@ -270,7 +270,7 @@ fn cancel(
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use web_time::Instant;
+    use vmux_time::Instant;
 
     fn sample_payload() -> DragPayload {
         DragPayload {

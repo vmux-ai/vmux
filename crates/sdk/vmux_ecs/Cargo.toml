@@ -53,7 +53,6 @@ tokio = { workspace = true, optional = true }
 tracing = { workspace = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true }
-web-time = { workspace = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
@@ -62,6 +61,9 @@ vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 ron = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "3"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }

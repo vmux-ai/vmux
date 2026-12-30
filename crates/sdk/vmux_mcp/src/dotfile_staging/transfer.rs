@@ -95,7 +95,7 @@ fn staging_created(
             CreateTemporaryOutcome,
             WorkerTaskFailed<CreateTemporaryOutcome>,
         )>();
-        if let Ok(staging) = transfer.receiver.try_recv() {
+        if let Some(staging) = transfer.receiver.try_recv() {
             commands.entity(entity).insert(Staging(staging));
         }
         match (outcome, failed) {

@@ -1,13 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_path::{BoundedFile, PathIdentity};
-use vmux_time::{Clock, Deadline, DeadlineReached};
-use web_time::{Duration, Instant};
+use vmux_time::{Clock, Deadline, DeadlineReached, Instant};
 
 use crate::time::DeadlinePlugin;
 

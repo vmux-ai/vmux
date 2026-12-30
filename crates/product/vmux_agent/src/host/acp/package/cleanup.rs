@@ -45,7 +45,7 @@ fn adopt(
     mut commands: Commands,
 ) {
     for (entity, transfer, pending) in &transfers {
-        if let Ok(staging) = transfer.receiver.try_recv() {
+        if let Some(staging) = transfer.receiver.try_recv() {
             commands.spawn((
                 Name::new("ACP staging custody"),
                 OperationBundle::named("acp.package.staging").running(),

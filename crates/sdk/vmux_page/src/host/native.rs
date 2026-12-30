@@ -2,13 +2,13 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
 
 use bevy_ecs::prelude::{Entity, NonSendMut, Res};
 use bevy_ecs::system::SystemParam;
 use bevy_winit::{EventLoopProxy, WINIT_WINDOWS, WinitUserEvent};
-use crossbeam_channel::{Receiver, Sender};
 use tracing::error;
 use vmux_ecs::{UiReceiveRaw, UiWireFormat};
 
@@ -46,7 +46,7 @@ pub(super) struct NativeRenderer {
 
 impl Default for NativeRenderer {
     fn default() -> Self {
-        let (sender, receiver) = crossbeam_channel::unbounded();
+        let (sender, receiver) = channel();
         Self {
             pages: HashMap::new(),
             sender,

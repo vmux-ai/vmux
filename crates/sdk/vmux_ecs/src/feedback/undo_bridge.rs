@@ -156,7 +156,9 @@ mod tests {
     use crate::feedback::TriggerToastAction;
     use crate::undo::{DismissUndoToast, RecordUndo, UndoApplied, UndoConfig, UndoPlugin};
     use bevy_ecs::message::Messages;
-    use web_time::{Duration, Instant};
+    use std::time::Duration;
+
+    use vmux_time::Instant;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct SampleDeleted(String);

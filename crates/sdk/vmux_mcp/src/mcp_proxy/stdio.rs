@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -235,7 +235,7 @@ impl<'a> SseStdioLoop<'a> {
         if endpoint.origin() != base_url.origin() {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
-        let (sender, receiver) = crossbeam_channel::bounded::<Value>(64);
+        let (sender, receiver) = mpsc::sync_channel::<Value>(64);
         let pump = SseFramePump {
             max_bytes: MAX_EVENT_BYTES,
         };

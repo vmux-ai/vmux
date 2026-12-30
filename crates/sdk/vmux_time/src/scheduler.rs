@@ -1,18 +1,18 @@
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Deref;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(target_arch = "wasm32"))]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex};
 use std::task::Waker;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 
 use crate::Instant;
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(target_arch = "wasm32"))]
 const COALESCE_WINDOW: Duration = Duration::from_millis(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -124,13 +124,13 @@ impl DeadlineSchedulerHandle {
         if has_work {
             wake.notify_one();
         }
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(not(target_arch = "wasm32"))]
         if allow_worker && has_work && !state.stopped && state.worker.is_none() {
             let (pool, task) = WakeWorker(Arc::clone(&self.0.shared)).into();
             state.pool = Some(pool);
             state.worker = Some(task);
         }
-        #[cfg(target_family = "wasm")]
+        #[cfg(target_arch = "wasm32")]
         let _ = allow_worker;
     }
 
@@ -156,13 +156,13 @@ impl DeadlineSchedulerHandle {
         if earliest.is_none_or(|earliest| at < earliest) {
             wake.notify_one();
         }
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(not(target_arch = "wasm32"))]
         if allow_worker && state.waker.is_some() && state.worker.is_none() {
             let (pool, task) = WakeWorker(Arc::clone(&self.0.shared)).into();
             state.pool = Some(pool);
             state.worker = Some(task);
         }
-        #[cfg(target_family = "wasm")]
+        #[cfg(target_arch = "wasm32")]
         let _ = allow_worker;
     }
 
@@ -196,17 +196,17 @@ struct ScheduleState {
     deadlines: BTreeMap<Instant, BTreeSet<Key>>,
     owners: HashMap<Key, Instant>,
     waker: Option<Waker>,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(not(target_arch = "wasm32"))]
     pool: Option<bevy_tasks::TaskPool>,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(not(target_arch = "wasm32"))]
     worker: Option<bevy_tasks::Task<()>>,
     stopped: bool,
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(target_arch = "wasm32"))]
 struct WakeWorker(Arc<(Mutex<ScheduleState>, Condvar)>);
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(target_arch = "wasm32"))]
 impl From<WakeWorker> for (bevy_tasks::TaskPool, bevy_tasks::Task<()>) {
     fn from(worker: WakeWorker) -> Self {
         let pool = bevy_tasks::TaskPoolBuilder::new()
@@ -288,7 +288,7 @@ impl From<WakeWorker> for (bevy_tasks::TaskPool, bevy_tasks::Task<()>) {
 impl Drop for WakeHandle {
     fn drop(&mut self) {
         let (mutex, wake) = &*self.shared;
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(not(target_arch = "wasm32"))]
         let (worker, pool) = {
             let mut state = mutex
                 .lock()
@@ -299,7 +299,7 @@ impl Drop for WakeHandle {
             state.waker = None;
             (state.worker.take(), state.pool.take())
         };
-        #[cfg(target_family = "wasm")]
+        #[cfg(target_arch = "wasm32")]
         {
             let mut state = mutex
                 .lock()
@@ -310,11 +310,11 @@ impl Drop for WakeHandle {
             state.waker = None;
         }
         wake.notify_all();
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(worker) = worker {
             bevy_tasks::block_on(worker);
         }
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(not(target_arch = "wasm32"))]
         drop(pool);
     }
 }

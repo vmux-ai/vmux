@@ -3,8 +3,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_time::{Clock, Deadline, RetryBackoff, TimePlugin};
-use web_time::Instant;
+use vmux_time::{Clock, Deadline, Instant, RetryBackoff, TimePlugin};
 
 pub use components::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,

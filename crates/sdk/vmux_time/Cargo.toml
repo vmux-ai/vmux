@@ -13,10 +13,10 @@ categories = ["asynchronous", "game-engines"]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 
-[target.'cfg(target_family = "wasm")'.dependencies]
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = { workspace = true }
 
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
 
 [target.'cfg(unix)'.dependencies]
