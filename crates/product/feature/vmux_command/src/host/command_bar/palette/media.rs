@@ -336,7 +336,9 @@ fn receive_attachments(
     if !media.start {
         return;
     }
-    if response.merge_into(&mut snapshot.attachments) {
+    let merged = ChatAttachments::from((snapshot.attachments.clone(), response));
+    if merged.attachments != snapshot.attachments {
+        snapshot.attachments = merged.attachments;
         snapshot.attachment_sequence = snapshot.attachment_sequence.wrapping_add(1).max(1);
     }
 }

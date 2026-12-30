@@ -103,7 +103,10 @@ impl From<(&mut EditCoreItem<'_, '_>, char, bool)> for MarkJumped {
             } else {
                 at
             };
-            if core.mode.value.is_visual() {
+            if matches!(
+                core.mode.value,
+                EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+            ) {
                 let _ = CaretHeadSet::from((core, target));
             } else {
                 let _ = CaretSet::from((core, target));

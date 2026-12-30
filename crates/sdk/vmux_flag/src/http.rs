@@ -109,7 +109,7 @@ impl Credential {
         environment: String,
         expires_at: u64,
     ) -> Result<Self, CredentialError> {
-        let token = ControlToken::new(token).map_err(|_| CredentialError::Invalid)?;
+        let token = ControlToken::try_from(token).map_err(|_| CredentialError::Invalid)?;
         Self::from_lease(ControlLease {
             token,
             account_id: account,
@@ -121,7 +121,7 @@ impl Credential {
     }
 
     pub fn from_lease(lease: ControlLease) -> Result<Self, CredentialError> {
-        if !lease.valid() {
+        if !bool::from(&lease) {
             return Err(CredentialError::Invalid);
         }
         Ok(Self {

@@ -134,11 +134,11 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
     let active = space.is_active;
     let nav_id = space.id.clone();
     let rename_id = space.id.clone();
-    let rename_name = space.display_name();
+    let rename_name = space.to_string();
     let offline_id = space.id.clone();
     let offline_only = space.offline_only;
     let action_id = space.id.clone();
-    let action_name = space.display_name();
+    let action_name = space.to_string();
     let profile = space.profile.clone();
     let row_class = if active {
         "group relative flex min-h-13 items-center bg-foreground/[0.045] px-3 shadow-[inset_2px_0_0_var(--foreground)]"
@@ -161,8 +161,8 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
                 } else {
                     "absolute inset-0 z-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
                 },
-                title: space.display_name(),
-                aria_label: space.display_name(),
+                title: space.to_string(),
+                aria_label: space.to_string(),
                 disabled: editing,
                 onclick: move |_| {
                     let _ = send(&SpaceAttachRequest { space_id: nav_id.clone() });
@@ -170,8 +170,8 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
             }
             div { class: "pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
                 IdentityOrb {
-                    seed: space.identity_seed().to_string(),
-                    alt: space.display_name(),
+                    seed: space.id.clone(),
+                    alt: space.to_string(),
                     class: "size-5 shrink-0".to_string(),
                 }
                 div { class: "flex min-w-0 flex-1 items-center gap-2",
@@ -189,7 +189,7 @@ fn SpaceRowView(space: SpaceRow, selected: bool, deletable: bool, form: SpaceFor
                                     draft: rename_name.clone(),
                                 });
                             },
-                            {space.display_name()}
+                            {space.to_string()}
                         }
                     }
                     if active {
@@ -307,7 +307,7 @@ fn SpaceFormView(form: SpaceFormState) -> Element {
             name: form.suggestion.clone(),
             ..Default::default()
         }
-        .display_name()
+        .to_string()
     };
     rsx! {
         ActionInput {

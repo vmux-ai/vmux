@@ -45,10 +45,9 @@ pub struct ChatAttachments {
     pub attachments: Vec<ChatAttachment>,
 }
 
-impl ChatAttachments {
-    pub fn merge_into(&self, current: &mut Vec<ChatAttachment>) -> bool {
-        let previous = current.clone();
-        for attachment in &self.attachments {
+impl From<(Vec<ChatAttachment>, &ChatAttachments)> for ChatAttachments {
+    fn from((mut current, incoming): (Vec<ChatAttachment>, &ChatAttachments)) -> Self {
+        for attachment in &incoming.attachments {
             if let Some(existing) = current
                 .iter_mut()
                 .find(|existing| existing.path == attachment.path)
@@ -75,7 +74,9 @@ impl ChatAttachments {
                 current.push(attachment.clone());
             }
         }
-        *current != previous
+        Self {
+            attachments: current,
+        }
     }
 }
 
@@ -436,24 +437,28 @@ mod tests {
         };
         let mut current = vec![first.clone()];
 
-        assert!(
-            !ChatAttachments {
+        let merged = ChatAttachments::from((
+            current.clone(),
+            &ChatAttachments {
                 attachments: vec![refreshed],
-            }
-            .merge_into(&mut current)
-        );
+            },
+        ));
+        assert_eq!(merged.attachments, current);
+        current = merged.attachments;
         assert_eq!(current[0].preview_data_url, first.preview_data_url);
 
-        assert!(
-            ChatAttachments {
+        let merged = ChatAttachments::from((
+            current.clone(),
+            &ChatAttachments {
                 attachments: vec![ChatAttachment {
                     size: 3,
                     preview_data_url: String::new(),
                     ..first
                 }],
-            }
-            .merge_into(&mut current)
-        );
+            },
+        ));
+        assert_ne!(merged.attachments, current);
+        current = merged.attachments;
         assert_eq!(current[0].size, 3);
         assert!(current[0].preview_data_url.is_empty());
     }

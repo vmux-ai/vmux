@@ -82,8 +82,8 @@ fn SideSheetSpaceRow(
                             } else {
                                 "absolute inset-0 z-0 rounded outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
                             },
-                            title: space.display_name(),
-                            aria_label: space.display_name(),
+                            title: space.to_string(),
+                            aria_label: space.to_string(),
                             disabled: editing,
                             onclick: move |_| on_toggle.call(()),
                         }
@@ -97,8 +97,8 @@ fn SideSheetSpaceRow(
                                         open.set(!open());
                                     },
                                     IdentityOrb {
-                                        seed: space.identity_seed().to_string(),
-                                        alt: space.display_name(),
+                                        seed: space.id.clone(),
+                                        alt: space.to_string(),
                                         class: "size-4 shrink-0".to_string(),
                                     }
                                 }
@@ -115,7 +115,7 @@ fn SideSheetSpaceRow(
                                         event.stop_propagation();
                                         open.set(!open());
                                     },
-                                    {space.display_name()}
+                                    {space.to_string()}
                                 }
                             }
                             if offline_only && !editing {
@@ -222,7 +222,7 @@ fn SpaceChoice(space: SpaceRow, deletable: bool, onselect: EventHandler<()>) -> 
             button {
                 r#type: "button",
                 class: "absolute inset-0 z-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60",
-                aria_label: space.display_name(),
+                aria_label: space.to_string(),
                 onclick: move |_| {
                     onselect.call(());
                     let _ = send(&SpaceAttachRequest { space_id: select_id.clone() });
@@ -230,11 +230,11 @@ fn SpaceChoice(space: SpaceRow, deletable: bool, onselect: EventHandler<()>) -> 
             }
             div { class: "pointer-events-none relative z-10 flex min-w-0 flex-1 items-center gap-2 px-2",
                 IdentityOrb {
-                    seed: space.identity_seed().to_string(),
-                    alt: space.display_name(),
+                    seed: space.id.clone(),
+                    alt: space.to_string(),
                     class: "size-4 shrink-0".to_string(),
                 }
-                span { class: "min-w-0 flex-1 truncate", {space.display_name()} }
+                span { class: "min-w-0 flex-1 truncate", {space.to_string()} }
                 if space.offline_only {
                     LineIconView { icon: LineIcon::ShieldCheck, class: "size-3 shrink-0 text-foreground/75".to_string() }
                 }

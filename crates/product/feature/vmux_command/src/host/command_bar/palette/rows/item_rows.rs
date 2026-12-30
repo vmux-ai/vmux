@@ -1,5 +1,6 @@
 use super::mode::{AgentModelsLookup, AgentModesLookup};
 use super::{PaletteRow, PaletteRowKind};
+use url::form_urlencoded;
 use vmux_api::UrlPresentation;
 use vmux_api::chat::SlashCommandEntry;
 use vmux_api::command_bar::{
@@ -357,7 +358,8 @@ impl From<&SlashCommandEntry> for PaletteRow {
 
 impl From<(&SearchEngine, &str)> for PaletteRow {
     fn from((engine, query): (&SearchEngine, &str)) -> Self {
-        let url = engine.query_url(query);
+        let encoded: String = form_urlencoded::byte_serialize(query.trim().as_bytes()).collect();
+        let url = engine.query_url.replace("{query}", &encoded);
         let favicon_url = FaviconSource::resolve("", &url, "vmux").unwrap_or_default();
         let display = CommandBarResultItem {
             title: format!("Search with {}", engine.name),

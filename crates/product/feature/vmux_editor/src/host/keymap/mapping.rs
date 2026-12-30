@@ -157,7 +157,9 @@ impl From<(&Mappings, EditMode, &[KeyInput])> for MatchResult {
             let covered = match mode {
                 EditMode::Normal => entry.scope.normal,
                 EditMode::Insert | EditMode::Replace => entry.scope.insert,
-                _ if mode.is_visual() => entry.scope.visual,
+                EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock => {
+                    entry.scope.visual
+                }
                 _ => false,
             };
             if !covered

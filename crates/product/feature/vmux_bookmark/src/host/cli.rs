@@ -152,13 +152,23 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(BookmarkCliPlugin);
         let payload = serde_json::to_string(&AgentBookmarks {
-            pins: vec![AgentBookmark::new("p1", "https://vmux.ai", "Home", "")],
+            pins: vec![AgentBookmark {
+                uuid: "p1".into(),
+                url: "https://vmux.ai".into(),
+                title: "Home".into(),
+                favicon_url: String::new(),
+            }],
             roots: vec![AgentBookmarkNode::Folder {
                 uuid: "f1".into(),
                 name: "Work".into(),
                 collapsed: false,
                 children: vec![AgentBookmarkNode::Entry {
-                    bookmark: AgentBookmark::new("b1", "https://docs.rs", "Docs", ""),
+                    bookmark: AgentBookmark {
+                        uuid: "b1".into(),
+                        url: "https://docs.rs".into(),
+                        title: "Docs".into(),
+                        favicon_url: String::new(),
+                    },
                 }],
             }],
         })

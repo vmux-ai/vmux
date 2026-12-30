@@ -1,5 +1,6 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
+use vmux_api::editor::EditMode;
 use vmux_contract::event::*;
 use vmux_ecs::scroll::{EDGE_TRIGGER_K, ScrollWindow};
 use vmux_ui::hooks::send;
@@ -47,7 +48,7 @@ pub(super) fn WorkspaceTextPane(
     let ed_mode = (ws.cn.ed_mode)();
     let cx = gutter + RowX::from((ruler, cur.row, cur.col)).0;
     let cy = cur.row as f64 * ch;
-    let cursor_style = if ed_mode.accepts_text() {
+    let cursor_style = if matches!(ed_mode, EditMode::Insert | EditMode::Replace) {
         format!("left:{cx}px;top:{cy}px;height:{ch}px;width:2px;background:currentColor;")
     } else {
         format!(

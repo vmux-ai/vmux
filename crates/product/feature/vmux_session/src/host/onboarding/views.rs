@@ -71,7 +71,7 @@ fn select_route(
 ) {
     let (mut draft, catalog) = state.into_inner();
     for (view, metadata, applied) in &views {
-        let Some(requested) = AgentSetupRoute::parse(&metadata.url) else {
+        let Ok(requested) = AgentSetupRoute::try_from(metadata.url.as_str()) else {
             if applied.is_some() {
                 commands.entity(view).remove::<RouteSelection>();
             }

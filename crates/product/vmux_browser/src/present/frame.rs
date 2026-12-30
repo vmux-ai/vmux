@@ -93,6 +93,7 @@ impl
                 .is_some_and(|route| {
                     route.host() == "sessions"
                         && route
+                            .as_ref()
                             .path()
                             .trim_matches('/')
                             .split('/')
@@ -102,7 +103,7 @@ impl
             if !own_session {
                 return Self {
                     width,
-                    rgb: IdenticonSpec::accent_rgb(profile),
+                    rgb: <[f32; 3]>::from(&IdenticonSpec::from(profile)),
                 };
             }
         }

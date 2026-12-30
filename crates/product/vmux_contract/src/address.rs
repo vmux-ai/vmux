@@ -76,7 +76,7 @@ fn retain(
     for (owner, metadata, current, automatic, scope) in &pages {
         if let Some(current) = current
             && current.0.url != metadata.url
-            && let Some(address) = current.0.for_navigation(&metadata.url)
+            && let Ok(address) = PageAddress::try_from((&current.0, metadata.url.as_str()))
         {
             commands
                 .entity(owner)
@@ -189,11 +189,11 @@ fn project(
         let mut fixed = Vec::new();
         if let Some(route) = VmuxRoute::parse(&metadata.url) {
             let root = format!("vmux://{}", route.host());
-            for (index, _) in route.path().match_indices('/') {
+            for (index, _) in route.as_ref().path().match_indices('/') {
                 let path = if index == 0 {
                     "/"
                 } else {
-                    route.path().get(..index).unwrap_or_default()
+                    route.as_ref().path().get(..index).unwrap_or_default()
                 };
                 let parent = format!("{root}{path}");
                 let Some(entry) = resolve(&parent) else {
@@ -285,11 +285,11 @@ fn publish(
         let mut fixed = Vec::new();
         if let Some(route) = VmuxRoute::parse(&metadata.url) {
             let root = format!("vmux://{}", route.host());
-            for (index, _) in route.path().match_indices('/') {
+            for (index, _) in route.as_ref().path().match_indices('/') {
                 let path = if index == 0 {
                     "/"
                 } else {
-                    route.path().get(..index).unwrap_or_default()
+                    route.as_ref().path().get(..index).unwrap_or_default()
                 };
                 let parent = format!("{root}{path}");
                 let Some(entry) = resolve(&parent) else {

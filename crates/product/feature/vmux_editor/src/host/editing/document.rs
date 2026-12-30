@@ -39,6 +39,7 @@ pub(super) use text::{
     InsertTabRequest, JoinLinesRequest, OpenLineRequest, OvertypeTextRequest, PutRequest,
     ReplaceCharRequest,
 };
+use vmux_api::editor::EditMode;
 use vmux_contract::layout::tab::TabHierarchy;
 use vmux_ecs::clipboard::Clipboard;
 use vmux_git::RepoInfoCache;
@@ -217,7 +218,8 @@ where
             }
             let accepted_text = self.accepted_text.as_deref();
             if let Some(text) = accepted_text
-                && (text.is_empty() || !core.mode.value.accepts_text())
+                && (text.is_empty()
+                    || !matches!(core.mode.value, EditMode::Insert | EditMode::Replace))
             {
                 return;
             }

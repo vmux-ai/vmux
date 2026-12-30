@@ -118,7 +118,7 @@ fn answer_queries(
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            TargetSpec::parse(raw_target)
+            TargetSpec::try_from(raw_target)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| {
                     let key = spec
@@ -213,7 +213,7 @@ fn list_spaces(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let query = match target.as_deref().map(TargetSpec::parse) {
+        let query = match target.as_deref().map(TargetSpec::try_from) {
             Some(Err(error)) => Err(error.to_string()),
             _ => AgentRequest::try_from(AgentPayload(&AgentListSpaces { target })),
         };
@@ -257,7 +257,7 @@ fn rename(
             Err("rename_space.name is empty".to_string())
         } else if space_id.is_none() && target.is_none() {
             Err("rename_space requires space_id or target".to_string())
-        } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
+        } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::try_from) {
             Err(error.to_string())
         } else {
             AgentRequest::try_from(AgentPayload(&AgentSpaceRename {
@@ -289,7 +289,7 @@ fn delete(
             .map(str::to_string);
         let command = if space_id.is_none() && target.is_none() {
             Err("delete_space requires space_id or target".to_string())
-        } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
+        } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::try_from) {
             Err(error.to_string())
         } else {
             AgentRequest::try_from(AgentPayload(&AgentSpaceDelete { space_id, target }))

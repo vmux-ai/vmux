@@ -388,11 +388,11 @@ fn open_pages(
         else {
             continue;
         };
-        let resolved =
-            VmuxRoute::canonical(resolved).unwrap_or_else(|| resolved.trim().to_string());
+        let url = VmuxRoute::parse(resolved)
+            .map_or_else(|| resolved.trim().into(), |r| r.canonicalized().to_string());
         page_open_requests.write(PageOpenRequest {
             target: PageOpenTarget::Stack(request.stack),
-            url: resolved,
+            url,
             request_id: None,
         });
     }

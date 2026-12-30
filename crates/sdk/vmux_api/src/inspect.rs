@@ -308,10 +308,10 @@ pub struct WorldInspectQuery {
     pub limit: u32,
 }
 
-impl WorldInspectQuery {
-    pub fn effective_limit(&self) -> usize {
-        let requested = if self.limit == 0 { 100 } else { self.limit };
-        requested.clamp(1, 250) as usize
+impl From<&WorldInspectQuery> for usize {
+    fn from(query: &WorldInspectQuery) -> Self {
+        let requested = if query.limit == 0 { 100 } else { query.limit };
+        requested.clamp(1, 250) as Self
     }
 }
 
@@ -382,10 +382,10 @@ pub struct TraceQuery {
     pub limit: u32,
 }
 
-impl TraceQuery {
-    pub fn effective_limit(&self) -> usize {
-        let requested = if self.limit == 0 { 200 } else { self.limit };
-        requested.clamp(1, 500) as usize
+impl From<&TraceQuery> for usize {
+    fn from(query: &TraceQuery) -> Self {
+        let requested = if query.limit == 0 { 200 } else { query.limit };
+        requested.clamp(1, 500) as Self
     }
 }
 

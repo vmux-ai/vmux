@@ -1,8 +1,6 @@
 use std::path::Path;
 use std::process::Command;
 
-use vmux_api::media::MediaKind;
-
 use super::{ExternalOpenCommand, NativeVideoSupport, VimDesktopShortcut, VscodePlatformChord};
 use crate::host::edit::command::{EditCommand, Motion, Operator, Target};
 use crate::host::keymap::KeyInput;
@@ -17,7 +15,16 @@ impl From<&Path> for ExternalOpenCommand {
 
 impl From<&str> for NativeVideoSupport {
     fn from(path: &str) -> Self {
-        Self(MediaKind::requires_native_video(path))
+        Self(
+            Path::new(path)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("mp4")
+                        || ext.eq_ignore_ascii_case("m4v")
+                        || ext.eq_ignore_ascii_case("mov")
+                }),
+        )
     }
 }
 

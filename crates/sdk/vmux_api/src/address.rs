@@ -129,9 +129,13 @@ impl PageAddress {
     pub fn accepts(&self, request: &PageAddressRequest) -> bool {
         self.owner == request.owner && self.revision == request.revision && self.url == request.url
     }
+}
 
-    pub fn for_navigation(&self, url: &str) -> Option<Self> {
-        let mut next = self.clone();
+impl TryFrom<(&PageAddress, &str)> for PageAddress {
+    type Error = ();
+
+    fn try_from((address, url): (&PageAddress, &str)) -> Result<Self, Self::Error> {
+        let mut next = address.clone();
         let mut selected = false;
         for crumbs in [&mut next.fixed, &mut next.paths, &mut next.symbols] {
             for crumb in crumbs {
@@ -146,11 +150,11 @@ impl PageAddress {
             }
         }
         if !selected {
-            return None;
+            return Err(());
         }
         next.url = url.to_string();
         next.revision = next.revision.saturating_add(1);
-        Some(next)
+        Ok(next)
     }
 }
 

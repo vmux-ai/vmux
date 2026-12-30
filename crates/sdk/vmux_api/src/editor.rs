@@ -20,9 +20,9 @@ pub enum EditMode {
     VisualBlock,
 }
 
-impl EditMode {
-    pub fn label(self) -> &'static str {
-        match self {
+impl From<EditMode> for &'static str {
+    fn from(mode: EditMode) -> Self {
+        match mode {
             EditMode::Normal => "NORMAL",
             EditMode::Insert => "INSERT",
             EditMode::Visual => "VISUAL",
@@ -31,17 +31,6 @@ impl EditMode {
             EditMode::Replace => "REPLACE",
             EditMode::VisualBlock => "V-BLOCK",
         }
-    }
-
-    pub fn is_visual(self) -> bool {
-        matches!(
-            self,
-            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
-        )
-    }
-
-    pub fn accepts_text(self) -> bool {
-        matches!(self, EditMode::Insert | EditMode::Replace)
     }
 }
 

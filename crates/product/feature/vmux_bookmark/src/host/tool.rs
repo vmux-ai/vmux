@@ -288,8 +288,11 @@ fn answer_queries(
     bookmarks: Query<(&Uuid, &PageMetadata, &BookmarkOrder, Has<ChildOf>), With<Bookmark>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    let to_bm = |u: &Uuid, m: &PageMetadata| {
-        AgentBookmark::new(u.0.clone(), m.url.clone(), m.title.clone(), m.icon.as_ref())
+    let to_bm = |u: &Uuid, m: &PageMetadata| AgentBookmark {
+        uuid: u.0.clone(),
+        url: m.url.clone(),
+        title: m.title.clone(),
+        favicon_url: m.icon.as_ref().to_string(),
     };
     let mut pin_rows: Vec<_> = pins.iter().map(|(u, m, o)| (o.0, to_bm(u, m))).collect();
     pin_rows.sort_by_key(|(order, _)| *order);

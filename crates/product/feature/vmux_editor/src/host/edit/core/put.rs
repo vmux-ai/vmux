@@ -25,7 +25,10 @@ impl From<&mut EditCoreItem<'_, '_>> for VisualPutPrepared {
                 checkpointed: true,
             };
         }
-        if !core.mode.value.is_visual() {
+        if !matches!(
+            core.mode.value,
+            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+        ) {
             return Self {
                 insert_at: None,
                 checkpointed: false,
@@ -70,7 +73,10 @@ impl From<(&mut EditCoreItem<'_, '_>, bool, usize, Option<char>)> for PutApplied
         else {
             return Self(false);
         };
-        let was_visual = core.mode.value.is_visual();
+        let was_visual = matches!(
+            core.mode.value,
+            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+        );
         let was_visual_line = core.mode.value == EditMode::VisualLine;
         let prepared = VisualPutPrepared::from(&mut *core);
         let text = value.text.repeat(count.max(1));

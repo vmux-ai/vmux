@@ -105,7 +105,10 @@ fn routes(
         if filter.is_empty()
             && pages.iter().any(|page| {
                 page.command_bar
-                    && VmuxRoute::canonical(page.url).unwrap_or_else(|| page.url.to_string()) == url
+                    && VmuxRoute::parse(page.url)
+                        .map(|route| route.canonicalized().to_string())
+                        .unwrap_or_else(|| page.url.to_string())
+                        == url
             })
         {
             continue;

@@ -199,7 +199,7 @@ fn poll(
                 credential: credential.map(|credential| {
                     Arc::new(Zeroizing::new(format!(
                         "Bearer {}",
-                        credential.lease.token.as_str()
+                        credential.lease.token.as_ref()
                     )))
                 }),
             };

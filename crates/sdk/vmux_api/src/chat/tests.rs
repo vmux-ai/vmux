@@ -88,19 +88,19 @@ text(await tools.exec_command({cmd:"cat src/two.rs",workdir:"/work/two"}));"#
 #[test]
 fn command_preview_handles_multibyte_utf8_tokens_and_redacts_attached_flags() {
     for cmd in ["echo 日本語", "echo 🚀", "echo -é"] {
-        let preview = ChatCommand::from_arguments(
+        let preview = ChatCommand::try_from((
             ChatToolKind::Command,
             &ChatToolArguments::Value(ChatToolArgumentValue::Text(cmd.into())),
-        )
+        ))
         .unwrap();
         assert!(preview.preview.contains("echo"));
     }
-    let redacted = ChatCommand::from_arguments(
+    let redacted = ChatCommand::try_from((
         ChatToolKind::Command,
         &ChatToolArguments::Value(ChatToolArgumentValue::Text(
             "curl -uadmin:hunter2 -H\"X-Secret: s3cr3t\" https://example.com".into(),
         )),
-    )
+    ))
     .unwrap();
     assert!(!redacted.preview.contains("hunter2"));
     assert!(!redacted.preview.contains("s3cr3t"));
@@ -171,7 +171,7 @@ fn command_shell_icons_follow_the_execution_shell_instead_of_file_arguments() {
         let arguments = ChatToolArguments::Raw(format!(
             "{{\"cmd\":\"tail -10 /tmp/build.log\",\"shell\":\"{shell}\"}}"
         ));
-        let command = ChatCommand::from_arguments(ChatToolKind::Command, &arguments).unwrap();
+        let command = ChatCommand::try_from((ChatToolKind::Command, &arguments)).unwrap();
         assert_eq!(command.shell_icon(), expected);
     }
     let arguments = ChatToolArguments::Raw(
@@ -179,14 +179,14 @@ fn command_shell_icons_follow_the_execution_shell_instead_of_file_arguments() {
             .into(),
     );
     assert_eq!(
-        ChatCommand::from_arguments(ChatToolKind::Command, &arguments)
+        ChatCommand::try_from((ChatToolKind::Command, &arguments))
             .unwrap()
             .shell_icon(),
         Some(crate::BuiltinIcon::Bash)
     );
     let arguments = ChatToolArguments::Raw("bash -c 'cargo test'".into());
     assert_eq!(
-        ChatCommand::from_arguments(ChatToolKind::Command, &arguments)
+        ChatCommand::try_from((ChatToolKind::Command, &arguments))
             .unwrap()
             .shell_icon(),
         Some(crate::BuiltinIcon::Bash)

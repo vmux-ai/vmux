@@ -208,7 +208,12 @@ impl From<(&EditCoreReadOnlyItem<'_, '_>, u32, u16, &mut Vec<SelSpan>)> for Visi
             &view.carets.selections
         };
         for &sel in selections {
-            if sel.is_empty() && !view.mode.value.is_visual() {
+            if sel.is_empty()
+                && !matches!(
+                    view.mode.value,
+                    EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+                )
+            {
                 continue;
             }
             if view.mode.value == EditMode::VisualBlock {

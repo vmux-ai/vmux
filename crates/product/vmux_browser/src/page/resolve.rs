@@ -114,8 +114,9 @@ fn split_columns(
 ) {
     let mut same_frame: HashMap<PageOpenId, Vec<Entity>> = HashMap::new();
     for request in reader.read() {
-        let url =
-            VmuxRoute::canonical(&request.url).unwrap_or_else(|| request.url.trim().to_string());
+        let url = VmuxRoute::parse(&request.url)
+            .map(|route| route.canonicalized().to_string())
+            .unwrap_or_else(|| request.url.trim().to_string());
         let (group, index, count) = match request.target {
             PageOpenTarget::SplitColumn {
                 group,

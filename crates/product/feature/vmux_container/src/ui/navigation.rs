@@ -78,7 +78,7 @@ impl From<Option<&PageAddress>> for Level {
         if route.is_root() && route.is_host("vm") {
             return Self::Vm;
         }
-        if route.is_host("vm") && route.path().trim_end_matches('/') == "/docker" {
+        if route.is_host("vm") && route.as_ref().path().trim_end_matches('/') == "/docker" {
             return Self::Docker;
         }
         Self::Containers

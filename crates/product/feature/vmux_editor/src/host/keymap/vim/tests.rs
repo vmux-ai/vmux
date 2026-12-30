@@ -130,7 +130,9 @@ impl Fixture {
     pub(crate) fn pointer_selection_mode(&mut self, extend: bool) -> Option<EditCommand> {
         let command = match (extend, self.mode()) {
             (true, EditMode::Normal) => Some(EditCommand::SetMode(EditMode::Visual)),
-            (false, mode) if mode.is_visual() => Some(EditCommand::SetMode(EditMode::Normal)),
+            (false, EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock) => {
+                Some(EditCommand::SetMode(EditMode::Normal))
+            }
             _ => None,
         };
         if let Some(EditCommand::SetMode(next)) = command.as_ref() {

@@ -622,7 +622,9 @@ fn agent_activity_keeps_the_session_identicon_visible() {
     assert_eq!(conversation.reported(&app).icon, favicon);
     assert_eq!(
         favicon,
-        Some(vmux_api::PageIcon::from(IdenticonSpec::favicon("session")))
+        Some(vmux_api::PageIcon::from(String::from(
+            &IdenticonSpec::from("session")
+        )))
     );
 }
 

@@ -42,13 +42,19 @@ pub enum CursorStyle {
     Underline,
 }
 
-impl CursorStyle {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Block => "block",
-            Self::Bar => "bar",
-            Self::Underline => "underline",
+impl From<CursorStyle> for &'static str {
+    fn from(value: CursorStyle) -> Self {
+        match value {
+            CursorStyle::Block => "block",
+            CursorStyle::Bar => "bar",
+            CursorStyle::Underline => "underline",
         }
+    }
+}
+
+impl AsRef<str> for CursorStyle {
+    fn as_ref(&self) -> &str {
+        <&'static str>::from(*self)
     }
 }
 

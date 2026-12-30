@@ -115,7 +115,7 @@ fn open_page(
                 return Err("open_page.url is empty".to_string());
             }
             if let Some(raw_target) = target.as_deref() {
-                TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
+                TargetSpec::try_from(raw_target).map_err(|error| error.to_string())?;
                 return AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
                     anchor: anchor.map(|anchor| anchor.0),
                     target,
@@ -168,8 +168,8 @@ fn route_queries(
             let result = serde_json::from_slice::<AgentResolveTarget>(&request.query.body)
                 .map_err(|error| error.to_string())
                 .and_then(|query| {
-                    let spec =
-                        TargetSpec::parse(&query.target).map_err(|error| error.to_string())?;
+                    let spec = TargetSpec::try_from(query.target.as_str())
+                        .map_err(|error| error.to_string())?;
                     let resolved = targets.resolve(&spec, None)?;
                     serde_json::to_string(&ResolvedTarget::from(&resolved))
                         .map_err(|error| error.to_string())
@@ -261,7 +261,7 @@ fn read(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let query = match target.as_deref().map(TargetSpec::parse) {
+        let query = match target.as_deref().map(TargetSpec::try_from) {
             Some(Err(error)) => Err(error.to_string()),
             _ => AgentRequest::try_from(AgentPayload(&AgentReadLayout {
                 anchor: anchor.map(|anchor| anchor.0),
@@ -302,7 +302,7 @@ fn select_tab(
         let command = if args.index.is_some() && target.is_some() {
             Err("select_tab accepts either index or target, not both".to_string())
         } else if let Some(raw_target) = target.as_deref() {
-            TargetSpec::parse(raw_target)
+            TargetSpec::try_from(raw_target)
                 .map_err(|error| error.to_string())
                 .and_then(|_| {
                     AgentRequest::try_from(AgentPayload(&AgentSelectTab {
@@ -343,7 +343,7 @@ fn route_read(
         };
         let mut args = Map::new();
         if let Some(raw_target) = command.target.as_deref() {
-            if let Err(error) = TargetSpec::parse(raw_target) {
+            if let Err(error) = TargetSpec::try_from(raw_target) {
                 commands.queue(CliFail {
                     invocation: entity,
                     json: prepared.json,
@@ -383,7 +383,7 @@ fn route_select_tab(
         let arguments = if command.index.is_some() && command.target.is_some() {
             Err("layout select-tab accepts either INDEX or --target, not both".into())
         } else if let Some(raw_target) = command.target.as_deref() {
-            TargetSpec::parse(raw_target)
+            TargetSpec::try_from(raw_target)
                 .map(|_| json!({ "target": raw_target }))
                 .map_err(|error| error.to_string())
         } else if let Some(index) = command.index {
@@ -437,7 +437,7 @@ fn route_open_page(
                 None => Err("URL is required when --in is auto".into()),
                 Some(url) => {
                     let target_check = match command.tmux_target.as_deref() {
-                        Some(raw_target) => TargetSpec::parse(raw_target)
+                        Some(raw_target) => TargetSpec::try_from(raw_target)
                             .map(|_| {
                                 args.insert("target".into(), raw_target.into());
                             })

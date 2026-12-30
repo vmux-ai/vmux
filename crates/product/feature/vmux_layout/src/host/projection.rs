@@ -257,8 +257,9 @@ impl From<(&BookmarkStateEvent, Option<&StackNode>)> for BookmarkUiProjection {
             .map(|row| BookmarkPinState {
                 row: row.clone(),
                 active: active_route.as_ref().is_some_and(|active| {
-                    vmux_api::VmuxRoute::parse(&row.metadata.url)
-                        .is_some_and(|pin| active.same_page(&pin))
+                    vmux_api::VmuxRoute::parse(&row.metadata.url).is_some()
+                        && vmux_api::RoutePattern::new(&row.metadata.url, false)
+                            .matches(active.as_ref().as_str())
                 }),
             })
             .collect();

@@ -170,7 +170,13 @@ fn recent(
     for engine in catalog {
         let mut latest = i64::MIN;
         for (metadata, _, visited) in &urls {
-            if engine.matches_url(&metadata.url) {
+            if let Ok(parsed) = url::Url::parse(&metadata.url)
+                && let Some(host) = parsed.host_str()
+                && engine
+                    .hosts
+                    .iter()
+                    .any(|candidate| candidate == host.trim_start_matches("www."))
+            {
                 latest = latest.max(visited.0);
             }
         }

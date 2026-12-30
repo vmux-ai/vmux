@@ -117,7 +117,10 @@ impl From<(&mut EditCoreItem<'_, '_>, Motion)> for CaretMoved {
             let _ = JumpPushed::from(&mut *core);
         }
         let selection = PrimarySelection::from(&*core.carets).0;
-        let collapse_selection = !core.mode.value.is_visual() && !selection.is_empty();
+        let collapse_selection = !matches!(
+            core.mode.value,
+            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+        ) && !selection.is_empty();
         let h = if collapse_selection {
             let slot = CaretMemoryIndex::from(&mut *core.carets).0;
             core.carets.memory[slot].preferred_vertical_col = None;
@@ -132,7 +135,10 @@ impl From<(&mut EditCoreItem<'_, '_>, Motion)> for CaretMoved {
         } else {
             NavigationTarget::from((&mut *core, selection.head, m)).0
         };
-        if core.mode.value.is_visual() {
+        if matches!(
+            core.mode.value,
+            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+        ) {
             let _ = CaretHeadSet::from((core, h));
         } else {
             let _ = CaretPlaced::from((core, h));

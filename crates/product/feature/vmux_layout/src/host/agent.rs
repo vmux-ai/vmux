@@ -96,7 +96,7 @@ fn open_beside(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
             {
-                TargetSpec::parse(raw_target)
+                TargetSpec::try_from(raw_target)
                     .map_err(|error| error.to_string())
                     .and_then(|spec| {
                         targets
@@ -197,7 +197,7 @@ fn select_tab(
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            TargetSpec::parse(raw_target)
+            TargetSpec::try_from(raw_target)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| {
                     targets

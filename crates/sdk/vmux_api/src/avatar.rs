@@ -6,32 +6,38 @@ pub struct AvatarSpec {
     pub color: String,
 }
 
-impl AvatarSpec {
-    const USER_COLOR: &'static str = "#3b82f6";
-    const PALETTE: [&'static str; 8] = [
-        "#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#3b82f6", "#8b5cf6", "#ec4899",
-    ];
-
-    pub fn for_user() -> Self {
+impl Default for AvatarSpec {
+    fn default() -> Self {
         Self {
             initials: "You".into(),
             color: Self::USER_COLOR.into(),
         }
     }
+}
 
-    pub fn for_user_named(name: &str) -> Self {
+impl From<&str> for AvatarSpec {
+    fn from(name: &str) -> Self {
         Self {
             initials: String::from(AvatarInitials(name)),
             color: Self::USER_COLOR.into(),
         }
     }
+}
 
-    pub fn for_registry(name: &str, seed: &str) -> Self {
+impl From<(&str, &str)> for AvatarSpec {
+    fn from((name, seed): (&str, &str)) -> Self {
         Self {
             initials: String::from(AvatarInitials(name)),
             color: Self::agent_color(seed),
         }
     }
+}
+
+impl AvatarSpec {
+    const USER_COLOR: &'static str = "#3b82f6";
+    pub const PALETTE: [&'static str; 8] = [
+        "#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#3b82f6", "#8b5cf6", "#ec4899",
+    ];
 
     pub fn agent_color(segment: &str) -> String {
         let lower = segment.to_ascii_lowercase();
@@ -44,12 +50,8 @@ impl AvatarSpec {
         if lower.contains("mistral") || lower.contains("vibe") {
             return "#ff7000".to_string();
         }
-        Self::color(segment)
-    }
-
-    pub fn color(seed: &str) -> String {
         let mut hash: u64 = 0xcbf29ce484222325;
-        for byte in seed.as_bytes() {
+        for byte in segment.as_bytes() {
             hash ^= *byte as u64;
             hash = hash.wrapping_mul(0x100000001b3);
         }
@@ -91,6 +93,8 @@ pub struct IdenticonSpec {
     pub bar: IdenticonShape,
     pub circle: IdenticonShape,
     pub line: IdenticonShape,
+    pub variant: IdenticonVariant,
+    hash: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +108,12 @@ pub struct IdenticonShape {
 
 impl From<&str> for IdenticonSpec {
     fn from(seed: &str) -> Self {
+        Self::from((seed, IdenticonVariant::Marble))
+    }
+}
+
+impl From<(&str, IdenticonVariant)> for IdenticonSpec {
+    fn from((seed, variant): (&str, IdenticonVariant)) -> Self {
         let hash = IdenticonHash::from(seed).0;
         let colors = Self::PALETTES[(hash % Self::PALETTES.len() as u64) as usize];
         let shape = |index: u32| {
@@ -134,6 +144,8 @@ impl From<&str> for IdenticonSpec {
             bar: shape(1),
             circle: shape(2),
             line: shape(3),
+            variant,
+            hash,
         }
     }
 }
@@ -156,19 +168,17 @@ impl IdenticonSpec {
         [0.310, 0.275, 0.898],
         [0.486, 0.227, 0.929],
     ];
+}
 
-    pub fn accent_rgb(seed: &str) -> [f32; 3] {
-        let hash = IdenticonHash::from(seed).0;
-        Self::ACCENT_RGB[(hash % Self::ACCENT_RGB.len() as u64) as usize]
+impl From<&IdenticonSpec> for [f32; 3] {
+    fn from(spec: &IdenticonSpec) -> Self {
+        IdenticonSpec::ACCENT_RGB[(spec.hash % IdenticonSpec::ACCENT_RGB.len() as u64) as usize]
     }
+}
 
-    pub fn favicon(seed: &str) -> String {
-        Self::favicon_with_variant(seed, IdenticonVariant::Marble)
-    }
-
-    pub fn favicon_with_variant(seed: &str, variant: IdenticonVariant) -> String {
-        let spec = Self::from(seed);
-        let svg = match variant {
+impl From<&IdenticonSpec> for String {
+    fn from(spec: &IdenticonSpec) -> Self {
+        let svg = match spec.variant {
             IdenticonVariant::Marble => format!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><defs><clipPath id="avatar"><rect width="80" height="80" rx="18"/></clipPath><filter id="blur"><feGaussianBlur stdDeviation="10"/></filter></defs><g clip-path="url(#avatar)"><rect width="80" height="80" fill="{}"/><g filter="url(#blur)"><circle cx="18" cy="18" r="42" fill="{}" transform="translate({} {})"/><circle cx="66" cy="22" r="38" fill="{}" transform="translate({} {})"/><circle cx="40" cy="72" r="44" fill="{}" transform="translate({} {})"/></g></g></svg>"#,
                 spec.background,
@@ -183,9 +193,9 @@ impl IdenticonSpec {
                 spec.line.translate_y,
             ),
             IdenticonVariant::Pixel => {
-                let hash = IdenticonHash::from(seed).0;
+                let hash = spec.hash;
                 let colors = [spec.bar.color, spec.circle.color, spec.line.color];
-                let mut cells = String::new();
+                let mut cells = Self::new();
                 for row in 0..5u32 {
                     for column in 0..3u32 {
                         let index = row * 3 + column;
@@ -273,29 +283,31 @@ mod tests {
     #[test]
     fn identicon_favicon_is_an_svg_data_url() {
         assert!(
-            IdenticonSpec::favicon("vmux://projects/github.com/vmux-ai/vmux")
-                .starts_with("data:image/svg+xml;base64,")
+            String::from(&IdenticonSpec::from(
+                "vmux://projects/github.com/vmux-ai/vmux"
+            ))
+            .starts_with("data:image/svg+xml;base64,")
         );
     }
 
     #[test]
     fn identicon_variants_are_distinct_and_stable() {
         let seed = "vmux://projects/github.com/vmux-ai/vmux";
-        let marble = IdenticonSpec::favicon_with_variant(seed, IdenticonVariant::Marble);
-        let pixel = IdenticonSpec::favicon_with_variant(seed, IdenticonVariant::Pixel);
+        let marble = String::from(&IdenticonSpec::from((seed, IdenticonVariant::Marble)));
+        let pixel = String::from(&IdenticonSpec::from((seed, IdenticonVariant::Pixel)));
 
         assert_ne!(marble, pixel);
         assert_eq!(
             pixel,
-            IdenticonSpec::favicon_with_variant(seed, IdenticonVariant::Pixel)
+            String::from(&IdenticonSpec::from((seed, IdenticonVariant::Pixel)))
         );
     }
 
     #[test]
     fn identicon_accent_rgb_aligns_with_palette_index() {
         let seed = "session-ecs-layout";
-        let rgb = IdenticonSpec::accent_rgb(seed);
-        assert_eq!(rgb, IdenticonSpec::accent_rgb(seed));
+        let rgb = <[f32; 3]>::from(&IdenticonSpec::from(seed));
+        assert_eq!(rgb, <[f32; 3]>::from(&IdenticonSpec::from(seed)));
         assert!(rgb.iter().all(|c| (0.0..=1.0).contains(c)));
         assert!(IdenticonSpec::ACCENT_RGB.contains(&rgb));
     }

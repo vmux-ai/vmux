@@ -93,15 +93,6 @@ impl JsonSchema {
         }
     }
 
-    pub fn validate(&self) -> Result<(), JsonSchemaError> {
-        <()>::try_from(DefinitionValidation {
-            root: self,
-            schema: self,
-            active_refs: &mut Vec::new(),
-            depth: 0,
-        })
-    }
-
     pub fn validate_value(&self, value: &Value) -> Result<(), JsonSchemaError> {
         <()>::try_from(ValueValidation {
             root: self,
@@ -113,12 +104,25 @@ impl JsonSchema {
     }
 }
 
+impl TryFrom<&JsonSchema> for () {
+    type Error = JsonSchemaError;
+
+    fn try_from(schema: &JsonSchema) -> Result<Self, Self::Error> {
+        Self::try_from(DefinitionValidation {
+            root: schema,
+            schema,
+            active_refs: &mut Vec::new(),
+            depth: 0,
+        })
+    }
+}
+
 impl TryFrom<Value> for JsonSchema {
     type Error = JsonSchemaError;
 
     fn try_from(value: Value) -> Result<Self, Self::Error> {
         let schema = UnvalidatedJsonSchema::try_from(value)?.0;
-        schema.validate()?;
+        <()>::try_from(&schema)?;
         Ok(schema)
     }
 }

@@ -365,7 +365,7 @@ fn submit_from_command_bar(
         }
         if inline_stack == Some(stack)
             && vmux_api::VmuxRoute::parse(&url)
-                .is_some_and(|route| route.supports_inline_transition())
+                .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
         {
             commands.write_message(InlineTransitionRequested { stack, webview });
             if let Some(wake) = wake.as_deref() {

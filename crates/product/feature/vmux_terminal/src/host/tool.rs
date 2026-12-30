@@ -159,7 +159,7 @@ fn run(
                 return Err("run accepts either terminal or target, not both".to_string());
             }
             if let Some(raw_target) = target.as_deref() {
-                TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
+                TargetSpec::try_from(raw_target).map_err(|error| error.to_string())?;
             }
             let anchor = if terminal.is_some() || target.is_some() {
                 anchor.map(|anchor| anchor.0)
@@ -266,10 +266,10 @@ fn read(
                 Err(_) => Err("read.terminal must be a valid terminal id".to_string()),
             }
         } else if let Some(raw_target) = target {
-            TargetSpec::parse(raw_target)
+            TargetSpec::try_from(raw_target)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| {
-                    let (process_id, target) = match spec.bare_process_id() {
+                    let (process_id, target) = match Option::<ProcessId>::from(&spec) {
                         Some(pid) => (Some(pid), None),
                         None => (None, Some(raw_target.to_string())),
                     };
@@ -313,7 +313,7 @@ fn dispatch(
             )));
             continue;
         }
-        if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
+        if let Some(Err(error)) = target.as_deref().map(TargetSpec::try_from) {
             commands
                 .entity(entity)
                 .insert(CommandCall(Err(error.to_string())));

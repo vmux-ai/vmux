@@ -15,8 +15,9 @@ use crate::event::{
     ManagerWithinFilterAdded,
 };
 use crate::manager::{SessionFilter, StageGroup};
+use crate::route::SessionManagerRoute;
 use crate::state::ManagerUiState;
-use crate::{Route, SessionSummary, SessionSummaryProjection, StageSummary};
+use crate::{SessionSummary, SessionSummaryProjection, StageSummary};
 
 use super::catalog::SessionManagerView;
 
@@ -113,10 +114,10 @@ fn attach(
         .get(entity)
         .map(|page| {
             let mut filters = Vec::new();
-            if let Some(project) = Route::manager_filter(&page.url, "project") {
+            if let Some(project) = SessionManagerRoute(&page.url).filter("project") {
                 filters.push(SessionFilter::Project(project));
             }
-            let filter = match Route::manager_filter(&page.url, "status").as_deref() {
+            let filter = match SessionManagerRoute(&page.url).filter("status").as_deref() {
                 Some("current") => Some(SessionFilter::Current),
                 Some("stale") => Some(SessionFilter::Stage("stale".into())),
                 Some("archived") => Some(SessionFilter::Archived),

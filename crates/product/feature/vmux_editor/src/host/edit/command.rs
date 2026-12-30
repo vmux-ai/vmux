@@ -399,8 +399,6 @@ mod tests {
 
     #[test]
     fn mode_labels() {
-        assert_eq!(EditMode::Normal.label(), "NORMAL");
-        assert!(EditMode::VisualLine.is_visual());
-        assert!(!EditMode::Insert.is_visual());
+        assert_eq!(<&'static str>::from(EditMode::Normal), "NORMAL");
     }
 }

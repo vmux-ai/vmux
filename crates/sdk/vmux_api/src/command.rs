@@ -78,10 +78,10 @@ impl From<JoinedPath<'_>> for String {
     }
 }
 
-impl ExploreStep {
-    pub(crate) fn commands(source: &str) -> Option<Vec<Self>> {
+impl From<Source<'_>> for Option<Vec<ExploreStep>> {
+    fn from(source: Source<'_>) -> Self {
         let (mut steps, mut directory) = (Vec::new(), PathBuf::new());
-        for command in Vec::<&str>::from(SourceParts(source)) {
+        for command in Vec::<&str>::from(SourceParts(source.0)) {
             <()>::try_from(ParsedCommand {
                 command,
                 directory: &mut directory,
@@ -91,12 +91,15 @@ impl ExploreStep {
         }
         (!steps.is_empty()).then_some(steps)
     }
+}
 
-    pub(crate) fn in_directory(&mut self, directory: &Path) {
-        let path = match self {
+impl From<(ExploreStep, &Path)> for ExploreStep {
+    fn from((mut step, directory): (ExploreStep, &Path)) -> Self {
+        let path = match &mut step {
             Self::Read { path } | Self::List { path } | Self::Search { path, .. } => path,
         };
         *path = String::from(JoinedPath(path, directory));
+        step
     }
 }
 
@@ -131,9 +134,11 @@ impl TryFrom<ParsedCommand<'_>> for () {
                 .iter()
                 .position(|word| matches!(word.as_str(), "-c" | "-lc" | "-ic" | "-lic" | "-ilc"))
                 .ok_or(())?;
-            for mut step in ExploreStep::commands(words.get(argument + 1).ok_or(())?).ok_or(())? {
-                step.in_directory(directory);
-                steps.push(step);
+            let nested =
+                Option::<Vec<ExploreStep>>::from(Source(words.get(argument + 1).ok_or(())?))
+                    .ok_or(())?;
+            for step in nested {
+                steps.push(ExploreStep::from((step, directory.as_path())));
             }
             return Ok(());
         }
@@ -162,9 +167,8 @@ impl TryFrom<ParsedCommand<'_>> for () {
             program: program_name,
             words: &words,
         })?;
-        for mut step in parsed {
-            step.in_directory(directory);
-            steps.push(step);
+        for step in parsed {
+            steps.push(ExploreStep::from((step, directory.as_path())));
         }
         Ok(())
     }
@@ -172,72 +176,65 @@ impl TryFrom<ParsedCommand<'_>> for () {
 
 pub(crate) struct Source<'a>(pub(crate) &'a str);
 
-impl Source<'_> {
-    pub(crate) fn shell(&self) -> Option<String> {
-        let raw = self.0.trim();
-        if raw.starts_with('{') {
-            return Option::<String>::from(JsObjectProperty(raw, &["shell"]));
-        }
-        if !Self(raw).is_script() {
-            return None;
-        }
-        let calls = ScriptCalls::from(raw);
-        let shell = calls.shells.first()?.as_ref()?;
-        if calls
-            .shells
+impl From<Source<'_>> for bool {
+    fn from(source: Source<'_>) -> Self {
+        ["const ", "let ", "await ", "text(", "//"]
             .iter()
-            .all(|value| value.as_ref() == Some(shell))
-        {
-            return Some(shell.clone());
-        }
-        None
+            .any(|prefix| source.0.trim_start().starts_with(prefix))
     }
+}
 
-    pub(crate) fn extract(&self) -> Option<String> {
-        let raw = self.0.trim();
+impl From<Source<'_>> for Option<(String, Option<String>)> {
+    fn from(source: Source<'_>) -> Self {
+        let raw = source.0.trim();
         if raw.is_empty() {
             return None;
         }
-        if raw.starts_with('{')
-            && let Some(command) =
+        if raw.starts_with('{') {
+            let shell = Option::<String>::from(JsObjectProperty(raw, &["shell"]));
+            let command =
                 Option::<String>::from(JsObjectProperty(raw, &["cmd", "command", "script"]))
-        {
-            return Some(command);
+                    .unwrap_or_else(|| raw.to_string());
+            return Some((command, shell));
         }
-        if Self(raw).is_script() {
+        if bool::from(Source(raw)) {
             let calls = ScriptCalls::from(raw);
+            let shell = calls
+                .shells
+                .first()
+                .and_then(Option::as_ref)
+                .and_then(|first| {
+                    calls
+                        .shells
+                        .iter()
+                        .all(|value| value.as_ref() == Some(first))
+                        .then(|| first.clone())
+                });
             if !calls.commands.is_empty() {
-                return Some(calls.commands.join("\n"));
+                return Some((calls.commands.join("\n"), shell));
             }
+            return Some((raw.to_string(), shell));
         }
-        Some(raw.to_string())
+        Some((raw.to_string(), None))
     }
+}
 
-    pub(crate) fn edited_paths(&self) -> Vec<String> {
-        ScriptCalls::from(self.0).edits
-    }
-
-    pub(crate) fn is_script(&self) -> bool {
-        ["const ", "let ", "await ", "text(", "//"]
-            .iter()
-            .any(|prefix| self.0.trim_start().starts_with(prefix))
-    }
-
-    pub(crate) fn file_paths(&self) -> Vec<String> {
-        let raw = self.0.trim();
-        if Self(raw).is_script() {
+impl From<Source<'_>> for Vec<String> {
+    fn from(source: Source<'_>) -> Self {
+        let raw = source.0.trim();
+        if bool::from(Source(raw)) {
             return ScriptCalls::from(raw).files;
         }
         if raw.starts_with('{') {
             let Some(command) =
                 Option::<String>::from(JsObjectProperty(raw, &["cmd", "command", "script"]))
             else {
-                return Vec::new();
+                return Self::new();
             };
             let directory = Option::<String>::from(JsObjectProperty(raw, &["workdir", "cwd"]));
-            return Vec::<String>::from(CommandFiles(&command, directory.as_deref()));
+            return Self::from(CommandFiles(&command, directory.as_deref()));
         }
-        Vec::<String>::from(CommandFiles(raw, None))
+        Self::from(CommandFiles(raw, None))
     }
 }
 
@@ -281,10 +278,10 @@ impl<'a> From<SourceParts<'a>> for Vec<&'a str> {
 }
 
 #[derive(Default)]
-struct ScriptCalls {
+pub(crate) struct ScriptCalls {
     commands: Vec<String>,
     shells: Vec<Option<String>>,
-    edits: Vec<String>,
+    pub(crate) edits: Vec<String>,
     files: Vec<String>,
 }
 
@@ -294,11 +291,11 @@ impl From<CommandFiles<'_>> for Vec<String> {
     fn from(input: CommandFiles<'_>) -> Self {
         let CommandFiles(command, directory) = input;
         let mut files = Self::new();
-        if Source(command).is_script() {
-            for path in Source(command).file_paths() {
+        if bool::from(Source(command)) {
+            for path in Self::from(Source(command)) {
                 let mut step = ExploreStep::Read { path };
                 if let Some(directory) = directory {
-                    step.in_directory(Path::new(directory));
+                    step = ExploreStep::from((step, Path::new(directory)));
                 }
                 if let ExploreStep::Read { path } = step {
                     files.push(path);
@@ -306,12 +303,12 @@ impl From<CommandFiles<'_>> for Vec<String> {
             }
             return files;
         }
-        let Some(steps) = ExploreStep::commands(command) else {
+        let Some(steps) = Option::<Vec<ExploreStep>>::from(Source(command)) else {
             return files;
         };
         for mut step in steps {
             if let Some(directory) = directory {
-                step.in_directory(Path::new(directory));
+                step = ExploreStep::from((step, Path::new(directory)));
             }
             if let ExploreStep::Read { path } = step {
                 files.push(path);
@@ -511,13 +508,13 @@ mod tests {
         let raw = r#"const example = "tools.exec_command({cmd:'cargo build'})";
 text(await tools.exec_command({workdir: directory, cmd:"sed -n '1,20p' 'a file.rs'; rg -n 'foo|bar' src -g '*.rs'"}));
 text(await tools.exec_command({cmd:'ls tests'}));"#;
-        let source = Source(raw).extract().unwrap();
+        let (source, _) = Option::<(String, Option<String>)>::from(Source(raw)).unwrap();
         assert_eq!(
             source,
             "sed -n '1,20p' 'a file.rs'; rg -n 'foo|bar' src -g '*.rs'\nls tests"
         );
         assert_eq!(
-            ExploreStep::commands(&source).unwrap(),
+            Option::<Vec<ExploreStep>>::from(Source(&source)).unwrap(),
             [
                 ExploreStep::Read {
                     path: "a file.rs".into()
@@ -549,15 +546,20 @@ text(await tools.exec_command({cmd:'ls tests'}));"#;
             "find . -ok rm {} ';'",
             "find . -fprint /tmp/out.txt",
         ] {
-            assert!(ExploreStep::commands(source).is_none(), "{source}");
+            assert!(
+                Option::<Vec<ExploreStep>>::from(Source(source)).is_none(),
+                "{source}"
+            );
         }
-        assert!(ExploreStep::commands("rg -i 'foo;bar' src | head -20").is_some());
+        assert!(
+            Option::<Vec<ExploreStep>>::from(Source("rg -i 'foo;bar' src | head -20")).is_some()
+        );
     }
 
     #[test]
     fn identifies_files_changed_by_a_wrapped_patch_without_executing_the_script() {
         let raw = r#"text(await tools.apply_patch("*** Begin Patch\n*** Update File: a.rs\n@@\n-old\n+new\n*** Add File: b.rs\n+new\n*** End Patch"));"#;
-        assert_eq!(Source(raw).edited_paths(), ["a.rs", "b.rs"]);
+        assert_eq!(ScriptCalls::from(raw).edits, ["a.rs", "b.rs"]);
     }
 
     #[test]

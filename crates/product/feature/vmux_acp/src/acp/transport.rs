@@ -388,7 +388,7 @@ impl IntoFuture for AcpPermissionRequestHandler {
                 .send(AcpProjectionEvent::ApprovalRequested(RemoteApproval {
                     call_id: call_id.clone(),
                     name,
-                    args: JsonValue::parse_or_string(&args_json),
+                    args: JsonValue::from(args_json.as_str()),
                 }));
             let decision = rx.await.ok();
             drop(_guard);

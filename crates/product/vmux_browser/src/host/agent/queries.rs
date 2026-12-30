@@ -310,7 +310,7 @@ fn answer_working_directory(
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            TargetSpec::parse(raw_target)
+            TargetSpec::try_from(raw_target)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| {
                     targets

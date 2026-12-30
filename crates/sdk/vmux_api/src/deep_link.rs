@@ -100,8 +100,10 @@ impl fmt::Display for DeepLinkError {
 
 impl Error for DeepLinkError {}
 
-impl DeepLinkIntent {
-    pub fn parse(raw: &str, scheme: &str) -> Result<Self, DeepLinkError> {
+impl TryFrom<(&str, &str)> for DeepLinkIntent {
+    type Error = DeepLinkError;
+
+    fn try_from((raw, scheme): (&str, &str)) -> Result<Self, Self::Error> {
         let scheme =
             String::try_from(CustomScheme(scheme)).map_err(|_| DeepLinkError::InvalidScheme)?;
         let trimmed = raw.trim();
@@ -425,24 +427,27 @@ mod tests {
             }
             .to_string();
             assert!(encoded.starts_with(&format!("{scheme}://run?prompt=")));
-            assert_eq!(DeepLinkIntent::parse(&encoded, scheme), Ok(intent.clone()));
+            assert_eq!(
+                DeepLinkIntent::try_from((encoded.as_str(), scheme)),
+                Ok(intent.clone())
+            );
         }
     }
 
     #[test]
     fn open_url_accepts_http_and_rejects_unsafe_schemes() {
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2Fvmux.ai%2Fdocs", "vmux"),
+            DeepLinkIntent::try_from(("vmux://open?url=https%3A%2F%2Fvmux.ai%2Fdocs", "vmux")),
             Ok(DeepLinkIntent::OpenUrl {
                 url: "https://vmux.ai/docs".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=file%3A%2F%2F%2Fetc%2Fpasswd", "vmux"),
+            DeepLinkIntent::try_from(("vmux://open?url=file%3A%2F%2F%2Fetc%2Fpasswd", "vmux")),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=javascript%3Aalert(1)", "vmux"),
+            DeepLinkIntent::try_from(("vmux://open?url=javascript%3Aalert(1)", "vmux")),
             Err(DeepLinkError::InvalidTargetUrl)
         );
     }
@@ -450,19 +455,19 @@ mod tests {
     #[test]
     fn rejects_invalid_scheme_missing_prompt_oversized_and_control_chars() {
         assert_eq!(
-            DeepLinkIntent::parse("https://vmux.ai/run?prompt=hi", "vmux"),
+            DeepLinkIntent::try_from(("https://vmux.ai/run?prompt=hi", "vmux")),
             Err(DeepLinkError::InvalidScheme)
         );
         assert_eq!(
-            DeepLinkIntent::parse("other://debug/", "myapp"),
+            DeepLinkIntent::try_from(("other://debug/", "myapp")),
             Err(DeepLinkError::InvalidScheme)
         );
         assert_eq!(
-            DeepLinkIntent::parse("https://run?prompt=hi", "https"),
+            DeepLinkIntent::try_from(("https://run?prompt=hi", "https")),
             Err(DeepLinkError::InvalidScheme)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://run?prompt=%20%20", "vmux"),
+            DeepLinkIntent::try_from(("vmux://run?prompt=%20%20", "vmux")),
             Err(DeepLinkError::MissingPrompt)
         );
         let huge = format!(
@@ -470,15 +475,15 @@ mod tests {
             "a".repeat(MAX_DEEP_LINK_PROMPT_BYTES + 1)
         );
         assert_eq!(
-            DeepLinkIntent::parse(&huge, "vmux"),
+            DeepLinkIntent::try_from((huge.as_str(), "vmux")),
             Err(DeepLinkError::PromptTooLong)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://run?prompt=hello%00world", "vmux"),
+            DeepLinkIntent::try_from(("vmux://run?prompt=hello%00world", "vmux")),
             Err(DeepLinkError::InvalidControlChar)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://exec?cmd=rm", "vmux"),
+            DeepLinkIntent::try_from(("vmux://exec?cmd=rm", "vmux")),
             Err(DeepLinkError::UnsupportedRoute)
         );
     }
@@ -486,25 +491,25 @@ mod tests {
     #[test]
     fn open_page_accepts_allowlisted_internal_routes_and_rejects_traversal() {
         assert_eq!(
-            DeepLinkIntent::parse("vmux://debug/", "vmux"),
+            DeepLinkIntent::try_from(("vmux://debug/", "vmux")),
             Ok(DeepLinkIntent::OpenPage {
                 url: "vmux://debug/".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse("MYAPP://UI", "myapp"),
+            DeepLinkIntent::try_from(("MYAPP://UI", "myapp")),
             Ok(DeepLinkIntent::OpenPage {
                 url: "myapp://ui/".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse("VMUX://UI", "vmux"),
+            DeepLinkIntent::try_from(("VMUX://UI", "vmux")),
             Ok(DeepLinkIntent::OpenPage {
                 url: "vmux://ui/".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://vm/docker/containers", "vmux"),
+            DeepLinkIntent::try_from(("vmux://vm/docker/containers", "vmux")),
             Ok(DeepLinkIntent::OpenPage {
                 url: "vmux://vm/docker/containers".to_string()
             })
@@ -517,43 +522,43 @@ mod tests {
             "vmux://tasks/",
         ] {
             assert_eq!(
-                DeepLinkIntent::parse(route, "vmux"),
+                DeepLinkIntent::try_from((route, "vmux")),
                 Ok(DeepLinkIntent::OpenPage {
                     url: route.to_string()
                 })
             );
         }
         assert_eq!(
-            DeepLinkIntent::parse("vmux://debug/../secret", "vmux"),
+            DeepLinkIntent::try_from(("vmux://debug/../secret", "vmux")),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://debug/%2e%2e/secret", "vmux"),
+            DeepLinkIntent::try_from(("vmux://debug/%2e%2e/secret", "vmux")),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://debug/..\\secret", "vmux"),
+            DeepLinkIntent::try_from(("vmux://debug/..\\secret", "vmux")),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://settings?x=1", "vmux"),
+            DeepLinkIntent::try_from(("vmux://settings?x=1", "vmux")),
             Ok(DeepLinkIntent::OpenPage {
                 url: "vmux://settings/?x=1".to_string()
             })
         );
         assert_eq!(
-            DeepLinkIntent::parse(
+            DeepLinkIntent::try_from((
                 "vmux://open?url=https%3A%2F%2Fuser%3Apass%40example.com",
                 "vmux"
-            ),
+            )),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://open?url=https%3A%2F%2F%20%20", "vmux"),
+            DeepLinkIntent::try_from(("vmux://open?url=https%3A%2F%2F%20%20", "vmux")),
             Err(DeepLinkError::InvalidTargetUrl)
         );
         assert_eq!(
-            DeepLinkIntent::parse("vmux://unknown/", "vmux"),
+            DeepLinkIntent::try_from(("vmux://unknown/", "vmux")),
             Err(DeepLinkError::UnsupportedRoute)
         );
     }

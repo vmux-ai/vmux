@@ -201,7 +201,10 @@ impl From<(&mut EditCoreItem<'_, '_>, Operator, Target, Option<char>)> for EditO
             };
         }
         let range = ranges[0].clone();
-        let was_visual = core.mode.value.is_visual();
+        let was_visual = matches!(
+            core.mode.value,
+            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+        );
         let (text_changed, yank) = match operator {
             Operator::Yank => {
                 let text = RopeSlice::from((&core.buffer.rope, range.clone())).to_string();

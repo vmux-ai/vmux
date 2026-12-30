@@ -3,10 +3,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use std::path::PathBuf;
+use url::form_urlencoded;
 use vmux_api::VmuxRoute;
-use vmux_api::command_bar::{
-    InvokeRequest, OpenRequest as CommandBarPageOpenRequest, SearchEngine,
-};
+use vmux_api::command_bar::{InvokeRequest, OpenRequest as CommandBarPageOpenRequest};
 use vmux_api::open_target::{OpenTarget, PaneDirection};
 use vmux_contract::ContributedCommandChosen;
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
@@ -213,26 +212,25 @@ fn open(
             };
             format!("{scheme}://{trimmed}")
         } else if let Some(e) = engine {
-            SearchEngine {
-                id: e.id.clone(),
-                name: e.name.clone(),
-                hosts: e.hosts.clone(),
-                query_url: e.query_url.clone(),
-            }
-            .query_url(trimmed)
+            let query: String = form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
+            e.query_url.replace("{query}", &query)
         } else {
             trimmed.to_string()
         };
         let inline_stack = launcher_stacks.get(webview).ok().map(|parent| parent.0);
         let inline_transitioned = matches!(request.open, None | Some(OpenTarget::InPlace))
-            && VmuxRoute::parse(&url).is_some_and(|route| route.supports_inline_transition())
+            && VmuxRoute::parse(&url)
+                .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
             && inline_stack.is_some();
         if inline_transitioned && let Some(stack) = inline_stack {
             commands.trigger(InlineTransitionWake { stack, webview });
         }
-        let candidate = VmuxRoute::canonical(&url);
+        let candidate = VmuxRoute::parse(&url).map(|route| route.canonicalized().to_string());
         let claimed = claimed_urls.iter().any(|claimed| {
-            match (VmuxRoute::canonical(&claimed.0), candidate.as_ref()) {
+            match (
+                VmuxRoute::parse(&claimed.0).map(|route| route.canonicalized().to_string()),
+                candidate.as_ref(),
+            ) {
                 (Some(claimed), Some(candidate)) => &claimed == candidate,
                 _ => claimed.0 == url,
             }

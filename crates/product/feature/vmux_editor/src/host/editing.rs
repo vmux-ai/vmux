@@ -343,7 +343,7 @@ fn file_text_input(
     if revision.0 != trigger.event().payload.revision {
         return;
     }
-    if !edit.core.mode.value.accepts_text() {
+    if !matches!(edit.core.mode.value, EditMode::Insert | EditMode::Replace) {
         return;
     }
     commands.trigger(document::CommittedTextRequest {
@@ -498,7 +498,11 @@ fn file_pointer(
     }
     if let Some(mode) = match (keymap.0, p.extend, edit.core.mode.value) {
         (KeymapKind::Vim, true, EditMode::Normal) => Some(EditMode::Visual),
-        (KeymapKind::Vim, false, mode) if mode.is_visual() => Some(EditMode::Normal),
+        (
+            KeymapKind::Vim,
+            false,
+            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock,
+        ) => Some(EditMode::Normal),
         _ => None,
     } {
         let _ = document::ModeChanged::from((&mut edit.core, mode));

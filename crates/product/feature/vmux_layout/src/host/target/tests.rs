@@ -152,7 +152,7 @@ impl LayoutTargetFixture {
     }
 
     fn resolve(&mut self, raw: &str, require_active: bool) -> Result<ResolvedLayoutTarget, String> {
-        let spec = TargetSpec::parse(raw).map_err(|error| error.to_string())?;
+        let spec = TargetSpec::try_from(raw).map_err(|error| error.to_string())?;
         self.app
             .world_mut()
             .run_system_once(move |targets: LayoutTargets| {

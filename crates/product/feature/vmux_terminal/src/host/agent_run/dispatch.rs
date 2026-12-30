@@ -239,7 +239,7 @@ fn prepare_run(
             (Some(_), Some(_)) => Err("run accepts either terminal or target, not both".into()),
             (Some(pid), None) => Ok(Some(pid)),
             (None, None) => Ok(None),
-            (None, Some(raw)) => TargetSpec::parse(raw)
+            (None, Some(raw)) => TargetSpec::try_from(raw)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| targets.resolve(&spec, run.anchor).map_err(String::from))
                 .and_then(|resolved| {

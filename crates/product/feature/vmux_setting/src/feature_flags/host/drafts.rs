@@ -12,7 +12,7 @@ use crate::feature_flags::state::{
     DraftEditRequest, DraftPublishRequest, DraftReviewRequest, DraftSaveRequest,
 };
 use vmux_flag::Now;
-use vmux_flag::flag::{Configuration, ValidConfiguration, Value};
+use vmux_flag::flag::{Configuration, ValidConfiguration, Value, ValueType};
 use vmux_flag::http::{Credential, CredentialSource};
 
 pub(super) struct DraftsPlugin;
@@ -112,7 +112,7 @@ fn configure(
         if parent.parent() != page || name.as_str() != request.key {
             continue;
         }
-        if flag.desired.value.value_type() != proposed.value.value_type() {
+        if ValueType::from(&flag.desired.value) != ValueType::from(&proposed.value) {
             context.error = "features-configuration-invalid".into();
             return;
         }

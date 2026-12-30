@@ -94,15 +94,17 @@ pub enum RemoteEvent {
     },
 }
 
-impl RemoteEvent {
-    pub fn from_shared(event: crate::protocol::SharedEvent) -> Option<Self> {
+impl TryFrom<crate::protocol::SharedEvent> for RemoteEvent {
+    type Error = ();
+
+    fn try_from(event: crate::protocol::SharedEvent) -> Result<Self, Self::Error> {
         match event {
-            crate::protocol::SharedEvent::AgentDelta { sid, text } => Some(Self::Delta {
+            crate::protocol::SharedEvent::AgentDelta { sid, text } => Ok(Self::Delta {
                 session_id: SessionId::from(sid),
                 text,
             }),
             crate::protocol::SharedEvent::AgentRunStatusChanged { status, .. } => {
-                Some(Self::Status {
+                Ok(Self::Status {
                     status: RemoteStatus::from(&status),
                 })
             }
@@ -111,7 +113,7 @@ impl RemoteEvent {
                 name,
                 args,
                 ..
-            } => Some(Self::Approval {
+            } => Ok(Self::Approval {
                 approval: Some(RemoteApproval {
                     call_id,
                     name,
@@ -119,22 +121,22 @@ impl RemoteEvent {
                 }),
             }),
             crate::protocol::SharedEvent::AgentApprovalResolved { .. } => {
-                Some(Self::Approval { approval: None })
+                Ok(Self::Approval { approval: None })
             }
             crate::protocol::SharedEvent::AgentMessagesSnapshot { sid, messages } => {
                 let session_id = SessionId::from(sid);
                 let events = ConversationEvent::from_messages(&session_id, 0, &messages);
-                Some(Self::Snapshot {
+                Ok(Self::Snapshot {
                     session_id,
                     through_seq: events.len() as u64,
                     events,
                 })
             }
-            crate::protocol::SharedEvent::Session { session } => Some(Self::Session {
+            crate::protocol::SharedEvent::Session { session } => Ok(Self::Session {
                 session: Box::new(session),
             }),
             crate::protocol::SharedEvent::AcpAgentInfo { .. }
-            | crate::protocol::SharedEvent::AcpWorkspaceChanged { .. } => None,
+            | crate::protocol::SharedEvent::AcpWorkspaceChanged { .. } => Err(()),
         }
     }
 }
@@ -145,14 +147,16 @@ pub struct CreatedChatReceipt {
     pub session_id: SessionId,
 }
 
-impl CreatedChatReceipt {
-    pub fn parse(expected_op_id: &ClientOpId, json: &str) -> Option<SessionId> {
-        let receipt: Self = serde_json::from_str(json).ok()?;
+impl TryFrom<(&ClientOpId, &str)> for CreatedChatReceipt {
+    type Error = ();
+
+    fn try_from((expected_op_id, json): (&ClientOpId, &str)) -> Result<Self, Self::Error> {
+        let receipt: Self = serde_json::from_str(json).map_err(|_| ())?;
         if receipt.client_op_id != *expected_op_id || receipt.session_id.as_str().trim().is_empty()
         {
-            return None;
+            return Err(());
         }
-        Some(receipt.session_id)
+        Ok(receipt)
     }
 }
 
@@ -229,46 +233,51 @@ mod tests {
     fn created_chat_receipt_validates_op_id_and_session_id() {
         let op = ClientOpId::new("mobile:1:1");
         assert_eq!(
-            CreatedChatReceipt::parse(
+            CreatedChatReceipt::try_from((
                 &op,
                 r#"{"client_op_id":"mobile:1:1","session_id":"sid-42"}"#
-            ),
+            ))
+            .map(|receipt| receipt.session_id)
+            .ok(),
             Some(SessionId::new("sid-42"))
         );
-        assert_eq!(
-            CreatedChatReceipt::parse(
+        assert!(
+            CreatedChatReceipt::try_from((
                 &op,
                 r#"{"client_op_id":"mobile:1:2","session_id":"sid-42"}"#
-            ),
-            None
+            ))
+            .is_err()
         );
-        assert_eq!(
-            CreatedChatReceipt::parse(&op, r#"{"client_op_id":"mobile:1:1","session_id":"   "}"#),
-            None
+        assert!(
+            CreatedChatReceipt::try_from((
+                &op,
+                r#"{"client_op_id":"mobile:1:1","session_id":"   "}"#
+            ))
+            .is_err()
         );
     }
 
     #[test]
     fn remote_event_maps_shared_events() {
         assert_eq!(
-            RemoteEvent::from_shared(crate::protocol::SharedEvent::AgentDelta {
+            RemoteEvent::try_from(crate::protocol::SharedEvent::AgentDelta {
                 sid: "sid-1".into(),
                 text: "hi".into(),
             }),
-            Some(RemoteEvent::Delta {
+            Ok(RemoteEvent::Delta {
                 session_id: SessionId::new("sid-1"),
                 text: "hi".into(),
             })
         );
-        assert_eq!(
-            RemoteEvent::from_shared(crate::protocol::SharedEvent::AcpWorkspaceChanged {
+        assert!(
+            RemoteEvent::try_from(crate::protocol::SharedEvent::AcpWorkspaceChanged {
                 sid: "sid-1".into(),
                 name: "vmux".into(),
                 branch: "main".into(),
                 cwd: "/tmp".into(),
                 workspace_cwd: "/tmp".into(),
-            }),
-            None
+            })
+            .is_err()
         );
     }
 }

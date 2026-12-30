@@ -115,10 +115,9 @@ impl Plugin for SessionPlugin {
         if SUPPORTS_LOCAL_HOST {
             app.add_plugins((
                 crate::SessionHostPlugin,
-                StoreValidatorPlugin::<SessionUrlStoreCheck>::new(
-                    "Session URL",
-                    crate::route::SessionManagerRoute::rejects_persisted_store,
-                ),
+                StoreValidatorPlugin::<SessionUrlStoreCheck>::new("Session URL", |body| {
+                    bool::from(crate::route::SessionManagerRoute(body))
+                }),
             ))
             .add_systems(PreStartup, (spawn_store_validator, prewarm))
             .add_systems(Startup, register_route)

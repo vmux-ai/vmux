@@ -284,7 +284,7 @@ fn prepare_requests(
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            match TargetSpec::parse(raw_target)
+            match TargetSpec::try_from(raw_target)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| targets.resolve(&spec, request.anchor).map_err(String::from))
             {

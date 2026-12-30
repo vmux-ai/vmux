@@ -66,7 +66,7 @@ impl TryFrom<&str> for CalendarEntry {
                 continue;
             }
             if raw.starts_with("vmux://") {
-                if DeepLinkIntent::parse(raw, "vmux").is_ok() {
+                if DeepLinkIntent::try_from((raw, "vmux")).is_ok() {
                     url = Some(raw.to_string());
                 }
             } else if raw.starts_with("http://") || raw.starts_with("https://") {

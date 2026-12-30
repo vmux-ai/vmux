@@ -65,12 +65,12 @@ impl TryFrom<(Entity, Option<SessionId>, &str, Secret, Option<Waker>)> for Save 
         ),
     ) -> Result<Self, Self::Error> {
         let variable = AgentKey(agent_id).variable().ok_or(())?;
-        if key.expose().trim().is_empty() {
+        if key.as_ref().trim().is_empty() {
             return Err(());
         }
         let task = bevy_tasks::IoTaskPool::get().spawn(async move {
             let result =
-                CredentialWrite::try_from((variable, key.expose().trim().as_bytes())).map(|w| w.0);
+                CredentialWrite::try_from((variable, key.as_ref().trim().as_bytes())).map(|w| w.0);
             drop(key);
             if let Some(wake) = wake {
                 wake.wake();

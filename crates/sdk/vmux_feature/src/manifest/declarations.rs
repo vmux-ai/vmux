@@ -256,7 +256,7 @@ impl TryFrom<&Tool> for ValidTool {
                 tool.name
             )));
         }
-        tool.input_schema.validate().map_err(|error| {
+        <()>::try_from(&tool.input_schema).map_err(|error| {
             ManifestError::InvalidTool(format!("invalid tool input schema: {error}"))
         })?;
         Ok(Self)
