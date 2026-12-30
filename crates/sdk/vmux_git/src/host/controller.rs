@@ -226,26 +226,21 @@ impl From<(&mut PageControllerState, &str, crate::RouteCodec)> for AppliedContro
     }
 }
 
-#[derive(Clone, Copy)]
-struct ControllerBranchCatalog<'a>(&'a RepositorySnapshot);
+impl TryFrom<(&RepositorySnapshot, BranchCollection, &str)> for BranchCheckout {
+    type Error = ();
 
-impl ControllerBranchCatalog<'_> {
-    pub(super) fn eligible_branch_checkout(
-        self,
-        collection: BranchCollection,
-        reference: &str,
-    ) -> Option<BranchCheckout> {
+    fn try_from(
+        (repository, collection, reference): (&RepositorySnapshot, BranchCollection, &str),
+    ) -> Result<Self, Self::Error> {
         if reference.is_empty() || collection == BranchCollection::Tags {
-            return None;
+            return Err(());
         }
         let branch = match collection {
-            BranchCollection::Local => self
-                .0
+            BranchCollection::Local => repository
                 .branches
                 .iter()
                 .find(|branch| branch.name == reference),
-            BranchCollection::Remote => self
-                .0
+            BranchCollection::Remote => repository
                 .branches
                 .iter()
                 .find(|branch| branch.upstream == reference),
@@ -253,29 +248,28 @@ impl ControllerBranchCatalog<'_> {
         };
         if let Some(branch) = branch {
             if branch.current {
-                return None;
+                return Err(());
             }
-            return Some(BranchCheckout {
+            return Ok(Self {
                 branch: branch.name.clone(),
                 checkout: branch.checkout.clone(),
                 start_point: String::new(),
             });
         }
         if collection != BranchCollection::Remote
-            || !self
-                .0
+            || !repository
                 .remote_branches
                 .iter()
                 .any(|entry| entry.name == reference)
         {
-            return None;
+            return Err(());
         }
         let branch = reference
             .split_once('/')
             .map(|(_, branch)| branch)
             .unwrap_or(reference)
             .to_string();
-        Some(BranchCheckout {
+        Ok(Self {
             branch,
             checkout: String::new(),
             start_point: reference.to_string(),
@@ -365,7 +359,15 @@ impl
             };
             match containing {
                 Some(collection) => controller.selected_branch_collection = collection,
-                None if controller.selected_branch.is_empty() || snapshot.references_complete() => {
+                None if controller.selected_branch.is_empty()
+                    || [
+                        snapshot.local_branches,
+                        snapshot.remote_branches,
+                        snapshot.tags,
+                    ]
+                    .into_iter()
+                    .all(|progress| progress.loaded && !progress.has_more) =>
+                {
                     let selected =
                         if contains(BranchCollection::Local, controller.selected_branch.as_str()) {
                             controller.selected_branch.clone()
@@ -445,9 +447,13 @@ impl
                 let current = repository
                     .commits
                     .iter()
-                    .position(|entry| entry.sha == controller.selected_commit)
-                    .unwrap_or(direction.fallback(len));
-                let index = direction.index(current, len);
+                    .position(|entry| entry.sha == controller.selected_commit);
+                let index = match (direction, current) {
+                    (SelectionDirection::Next, Some(current)) => (current + 1) % len,
+                    (SelectionDirection::Next, None) => 0,
+                    (SelectionDirection::Previous, Some(current)) => (current + len - 1) % len,
+                    (SelectionDirection::Previous, None) => len - 1,
+                };
                 controller
                     .selected_commit
                     .clone_from(&repository.commits[index].sha);
@@ -461,9 +467,13 @@ impl
                 let current = repository
                     .stashes
                     .iter()
-                    .position(|entry| entry.reference == controller.selected_stash)
-                    .unwrap_or(direction.fallback(len));
-                let index = direction.index(current, len);
+                    .position(|entry| entry.reference == controller.selected_stash);
+                let index = match (direction, current) {
+                    (SelectionDirection::Next, Some(current)) => (current + 1) % len,
+                    (SelectionDirection::Next, None) => 0,
+                    (SelectionDirection::Previous, Some(current)) => (current + len - 1) % len,
+                    (SelectionDirection::Previous, None) => len - 1,
+                };
                 controller
                     .selected_stash
                     .clone_from(&repository.stashes[index].reference);

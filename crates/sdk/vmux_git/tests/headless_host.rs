@@ -9,7 +9,7 @@ use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::TimePlugin;
 use vmux_git::event::DiffKind;
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, RepoInfo};
 use vmux_git::{
     DiffLines, GitPlugin, RepoInfoCache, Repository, RepositoryDiff, RepositoryProvisionCompleted,
     RepositoryProvisionOperation, RepositoryProvisionRequest,
@@ -84,7 +84,7 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
         thread::sleep(Duration::from_millis(5));
     }
 
-    let discovered = Repository::discover(&repo_dir).expect("discover provisioned repo");
+    let discovered = Repository::try_from(repo_dir.as_path()).expect("discover provisioned repo");
     assert_eq!(
         discovered.0.canonicalize().expect("canonical discovered"),
         repo_dir.canonicalize().expect("canonical target")
@@ -113,7 +113,9 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
         app.update();
         let mut query = app.world_mut().query::<&mut RepoInfoCache>();
         let mut cache = query.single_mut(app.world_mut()).expect("repo info cache");
-        if let Some(info) = cache.store.observe(observer, &repo_dir) {
+        if let Ok(info) =
+            RepoInfo::try_from((&mut cache.store, observer, repo_dir.as_path(), false))
+        {
             assert_eq!(info.branch, "main");
             break;
         }

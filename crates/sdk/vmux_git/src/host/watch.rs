@@ -13,11 +13,11 @@ use vmux_path::PathIdentity;
 
 use super::GitUpdateSet;
 use super::runtime::Runtime;
+use super::worktree::RepoInfo;
 use deadline::{RepoInfoMaintenanceDeadline, SubscriptionDeadline, SubscriptionRetryDeadline};
 pub use info::RepoInfoCache;
 use info_maintenance::RepoInfoPlugin;
 use pipeline::WatchPipelinePlugin;
-#[cfg(any(feature = "ui", test))]
 pub(crate) use targets::GitWatchSubscription;
 use targets::GitWatchTarget;
 
@@ -83,7 +83,10 @@ fn initialize(world: &mut World) {
 
 fn spawn_repo_info_cache(proxy: Option<Res<vmux_ecs::JobWake>>, mut commands: Commands) {
     let wake = proxy.map(|wrapper| wrapper.0.clone());
-    commands.spawn((Name::new("Repository info cache"), RepoInfoCache::new(wake)));
+    commands.spawn((
+        Name::new("Repository info cache"),
+        RepoInfoCache::from(wake),
+    ));
 }
 
 fn sync_wake(
@@ -137,7 +140,7 @@ impl From<(&GitWatch, &Path)> for WatchDirty {
                 && watch
                     .watch_references
                     .keys()
-                    .any(|target| target.matches(path)),
+                    .any(|target| Self::from((target, path)).0),
         )
     }
 }
@@ -195,13 +198,6 @@ pub(super) struct GitWatch {
     dirty_retry_deadline: bool,
 }
 
-#[derive(Default)]
-struct GitWatchOwners {
-    #[cfg(any(feature = "ui", test))]
-    entities: HashSet<Entity>,
-    repo_info: HashSet<PathBuf>,
-}
-
 #[cfg(feature = "ui")]
 pub(in crate::host) struct TakenPageSubscription(pub(in crate::host) Option<GitWatchSubscription>);
 
@@ -225,7 +221,7 @@ impl From<(&mut GitWatch, Entity)> for TakenPageSubscription {
                 subscription.targets.as_slice(),
             ))
             .0;
-            watch.release_targets(&subscription.targets);
+            let _ = WatchDirty::from((&mut *watch, subscription.targets.as_slice(), None));
         } else {
             watch.dirty_retry_deadline = true;
         }
@@ -270,7 +266,7 @@ impl
 }
 
 #[cfg(any(feature = "ui", test))]
-pub(in crate::host) struct SubscribedRepoRoot(pub(in crate::host) PathBuf);
+pub(in crate::host) struct SubscribedRepoRoot;
 
 #[cfg(any(feature = "ui", test))]
 impl
@@ -299,16 +295,16 @@ impl
                 && subscription.complete
         }) {
             subscription.kind = kind;
-            return Self(subscription.repo_root.clone());
+            return Self;
         }
         let (repo_root, targets) = (prepared.repo_root, prepared.targets);
-        let complete = watch.acquire_targets(&targets);
+        let complete = WatchDirty::from((&mut *watch, targets.as_slice())).0;
         let previous = watch.subscriptions.insert(
             entity,
             GitSubscription {
                 kind,
                 path,
-                repo_root: repo_root.clone(),
+                repo_root,
                 targets: targets.clone(),
                 complete,
                 retry_at: Instant::now() + RepoInfoCache::WATCH_RETRY_DELAY,
@@ -321,7 +317,7 @@ impl
                 previous.targets.as_slice(),
             ))
             .0;
-            watch.release_targets(&previous.targets);
+            let _ = WatchDirty::from((&mut *watch, previous.targets.as_slice(), None));
         }
         if complete {
             for target in &targets {
@@ -334,199 +330,181 @@ impl
         } else {
             watch.dirty_retry_deadline = true;
         }
-        Self(repo_root)
+        Self
     }
 }
 
-impl GitWatch {
-    #[cfg(any(feature = "ui", test))]
-    pub(super) fn subscribe_page(
-        &mut self,
-        entity: Entity,
-        path: &Path,
-        prepared: GitWatchSubscription,
-    ) -> Result<PathBuf, super::repository::GitError> {
-        Ok(SubscribedRepoRoot::from((self, entity, path, GitSubscriptionKind::Page, prepared)).0)
-    }
-
-    #[cfg(test)]
-    fn subscribe_file_now(
-        &mut self,
-        entity: Entity,
-        path: &Path,
-    ) -> Result<PathBuf, super::repository::GitError> {
-        let repository = super::repository::Repository::discover(path)?;
-        let prepared = GitWatchSubscription::read(&repository.0)?;
-        Ok(SubscribedRepoRoot::from((self, entity, path, GitSubscriptionKind::File, prepared)).0)
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    pub(super) fn release_subscription(&mut self, entity: Entity) {
-        let Some(subscription) = self.subscriptions.remove(&entity) else {
-            return;
+#[cfg(any(feature = "ui", test))]
+impl From<(&mut GitWatch, Entity)> for WatchDirty {
+    fn from((watch, entity): (&mut GitWatch, Entity)) -> Self {
+        let Some(subscription) = watch.subscriptions.remove(&entity) else {
+            return Self(false);
         };
         if subscription.complete {
             let _ = SubscriptionOwnerRemoval::from((
-                &mut self.subscription_owners,
+                &mut watch.subscription_owners,
                 entity,
                 subscription.targets.as_slice(),
             ))
             .0;
-            self.release_targets(&subscription.targets);
+            let _ = Self::from((watch, subscription.targets.as_slice(), None));
         } else {
-            self.dirty_retry_deadline = true;
+            watch.dirty_retry_deadline = true;
         }
+        Self(true)
     }
+}
 
-    #[cfg(any(feature = "ui", test))]
-    fn retry_subscription(&mut self, entity: Entity, now: Instant) {
-        let Some(subscription) = self.subscriptions.get(&entity) else {
-            return;
+#[cfg(any(feature = "ui", test))]
+impl From<(&mut GitWatch, Entity, Instant)> for WatchDirty {
+    fn from((watch, entity, now): (&mut GitWatch, Entity, Instant)) -> Self {
+        let Some(subscription) = watch.subscriptions.get(&entity) else {
+            return Self(false);
         };
         if subscription.complete || now < subscription.retry_at {
-            return;
+            return Self(false);
         }
         let targets = subscription.targets.clone();
-        let complete = self.acquire_targets(&targets);
-        let Some(subscription) = self.subscriptions.get_mut(&entity) else {
+        let complete = Self::from((&mut *watch, targets.as_slice())).0;
+        let Some(subscription) = watch.subscriptions.get_mut(&entity) else {
             if complete {
-                self.release_targets(&targets);
+                let _ = Self::from((watch, targets.as_slice(), None));
             }
-            return;
+            return Self(false);
         };
         subscription.complete = complete;
         subscription.retry_at = now + RepoInfoCache::WATCH_RETRY_DELAY;
         if complete {
             for target in &targets {
-                self.subscription_owners
+                watch
+                    .subscription_owners
                     .entry(target.clone())
                     .or_default()
                     .insert(entity);
             }
         }
-        self.dirty_retry_deadline = true;
+        watch.dirty_retry_deadline = true;
+        Self(complete)
     }
+}
 
-    fn acquire_targets(&mut self, targets: &[GitWatchTarget]) -> bool {
+impl From<(&mut GitWatch, &[GitWatchTarget])> for WatchDirty {
+    fn from((watch, targets): (&mut GitWatch, &[GitWatchTarget])) -> Self {
         let missing = targets
             .iter()
-            .filter(|target| !self.watch_references.contains_key(*target))
+            .filter(|target| !watch.watch_references.contains_key(*target))
             .count();
-        if self.watch_references.len().saturating_add(missing) > RepoInfoCache::WATCH_TARGET_LIMIT {
+        if watch.watch_references.len().saturating_add(missing) > RepoInfoCache::WATCH_TARGET_LIMIT
+        {
             tracing::warn!(
-                current = self.watch_references.len(),
+                current = watch.watch_references.len(),
                 requested = missing,
                 limit = RepoInfoCache::WATCH_TARGET_LIMIT,
                 "git watch target limit reached"
             );
-            return false;
+            return Self(false);
         }
         for target in targets {
-            if let Some(references) = self.watch_references.get_mut(target) {
+            if let Some(references) = watch.watch_references.get_mut(target) {
                 *references += 1;
                 continue;
             }
-            self.watch_references.insert(target.clone(), 1);
-            let _ = WatchDirty::from((&mut self.dirty_watches, &self.wake)).0;
+            watch.watch_references.insert(target.clone(), 1);
+            let _ = Self::from((&mut watch.dirty_watches, &watch.wake)).0;
         }
-        true
+        Self(true)
     }
+}
 
-    fn release_targets(&mut self, targets: &[GitWatchTarget]) {
+impl From<(&mut GitWatch, &[GitWatchTarget], Option<&Path>)> for WatchDirty {
+    fn from((watch, targets, owner): (&mut GitWatch, &[GitWatchTarget], Option<&Path>)) -> Self {
+        if let Some(path) = owner {
+            for target in targets {
+                if let Some(owners) = watch.repo_info_owners.get_mut(target) {
+                    owners.remove(path);
+                    if owners.is_empty() {
+                        watch.repo_info_owners.remove(target);
+                    }
+                }
+            }
+        }
         for target in targets {
-            if let Some(references) = self.watch_references.get_mut(target) {
+            if let Some(references) = watch.watch_references.get_mut(target) {
                 if *references > 1 {
                     *references -= 1;
                 } else {
-                    self.watch_references.remove(target);
-                    let _ = WatchDirty::from((&mut self.dirty_watches, &self.wake)).0;
+                    watch.watch_references.remove(target);
+                    let _ = Self::from((&mut watch.dirty_watches, &watch.wake)).0;
                 }
             }
         }
+        Self(true)
     }
+}
 
-    fn remove_repo_info_owner(&mut self, path: &Path, targets: &[GitWatchTarget]) {
-        for target in targets {
-            if let Some(owners) = self.repo_info_owners.get_mut(target) {
-                owners.remove(path);
-                if owners.is_empty() {
-                    self.repo_info_owners.remove(target);
-                }
-            }
-        }
-    }
-
-    fn matching_owners(&self, changed: &HashSet<PathBuf>) -> GitWatchOwners {
-        let mut owners = GitWatchOwners::default();
-        #[cfg(any(feature = "ui", test))]
-        for (target, entities) in &self.subscription_owners {
-            if changed.iter().any(|path| target.matches(path)) {
-                owners.entities.extend(entities);
-            }
-        }
-        for (target, paths) in &self.repo_info_owners {
-            if changed.iter().any(|path| target.matches(path)) {
-                owners.repo_info.extend(paths.iter().cloned());
-            }
-        }
-        owners
-    }
-
-    fn release_inactive_repo_info(
-        &mut self,
-        repo_info: &mut RepoInfoCache,
-        active: &HashSet<PathBuf>,
-    ) {
-        let keys = self.repo_info_subscriptions.keys();
+impl From<(&mut GitWatch, &mut RepoInfoCache, &HashSet<PathBuf>)> for WatchDirty {
+    fn from(
+        (watch, repo_info, active): (&mut GitWatch, &mut RepoInfoCache, &HashSet<PathBuf>),
+    ) -> Self {
+        let keys = watch.repo_info_subscriptions.keys();
         let paths: Vec<_> = keys.filter(|p| !active.contains(*p)).cloned().collect();
         for path in paths {
-            if let Some(targets) = self.repo_info_subscriptions.remove(&path) {
-                self.remove_repo_info_owner(&path, &targets);
-                self.release_targets(&targets);
+            if let Some(targets) = watch.repo_info_subscriptions.remove(&path) {
+                let _ = Self::from((&mut *watch, targets.as_slice(), Some(path.as_path())));
             }
             if let Some(entry) = repo_info.store.entries.get_mut(&path) {
                 entry.watch_attempted = false;
             }
         }
+        Self(true)
     }
+}
 
-    fn subscribe_repo_info(
-        &mut self,
-        path: &Path,
-        info: Option<&super::worktree::RepoInfo>,
-    ) -> bool {
+impl From<(&mut GitWatch, &Path, Option<&RepoInfo>)> for WatchDirty {
+    fn from((watch, path, info): (&mut GitWatch, &Path, Option<&RepoInfo>)) -> Self {
         let path = PathBuf::from(PathIdentity::lexical(path));
-        let targets = GitWatchTarget::for_repo_info(&path, info);
-        if self.repo_info_subscriptions.get(&path) == Some(&targets) {
-            return true;
+        let targets = GitWatchSubscription::from((path.as_path(), info)).targets;
+        if watch.repo_info_subscriptions.get(&path) == Some(&targets) {
+            return Self(true);
         }
-        if !self.acquire_targets(&targets) {
-            return false;
+        if !Self::from((&mut *watch, targets.as_slice())).0 {
+            return Self(false);
         }
-        if let Some(previous) = self
+        if let Some(previous) = watch
             .repo_info_subscriptions
             .insert(path.clone(), targets.clone())
         {
-            self.remove_repo_info_owner(&path, &previous);
-            self.release_targets(&previous);
+            let _ = Self::from((&mut *watch, previous.as_slice(), Some(path.as_path())));
         }
         for target in &targets {
-            self.repo_info_owners
+            watch
+                .repo_info_owners
                 .entry(target.clone())
                 .or_default()
                 .insert(path.clone());
         }
-        true
+        Self(true)
+    }
+}
+
+#[cfg(test)]
+impl GitWatch {
+    fn subscribe_file_now(
+        &mut self,
+        entity: Entity,
+        path: &Path,
+    ) -> Result<(), super::repository::GitError> {
+        let repository = super::repository::Repository::try_from(path)?;
+        let prepared = GitWatchSubscription::try_from(repository.0.as_path())?;
+        let _ = SubscribedRepoRoot::from((self, entity, path, GitSubscriptionKind::File, prepared));
+        Ok(())
     }
 
-    #[cfg(test)]
     pub(super) fn test() -> Self {
         Self {
             watch_references: HashMap::new(),
             dirty_watches: false,
-            #[cfg(any(feature = "ui", test))]
             subscriptions: HashMap::new(),
-            #[cfg(any(feature = "ui", test))]
             subscription_owners: HashMap::new(),
             repo_info_subscriptions: HashMap::new(),
             repo_info_owners: HashMap::new(),
@@ -535,7 +513,7 @@ impl GitWatch {
         }
     }
 
-    #[cfg(all(test, feature = "ui"))]
+    #[cfg(feature = "ui")]
     pub(super) fn has_subscription(&self, entity: Entity) -> bool {
         self.subscriptions.contains_key(&entity)
     }

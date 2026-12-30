@@ -49,15 +49,17 @@ mod transition;
 const TAILWIND_CSS: Asset = asset!("/assets/tailwind.out.css");
 
 fn main() {
-    if let Some(paths) = RemoteAppPaths::current() {
+    if let Ok(paths) = RemoteAppPaths::try_from(()) {
         let log = RollingLog {
-            dir: paths.log_dir(),
+            dir: paths.root.join("logs"),
             prefix: "vmux-mobile".to_string(),
             ..RollingLog::default()
         };
         let _ = SubscriberInstalled::from((&log, "info", true));
         let _ = PanicHook::from(PanicLogResolver(Box::new(|| {
-            RemoteAppPaths::current().map(|paths| paths.panic_log())
+            RemoteAppPaths::try_from(())
+                .ok()
+                .map(|paths| paths.root.join("logs").join("vmux-mobile-panic.log"))
         })));
     }
     BevyApp::new()

@@ -14,7 +14,11 @@ pub(crate) struct CredentialsPath(pub(crate) Option<PathBuf>);
 
 impl Default for CredentialsPath {
     fn default() -> Self {
-        Self(RemoteAppPaths::current().map(|paths| paths.pairing_file()))
+        Self(
+            RemoteAppPaths::try_from(())
+                .ok()
+                .map(|paths| paths.root.join("pairing.ron")),
+        )
     }
 }
 

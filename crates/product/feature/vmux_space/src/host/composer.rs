@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -26,7 +26,7 @@ use vmux_ecs::{
     Cwd, EntityTarget, EntityTargetOps, IdentityIndex, IdentityIndexSet, KeyboardOwner,
     PageMetadata, ProcessAnchor, UiState, UiStateWrite,
 };
-use vmux_git::worktree::{CheckoutInfo, RepoInfo};
+use vmux_git::worktree::{BranchHolder, CheckoutInfo, RepoInfo};
 use vmux_git::{GitTask, RepoInfoCache, Runtime};
 
 pub(super) struct SpaceComposerPlugin;
@@ -158,23 +158,22 @@ fn push_context_to_page(
                 .and_then(|(_, _, _, _, _, selector)| selector.map(|s| s.0.clone()))
                 .unwrap_or_default()
         });
-        let cwd_path = cwd.map(|cwd| cwd.0.clone()).or(tab_dir).unwrap_or_default();
+        let cwd_path = cwd.map(|c| c.0.clone()).or(tab_dir).unwrap_or_default();
         let observer = active.then_some(webview);
-        let info = if cwd_path.as_os_str().is_empty() {
-            if let Some(observer) = observer
-                && let Some(cache) = repo_info.as_mut()
-            {
-                cache.bypass_change_detection().store.release(observer);
-            }
-            None
-        } else {
-            repo_info.as_mut().and_then(|cache| {
-                let cache = cache.bypass_change_detection();
-                match observer {
-                    Some(observer) => cache.store.observe_active(observer, &cwd_path),
-                    None => cache.store.snapshot(&cwd_path),
+        let info = if let Some(cache) = repo_info.as_mut() {
+            let store = &mut cache.bypass_change_detection().store;
+            if cwd_path.as_os_str().is_empty() {
+                if let Some(observer) = observer {
+                    store.release(observer);
                 }
-            })
+                None
+            } else if let Some(observer) = observer {
+                RepoInfo::try_from((store, observer, cwd_path.as_path(), true)).ok()
+            } else {
+                store.snapshot(&cwd_path)
+            }
+        } else {
+            None
         };
         let context = ComposerContext::from(ComposerContextInput {
             cwd: cwd_path,
@@ -285,13 +284,22 @@ fn chat_branches_request(
             let Ok(checkout) = CheckoutInfo::try_from(root.as_path()) else {
                 return Vec::new();
             };
-            let Ok(holders) = checkout.branch_holders() else {
+            let Ok(holders) = Vec::<BranchHolder>::try_from(&checkout) else {
                 return Vec::new();
             };
             let mut branches = Vec::with_capacity(holders.len());
             for holder in holders {
-                let checkout = holder.checkout_path();
-                let label = holder.checkout_label();
+                let checkout = holder
+                    .checkout
+                    .as_deref()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let label = holder
+                    .checkout
+                    .as_deref()
+                    .and_then(Path::file_name)
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
                 branches.push(ChatBranch {
                     branch: holder.branch,
                     checkout,

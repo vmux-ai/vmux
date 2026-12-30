@@ -112,7 +112,7 @@ impl From<&Path> for DirectoryListing {
             .as_deref()
             .map(|parent| DirectoryEntries::from(parent).0)
             .unwrap_or_default();
-        let repo_root = super::repository::Repository::discover(&path)
+        let repo_root = super::repository::Repository::try_from(path.as_path())
             .ok()
             .map(|repository| repository.0);
         Self {

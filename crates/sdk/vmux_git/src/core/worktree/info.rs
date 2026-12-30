@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::core::repository::{GitCommand, GitError};
+use crate::core::repository::{CommandOutput, CommandText, GitError};
 use crate::platform::{CommonDirPath, GitDirPath, HeadBranchName};
 
 use super::CheckoutInfo;
@@ -15,25 +15,31 @@ impl CheckoutInfo {
         if !dir.is_dir() {
             return Err(GitError("workspace path is not a directory".to_string()));
         }
-        let (stdout, stderr, ok) = GitCommand::run(&dir, &["init", "--quiet"])?;
+        let (stdout, stderr, ok) =
+            CommandText::try_from((dir.as_path(), ["init", "--quiet"].as_slice()))?.0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         Self::try_from(dir.as_path())
     }
 
     pub fn ensure_initial_snapshot(&self, message: &str) -> Result<(), GitError> {
-        let (_, _, has_head) = GitCommand::run(&self.root, &["rev-parse", "--verify", "HEAD"])?;
+        let (_, _, has_head) = CommandText::try_from((
+            self.root.as_path(),
+            ["rev-parse", "--verify", "HEAD"].as_slice(),
+        ))?
+        .0;
         if has_head {
             return Ok(());
         }
-        let (stdout, stderr, added) = GitCommand::run(&self.root, &["add", "--all"])?;
+        let (stdout, stderr, added) =
+            CommandText::try_from((self.root.as_path(), ["add", "--all"].as_slice()))?.0;
         if !added {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
-        let (stdout, stderr, committed) = GitCommand::run(
-            &self.root,
-            &[
+        let (stdout, stderr, committed) = CommandText::try_from((
+            self.root.as_path(),
+            [
                 "-c",
                 "user.name=vmux",
                 "-c",
@@ -43,26 +49,33 @@ impl CheckoutInfo {
                 "--no-gpg-sign",
                 "--message",
                 message,
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?
+        .0;
         if !committed {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         Ok(())
     }
 
     pub fn head_ref(&self) -> Result<String, GitError> {
-        if let Ok((stdout, _, true)) =
-            GitCommand::run(&self.root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
-        {
+        if let Ok(CommandText((stdout, _, true))) = CommandText::try_from((
+            self.root.as_path(),
+            ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
+        )) {
             let name = stdout.trim();
             if !name.is_empty() {
                 return Ok(name.to_string());
             }
         }
-        let (stdout, stderr, ok) = GitCommand::run(&self.root, &["rev-parse", "--short", "HEAD"])?;
+        let (stdout, stderr, ok) = CommandText::try_from((
+            self.root.as_path(),
+            ["rev-parse", "--short", "HEAD"].as_slice(),
+        ))?
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         Ok(stdout.trim().to_string())
     }
@@ -114,17 +127,28 @@ impl RepoInfo {
     }
 
     pub fn name_at(dir: &Path) -> String {
-        if let Ok((remote, _, true)) = GitCommand::read(dir, &["remote", "get-url", "origin"])
-            && let Some(name) = Self::name_from_remote(&remote)
+        if let Ok(output) =
+            CommandOutput::try_from((dir, ["remote", "get-url", "origin"].as_slice()))
+            && let (remote, _, true) = CommandText::from(output).0
+            && let Some(name) = remote
+                .trim()
+                .trim_end_matches('/')
+                .rsplit(['/', ':'])
+                .next()
+                .map(|segment| segment.trim_end_matches(".git"))
+                .filter(|name| !name.is_empty())
         {
-            return name;
+            return name.to_string();
         }
         dir.file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| dir.to_string_lossy().into_owned())
     }
+}
 
+#[cfg(test)]
+impl RepoInfo {
     pub(super) fn name_from_remote(url: &str) -> Option<String> {
         let name = url
             .trim()
@@ -164,37 +188,39 @@ pub(super) struct MainWorktreeRoot<'a> {
     pub(super) common: &'a Path,
 }
 
-impl MainWorktreeRoot<'_> {
-    pub(super) fn resolve(&self) -> PathBuf {
-        if self.common.file_name().is_some_and(|name| name == ".git") {
-            return self.common.parent().unwrap_or(self.checkout).to_path_buf();
+impl From<MainWorktreeRoot<'_>> for PathBuf {
+    fn from(root: MainWorktreeRoot<'_>) -> Self {
+        if root.common.file_name().is_some_and(|name| name == ".git") {
+            return root.common.parent().unwrap_or(root.checkout).to_path_buf();
         }
-        let common = self.common.to_string_lossy();
-        if let Ok((configured, _, true)) = GitCommand::read(
-            self.checkout,
-            &[
+        let common = root.common.to_string_lossy();
+        if let Ok(output) = CommandOutput::try_from((
+            root.checkout,
+            [
                 "--git-dir",
                 &common,
                 "config",
                 "--path",
                 "--get",
                 "core.worktree",
-            ],
-        ) {
+            ]
+            .as_slice(),
+        )) && let (configured, _, true) = CommandText::from(output).0
+        {
             let configured = configured.strip_suffix('\n').unwrap_or(&configured);
             if !configured.is_empty() {
-                let path = PathBuf::from(configured);
-                let root = if path.is_absolute() {
+                let path = Self::from(configured);
+                let resolved = if path.is_absolute() {
                     path
                 } else {
-                    self.common.join(path)
+                    root.common.join(path)
                 };
-                if let Ok(root) = root.canonicalize() {
-                    return root;
+                if let Ok(resolved) = resolved.canonicalize() {
+                    return resolved;
                 }
             }
         }
-        self.checkout.to_path_buf()
+        root.checkout.to_path_buf()
     }
 }
 

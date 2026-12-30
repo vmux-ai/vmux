@@ -68,7 +68,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
                 vmux_path::UserHome::current().map(|home| PathBuf::from(home).join(".local/share"))
             });
         let base = base.ok_or(())?;
-        Ok(Self::at(base.join(Product::remote_data_name())))
+        Ok(Self::from(base.join(Product::REMOTE_DATA_NAME)))
     }
 }
 

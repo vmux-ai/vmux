@@ -29,15 +29,16 @@ use super::{
 use crate::account_credentials::AccountCredentialsError;
 use crate::linux_layout::{LinuxDataBase, LinuxHomeDir, LinuxRemoteAppDataBase};
 use crate::linux_secrets::{
-    LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError, LinuxKeyringOutput,
-    LinuxKeyringSearchCommand, LinuxKeyringSearchFound, LinuxKeyringTarget, LinuxSecretText,
+    LinuxKeyringBackend, LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError,
+    LinuxKeyringOutput, LinuxKeyringSearchCommand, LinuxKeyringSearchFound, LinuxKeyringTarget,
+    LinuxSecretText,
 };
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
 use crate::{Product, RemoteAppPaths};
 
-const ROOT_SERVICE: &str = Product::keychain_service();
+const ROOT_SERVICE: &str = Product::KEYCHAIN_SERVICE;
 const ROOT_ACCOUNT: &str = "root";
-const ROOT_LABEL: &str = Product::keychain_label();
+const ROOT_LABEL: &str = Product::KEYCHAIN_LABEL;
 
 #[derive(Clone, Copy)]
 struct LinuxKeyringCommandRun<'a>(&'a LinuxKeyringCommand, Option<&'a LinuxSecretText>);
@@ -78,7 +79,7 @@ impl TryFrom<LinuxKeyringCommandRun<'_>> for LinuxKeyringOutput {
                 )));
             };
             stdin
-                .write_all(secret.as_str().as_bytes())
+                .write_all(secret.as_ref().as_bytes())
                 .and_then(|()| stdin.write_all(b"\n"))
                 .map_err(|error| {
                     LinuxKeyringError::LockedOrDenied(format!(
@@ -110,7 +111,7 @@ struct LinuxKeyringClient {
 impl Default for LinuxKeyringClient {
     fn default() -> Self {
         Self {
-            env: LinuxKeyringEnvironment::from_env(),
+            env: LinuxKeyringEnvironment::from(()),
         }
     }
 }
@@ -123,19 +124,19 @@ impl TryFrom<LinuxKeyringRead<'_>> for Option<Zeroizing<Vec<u8>>> {
 
     fn try_from(read: LinuxKeyringRead<'_>) -> Result<Self, Self::Error> {
         let (client, target) = (read.0, read.1);
-        let backends = client.env.planned_backends()?;
+        let backends = Vec::<LinuxKeyringBackend>::try_from(&client.env)?;
         let mut last_unavailable = None;
         for backend in backends {
-            let command = target.lookup_command(backend);
+            let command = LinuxKeyringCommand::from((target, backend));
             match LinuxKeyringOutput::try_from(LinuxKeyringCommandRun(&command, None))
-                .and_then(|output| output.parse_lookup())
+                .and_then(|output| Self::try_from(&output))
             {
-                Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
+                Err(LinuxKeyringError::Unavailable(message)) => last_unavailable = Some(message),
                 result => return result,
             }
         }
         let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
-        Err(client.env.unavailable_diagnostic(&detail))
+        Err(LinuxKeyringError::from((&client.env, detail.as_str())))
     }
 }
 
@@ -147,20 +148,20 @@ impl TryFrom<LinuxKeyringWrite<'_>> for () {
 
     fn try_from(write: LinuxKeyringWrite<'_>) -> Result<Self, Self::Error> {
         let (client, target, payload) = (write.0, write.1, write.2);
-        let backends = client.env.planned_backends()?;
+        let backends = Vec::<LinuxKeyringBackend>::try_from(&client.env)?;
         let secret = LinuxSecretText::from(payload);
         let mut last_unavailable = None;
         for backend in backends {
-            let command = target.store_command(backend);
+            let command = LinuxKeyringCommand::from((target, backend, true));
             match LinuxKeyringOutput::try_from(LinuxKeyringCommandRun(&command, Some(&secret)))
-                .and_then(|output| output.parse_write())
+                .and_then(|output| <()>::try_from(&output))
             {
-                Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
+                Err(LinuxKeyringError::Unavailable(message)) => last_unavailable = Some(message),
                 result => return result,
             }
         }
         let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
-        Err(client.env.unavailable_diagnostic(&detail))
+        Err(LinuxKeyringError::from((&client.env, detail.as_str())))
     }
 }
 
@@ -170,7 +171,7 @@ struct LinuxKeyringSearch<'a>(&'a LinuxKeyringClient, &'a LinuxKeyringTarget);
 impl From<LinuxKeyringSearch<'_>> for bool {
     fn from(search: LinuxKeyringSearch<'_>) -> Self {
         let (client, target) = (search.0, search.1);
-        let Ok(backends) = client.env.planned_backends() else {
+        let Ok(backends) = Vec::<LinuxKeyringBackend>::try_from(&client.env) else {
             return false;
         };
         for backend in backends {
@@ -220,7 +221,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
             home.as_deref(),
         ))
         .ok_or(())?;
-        Ok(Self::at(base.join(Product::remote_data_name())))
+        Ok(Self::from(base.join(Product::REMOTE_DATA_NAME)))
     }
 }
 
@@ -293,13 +294,17 @@ impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
     type Error = SafeStorageError;
 
     fn try_from((context, silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
-        context.require_desktop_process()?;
-        let target = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL)
+        <()>::try_from(context)?;
+        let target = LinuxKeyringTarget::try_from((ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL))
             .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
         let client = LinuxKeyringClient::default();
         match Option::<Zeroizing<Vec<u8>>>::try_from(LinuxKeyringRead(&client, &target)) {
             Ok(payload) => Ok(Self(payload)),
-            Err(error) if silent && error.is_locked_or_unavailable() => Ok(Self(None)),
+            Err(
+                LinuxKeyringError::Headless(_)
+                | LinuxKeyringError::Unavailable(_)
+                | LinuxKeyringError::LockedOrDenied(_),
+            ) if silent => Ok(Self(None)),
             Err(LinuxKeyringError::InvalidPayload(_)) => Err(SafeStorageError::CorruptRoot),
             Err(error) => Err(SafeStorageError::KeychainDenied(error.to_string())),
         }
@@ -310,8 +315,8 @@ impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
     type Error = SafeStorageError;
 
     fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
-        context.require_desktop_process()?;
-        let target = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL)
+        <()>::try_from(context)?;
+        let target = LinuxKeyringTarget::try_from((ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL))
             .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
         let client = LinuxKeyringClient::default();
         <()>::try_from(LinuxKeyringWrite(&client, &target, payload))
@@ -322,7 +327,8 @@ impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
 
 impl From<()> for SafeStorageRootExistsSilently {
     fn from((): ()) -> Self {
-        let Ok(target) = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL) else {
+        let Ok(target) = LinuxKeyringTarget::try_from((ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL))
+        else {
             return Self(false);
         };
         let client = LinuxKeyringClient::default();

@@ -2,7 +2,7 @@ use std::path::Path;
 #[cfg(any(feature = "ui", test))]
 use std::path::PathBuf;
 
-use crate::core::command::GitCommand;
+use crate::core::command::{CommandOutput, CommandText};
 use crate::core::parse;
 use crate::core::worktree::{BaseRef, RepoInfo};
 use crate::event::{
@@ -10,6 +10,8 @@ use crate::event::{
 };
 #[cfg(feature = "ui")]
 use crate::host::watch::GitWatchSubscription;
+#[cfg(any(feature = "ui", test))]
+use crate::platform::PlatformPath;
 
 use super::catalog::{BranchRelation, CatalogPage, RepositorySummary};
 use super::{GitError, Repository, RepositoryQuery};
@@ -30,7 +32,7 @@ impl<'a> RequestPath<'a> {
         if self.bytes.is_empty() {
             return PathBuf::from(self.display);
         }
-        repo_root.join(GitCommand::path_from_bytes(self.bytes))
+        repo_root.join(PlatformPath::from(self.bytes).0)
     }
 }
 
@@ -38,7 +40,11 @@ impl TryFrom<(&Path, usize, usize)> for CatalogPage<CommitEntry> {
     type Error = GitError;
 
     fn try_from((root, offset, limit): (&Path, usize, usize)) -> Result<Self, Self::Error> {
-        let (_, _, has_head) = GitCommand::read(root, &["rev-parse", "--verify", "HEAD"])?;
+        let (_, _, has_head) = CommandText::from(CommandOutput::try_from((
+            root,
+            ["rev-parse", "--verify", "HEAD"].as_slice(),
+        ))?)
+        .0;
         if !has_head {
             return Ok(Self {
                 entries: Vec::new(),
@@ -48,18 +54,20 @@ impl TryFrom<(&Path, usize, usize)> for CatalogPage<CommitEntry> {
         }
         let skip = format!("--skip={offset}");
         let count = format!("-{}", limit.saturating_add(1));
-        let (stdout, stderr, ok) = GitCommand::read(
+        let (stdout, stderr, ok) = CommandText::from(CommandOutput::try_from((
             root,
-            &[
+            [
                 "log",
                 &skip,
                 &count,
                 "--date=short",
                 "--format=%H%x00%h%x00%an%x00%ad%x00%s",
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?)
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let mut commits = Vec::new();
         for line in stdout.lines() {
@@ -94,23 +102,29 @@ impl TryFrom<&Path> for RemoteBranches {
     type Error = GitError;
 
     fn try_from(root: &Path) -> Result<Self, Self::Error> {
-        let (_, _, has_head) = GitCommand::read(root, &["rev-parse", "--verify", "HEAD"])?;
+        let (_, _, has_head) = CommandText::from(CommandOutput::try_from((
+            root,
+            ["rev-parse", "--verify", "HEAD"].as_slice(),
+        ))?)
+        .0;
         let format = if has_head {
             "--format=%(refname:short)%00%(symref)%00%(objectname:short)%00%(ahead-behind:HEAD)"
         } else {
             "--format=%(refname:short)%00%(symref)%00%(objectname:short)%00"
         };
-        let (stdout, stderr, ok) = GitCommand::read(
+        let (stdout, stderr, ok) = CommandText::from(CommandOutput::try_from((
             root,
-            &[
+            [
                 "for-each-ref",
                 "--sort=-committerdate",
                 format,
                 "refs/remotes",
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?)
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let mut branches = Vec::new();
         for line in stdout.lines() {
@@ -142,17 +156,19 @@ impl TryFrom<&Path> for RepositoryTags {
     type Error = GitError;
 
     fn try_from(root: &Path) -> Result<Self, Self::Error> {
-        let (stdout, stderr, ok) = GitCommand::read(
+        let (stdout, stderr, ok) = CommandText::from(CommandOutput::try_from((
             root,
-            &[
+            [
                 "for-each-ref",
                 "--sort=-creatordate",
                 "--format=%(refname:short)%00%(objectname:short)%00%(creatordate:relative)%00%(subject)",
                 "refs/tags",
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?)
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let mut tags = Vec::new();
         for line in stdout.lines() {
@@ -177,10 +193,13 @@ impl TryFrom<&Path> for RepositoryStashes {
     type Error = GitError;
 
     fn try_from(root: &Path) -> Result<Self, Self::Error> {
-        let (stdout, stderr, ok) =
-            GitCommand::read(root, &["stash", "list", "--format=%gd%x00%gs"])?;
+        let (stdout, stderr, ok) = CommandText::from(CommandOutput::try_from((
+            root,
+            ["stash", "list", "--format=%gd%x00%gs"].as_slice(),
+        ))?)
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let mut entries = Vec::new();
         for line in stdout.lines() {
@@ -205,33 +224,37 @@ impl TryFrom<&Path> for RepositoryStashes {
 #[derive(Clone, Copy)]
 pub struct RepositorySnapshot<'a>(pub &'a Path);
 
-impl RepositorySnapshot<'_> {
-    pub fn summary(self) -> Result<SnapshotData, GitError> {
-        Ok(self.load_summary()?.snapshot)
-    }
+impl TryFrom<RepositorySnapshot<'_>> for SnapshotData {
+    type Error = GitError;
 
-    pub fn load(self) -> Result<SnapshotData, GitError> {
-        let mut snapshot = self.load_summary()?.snapshot;
-        let root = Path::new(&snapshot.repo_root);
-        snapshot.commits = CatalogPage::<CommitEntry>::try_from((root, 0, 50))?.entries;
-        snapshot.branches =
-            CatalogPage::<BranchEntry>::try_from((root, snapshot.branch.as_str()))?.entries;
-        snapshot.remote_branches = RemoteBranches::try_from(root)?.0;
-        snapshot.tags = RepositoryTags::try_from(root)?.0;
-        snapshot.stashes = RepositoryStashes::try_from(root)?.0;
-        Ok(snapshot)
+    fn try_from(snapshot: RepositorySnapshot<'_>) -> Result<Self, Self::Error> {
+        let mut data = RepositorySummary::try_from(snapshot)?.snapshot;
+        let root = Path::new(&data.repo_root);
+        data.commits = CatalogPage::<CommitEntry>::try_from((root, 0, 50))?.entries;
+        data.branches = CatalogPage::<BranchEntry>::try_from((root, data.branch.as_str()))?.entries;
+        data.remote_branches = RemoteBranches::try_from(root)?.0;
+        data.tags = RepositoryTags::try_from(root)?.0;
+        data.stashes = RepositoryStashes::try_from(root)?.0;
+        Ok(data)
     }
+}
 
-    pub(crate) fn load_summary(self) -> Result<RepositorySummary, GitError> {
-        let (repository, is_worktree) = RepositoryQuery(self.0).discover_with_worktree()?;
-        self.load_discovered_summary(&repository, is_worktree)
+impl TryFrom<RepositorySnapshot<'_>> for RepositorySummary {
+    type Error = GitError;
+
+    fn try_from(snapshot: RepositorySnapshot<'_>) -> Result<Self, Self::Error> {
+        let (repository, is_worktree) =
+            <(Repository, bool)>::try_from(RepositoryQuery(snapshot.0))?;
+        Self::try_from((snapshot, &repository, is_worktree))
     }
+}
 
-    pub(crate) fn load_discovered_summary(
-        self,
-        repository: &Repository,
-        is_worktree: bool,
-    ) -> Result<RepositorySummary, GitError> {
+impl TryFrom<(RepositorySnapshot<'_>, &Repository, bool)> for RepositorySummary {
+    type Error = GitError;
+
+    fn try_from(
+        (snapshot, repository, is_worktree): (RepositorySnapshot<'_>, &Repository, bool),
+    ) -> Result<Self, Self::Error> {
         let repo_root = repository.0.as_path();
         let args = [
             "status",
@@ -240,14 +263,11 @@ impl RepositorySnapshot<'_> {
             "--branch",
             "--untracked-files=all",
         ];
-        let (stdout, stderr, ok) = GitCommand::read_bytes(repo_root, &args)?;
-        if !ok {
-            return Err(GitCommand::error(
-                &String::from_utf8_lossy(&stdout),
-                &stderr,
-            ));
+        let output = CommandOutput::try_from((repo_root, args.as_slice()))?.0;
+        if !output.status.success() {
+            return Err(GitError::from(&output));
         }
-        let parsed = parse::ParsedStatuses::parse(&stdout);
+        let parsed = parse::ParsedStatuses::from(output.stdout.as_slice());
         let branch = parsed.branch.clone();
         let upstream = parsed.upstream.clone();
         let ahead = parsed.ahead;
@@ -255,14 +275,14 @@ impl RepositorySnapshot<'_> {
         let mut files: Vec<_> = parsed.into();
         files.sort_by(|left, right| left.path_bytes.cmp(&right.path_bytes));
         let repo_name = RepoInfo::name_at(repo_root);
-        let base_ref = BaseRef::resolve(repo_root)
-            .map(|reference| reference.branch().to_string())
+        let base_ref = BaseRef::try_from(repo_root)
+            .map(|reference| String::from(&reference))
             .unwrap_or_default();
         #[cfg(feature = "ui")]
-        let watch = GitWatchSubscription::read(repo_root)?;
-        Ok(RepositorySummary {
+        let watch = GitWatchSubscription::try_from(repo_root)?;
+        Ok(Self {
             snapshot: SnapshotData {
-                path: self.0.to_string_lossy().into_owned(),
+                path: snapshot.0.to_string_lossy().into_owned(),
                 repo_root: repo_root.to_string_lossy().to_string(),
                 repo_name,
                 is_worktree,

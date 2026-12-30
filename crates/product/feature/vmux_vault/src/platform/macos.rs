@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use ring::rand::{SecureRandom, SystemRandom};
 use vmux_path::UserHome;
 use vmux_profile::safe_storage::{
-    ProtectedFileBytes, ProtectedFileSaved, SafeStorage, SafeStorageContext, SafeStorageName,
+    ProtectedFile, ProtectedFileBytes, ProtectedFileSaved, SafeStorageCipher, SafeStorageContext,
+    SafeStorageName, SilentRootKey, UnwrappedVaultKey, WrappedVaultKey,
 };
 use zeroize::Zeroizing;
 
@@ -67,7 +68,7 @@ impl From<CloudStorageQuery<'_>> for Vec<PathBuf> {
 
 impl From<PathBuf> for CreatedVaultKeyContext {
     fn from(application_data: PathBuf) -> Self {
-        Self(SafeStorageContext::at(application_data))
+        Self(SafeStorageContext::from(application_data))
     }
 }
 
@@ -75,15 +76,16 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
     type Error = String;
 
     fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
-        let file = context.protected_file(
+        let file = ProtectedFile::from((
+            context,
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
-        );
+        ));
         let envelope = ProtectedFileBytes::try_from(&file)
             .map_err(|error| error.to_string())?
             .0
             .ok_or_else(|| LOCKED.to_string())?;
-        SafeStorage::unwrap_vault_key(context, vault_id, &envelope)
-            .map(Self)
+        UnwrappedVaultKey::try_from((context, vault_id, envelope.as_slice()))
+            .map(|unwrapped| Self(unwrapped.0))
             .map_err(|error| error.to_string())
     }
 }
@@ -92,17 +94,25 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
     type Error = String;
 
     fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
-        let file = context.protected_file(
+        let file = ProtectedFile::from((
+            context,
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
-        );
+        ));
         let Some(envelope) = ProtectedFileBytes::try_from(&file)
             .map_err(|error| error.to_string())?
             .0
         else {
             return Ok(Self(None));
         };
-        SafeStorage::unwrap_vault_key_silent(context, vault_id, &envelope)
-            .map(Self)
+        let Some(root) = SilentRootKey::try_from(context)
+            .map_err(|error| error.to_string())?
+            .0
+        else {
+            return Ok(Self(None));
+        };
+        let cipher = SafeStorageCipher::from(root);
+        UnwrappedVaultKey::try_from((&cipher, vault_id, envelope.as_slice()))
+            .map(|unwrapped| Self(Some(unwrapped.0)))
             .map_err(|error| error.to_string())
     }
 }
@@ -123,15 +133,17 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
     type Error = String;
 
     fn try_from((context, vault_id, key): (&VaultKeyContext, &str, &[u8])) -> Result<Self, String> {
-        let file = context.protected_file(
+        let file = ProtectedFile::from((
+            context,
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
-        );
+        ));
         let created = ProtectedFileBytes::try_from(&file)
             .map_err(|error| error.to_string())?
             .0
             .is_none();
-        let envelope = SafeStorage::wrap_vault_key(context, vault_id, key)
-            .map_err(|error| error.to_string())?;
+        let envelope = WrappedVaultKey::try_from((context, vault_id, key))
+            .map_err(|error| error.to_string())?
+            .0;
         ProtectedFileSaved::try_from((&file, envelope.as_slice()))
             .map_err(|error| error.to_string())?;
         Ok(Self(KeyWriteReceipt { created }))

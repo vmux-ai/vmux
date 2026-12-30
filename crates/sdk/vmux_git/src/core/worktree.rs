@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use crate::core::repository::{GitCommand, GitError};
+use crate::core::repository::{CommandOutput, CommandText, GitError};
 use crate::platform::{OpenedWorktreeLock, WorktreeFileUnlocked};
 
 #[cfg(test)]
@@ -63,9 +63,12 @@ impl TryFrom<&Path> for CheckoutInfo {
         )) {
             Ok(root) => root.0,
             Err(_)
-                if GitCommand::run(&input_dir, &["rev-parse", "--is-bare-repository"])
-                    .ok()
-                    .is_some_and(|(stdout, _, ok)| ok && stdout.trim() == "true") =>
+                if CommandText::try_from((
+                    input_dir.as_path(),
+                    ["rev-parse", "--is-bare-repository"].as_slice(),
+                ))
+                .ok()
+                .is_some_and(|CommandText((stdout, _, ok))| ok && stdout.trim() == "true") =>
             {
                 BareCheckoutRoot::from((input_dir.as_path(), common_dir.as_path())).0
             }
@@ -147,17 +150,19 @@ impl TryFrom<(&CheckoutInfo, &Path, &str)> for ValidatedDiscard {
                 path.display()
             )));
         }
-        let (stdout, stderr, clean) = GitCommand::run(
-            &path,
-            &[
+        let (stdout, stderr, clean) = CommandText::try_from((
+            path.as_path(),
+            [
                 "status",
                 "--porcelain=v1",
                 "--untracked-files=all",
                 "--ignored=matching",
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?
+        .0;
         if !clean {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         if !stdout.trim().is_empty() {
             return Err(GitError(format!(
@@ -180,15 +185,19 @@ impl TryFrom<(&CheckoutInfo, &Path, &str, bool)> for RolledBackWorktree {
         let path = ValidatedDiscard::try_from((checkout, path, branch))?.0;
         let path = path.to_string_lossy();
         let args = ["worktree", "remove", "--", path.as_ref()];
-        let (stdout, stderr, removed) = GitCommand::run(&checkout.root, &args)?;
+        let (stdout, stderr, removed) =
+            CommandText::try_from((checkout.root.as_path(), args.as_slice()))?.0;
         if !removed {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         if delete_branch {
-            let (stdout, stderr, deleted) =
-                GitCommand::run(&checkout.root, &["branch", "-D", "--", branch])?;
+            let (stdout, stderr, deleted) = CommandText::try_from((
+                checkout.root.as_path(),
+                ["branch", "-D", "--", branch].as_slice(),
+            ))?
+            .0;
             if !deleted {
-                return Err(GitCommand::error(&stdout, &stderr));
+                return Err(GitError::from((stdout.as_str(), stderr.as_str())));
             }
         }
         Ok(Self)
@@ -204,12 +213,15 @@ impl TryFrom<(&CheckoutInfo, &Path, &str, &str, bool)> for RecordedBranchBase {
         (checkout, path, branch, base, delete_branch): (&CheckoutInfo, &Path, &str, &str, bool),
     ) -> Result<Self, Self::Error> {
         let key = format!("branch.{branch}.vmux-base");
-        let (stdout, stderr, ok) =
-            GitCommand::run(&checkout.root, &["config", "--local", "--", &key, base])?;
+        let (stdout, stderr, ok) = CommandText::try_from((
+            checkout.root.as_path(),
+            ["config", "--local", "--", &key, base].as_slice(),
+        ))?
+        .0;
         if ok {
             return Ok(Self);
         }
-        let error = GitCommand::error(&stdout, &stderr);
+        let error = GitError::from((stdout.as_str(), stderr.as_str()));
         if let Err(rollback) = RolledBackWorktree::try_from((checkout, path, branch, delete_branch))
         {
             return Err(GitError(format!(
@@ -251,10 +263,13 @@ impl TryFrom<(&Path, &str, &str)> for RevParsePath {
     type Error = GitError;
 
     fn try_from((dir, flag, label): (&Path, &str, &str)) -> Result<Self, Self::Error> {
-        let (stdout, stderr, ok) =
-            GitCommand::run(dir, &["rev-parse", "--path-format=absolute", flag])?;
+        let (stdout, stderr, ok) = CommandText::try_from((
+            dir,
+            ["rev-parse", "--path-format=absolute", flag].as_slice(),
+        ))?
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let value = stdout
             .strip_suffix("\r\n")
@@ -280,9 +295,9 @@ impl CheckoutInfo {
             return Err(GitError("invalid worktree branch or base ref".into()));
         }
         let path_str = path.to_string_lossy();
-        let (stdout, stderr, ok) = GitCommand::run(
-            &self.root,
-            &[
+        let (stdout, stderr, ok) = CommandText::try_from((
+            self.root.as_path(),
+            [
                 "worktree",
                 "add",
                 "-b",
@@ -290,10 +305,12 @@ impl CheckoutInfo {
                 "--",
                 path_str.as_ref(),
                 base,
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let _ = RecordedBranchBase::try_from((self, path, branch, base, true))?;
         Ok(WorktreeInfo {
@@ -343,12 +360,13 @@ impl CheckoutInfo {
         }
         if target_registration.is_some() {
             let path_str = normalized_path.to_string_lossy();
-            let (stdout, stderr, ok) = GitCommand::run(
-                &self.root,
-                &["worktree", "remove", "--force", "--", path_str.as_ref()],
-            )?;
+            let (stdout, stderr, ok) = CommandText::try_from((
+                self.root.as_path(),
+                ["worktree", "remove", "--force", "--", path_str.as_ref()].as_slice(),
+            ))?
+            .0;
             if !ok {
-                return Err(GitCommand::error(&stdout, &stderr));
+                return Err(GitError::from((stdout.as_str(), stderr.as_str())));
             }
             if let Some(registration) = self.worktree_registrations()?.iter().find(|registration| {
                 registration.branch.as_deref() == Some(branch)
@@ -364,12 +382,13 @@ impl CheckoutInfo {
             return Err(GitError("invalid worktree branch or base ref".into()));
         }
         let path_str = normalized_path.to_string_lossy();
-        let (stdout, stderr, ok) = GitCommand::run(
-            &self.root,
-            &["worktree", "add", "--", path_str.as_ref(), branch],
-        )?;
+        let (stdout, stderr, ok) = CommandText::try_from((
+            self.root.as_path(),
+            ["worktree", "add", "--", path_str.as_ref(), branch].as_slice(),
+        ))?
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let _ = RecordedBranchBase::try_from((
             self,
@@ -395,12 +414,15 @@ impl CheckoutInfo {
         }
         args.push("--");
         args.push(path_str.as_ref());
-        let (stdout, stderr, ok) = GitCommand::run(&self.root, &args)?;
+        let (stdout, stderr, ok) = CommandText::try_from((self.root.as_path(), args.as_slice()))?.0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         if !branch.is_empty() && !branch.starts_with('-') {
-            let _ = GitCommand::run(&self.root, &["branch", "-D", "--", branch]);
+            let _ = CommandText::try_from((
+                self.root.as_path(),
+                ["branch", "-D", "--", branch].as_slice(),
+            ));
         }
         Ok(())
     }
@@ -417,16 +439,18 @@ impl CheckoutInfo {
     }
 
     pub fn exclude_path(&self) -> Option<PathBuf> {
-        let (stdout, _, ok) = GitCommand::run(
-            &self.root,
-            &[
+        let (stdout, _, ok) = CommandText::try_from((
+            self.root.as_path(),
+            [
                 "rev-parse",
                 "--path-format=absolute",
                 "--git-path",
                 "info/exclude",
-            ],
-        )
-        .ok()?;
+            ]
+            .as_slice(),
+        ))
+        .ok()?
+        .0;
         if !ok {
             return None;
         }
@@ -446,16 +470,20 @@ impl TryFrom<&Path> for LinkedRepoRoot {
     type Error = ();
 
     fn try_from(dir: &Path) -> Result<Self, Self::Error> {
-        let (dirs, _, ok) = GitCommand::read(
-            dir,
-            &[
-                "rev-parse",
-                "--path-format=absolute",
-                "--git-dir",
-                "--git-common-dir",
-            ],
+        let (dirs, _, ok) = CommandText::from(
+            CommandOutput::try_from((
+                dir,
+                [
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-dir",
+                    "--git-common-dir",
+                ]
+                .as_slice(),
+            ))
+            .map_err(|_| ())?,
         )
-        .map_err(|_| ())?;
+        .0;
         if !ok {
             return Err(());
         }
@@ -466,13 +494,10 @@ impl TryFrom<&Path> for LinkedRepoRoot {
             return Err(());
         }
         let checkout = CheckoutInfo::try_from(dir).map_err(|_| ())?;
-        Ok(Self(
-            MainWorktreeRoot {
-                checkout: &checkout.root,
-                common: &common_dir,
-            }
-            .resolve(),
-        ))
+        Ok(Self(PathBuf::from(MainWorktreeRoot {
+            checkout: &checkout.root,
+            common: &common_dir,
+        })))
     }
 }
 

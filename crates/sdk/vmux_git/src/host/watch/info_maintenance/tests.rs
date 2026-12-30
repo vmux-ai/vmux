@@ -18,8 +18,8 @@ use crate::host::runtime::Runtime;
 use crate::host::worktree::RepoInfo;
 
 use super::super::info::{RepoInfoCache, RepoInfoEntryState, RepoInfoStore};
-use super::super::targets::GitWatchTarget;
-use super::super::{GitWatch, WatchPlugin};
+use super::super::targets::GitWatchSubscription;
+use super::super::{GitWatch, WatchDirty, WatchPlugin};
 use super::{poll_loads, start_loads, sync_leases};
 
 #[cfg(unix)]
@@ -29,7 +29,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
     let second = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
     let alias = parent.path().join("repository");
-    let mut cache = RepoInfoCache::new(None);
+    let mut cache = RepoInfoCache::from(None);
     symlink(first.path(), &alias).unwrap();
 
     assert_eq!(
@@ -76,11 +76,16 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
         cache.store.infos.insert(path.clone(), loaded);
     }
     for _ in 0..3 {
-        app.world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
-            .store
-            .observe_active(owner, &path);
+        let _ = RepoInfo::try_from((
+            &mut app
+                .world_mut()
+                .get_mut::<RepoInfoCache>(cache)
+                .unwrap()
+                .store,
+            owner,
+            path.as_path(),
+            true,
+        ));
         app.update();
         assert!(
             app.world()
@@ -117,7 +122,8 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
     let stale_path = PathBuf::from(PathIdentity::resolve(stale_repo.path()));
     let active_info = RepoInfo::try_from(active_path.as_path()).unwrap();
     let stale_info = RepoInfo::try_from(stale_path.as_path()).unwrap();
-    let stale_targets = GitWatchTarget::for_repo_info(&stale_path, Some(&stale_info));
+    let stale_targets =
+        GitWatchSubscription::from((stale_path.as_path(), Some(&stale_info))).targets;
     let mut app = App::new();
     app.add_systems(PostUpdate, sync_leases);
     let owner = app.world_mut().spawn(PagePresented).id();
@@ -152,12 +158,12 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
             maintenance_dirty: true,
             ..Default::default()
         },
-        ..RepoInfoCache::new(None)
+        ..RepoInfoCache::from(None)
     };
-    cache.store.observe_active(owner, &active_path);
+    let _ = RepoInfo::try_from((&mut cache.store, owner, active_path.as_path(), true));
     let mut watch = GitWatch::test();
-    assert!(watch.subscribe_repo_info(&active_path, Some(&active_info)));
-    assert!(watch.subscribe_repo_info(&stale_path, Some(&stale_info)));
+    assert!(WatchDirty::from((&mut watch, active_path.as_path(), Some(&active_info))).0);
+    assert!(WatchDirty::from((&mut watch, stale_path.as_path(), Some(&stale_info))).0);
     app.insert_non_send(watch);
     let cache_entity = app.world_mut().spawn(cache).id();
 
@@ -218,7 +224,7 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
             maintenance_dirty: true,
             ..Default::default()
         },
-        ..RepoInfoCache::new(None)
+        ..RepoInfoCache::from(None)
     };
     cache
         .store
@@ -242,7 +248,7 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
 
 #[test]
 fn active_owner_repository_paths_are_bounded() {
-    let mut cache = RepoInfoCache::new(None);
+    let mut cache = RepoInfoCache::from(None);
     let owner = Entity::from_bits(1);
     let paths = iter::repeat_n(PathBuf::from("/tmp/vmux-repository-repeated"), 64).chain(
         (0..RepoInfoCache::OWNER_PATH_LIMIT + 32)
@@ -260,7 +266,7 @@ fn active_owner_repository_paths_are_bounded() {
 
 #[test]
 fn repository_info_cache_capacity_is_bounded() {
-    let mut cache = RepoInfoCache::new(None);
+    let mut cache = RepoInfoCache::from(None);
     for index in 0..RepoInfoCache::CACHE_CAPACITY + 32 {
         let path = PathBuf::from(format!("/tmp/vmux-cache-{index}"));
         let _ = cache.store.snapshot(&path);
@@ -275,7 +281,7 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     let second = repo.path().join("second");
     fs::create_dir_all(&first).unwrap();
     fs::create_dir_all(&second).unwrap();
-    let mut cache = RepoInfoCache::new(None);
+    let mut cache = RepoInfoCache::from(None);
 
     assert!(cache.store.snapshot(&first).is_none());
     let info = RepoInfo::try_from(first.as_path()).unwrap();
@@ -318,7 +324,7 @@ fn nested_repository_gets_its_own_cache_entry() {
     let nested = parent.path().join("nested");
     fs::create_dir_all(&nested).unwrap();
     test_repo::run(&nested, &["init", "-q", "-b", "main"]);
-    let mut cache = RepoInfoCache::new(None);
+    let mut cache = RepoInfoCache::from(None);
 
     assert!(cache.store.snapshot(parent.path()).is_none());
     let parent_info = RepoInfo::try_from(parent.path()).unwrap();
@@ -347,7 +353,7 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     let path = PathBuf::from(PathIdentity::resolve(repo.path()));
-    let cache = RepoInfoCache::new(None);
+    let cache = RepoInfoCache::from(None);
     let mut app = App::new();
     app.init_resource::<Runtime>()
         .add_systems(Update, (start_loads, poll_loads).chain());
@@ -401,7 +407,7 @@ fn snapshot_requests_do_not_register_watch_targets() {
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     let path = PathBuf::from(PathIdentity::resolve(repo.path()));
-    let cache = RepoInfoCache::new(None);
+    let cache = RepoInfoCache::from(None);
     let mut app = App::new();
     app.init_resource::<Runtime>()
         .add_systems(Update, (start_loads, poll_loads).chain())
@@ -468,7 +474,7 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
             maintenance_dirty: true,
             ..Default::default()
         },
-        ..RepoInfoCache::new(None)
+        ..RepoInfoCache::from(None)
     };
     let mut app = App::new();
     app.insert_resource(runtime)

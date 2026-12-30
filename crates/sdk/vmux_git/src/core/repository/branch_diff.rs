@@ -2,7 +2,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::core::command::GitCommand;
+use crate::core::command::{CommandOutput, CommandText, SpoolAppend};
 use crate::core::worktree::BaseRef;
 #[cfg(test)]
 use crate::event::DiffLine;
@@ -12,7 +12,9 @@ use super::branch_highlight::BranchCheckout;
 use super::branch_spool::{BranchDiffCommandSpec, BranchDiffText};
 #[cfg(test)]
 use super::review_diff::DiffSource;
-use super::{BranchIsCurrent, GitError, GitRepositoryCmd, Repository};
+#[cfg(test)]
+use super::review_window::ReviewDiffWindow;
+use super::{BranchIsCurrent, GitError, Repository};
 
 pub(super) struct BranchDiffContext {
     pub(super) merge_base: String,
@@ -27,7 +29,7 @@ impl From<(&Path, &str, String)> for BranchDiffContext {
             merge_base,
             selected: (!current).then(|| reference.to_string()),
             submodules: if current {
-                BranchCheckout(root).submodules()
+                Vec::from(BranchCheckout(root))
             } else {
                 Vec::new()
             },
@@ -54,17 +56,27 @@ impl TryFrom<(&Path, &str)> for BranchBase {
     type Error = GitError;
 
     fn try_from((root, reference): (&Path, &str)) -> Result<Self, Self::Error> {
-        let reference = GitRepositoryCmd(root).revision(reference)?;
-        let base = BaseRef::resolve_for(root, reference)
-            .ok_or_else(|| GitError("no base branch found".to_string()))?;
-        let (merge_base, stderr, ok) =
-            GitCommand::read(root, &["merge-base", reference, base.as_str()])?;
+        if reference.is_empty()
+            || reference.starts_with('-')
+            || reference
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err(GitError("invalid Git revision".to_string()));
+        }
+        let base = BaseRef::try_from((root, reference))
+            .map_err(|()| GitError("no base branch found".to_string()))?;
+        let (merge_base, stderr, ok) = CommandText::from(CommandOutput::try_from((
+            root,
+            ["merge-base", reference, base.as_ref()].as_slice(),
+        ))?)
+        .0;
         if !ok {
-            return Err(GitCommand::error(&merge_base, &stderr));
+            return Err(GitError::from((merge_base.as_str(), stderr.as_str())));
         }
         Ok(Self {
             #[cfg(feature = "ui")]
-            reference: base.branch().to_string(),
+            reference: String::from(&base),
             merge_base: merge_base.trim().to_string(),
         })
     }
@@ -73,64 +85,85 @@ impl TryFrom<(&Path, &str)> for BranchBase {
 #[derive(Clone, Copy)]
 pub(super) struct BranchDiff<'a>(pub(super) &'a Path);
 
+#[cfg(test)]
 impl BranchDiff<'_> {
-    #[cfg(test)]
     pub(super) fn lines_for_paths(
         self,
         reference: &str,
         paths: &[Vec<u8>],
     ) -> Result<Vec<DiffLine>, GitError> {
         let source = DiffSource::try_from((self.0, reference, None, paths))?;
-        source
-            .window(&Repository::at(self.0), 0, u32::MAX)
-            .map(|(_, lines)| lines)
+        ReviewDiffWindow::try_from((&source, &Repository::at(self.0), 0, u32::MAX))
+            .map(|window| window.lines)
     }
+}
 
-    pub(super) fn text(
-        self,
-        reference: &str,
-        context: u32,
-        prefix: &Path,
-    ) -> Result<String, GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
-        if let Some(checkout) = BranchCheckout(self.0).worktree_for(reference) {
-            return BranchDiff(&checkout.0).text(reference, context, prefix);
+impl TryFrom<(BranchDiff<'_>, &str, u32, &Path)> for BranchDiffText {
+    type Error = GitError;
+
+    fn try_from(
+        (diff, reference, context, prefix): (BranchDiff<'_>, &str, u32, &Path),
+    ) -> Result<Self, Self::Error> {
+        if reference.is_empty()
+            || reference.starts_with('-')
+            || reference
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err(GitError("invalid Git revision".to_string()));
         }
-        let branch = BranchDiffContext::try_from((self.0, reference))?;
-        BranchDiffText::try_from(BranchDiffCommandSpec {
-            root: self.0,
+        if let Ok(checkout) = Repository::try_from((BranchCheckout(diff.0), reference)) {
+            return Self::try_from((BranchDiff(&checkout.0), reference, context, prefix));
+        }
+        let branch = BranchDiffContext::try_from((diff.0, reference))?;
+        Self::try_from(BranchDiffCommandSpec {
+            root: diff.0,
             branch: &branch,
             context,
             prefix,
             targets: &[],
         })
-        .map(|text| text.0)
     }
+}
 
-    pub(super) fn spool_at(
-        self,
-        reference: &str,
-        context: u32,
-        prefix: &Path,
-        output: &mut File,
-    ) -> Result<(), GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
-        if let Some(checkout) = BranchCheckout(self.0).worktree_for(reference) {
-            return BranchDiff(&checkout.0).spool_at(reference, context, prefix, output);
+impl<'a> TryFrom<(&'a Path, &str, u32, &Path, &mut File)> for BranchDiff<'a> {
+    type Error = GitError;
+
+    fn try_from(
+        (root, reference, context, prefix, output): (&'a Path, &str, u32, &Path, &mut File),
+    ) -> Result<Self, Self::Error> {
+        if reference.is_empty()
+            || reference.starts_with('-')
+            || reference
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err(GitError("invalid Git revision".to_string()));
         }
-        let branch = BranchDiffContext::try_from((self.0, reference))?;
+        if let Ok(checkout) = Repository::try_from((BranchCheckout(root), reference)) {
+            let _ =
+                BranchDiff::try_from((checkout.0.as_path(), reference, context, prefix, output))?;
+            return Ok(Self(root));
+        }
+        let branch = BranchDiffContext::try_from((root, reference))?;
         SeparatedDiffSpool::try_from(&mut *output)?;
-        let mut command = Command::from(BranchDiffCommandSpec {
-            root: self.0,
+        let command = Command::from(BranchDiffCommandSpec {
+            root,
             branch: &branch,
             context,
             prefix,
             targets: &[],
         });
-        GitCommand::spool_into(&mut command, output)?;
+        let _ = SpoolAppend::try_from((&command, &mut *output))?;
         for (path, repository, reference) in &branch.submodules {
-            BranchDiff(&repository.0).spool_at(reference, context, &prefix.join(path), output)?;
+            let _ = BranchDiff::try_from((
+                repository.0.as_path(),
+                reference.as_str(),
+                context,
+                prefix.join(path).as_path(),
+                &mut *output,
+            ))?;
         }
-        Ok(())
+        Ok(Self(root))
     }
 }

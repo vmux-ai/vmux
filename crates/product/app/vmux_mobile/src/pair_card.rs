@@ -17,7 +17,7 @@ pub(crate) struct PairCardProps {
 #[component]
 pub(crate) fn PairCard(props: PairCardProps) -> Element {
     let unavailable =
-        use_hook(|| QrScannerSupport::from((Product::camera(), &QrScannerCopy::default())).0);
+        use_hook(|| QrScannerSupport::from((Product::CAMERA, &QrScannerCopy::default())).0);
     let mut show_link = use_signal(|| unavailable.is_some() || !props.value.trim().is_empty());
 
     rsx! {

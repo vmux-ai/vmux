@@ -45,7 +45,7 @@ pub(super) fn open_scan(
     mut completed: MessageWriter<ScanCompleted>,
     mut commands: Commands,
 ) {
-    let permitted = Product::camera();
+    let permitted = Product::CAMERA;
     for event in opened.read() {
         let ticket_id = event.ticket.pack();
         let copy = QrScannerCopy::default();

@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use zeroize::Zeroizing;
 
 use crate::safe_storage::{
-    ProtectedFile, ProtectedFileBytes, ProtectedFileSaved, SafeStorage, SafeStorageContext,
-    SafeStorageError, SafeStorageName,
+    OpenedMcp, ProtectedFile, ProtectedFileBytes, ProtectedFileSaved, SafeStorageContext,
+    SafeStorageError, SafeStorageName, SealedMcp,
 };
 use crate::{Paths, Profile};
 
@@ -61,7 +61,7 @@ impl From<(Profile, PathBuf, &str)> for CredentialStore {
         Self {
             profile,
             namespace: namespace.into(),
-            context: SafeStorageContext::at(application_data),
+            context: SafeStorageContext::from(application_data),
         }
     }
 }
@@ -77,8 +77,8 @@ impl TryFrom<(&CredentialStore, &str)> for CredentialValue {
         let Some(envelope) = ProtectedFileBytes::try_from(&file)?.0 else {
             return Ok(Self(None));
         };
-        SafeStorage::open_mcp(&store.context, &account, &envelope)
-            .map(|bytes| Self(Some(bytes)))
+        OpenedMcp::try_from((&store.context, account.as_str(), envelope.as_slice()))
+            .map(|opened| Self(Some(opened.0)))
             .map_err(CredentialStoreError::from)
     }
 }
@@ -92,7 +92,7 @@ impl TryFrom<(&CredentialStore, &str, &[u8])> for CredentialWritten {
         (store, name, value): (&CredentialStore, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         let account = CredentialAccount::try_from((store, name))?.0;
-        let envelope = SafeStorage::seal_mcp(&store.context, &account, value)?;
+        let envelope = SealedMcp::try_from((&store.context, account.as_str(), value))?.0;
         let file = ProtectedFile::from((store, account.as_str()));
         ProtectedFileSaved::try_from((&file, envelope.as_slice()))
             .map(|_| Self)
@@ -114,9 +114,10 @@ impl TryFrom<(&CredentialStore, &str)> for CredentialAccount {
 
 impl From<(&CredentialStore, &str)> for ProtectedFile {
     fn from((store, account): (&CredentialStore, &str)) -> Self {
-        store.context.protected_file(
+        Self::from((
+            &store.context,
             PathBuf::from("credentials").join(format!("{}.bin", SafeStorageName::of(account))),
-        )
+        ))
     }
 }
 
@@ -129,7 +130,7 @@ mod tests {
         let fixture = tempfile::tempdir().unwrap();
         let mut store = CredentialStore::from("acp");
         store.profile = Profile::named("test-profile");
-        store.context = SafeStorageContext::for_environment(fixture.path().to_path_buf(), true);
+        store.context = SafeStorageContext::from((fixture.path().to_path_buf(), true));
         let _ = CredentialWritten::try_from((&store, "agent", b"private-test-api-key".as_slice()))
             .unwrap();
         assert_eq!(

@@ -79,7 +79,7 @@ impl Default for ResolvedProfileData {
             };
         }
         let base = PathBuf::from(PlatformDataBase(NativeHome::from(()).0));
-        let mut data = base.join(Product::data_name());
+        let mut data = base.join(Product::DATA_NAME);
         if env_test {
             data = data.join("test");
         }

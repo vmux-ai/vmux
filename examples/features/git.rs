@@ -227,7 +227,7 @@ fn inspect_git(root: PathBuf, sequence: u64) -> InspectGitOutcome {
         let repo = Repository::at(root.clone());
         let repo_name = RepoInfo::name_at(&root);
         let head_ref = checkout.head_ref().map_err(|error| error.0)?;
-        let mut branches = checkout.local_branches().map_err(|error| error.0)?;
+        let mut branches = Vec::<String>::try_from(&checkout).map_err(|error| error.0)?;
         branches.sort();
         let mut dirty_paths: Vec<String> = repo
             .dirty_paths()

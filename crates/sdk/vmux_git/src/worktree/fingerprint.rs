@@ -85,12 +85,6 @@ impl TryFrom<&Path> for GitAdminDir {
     }
 }
 
-impl CheckoutFingerprint {
-    pub fn read(info: &CheckoutInfo) -> Option<Self> {
-        Self::try_from(info).ok()
-    }
-}
-
 impl TryFrom<&CheckoutInfo> for CheckoutFingerprint {
     type Error = ();
 

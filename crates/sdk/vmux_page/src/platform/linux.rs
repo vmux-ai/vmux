@@ -87,7 +87,14 @@ impl<'a> From<(&'a str, &str)> for NormalizedWebViewUrl<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct LinuxWebView<'a>(pub &'a WebView);
+
+impl From<LinuxWebView<'_>> for Option<wry::Rect> {
+    fn from(view: LinuxWebView<'_>) -> Self {
+        view.0.bounds().ok()
+    }
+}
 
 impl LinuxWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {
@@ -95,10 +102,6 @@ impl LinuxWebView<'_> {
             .reload()
             .inspect_err(|e| error!("vmux_page: reload failed on Linux: {e}"))
             .is_ok()
-    }
-
-    pub fn bounds(&self) -> Option<wry::Rect> {
-        self.0.bounds().ok()
     }
 
     pub fn set_appearance(&self, appearance: Appearance, transparent: bool) {

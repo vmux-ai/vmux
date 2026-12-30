@@ -335,9 +335,8 @@ impl Paths {
 }
 
 impl Storage<'_> {
-    pub fn session_preferences(self) -> PathBuf {
-        self.0.profile().join("session-preferences.ron")
-    }
+    pub const WINDOW_STATE: &'static str = "window-state.json";
+    pub const FLAG_OVERRIDES: &'static str = "flag_overrides.json";
 
     pub fn agent_approvals(self) -> PathBuf {
         self.0.profile().join("agent-approvals.ron")
@@ -345,14 +344,6 @@ impl Storage<'_> {
 
     pub fn container_settings(self) -> PathBuf {
         self.0.shared_data().join("containers").join("settings.ron")
-    }
-
-    pub fn window_state(self) -> PathBuf {
-        self.0.profile().join("window-state.json")
-    }
-
-    pub fn flag_overrides(self) -> PathBuf {
-        self.0.profile().join("flag_overrides.json")
     }
 }
 
@@ -384,24 +375,12 @@ mod tests {
         let paths = Paths::isolated_at(Profile::named("work"), root.path().to_path_buf());
         let storage = paths.storage();
         assert_eq!(
-            storage.session_preferences(),
-            paths.profile().join("session-preferences.ron")
-        );
-        assert_eq!(
             storage.agent_approvals(),
             paths.profile().join("agent-approvals.ron")
         );
         assert_eq!(
             storage.container_settings(),
             paths.shared_data().join("containers/settings.ron")
-        );
-        assert_eq!(
-            storage.window_state(),
-            paths.profile().join("window-state.json")
-        );
-        assert_eq!(
-            storage.flag_overrides(),
-            paths.profile().join("flag_overrides.json")
         );
     }
 }

@@ -2,7 +2,7 @@ use std::io::{Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::core::command::GitCommand;
+use crate::platform::PlatformPath;
 
 use super::GitError;
 use super::branch_untracked::{BranchPathsSpool, BranchPathsSpoolRequest};
@@ -16,7 +16,7 @@ impl TryFrom<(&Path, &str, Option<&str>, &[Vec<u8>])> for DiffSource {
     ) -> Result<Self, Self::Error> {
         let paths = paths
             .iter()
-            .map(|path| GitCommand::path_from_bytes(path))
+            .map(|path| PlatformPath::from(path.as_slice()).0)
             .collect::<Vec<_>>();
         let mut file = tempfile::NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
@@ -31,8 +31,8 @@ impl TryFrom<(&Path, &str, Option<&str>, &[Vec<u8>])> for DiffSource {
         file.as_file_mut()
             .seek(SeekFrom::Start(0))
             .map_err(|error| GitError(format!("failed to rewind diff spool: {error}")))?;
-        Ok(Self::Review(Arc::new(ReviewDiffDocument::read(
+        Ok(Self::Review(Arc::new(ReviewDiffDocument::try_from((
             file, true,
-        )?)))
+        ))?)))
     }
 }

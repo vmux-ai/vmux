@@ -15,6 +15,8 @@ use vmux_flag::Provider;
 use vmux_flag::http::{AdminEndpoint, AdminEndpointSpec, Endpoint, LoopbackAdminEndpoint};
 #[cfg(feature = "cloud")]
 use vmux_profile::account_credentials::AccountCredentials;
+#[cfg(feature = "cloud")]
+use zeroize::Zeroizing;
 
 #[cfg(feature = "local")]
 use super::RegularReadFlags;
@@ -37,8 +39,8 @@ impl TryFrom<(PathBuf, String)> for ExistingAccountCredential {
     type Error = String;
 
     fn try_from((data, scope): (PathBuf, String)) -> Result<Self, String> {
-        AccountCredentials::at(data, scope)
-            .load_existing()
+        let credentials = AccountCredentials::from((data, scope));
+        Option::<Zeroizing<Vec<u8>>>::try_from(&credentials)
             .map(Self)
             .map_err(|error| error.to_string())
     }
@@ -49,7 +51,7 @@ impl TryFrom<(PathBuf, String, &[u8])> for AccountCredentialMaterial {
     type Error = String;
 
     fn try_from((data, scope, proposed): (PathBuf, String, &[u8])) -> Result<Self, String> {
-        AccountCredentials::at(data, scope)
+        AccountCredentials::from((data, scope))
             .load_or_create(proposed)
             .map(Self)
             .map_err(|error| error.to_string())

@@ -28,9 +28,9 @@ use crate::account_credentials::AccountCredentialsError;
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
 use crate::{Product, RemoteAppPaths};
 
-const ROOT_SERVICE: &str = Product::keychain_service();
+const ROOT_SERVICE: &str = Product::KEYCHAIN_SERVICE;
 const ROOT_ACCOUNT: &str = "root";
-const ROOT_LABEL: &str = Product::keychain_label();
+const ROOT_LABEL: &str = Product::KEYCHAIN_LABEL;
 
 impl From<()> for NativeHome {
     fn from((): ()) -> Self {
@@ -50,7 +50,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
     fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
         let home = vmux_path::UserHome::current().ok_or(())?;
         let base = PathBuf::from(home).join("Library/Application Support");
-        Ok(Self::at(base.join(Product::remote_data_name())))
+        Ok(Self::from(base.join(Product::REMOTE_DATA_NAME)))
     }
 }
 
@@ -123,7 +123,7 @@ impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
     type Error = SafeStorageError;
 
     fn try_from((context, silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
-        context.require_desktop_process()?;
+        <()>::try_from(context)?;
         KeychainBytes::try_from((ROOT_SERVICE, ROOT_ACCOUNT, Some(ROOT_LABEL), silent))
             .map(|loaded| Self(loaded.0))
             .map_err(|error| {
@@ -138,7 +138,7 @@ impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
     type Error = SafeStorageError;
 
     fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
-        context.require_desktop_process()?;
+        <()>::try_from(context)?;
         let _ = KeychainStored::try_from((ROOT_SERVICE, ROOT_ACCOUNT, Some(ROOT_LABEL), payload))
             .map_err(|error| {
             SafeStorageError::KeychainDenied(format!(

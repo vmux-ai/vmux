@@ -5,8 +5,8 @@ use zeroize::Zeroizing;
 
 use crate::platform::{AccountLock, ExistingAccountEnvelope};
 use crate::safe_storage::{
-    OpenedAccount, ProtectedFileSaved, ResolvedRootKey, SafeStorageCipher, SafeStorageContext,
-    SafeStorageError, SafeStorageName, SealedAccount, SilentRootKey,
+    OpenedAccount, ProtectedFile, ProtectedFileSaved, ResolvedRootKey, SafeStorageCipher,
+    SafeStorageContext, SafeStorageError, SafeStorageName, SealedAccount, SilentRootKey,
 };
 
 #[derive(Debug)]
@@ -68,54 +68,64 @@ pub struct AccountCredentials {
     scope: String,
 }
 
-impl AccountCredentials {
-    pub fn at(data: PathBuf, scope: String) -> Self {
+impl From<(PathBuf, String)> for AccountCredentials {
+    fn from((data, scope): (PathBuf, String)) -> Self {
         Self {
-            context: SafeStorageContext::at(data),
+            context: SafeStorageContext::from(data),
             scope,
         }
     }
+}
 
-    pub fn load_existing(&self) -> Result<Option<Zeroizing<Vec<u8>>>, AccountCredentialsError> {
-        self.context.require_desktop_process()?;
-        let name = SafeStorageName::of(&self.scope);
-        let file = self
-            .context
-            .protected_file(PathBuf::from("account").join(format!("{name}.bin")));
+impl TryFrom<&AccountCredentials> for Option<Zeroizing<Vec<u8>>> {
+    type Error = AccountCredentialsError;
+
+    fn try_from(credentials: &AccountCredentials) -> Result<Self, Self::Error> {
+        <()>::try_from(&credentials.context)?;
+        let name = SafeStorageName::of(&credentials.scope);
+        let file = ProtectedFile::from((
+            &credentials.context,
+            PathBuf::from("account").join(format!("{name}.bin")),
+        ));
         let Some(envelope) =
-            ExistingAccountEnvelope::try_from((self.context.directory(), file.as_ref()))?.0
+            ExistingAccountEnvelope::try_from((credentials.context.as_ref(), file.as_ref()))?.0
         else {
             return Ok(None);
         };
-        let Some(root) = SilentRootKey::try_from(&self.context)?.0 else {
+        let Some(root) = SilentRootKey::try_from(&credentials.context)?.0 else {
             return Ok(None);
         };
         let cipher = SafeStorageCipher::from(root);
-        let bytes = OpenedAccount::try_from((&cipher, self.scope.as_str(), envelope.as_slice()))?.0;
+        let bytes =
+            OpenedAccount::try_from((&cipher, credentials.scope.as_str(), envelope.as_slice()))?.0;
         if bytes.len() != 48 {
             return Err(AccountCredentialsError::InvalidDeviceKeyLength);
         }
         Ok(Some(bytes))
     }
+}
 
+impl AccountCredentials {
     pub fn load_or_create(
         &self,
         proposed: &[u8],
     ) -> Result<(Zeroizing<Vec<u8>>, bool), AccountCredentialsError> {
-        self.context.require_desktop_process()?;
+        <()>::try_from(&self.context)?;
         if proposed.len() != 48 {
             return Err(AccountCredentialsError::InvalidDeviceKeyLength);
         }
         let name = SafeStorageName::of(&self.scope);
-        let file = self
-            .context
-            .protected_file(PathBuf::from("account").join(format!("{name}.bin")));
-        let lock = self
-            .context
-            .protected_file(PathBuf::from("account").join(format!("{name}.lock")));
-        let _held = AccountLock::try_from((self.context.directory(), lock.as_ref()))?.0;
+        let file = ProtectedFile::from((
+            &self.context,
+            PathBuf::from("account").join(format!("{name}.bin")),
+        ));
+        let lock = ProtectedFile::from((
+            &self.context,
+            PathBuf::from("account").join(format!("{name}.lock")),
+        ));
+        let _held = AccountLock::try_from((self.context.as_ref(), lock.as_ref()))?.0;
         if let Some(envelope) =
-            ExistingAccountEnvelope::try_from((self.context.directory(), file.as_ref()))?.0
+            ExistingAccountEnvelope::try_from((self.context.as_ref(), file.as_ref()))?.0
         {
             let cipher =
                 SafeStorageCipher::from(ResolvedRootKey::try_from((&self.context, false))?.0);
@@ -146,10 +156,14 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let data = directory.path().join("absent");
         let credentials = AccountCredentials {
-            context: SafeStorageContext::for_environment(data.clone(), true),
+            context: SafeStorageContext::from((data.clone(), true)),
             scope: "existing-only".into(),
         };
-        assert!(credentials.load_existing().unwrap().is_none());
+        assert!(
+            Option::<Zeroizing<Vec<u8>>>::try_from(&credentials)
+                .unwrap()
+                .is_none()
+        );
         assert!(!data.exists());
     }
 
@@ -157,23 +171,26 @@ mod tests {
     fn existing_enrollment_decrypts_without_replacing_its_envelope_and_corruption_is_preserved() {
         let directory = tempfile::tempdir().unwrap();
         let credentials = AccountCredentials {
-            context: SafeStorageContext::for_environment(directory.path().to_path_buf(), true),
+            context: SafeStorageContext::from((directory.path().to_path_buf(), true)),
             scope: "existing-only".into(),
         };
         let mut proposed = Zeroizing::new([0u8; 48]);
         SecureRandom::fill(&SystemRandom::new(), proposed.as_mut()).unwrap();
         credentials.load_or_create(proposed.as_ref()).unwrap();
-        let file = credentials.context.protected_file(
+        let file = ProtectedFile::from((
+            &credentials.context,
             PathBuf::from("account").join(format!("{}.bin", SafeStorageName::of("existing-only"))),
-        );
+        ));
         let before = fs::read(file.as_ref()).unwrap();
         assert_eq!(
-            &*credentials.load_existing().unwrap().unwrap(),
+            &*Option::<Zeroizing<Vec<u8>>>::try_from(&credentials)
+                .unwrap()
+                .unwrap(),
             proposed.as_ref()
         );
         assert_eq!(fs::read(file.as_ref()).unwrap(), before);
         fs::write(file.as_ref(), b"corrupt envelope").unwrap();
-        assert!(credentials.load_existing().is_err());
+        assert!(Option::<Zeroizing<Vec<u8>>>::try_from(&credentials).is_err());
         assert_eq!(fs::read(file.as_ref()).unwrap(), b"corrupt envelope");
     }
 }

@@ -15,7 +15,7 @@ const MCP_CONTEXT: &[u8] = b"vmux-safe-storage-mcp-v1";
 const ACCOUNT_CONTEXT: &[u8] = b"vmux-safe-storage-account-v1";
 const VAULT_CONTEXT: &[u8] = b"vmux-safe-storage-vault-wrap-v1";
 
-pub(crate) struct SafeStorageCipher {
+pub struct SafeStorageCipher {
     root: RootKey,
 }
 
@@ -154,7 +154,7 @@ impl TryFrom<(&SafeStorageCipher, &str)> for VaultWrappingKey {
     }
 }
 
-pub(super) struct SealedMcp(pub(super) Vec<u8>);
+pub(crate) struct SealedMcp(pub(crate) Vec<u8>);
 
 impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for SealedMcp {
     type Error = SafeStorageError;
@@ -167,7 +167,7 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for SealedMcp {
     }
 }
 
-pub(super) struct OpenedMcp(pub(super) Zeroizing<Vec<u8>>);
+pub(crate) struct OpenedMcp(pub(crate) Zeroizing<Vec<u8>>);
 
 impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for OpenedMcp {
     type Error = SafeStorageError;
@@ -206,7 +206,7 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for OpenedAccount {
     }
 }
 
-pub(super) struct WrappedVaultKey(pub(super) Vec<u8>);
+pub struct WrappedVaultKey(pub Vec<u8>);
 
 impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for WrappedVaultKey {
     type Error = SafeStorageError;
@@ -220,7 +220,7 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for WrappedVaultKey {
     }
 }
 
-pub(super) struct UnwrappedVaultKey(pub(super) Zeroizing<Vec<u8>>);
+pub struct UnwrappedVaultKey(pub Zeroizing<Vec<u8>>);
 
 impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for UnwrappedVaultKey {
     type Error = SafeStorageError;

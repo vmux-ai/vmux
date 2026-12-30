@@ -220,7 +220,7 @@ fn enqueue(
     mut screenshots: MessageWriter<ScreenshotRequest>,
     mut commands: Commands,
 ) {
-    if !vmux_profile::Product::screen() {
+    if !vmux_profile::Product::SCREEN {
         for _ in requests.read() {}
         return;
     }

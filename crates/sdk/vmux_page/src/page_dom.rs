@@ -131,10 +131,6 @@ impl PageDom {
             .handle_event(&event.name, dom_event.clone(), event.element);
         EventOutcome::from((!dom_event.default_action_enabled(), !dom_event.propagates()))
     }
-
-    pub async fn wait_for_work(&mut self) {
-        self.dom.wait_for_work().await;
-    }
 }
 
 #[cfg(test)]

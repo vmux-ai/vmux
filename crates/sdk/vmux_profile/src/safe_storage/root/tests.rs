@@ -118,7 +118,7 @@ fn native_root_payload_preserves_the_existing_versioned_format() {
     assert_eq!(RootKeyPayload::from(&key).0.as_slice(), payload);
     assert_eq!(&*key.0, &[7; 32]);
     assert_eq!(
-        fs::read(fixture.context.directory().join("version")).unwrap(),
+        fs::read(fixture.context.as_ref().join("version")).unwrap(),
         b"1\n"
     );
     assert!(RootKey::try_from(key.0.as_slice()).is_err());
@@ -221,7 +221,7 @@ fn lost_root_refuses_replacement_for_every_encrypted_storage_domain() {
         "account/device.bin",
     ] {
         let fixture = Fixture::new(None);
-        let path = fixture.context.directory().join(relative);
+        let path = fixture.context.as_ref().join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, b"existing encrypted state").unwrap();
         assert!(matches!(
@@ -240,7 +240,7 @@ fn lost_root_refuses_replacement_for_every_encrypted_storage_domain() {
 #[test]
 fn locked_keychain_silent_read_returns_none_instead_of_missing_root() {
     let fixture = Fixture::new(Some(NativeRoot::payload(37)));
-    let path = fixture.context.directory().join("vault/key.bin");
+    let path = fixture.context.as_ref().join("vault/key.bin");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, b"existing encrypted state").unwrap();
     fixture.source.locked_silent.store(true, Ordering::SeqCst);
@@ -263,7 +263,7 @@ fn denied_or_corrupt_root_reads_do_not_poison_the_context_cache() {
 #[test]
 fn failed_marker_publication_is_not_acknowledged_as_an_unlocked_cache() {
     let fixture = Fixture::new(Some(NativeRoot::payload(43)));
-    let marker = fixture.context.directory().join("version");
+    let marker = fixture.context.as_ref().join("version");
     fs::create_dir_all(&marker).unwrap();
     assert!(fixture.root_key(false).is_err());
     fs::remove_dir(marker).unwrap();
@@ -276,8 +276,7 @@ fn failed_marker_publication_is_not_acknowledged_as_an_unlocked_cache() {
 fn an_unlocked_context_cannot_bypass_another_contexts_desktop_access() {
     let fixture = Fixture::new(Some(NativeRoot::payload(47)));
     fixture.root_key(false).unwrap();
-    let restricted =
-        SafeStorageContext::for_environment(fixture.directory.path().to_path_buf(), false);
+    let restricted = SafeStorageContext::from((fixture.directory.path().to_path_buf(), false));
     assert!(matches!(
         ResolvedRootKey::try_from((&restricted, false)),
         Err(SafeStorageError::DesktopProcessRequired)
@@ -309,12 +308,12 @@ fn test_context_protected_io_preserves_the_production_namespace() {
     let production = directory.path().join("safe-storage/vault/key.bin");
     fs::create_dir_all(production.parent().unwrap()).unwrap();
     fs::write(&production, b"production envelope").unwrap();
-    let context = SafeStorageContext::for_environment(directory.path().to_path_buf(), true);
+    let context = SafeStorageContext::from((directory.path().to_path_buf(), true));
     let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&context, true)).unwrap().0);
     let envelope = WrappedVaultKey::try_from((&cipher, "test", b"test key".as_slice()))
         .unwrap()
         .0;
-    let file = context.protected_file("vault/key.bin");
+    let file = ProtectedFile::from((&context, "vault/key.bin"));
     ProtectedFileSaved::try_from((&file, envelope.as_slice())).unwrap();
     let stored = fs::read(directory.path().join("safe-storage-test/vault/key.bin")).unwrap();
     assert_eq!(
@@ -324,7 +323,7 @@ fn test_context_protected_io_preserves_the_production_namespace() {
             .as_slice(),
         b"test key"
     );
-    let file = context.protected_file("vault/key.bin");
+    let file = ProtectedFile::from((&context, "vault/key.bin"));
     ProtectedFileRemoved::try_from(&file).unwrap();
     assert!(ProtectedFileBytes::try_from(&file).unwrap().0.is_none());
     assert_eq!(fs::read(production).unwrap(), b"production envelope");

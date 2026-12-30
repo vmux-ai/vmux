@@ -1,5 +1,5 @@
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tempfile::NamedTempFile;
@@ -7,19 +7,24 @@ use tempfile::NamedTempFile;
 use crate::core::command::{GitCommand, SpooledDiff};
 use crate::core::highlight::{FileHighlight, HighlightedFileLine, HighlightedLine};
 use crate::core::parse::{HunkIndex, SourceSpans};
-use crate::event::{DiffKind, DiffLine, FileStatus};
+use crate::event::{DiffKind, DiffLine, FileStatus, GitFileStatus};
 
 use super::branch_diff::BranchDiff;
 use super::branch_highlight::BranchCheckout;
+use super::branch_spool::BranchDiffText;
 use super::diff_spool::{DiffSpoolFile, StagedDiffLines};
 use super::review_diff::{
-    DiffSource, HighlightedDiff, ReviewDiffDocument, SpoolHunkRanges, StagedDiffSource,
+    DiffFileContent, DiffSource, ReviewDiffDocument, SpoolHunkRanges, StagedDiffSource,
     UnavailableDiffLine,
 };
 use super::review_index::ContentDiff;
-use super::{GitError, GitRepositoryCmd, Repository, RepositoryQuery};
+use super::{CatalogPage, GitError, Repository, ResolvedRepoPath};
 
-pub(super) struct ReviewDiffWindow(pub(super) u32, pub(super) Vec<DiffLine>);
+pub(crate) struct ReviewDiffWindow {
+    #[cfg(any(feature = "ui", test))]
+    pub(crate) total: u32,
+    pub(crate) lines: Vec<DiffLine>,
+}
 
 impl TryFrom<(&ReviewDiffDocument, &Path, u32, u32)> for ReviewDiffWindow {
     type Error = GitError;
@@ -93,7 +98,13 @@ impl TryFrom<(&ReviewDiffDocument, &Path, u32, u32)> for ReviewDiffWindow {
                 spans,
             });
         }
-        Ok(Self(total, lines))
+        #[cfg(not(any(feature = "ui", test)))]
+        let _ = total;
+        Ok(Self {
+            #[cfg(any(feature = "ui", test))]
+            total,
+            lines,
+        })
     }
 }
 
@@ -106,8 +117,9 @@ impl TryFrom<(RepositoryDiff<'_>, &str, u32)> for crate::DiffLines {
     fn try_from(
         (diff, reference, context): (RepositoryDiff<'_>, &str, u32),
     ) -> Result<Self, Self::Error> {
-        let stdout = BranchDiff(diff.0).text(reference, context, Path::new(""))?;
-        Ok(Self(HighlightedDiff::from((diff.0, stdout.as_str())).0))
+        let stdout =
+            BranchDiffText::try_from((BranchDiff(diff.0), reference, context, Path::new("")))?.0;
+        Ok(Self::from((diff.0, stdout.as_str())))
     }
 }
 
@@ -115,10 +127,9 @@ impl TryFrom<(RepositoryDiff<'_>, &Path)> for crate::DiffLines {
     type Error = GitError;
 
     fn try_from((diff, file): (RepositoryDiff<'_>, &Path)) -> Result<Self, Self::Error> {
-        let source = ReviewWindow(diff.0).file_source(file)?;
-        source
-            .window(&Repository::at(diff.0), 0, u32::MAX)
-            .map(|(_, lines)| Self(lines))
+        let source = DiffSource::try_from((ReviewWindow(diff.0), file))?;
+        ReviewDiffWindow::try_from((&source, &Repository::at(diff.0), 0, u32::MAX))
+            .map(|window| Self(window.lines))
     }
 }
 
@@ -128,10 +139,9 @@ impl TryFrom<(RepositoryDiff<'_>, &Path, &str)> for crate::DiffLines {
     fn try_from(
         (diff, file, content): (RepositoryDiff<'_>, &Path, &str),
     ) -> Result<Self, Self::Error> {
-        let source = ContentDiff(diff.0).source_with_content(file, content)?;
-        source
-            .window(&Repository::at(diff.0), 0, u32::MAX)
-            .map(|(_, lines)| Self(lines))
+        let source = DiffSource::try_from((ContentDiff(diff.0), file, content))?;
+        ReviewDiffWindow::try_from((&source, &Repository::at(diff.0), 0, u32::MAX))
+            .map(|window| Self(window.lines))
     }
 }
 
@@ -139,10 +149,9 @@ impl TryFrom<(RepositoryDiff<'_>, &str)> for crate::DiffLines {
     type Error = GitError;
 
     fn try_from((diff, reference): (RepositoryDiff<'_>, &str)) -> Result<Self, Self::Error> {
-        let source = ReviewWindow(diff.0).commit_source(reference)?;
-        source
-            .window(&Repository::at(diff.0), 0, u32::MAX)
-            .map(|(_, lines)| Self(lines))
+        let source = DiffSource::try_from((ReviewWindow(diff.0), reference))?;
+        ReviewDiffWindow::try_from((&source, &Repository::at(diff.0), 0, u32::MAX))
+            .map(|window| Self(window.lines))
     }
 }
 
@@ -172,53 +181,83 @@ impl RepositoryDiff<'_> {
 #[derive(Clone, Copy)]
 pub(crate) struct ReviewWindow<'a>(pub(crate) &'a Path);
 
-impl ReviewWindow<'_> {
-    pub(crate) fn file_source(self, file: &Path) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(self.0).relative_path(file);
-        if let Some((_, repository, branch)) = BranchCheckout(self.0)
-            .submodules()
-            .into_iter()
-            .find(|(path, _, _)| path == &target)
+impl TryFrom<(ReviewWindow<'_>, &Path)> for DiffSource {
+    type Error = GitError;
+
+    fn try_from((window, file): (ReviewWindow<'_>, &Path)) -> Result<Self, Self::Error> {
+        let target = ResolvedRepoPath::from((window.0, file)).0;
+        if let Some((_, repository, branch)) =
+            Vec::<(PathBuf, Repository, String)>::from(BranchCheckout(window.0))
+                .into_iter()
+                .find(|(path, _, _)| path == &target)
         {
             let mut spool = NamedTempFile::new()
                 .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
-            BranchDiff(&repository.0).spool_at(&branch, 100_000, &target, spool.as_file_mut())?;
-            let document = ReviewDiffDocument::read(spool, true)?;
+            let _ = BranchDiff::try_from((
+                repository.0.as_path(),
+                branch.as_str(),
+                100_000,
+                target.as_path(),
+                spool.as_file_mut(),
+            ))?;
+            let document = ReviewDiffDocument::try_from((spool, true))?;
             if !document.entries.is_empty() {
-                return Ok(DiffSource::Review(Arc::new(document)));
+                return Ok(Self::Review(Arc::new(document)));
             }
         }
-        let staged = StagedDiffLines::from((self.0, target.as_path())).0;
-        let unstaged = DiffSpoolFile::try_from((self.0, target.as_path(), false, 100_000))?.0;
-        let document = ReviewDiffDocument::read(unstaged, false)?;
+        let staged = StagedDiffLines::from((window.0, target.as_path())).0;
+        let unstaged = DiffSpoolFile::try_from((window.0, target.as_path(), false, 100_000))?.0;
+        let document = ReviewDiffDocument::try_from((unstaged, false))?;
         if document.entries.is_empty() {
-            if RepositoryQuery(self.0).status(file)?.file_status == FileStatus::Untracked {
-                let content = BranchCheckout(self.0).read_diff_file(&target)?;
+            let file_status = CatalogPage::<GitFileStatus>::try_from((
+                window.0,
+                [file.to_path_buf()].as_slice(),
+            ))?
+            .entries
+            .pop()
+            .ok_or_else(|| GitError("missing git status result".into()))?
+            .file_status;
+            if file_status == FileStatus::Untracked {
+                let content =
+                    DiffFileContent::try_from((BranchCheckout(window.0), target.as_path()))?;
                 if let Some(line) = UnavailableDiffLine::from((&content, file)).0 {
-                    return Ok(DiffSource::ReadyLines(Arc::new(vec![line])));
+                    return Ok(Self::ReadyLines(Arc::new(vec![line])));
                 }
-                return ContentDiff(self.0)
-                    .source_with_content(file, &content.text.unwrap_or_default());
+                return Self::try_from((
+                    ContentDiff(window.0),
+                    file,
+                    content.text.as_deref().unwrap_or_default(),
+                ));
             }
-            return Ok(StagedDiffSource::try_from((self.0, file, target.as_path(), staged))?.0);
+            return Ok(StagedDiffSource::try_from((window.0, file, target.as_path(), staged))?.0);
         }
         let ranges = SpoolHunkRanges::try_from(
-            DiffSpoolFile::try_from((self.0, target.as_path(), false, 0))?.0,
+            DiffSpoolFile::try_from((window.0, target.as_path(), false, 0))?.0,
         )?
         .0;
-        let highlight = BranchCheckout(self.0)
-            .read_diff_file(&target)
+        let highlight = DiffFileContent::try_from((BranchCheckout(window.0), target.as_path()))
             .ok()
             .and_then(|file_content| file_content.text)
             .map(|content| FileHighlight::from((content, file)));
-        Ok(DiffSource::Review(Arc::new(ReviewDiffDocument::from((
+        Ok(Self::Review(Arc::new(ReviewDiffDocument::from((
             document, ranges, staged, highlight,
         )))))
     }
+}
 
-    pub(crate) fn commit_source(self, reference: &str) -> Result<DiffSource, GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
-        let mut command = GitCommand::command(self.0);
+impl TryFrom<(ReviewWindow<'_>, &str)> for DiffSource {
+    type Error = GitError;
+
+    fn try_from((window, reference): (ReviewWindow<'_>, &str)) -> Result<Self, Self::Error> {
+        if reference.is_empty()
+            || reference.starts_with('-')
+            || reference
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err(GitError("invalid Git revision".to_string()));
+        }
+        let mut command = GitCommand::from(window.0).0;
         command.args([
             "show",
             "--no-ext-diff",
@@ -232,15 +271,31 @@ impl ReviewWindow<'_> {
             "--",
         ]);
         let file = SpooledDiff::try_from(&command)?.0;
-        Ok(DiffSource::Review(Arc::new(ReviewDiffDocument::read(
+        Ok(Self::Review(Arc::new(ReviewDiffDocument::try_from((
             file, true,
-        )?)))
+        ))?)))
     }
+}
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn stash_source(self, reference: &str) -> Result<DiffSource, GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
-        let mut command = GitCommand::command(self.0);
+#[cfg(feature = "ui")]
+impl TryFrom<(ReviewWindow<'_>, &str, bool)> for DiffSource {
+    type Error = GitError;
+
+    fn try_from(
+        (window, reference, is_stash): (ReviewWindow<'_>, &str, bool),
+    ) -> Result<Self, Self::Error> {
+        if !is_stash {
+            return Self::try_from((window, reference));
+        }
+        if reference.is_empty()
+            || reference.starts_with('-')
+            || reference
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err(GitError("invalid Git revision".to_string()));
+        }
+        let mut command = GitCommand::from(window.0).0;
         command.args([
             "stash",
             "show",
@@ -255,8 +310,8 @@ impl ReviewWindow<'_> {
             reference,
         ]);
         let file = SpooledDiff::try_from(&command)?.0;
-        Ok(DiffSource::Review(Arc::new(ReviewDiffDocument::read(
+        Ok(Self::Review(Arc::new(ReviewDiffDocument::try_from((
             file, true,
-        )?)))
+        ))?)))
     }
 }

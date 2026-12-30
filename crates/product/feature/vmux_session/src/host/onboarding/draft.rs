@@ -123,7 +123,11 @@ impl From<&Draft> for StoredOnboarding {
 fn load(profiles: Query<ActiveProfileQuery>, mut commands: Commands) {
     let draft = match profiles.single() {
         Ok(profile) => {
-            let path = profile.directories.0.storage().session_preferences();
+            let path = profile
+                .directories
+                .0
+                .profile()
+                .join("session-preferences.ron");
             match FileJob::load_onboarding(&path) {
                 Ok(stored) => Draft::from(stored),
                 Err(error) => {
@@ -174,7 +178,11 @@ fn save(If(profile): If<Single<ActiveProfileQuery>>, If(draft): If<Single<&mut D
     }
     let stored = StoredOnboarding::from(&*draft);
     let result = FileJob::save_onboarding(
-        &profile.directories.0.storage().session_preferences(),
+        &profile
+            .directories
+            .0
+            .profile()
+            .join("session-preferences.ron"),
         &stored,
     );
     match result {

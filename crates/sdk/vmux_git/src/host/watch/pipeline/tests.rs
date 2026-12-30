@@ -10,8 +10,8 @@ use crate::host::repository::test_repo;
 use crate::host::state::GitState;
 use crate::host::status::FileGit;
 
-use super::super::GitWatch;
 use super::super::targets::GitWatchSubscription;
+use super::super::{GitSubscriptionKind, GitWatch, SubscribedRepoRoot};
 use super::sync_page_subscriptions;
 
 #[test]
@@ -78,11 +78,14 @@ fn activating_an_already_subscribed_page_does_not_reload_repository() {
             PagePresented,
         ))
         .id();
-    let prepared = GitWatchSubscription::read(repo.path()).unwrap();
-    app.world_mut()
-        .non_send_mut::<GitWatch>()
-        .subscribe_page(page, &file, prepared)
-        .unwrap();
+    let prepared = GitWatchSubscription::try_from(repo.path()).unwrap();
+    let _ = SubscribedRepoRoot::from((
+        &mut *app.world_mut().non_send_mut::<GitWatch>(),
+        page,
+        file.as_path(),
+        GitSubscriptionKind::Page,
+        prepared,
+    ));
 
     app.update();
 

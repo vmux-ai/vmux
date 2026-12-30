@@ -17,7 +17,7 @@ use vmux_os::notify::NotifyPlugin;
 use vmux_os::power::PowerPlugin;
 use vmux_os::shell::{DeepLinkReceived as ShellDeepLinkReceived, ShellPlugin, ShellSet};
 use vmux_os::update::{UpdateConfig, UpdatePlugin};
-use vmux_profile::ActiveProfileQuery;
+use vmux_profile::{ActiveProfileQuery, Storage};
 use vmux_window::dialog::{
     DialogId, DialogPlugin, DialogSet, FileDialogCompleted, OpenFileDialogRequest,
 };
@@ -184,7 +184,7 @@ fn configure_window_state_store(
         return;
     }
     if let Ok(profile) = profiles.single() {
-        store.path = profile.directories.0.storage().window_state();
+        store.path = profile.directories.0.profile().join(Storage::WINDOW_STATE);
     }
 }
 

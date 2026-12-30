@@ -6,19 +6,24 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::core::command::CommandText;
 use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
-use crate::event::{DiffKind, DiffLine, FileStatus, PathChange};
+use crate::event::{
+    DiffKind, DiffLine, FileStatus, PathChange, RepositorySnapshot as SnapshotData,
+};
 use crate::state::BranchFilesPagePatch;
 
 use super::super::branch_diff::BranchDiff;
+use super::super::catalog::BranchFilesCatalog;
+use super::super::review_diff::DiffSource;
 use super::super::{
-    BranchFiles, GitBranchFileEntries, GitCommand, RepoRelativePath, Repository, RepositoryDiff,
-    RepositoryQuery, RepositorySnapshot, ReviewWindow, test_repo,
+    GitBranchFileEntries, GitCommand, RepoRelativePath, Repository, RepositoryDiff,
+    RepositoryQuery, RepositorySnapshot, ReviewDiffWindow, ReviewWindow, test_repo,
 };
 
 #[test]
 fn git_command_scrubs_all_local_env_vars() {
-    let cmd = GitCommand::command(Path::new("."));
+    let cmd = GitCommand::from(Path::new(".")).0;
     let removed: HashSet<&OsStr> = cmd
         .get_envs()
         .filter(|(_, v)| v.is_none())
@@ -51,7 +56,8 @@ fn excessive_git_output_is_terminated_at_the_shared_limit() {
     let alias = "alias.vmux-flood=!yes x | head -c 40000000";
     let started = Instant::now();
 
-    let error = GitCommand::run(repo.path(), &["-c", alias, "vmux-flood"]).unwrap_err();
+    let error =
+        CommandText::try_from((repo.path(), ["-c", alias, "vmux-flood"].as_slice())).unwrap_err();
 
     assert_eq!(error.0, "git command output exceeded 32 MiB");
     assert!(started.elapsed() < Duration::from_secs(5));
@@ -61,7 +67,7 @@ fn excessive_git_output_is_terminated_at_the_shared_limit() {
 fn repo_root_resolves_toplevel() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "a.txt", "hi");
-    let repository = Repository::discover(&file).unwrap();
+    let repository = Repository::try_from(file.as_path()).unwrap();
     assert_eq!(
         repository.0.canonicalize().unwrap(),
         repo.path().canonicalize().unwrap()
@@ -72,7 +78,7 @@ fn repo_root_resolves_toplevel() {
 fn repo_root_errors_outside_repo() {
     let dir = tempfile::tempdir().unwrap();
     let file = test_repo::write(dir.path(), "loose.txt", "x");
-    assert!(Repository::discover(&file).is_err());
+    assert!(Repository::try_from(file.as_path()).is_err());
 }
 
 #[test]
@@ -99,7 +105,7 @@ fn dirty_set_lists_modified_and_untracked_not_clean() {
     test_repo::write(repo.path(), "mod.txt", "two\n");
     test_repo::write(repo.path(), "new.txt", "n\n");
 
-    let repository = Repository::discover(&modified).unwrap();
+    let repository = Repository::try_from(modified.as_path()).unwrap();
     let set = HashSet::<String>::try_from(RepositoryQuery(&repository.0)).unwrap();
     assert_eq!(
         repository.0.canonicalize().unwrap(),
@@ -118,8 +124,14 @@ fn ignored_watch_paths_do_not_refresh_the_repository() {
     fs::create_dir_all(repo.path().join("src")).unwrap();
     let ignored = test_repo::write(repo.path(), "target/out.bin", "generated");
     let source = test_repo::write(repo.path(), "src/lib.rs", "fn main() {}\n");
-    assert!(!RepoRelativePath(repo.path()).has_unignored_changes([ignored.as_path()]));
-    assert!(RepoRelativePath(repo.path()).has_unignored_changes([source.as_path()]));
+    assert!(!bool::from(RepoRelativePath(
+        repo.path(),
+        [ignored.as_path()]
+    )));
+    assert!(bool::from(RepoRelativePath(
+        repo.path(),
+        [source.as_path()]
+    )));
 }
 
 #[test]
@@ -129,9 +141,10 @@ fn ignored_watch_path_batches_larger_than_pipe_capacity_complete() {
     let paths = (0..20_000)
         .map(|index| repo.path().join(format!("target/generated-{index:05}.bin")))
         .collect::<Vec<_>>();
-    assert!(
-        !RepoRelativePath(repo.path()).has_unignored_changes(paths.iter().map(PathBuf::as_path))
-    );
+    assert!(!bool::from(RepoRelativePath(
+        repo.path(),
+        paths.iter().map(PathBuf::as_path)
+    )));
 }
 
 #[test]
@@ -143,7 +156,10 @@ fn tracked_paths_remain_relevant_when_an_ignore_pattern_matches() {
     test_repo::run(repo.path(), &["add", "-f", "target/tracked.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "tracked"]);
     test_repo::write(repo.path(), "target/tracked.txt", "two\n");
-    assert!(RepoRelativePath(repo.path()).has_unignored_changes([tracked.as_path()]));
+    assert!(bool::from(RepoRelativePath(
+        repo.path(),
+        [tracked.as_path()]
+    )));
 }
 
 #[test]
@@ -161,7 +177,7 @@ fn repository_loads_changes_history_and_branches() {
     test_repo::write(repo.path(), "tracked.txt", "two\n");
     test_repo::write(repo.path(), "untracked.txt", "new\n");
 
-    let repository = RepositorySnapshot(repo.path()).load().unwrap();
+    let repository = SnapshotData::try_from(RepositorySnapshot(repo.path())).unwrap();
 
     assert_eq!(repository.branch, "main");
     assert!(!repository.is_worktree);
@@ -219,7 +235,7 @@ fn repository_snapshot_names_the_project_and_reports_worktree_changes() {
         .unwrap();
     test_repo::write(&worktree, "tracked.txt", "one\ntwo\n");
 
-    let repository = RepositorySnapshot(&worktree).load().unwrap();
+    let repository = SnapshotData::try_from(RepositorySnapshot(&worktree)).unwrap();
     let branch = repository
         .branches
         .iter()
@@ -286,8 +302,9 @@ fn diff_window_uses_the_file_selected_before_its_first_visible_line() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
     let repository = Repository::at(repo.path());
-    let source = ReviewWindow(repo.path()).commit_source("HEAD").unwrap();
-    let (_, all) = source.window(&repository, 0, u32::MAX).unwrap();
+    let source = DiffSource::try_from((ReviewWindow(repo.path()), "HEAD")).unwrap();
+    let ReviewDiffWindow { lines: all, .. } =
+        ReviewDiffWindow::try_from((&source, &repository, 0, u32::MAX)).unwrap();
     let header = all
         .iter()
         .position(|line| line.spans.first().is_some_and(|span| span.text == "lib.rs"))
@@ -298,7 +315,8 @@ fn diff_window_uses_the_file_selected_before_its_first_visible_line() {
         .map(|offset| header + offset)
         .unwrap();
 
-    let (_, lines) = source.window(&repository, first_code as u32, 1).unwrap();
+    let ReviewDiffWindow { lines, .. } =
+        ReviewDiffWindow::try_from((&source, &repository, first_code as u32, 1)).unwrap();
     #[cfg(feature = "syntaxes")]
     {
         let colors = lines[0]
@@ -372,7 +390,7 @@ fn branch_file_pages_report_total_and_only_return_the_requested_page() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "files"]);
 
-    let catalog = BranchFiles(repo.path()).catalog("feature").unwrap();
+    let catalog = BranchFilesCatalog::try_from((repo.path(), "feature")).unwrap();
     let first = BranchFilesPagePatch::from((&catalog, 0, 2));
     let second = BranchFilesPagePatch::from((&catalog, 2, 2));
 
@@ -560,7 +578,7 @@ fn uninitialized_submodules_do_not_recurse_into_the_parent_branch() {
     assert!(checkout.join("client").is_dir());
     assert!(SubmoduleCheckout::list(&checkout).is_empty());
     test_repo::write(&checkout, "root.txt", "working change\n");
-    let catalog = BranchFiles(&checkout).catalog("feature").unwrap();
+    let catalog = BranchFilesCatalog::try_from((checkout.as_path(), "feature")).unwrap();
     let files = BranchFilesPagePatch::from((&catalog, 0, 80)).files;
     assert!(files.iter().any(|file| file.path == "root.txt"));
     assert!(files.iter().all(|file| !file.path.starts_with("client/")));
@@ -603,15 +621,19 @@ fn current_branch_diff_expands_submodule_branch_changes() {
     let branch_lines = RepositoryDiff(parent.path())
         .branch_lines("feature")
         .unwrap();
-    let catalog = BranchFiles(parent.path()).catalog("feature").unwrap();
+    let catalog = BranchFilesCatalog::try_from((parent.path(), "feature")).unwrap();
     let branch_files = BranchFilesPagePatch::from((&catalog, 0, 80));
-    let file_source = ReviewWindow(parent.path()).file_source(&checkout).unwrap();
+    let file_source =
+        DiffSource::try_from((ReviewWindow(parent.path()), checkout.as_path())).unwrap();
     assert_eq!(file_source.take_highlighted_lines(), 0);
-    let (_, initial) = file_source.window(&repository, 0, 3).unwrap();
+    let ReviewDiffWindow { lines: initial, .. } =
+        ReviewDiffWindow::try_from((&file_source, &repository, 0, 3)).unwrap();
     assert_eq!(initial.len(), 3);
     assert!(file_source.take_highlighted_lines() <= 3);
-    let (_, file_lines) = file_source.window(&repository, 0, u32::MAX).unwrap();
-    let snapshot = RepositorySnapshot(parent.path()).load().unwrap();
+    let ReviewDiffWindow {
+        lines: file_lines, ..
+    } = ReviewDiffWindow::try_from((&file_source, &repository, 0, u32::MAX)).unwrap();
+    let snapshot = SnapshotData::try_from(RepositorySnapshot(parent.path())).unwrap();
     let branch = snapshot
         .branches
         .iter()
@@ -704,7 +726,7 @@ fn selected_worktree_branch_expands_its_submodule_changes() {
     test_repo::run(&checkout, &["add", "."]);
     test_repo::run(&checkout, &["commit", "-qm", "feature"]);
 
-    let catalog = BranchFiles(parent.path()).catalog("feature").unwrap();
+    let catalog = BranchFilesCatalog::try_from((parent.path(), "feature")).unwrap();
     let branch_files = BranchFilesPagePatch::from((&catalog, 0, 80));
     let lines = BranchDiff(parent.path())
         .lines_for_paths("feature", &[b"client/inside.rs".to_vec()])

@@ -140,7 +140,7 @@ impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
         for request in requests {
             let repository = match request.repo_root.as_ref() {
                 Some(root) => Ok(Repository::at(root.clone())),
-                None => Repository::discover(&request.path),
+                None => Repository::try_from(request.path.as_path()),
             };
             match repository {
                 Ok(repository) => {
@@ -171,7 +171,7 @@ impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
         for (_, (repository, requests)) in repositories {
             let prepare_watch = requests.iter().any(|request| request.prepare_watch);
             let watch = if prepare_watch {
-                GitWatchSubscription::read(&repository.0)
+                GitWatchSubscription::try_from(repository.0.as_path())
                     .map(Some)
                     .map_err(|error| error.0)
             } else {

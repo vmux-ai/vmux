@@ -7,7 +7,7 @@ use vmux_ecs::{
     CheckUpdatesRequest, JobWake, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin,
 };
 
-use crate::core::command::GitCommand;
+use crate::core::command::{CommandOutput, CommandText};
 use crate::core::repository::GitError;
 use crate::event::{
     BranchDraftRequest, BranchPromptCloseRequest, BranchPromptOpenRequest, BranchSubmitRequest,
@@ -100,17 +100,19 @@ fn config_edit_request(
     let repo_root = PathBuf::from(trigger.event().payload.repo_root.clone());
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Ok(task) = runtime.interactive.try_spawn(wake, move || {
-        let (stdout, stderr, ok) = GitCommand::read(
-            &repo_root,
-            &[
+        let (stdout, stderr, ok) = CommandText::from(CommandOutput::try_from((
+            repo_root.as_path(),
+            [
                 "rev-parse",
                 "--path-format=absolute",
                 "--git-path",
                 "config",
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?)
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let path = stdout.trim();
         if path.is_empty() {

@@ -18,6 +18,7 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{CascadeRemovePlugin, LayoutProjectionSet};
 use vmux_git::RepoInfoCache;
+use vmux_git::worktree::RepoInfo;
 use vmux_path::DisplayPath;
 
 use super::project::{ExpandedProjectDirs, SpaceLayoutProjects};
@@ -203,19 +204,28 @@ fn build_snapshot(
                 .iter_mut()
                 .filter(|r| !r.missing && r.kind == ProjectRowKind::Project && r.is_active)
             {
-                let Some(info) = cache.store.observe_active(entity, Path::new(&row.path)) else {
+                let Ok(info) =
+                    RepoInfo::try_from((&mut cache.store, entity, Path::new(&row.path), true))
+                else {
                     continue;
                 };
                 row.branch.clone_from(&info.branch);
                 let Ok(relative) = Path::new(&row.path).strip_prefix(&info.repo_root) else {
                     continue;
                 };
-                branches.extend(info.branches.iter().map(|h| WorkspaceBranch {
-                    branch: h.branch.clone(),
-                    checkout: h.checkout.as_ref().map_or_else(String::new, |c| {
-                        c.join(relative).to_string_lossy().into_owned()
-                    }),
-                    label: h.checkout_label(),
+                branches.extend(info.branches.iter().map(|h| {
+                    WorkspaceBranch {
+                        branch: h.branch.clone(),
+                        checkout: h.checkout.as_ref().map_or_else(String::new, |c| {
+                            c.join(relative).to_string_lossy().into_owned()
+                        }),
+                        label: h
+                            .checkout
+                            .as_deref()
+                            .and_then(Path::file_name)
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                    }
                 }));
                 boundary = Some(TabBoundary {
                     effective_dir: row.path.clone(),

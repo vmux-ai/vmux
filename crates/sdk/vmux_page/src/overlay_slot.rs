@@ -31,17 +31,11 @@ pub struct RegisteredLayoutOverlay {
 pub struct LayoutOverlaySlots(pub Vec<&'static str>);
 
 #[derive(Clone, Default)]
-pub struct LayoutOverlayRenderers(Rc<RefCell<HashMap<&'static str, LayoutOverlayRenderer>>>);
+pub struct LayoutOverlayRenderers(pub Rc<RefCell<HashMap<&'static str, LayoutOverlayRenderer>>>);
 
 impl PartialEq for LayoutOverlayRenderers {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl LayoutOverlayRenderers {
-    pub fn get(&self, id: &str) -> Option<LayoutOverlayRenderer> {
-        self.0.borrow().get(id).copied()
     }
 }
 

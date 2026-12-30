@@ -4,11 +4,12 @@ use std::fmt::{self, Display, Formatter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-pub(crate) use cipher::{OpenedAccount, SafeStorageCipher, SealedAccount};
-use cipher::{OpenedMcp, SealedMcp, UnwrappedVaultKey, WrappedVaultKey};
+pub(crate) use cipher::{OpenedAccount, OpenedMcp, SealedAccount, SealedMcp};
+pub use cipher::{SafeStorageCipher, UnwrappedVaultKey, WrappedVaultKey};
 pub use file::{ProtectedFile, ProtectedFileBytes, ProtectedFileRemoved, ProtectedFileSaved};
 use ring::digest;
-pub(crate) use root::{ResolvedRootKey, SilentRootKey};
+pub(crate) use root::ResolvedRootKey;
+pub use root::SilentRootKey;
 use zeroize::Zeroizing;
 
 mod cipher;
@@ -99,21 +100,25 @@ struct StorageAccess {
     root_fixture: Option<Arc<dyn root::RootFixture>>,
 }
 
-impl SafeStorageContext {
-    pub fn current() -> Self {
-        Self::at(crate::Paths::current().application_data())
+impl Default for SafeStorageContext {
+    fn default() -> Self {
+        Self::from(crate::Paths::current().application_data())
     }
+}
 
-    pub fn at(application_data: PathBuf) -> Self {
+impl From<PathBuf> for SafeStorageContext {
+    fn from(application_data: PathBuf) -> Self {
         #[cfg(any(test, debug_assertions))]
         let test_session = crate::SessionEnvironment::is_test();
         #[cfg(not(any(test, debug_assertions)))]
         let test_session = false;
 
-        Self::for_environment(application_data, test_session)
+        Self::from((application_data, test_session))
     }
+}
 
-    pub(crate) fn for_environment(application_data: PathBuf, test_session: bool) -> Self {
+impl From<(PathBuf, bool)> for SafeStorageContext {
+    fn from((application_data, test_session): (PathBuf, bool)) -> Self {
         let directory = if test_session {
             application_data.join("safe-storage-test")
         } else {
@@ -131,20 +136,26 @@ impl SafeStorageContext {
             }),
         }
     }
+}
 
-    pub fn protected_file(&self, relative: impl AsRef<Path>) -> ProtectedFile {
-        ProtectedFile::from((
-            self.directory().to_path_buf(),
-            self.directory().join(relative),
-        ))
-    }
-
-    pub(crate) fn directory(&self) -> &Path {
+impl AsRef<Path> for SafeStorageContext {
+    fn as_ref(&self) -> &Path {
         &self.access.directory
     }
+}
 
-    pub(crate) fn require_desktop_process(&self) -> Result<(), SafeStorageError> {
-        if !self.access.desktop_process_required {
+impl<P: AsRef<Path>> From<(&SafeStorageContext, P)> for ProtectedFile {
+    fn from((context, relative): (&SafeStorageContext, P)) -> Self {
+        let directory = context.as_ref();
+        Self::from((directory.to_path_buf(), directory.join(relative)))
+    }
+}
+
+impl TryFrom<&SafeStorageContext> for () {
+    type Error = SafeStorageError;
+
+    fn try_from(context: &SafeStorageContext) -> Result<Self, Self::Error> {
+        if !context.access.desktop_process_required {
             return Ok(());
         }
         let executable = env::current_exe().map_err(|error| {
@@ -159,8 +170,10 @@ impl SafeStorageContext {
         }
         Err(SafeStorageError::DesktopProcessRequired)
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl SafeStorageContext {
     fn fixture(directory: PathBuf, source: Arc<dyn root::RootFixture>) -> Self {
         Self {
             access: Arc::new(StorageAccess {
@@ -178,63 +191,53 @@ pub struct SafeStorage(SafeStorageContext);
 
 impl SafeStorage {
     pub fn browser_key() -> Result<BrowserKey, SafeStorageError> {
-        let storage = Self(SafeStorageContext::current());
+        let storage = Self(SafeStorageContext::default());
         let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, true))?.0);
         BrowserKey::try_from(&cipher)
     }
+}
 
-    pub(crate) fn seal_mcp(
-        context: &SafeStorageContext,
-        account: &str,
-        plaintext: &[u8],
-    ) -> Result<Vec<u8>, SafeStorageError> {
-        let storage = Self(context.clone());
-        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, true))?.0);
-        SealedMcp::try_from((&cipher, account, plaintext)).map(|sealed| sealed.0)
+impl TryFrom<(&SafeStorageContext, &str, &[u8])> for SealedMcp {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (context, account, plaintext): (&SafeStorageContext, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((context, true))?.0);
+        Self::try_from((&cipher, account, plaintext))
     }
+}
 
-    pub(crate) fn open_mcp(
-        context: &SafeStorageContext,
-        account: &str,
-        ciphertext: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        let storage = Self(context.clone());
-        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, false))?.0);
-        OpenedMcp::try_from((&cipher, account, ciphertext)).map(|opened| opened.0)
+impl TryFrom<(&SafeStorageContext, &str, &[u8])> for OpenedMcp {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (context, account, ciphertext): (&SafeStorageContext, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((context, false))?.0);
+        Self::try_from((&cipher, account, ciphertext))
     }
+}
 
-    pub fn wrap_vault_key(
-        context: &SafeStorageContext,
-        vault_id: &str,
-        key: &[u8],
-    ) -> Result<Vec<u8>, SafeStorageError> {
-        let storage = Self(context.clone());
-        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, true))?.0);
-        WrappedVaultKey::try_from((&cipher, vault_id, key)).map(|wrapped| wrapped.0)
+impl TryFrom<(&SafeStorageContext, &str, &[u8])> for WrappedVaultKey {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (context, vault_id, key): (&SafeStorageContext, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((context, true))?.0);
+        Self::try_from((&cipher, vault_id, key))
     }
+}
 
-    pub fn unwrap_vault_key(
-        context: &SafeStorageContext,
-        vault_id: &str,
-        ciphertext: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        let storage = Self(context.clone());
-        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, false))?.0);
-        UnwrappedVaultKey::try_from((&cipher, vault_id, ciphertext)).map(|unwrapped| unwrapped.0)
-    }
+impl TryFrom<(&SafeStorageContext, &str, &[u8])> for UnwrappedVaultKey {
+    type Error = SafeStorageError;
 
-    pub fn unwrap_vault_key_silent(
-        context: &SafeStorageContext,
-        vault_id: &str,
-        ciphertext: &[u8],
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
-        let storage = Self(context.clone());
-        let Some(root) = SilentRootKey::try_from(&storage.0)?.0 else {
-            return Ok(None);
-        };
-        let cipher = SafeStorageCipher::from(root);
-        UnwrappedVaultKey::try_from((&cipher, vault_id, ciphertext))
-            .map(|unwrapped| Some(unwrapped.0))
+    fn try_from(
+        (context, vault_id, ciphertext): (&SafeStorageContext, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((context, false))?.0);
+        Self::try_from((&cipher, vault_id, ciphertext))
     }
 }
 

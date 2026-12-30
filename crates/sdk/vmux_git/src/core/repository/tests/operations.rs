@@ -7,14 +7,25 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::core::command::{CommandOutput, CommandText};
 use crate::core::worktree::CheckoutInfo;
-use crate::event::{BranchEntry, DiffKind, FileStatus, GitFileStatus};
+use crate::event::{
+    BranchEntry, DiffKind, FileStatus, GitFileStatus, RepositorySnapshot as SnapshotData,
+};
 
 use super::super::operations::GitRepositoryActions;
+use super::super::review_diff::DiffSource;
 use super::super::{
-    CatalogPage, GitCommand, Repository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
-    RequestPath, ReviewWindow, WorkingTreeOperations, test_repo,
+    CatalogPage, Repository, RepositoryDiff, RepositorySnapshot, RequestPath, ReviewDiffWindow,
+    ReviewWindow, WorkingTreeOperations, test_repo,
 };
+
+fn query_status(root: &Path, file: &Path) -> Result<GitFileStatus, crate::GitError> {
+    CatalogPage::<GitFileStatus>::try_from((root, [file.to_path_buf()].as_slice()))?
+        .entries
+        .pop()
+        .ok_or_else(|| crate::GitError("missing git status result".into()))
+}
 
 #[test]
 fn request_path_resolves_display_fallback_and_raw_bytes() {
@@ -93,7 +104,7 @@ fn stash_operations_preserve_and_restore_tracked_and_untracked_changes() {
 
     GitRepositoryActions(repo.path()).stash_push().unwrap();
 
-    let repository = RepositorySnapshot(repo.path()).load().unwrap();
+    let repository = SnapshotData::try_from(RepositorySnapshot(repo.path())).unwrap();
     assert!(repository.files.is_empty());
     assert_eq!(repository.stashes.len(), 1);
     let reference = repository.stashes[0].reference.clone();
@@ -111,23 +122,23 @@ fn stash_operations_preserve_and_restore_tracked_and_untracked_changes() {
         "new\n"
     );
     assert!(
-        RepositorySnapshot(repo.path())
-            .load()
+        SnapshotData::try_from(RepositorySnapshot(repo.path()))
             .unwrap()
             .stashes
             .is_empty()
     );
 
     GitRepositoryActions(repo.path()).stash_push().unwrap();
-    let reference = RepositorySnapshot(repo.path()).load().unwrap().stashes[0]
+    let reference = SnapshotData::try_from(RepositorySnapshot(repo.path()))
+        .unwrap()
+        .stashes[0]
         .reference
         .clone();
     GitRepositoryActions(repo.path())
         .stash_drop(&reference)
         .unwrap();
     assert!(
-        RepositorySnapshot(repo.path())
-            .load()
+        SnapshotData::try_from(RepositorySnapshot(repo.path()))
             .unwrap()
             .stashes
             .is_empty()
@@ -144,7 +155,10 @@ fn cherry_pick_and_revert_apply_selected_commit() {
     test_repo::write(repo.path(), "feature.txt", "feature\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "feature"]);
-    let (commit, _, ok) = GitCommand::read(repo.path(), &["rev-parse", "HEAD"]).unwrap();
+    let (commit, _, ok) = CommandText::from(
+        CommandOutput::try_from((repo.path(), ["rev-parse", "HEAD"].as_slice())).unwrap(),
+    )
+    .0;
     assert!(ok);
     let commit = commit.trim().to_string();
     test_repo::run(repo.path(), &["switch", "main"]);
@@ -178,11 +192,14 @@ fn rebase_moves_current_branch_onto_selected_branch() {
 
     GitRepositoryActions(repo.path()).rebase("main").unwrap();
 
-    let (_, _, ancestor) = GitCommand::read(
-        repo.path(),
-        &["merge-base", "--is-ancestor", "main", "HEAD"],
+    let (_, _, ancestor) = CommandText::from(
+        CommandOutput::try_from((
+            repo.path(),
+            ["merge-base", "--is-ancestor", "main", "HEAD"].as_slice(),
+        ))
+        .unwrap(),
     )
-    .unwrap();
+    .0;
     assert!(ancestor);
     assert!(repo.path().join("main.txt").exists());
     assert!(repo.path().join("feature.txt").exists());
@@ -213,14 +230,20 @@ fn merge_and_fast_forward_integrate_selected_branch() {
     test_repo::write(ff_repo.path(), "feature.txt", "feature\n");
     test_repo::run(ff_repo.path(), &["add", "."]);
     test_repo::run(ff_repo.path(), &["commit", "-qm", "feature"]);
-    let (feature_head, _, ok) = GitCommand::read(ff_repo.path(), &["rev-parse", "HEAD"]).unwrap();
+    let (feature_head, _, ok) = CommandText::from(
+        CommandOutput::try_from((ff_repo.path(), ["rev-parse", "HEAD"].as_slice())).unwrap(),
+    )
+    .0;
     assert!(ok);
     test_repo::run(ff_repo.path(), &["switch", "main"]);
 
     GitRepositoryActions(ff_repo.path())
         .fast_forward("feature")
         .unwrap();
-    let (head, _, ok) = GitCommand::read(ff_repo.path(), &["rev-parse", "HEAD"]).unwrap();
+    let (head, _, ok) = CommandText::from(
+        CommandOutput::try_from((ff_repo.path(), ["rev-parse", "HEAD"].as_slice())).unwrap(),
+    )
+    .0;
     assert!(ok);
     assert_eq!(head.trim(), feature_head.trim());
 }
@@ -234,18 +257,12 @@ fn status_reports_modified_then_staged() {
     test_repo::write(repo.path(), "a.txt", "two\n");
 
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &file).unwrap().file_status,
         FileStatus::Modified
     );
     WorkingTreeOperations(repo.path()).stage(&file).unwrap();
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &file).unwrap().file_status,
         FileStatus::Staged
     );
 }
@@ -257,10 +274,7 @@ fn status_reports_nested_untracked_file() {
     let file = test_repo::write(repo.path(), "nested/new.txt", "new\n");
 
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &file).unwrap().file_status,
         FileStatus::Untracked
     );
 }
@@ -296,7 +310,7 @@ fn repository_load_preserves_special_pathnames() {
     let name = "tab\tline\nquote\"slash\\name.txt";
     test_repo::write(repo.path(), name, "new\n");
 
-    let repository = RepositorySnapshot(repo.path()).load().unwrap();
+    let repository = SnapshotData::try_from(RepositorySnapshot(repo.path())).unwrap();
 
     assert!(repository.files.iter().any(|entry| entry.path == name));
 }
@@ -314,7 +328,7 @@ fn non_utf8_path_round_trips_through_repository_actions() {
         .unwrap();
     fs::write(&file, "two\n").unwrap();
 
-    let repository = RepositorySnapshot(repo.path()).load().unwrap();
+    let repository = SnapshotData::try_from(RepositorySnapshot(repo.path())).unwrap();
     let entry = repository
         .files
         .iter()
@@ -333,8 +347,7 @@ fn non_utf8_path_round_trips_through_repository_actions() {
         .stage(&request_path)
         .unwrap();
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&request_path)
+        query_status(repo.path(), &request_path)
             .unwrap()
             .file_status,
         FileStatus::Staged
@@ -343,8 +356,7 @@ fn non_utf8_path_round_trips_through_repository_actions() {
         .unstage(&request_path)
         .unwrap();
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&request_path)
+        query_status(repo.path(), &request_path)
             .unwrap()
             .file_status,
         FileStatus::Modified
@@ -371,10 +383,7 @@ fn background_status_does_not_refresh_index() {
         .unwrap();
 
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &file).unwrap().file_status,
         FileStatus::Clean
     );
 
@@ -427,19 +436,13 @@ fn repository_root_keeps_a_changed_nested_repository_as_the_selected_path() {
     let lines = RepositoryDiff(repo.path()).file_lines(&nested).unwrap();
     assert!(!lines.is_empty());
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&nested)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &nested).unwrap().file_status,
         FileStatus::Modified
     );
 
     WorkingTreeOperations(repo.path()).stage(&nested).unwrap();
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&nested)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &nested).unwrap().file_status,
         FileStatus::Staged
     );
 }
@@ -474,10 +477,7 @@ fn handles_path_with_spaces_and_metachars() {
     let file = test_repo::write(repo.path(), "a b; rm.txt", "one\n");
     WorkingTreeOperations(repo.path()).stage(&file).unwrap();
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &file).unwrap().file_status,
         FileStatus::Staged
     );
 }
@@ -492,10 +492,7 @@ fn unstage_returns_to_modified() {
     WorkingTreeOperations(repo.path()).stage(&file).unwrap();
     WorkingTreeOperations(repo.path()).unstage(&file).unwrap();
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &file).unwrap().file_status,
         FileStatus::Modified
     );
 }
@@ -517,14 +514,10 @@ fn commit_clears_staged_and_advances_head() {
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
     WorkingTreeOperations(repo.path()).stage(&file).unwrap();
     WorkingTreeOperations(repo.path()).commit("add a").unwrap();
-    assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .staged_count,
-        0
-    );
-    let (log, _, ok) = GitCommand::run(repo.path(), &["log", "--oneline"]).unwrap();
+    assert_eq!(query_status(repo.path(), &file).unwrap().staged_count, 0);
+    let (log, _, ok) = CommandText::try_from((repo.path(), ["log", "--oneline"].as_slice()))
+        .unwrap()
+        .0;
     assert!(ok && log.contains("add a"));
 }
 
@@ -556,7 +549,10 @@ fn push_updates_bare_remote() {
     WorkingTreeOperations(repo.path()).commit("second").unwrap();
     WorkingTreeOperations(repo.path()).push().unwrap();
 
-    let (log, _, ok) = GitCommand::run(remote.path(), &["log", "--oneline", "main"]).unwrap();
+    let (log, _, ok) =
+        CommandText::try_from((remote.path(), ["log", "--oneline", "main"].as_slice()))
+            .unwrap()
+            .0;
     assert!(ok && log.contains("second"));
 }
 
@@ -580,10 +576,7 @@ fn apply_hunk_accept_stages_then_reject_reverts() {
         .apply_hunk(&file, 0, true)
         .unwrap();
     assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .file_status,
+        query_status(repo.path(), &file).unwrap().file_status,
         FileStatus::StagedModified
     );
 
@@ -709,10 +702,13 @@ fn file_diff_windows_defer_highlighting_and_preserve_staged_hunks_and_line_numbe
         if staged_only {
             WorkingTreeOperations(repo.path()).stage(&file).unwrap();
         }
-        let source = ReviewWindow(repo.path()).file_source(&file).unwrap();
+        let source = DiffSource::try_from((ReviewWindow(repo.path()), file.as_path())).unwrap();
 
         assert_eq!(source.take_highlighted_lines(), 0);
-        let (total, initial) = source.window(&repository, 0, 8).unwrap();
+        let ReviewDiffWindow {
+            total,
+            lines: initial,
+        } = ReviewDiffWindow::try_from((&source, &repository, 0, 8)).unwrap();
         assert_eq!(initial.len(), 8);
         assert!(source.take_highlighted_lines() <= 8);
         if staged_only {
@@ -727,7 +723,8 @@ fn file_diff_windows_defer_highlighting_and_preserve_staged_hunks_and_line_numbe
             assert_eq!((initial[1].old_no, initial[1].new_no), (None, Some(1)));
             assert_eq!(initial[1].hunk, Some(0));
         }
-        let (_, tail) = source.window(&repository, total - 1, 1).unwrap();
+        let ReviewDiffWindow { lines: tail, .. } =
+            ReviewDiffWindow::try_from((&source, &repository, total - 1, 1)).unwrap();
         assert_eq!((tail[0].old_no, tail[0].new_no), (Some(2_000), Some(2_000)));
         let text: String = tail[0]
             .spans
@@ -781,22 +778,10 @@ fn unstage_succeeds_on_unborn_head() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "new.txt", "hello\n");
     WorkingTreeOperations(repo.path()).stage(&file).unwrap();
-    assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .staged_count,
-        1
-    );
+    assert_eq!(query_status(repo.path(), &file).unwrap().staged_count, 1);
 
     WorkingTreeOperations(repo.path()).unstage(&file).unwrap();
 
-    assert_eq!(
-        RepositoryQuery(repo.path())
-            .status(&file)
-            .unwrap()
-            .staged_count,
-        0
-    );
+    assert_eq!(query_status(repo.path(), &file).unwrap().staged_count, 0);
     assert_eq!(fs::read_to_string(&file).unwrap(), "hello\n");
 }

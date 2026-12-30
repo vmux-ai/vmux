@@ -3,18 +3,19 @@ use std::path::{Path, PathBuf};
 #[cfg(any(feature = "ui", test))]
 use std::sync::Arc;
 
-use crate::core::command::GitCommand;
+use crate::core::command::{CommandOutput, CommandText};
 use crate::core::parse;
-use crate::core::worktree::{BranchChange, CheckoutInfo};
+use crate::core::worktree::{BranchChange, BranchHolder, CheckoutInfo};
 #[cfg(any(feature = "ui", test))]
 use crate::event::BranchFileEntry;
 #[cfg(all(feature = "ui", test))]
 use crate::event::PathChange;
-use crate::event::{BranchEntry, GitFileStatus, RepositorySnapshot};
+use crate::event::{BranchEntry, FileStatus, GitFileStatus, RepositorySnapshot};
 #[cfg(feature = "ui")]
 use crate::event::{CommitEntry, GitCatalog, StashEntry, TagEntry};
 #[cfg(feature = "ui")]
 use crate::host::watch::GitWatchSubscription;
+use crate::platform::PlatformPathBytes;
 #[cfg(any(feature = "ui", test))]
 use crate::state::BranchFilesPagePatch;
 
@@ -87,21 +88,25 @@ impl TryFrom<(&Path, &[PathBuf])> for CatalogPage<GitFileStatus> {
     type Error = GitError;
 
     fn try_from((path, files): (&Path, &[PathBuf])) -> Result<Self, Self::Error> {
-        let (stdout, stderr, ok) = GitCommand::read_bytes(
+        let output = CommandOutput::try_from((
             path,
-            &[
+            [
                 "status",
                 "--porcelain=v2",
                 "-z",
                 "--branch",
                 "--untracked-files=all",
-            ],
-        )?;
-        if !ok {
-            return Err(GitError(stderr.trim().to_string()));
+            ]
+            .as_slice(),
+        ))?
+        .0;
+        if !output.status.success() {
+            return Err(GitError(
+                String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            ));
         }
         let repo_root = path.to_string_lossy().into_owned();
-        let parsed = parse::ParsedStatuses::parse(&stdout);
+        let parsed = parse::ParsedStatuses::from(output.stdout.as_slice());
         let entries = files
             .iter()
             .map(|file| {
@@ -112,7 +117,11 @@ impl TryFrom<(&Path, &[PathBuf])> for CatalogPage<GitFileStatus> {
                     ahead: parsed.ahead,
                     behind: parsed.behind,
                     has_upstream: parsed.has_upstream,
-                    file_status: parsed.file_status(&GitCommand::path_bytes(&target)),
+                    file_status: parsed
+                        .file_statuses
+                        .get(&PlatformPathBytes::from(target.as_path()).0)
+                        .copied()
+                        .unwrap_or(FileStatus::Clean),
                     staged_count: parsed.staged_count,
                     repo_root: repo_root.clone(),
                 }
@@ -193,33 +202,39 @@ impl TryFrom<(&Path, &str)> for CatalogPage<BranchEntry> {
 
     fn try_from((root, current): (&Path, &str)) -> Result<Self, Self::Error> {
         let checkout = CheckoutInfo::try_from(root)?;
-        let mut holders = checkout.branch_holders()?;
+        let mut holders = Vec::<BranchHolder>::try_from(&checkout)?;
         if let Some(holder) = holders.iter_mut().find(|holder| holder.branch == current)
             && let Some(path) = holder.checkout.as_ref()
         {
-            holder.change = BranchChange::for_branch(root, path, holder.branch.as_str());
+            holder.change = BranchChange::from((root, path.as_path(), holder.branch.as_str()));
         }
         let holders = holders
             .into_iter()
             .map(|holder| (holder.branch.clone(), holder))
             .collect::<HashMap<_, _>>();
-        let (_, _, has_head) = GitCommand::read(root, &["rev-parse", "--verify", "HEAD"])?;
+        let (_, _, has_head) = CommandText::from(CommandOutput::try_from((
+            root,
+            ["rev-parse", "--verify", "HEAD"].as_slice(),
+        ))?)
+        .0;
         let format = if has_head {
             "--format=%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(objectname:short)%00%(ahead-behind:HEAD)"
         } else {
             "--format=%(refname:short)%00%(HEAD)%00%(upstream:short)%00%(objectname:short)%00"
         };
-        let (stdout, stderr, ok) = GitCommand::read(
+        let (stdout, stderr, ok) = CommandText::from(CommandOutput::try_from((
             root,
-            &[
+            [
                 "for-each-ref",
                 "--sort=-committerdate",
                 format,
                 "refs/heads",
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?)
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
         let mut branches = Vec::new();
         for line in stdout.lines() {

@@ -4,7 +4,7 @@ use std::process::Command;
 
 use tempfile::NamedTempFile;
 
-use crate::core::command::{GitCommand, SpooledDiff};
+use crate::core::command::{CommandOutput, GitCommand, SpooledDiff};
 
 use super::GitError;
 use super::review_diff::SpoolHunkRanges;
@@ -14,8 +14,9 @@ struct DiffCommand(Command);
 impl From<(&Path, &Path, bool, u32)> for DiffCommand {
     fn from((root, target, cached, context): (&Path, &Path, bool, u32)) -> Self {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::literal(root);
+        let mut command = GitCommand::from(root).0;
         command
+            .env("GIT_LITERAL_PATHSPECS", "1")
             .arg("diff")
             .arg("--no-ext-diff")
             .arg("--no-textconv");
@@ -34,7 +35,7 @@ impl TryFrom<(&Path, &Path, bool, u32)> for DiffText {
 
     fn try_from(args: (&Path, &Path, bool, u32)) -> Result<Self, Self::Error> {
         let mut command = DiffCommand::from(args).0;
-        let output = GitCommand::output(&mut command)?;
+        let output = CommandOutput::try_from(&mut command)?.0;
         if output.status.success() {
             return Ok(Self(String::from_utf8_lossy(&output.stdout).into_owned()));
         }

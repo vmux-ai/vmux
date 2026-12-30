@@ -85,7 +85,7 @@ pub struct CatalogProgressLookup(pub CatalogProgress);
 #[cfg(feature = "ui")]
 impl From<(&PageSnapshot, GitCatalog)> for CatalogProgressLookup {
     fn from((snapshot, catalog): (&PageSnapshot, GitCatalog)) -> Self {
-        Self(snapshot.catalog(catalog))
+        Self(snapshot[catalog])
     }
 }
 
@@ -273,35 +273,8 @@ impl<'a> Extend<&'a BranchFilesPatch> for PageSnapshot {
 }
 
 impl PageSnapshot {
-    #[cfg(feature = "ui")]
-    pub(crate) fn references_complete(&self) -> bool {
-        for progress in [self.local_branches, self.remote_branches, self.tags] {
-            if !progress.loaded || progress.has_more {
-                return false;
-            }
-        }
-        true
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn clear_diff(&mut self) {
-        self.diff_viewport = None;
-        self.diff_rows.clear();
-        self.diff_loading = true;
-        self.branch_files.clear();
-        self.branch_diff_paths.clear();
-        self.branch_files_reference.clear();
-        self.branch_files_total = 0;
-        self.branch_files_loading = true;
-    }
-
     #[cfg(any(feature = "ui", test))]
     pub(crate) const DIFF_CONTEXT_LINES: usize = 3;
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn catalog(&self, catalog: GitCatalog) -> CatalogProgress {
-        self[catalog]
-    }
 
     pub(crate) fn apply_catalog_patch(&mut self, patch: &CatalogPatch) {
         self.extend([patch]);

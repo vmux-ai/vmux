@@ -5,14 +5,16 @@ pub struct Product {
 }
 
 impl Product {
-    pub fn display_name() -> String {
-        match crate::BUILD_PROFILE {
-            "release" => Self::name().into(),
-            "local" => format!("{} ({})", Self::name(), crate::GIT_HASH),
-            "dev" => format!("{} Dev ({})", Self::name(), crate::GIT_HASH),
-            other => format!("{} ({other})", Self::name()),
-        }
-    }
+    pub const DATA_NAME: &'static str = env!("VMUX_HOST_DATA_NAME");
+    pub const REMOTE_DATA_NAME: &'static str = env!("VMUX_HOST_REMOTE_DATA_NAME");
+    pub const RUNTIME_STEM: &'static str = env!("VMUX_HOST_RUNTIME_STEM");
+    pub const KEYCHAIN_SERVICE: &'static str = env!("VMUX_HOST_KEYCHAIN_SERVICE");
+    pub const KEYCHAIN_LABEL: &'static str = env!("VMUX_HOST_KEYCHAIN_LABEL");
+    pub const STABLE_ENDPOINT: &'static str = env!("VMUX_HOST_STABLE_ENDPOINT");
+    pub const PREVIEW_ENDPOINT: &'static str = env!("VMUX_HOST_PREVIEW_ENDPOINT");
+    pub const CAMERA: bool = matches!(env!("VMUX_HOST_CAMERA").as_bytes(), b"true");
+    pub const MICROPHONE: bool = matches!(env!("VMUX_HOST_MICROPHONE").as_bytes(), b"true");
+    pub const SCREEN: bool = matches!(env!("VMUX_HOST_SCREEN").as_bytes(), b"true");
 
     pub const fn name() -> &'static str {
         env!("VMUX_HOST_NAME")
@@ -22,20 +24,12 @@ impl Product {
         include_bytes!(env!("VMUX_HOST_TRAY_ICON"))
     }
 
-    pub const fn data_name() -> &'static str {
-        env!("VMUX_HOST_DATA_NAME")
-    }
-
     pub const fn config_name() -> &'static str {
         env!("VMUX_HOST_CONFIG_NAME")
     }
 
     pub const fn service_name() -> &'static str {
         env!("VMUX_HOST_SERVICE_NAME")
-    }
-
-    pub const fn remote_data_name() -> &'static str {
-        env!("VMUX_HOST_REMOTE_DATA_NAME")
     }
 
     pub const fn service_id() -> &'static str {
@@ -48,37 +42,5 @@ impl Product {
 
     pub const fn agent_plist() -> &'static str {
         env!("VMUX_HOST_AGENT_PLIST")
-    }
-
-    pub const fn runtime_stem() -> &'static str {
-        env!("VMUX_HOST_RUNTIME_STEM")
-    }
-
-    pub const fn keychain_service() -> &'static str {
-        env!("VMUX_HOST_KEYCHAIN_SERVICE")
-    }
-
-    pub const fn keychain_label() -> &'static str {
-        env!("VMUX_HOST_KEYCHAIN_LABEL")
-    }
-
-    pub const fn stable_endpoint() -> &'static str {
-        env!("VMUX_HOST_STABLE_ENDPOINT")
-    }
-
-    pub const fn preview_endpoint() -> &'static str {
-        env!("VMUX_HOST_PREVIEW_ENDPOINT")
-    }
-
-    pub const fn camera() -> bool {
-        matches!(env!("VMUX_HOST_CAMERA").as_bytes(), b"true")
-    }
-
-    pub const fn microphone() -> bool {
-        matches!(env!("VMUX_HOST_MICROPHONE").as_bytes(), b"true")
-    }
-
-    pub const fn screen() -> bool {
-        matches!(env!("VMUX_HOST_SCREEN").as_bytes(), b"true")
     }
 }

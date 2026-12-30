@@ -7,11 +7,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::PagePresented;
 use vmux_ecs::time::Deadline;
 
+use super::super::repository::Repository;
 use super::super::runtime::Runtime;
 use super::super::worktree::RepoInfo;
 use super::deadline::RepoInfoMaintenanceDeadline;
 use super::info::RepoInfoCache;
-use super::{GitWatch, WatchPhaseSet};
+use super::{GitWatch, WatchDirty, WatchPhaseSet};
 
 pub(super) struct RepoInfoPlugin;
 
@@ -140,7 +141,9 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
     };
     let store = &mut repo_info.bypass_change_detection().store;
     for (path, info) in repositories {
-        if let Some(canonical) = store.index.remember_repository(path.clone(), &info) {
+        if let Ok(Repository(canonical)) =
+            Repository::try_from((&mut store.index, path.clone(), &info))
+        {
             for (lease_paths, _) in store.leases.values_mut() {
                 if lease_paths.remove(&path) {
                     lease_paths.insert(canonical.clone());
@@ -216,13 +219,12 @@ fn sync_leases(
     let mut retry_watch = false;
     let mut pending_watch = false;
     if let Some(mut watch) = watch {
-        watch.release_inactive_repo_info(repo_info, &active);
+        let _ = WatchDirty::from((&mut *watch, &mut *repo_info, &active));
         for path in &inactive {
             if let Some(targets) = watch.repo_info_subscriptions.remove(path) {
-                watch.remove_repo_info_owner(path, &targets);
-                watch.release_targets(&targets);
+                let _ = WatchDirty::from((&mut *watch, targets.as_slice(), Some(path.as_path())));
             }
-            repo_info.store.remove(path);
+            let _ = WatchDirty::from((&mut repo_info.store, path.as_path()));
         }
         let mut paths: Vec<PathBuf> = repo_info
             .store
@@ -241,7 +243,7 @@ fn sync_leases(
         }
         for path in paths.into_iter().take(REPO_INFO_WATCH_BUDGET) {
             let info = repo_info.store.infos.get(&path).cloned();
-            let subscribed = watch.subscribe_repo_info(&path, info.as_ref());
+            let subscribed = WatchDirty::from((&mut *watch, path.as_path(), info.as_ref())).0;
             if let Some(entry) = repo_info.store.entries.get_mut(&path) {
                 entry.watch_attempted = subscribed;
             }
@@ -249,7 +251,7 @@ fn sync_leases(
         }
     } else {
         for path in &inactive {
-            repo_info.store.remove(path);
+            let _ = WatchDirty::from((&mut repo_info.store, path.as_path()));
         }
     }
     repo_info.next_gc = repo_info

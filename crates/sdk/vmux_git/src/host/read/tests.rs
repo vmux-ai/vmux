@@ -13,7 +13,7 @@ use super::*;
 use crate::event::{RepositoryRequest, RepositorySnapshot};
 use crate::host::controller::ControllerPlugin;
 use crate::host::job_runner::JobPlugin;
-use crate::host::repository::{RepositorySnapshot as SnapshotLoader, test_repo};
+use crate::host::repository::{RepositorySnapshot as SnapshotLoader, RepositorySummary, test_repo};
 use crate::host::state::{GitState, StatePlugin};
 use crate::state::RepositoryUiState;
 use vmux_ecs::UiEvent;
@@ -95,8 +95,7 @@ impl ReadPages {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
                 RepositoryOutput(
-                    SnapshotLoader(&path)
-                        .load_summary()
+                    RepositorySummary::try_from(SnapshotLoader(&path))
                         .map(Arc::new)
                         .map_err(|error| GitOperationError { message: error.0 }),
                 )
@@ -373,12 +372,13 @@ fn a_replaced_discovered_git_marker_refuses_read_admission() {
         .query_filtered::<Entity, With<RepositoryJob>>()
         .single(pages.0.world())
         .unwrap();
-    let (repository, is_worktree) = RepositoryQuery(&nested).discover_with_worktree().unwrap();
+    let (repository, is_worktree) =
+        <(Repository, bool)>::try_from(RepositoryQuery(&nested)).unwrap();
     let source = SourceIdentity::from(repository.0.as_path());
     pages.0.world_mut().entity_mut(job).insert((
         GitJobRunning,
         RepositoryDiscovery {
-            repository,
+            repo_root: repository.0,
             is_worktree,
             source,
         },

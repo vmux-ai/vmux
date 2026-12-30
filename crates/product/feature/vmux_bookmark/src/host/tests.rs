@@ -138,7 +138,7 @@ fn native_personal_bookmarks_path() -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"));
     Some(
-        base.join(Product::data_name())
+        base.join(Product::DATA_NAME)
             .join("profiles/personal/bookmarks.ron"),
     )
 }

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use vmux_contract::event::{FileCheckoutState, RecordVisitRequest};
 use vmux_contract::layout::tab::{Tab, TabHierarchy, TabWorkspace, TabWorktree};
-use vmux_git::RepoInfoCache;
+use vmux_git::{RepoInfoCache, Repository};
 use vmux_path::PathIdentity;
 
 use crate::lsp::manager::LspGoto;
@@ -59,7 +59,8 @@ impl From<CheckoutPreviewInput<'_>> for Option<FileCheckoutState> {
         let file = PathIdentity::resolve(input.path);
         let known_project = input
             .info
-            .and_then(|info| info.store.cached_main_worktree_root(file.as_path()));
+            .and_then(|info| Repository::try_from((&info.store, file.as_path())).ok())
+            .map(|repo| repo.0);
         if !file.as_path().starts_with(repository.as_path())
             && known_project.as_deref() != Some(repository.as_path())
         {

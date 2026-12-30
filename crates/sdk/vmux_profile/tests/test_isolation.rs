@@ -56,7 +56,7 @@ fn native_user_data_root() -> Option<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"));
-    Some(base.join(Product::data_name()))
+    Some(base.join(Product::DATA_NAME))
 }
 
 #[test]

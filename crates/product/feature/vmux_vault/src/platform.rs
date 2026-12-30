@@ -130,7 +130,8 @@ impl From<LinuxCloudRoots<'_>> for Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use vmux_profile::linux_secrets::{
-        LinuxKeyringBackend, LinuxKeyringTarget, LinuxSecretBytes, LinuxSecretText,
+        LinuxKeyringBackend, LinuxKeyringCommand, LinuxKeyringTarget, LinuxSecretBytes,
+        LinuxSecretText,
     };
 
     use super::*;
@@ -206,8 +207,10 @@ mod tests {
         };
         let account = String::try_from(&target).unwrap();
         let keyring_target =
-            LinuxKeyringTarget::new("ai.vmux.safe-storage", &account, "Vmux Safe Storage").unwrap();
-        let store_cmd = keyring_target.store_command(LinuxKeyringBackend::SecretService);
+            LinuxKeyringTarget::try_from(("ai.vmux.safe-storage", &account, "Vmux Safe Storage"))
+                .unwrap();
+        let store_cmd =
+            LinuxKeyringCommand::from((&keyring_target, LinuxKeyringBackend::SecretService, true));
         assert_eq!(store_cmd.program, "secret-tool");
         assert_eq!(store_cmd.args[3], "ai.vmux.safe-storage");
         assert_eq!(store_cmd.args[5], account);
@@ -217,7 +220,7 @@ mod tests {
         let encoded_blob = Zeroizing::<Vec<u8>>::from(&blob);
         let armored = LinuxSecretText::from(encoded_blob.as_slice());
         let decoded_blob =
-            Zeroizing::<Vec<u8>>::from(LinuxSecretBytes::try_from(armored.as_str()).unwrap());
+            Zeroizing::<Vec<u8>>::from(LinuxSecretBytes::try_from(armored.as_ref()).unwrap());
         let decoded = VaultKeyBlob::try_from(decoded_blob.as_slice()).unwrap();
         let recovered = VaultKeyRead::try_from((&decoded, "work.vault")).unwrap().0;
         assert_eq!(recovered.as_slice(), &key);

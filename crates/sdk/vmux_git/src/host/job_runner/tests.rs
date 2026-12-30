@@ -13,7 +13,9 @@ use crate::event::{
     GitOperationError, GitOperationResult, RepositorySnapshot,
 };
 use crate::host::job::{DiffJob, DiffScope, RepositoryJob, StageJob};
-use crate::host::repository::{Repository, RepositorySnapshot as SnapshotLoader, test_repo};
+use crate::host::repository::{
+    Repository, RepositorySnapshot as SnapshotLoader, RepositorySummary, test_repo,
+};
 use crate::state::RepositoryUiState;
 
 use super::{
@@ -367,8 +369,7 @@ fn stale_repository_output_does_not_replace_a_newer_request() {
         .unwrap();
     state.snapshot.workspace = first.path().to_string_lossy().into_owned();
     state.snapshot.nonce = 2;
-    let output = SnapshotLoader(first.path())
-        .load_summary()
+    let output = RepositorySummary::try_from(SnapshotLoader(first.path()))
         .map(Arc::new)
         .map_err(|error| GitOperationError { message: error.0 });
     let job = app

@@ -114,13 +114,17 @@ impl
                         position: LogicalPosition::new(frame.left, frame.top).into(),
                         size: LogicalSize::new(frame.width, frame.height).into(),
                     };
-                    if !SurfacePresentation::frame_matches(frame, native.bounds()) {
+                    if !SurfacePresentation::frame_matches(frame, Option::<wry::Rect>::from(native))
+                    {
                         let _ = surface
                             .raw
                             .set_bounds(bounds)
                             .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
                     }
-                    let settled = SurfacePresentation::frame_matches(frame, native.bounds());
+                    let settled = SurfacePresentation::frame_matches(
+                        frame,
+                        Option::<wry::Rect>::from(native),
+                    );
                     let _ = surface
                         .raw
                         .set_visible(settled || retain_visible)

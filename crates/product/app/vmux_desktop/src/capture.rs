@@ -108,7 +108,7 @@ fn forward_screenshot_requests(
         .map(|(entity, ..)| entity);
     for req in requests.read() {
         let resolved: Result<CaptureScreenshotRequest, String> = 'resolve: {
-            if !Product::screen() {
+            if !Product::SCREEN {
                 break 'resolve Err("Screen capture is disabled by this application.".into());
             }
             let pane = req.pane.as_deref();
@@ -233,7 +233,7 @@ fn forward_recording_start_requests(
         .map(|(entity, ..)| entity);
     for request in requests.read() {
         let resolved: Result<RecordingStartRequest, String> = 'resolve: {
-            if !Product::screen() {
+            if !Product::SCREEN {
                 break 'resolve Err("Screen recording is disabled by this application.".into());
             }
             let pane = request.pane.as_deref();

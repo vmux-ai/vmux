@@ -151,8 +151,8 @@ impl TabWorktreeReady {
         metadata: &TabWorktree,
         checkout: &CheckoutInfo,
     ) -> Result<Self, WorktreeFingerprintError> {
-        let checkout_fingerprint =
-            CheckoutFingerprint::read(checkout).ok_or(WorktreeFingerprintError::Checkout)?;
+        let checkout_fingerprint = CheckoutFingerprint::try_from(checkout)
+            .map_err(|()| WorktreeFingerprintError::Checkout)?;
         let execution_fingerprint = PathFingerprint::try_from(execution_dir)
             .ok()
             .ok_or(WorktreeFingerprintError::Execution)?;
@@ -182,7 +182,7 @@ impl From<(&TabWorktreeReady, Option<&str>, &TabWorkspace, &TabWorktree)> for Ta
             startup_dir == Some(ready.startup_dir.as_str())
                 && workspace.project_dir == ready.project_dir
                 && metadata == &ready.metadata
-                && CheckoutFingerprint::read(&ready.checkout).as_ref()
+                && CheckoutFingerprint::try_from(&ready.checkout).ok().as_ref()
                     == Some(&ready.checkout_fingerprint)
                 && PathFingerprint::try_from(Path::new(&ready.startup_dir))
                     .ok()

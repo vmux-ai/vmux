@@ -196,9 +196,9 @@ fn drain_media_requests(
             categories,
             locale: &locale.0,
         };
-        let host_allowed = (!categories.camera || vmux_profile::Product::camera())
-            && (!categories.microphone || vmux_profile::Product::microphone())
-            && (!categories.screen || vmux_profile::Product::screen());
+        let host_allowed = (!categories.camera || vmux_profile::Product::CAMERA)
+            && (!categories.microphone || vmux_profile::Product::MICROPHONE)
+            && (!categories.screen || vmux_profile::Product::SCREEN);
         let resolution = if host_allowed {
             Resolution::from((policy, &store.origins))
         } else {
