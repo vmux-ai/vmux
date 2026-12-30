@@ -11,7 +11,7 @@ use super::signals::{
     CursorNoteSignals, LanguageGitSignals, use_cursor_note_signals, use_language_git_signals,
 };
 use super::theme::ThemeStyle;
-use crate::ui::dom::EditorDom;
+use crate::ui::dom::{EditorDom, use_editor_dom};
 use crate::ui::explorer::SidebarView;
 use crate::ui::key::{FileKeys, use_file_keys};
 use crate::ui::outline_navigation::{OutlineNavigation, use_outline_navigation};
@@ -406,7 +406,7 @@ fn use_viewport_signals(ui: FileUi) -> ViewportSignals {
         line_layouts,
         wrap_columns,
         cell_dims: use_signal(CellMetrics::default),
-        dom: EditorDom::new(),
+        dom: use_editor_dom(),
         last_resize: use_signal(FileResizeEvent::default),
         last_scroll_req: use_signal(|| 0u32),
         editor_dragging: use_signal(|| false),

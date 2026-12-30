@@ -7,9 +7,10 @@ use resources::{IosResources, IosVerifier};
 use signing::{IosPackager, IosSigning};
 
 use super::release::WorkspaceRelease;
-use super::{Native, NativeCargo};
+use super::{Native, NativeCargo, NativeEnvEq, NativeEnvRequired, NativeEnvValue};
 use crate::Result;
 use crate::execution::Execution;
+use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use crate::temporary::Temporary;
 
@@ -47,10 +48,10 @@ impl From<&Native> for IosTarget {
             .and_then(|mobile| mobile.bundle_name.clone())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "Mobile.app".into());
-        let bundle = if let Some(path) = native.env_get("VMUX_IOS_APP_BUNDLE") {
+        let bundle = if let Some(path) = NativeEnvValue::from((native, "VMUX_IOS_APP_BUNDLE")).0 {
             path.into()
         } else {
-            let profile = if native.env_eq("VMUX_BUILD_PROFILE", "dev") {
+            let profile = if NativeEnvEq::from((native, "VMUX_BUILD_PROFILE", "dev")).0 {
                 "debug"
             } else {
                 "release"
@@ -79,7 +80,7 @@ impl TryFrom<&Native> for PackagedIosRelease {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        let product = native.product()?;
+        let product = ProductMetadata::try_from(native)?;
         let target = IosTarget::from(native);
         let temporary = Temporary::create(&env::temp_dir(), "vmux-ios-release")?;
         let signing = IosSigning::try_from((
@@ -127,7 +128,7 @@ impl TryFrom<Native> for IosRelease {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: Native) -> Result<Self> {
-        let product = native.product()?;
+        let product = ProductMetadata::try_from(&native)?;
         let target = IosTarget::from(&native);
         let directory = native
             .checkout
@@ -148,11 +149,11 @@ impl TryFrom<Native> for IosRelease {
             .args(["altool", "--upload-app", "-f"])
             .arg(ipa)
             .args(["-t", "ios", "-u"])
-            .arg(native.env_required("APPLE_ID")?)
+            .arg(NativeEnvRequired::try_from((&native, "APPLE_ID"))?.0)
             .arg("-p")
-            .arg(native.env_required("APPLE_APP_PASSWORD")?)
+            .arg(NativeEnvRequired::try_from((&native, "APPLE_APP_PASSWORD"))?.0)
             .arg("--team-id")
-            .arg(native.env_required("APPLE_TEAM_ID")?);
+            .arg(NativeEnvRequired::try_from((&native, "APPLE_TEAM_ID"))?.0);
         Execution::new(upload).run()?;
         Ok(Self)
     }

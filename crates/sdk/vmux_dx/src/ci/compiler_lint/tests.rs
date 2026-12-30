@@ -265,9 +265,13 @@ fn compiler_capacity_refusals_before_and_after_lock_release_all_loans() {
         );
         assert!(!fixture.root.join("compiler-events").exists());
         assert!(
-            target_lock::TargetLock::try_acquire(&fixture.root, &fixture.root.join(".vmux/lints"))
-                .unwrap()
-                .is_some()
+            target_lock::TryTargetLock::try_from((
+                fixture.root.as_path(),
+                fixture.root.join(".vmux/lints").as_path()
+            ))
+            .unwrap()
+            .0
+            .is_some()
         );
     }
 }

@@ -4,11 +4,15 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::{Entity, World};
 
 use super::super::document::Document;
+use super::block::NumberAtCaret;
 use super::history::{CheckpointRecorded, HistoryRestored};
 use super::marks::JumpPushed;
-use super::motion::NavigationTarget;
+use super::motion::{MotionStep, NavigationTarget};
+use super::ranges::{BlockRows, LineIndent, ResolvedExRange};
+use super::search::{NextSearchMatch, SearchMatches, WordUnderCursor};
 use super::*;
 use crate::edit::command::IsPerCaret;
+use crate::edit::motion::{FirstNonBlank, WordPrevTarget};
 use crate::edit::register::{RegisterDelete, RegisterYank};
 use crate::edit::search::Search;
 use crate::edit::text_object::TextObjectSpan;
@@ -19,6 +23,157 @@ use crate::host::editing::document::{
     PutApplied, SubstitutionApplied, VerticalCaretAdded,
 };
 use crate::keymap::{KeyInput, Mods, vim};
+
+impl EditCoreReadOnlyItem<'_, '_> {
+    pub(crate) fn primary(&self) -> Selection {
+        PrimarySelection::from(self.carets).0
+    }
+}
+
+impl EditCoreItem<'_, '_> {
+    pub(crate) fn primary(&self) -> Selection {
+        PrimarySelection::from(&*self.carets).0
+    }
+
+    pub(crate) fn char_at_cell(&self, line: usize, cell: u32) -> usize {
+        CellChar::from((&*self.buffer, line, cell)).0
+    }
+
+    pub(crate) fn caret_count(&self) -> usize {
+        self.carets.selections.len()
+    }
+
+    pub(crate) fn cursor_pos(&self) -> CursorPos {
+        CaretCursorPos::from((&*self.buffer, self.primary())).0
+    }
+
+    pub(crate) fn sel_spans(&self, first: u32, rows: u16) -> Vec<SelSpan> {
+        let view = EditCoreReadOnlyItem::from(self);
+        let mut out = Vec::new();
+        let _ = VisibleSelSpans::from((&view, first, rows, &mut out));
+        out
+    }
+
+    pub(crate) fn word_highlight_spans(&self, first: u32, rows: u16) -> Vec<SelSpan> {
+        let view = EditCoreReadOnlyItem::from(self);
+        let mut out = Vec::new();
+        let _ = WordHighlightSpans::from((&view, first, rows, &mut out));
+        out
+    }
+
+    pub(crate) fn search_matches(&self) -> Vec<Range<usize>> {
+        SearchMatches::from((&*self.buffer, &*self.search)).0
+    }
+
+    pub(crate) fn cached_search_matches(&self) -> &[Range<usize>] {
+        match self.search.cache.as_ref() {
+            Some((_, _, matches)) => matches.as_slice(),
+            None => &[],
+        }
+    }
+
+    pub(crate) fn search_spans(
+        &self,
+        matches: &[Range<usize>],
+        first: u32,
+        rows: u16,
+    ) -> Vec<SelSpan> {
+        let view = EditCoreReadOnlyItem::from(self);
+        let mut out = Vec::new();
+        let _ = SearchSpans::from((&view, matches, first, rows, &mut out));
+        out
+    }
+
+    pub(crate) fn block_rows(&self) -> Vec<Range<usize>> {
+        BlockRows::from((&*self.buffer, &*self.carets)).0
+    }
+
+    pub(crate) fn mark_saved(&mut self) {
+        let _ = DocumentSaved::from(self);
+    }
+
+    pub(crate) fn set_caret(&mut self, at: usize) {
+        let _ = CaretSet::from((self, at));
+    }
+
+    pub(super) fn autoscroll(&self, top: u32, rows: u16) -> Option<u32> {
+        if rows == 0 {
+            return None;
+        }
+        let BufferCoords(line, _) = (&*self.buffer, self.primary().head).into();
+        let line = line as u32;
+        if line < top {
+            Some(line)
+        } else if line >= top + rows as u32 {
+            Some(line + 1 - rows as u32)
+        } else {
+            None
+        }
+    }
+
+    fn resolve_motion(&self, from: usize, motion: Motion) -> usize {
+        let view = EditCoreReadOnlyItem::from(self);
+        MotionStep::from((&view, from, motion)).0
+    }
+
+    fn word_prev(&self, from: usize, big: bool) -> usize {
+        WordPrevTarget::from((&*self.buffer, from, big)).0
+    }
+
+    fn line_indent(&self, line: usize) -> String {
+        LineIndent::from((&*self.buffer, line)).0
+    }
+
+    fn first_non_blank(&self, from: usize) -> usize {
+        FirstNonBlank::from((&*self.buffer, from)).0
+    }
+
+    fn search_step(&self, from: usize, reverse: bool) -> Option<usize> {
+        let view = EditCoreReadOnlyItem::from(self);
+        NextSearchMatch::from((&view, from, reverse)).0
+    }
+
+    fn word_under_cursor(&self) -> Option<String> {
+        WordUnderCursor::from((&*self.buffer, &*self.carets)).0
+    }
+
+    fn ex_range(&self, range: ExRange) -> Range<usize> {
+        ResolvedExRange::from((&*self.buffer, &*self.carets, range)).0
+    }
+
+    fn number_at_caret(&self) -> Option<(Range<usize>, i64)> {
+        NumberAtCaret::from((&*self.buffer, &*self.carets)).0
+    }
+
+    fn buf_insert(&mut self, at: usize, text: &str) {
+        let _ = BufferInserted::from((self, at, text));
+    }
+
+    fn buf_remove(&mut self, range: Range<usize>) {
+        let _ = BufferRemoved::from((self, range));
+    }
+
+    fn set_active(&mut self, sel: Selection) {
+        let _ = ActiveSelectionSet::from((&mut *self.carets, sel));
+    }
+
+    fn memory(&mut self) -> &mut CaretMemory {
+        let slot = CaretMemoryIndex::from(&mut *self.carets).0;
+        &mut self.carets.memory[slot]
+    }
+
+    fn place_caret(&mut self, at: usize) {
+        let _ = CaretPlaced::from((self, at));
+    }
+
+    fn set_head(&mut self, head: usize) {
+        let _ = CaretHeadSet::from((self, head));
+    }
+
+    fn break_group(&mut self) {
+        self.transaction.last_group = None;
+    }
+}
 
 struct Fixture {
     world: World,
@@ -296,9 +451,9 @@ impl EditCoreItem<'_, '_> {
                 before,
                 count,
                 register,
-            } => text_changed = PutApplied::from((&mut *self, before, count, register)).0.0,
+            } => text_changed = PutApplied::from((&mut *self, before, count, register)).0,
             EditCommand::ReplaceChar { ch, count } => {
-                text_changed = CharReplaced::from((&mut *self, ch, count)).0.0;
+                text_changed = CharReplaced::from((&mut *self, ch, count)).0;
             }
             EditCommand::JoinLines { count, spaces } => {
                 for _ in 0..count.max(2) - 1 {

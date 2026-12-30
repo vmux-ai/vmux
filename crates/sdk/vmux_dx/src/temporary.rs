@@ -45,9 +45,11 @@ impl Temporary {
     pub fn path(&self) -> &Path {
         &self.guard.path
     }
+}
 
-    #[cfg(feature = "development")]
-    pub fn retention(&self) -> Arc<AtomicBool> {
-        self.guard.retained.clone()
+#[cfg(feature = "development")]
+impl From<&Temporary> for Arc<AtomicBool> {
+    fn from(temporary: &Temporary) -> Self {
+        temporary.guard.retained.clone()
     }
 }

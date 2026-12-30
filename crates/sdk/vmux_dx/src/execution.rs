@@ -12,7 +12,7 @@ use std::thread;
 
 use crate::Result;
 #[cfg(feature = "development")]
-use crate::tui::progress_feed::ProgressFeed;
+use crate::tui::progress_feed::{CargoLineObserver, FailureTailSet, ProgressFeed};
 
 pub struct Execution {
     command: Command,
@@ -69,7 +69,8 @@ impl Execution {
             if let Ok(lines) = tail.lock()
                 && !lines.is_empty()
             {
-                ProgressFeed::global().set_failure_tail(lines.iter().cloned().collect());
+                let _ =
+                    FailureTailSet::from((ProgressFeed::global(), lines.iter().cloned().collect()));
             }
             return Err(Failure::status(status).into());
         }
@@ -150,7 +151,8 @@ impl<R: Read> From<(R, ProgressTail)> for ProgressStream {
                 if byte == b'\n' {
                     let decoded = String::from_utf8_lossy(&raw);
                     let text = decoded.trim_end_matches('\r');
-                    if let Some(visible) = ProgressFeed::global().observe_line(text)
+                    if let Some(visible) =
+                        Option::<String>::from(CargoLineObserver(ProgressFeed::global(), text))
                         && let Ok(mut buf) = tail.lock()
                     {
                         for line in visible.lines() {
@@ -174,7 +176,8 @@ impl<R: Read> From<(R, ProgressTail)> for ProgressStream {
         if !raw.is_empty() {
             let decoded = String::from_utf8_lossy(&raw);
             let text = decoded.trim_end_matches('\r');
-            if let Some(visible) = ProgressFeed::global().observe_line(text)
+            if let Some(visible) =
+                Option::<String>::from(CargoLineObserver(ProgressFeed::global(), text))
                 && let Ok(mut buf) = tail.lock()
             {
                 for line in visible.lines() {
@@ -215,7 +218,7 @@ impl<R: Read> TryFrom<(R,)> for CapturedStream {
                         .get(..pos)
                         .unwrap_or_default()
                         .trim_end_matches('\r');
-                    ProgressFeed::global().observe_line(line);
+                    let _ = Option::<String>::from(CargoLineObserver(ProgressFeed::global(), line));
                     pending.drain(..=pos);
                 }
                 if pending.len() > 8192 {
@@ -231,7 +234,10 @@ impl<R: Read> TryFrom<(R,)> for CapturedStream {
         }
         #[cfg(feature = "development")]
         if quiet && !pending.is_empty() {
-            ProgressFeed::global().observe_line(pending.trim_end_matches('\r'));
+            let _ = Option::<String>::from(CargoLineObserver(
+                ProgressFeed::global(),
+                pending.trim_end_matches('\r'),
+            ));
         }
         if oversized {
             return Err(io::Error::other("Tool output exceeds 16 MiB"));

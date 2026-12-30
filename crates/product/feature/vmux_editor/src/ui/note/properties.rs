@@ -12,7 +12,7 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::event::DocumentPropertyInput;
-use crate::ui::state::FileUi;
+use crate::ui::state::{FileUi, FileUiRevision};
 
 #[component]
 pub(in crate::ui) fn NoteProperties(
@@ -20,7 +20,7 @@ pub(in crate::ui) fn NoteProperties(
     open: bool,
     drafts: Vec<FilePropertyDraftState>,
 ) -> Element {
-    let document_revision = FileUi::current().use_revision();
+    let document_revision = FileUiRevision::from(FileUi::current()).0;
     let document_revision = document_revision();
     let has_tags = properties
         .iter()
@@ -139,7 +139,7 @@ pub(in crate::ui) fn NoteProperties(
 
 #[component]
 fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftState>) -> Element {
-    let document_revision = FileUi::current().use_revision();
+    let document_revision = FileUiRevision::from(FileUi::current()).0;
     let document_revision = document_revision();
     let original_key = property.key.clone();
     let kind = property.kind;

@@ -5,7 +5,10 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::str;
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::thread;
 use std::time::Duration;
 
@@ -378,10 +381,7 @@ impl TryFrom<&Published> for CompletedRelease {
 
     fn try_from(published: &Published) -> Result<Self> {
         if let Err(error) = RemoveDirAll::try_from(published.temporary.path().to_path_buf()) {
-            published
-                .temporary
-                .retention()
-                .store(true, Ordering::Release);
+            Arc::<AtomicBool>::from(published.temporary.as_ref()).store(true, Ordering::Release);
             return Err(format!("{}: {error}", published.temporary.path().display()).into());
         }
         Ok(Self)
@@ -397,10 +397,7 @@ impl TryFrom<&Published> for RestoredRelease {
         if let Err(error) =
             Rename::try_from((published.backup.clone(), published.executable.clone()))
         {
-            published
-                .temporary
-                .retention()
-                .store(true, Ordering::Release);
+            Arc::<AtomicBool>::from(published.temporary.as_ref()).store(true, Ordering::Release);
             return Err(format!(
                 "CLI rollback failed; backup retained at {}: {error}",
                 published.backup.display()

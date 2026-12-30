@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use super::super::release::WorkspaceRelease;
-use super::super::{Native, NativeCopy, NativePlist, NativeRun, NativeText};
+use super::super::{Native, NativeCopy, NativeEnvPresent, NativePlist, NativeRun, NativeText};
 use super::IosTarget;
 use crate::Result;
 use crate::execution::Execution;
@@ -18,7 +18,7 @@ impl TryFrom<&Native> for IosResources {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        let product = native.product()?;
+        let product = ProductMetadata::try_from(native)?;
         let app = IosTarget::from(native).bundle;
         if !app.join("Info.plist").is_file() {
             return Err("iOS build produced no bundle Info.plist".into());
@@ -235,9 +235,9 @@ pub(crate) struct IosVerifier(pub(crate) Native);
 
 impl IosVerifier {
     pub(crate) fn verify(&self, signed: bool) -> Result<()> {
-        let product = self.0.product()?;
+        let product = ProductMetadata::try_from(&self.0)?;
         let target = IosTarget::from(&self.0);
-        let app = if signed && !self.0.env_present("VMUX_IOS_APP_BUNDLE") {
+        let app = if signed && !NativeEnvPresent::from((&self.0, "VMUX_IOS_APP_BUNDLE")).0 {
             self.0
                 .checkout
                 .target

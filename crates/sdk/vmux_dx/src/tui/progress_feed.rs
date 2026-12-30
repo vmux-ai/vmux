@@ -88,21 +88,11 @@ impl ProgressFeed {
         }
     }
 
-    pub(crate) fn set_failure_tail(&self, lines: Vec<String>) {
-        if let Ok(mut tail) = self.failure_tail.lock() {
-            *tail = lines;
-        }
-    }
-
     pub(crate) fn take_failure_tail(&self) -> Vec<String> {
         self.failure_tail
             .lock()
             .map(|mut tail| mem::take(&mut *tail))
             .unwrap_or_default()
-    }
-
-    pub(crate) fn current(&self) -> Option<String> {
-        self.detail.lock().ok().and_then(|guard| guard.clone())
     }
 
     pub(crate) fn push_recent_log(&self, raw: &str) {
@@ -121,23 +111,47 @@ impl ProgressFeed {
             logs.push_back(trimmed.to_owned());
         }
     }
+}
 
-    pub(crate) fn set_lock_holder(&self, holder: Option<String>) {
-        if let Ok(mut guard) = self.lock_holder.lock() {
-            *guard = holder;
-        }
-    }
+pub(crate) struct CurrentDetail(pub(crate) Option<String>);
 
-    pub(crate) fn lock_holder(&self) -> Option<String> {
-        self.lock_holder.lock().ok().and_then(|guard| guard.clone())
-    }
-
-    pub(crate) fn observe_line(&self, raw: &str) -> Option<String> {
-        Option::<String>::from(CargoLineObserver(self, raw))
+impl From<&ProgressFeed> for CurrentDetail {
+    fn from(feed: &ProgressFeed) -> Self {
+        Self(feed.detail.lock().ok().and_then(|guard| guard.clone()))
     }
 }
 
-struct CargoLineObserver<'a>(&'a ProgressFeed, &'a str);
+pub(crate) struct LockHolder(pub(crate) Option<String>);
+
+impl From<&ProgressFeed> for LockHolder {
+    fn from(feed: &ProgressFeed) -> Self {
+        Self(feed.lock_holder.lock().ok().and_then(|guard| guard.clone()))
+    }
+}
+
+pub(crate) struct LockHolderSet;
+
+impl From<(&ProgressFeed, Option<String>)> for LockHolderSet {
+    fn from((feed, holder): (&ProgressFeed, Option<String>)) -> Self {
+        if let Ok(mut guard) = feed.lock_holder.lock() {
+            *guard = holder;
+        }
+        Self
+    }
+}
+
+pub(crate) struct FailureTailSet;
+
+impl From<(&ProgressFeed, Vec<String>)> for FailureTailSet {
+    fn from((feed, lines): (&ProgressFeed, Vec<String>)) -> Self {
+        if let Ok(mut tail) = feed.failure_tail.lock() {
+            *tail = lines;
+        }
+        Self
+    }
+}
+
+pub(crate) struct CargoLineObserver<'a>(pub(crate) &'a ProgressFeed, pub(crate) &'a str);
 
 impl From<CargoLineObserver<'_>> for Option<String> {
     fn from(CargoLineObserver(feed, raw): CargoLineObserver<'_>) -> Self {

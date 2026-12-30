@@ -45,64 +45,37 @@ pub(super) struct ScrollBox {
 
 #[derive(Clone, Copy)]
 pub(super) struct EditorDom {
-    element: Signal<Option<Rc<MountedData>>>,
-    field: Signal<Option<Rc<MountedData>>>,
+    pub(super) element: Signal<Option<Rc<MountedData>>>,
+    pub(super) field: Signal<Option<Rc<MountedData>>>,
     pub(super) geometry: Signal<ScrollBox>,
     pub(super) offset: Signal<(f64, f64)>,
 }
 
-impl EditorDom {
-    pub(super) fn new() -> Self {
-        Self {
-            element: use_signal(|| None),
-            field: use_signal(|| None),
-            geometry: use_signal(ScrollBox::default),
-            offset: use_signal(|| (0.0, 0.0)),
-        }
+pub(super) fn use_editor_dom() -> EditorDom {
+    EditorDom {
+        element: use_signal(|| None),
+        field: use_signal(|| None),
+        geometry: use_signal(ScrollBox::default),
+        offset: use_signal(|| (0.0, 0.0)),
     }
+}
 
-    pub(super) fn scrolled_to(self, offset: (f64, f64)) {
-        let mut current = self.offset;
-        current.set(offset);
-    }
+pub(super) struct CenterRow {
+    pub(super) dom: EditorDom,
+    pub(super) row: u32,
+    pub(super) char_height: f64,
+}
 
-    pub(super) fn resized(self, size: (f64, f64)) {
-        let mut geometry = self.geometry;
-        if geometry.peek().size == size {
-            return;
-        }
-        geometry.write().size = size;
-    }
-
-    pub(super) fn mounted(self, element: Rc<MountedData>) {
-        let mut current = self.element;
-        current.set(Some(element));
-        spawn(async move {
-            let Some(element) = self.element.peek().clone() else {
-                return;
-            };
-            let Ok(rect) = element.get_client_rect().await else {
-                return;
-            };
-            let mut geometry = self.geometry;
-            geometry.write().size = (rect.size.width, rect.size.height);
-        });
-    }
-
-    pub(super) fn field_mounted(self, element: Rc<MountedData>) {
-        let mut current = self.field;
-        current.set(Some(element));
-    }
-
-    pub(super) fn center_row(self, row: u32, char_height: f64) {
-        let geometry = *self.geometry.peek();
-        if char_height <= 0.0 || geometry.size.1 <= 0.0 {
+impl From<CenterRow> for () {
+    fn from(center: CenterRow) -> Self {
+        let geometry = *center.dom.geometry.peek();
+        if center.char_height <= 0.0 || geometry.size.1 <= 0.0 {
             return;
         }
         ScrollIntoView::element_to(
             SCROLL_ID,
             f64::from(ScrollPosition {
-                target_center: row as f64 * char_height + char_height * 0.5,
+                target_center: center.row as f64 * center.char_height + center.char_height * 0.5,
                 viewport_height: geometry.size.1,
             }),
         );

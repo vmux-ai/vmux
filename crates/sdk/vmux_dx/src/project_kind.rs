@@ -80,17 +80,6 @@ impl ProjectKind {
         .into())
     }
 
-    pub fn is_external_root(dir: &Path) -> bool {
-        if IsWorkspaceManifest::from(dir).0 {
-            return false;
-        }
-        HasProjectManifest::from(dir).0
-            || DetectedExternalApp::try_from(dir)
-                .ok()
-                .and_then(|detected| detected.0)
-                .is_some()
-    }
-
     pub fn root(&self) -> &Path {
         match self {
             Self::VmuxMonorepo { root } | Self::ExternalVmuxApp { root, .. } => root,
@@ -113,6 +102,24 @@ impl ProjectKind {
                     .unwrap_or_default()
             }
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct IsExternalProjectRoot(pub(crate) bool);
+
+impl From<&Path> for IsExternalProjectRoot {
+    fn from(dir: &Path) -> Self {
+        if IsWorkspaceManifest::from(dir).0 {
+            return Self(false);
+        }
+        Self(
+            HasProjectManifest::from(dir).0
+                || DetectedExternalApp::try_from(dir)
+                    .ok()
+                    .and_then(|detected| detected.0)
+                    .is_some(),
+        )
     }
 }
 

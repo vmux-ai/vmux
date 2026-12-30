@@ -16,7 +16,8 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::platform::Platform;
 
 use super::diagnostic::DiagnosticPresentation;
-use super::text_geometry::{CellMetrics, ColumnRuler, GutterWidth, PointerColumn};
+use super::state::{FileUi, FileUiRevision};
+use super::text_geometry::{CellMetrics, CharColumnX, GutterWidth, PointerColumn};
 use super::text_style::{GitLineTone, StyledSpanStyle};
 use super::{EditorFocus, HOVER_DELAY_MS};
 
@@ -173,7 +174,7 @@ fn EditorLineRow(
     hover_pos: Signal<Option<(u32, u32)>>,
     hover_diag: Signal<Option<FileDiagnostic>>,
 ) -> Element {
-    let document_revision = super::state::FileUi::current().use_revision();
+    let document_revision = FileUiRevision::from(FileUi::current()).0;
     let document_revision = document_revision();
     let mut ctx_menu = ctx_menu;
     let mut editor_dragging = editor_dragging;
@@ -237,7 +238,7 @@ fn EditorLineRow(
                 let cell = cell_dims();
                 let PointerColumn(_, col) = PointerColumn::from((
                     e.element_coordinates(),
-                    GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
+                    usize::from(GutterWidth(total_lines())) as f64 * cell.narrow + 48.0,
                     cell,
                     pointer_text.as_str(),
                     wrap_cols,
@@ -265,7 +266,7 @@ fn EditorLineRow(
                 let cell = cell_dims();
                 let PointerColumn(_, col) = PointerColumn::from((
                     e.element_coordinates(),
-                    GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
+                    usize::from(GutterWidth(total_lines())) as f64 * cell.narrow + 48.0,
                     cell,
                     menu_text.as_str(),
                     wrap_cols,
@@ -278,7 +279,7 @@ fn EditorLineRow(
                 let cell = cell_dims();
                 let PointerColumn(x, col) = PointerColumn::from((
                     e.element_coordinates(),
-                    GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
+                    usize::from(GutterWidth(total_lines())) as f64 * cell.narrow + 48.0,
                     cell,
                     hover_text.as_str(),
                     wrap_cols,
@@ -356,9 +357,11 @@ fn EditorLineRow(
                             DiagSeverity::Hint => "rgb(34,211,238)",
                         };
                         let dc = d.clone();
-                        let marks = ColumnRuler::new(&line_text, cell_dims());
-                        let left = marks.x_of_char(d.start_col);
-                        let width = (marks.x_of_char(d.end_col) - left).max(1.0);
+                        let cell = cell_dims();
+                        let left = CharColumnX::from((line_text.as_str(), cell, d.start_col)).0;
+                        let width =
+                            (CharColumnX::from((line_text.as_str(), cell, d.end_col)).0 - left)
+                                .max(1.0);
                         rsx! {
                             span {
                                 key: "d{di}",

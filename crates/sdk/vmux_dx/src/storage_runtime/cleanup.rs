@@ -14,7 +14,7 @@ use super::{
     StorageRuntimePlugin, Tagged, Usage,
 };
 use crate::execution::Failure;
-use crate::policy::Policy;
+use crate::policy::{IsHashedArtifact, PrunableDeps, StaleDeps};
 use crate::storage_runtime::jobs::{Capture, DirectoryBatch, Io, ToolOutput};
 
 pub(super) struct CleanupPlugin;
@@ -237,7 +237,7 @@ fn collect_deps(
                 continue;
             };
             if pruning {
-                for (path, metadata) in storage.policy.prunable_deps(&batch.entries) {
+                for (path, metadata) in PrunableDeps::from(batch.entries.as_slice()).0 {
                     commands.spawn((
                         Selected::<StorageRuntimePlugin>::new(),
                         DepFile,
@@ -260,7 +260,7 @@ fn collect_deps(
                 }
             } else if let Ok(mut buffer) = deps.get_mut(*cache) {
                 for (path, metadata) in &batch.entries {
-                    if Policy::is_hashed_artifact(path) {
+                    if IsHashedArtifact::from(path.as_path()).0 {
                         buffer.0.push((path.clone(), metadata.clone()));
                     }
                 }
@@ -276,7 +276,8 @@ fn collect_deps(
                     });
                 } else {
                     let current = deps_usage.map(|usage| usage.0).unwrap_or(0);
-                    let (stale, remaining) = storage.policy.stale_deps(&buffer.0, current);
+                    let StaleDeps(stale, remaining) =
+                        StaleDeps::from((&storage.policy, buffer.0.as_slice(), current));
                     commands.entity(entity).insert(DepsUsage(remaining));
                     for (path, metadata) in stale {
                         commands.spawn((

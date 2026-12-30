@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use vmux_path::AtomicFile;
 
-use super::super::cef::CefManifest;
-use super::super::{Native, NativeChecksum, NativeRun, NativeText};
+use super::super::cef::{CefManifest, CefManifestValue};
+use super::super::{Native, NativeChecksum, NativeEnvValue, NativeRun, NativeText};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{OpenAppend, ReadDir};
@@ -91,7 +91,7 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
         let manifest = CefManifest(input.native.clone());
         manifest.validate(&framework)?;
         input.native.env_set("PATH", input.old_path);
-        let name = manifest.value("artifact_name")?;
+        let name = CefManifestValue::try_from((input.native, "artifact_name"))?.0;
         let artifact = input.dist.join(&name);
         let mut command = input.native.command("/usr/bin/python3");
         command
@@ -121,11 +121,11 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
         ))?
         .0;
         let metadata = serde_json::json!({
-            "cef_version": manifest.value("cef_version")?,
+            "cef_version": CefManifestValue::try_from((input.native, "cef_version"))?.0,
             "cef_commit": input.cef_commit,
             "chromium_version": input.chromium_version,
             "depot_tools_commit": input.depot_commit,
-            "patch_revision": manifest.value("patch_revision")?.parse::<u64>()?,
+            "patch_revision": CefManifestValue::try_from((input.native, "patch_revision"))?.0.parse::<u64>()?,
             "artifact_sha256": checksum,
             "repository_commit": repository_commit.trim(),
             "xcode": xcode.replace('\n', " "),
@@ -134,7 +134,7 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
             artifact.with_extension("gz.metadata.json"),
             &serde_json::to_vec_pretty(&metadata)?,
         )?;
-        if let Some(path) = input.native.env_get("GITHUB_OUTPUT") {
+        if let Some(path) = NativeEnvValue::from((input.native, "GITHUB_OUTPUT")).0 {
             let mut output = OpenAppend::try_from(PathBuf::from(path))?.0;
             writeln!(
                 output,

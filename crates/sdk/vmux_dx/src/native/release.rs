@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 use vmux_path::{AtomicFile, BoundedFile};
 
-use super::{Native, NativeOutput, NativeRun};
+use super::{Native, NativeEnvValue, NativeOutput, NativeRun};
 use crate::Result;
 use crate::fs_jobs::OpenAppend;
 use crate::project_config::DxProjectConfig;
@@ -100,7 +100,7 @@ impl TryFrom<(Native, &str)> for WorkspaceRelease {
             output.push_str(&format!("{key}={value}\n"));
         }
         print!("{output}");
-        if let Some(path) = native.env_get("GITHUB_OUTPUT") {
+        if let Some(path) = NativeEnvValue::from((&native, "GITHUB_OUTPUT")).0 {
             OpenAppend::try_from(PathBuf::from(path))?
                 .0
                 .write_all(output.as_bytes())?;

@@ -23,6 +23,7 @@ use crate::event::{
     DocumentTextInput,
 };
 use crate::host::edit::buffer::{BufferCoords, BufferOffset};
+use crate::host::edit::core::{CaretSet, CellChar, PrimarySelection};
 use crate::host::editor::{Edit, EditReadOnly, Editor, FileDocumentRevision};
 use crate::host::keymap::{EditorKeymap, KeymapConfig};
 use crate::host::language::WikiCompletionRequest;
@@ -272,16 +273,16 @@ fn reapply_keymap_on_change(
 ) {
     let next = KeymapConfig::resolve(settings.iter().next());
     for (entity, mut edit, mut keymap, mut parser, viewport) in &mut q {
-        if parser.applied_config.as_ref() == Some(&next) && keymap.0 == next.kind() {
+        if parser.applied_config.as_ref() == Some(&next) && keymap.0 == next.kind {
             continue;
         }
         let previous = parser
             .applied_config
             .as_ref()
-            .map_or(keymap.0, KeymapConfig::kind);
+            .map_or(keymap.0, |config| config.kind);
         *keymap = next.keymap();
         *parser = next.parser();
-        if previous != next.kind() {
+        if previous != next.kind {
             let _ = document::ModeChanged::from((&mut edit.core, next.initial_mode()));
         }
         if viewport.is_some() {
@@ -484,16 +485,16 @@ fn file_pointer(
     if revision.0 != p.revision {
         return;
     }
-    let col = edit.core.char_at_cell(p.line as usize, p.col);
+    let col = CellChar::from((&*edit.core.buffer, p.line as usize, p.col)).0;
     let at = BufferOffset::from((&edit.core.buffer, BufferCoords(p.line as usize, col))).0;
     if p.add {
         let _ = CaretToggled::from((&mut edit.core, at));
     } else if p.extend {
-        let anchor = edit.core.primary().anchor;
+        let anchor = PrimarySelection::from(&*edit.core.carets).0.anchor;
         edit.core.carets.selections = vec![Selection { anchor, head: at }];
     } else {
         let _ = document::CaretsCollapsed::from(&mut edit.core);
-        edit.core.set_caret(at);
+        let _ = CaretSet::from((&mut edit.core, at));
     }
     if let Some(mode) = match (keymap.0, p.extend, edit.core.mode.value) {
         (KeymapKind::Vim, true, EditMode::Normal) => Some(EditMode::Visual),

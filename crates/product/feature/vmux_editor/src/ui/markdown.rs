@@ -19,9 +19,11 @@ impl CaretStyle {
     pub(super) const ID: &str = "note-caret";
 
     pub(super) const BAR: &str = "pointer-events-none absolute left-0 top-1/2 h-[1em] -translate-y-1/2 rounded-full bg-[var(--term-cursor,var(--primary))] opacity-80";
+}
 
-    pub(super) fn width(self) -> &'static str {
-        match self.0 {
+impl From<CaretStyle> for &'static str {
+    fn from(style: CaretStyle) -> Self {
+        match style.0 {
             KeymapKind::Vscode => "w-px",
             KeymapKind::Vim => "w-[1.5px]",
         }
@@ -40,9 +42,11 @@ impl HeadingStyle {
         "mb-1 mt-4 text-sm font-semibold text-foreground/85",
         "mb-1 mt-4 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground",
     ];
+}
 
-    pub(super) fn class(self) -> &'static str {
-        Self::LEVELS[usize::from(self.0.clamp(1, 6) - 1)]
+impl From<HeadingStyle> for &'static str {
+    fn from(style: HeadingStyle) -> Self {
+        HeadingStyle::LEVELS[usize::from(style.0.clamp(1, 6) - 1)]
     }
 }
 
@@ -75,8 +79,10 @@ pub struct NoteLineChunk {
     pub caret_before: bool,
 }
 
-impl NoteLineChunk {
-    pub fn split(text: &str, caret: Option<u32>, selection: Option<SelSpan>) -> Vec<Self> {
+pub struct NoteLineChunks(pub Vec<NoteLineChunk>);
+
+impl From<(&str, Option<u32>, Option<SelSpan>)> for NoteLineChunks {
+    fn from((text, caret, selection): (&str, Option<u32>, Option<SelSpan>)) -> Self {
         let chars = text.chars().collect::<Vec<_>>();
         let len = chars.len() as u32;
         let caret = caret.map(|column| column.min(len));
@@ -103,21 +109,21 @@ impl NoteLineChunk {
         let mut chunks = Vec::new();
         for range in boundaries.windows(2) {
             let (start, end) = (range[0], range[1]);
-            chunks.push(Self {
+            chunks.push(NoteLineChunk {
                 text: chars[start as usize..end as usize].iter().collect(),
                 selected: selection.is_some_and(|(from, to)| start < to && end > from),
                 caret_before: caret == Some(start),
             });
         }
         if chunks.is_empty() || caret == Some(len) {
-            chunks.push(Self {
+            chunks.push(NoteLineChunk {
                 text: String::new(),
                 selected: false,
                 caret_before: caret == Some(len),
             });
         }
 
-        chunks
+        Self(chunks)
     }
 }
 
@@ -162,7 +168,7 @@ pub fn NoteBlockContent(
     let block = &block;
     match block {
         NoteBlockKind::Heading { level, inlines } => rsx! {
-            div { key: "{key}", class: String::from(HiddenBlockStyle { class: HeadingStyle(*level).class(), hidden }), NoteInlines { inlines: inlines.clone() } }
+            div { key: "{key}", class: String::from(HiddenBlockStyle { class: <&str>::from(HeadingStyle(*level)), hidden }), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::Paragraph { inlines } => rsx! {
             p { key: "{key}", class: String::from(HiddenBlockStyle { class: "my-3.5", hidden }), NoteInlines { inlines: inlines.clone() } }

@@ -15,6 +15,7 @@ use vmux_job::blocking::BlockingPool;
 use super::*;
 use crate::debug::fs_jobs::BoundedCopy;
 use crate::environment::Environment;
+use crate::target_lock::TryTargetLock;
 
 fn dummy_guard() -> Arc<Guard> {
     Arc::new(Guard::new(
@@ -54,7 +55,12 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
     let root = directory.path().canonicalize().unwrap();
     let target = root.join("target");
     let held = TargetLock::acquire(&root, &target).unwrap();
-    assert!(TargetLock::try_acquire(&root, &target).unwrap().is_none());
+    assert!(
+        TryTargetLock::try_from((root.as_path(), target.as_path()))
+            .unwrap()
+            .0
+            .is_none()
+    );
     let pool = BlockingPool::new("lock-cancellation", 1, 1);
     let complete = Arc::new(AtomicBool::new(false));
     let flight = Flight(complete.clone());
@@ -90,9 +96,19 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
         .recv_timeout(Duration::from_secs(1))
         .expect("canceled lock worker still blocks its lane");
     assert!(!FlightPending::from(&flight).0);
-    assert!(TargetLock::try_acquire(&root, &target).unwrap().is_none());
+    assert!(
+        TryTargetLock::try_from((root.as_path(), target.as_path()))
+            .unwrap()
+            .0
+            .is_none()
+    );
     drop(held);
-    assert!(TargetLock::try_acquire(&root, &target).unwrap().is_some());
+    assert!(
+        TryTargetLock::try_from((root.as_path(), target.as_path()))
+            .unwrap()
+            .0
+            .is_some()
+    );
     drop(sentinel);
 }
 

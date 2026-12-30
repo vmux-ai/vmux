@@ -16,6 +16,7 @@ use vmux_api::editor::CursorPos;
 use vmux_contract::event::{
     FileDocumentKind, FileMetaEvent, FileUiState, NoteBlock, NoteInline, NoteListItem,
 };
+use vmux_ui::hooks::use_ui_state;
 use vmux_ui::transport::{BytesListener, HostBinding, HostMeasurement, PageHost};
 
 use super::*;
@@ -123,8 +124,8 @@ fn ClickableNote() -> Element {
     let active = use_memo(|| None);
     let editing = use_memo(|| false);
     let line = use_memo(|| None);
-    FileUi::use_root();
-    let cursor = NoteCursor::new(active, editing, line);
+    use_ui_state::<FileUiState>();
+    let cursor = use_note_cursor(active, editing, line);
     if let Some(capture) = try_consume_context::<Rc<RefCell<Option<NoteCursor>>>>() {
         *capture.borrow_mut() = Some(cursor);
     }
@@ -193,13 +194,14 @@ fn a_retained_note_pointer_handler_cannot_activate_a_replaced_document() {
     let current = captured.borrow().unwrap();
     host.events.borrow_mut().clear();
     dom.runtime().in_scope(ScopeId::ROOT, || {
-        previous.place_rendered(
-            0,
-            3,
-            "日本 `code` end".into(),
-            ClientPoint::new(0.0, 0.0),
-            false,
-        );
+        let () = From::from(RenderedPlacement {
+            cursor: previous,
+            index: 0,
+            start: 3,
+            source: "日本 `code` end".into(),
+            at: ClientPoint::new(0.0, 0.0),
+            extend: false,
+        });
     });
     let mut context = Context::from_waker(Waker::noop());
     let _ = pin!(dom.wait_for_work()).poll(&mut context);
@@ -213,13 +215,14 @@ fn a_retained_note_pointer_handler_cannot_activate_a_replaced_document() {
             .any(|event| event == FileNoteEditRequest::id())
     );
     dom.runtime().in_scope(ScopeId::ROOT, || {
-        current.place_rendered(
-            0,
-            3,
-            "日本 `code` end".into(),
-            ClientPoint::new(0.0, 0.0),
-            false,
-        );
+        let () = From::from(RenderedPlacement {
+            cursor: current,
+            index: 0,
+            start: 3,
+            source: "日本 `code` end".into(),
+            at: ClientPoint::new(0.0, 0.0),
+            extend: false,
+        });
     });
     let _ = pin!(dom.wait_for_work()).poll(&mut context);
     dom.render_immediate_to_vec();
@@ -267,8 +270,8 @@ fn EditingList() -> Element {
     let active = use_memo(|| Some(0));
     let editing = use_memo(|| true);
     let line = use_memo(|| Some(3));
-    FileUi::use_root();
-    let cursor = NoteCursor::new(active, editing, line);
+    use_ui_state::<FileUiState>();
+    let cursor = use_note_cursor(active, editing, line);
     let source_cursor = use_signal(|| CursorPos {
         line: 3,
         col: 2,

@@ -143,7 +143,7 @@ pub struct Transaction {
 pub struct SearchState {
     pub query: Option<Search>,
     pub highlight: bool,
-    pub(super) cache: Option<(u64, String, Vec<Range<usize>>)>,
+    pub(crate) cache: Option<(u64, String, Vec<Range<usize>>)>,
 }
 
 #[derive(Component, Default)]

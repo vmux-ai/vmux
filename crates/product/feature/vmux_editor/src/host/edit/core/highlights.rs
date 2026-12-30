@@ -1,5 +1,6 @@
 use std::ops::Range;
 
+use super::search::WordOccurrences;
 use super::*;
 use crate::edit::text_object::TextObjectSpan;
 use crate::fold::SteppedLine;
@@ -9,102 +10,136 @@ use crate::host::editing::document::{
     VerticalCaretAdded,
 };
 
-impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
-    pub fn word_highlight_spans(&self, first: u32, rows: u16) -> Vec<SelSpan> {
+#[derive(Clone, Copy)]
+pub(crate) struct WordHighlightSpans;
+
+impl From<(&EditCoreReadOnlyItem<'_, '_>, u32, u16, &mut Vec<SelSpan>)> for WordHighlightSpans {
+    fn from(
+        (core, first, rows, out): (&EditCoreReadOnlyItem<'_, '_>, u32, u16, &mut Vec<SelSpan>),
+    ) -> Self {
         if rows == 0 {
-            return Vec::new();
+            return Self;
         }
         const MAX_HIGHLIGHT_NEEDLE: usize = 256;
-        let word = self.primary().range();
+        let word = PrimarySelection::from(core.carets).0.range();
         if word.is_empty() || word.end - word.start > MAX_HIGHLIGHT_NEEDLE {
-            return Vec::new();
+            return Self;
         }
         let first_line = first as usize;
-        let last_line = (first_line + rows as usize).min(LineCount::from(&self.buffer.rope).0);
+        let last_line = (first_line + rows as usize).min(LineCount::from(&core.buffer.rope).0);
         if first_line >= last_line {
-            return Vec::new();
+            return Self;
         }
-        let band_start = LineStart::from((self.buffer, first_line)).0;
-        let band_end = if last_line >= LineCount::from(&self.buffer.rope).0 {
-            CharLen::from(&self.buffer.rope).0
+        let band_start = LineStart::from((core.buffer, first_line)).0;
+        let band_end = if last_line >= LineCount::from(&core.buffer.rope).0 {
+            CharLen::from(&core.buffer.rope).0
         } else {
-            LineStart::from((self.buffer, last_line)).0
+            LineStart::from((core.buffer, last_line)).0
         };
-        let needle: Vec<char> = RopeSlice::from((&self.buffer.rope, word))
+        let needle: Vec<char> = RopeSlice::from((&core.buffer.rope, word))
             .into_iter()
             .collect();
         if needle.iter().any(|&ch| ch == '\n' || ch == '\r') {
-            return Vec::new();
+            return Self;
         }
-        let band: Vec<char> = RopeSlice::from((&self.buffer.rope, band_start..band_end))
+        let band: Vec<char> = RopeSlice::from((&core.buffer.rope, band_start..band_end))
             .into_iter()
             .collect();
 
-        let mut out = Vec::new();
         let mut at = 0;
         while at + needle.len() <= band.len() {
             let found = band[at..at + needle.len()] == needle[..];
             let absolute = band_start + at;
             if found {
-                let BufferCoords(line, column) = (self.buffer, absolute).into();
-                let line_start = LineStart::from((self.buffer, line)).0;
+                let BufferCoords(line, column) = (core.buffer, absolute).into();
+                let line_start = LineStart::from((core.buffer, line)).0;
                 out.push(SelSpan {
                     line: line as u32,
                     row: line as u32,
-                    start: self.vis_col(line_start, column),
-                    end: self.vis_col(line_start, absolute + needle.len() - line_start),
+                    start: VisualColumn::from((core.buffer, line_start, column)).0,
+                    end: VisualColumn::from((
+                        core.buffer,
+                        line_start,
+                        absolute + needle.len() - line_start,
+                    ))
+                    .0,
                 });
                 at += needle.len();
                 continue;
             }
             at += 1;
         }
-        out
+        Self
     }
+}
 
-    pub fn search_spans(&self, matches: &[Range<usize>], first: u32, rows: u16) -> Vec<SelSpan> {
-        if !self.search.highlight || rows == 0 {
-            return Vec::new();
+#[derive(Clone, Copy)]
+pub(crate) struct SearchSpans;
+
+impl
+    From<(
+        &EditCoreReadOnlyItem<'_, '_>,
+        &[Range<usize>],
+        u32,
+        u16,
+        &mut Vec<SelSpan>,
+    )> for SearchSpans
+{
+    fn from(
+        (core, matches, first, rows, out): (
+            &EditCoreReadOnlyItem<'_, '_>,
+            &[Range<usize>],
+            u32,
+            u16,
+            &mut Vec<SelSpan>,
+        ),
+    ) -> Self {
+        if !core.search.highlight || rows == 0 {
+            return Self;
         }
         let last_line = first as usize + rows as usize;
         let above = matches
-            .partition_point(|m| BufferCoords::from((self.buffer, m.end)).0 < first as usize);
-        let mut out = Vec::new();
+            .partition_point(|m| BufferCoords::from((core.buffer, m.end)).0 < first as usize);
         for m in matches[above..].iter().cloned() {
-            let BufferCoords(l0, _) = (self.buffer, m.start).into();
+            let BufferCoords(l0, _) = (core.buffer, m.start).into();
             if l0 >= last_line {
                 break;
             }
-            let BufferCoords(l1, _) = (self.buffer, m.end).into();
+            let BufferCoords(l1, _) = (core.buffer, m.end).into();
             for line in l0..=l1 {
                 if line < first as usize || line >= last_line {
                     continue;
                 }
-                let ls = LineStart::from((self.buffer, line)).0;
-                let llen = LineLength::from((self.buffer, line)).0;
+                let ls = LineStart::from((core.buffer, line)).0;
+                let llen = LineLength::from((core.buffer, line)).0;
                 let sc = if line == l0 { m.start - ls } else { 0 };
                 let ec = if line == l1 { m.end - ls } else { llen };
                 out.push(SelSpan {
                     line: line as u32,
                     row: line as u32,
-                    start: self.vis_col(ls, sc),
-                    end: self.vis_col(ls, ec),
+                    start: VisualColumn::from((core.buffer, ls, sc)).0,
+                    end: VisualColumn::from((core.buffer, ls, ec)).0,
                 });
             }
         }
-        out
+        Self
     }
 }
 
 impl From<(&mut EditCoreItem<'_, '_>, crate::edit::TextObject)> for ObjectSelected {
     fn from((core, obj): (&mut EditCoreItem<'_, '_>, crate::edit::TextObject)) -> Self {
-        if let Some(r) = TextObjectSpan::from((obj, &*core.buffer, core.primary().head)).0
+        let head = PrimarySelection::from(&*core.carets).0.head;
+        if let Some(r) = TextObjectSpan::from((obj, &*core.buffer, head)).0
             && r.start < r.end
         {
-            core.set_active(Selection {
-                anchor: r.start,
-                head: PrevGrapheme::from((&*core.buffer, r.end)).0,
-            });
+            let head = PrevGrapheme::from((&*core.buffer, r.end)).0;
+            let _ = ActiveSelectionSet::from((
+                &mut *core.carets,
+                Selection {
+                    anchor: r.start,
+                    head,
+                },
+            ));
         }
         Self
     }
@@ -112,7 +147,9 @@ impl From<(&mut EditCoreItem<'_, '_>, crate::edit::TextObject)> for ObjectSelect
 
 impl From<&mut EditCoreItem<'_, '_>> for OccurrencesSelected {
     fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
-        let Some((under_caret, found)) = core.word_occurrences() else {
+        let mut occurrences = None;
+        let _ = WordOccurrences::from((&*core.buffer, &*core.carets, &mut occurrences));
+        let Some((under_caret, found)) = occurrences else {
             return Self;
         };
         core.carets.active = found
@@ -156,7 +193,7 @@ impl From<(&mut EditCoreItem<'_, '_>, VerticalDirection)> for VerticalCaretAdded
             VerticalDirection::Up => -1,
             VerticalDirection::Down => 1,
         };
-        let head = core.primary().head;
+        let head = PrimarySelection::from(&*core.carets).0.head;
         let BufferCoords(line, col) = (&core.buffer, head).into();
         let row = SteppedLine::from((&core.viewport.fold_view, line as u32, delta)).0 as usize;
         if row == line {
@@ -170,7 +207,7 @@ impl From<(&mut EditCoreItem<'_, '_>, VerticalDirection)> for VerticalCaretAdded
 
 impl From<&mut EditCoreItem<'_, '_>> for CaretsCollapsed {
     fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
-        let keep = core.primary();
+        let keep = PrimarySelection::from(&*core.carets).0;
         core.carets.selections = vec![keep];
         core.carets.active = 0;
         Self

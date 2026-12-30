@@ -10,7 +10,10 @@ use vmux_path::{AtomicFile, BoundedFile};
 
 use super::cache::DirectoryFiles;
 use super::dependencies::{CargoEnvironment, DownloadedTool};
-use super::{Native, NativeCargo, NativeChecksum, NativeCopy, NativeRun, NativeText};
+use super::{
+    Native, NativeCargo, NativeChecksum, NativeCopy, NativeEnvValue, NativeHome, NativeRun,
+    NativeText,
+};
 use crate::Result;
 use crate::fs_jobs::{CreateDir, CreateDirAll, ReadMetadata, ReadSymlinkMetadata, Rename};
 use crate::platform::Host;
@@ -22,9 +25,13 @@ const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(crate) struct CefManifest(pub(crate) Native);
 
-impl CefManifest {
-    pub(crate) fn value(&self, key: &str) -> Result<String> {
-        let manifest_path = DxProjectConfig::load(&self.0.checkout.root)
+pub(crate) struct CefManifestValue(pub(crate) String);
+
+impl TryFrom<(&Native, &str)> for CefManifestValue {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, key): (&Native, &str)) -> Result<Self> {
+        let manifest_path = DxProjectConfig::load(&native.checkout.root)
             .ok()
             .and_then(|config| {
                 config
@@ -35,23 +42,25 @@ impl CefManifest {
             })
             .unwrap_or_else(|| "cef/manifest.toml".into());
         let table: toml::Table = BoundedFile::read_following_symlinks_to_string(
-            self.0.checkout.root.join(manifest_path),
+            native.checkout.root.join(manifest_path),
             MAX_MANIFEST_BYTES,
         )?
         .parse()?;
         match table.get(key) {
-            Some(toml::Value::String(value)) => Ok(value.clone()),
-            Some(toml::Value::Integer(value)) => Ok(value.to_string()),
+            Some(toml::Value::String(value)) => Ok(Self(value.clone())),
+            Some(toml::Value::Integer(value)) => Ok(Self(value.to_string())),
             _ => Err(format!("Missing CEF manifest value: {key}").into()),
         }
     }
+}
 
+impl CefManifest {
     pub(crate) fn framework(&self) -> Result<PathBuf> {
         Ok(PathBuf::from(
             self.0.get(
                 "CEF_FRAMEWORK_DIR",
-                self.0
-                    .home()?
+                NativeHome::try_from(&self.0)?
+                    .0
                     .join(".local/share/Chromium Embedded Framework.framework"),
             ),
         ))
@@ -62,7 +71,7 @@ impl CefManifest {
         if !crate::platform::ExecutableFile::from(&ReadMetadata::try_from(binary.clone())?.0).0 {
             return Err("CEF framework binary is not executable".into());
         }
-        let version = self.value("cef_version")?;
+        let version = CefManifestValue::try_from((&self.0, "cef_version"))?.0;
         let numbers = version
             .split('.')
             .map(str::parse::<u64>)
@@ -146,20 +155,20 @@ impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
         if manifest.validate(destination).is_ok() {
             return Ok(Self(()));
         }
-        let expected = manifest.value("artifact_sha256")?;
+        let expected = CefManifestValue::try_from((native, "artifact_sha256"))?.0;
         if expected.len() != 64 || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err("CEF archive requires a pinned SHA-256 checksum".into());
         }
         let temporary = Temporary::create(parent, ".vmux-cef")?;
-        let name = manifest.value("artifact_name")?;
+        let name = CefManifestValue::try_from((native, "artifact_name"))?.0;
         let archive = temporary.path().join(&name);
-        if let Some(source) = native.env_get("VMUX_CEF_ARCHIVE") {
+        if let Some(source) = NativeEnvValue::from((native, "VMUX_CEF_ARCHIVE")).0 {
             NativeCopy::try_from((Path::new(&source), archive.as_path()))?;
         } else {
             let default = format!(
                 "https://github.com/{}/releases/download/{}/{}",
-                manifest.value("artifact_repository")?,
-                manifest.value("artifact_tag")?,
+                CefManifestValue::try_from((native, "artifact_repository"))?.0,
+                CefManifestValue::try_from((native, "artifact_tag"))?.0,
                 name
             );
             let url = native.get("VMUX_CEF_URL", default);
@@ -255,8 +264,10 @@ impl TryFrom<&Native> for CefHelper {
             .framework()?
             .join("Libraries")
             .join(&cef.helper_bin);
-        let home = native.home()?;
-        let xdg_cache = native.env_get("XDG_CACHE_HOME").map(PathBuf::from);
+        let home = NativeHome::try_from(native)?.0;
+        let xdg_cache = NativeEnvValue::from((native, "XDG_CACHE_HOME"))
+            .0
+            .map(PathBuf::from);
         let cache = PathBuf::from(native.get(
             "VMUX_CEF_HELPER_CACHE",
             crate::platform::CefHelperCacheDir::from((home.as_path(), xdg_cache.as_deref())).0,

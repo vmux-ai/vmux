@@ -8,7 +8,9 @@ use vmux_ecs::cli::CliWake;
 use vmux_job::JobWake;
 
 use super::inspect::WorktreeMatcher;
-use super::progress_feed::{AnsiText, ProgressFeed};
+use super::progress_feed::{
+    AnsiText, CargoLineObserver, CurrentDetail, LockHolder, LockHolderSet, ProgressFeed,
+};
 use super::terminal::KeyReader;
 use super::*;
 use crate::policy::GIB;
@@ -266,25 +268,33 @@ fn live_progress_parses_cargo_json_and_preserves_plain_and_unknown_json() {
     let feed = ProgressFeed::global();
     feed.clear();
     assert_eq!(
-        feed.observe_line(
-            r#"{"reason":"compiler-artifact","target":{"name":"vmux_ecs"},"fresh":false}"#
-        ),
+        Option::<String>::from(CargoLineObserver(
+            feed,
+            r#"{"reason":"compiler-artifact","target":{"name":"vmux_ecs"},"fresh":false}"#,
+        )),
         None
     );
     assert_eq!(
-        feed.current().as_deref(),
+        CurrentDetail::from(feed).0.as_deref(),
         Some("Compiling vmux_ecs (1 built)")
     );
     assert_eq!(
-        feed.observe_line(
-            r#"{"reason":"compiler-message","message":{"rendered":"error: expected `;`\n"}}"#
-        ),
+        Option::<String>::from(CargoLineObserver(
+            feed,
+            r#"{"reason":"compiler-message","message":{"rendered":"error: expected `;`\n"}}"#,
+        )),
         Some("error: expected `;`".into())
     );
     let custom_json = r#"{"reason":"failure","message":"connection refused"}"#;
-    assert_eq!(feed.observe_line(custom_json), Some(custom_json.into()));
-    feed.set_lock_holder(Some("PID 4242: cargo build".into()));
-    assert_eq!(feed.lock_holder().as_deref(), Some("PID 4242: cargo build"));
-    feed.set_lock_holder(None);
+    assert_eq!(
+        Option::<String>::from(CargoLineObserver(feed, custom_json)),
+        Some(custom_json.into())
+    );
+    let _ = LockHolderSet::from((feed, Some("PID 4242: cargo build".into())));
+    assert_eq!(
+        LockHolder::from(feed).0.as_deref(),
+        Some("PID 4242: cargo build")
+    );
+    let _ = LockHolderSet::from((feed, None));
     feed.clear();
 }

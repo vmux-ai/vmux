@@ -9,8 +9,8 @@ use tempfile::TempDir;
 use super::{
     ArchitectureRule, ArchitectureSpec, BaselineCounts, BaselineSet, CrossCrateSystemSetsRule,
     EntityRelationshipRule, ForbidBuildScriptCfgsRule, ForbidCfgFeaturesRule, ForbidDepsRule,
-    ForbidInventoryRule, LayerKind, LayerSpec, Ratchet, RatchetConfig, RatchetViolationKind,
-    ResourceHygieneRule, RuleSpec, WorkspaceAuditor,
+    ForbidInventoryRule, LayerKind, LayerSpec, Ratchet, RatchetConfig, RatchetOutcome,
+    RatchetViolationKind, ResourceHygieneRule, RuleSpec, WorkspaceAuditor,
 };
 
 struct SyntheticWorkspace(TempDir);
@@ -169,13 +169,19 @@ fn ratchet_enforces_subset_shrink_only_and_retirement() {
     });
 
     let shrunk_current = BTreeSet::from(["a|x".to_string()]);
-    let shrunk_outcome = ratchet.evaluate(&shrunk_current, Some(baseline.entries()), None);
+    let shrunk_outcome =
+        RatchetOutcome::from((&ratchet, &shrunk_current, Some(&baseline.entries), None));
     assert!(shrunk_outcome.is_ok(), "{shrunk_outcome:?}");
     assert_eq!(shrunk_outcome.current_count, 1);
     assert_eq!(shrunk_outcome.baseline_count, 2);
 
     let new_violation_current = BTreeSet::from(["a|x".to_string(), "c|z".to_string()]);
-    let new_outcome = ratchet.evaluate(&new_violation_current, Some(baseline.entries()), None);
+    let new_outcome = RatchetOutcome::from((
+        &ratchet,
+        &new_violation_current,
+        Some(&baseline.entries),
+        None,
+    ));
     assert!(!new_outcome.is_ok());
     assert_eq!(new_outcome.violations.len(), 1);
     assert_eq!(
@@ -185,11 +191,12 @@ fn ratchet_enforces_subset_shrink_only_and_retirement() {
     assert_eq!(new_outcome.violations[0].key, "c|z");
 
     let grown_baseline = BaselineSet::from_str("a|x\nb|y\nc|z\n").expect("grown baseline");
-    let growth_outcome = ratchet.evaluate(
+    let growth_outcome = RatchetOutcome::from((
+        &ratchet,
         &new_violation_current,
-        Some(grown_baseline.entries()),
-        Some(baseline.entries()),
-    );
+        Some(&grown_baseline.entries),
+        Some(&baseline.entries),
+    ));
     assert!(!growth_outcome.is_ok());
     assert_eq!(growth_outcome.violations.len(), 1);
     assert_eq!(
@@ -203,8 +210,9 @@ fn ratchet_enforces_subset_shrink_only_and_retirement() {
         baseline_rel_path: None,
         retired: true,
     });
-    assert!(retired.evaluate(&BTreeSet::new(), None, None).is_ok());
-    let retired_with_debt = retired.evaluate(&shrunk_current, Some(baseline.entries()), None);
+    assert!(RatchetOutcome::from((&retired, &BTreeSet::new(), None, None)).is_ok());
+    let retired_with_debt =
+        RatchetOutcome::from((&retired, &shrunk_current, Some(&baseline.entries), None));
     assert!(!retired_with_debt.is_ok());
     assert!(
         retired_with_debt
@@ -225,15 +233,15 @@ fn baseline_set_rejects_unsorted_and_duplicate_entries() {
     assert!(BaselineSet::from_str("b\na\n").is_err());
     assert!(BaselineSet::from_str("a\na\n").is_err());
     let parsed = BaselineSet::from_str("\na\n\nb\n").expect("sorted with blanks");
-    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed.entries.len(), 2);
 }
 
 #[test]
 fn baseline_counts_enforces_strict_ordering_and_shrink_only_counts() {
     let base = BaselineCounts::from_str("crates/a/src/lib.rs|3\ncrates/b/Cargo.toml\n")
         .expect("valid counted baseline");
-    assert_eq!(base.entries().get("crates/a/src/lib.rs"), Some(&3));
-    assert_eq!(base.entries().get("crates/b/Cargo.toml"), Some(&1));
+    assert_eq!(base.entries.get("crates/a/src/lib.rs"), Some(&3));
+    assert_eq!(base.entries.get("crates/b/Cargo.toml"), Some(&1));
 
     assert!(BaselineCounts::from_str("crates/b.rs|1\ncrates/a.rs|1\n").is_err());
     assert!(BaselineCounts::from_str("crates/a.rs|1\ncrates/a.rs|1\n").is_err());
@@ -247,18 +255,25 @@ fn baseline_counts_enforces_strict_ordering_and_shrink_only_counts() {
     });
     let shrunk = BTreeMap::from([("crates/a/src/lib.rs".to_string(), 2usize)]);
     assert!(
-        ratchet
-            .evaluate_counted_map(&shrunk, Some(base.entries()), Some(base.entries()))
-            .is_ok()
+        RatchetOutcome::from((
+            ratchet.config.rule_id.as_str(),
+            ratchet.config.retired,
+            &shrunk,
+            Some(&base.entries),
+            Some(&base.entries),
+        ))
+        .is_ok()
     );
 
     let grown_baseline =
         BaselineCounts::from_str("crates/a/src/lib.rs|4\ncrates/b/Cargo.toml\n").expect("grown");
-    let growth = ratchet.evaluate_counted_map(
+    let growth = RatchetOutcome::from((
+        ratchet.config.rule_id.as_str(),
+        ratchet.config.retired,
         &shrunk,
-        Some(grown_baseline.entries()),
-        Some(base.entries()),
-    );
+        Some(&grown_baseline.entries),
+        Some(&base.entries),
+    ));
     assert!(!growth.is_ok());
     assert_eq!(growth.violations.len(), 1);
     assert_eq!(

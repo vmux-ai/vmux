@@ -1,9 +1,13 @@
 use super::block_ops::BlockOperatorApplied;
 use super::history::CheckpointRecorded;
+use super::motion::MotionStep;
+use super::ranges::BlockRows;
 use super::*;
+use crate::edit::motion::FirstNonBlank;
 use crate::edit::register::{RegisterDelete, RegisterLookup};
 use crate::host::editing::document::PutApplied;
 
+#[derive(Clone, Copy)]
 struct VisualPutPrepared {
     insert_at: Option<usize>,
     checkpointed: bool,
@@ -12,7 +16,7 @@ struct VisualPutPrepared {
 impl From<&mut EditCoreItem<'_, '_>> for VisualPutPrepared {
     fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
         if core.mode.value == EditMode::VisualBlock {
-            let rows = core.block_rows();
+            let rows = BlockRows::from((&*core.buffer, &*core.carets)).0;
             let start = rows.first().map(|r| r.start);
             let _ =
                 BlockOperatorApplied::from((&mut *core, Operator::Delete, rows.as_slice(), None));
@@ -27,7 +31,11 @@ impl From<&mut EditCoreItem<'_, '_>> for VisualPutPrepared {
                 checkpointed: false,
             };
         }
-        let range = core.view().visual_range();
+        let range = {
+            let view = EditCoreReadOnlyItem::from(&*core);
+            let primary = PrimarySelection::from(view.carets).0;
+            SelectionVisualRange::from((&view, primary)).0
+        };
         let kind = if core.mode.value == EditMode::VisualLine {
             RegisterKind::Linewise
         } else {
@@ -40,11 +48,11 @@ impl From<&mut EditCoreItem<'_, '_>> for VisualPutPrepared {
                 RegisterDelete::from((&mut *core.registers, None, RegisterValue { text, kind }));
             let _ = CheckpointRecorded::from((&mut *core, Group::Other));
             checkpointed = true;
-            core.buf_remove(range.clone());
+            let _ = BufferRemoved::from((&mut *core, range.clone()));
         }
         let pos = range.start.min(CharLen::from(&core.buffer.rope).0);
         core.mode.value = EditMode::Normal;
-        core.set_caret(pos);
+        let _ = CaretSet::from((&mut *core, pos));
         Self {
             insert_at: Some(pos),
             checkpointed,
@@ -60,7 +68,7 @@ impl From<(&mut EditCoreItem<'_, '_>, bool, usize, Option<char>)> for PutApplied
             .0
             .cloned()
         else {
-            return Self((false, None));
+            return Self(false);
         };
         let was_visual = core.mode.value.is_visual();
         let was_visual_line = core.mode.value == EditMode::VisualLine;
@@ -70,44 +78,63 @@ impl From<(&mut EditCoreItem<'_, '_>, bool, usize, Option<char>)> for PutApplied
             let _ = CheckpointRecorded::from((&mut *core, Group::Other));
         }
         if core.mode.value == EditMode::Insert && !was_visual {
-            let head = core.primary().head;
-            core.buf_insert(head, &text);
-            core.set_caret(head + text.chars().count());
-            return Self((true, None));
+            let head = PrimarySelection::from(&*core.carets).0.head;
+            let _ = BufferInserted::from((&mut *core, head, text.as_str()));
+            let _ = CaretSet::from((&mut *core, head + text.chars().count()));
+            return Self(true);
         }
         match value.kind {
             RegisterKind::Charwise => {
-                let head = prepared.insert_at.unwrap_or(core.primary().head);
+                let head = prepared
+                    .insert_at
+                    .unwrap_or(PrimarySelection::from(&*core.carets).0.head);
                 let next = NextGrapheme::from((&*core.buffer, head)).0;
                 let at = if before || was_visual {
                     head
                 } else {
-                    next.min(core.resolve_motion(head, Motion::LineEnd))
+                    let view = EditCoreReadOnlyItem::from(&*core);
+                    next.min(MotionStep::from((&view, head, Motion::LineEnd)).0)
                 };
-                core.buf_insert(at, &text);
-                core.set_caret((at + text.chars().count()).saturating_sub(1).max(at));
+                let _ = BufferInserted::from((&mut *core, at, text.as_str()));
+                let _ = CaretSet::from((
+                    &mut *core,
+                    (at + text.chars().count()).saturating_sub(1).max(at),
+                ));
             }
             RegisterKind::Blockwise => {
-                let head = prepared.insert_at.unwrap_or(core.primary().head);
+                let head = prepared
+                    .insert_at
+                    .unwrap_or(PrimarySelection::from(&*core.carets).0.head);
                 let BufferCoords(line, col) = (&*core.buffer, head).into();
                 let col = if before || was_visual { col } else { col + 1 };
                 for (offset, row) in value.text.split('\n').enumerate() {
                     let target = line + offset;
                     if target >= LineCount::from(&core.buffer.rope).0 {
-                        core.buf_insert(CharLen::from(&core.buffer.rope).0, "\n");
+                        let len = CharLen::from(&core.buffer.rope).0;
+                        let _ = BufferInserted::from((&mut *core, len, "\n"));
                     }
                     let base = LineStart::from((&*core.buffer, target)).0;
                     let len = LineLength::from((&*core.buffer, target)).0;
                     let pad = col.saturating_sub(len);
                     if pad > 0 {
-                        core.buf_insert(base + len, &" ".repeat(pad));
+                        let _ = BufferInserted::from((
+                            &mut *core,
+                            base + len,
+                            " ".repeat(pad).as_str(),
+                        ));
                     }
-                    core.buf_insert(base + col.min(len + pad), &row.repeat(count.max(1)));
+                    let _ = BufferInserted::from((
+                        &mut *core,
+                        base + col.min(len + pad),
+                        row.repeat(count.max(1)).as_str(),
+                    ));
                 }
-                core.set_caret(BufferOffset::from((&*core.buffer, BufferCoords(line, col))).0);
+                let target = BufferOffset::from((&*core.buffer, BufferCoords(line, col))).0;
+                let _ = CaretSet::from((&mut *core, target));
             }
             RegisterKind::Linewise => {
-                let BufferCoords(line, _) = (&*core.buffer, core.primary().head).into();
+                let head = PrimarySelection::from(&*core.carets).0.head;
+                let BufferCoords(line, _) = (&*core.buffer, head).into();
                 let text = if text.ends_with('\n') {
                     text
                 } else {
@@ -122,13 +149,14 @@ impl From<(&mut EditCoreItem<'_, '_>, bool, usize, Option<char>)> for PutApplied
                 };
                 if at == len && at > 0 && CharAt::from((&core.buffer.rope, at - 1)).0 != Some('\n')
                 {
-                    core.buf_insert(at, "\n");
+                    let _ = BufferInserted::from((&mut *core, at, "\n"));
                     at += 1;
                 }
-                core.buf_insert(at, &text);
-                core.set_caret(core.first_non_blank(at));
+                let _ = BufferInserted::from((&mut *core, at, text.as_str()));
+                let target = FirstNonBlank::from((&*core.buffer, at)).0;
+                let _ = CaretSet::from((&mut *core, target));
             }
         }
-        Self((true, None))
+        Self(true)
     }
 }

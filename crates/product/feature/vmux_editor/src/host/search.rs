@@ -23,6 +23,7 @@ use crate::edit::search::TranslatedPattern;
 use crate::encoding::DecodedText;
 use crate::event::{ExplorerSearchLoadMoreRequest, ExplorerSearchPaginationUiState};
 use crate::host::directory::DirectoryPath;
+use crate::platform::BoundedRegularFile;
 
 const DEFAULT_PAGE_MATCHES: usize = 200;
 const DEFAULT_MAX_PAGES: usize = 50;
@@ -132,7 +133,7 @@ impl
     )> for SearchPageOutput
 {
     fn from(
-        (operation, scanner, external_cancel, walk_cancel, already_scanned, page_matches): (
+        (operation, scanner, external_cancel, walk_cancel, mut scanned_paths, page_matches): (
             Entity,
             ContentSearch,
             Arc<AtomicBool>,
@@ -141,7 +142,7 @@ impl
             usize,
         ),
     ) -> Self {
-        let newly_visited = RefCell::new(Vec::<PathBuf>::new());
+        let newly_visited = RefCell::new(Vec::new());
         let (mut files, mut collected, mut has_more) = (Vec::new(), 0usize, false);
         let root = scanner.root().to_path_buf();
         let _ = scanner.stream_with_reader(
@@ -149,43 +150,42 @@ impl
             |path| {
                 if external_cancel.load(Ordering::Relaxed)
                     || walk_cancel.load(Ordering::Relaxed)
-                    || already_scanned.contains(path)
+                    || scanned_paths.contains(path)
                 {
                     return None;
                 }
-                let text = DecodedText::read(path).map(|d| d.text);
+                let text = BoundedRegularFile::try_from((path, 10 * 1024 * 1024))
+                    .ok()
+                    .and_then(|file| file.0)
+                    .and_then(|bytes| DecodedText::try_from(bytes.as_slice()).ok())
+                    .map(|d| d.text);
                 newly_visited.borrow_mut().push(path.to_path_buf());
                 text
             },
             |file| {
                 if collected >= page_matches && !files.is_empty() {
                     has_more = true;
-                    let mut visited = newly_visited.borrow_mut();
-                    if visited.last().is_some_and(|path| path == &file.path) {
-                        visited.pop();
-                    }
+                    newly_visited.borrow_mut().pop_if(|path| path == &file.path);
                     walk_cancel.store(true, Ordering::Relaxed);
                     return;
                 }
                 collected = collected.saturating_add(file.matches.len());
-                let matches = file
-                    .matches
-                    .into_iter()
-                    .map(|h| ExplorerSearchMatch {
-                        line: h.line,
-                        col: h.col,
-                        end_col: h.end_col,
-                        preview: h.preview,
-                    })
-                    .collect();
                 files.push(ExplorerSearchFile {
                     path: file.path.to_string_lossy().into_owned(),
-                    matches,
+                    matches: file
+                        .matches
+                        .into_iter()
+                        .map(|h| ExplorerSearchMatch {
+                            line: h.line,
+                            col: h.col,
+                            end_col: h.end_col,
+                            preview: h.preview,
+                        })
+                        .collect(),
                     capped: file.capped,
                 });
             },
         );
-        let mut scanned_paths = already_scanned;
         scanned_paths.extend(newly_visited.into_inner());
         Self {
             operation,
@@ -287,13 +287,12 @@ fn reemit_pagination(
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let Ok(state) = paged.get(entity) else {
-        return;
-    };
-    commands.trigger(UiStateWrite::<ExplorerSearchPaginationUiState>::from_event(
-        entity,
-        &ExplorerSearchPaginationUiState::from(state),
-    ));
+    if let Ok(state) = paged.get(entity) {
+        commands.trigger(UiStateWrite::<ExplorerSearchPaginationUiState>::from_event(
+            entity,
+            &ExplorerSearchPaginationUiState::from(state),
+        ));
+    }
 }
 
 fn cancel_project(
@@ -404,10 +403,11 @@ fn load_more_project(
         return;
     };
     let policy = policies.iter().next().copied().unwrap_or_default();
-    if !state.has_more || state.loading_more || state.pages.len() >= policy.max_pages {
-        return;
-    }
-    if runs.iter().any(|run| run.view == view) {
+    if !state.has_more
+        || state.loading_more
+        || state.pages.len() >= policy.max_pages
+        || runs.iter().any(|run| run.view == view)
+    {
         return;
     }
     let mut scanner = None;
@@ -440,11 +440,10 @@ fn poll_project(
     mut commands: Commands,
 ) {
     for (operation, mut task) in &mut tasks {
-        let Some(output) = TaskPoll(wake.as_deref()).poll(&mut task.0) else {
-            continue;
-        };
-        commands.entity(operation).remove::<SearchTask>();
-        commands.trigger(output);
+        if let Some(output) = TaskPoll(wake.as_deref()).poll(&mut task.0) {
+            commands.entity(operation).remove::<SearchTask>();
+            commands.trigger(output);
+        }
     }
 }
 
@@ -489,12 +488,10 @@ fn finish_project(
         .next()
         .map_or(DEFAULT_MAX_PAGES, |p| p.max_pages);
     let output = trigger.event_mut();
-    let mut page_files = Vec::with_capacity(output.files.len());
-    for file in mem::take(&mut output.files) {
-        if paged_state.seen_paths.insert(PathBuf::from(&file.path)) {
-            page_files.push(file);
-        }
-    }
+    let page_files = mem::take(&mut output.files)
+        .into_iter()
+        .filter(|file| paged_state.seen_paths.insert(PathBuf::from(&file.path)))
+        .collect();
     paged_state.pages.push(page_files);
     paged_state.scanned_paths = mem::take(&mut output.scanned_paths);
     paged_state.has_more = output.has_more && paged_state.pages.len() < max_pages;

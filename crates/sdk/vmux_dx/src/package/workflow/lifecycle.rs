@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use super::Before;
 use super::Binaries;
 use super::CertificateDirectory;
@@ -271,7 +274,8 @@ fn finish(
                     .and_then(|(_, _, directory)| directory)
                 {
                     Some(directory) => {
-                        directory.0.retention().store(true, Ordering::Release);
+                        Arc::<AtomicBool>::from(directory.0.as_ref())
+                            .store(true, Ordering::Release);
                         directory.0.path().display().to_string()
                     }
                     None => String::new(),

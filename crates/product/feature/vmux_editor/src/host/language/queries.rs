@@ -16,6 +16,7 @@ use super::{
     WikiCompletionRequest, WordStartCol,
 };
 use crate::host::edit::buffer::WikiPrefix;
+use crate::host::edit::core::{PrimarySelection, SelectedLines};
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::feedback::ClearEditFailure;
 use crate::host::markdown::ParsedNote;
@@ -383,7 +384,7 @@ fn format_selection(
     else {
         return;
     };
-    let (from, to) = edit.core.selected_lines();
+    let SelectedLines(from, to) = SelectedLines::from((edit.core.buffer, edit.core.carets));
     let end_col = LspLine::from_rope(&edit.core.buffer.rope, to).utf16_col(u32::MAX);
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
@@ -421,7 +422,8 @@ fn code_action(
     let Ok(edit) = views.get(entity) else {
         return;
     };
-    let (from_line, to_line) = edit.core.selected_lines();
+    let SelectedLines(from_line, to_line) =
+        SelectedLines::from((edit.core.buffer, edit.core.carets));
     requests.write(LspCodeActionRequest {
         entity,
         path: edit.core.buffer.path.clone(),
@@ -448,8 +450,11 @@ fn wiki_completion(
     {
         return;
     }
-    let Some((line, replace_from_col, prefix)) =
-        WikiPrefix::from((edit.core.buffer, edit.core.primary().head)).0
+    let Some((line, replace_from_col, prefix)) = WikiPrefix::from((
+        edit.core.buffer,
+        PrimarySelection::from(edit.core.carets).0.head,
+    ))
+    .0
     else {
         return;
     };

@@ -315,7 +315,8 @@ fn retire_guards(
             if let Some(failure) = failure {
                 let path = directory
                     .map(|directory| {
-                        directory.0.retention().store(true, Ordering::Release);
+                        Arc::<AtomicBool>::from(directory.0.as_ref())
+                            .store(true, Ordering::Release);
                         directory.0.path().display().to_string()
                     })
                     .unwrap_or_default();

@@ -42,10 +42,16 @@ impl<'a> DxThemePrefs<'a> {
             .and_then(|stored| ThemePreset::parse(&stored.theme))
             .unwrap_or_default()
     }
+}
 
-    pub(super) fn save(self, preset: ThemePreset) -> io::Result<()> {
-        let Some(path) = Option::<PathBuf>::from(self) else {
-            return Ok(());
+pub(super) struct SavedDxThemePrefs;
+
+impl TryFrom<(DxThemePrefs<'_>, ThemePreset)> for SavedDxThemePrefs {
+    type Error = io::Error;
+
+    fn try_from((prefs_ref, preset): (DxThemePrefs<'_>, ThemePreset)) -> io::Result<Self> {
+        let Some(path) = Option::<PathBuf>::from(prefs_ref) else {
+            return Ok(Self);
         };
         let mut prefs = BoundedFile::read_optional_regular_to_string(&path, MAX_CONFIG_BYTES)
             .ok()
@@ -58,7 +64,8 @@ impl<'a> DxThemePrefs<'a> {
             .separate_tuple_members(true);
         let mut text = ser::to_string_pretty(&prefs, pretty).map_err(io::Error::other)?;
         text.push('\n');
-        AtomicFile::write(path, text.as_bytes())
+        AtomicFile::write(path, text.as_bytes())?;
+        Ok(Self)
     }
 }
 

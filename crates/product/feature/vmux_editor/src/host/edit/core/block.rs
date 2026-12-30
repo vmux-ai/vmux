@@ -1,22 +1,27 @@
 use std::ops::Range;
 
 use super::history::CheckpointRecorded;
+use super::ranges::BlockRows;
 use super::*;
 use crate::host::editing::document::{
     BlockInsertFinished, BlockInsertStarted, NumberIncremented, OverlappingCaretsMerged,
 };
 
-impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
-    pub(super) fn number_at_caret(&self) -> Option<(Range<usize>, i64)> {
-        let BufferCoords(line, col) = (self.buffer, self.primary().head).into();
-        let base = LineStart::from((self.buffer, line)).0;
-        let len = LineLength::from((self.buffer, line)).0;
+pub(super) struct NumberAtCaret(pub(super) Option<(Range<usize>, i64)>);
+
+impl From<(&TextBuffer, &Carets)> for NumberAtCaret {
+    fn from((buffer, carets): (&TextBuffer, &Carets)) -> Self {
+        let BufferCoords(line, col) = (buffer, PrimarySelection::from(carets).0.head).into();
+        let base = LineStart::from((buffer, line)).0;
+        let len = LineLength::from((buffer, line)).0;
         let digit = |i: usize| {
-            CharAt::from((&self.buffer.rope, base + i))
+            CharAt::from((&buffer.rope, base + i))
                 .0
                 .is_some_and(|c| c.is_ascii_digit())
         };
-        let mut start = (col..len).find(|i| digit(*i))?;
+        let Some(mut start) = (col..len).find(|i| digit(*i)) else {
+            return Self(None);
+        };
         while start > 0 && digit(start - 1) {
             start -= 1;
         }
@@ -24,21 +29,22 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         while end < len && digit(end) {
             end += 1;
         }
-        let negative =
-            start > 0 && CharAt::from((&self.buffer.rope, base + start - 1)).0 == Some('-');
-        let text: String = RopeSlice::from((&self.buffer.rope, base + start..base + end))
+        let negative = start > 0 && CharAt::from((&buffer.rope, base + start - 1)).0 == Some('-');
+        let text: String = RopeSlice::from((&buffer.rope, base + start..base + end))
             .into_iter()
             .collect();
-        let magnitude = text.parse::<i64>().ok()?;
+        let Ok(magnitude) = text.parse::<i64>() else {
+            return Self(None);
+        };
         let span_start = if negative { start - 1 } else { start };
         let value = if negative { -magnitude } else { magnitude };
-        Some((base + span_start..base + end, value))
+        Self(Some((base + span_start..base + end, value)))
     }
 }
 
 impl From<(&mut EditCoreItem<'_, '_>, bool)> for BlockInsertStarted {
     fn from((core, after): (&mut EditCoreItem<'_, '_>, bool)) -> Self {
-        let rows = core.block_rows();
+        let rows = BlockRows::from((&*core.buffer, &*core.carets)).0;
         let Some(first) = rows.first().cloned() else {
             return Self(false);
         };
@@ -48,7 +54,8 @@ impl From<(&mut EditCoreItem<'_, '_>, bool)> for BlockInsertStarted {
         let lines = (0..rows.len()).map(|i| line + i).collect();
         core.carets.block_insert = Some((lines, col));
         core.mode.value = EditMode::Insert;
-        core.set_caret(BufferOffset::from((&core.buffer, BufferCoords(line, col))).0);
+        let target = BufferOffset::from((&core.buffer, BufferCoords(line, col))).0;
+        let _ = CaretSet::from((core, target));
         Self(false)
     }
 }
@@ -69,7 +76,7 @@ impl From<(&mut EditCoreItem<'_, '_>, &str)> for BlockInsertFinished {
                 if col > len {
                     continue;
                 }
-                core.buf_insert(base + col, text);
+                let _ = BufferInserted::from((&mut *core, base + col, text));
             }
             text_changed = true;
         }
@@ -80,7 +87,7 @@ impl From<(&mut EditCoreItem<'_, '_>, &str)> for BlockInsertFinished {
 impl From<(&mut EditCoreItem<'_, '_>, i64)> for NumberIncremented {
     fn from((core, delta): (&mut EditCoreItem<'_, '_>, i64)) -> Self {
         let mut text_changed = false;
-        if let Some((span, value)) = core.number_at_caret() {
+        if let Some((span, value)) = NumberAtCaret::from((&*core.buffer, &*core.carets)).0 {
             let width = span.end - span.start;
             let digits: String = RopeSlice::from((&core.buffer.rope, span.clone()))
                 .into_iter()
@@ -93,9 +100,9 @@ impl From<(&mut EditCoreItem<'_, '_>, i64)> for NumberIncremented {
                 next.to_string()
             };
             let _ = CheckpointRecorded::from((&mut *core, Group::Other));
-            core.buf_remove(span.clone());
-            core.buf_insert(span.start, &text);
-            core.set_caret(span.start + text.chars().count() - 1);
+            let _ = BufferRemoved::from((&mut *core, span.clone()));
+            let _ = BufferInserted::from((&mut *core, span.start, text.as_str()));
+            let _ = CaretSet::from((&mut *core, span.start + text.chars().count() - 1));
             text_changed = true;
         }
         Self(text_changed)
@@ -107,7 +114,7 @@ impl From<&mut EditCoreItem<'_, '_>> for OverlappingCaretsMerged {
         if core.carets.selections.len() <= 1 {
             return Self;
         }
-        let active = core.primary();
+        let active = PrimarySelection::from(&*core.carets).0;
         let active_range = active.range();
         core.carets
             .selections

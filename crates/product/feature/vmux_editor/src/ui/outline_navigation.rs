@@ -5,7 +5,7 @@ use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::scroll::{ScrollIntoView, SectionNavigation};
 
 use super::SCROLL_ID;
-use super::note::NoteCursor;
+use super::note::NoteBlockIndex;
 
 #[derive(Clone, Copy)]
 pub(super) struct OutlineNavigation {
@@ -75,7 +75,8 @@ pub(super) fn use_outline_navigation(
             let target = if !note() {
                 Some(format!("file-line-{line}"))
             } else {
-                NoteCursor::block_index_for_line(blocks.read().as_slice(), line)
+                NoteBlockIndex::from((blocks.read().as_slice(), line))
+                    .0
                     .map(|index| format!("note-block-{index}"))
             };
             if let Some(target) = target
@@ -105,22 +106,26 @@ pub(super) fn use_outline_navigation(
     navigation
 }
 
-impl OutlineNavigation {
-    pub(super) fn follow(mut self, line: u32) {
-        let Some(section) = Option::from(InnermostSection(&self.rows.read(), line)) else {
+pub(super) struct OutlineFollow(pub(super) OutlineNavigation, pub(super) u32);
+
+impl From<OutlineFollow> for () {
+    fn from(OutlineFollow(mut navigation, line): OutlineFollow) -> Self {
+        let Some(section) = Option::from(InnermostSection(&navigation.rows.read(), line)) else {
             return;
         };
-        if *self.line.peek() != Some(line) {
-            self.line.set(Some(line));
+        if *navigation.line.peek() != Some(line) {
+            navigation.line.set(Some(line));
         }
-        let target = if !(self.note)() {
+        let target = if !(navigation.note)() {
             Some(format!("file-line-{section}"))
         } else {
-            NoteCursor::block_index_for_line(self.blocks.read().as_slice(), section)
+            NoteBlockIndex::from((navigation.blocks.read().as_slice(), section))
+                .0
                 .map(|index| format!("note-block-{index}"))
         };
         if let Some(target) = target {
-            self.sections
+            navigation
+                .sections
                 .follow(target, format!("L{}", section.saturating_add(1)));
         }
     }
@@ -146,7 +151,7 @@ impl From<OutlineMeasure> for () {
                 && (navigation.note)()
                 && let Some(line) = line
             {
-                navigation.follow(line);
+                let () = From::from(OutlineFollow(navigation, line));
             }
             if *navigation.pending.peek() {
                 navigation.pending.set(false);
@@ -296,11 +301,9 @@ mod tests {
                         let target = if !(navigation.note)() {
                             Some("file-line-10".to_string())
                         } else {
-                            NoteCursor::block_index_for_line(
-                                navigation.blocks.read().as_slice(),
-                                10,
-                            )
-                            .map(|index| format!("note-block-{index}"))
+                            NoteBlockIndex::from((navigation.blocks.read().as_slice(), 10))
+                                .0
+                                .map(|index| format!("note-block-{index}"))
                         };
                         if let Some(target) = target {
                             navigation.line.set(Some(10));

@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use vmux_path::BoundedFile;
 
 use super::super::tailwind::NativeTailwind;
-use super::super::{Native, NativeChecksum, NativeRun, NativeText};
+use super::super::{
+    Native, NativeChecksum, NativeEnvRequired, NativeEnvValue, NativeRun, NativeText,
+};
 use super::{BinaryInstaller, DownloadedTool, MAX_TOOL_TEXT_BYTES, ToolInstalled, ToolVersion};
 use crate::Result;
 use crate::fs_jobs::ReadMetadata;
@@ -57,8 +59,8 @@ impl TryFrom<(&Native, &str)> for DioxusInstaller {
             }
         }
         if platform == "android" {
-            native.env_required("ANDROID_HOME")?;
-            native.env_required("ANDROID_NDK_HOME")?;
+            NativeEnvRequired::try_from((native, "ANDROID_HOME"))?;
+            NativeEnvRequired::try_from((native, "ANDROID_NDK_HOME"))?;
             NativeText::try_from((
                 native,
                 OsStr::new("java"),
@@ -156,7 +158,7 @@ impl TryFrom<&Native> for TailwindInstaller {
             .unwrap_or_else(|_| "4.2.4".into());
         let mut binary = tailwind.configured();
         if binary.is_none()
-            && let Some(path_env) = native.env_get("PATH")
+            && let Some(path_env) = NativeEnvValue::from((native, "PATH")).0
         {
             for directory in env::split_paths(&path_env) {
                 let candidate = directory.join("tailwindcss");

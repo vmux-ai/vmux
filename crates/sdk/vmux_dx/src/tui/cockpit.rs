@@ -22,7 +22,7 @@ use crate::tui_render::{
 use crate::tui_theme::{ThemePreset, ThemeSurface};
 
 use super::inspect::{CockpitFacts, InspectCockpit, InspectOutcome, InspectParent};
-use super::preferences::DxThemePrefs;
+use super::preferences::{DxThemePrefs, SavedDxThemePrefs};
 use super::{
     CleanConfirming, CockpitActive, FailedDiagnostic, FlushSet, Hud, HudSession, InspectJob,
     PromptActive, TerminalIo, TuiSet,
@@ -86,7 +86,7 @@ fn start(
             };
             mode.theme = preset;
             hud.saved_theme = preset;
-            if let Err(error) = DxThemePrefs::new(&env.0).save(preset) {
+            if let Err(error) = SavedDxThemePrefs::try_from((DxThemePrefs::new(&env.0), preset)) {
                 commands.entity(entity).insert(CliOutcome(Err(format!(
                     "Failed to save TUI theme: {error}"
                 ))));
@@ -345,8 +345,8 @@ fn persist_theme(
         return;
     }
     hud.saved_theme = mode.theme;
-    let notice = match DxThemePrefs::new(&env.0).save(mode.theme) {
-        Ok(()) => None,
+    let notice = match SavedDxThemePrefs::try_from((DxThemePrefs::new(&env.0), mode.theme)) {
+        Ok(_) => None,
         Err(error) => Some(format!("Theme preview only (save failed: {error})")),
     };
     for mut status in &mut statuses {

@@ -11,7 +11,7 @@ use vmux_ui::components::skeleton::Skeleton;
 use super::state::{FileUi, use_file_ui_field};
 use files::ExplorerFilesSection;
 use outline::{ExplorerContextMenu, ExplorerOutlineSection, ExplorerPromptDialog};
-use rows::{StickySection, TreeFocus, TreeRows};
+use rows::{StickySection, TreeFocus, TreeFocusSchedule, TreeRows, TreeRowsReconcile};
 use search::{SearchState, SearchView};
 
 mod files;
@@ -43,9 +43,13 @@ pub fn ExplorerPanel(
         rows,
         generation: use_signal(|| 0u32),
     };
-    let focus_generation = use_signal(|| 0u32);
-    let files_sticky = StickySection::new();
-    let outline_sticky = StickySection::new();
+    let mut focus_generation = use_signal(|| 0u32);
+    let files_sticky = StickySection {
+        top: use_signal(|| 0usize),
+    };
+    let outline_sticky = StickySection {
+        top: use_signal(|| 0usize),
+    };
     let tree_focus = TreeFocus {
         key: use_signal(String::new),
     };
@@ -58,7 +62,8 @@ pub fn ExplorerPanel(
 
     use_effect(move || {
         if !visible() {
-            TreeFocus::cancel(focus_generation);
+            let id = focus_generation.peek().wrapping_add(1);
+            focus_generation.set(id);
         }
     });
 
@@ -67,7 +72,7 @@ pub fn ExplorerPanel(
     });
     use_effect(move || {
         if let Some(e) = tree_event.next() {
-            tree.reconcile(e.rows);
+            let () = From::from(TreeRowsReconcile(tree, e.rows));
         }
     });
     let focus_event = FileUi::current().use_value(|state| state.explorer.explorer_focus.as_ref());
@@ -79,7 +84,11 @@ pub fn ExplorerPanel(
         move |(path, reveal)| {
             if visible() {
                 tree_focus.at(path.clone());
-                TreeFocus::schedule(path, focus_generation, reveal);
+                let () = From::from(TreeFocusSchedule {
+                    path,
+                    generation: focus_generation,
+                    reveal,
+                });
             }
         },
     );

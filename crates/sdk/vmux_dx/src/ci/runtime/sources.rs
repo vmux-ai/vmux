@@ -83,8 +83,8 @@ pub(super) struct Configuration {
     workspace: String,
     pub(super) save: bool,
 }
-impl Configuration {
-    pub(super) fn direct(settings: &Settings, workspace: &str, snapshot: &str) -> Self {
+impl From<(&Settings, &str, &str)> for Configuration {
+    fn from((settings, workspace, snapshot): (&Settings, &str, &str)) -> Self {
         let target = settings
             .0
             .get("INPUT_TARGET")
@@ -111,6 +111,9 @@ impl Configuration {
             save: settings.0.get("INPUT_SAVE") == Some(OsStr::new("true")),
         }
     }
+}
+
+impl Configuration {
     pub(super) fn output(&self) -> String {
         format!(
             "prefix={}\nrestore-prefix={}\nkey={}\npaths<<VMUX_CACHE_PATHS\n{}\nVMUX_CACHE_PATHS\nsnapshot={}\ntarget={}\nreceipt={}\nworkspace={}\nsave={}\n",
@@ -225,13 +228,17 @@ impl Snapshot {
         }
         snapshot
     }
+}
 
-    pub(super) fn publication(&mut self, receipt: &Self, facts: &CapturedSources) {
+pub(super) struct PublishedSnapshot;
+
+impl From<(&mut Snapshot, &Snapshot, &CapturedSources)> for PublishedSnapshot {
+    fn from((snapshot, receipt, facts): (&mut Snapshot, &Snapshot, &CapturedSources)) -> Self {
         let changed = SourceTimestamp::now()
             .0
             .max(Snapshot::compiled(facts) + 1_000_000_000)
             .to_string();
-        for (name, file) in &mut self.files {
+        for (name, file) in &mut snapshot.files {
             file.mtime = match receipt.files.get(name) {
                 Some(previous) if previous.hash == file.hash && previous.mode == file.mode => {
                     previous.mtime.clone()
@@ -239,7 +246,7 @@ impl Snapshot {
                 _ => changed.clone(),
             };
         }
-        for (name, directory) in &mut self.directories {
+        for (name, directory) in &mut snapshot.directories {
             directory.mtime = match receipt.directories.get(name) {
                 Some(previous) if directory.hash.is_some() && previous.hash == directory.hash => {
                     previous.mtime.clone()
@@ -247,6 +254,7 @@ impl Snapshot {
                 _ => changed.clone(),
             };
         }
+        Self
     }
 }
 

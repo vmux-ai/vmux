@@ -9,6 +9,7 @@ use vmux_ui::ime::use_ime_guard;
 use vmux_ui::scroll::ScrollIntoView;
 
 use super::EditorFocus;
+use super::state::{FileUi, FileUiRevision};
 
 #[component]
 pub(super) fn VimStatus(label: String) -> Element {
@@ -32,7 +33,7 @@ pub(super) fn FindBar(
     total: u32,
     index: u32,
 ) -> Element {
-    let document_revision = super::state::FileUi::current().use_revision();
+    let document_revision = FileUiRevision::from(FileUi::current()).0;
     let document_revision = document_revision();
     let ime = use_ime_guard();
     let key_query = query.clone();

@@ -1,7 +1,7 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::editor::KeymapKind;
-use vmux_contract::event::{CompletionItem, KnowledgeLinkOpen};
+use vmux_contract::event::{CompletionItem, FileNoteEditDismissRequest, KnowledgeLinkOpen};
 use vmux_ui::hooks::{PressedKey, send};
 use vmux_ui::i18n::translate;
 
@@ -52,10 +52,7 @@ pub(super) fn WorkspaceNotePane(
     });
     let properties_open = (ws.cn.note_properties_open)();
     drop(blocks);
-    let blank_line_slot = ws
-        .cn
-        .note_cursor
-        .editing()
+    let blank_line_slot = (ws.cn.note_cursor.editing)()
         .then(|| BlankLineSlot::from((ws.cn.note_blocks.read().as_slice(), source_position.line)).0)
         .flatten();
     rsx! {
@@ -130,7 +127,7 @@ pub(super) fn WorkspaceNotePane(
                                 block.start_line <= source_position.line
                                     && source_position.line < block.end_line
                             });
-                        let editing = ws.cn.note_cursor.editing()
+                        let editing = (ws.cn.note_cursor.editing)()
                             && Some(index as u32) == active
                             && cursor_in_block;
                         let hide_duplicate_h1 =
@@ -173,7 +170,8 @@ pub(super) fn WorkspaceNotePane(
                     readonly: (ws.doc.read_only)(),
                     value: "{ws.typed}",
                     onmounted: move |event: Event<MountedData>| {
-                        ws.vp.dom.field_mounted(event.data());
+                        let mut field = ws.vp.dom.field;
+                        field.set(Some(event.data()));
                     },
                     class: "pointer-events-none absolute left-0 top-0 h-px w-px resize-none overflow-hidden border-0 bg-transparent p-0 opacity-0 outline-none",
                     autocomplete: "off",
@@ -221,7 +219,7 @@ pub(super) fn WorkspaceNotePane(
                         if event.key() == Key::Escape {
                             event.prevent_default();
                             if (ws.cn.keymap)() != KeymapKind::Vim {
-                                ws.cn.note_cursor.set_editing(false);
+                                let _ = send(&FileNoteEditDismissRequest);
                             }
                             if let Some(stroke) = PressedKey::new(&event.data()).stroke() {
                                 let _ = send(&stroke);

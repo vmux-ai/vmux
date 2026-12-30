@@ -13,7 +13,8 @@ use super::super::{
 };
 use super::hydrate::Receipt;
 use super::{
-    Configuration, FactsSlot, ListedSlot, NullSeparatedPaths, PrintSlot, Snapshot, SourceStep,
+    Configuration, FactsSlot, ListedSlot, NullSeparatedPaths, PrintSlot, PublishedSnapshot,
+    Snapshot, SourceStep,
 };
 use crate::Settings;
 use crate::ci::runtime::io::fs::{
@@ -102,7 +103,7 @@ fn checkpoint_start(
             }
         };
         if let Some(snapshot) = snapshot {
-            let configuration = Configuration::direct(step.settings, workspace, snapshot);
+            let configuration = Configuration::from((step.settings, workspace, snapshot));
             if !configuration.save {
                 let bytes = configuration.output().into_bytes();
                 commands.spawn(IoEmit::from((entity, &mut *seq, Print(bytes), PrintSlot)));
@@ -334,7 +335,7 @@ fn checkpoint_write(
             }
         };
         let mut snapshot = Snapshot::capture(facts);
-        snapshot.publication(&receipt, facts);
+        let _ = PublishedSnapshot::from((&mut snapshot, &receipt, facts));
         let bytes = match serde_json::to_vec(&snapshot) {
             Ok(value) => value,
             Err(error) => {

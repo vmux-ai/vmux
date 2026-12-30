@@ -39,7 +39,7 @@ pub struct EditorKeymap(pub KeymapKind);
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct KeymapConfig {
-    kind: KeymapKind,
+    pub(super) kind: KeymapKind,
     maps: Vec<KeyMapping>,
     leader: String,
 }
@@ -75,9 +75,5 @@ impl KeymapConfig {
             KeymapKind::Vscode => EditMode::Insert,
             KeymapKind::Vim => EditMode::Normal,
         }
-    }
-
-    pub(super) fn kind(&self) -> KeymapKind {
-        self.kind
     }
 }

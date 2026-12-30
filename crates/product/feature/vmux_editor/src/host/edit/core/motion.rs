@@ -1,8 +1,7 @@
 use super::marks::JumpPushed;
+use super::search::NextSearchMatch;
 use super::*;
-use crate::edit::motion::{
-    CharMatch, FirstNonBlank, MotionTarget, NormalCursorTarget, WordPrevTarget,
-};
+use crate::edit::motion::{CharMatch, MotionTarget};
 use crate::fold::SteppedLine;
 use crate::host::editing::document::{
     CaretMoved, CaretSelected, ModeChanged, SelectionSwapped, VerticalForgotten,
@@ -16,6 +15,21 @@ impl<'w> From<&EditCoreReadOnlyItem<'w, '_>> for MotionResolver<'w> {
             rows: core.viewport.rows,
             top_row: core.viewport.top_row,
         }
+    }
+}
+
+pub(super) struct MotionStep(pub(super) usize);
+
+impl From<(&EditCoreReadOnlyItem<'_, '_>, usize, Motion)> for MotionStep {
+    fn from((core, from, motion): (&EditCoreReadOnlyItem<'_, '_>, usize, Motion)) -> Self {
+        Self(match motion {
+            Motion::SearchNext { reverse } => NextSearchMatch::from((core, from, reverse))
+                .0
+                .unwrap_or(from),
+            _ => MotionTarget::from((&MotionResolver::from(core), from, motion))
+                .0
+                .unwrap_or(from),
+        })
     }
 }
 
@@ -36,7 +50,7 @@ impl From<(&EditCoreReadOnlyItem<'_, '_>, usize, Motion, usize)> for ResolvedMot
             Motion::SearchNext { reverse } => {
                 let mut at = from;
                 for _ in 0..count {
-                    let Some(next) = core.search_step(at, reverse) else {
+                    let Some(next) = NextSearchMatch::from((core, at, reverse)).0 else {
                         return Self(None);
                     };
                     at = next;
@@ -46,7 +60,7 @@ impl From<(&EditCoreReadOnlyItem<'_, '_>, usize, Motion, usize)> for ResolvedMot
             _ => {
                 let mut at = from;
                 for _ in 0..count {
-                    let next = core.resolve_motion(at, motion);
+                    let next = MotionStep::from((core, at, motion)).0;
                     if next == at {
                         break;
                     }
@@ -54,44 +68,6 @@ impl From<(&EditCoreReadOnlyItem<'_, '_>, usize, Motion, usize)> for ResolvedMot
                 }
                 Self(Some(at))
             }
-        }
-    }
-}
-
-impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
-    pub(super) fn resolve_motion(&self, from: usize, motion: Motion) -> usize {
-        match motion {
-            Motion::SearchNext { reverse } => self.search_step(from, reverse).unwrap_or(from),
-            _ => MotionTarget::from((&MotionResolver::from(self), from, motion))
-                .0
-                .unwrap_or(from),
-        }
-    }
-
-    pub(super) fn normal_cursor_target(&self, at: usize) -> usize {
-        NormalCursorTarget::from((self.buffer, at)).0
-    }
-
-    pub(super) fn first_non_blank(&self, from: usize) -> usize {
-        FirstNonBlank::from((self.buffer, from)).0
-    }
-
-    pub(super) fn word_prev(&self, from: usize, big: bool) -> usize {
-        WordPrevTarget::from((self.buffer, from, big)).0
-    }
-
-    pub fn autoscroll(&self, top: u32, rows: u16) -> Option<u32> {
-        if rows == 0 {
-            return None;
-        }
-        let BufferCoords(line, _) = (self.buffer, self.primary().head).into();
-        let line = line as u32;
-        if line < top {
-            Some(line)
-        } else if line >= top + rows as u32 {
-            Some(line + 1 - rows as u32)
-        } else {
-            None
         }
     }
 }
@@ -108,12 +84,14 @@ impl From<(&mut EditCoreItem<'_, '_>, usize, Motion)> for NavigationTarget {
             _ => None,
         };
         let Some(delta) = delta else {
-            core.memory().preferred_vertical_col = None;
-            return Self(core.resolve_motion(from, motion));
+            let slot = CaretMemoryIndex::from(&mut *core.carets).0;
+            core.carets.memory[slot].preferred_vertical_col = None;
+            let view = EditCoreReadOnlyItem::from(&*core);
+            return Self(MotionStep::from((&view, from, motion)).0);
         };
         let BufferCoords(_, current_col) = (&core.buffer, from).into();
-        let preferred_col = *core
-            .memory()
+        let slot = CaretMemoryIndex::from(&mut *core.carets).0;
+        let preferred_col = *core.carets.memory[slot]
             .preferred_vertical_col
             .get_or_insert(current_col);
         let BufferCoords(line, _) = (&core.buffer, from).into();
@@ -124,57 +102,65 @@ impl From<(&mut EditCoreItem<'_, '_>, usize, Motion)> for NavigationTarget {
 
 impl From<&mut EditCoreItem<'_, '_>> for VerticalForgotten {
     fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
-        core.memory().preferred_vertical_col = None;
+        let slot = CaretMemoryIndex::from(&mut *core.carets).0;
+        core.carets.memory[slot].preferred_vertical_col = None;
         Self
     }
 }
 
 impl From<(&mut EditCoreItem<'_, '_>, Motion)> for CaretMoved {
     fn from((core, m): (&mut EditCoreItem<'_, '_>, Motion)) -> Self {
-        core.break_group();
-        core.memory().replaced.clear();
+        core.transaction.last_group = None;
+        let slot = CaretMemoryIndex::from(&mut *core.carets).0;
+        core.carets.memory[slot].replaced.clear();
         if bool::from(m) {
             let _ = JumpPushed::from(&mut *core);
         }
-        let selection = core.primary();
+        let selection = PrimarySelection::from(&*core.carets).0;
         let collapse_selection = !core.mode.value.is_visual() && !selection.is_empty();
         let h = if collapse_selection {
-            core.memory().preferred_vertical_col = None;
+            let slot = CaretMemoryIndex::from(&mut *core.carets).0;
+            core.carets.memory[slot].preferred_vertical_col = None;
             match Option::<bool>::from(m) {
                 Some(true) => selection.range().start,
                 Some(false) => selection.range().end,
-                None => core.resolve_motion(selection.head, m),
+                None => {
+                    let view = EditCoreReadOnlyItem::from(&*core);
+                    MotionStep::from((&view, selection.head, m)).0
+                }
             }
         } else {
             NavigationTarget::from((&mut *core, selection.head, m)).0
         };
         if core.mode.value.is_visual() {
-            core.set_head(h);
+            let _ = CaretHeadSet::from((core, h));
         } else {
-            core.place_caret(h);
+            let _ = CaretPlaced::from((core, h));
         }
-        Self((false, None))
+        Self(false)
     }
 }
 
 impl From<(&mut EditCoreItem<'_, '_>, Motion)> for CaretSelected {
     fn from((core, m): (&mut EditCoreItem<'_, '_>, Motion)) -> Self {
-        core.break_group();
-        let head = core.primary().head;
+        core.transaction.last_group = None;
+        let head = PrimarySelection::from(&*core.carets).0.head;
         let h = NavigationTarget::from((&mut *core, head, m)).0;
-        core.set_head(h);
+        let _ = CaretHeadSet::from((core, h));
         Self(false)
     }
 }
 
 impl From<(&mut EditCoreItem<'_, '_>, EditMode)> for ModeChanged {
     fn from((core, m): (&mut EditCoreItem<'_, '_>, EditMode)) -> Self {
-        core.break_group();
-        core.memory().replaced.clear();
+        core.transaction.last_group = None;
+        let slot = CaretMemoryIndex::from(&mut *core.carets).0;
+        core.carets.memory[slot].replaced.clear();
         core.mode.value = m;
         if m == EditMode::Normal {
             core.carets.block_insert = None;
-            core.set_caret(core.primary().head);
+            let head = PrimarySelection::from(&*core.carets).0.head;
+            let _ = CaretSet::from((core, head));
         }
         Self(false)
     }
@@ -182,11 +168,14 @@ impl From<(&mut EditCoreItem<'_, '_>, EditMode)> for ModeChanged {
 
 impl From<&mut EditCoreItem<'_, '_>> for SelectionSwapped {
     fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
-        let sel = core.primary();
-        core.set_active(Selection {
-            anchor: sel.head,
-            head: sel.anchor,
-        });
+        let sel = PrimarySelection::from(&*core.carets).0;
+        let _ = ActiveSelectionSet::from((
+            &mut *core.carets,
+            Selection {
+                anchor: sel.head,
+                head: sel.anchor,
+            },
+        ));
         Self(false)
     }
 }

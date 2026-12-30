@@ -7,8 +7,12 @@ use vmux_path::AtomicFile;
 
 use super::super::keychain::{Keychain, KeychainSetup};
 use super::super::release::WorkspaceRelease;
-use super::super::{Native, NativeCopy, NativeOutput, NativeRun};
+use super::super::{
+    Native, NativeCopy, NativeEnvPresent, NativeEnvRequired, NativeEnvValue, NativeOutput,
+    NativeRun,
+};
 use crate::Result;
+use crate::environment::Environment;
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDir, CreateDirAll};
 use crate::product::ProductMetadata;
@@ -23,31 +27,32 @@ impl TryFrom<(&Native, &Path, &str)> for IosSigning {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, stage, mobile_id): (&Native, &Path, &str)) -> Result<Self> {
-        let team = native
-            .env_required("APPLE_TEAM_ID")?
+        let team = NativeEnvRequired::try_from((native, "APPLE_TEAM_ID"))?
+            .0
             .to_string_lossy()
             .into_owned();
         if !team.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err("Invalid Apple team identifier".into());
         }
-        let identity = native.env_required("APPLE_IOS_SIGNING_IDENTITY")?;
-        let provisioning = native.env_required("APPLE_IOS_PROVISIONING_PROFILE")?;
+        let identity = NativeEnvRequired::try_from((native, "APPLE_IOS_SIGNING_IDENTITY"))?.0;
+        let provisioning =
+            NativeEnvRequired::try_from((native, "APPLE_IOS_PROVISIONING_PROFILE"))?.0;
         native.env_set("APPLE_SIGNING_IDENTITY", identity);
         native.env_set("VMUX_BUILD_PROFILE", "release");
-        let snapshot = native.env_snapshot();
+        let snapshot = Environment::from(native);
         let mut keychain = Keychain::try_from((native.checkout.root.as_path(), &snapshot))?;
-        if native.env_present("APPLE_IOS_CERTIFICATE")
-            || native.env_present("APPLE_IOS_CERTIFICATE_PASSWORD")
+        if NativeEnvPresent::from((native, "APPLE_IOS_CERTIFICATE")).0
+            || NativeEnvPresent::from((native, "APPLE_IOS_CERTIFICATE_PASSWORD")).0
         {
             native.env_set(
                 "APPLE_CERTIFICATE",
-                native.env_required("APPLE_IOS_CERTIFICATE")?,
+                NativeEnvRequired::try_from((native, "APPLE_IOS_CERTIFICATE"))?.0,
             );
             native.env_set(
                 "APPLE_CERTIFICATE_PASSWORD",
-                native.env_required("APPLE_IOS_CERTIFICATE_PASSWORD")?,
+                NativeEnvRequired::try_from((native, "APPLE_IOS_CERTIFICATE_PASSWORD"))?.0,
             );
-            let updated_env = native.env_snapshot();
+            let updated_env = Environment::from(native);
             let path = KeychainSetup::try_from((
                 native.checkout.root.as_path(),
                 &updated_env,
@@ -155,8 +160,8 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &ProductMetadata, &str)> for IosPack
         ])
         .arg(&entitlements)
         .arg("--sign")
-        .arg(native.env_required("APPLE_IOS_SIGNING_IDENTITY")?);
-        if let Some(path) = native.env_get("CODESIGN_KEYCHAIN") {
+        .arg(NativeEnvRequired::try_from((native, "APPLE_IOS_SIGNING_IDENTITY"))?.0);
+        if let Some(path) = NativeEnvValue::from((native, "CODESIGN_KEYCHAIN")).0 {
             sign.arg("--keychain").arg(path);
         }
         sign.arg(app);

@@ -7,6 +7,7 @@ use vmux_ecs::OperationBundle;
 use super::Fixture;
 use crate::debug::jobs::AcquiredLock;
 use crate::steps::*;
+use crate::target_lock::TryTargetLock;
 use crate::*;
 
 #[test]
@@ -150,8 +151,9 @@ fn acquired_lease_transfers_to_the_root_without_losing_exclusion() {
         .unwrap()
         .clone();
     assert!(
-        TargetLock::try_acquire(&checkout.root, &checkout.target)
+        TryTargetLock::try_from((checkout.root.as_path(), checkout.target.as_path()))
             .unwrap()
+            .0
             .is_none()
     );
     fixture
@@ -160,8 +162,9 @@ fn acquired_lease_transfers_to_the_root_without_losing_exclusion() {
         .entity_mut(fixture.operation)
         .remove::<Lease>();
     assert!(
-        TargetLock::try_acquire(&checkout.root, &checkout.target)
+        TryTargetLock::try_from((checkout.root.as_path(), checkout.target.as_path()))
             .unwrap()
+            .0
             .is_some()
     );
 }
@@ -228,8 +231,9 @@ fn discarded_acquired_lease_releases_exclusion_after_the_request_drains() {
                 .is_none()
         );
         assert!(
-            TargetLock::try_acquire(&checkout.root, &checkout.target)
+            TryTargetLock::try_from((checkout.root.as_path(), checkout.target.as_path()))
                 .unwrap()
+                .0
                 .is_some()
         );
     }
@@ -284,8 +288,9 @@ fn discarded_unconsumed_lock_receipts_release_exclusion_after_completion() {
                 .is_none()
         );
         assert!(
-            TargetLock::try_acquire(&checkout.root, &checkout.target)
+            TryTargetLock::try_from((checkout.root.as_path(), checkout.target.as_path()))
                 .unwrap()
+                .0
                 .is_some()
         );
     }

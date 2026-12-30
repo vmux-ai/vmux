@@ -1,16 +1,19 @@
 use super::history::CheckpointRecorded;
 use super::*;
+use crate::edit::motion::FirstNonBlank;
 use crate::edit::register::{RegisterDelete, RegisterYank};
 use crate::host::editing::document::{DocumentReshaped, LinesDeleted};
 use crate::shape::{BufferShape, ReindentedText};
 
-impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
-    pub(super) fn line_indent(&self, line: usize) -> String {
-        let base = LineStart::from((self.buffer, line)).0;
-        let llen = LineLength::from((self.buffer, line)).0;
+pub(super) struct LineIndent(pub(super) String);
+
+impl From<(&TextBuffer, usize)> for LineIndent {
+    fn from((buffer, line): (&TextBuffer, usize)) -> Self {
+        let base = LineStart::from((buffer, line)).0;
+        let llen = LineLength::from((buffer, line)).0;
         let mut out = String::new();
         for i in 0..llen {
-            let Some(ch) = CharAt::from((&self.buffer.rope, base + i)).0 else {
+            let Some(ch) = CharAt::from((&buffer.rope, base + i)).0 else {
                 break;
             };
             if ch == ' ' || ch == '\t' {
@@ -19,82 +22,102 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                 break;
             }
         }
-        out
+        Self(out)
     }
+}
 
-    pub(super) fn outdent_width(&self, line: usize) -> usize {
-        let base = LineStart::from((self.buffer, line)).0;
-        let llen = LineLength::from((self.buffer, line)).0;
+struct OutdentWidth(usize);
+
+impl From<(&TextBuffer, usize)> for OutdentWidth {
+    fn from((buffer, line): (&TextBuffer, usize)) -> Self {
+        let base = LineStart::from((buffer, line)).0;
+        let llen = LineLength::from((buffer, line)).0;
         if llen == 0 {
-            return 0;
+            return Self(0);
         }
-        if CharAt::from((&self.buffer.rope, base)).0 == Some('\t') {
-            return 1;
+        if CharAt::from((&buffer.rope, base)).0 == Some('\t') {
+            return Self(1);
         }
         let mut n = 0;
-        while n < llen.min(4) && CharAt::from((&self.buffer.rope, base + n)).0 == Some(' ') {
+        while n < llen.min(4) && CharAt::from((&buffer.rope, base + n)).0 == Some(' ') {
             n += 1;
         }
-        n
+        Self(n)
     }
+}
 
-    pub(super) fn expand_linewise(&self, r: Range<usize>) -> Range<usize> {
-        let BufferCoords(l0, _) = (self.buffer, r.start).into();
-        let BufferCoords(l1, _) = (self.buffer, r.end.max(r.start)).into();
-        let start = LineStart::from((self.buffer, l0)).0;
-        let end = if l1 + 1 < LineCount::from(&self.buffer.rope).0 {
-            LineStart::from((self.buffer, l1 + 1)).0
+pub(super) struct LinewiseRange(pub(super) Range<usize>);
+
+impl From<(&TextBuffer, Range<usize>)> for LinewiseRange {
+    fn from((buffer, r): (&TextBuffer, Range<usize>)) -> Self {
+        let BufferCoords(l0, _) = (buffer, r.start).into();
+        let BufferCoords(l1, _) = (buffer, r.end.max(r.start)).into();
+        let start = LineStart::from((buffer, l0)).0;
+        let end = if l1 + 1 < LineCount::from(&buffer.rope).0 {
+            LineStart::from((buffer, l1 + 1)).0
         } else {
-            CharLen::from(&self.buffer.rope).0
+            CharLen::from(&buffer.rope).0
         };
-        start..end
+        Self(start..end)
     }
+}
 
-    pub fn block_rows(&self) -> Vec<Range<usize>> {
-        let sel = self.primary();
-        let BufferCoords(l0, c0) = (self.buffer, sel.anchor).into();
-        let BufferCoords(l1, c1) = (self.buffer, sel.head).into();
+pub(super) struct BlockRows(pub(super) Vec<Range<usize>>);
+
+impl From<(&TextBuffer, &Carets)> for BlockRows {
+    fn from((buffer, carets): (&TextBuffer, &Carets)) -> Self {
+        let sel = PrimarySelection::from(carets).0;
+        let BufferCoords(l0, c0) = (buffer, sel.anchor).into();
+        let BufferCoords(l1, c1) = (buffer, sel.head).into();
         let (first, last) = (l0.min(l1), l0.max(l1));
         let (left, right) = (c0.min(c1), c0.max(c1) + 1);
-        (first..=last)
-            .map(|line| {
-                let base = LineStart::from((self.buffer, line)).0;
-                let len = LineLength::from((self.buffer, line)).0;
-                let start = base + left.min(len);
-                let end = base + right.min(len);
-                start..end.max(start)
-            })
-            .collect()
+        Self(
+            (first..=last)
+                .map(|line| {
+                    let base = LineStart::from((buffer, line)).0;
+                    let len = LineLength::from((buffer, line)).0;
+                    let start = base + left.min(len);
+                    let end = base + right.min(len);
+                    start..end.max(start)
+                })
+                .collect(),
+        )
     }
+}
 
-    pub(super) fn ex_range(&self, range: ExRange) -> Range<usize> {
-        match range {
+pub(super) struct ResolvedExRange(pub(super) Range<usize>);
+
+impl From<(&TextBuffer, &Carets, ExRange)> for ResolvedExRange {
+    fn from((buffer, carets, range): (&TextBuffer, &Carets, ExRange)) -> Self {
+        Self(match range {
             ExRange::CurrentLine => {
-                let at = self.primary().head;
-                self.expand_linewise(at..at)
+                let at = PrimarySelection::from(carets).0.head;
+                LinewiseRange::from((buffer, at..at)).0
             }
-            ExRange::WholeFile => 0..CharLen::from(&self.buffer.rope).0,
-            ExRange::Selection => self.expand_linewise(self.primary().range()),
+            ExRange::WholeFile => 0..CharLen::from(&buffer.rope).0,
+            ExRange::Selection => {
+                LinewiseRange::from((buffer, PrimarySelection::from(carets).0.range())).0
+            }
             ExRange::Lines(first, last) => {
-                let total = LineCount::from(&self.buffer.rope).0.saturating_sub(1);
+                let total = LineCount::from(&buffer.rope).0.saturating_sub(1);
                 let (first, last) = (first.min(total), last.min(total));
                 let (first, last) = (first.min(last), first.max(last));
-                let start = LineStart::from((self.buffer, first)).0;
-                let end = if last + 1 < LineCount::from(&self.buffer.rope).0 {
-                    LineStart::from((self.buffer, last + 1)).0
+                let start = LineStart::from((buffer, first)).0;
+                let end = if last + 1 < LineCount::from(&buffer.rope).0 {
+                    LineStart::from((buffer, last + 1)).0
                 } else {
-                    CharLen::from(&self.buffer.rope).0
+                    CharLen::from(&buffer.rope).0
                 };
                 start..end
             }
-        }
+        })
     }
 }
 
 impl From<(&mut EditCoreItem<'_, '_>, ExRange)> for LinesDeleted {
     fn from((core, range): (&mut EditCoreItem<'_, '_>, ExRange)) -> Self {
         let mut text_changed = false;
-        let span = core.ex_range(range);
+        let span = ResolvedExRange::from((&*core.buffer, &*core.carets, range)).0;
         if span.start < span.end {
             let text = RopeSlice::from((&core.buffer.rope, span.clone())).to_string();
             let _ = RegisterDelete::from((
@@ -106,9 +129,10 @@ impl From<(&mut EditCoreItem<'_, '_>, ExRange)> for LinesDeleted {
                 },
             ));
             let _ = CheckpointRecorded::from((&mut *core, Group::Other));
-            core.buf_remove(span.clone());
+            let _ = BufferRemoved::from((&mut *core, span.clone()));
             let at = span.start.min(CharLen::from(&core.buffer.rope).0);
-            core.set_caret(core.first_non_blank(at));
+            let target = FirstNonBlank::from((&*core.buffer, at)).0;
+            let _ = CaretSet::from((&mut *core, target));
             text_changed = true;
         }
         Self(text_changed)
@@ -118,7 +142,7 @@ impl From<(&mut EditCoreItem<'_, '_>, ExRange)> for LinesDeleted {
 impl From<(&mut EditCoreItem<'_, '_>, ExRange)> for EditOutcome {
     fn from((core, range): (&mut EditCoreItem<'_, '_>, ExRange)) -> Self {
         let mut yank = None;
-        let span = core.ex_range(range);
+        let span = ResolvedExRange::from((&*core.buffer, &*core.carets, range)).0;
         if span.start < span.end {
             let text = RopeSlice::from((&core.buffer.rope, span)).to_string();
             let value = RegisterValue {
@@ -143,13 +167,17 @@ impl From<(&mut EditCoreItem<'_, '_>, BufferShape)> for DocumentReshaped {
         if out == source {
             return Self(false);
         }
-        let line = core.cursor_pos().line as usize;
+        let line = CaretCursorPos::from((&*core.buffer, PrimarySelection::from(&*core.carets).0))
+            .0
+            .line as usize;
         let _ = CheckpointRecorded::from((&mut *core, Group::Other));
-        core.buf_remove(0..CharLen::from(&core.buffer.rope).0);
-        core.buf_insert(0, &out);
+        let len = CharLen::from(&core.buffer.rope).0;
+        let _ = BufferRemoved::from((&mut *core, 0..len));
+        let _ = BufferInserted::from((&mut *core, 0, out.as_str()));
         let line = line.min(LineCount::from(&core.buffer.rope).0.saturating_sub(1));
         let at = LineStart::from((&core.buffer, line)).0;
-        core.set_caret(core.first_non_blank(at));
+        let target = FirstNonBlank::from((&*core.buffer, at)).0;
+        let _ = CaretSet::from((&mut *core, target));
         Self(true)
     }
 }
@@ -158,7 +186,7 @@ pub(super) struct LineShift(pub(super) (bool, Option<RegisterValue>));
 
 impl From<(&mut EditCoreItem<'_, '_>, Operator, Range<usize>)> for LineShift {
     fn from((core, operator, range): (&mut EditCoreItem<'_, '_>, Operator, Range<usize>)) -> Self {
-        let range = core.expand_linewise(range);
+        let range = LinewiseRange::from((&*core.buffer, range)).0;
         let BufferCoords(l0, _) = (&core.buffer, range.start).into();
         let BufferCoords(l1, _) =
             (&core.buffer, range.end.saturating_sub(1).max(range.start)).into();
@@ -169,16 +197,17 @@ impl From<(&mut EditCoreItem<'_, '_>, Operator, Range<usize>)> for LineShift {
                 if LineLength::from((&core.buffer, line)).0 == 0 {
                     continue;
                 }
-                core.buf_insert(base, "\t");
+                let _ = BufferInserted::from((&mut *core, base, "\t"));
             } else {
-                let width = core.outdent_width(line);
+                let width = OutdentWidth::from((&*core.buffer, line)).0;
                 if width > 0 {
-                    core.buf_remove(base..base + width);
+                    let _ = BufferRemoved::from((&mut *core, base..base + width));
                 }
             }
         }
-        let caret = core.first_non_blank(LineStart::from((&core.buffer, l0)).0);
-        core.set_caret(caret);
+        let start = LineStart::from((&core.buffer, l0)).0;
+        let caret = FirstNonBlank::from((&*core.buffer, start)).0;
+        let _ = CaretSet::from((&mut *core, caret));
         Self((true, None))
     }
 }

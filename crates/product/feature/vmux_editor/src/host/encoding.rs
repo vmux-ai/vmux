@@ -1,5 +1,4 @@
 use std::fmt;
-use std::path::Path;
 use std::str;
 
 use bevy_app::prelude::{App, Plugin};
@@ -14,7 +13,6 @@ use crate::host::editor::{EditReadOnly, EditorBundle, FileView};
 use crate::host::file_lifecycle::{FileBuffer, FileLoadTask, ForcedEncoding};
 use crate::host::status::FileInitialMetaSent;
 use crate::lsp::manager::LintRan;
-use crate::platform::BoundedRegularFile;
 
 pub(super) struct EncodingPlugin;
 
@@ -89,11 +87,6 @@ impl DecodedText {
     const BOM_UTF8: [u8; 3] = [0xEF, 0xBB, 0xBF];
     const BOM_UTF16LE: [u8; 2] = [0xFF, 0xFE];
     const BOM_UTF16BE: [u8; 2] = [0xFE, 0xFF];
-
-    pub fn read(path: &Path) -> Option<Self> {
-        let file = BoundedRegularFile::try_from((path, 10 * 1024 * 1024)).ok()?;
-        Self::try_from(file.0?.as_slice()).ok()
-    }
 
     pub fn forced(bytes: &[u8], encoding: FileEncoding) -> Self {
         let bom: &[u8] = match encoding {

@@ -11,6 +11,7 @@ use vmux_git::DiffSource;
 use super::document::Edited;
 use super::{document, effects, input};
 use crate::host::edit::buffer::BufferCoords;
+use crate::host::edit::core::{CaretCursorPos, PrimarySelection};
 use crate::host::edit::highlight_cache::HighlightInvalidated;
 use crate::host::editor::{Edit, FileView};
 use crate::host::explorer::{ExplorerState, OutlineRows};
@@ -80,7 +81,11 @@ fn project(
     let mut fold_changed = false;
     let top_before = vp.top_row;
     if text_changed {
-        let line = BufferCoords::from((&edit.core.buffer, edit.core.primary().head)).0;
+        let line = BufferCoords::from((
+            &edit.core.buffer,
+            PrimarySelection::from(&*edit.core.carets).0.head,
+        ))
+        .0;
         let _ = HighlightInvalidated::from((&mut *edit.hl, line.saturating_sub(1)));
     }
     if let Some(value) = event.outcome.yank.as_ref()
@@ -98,7 +103,12 @@ fn project(
     }
     {
         let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
-        let caret_line = edit.core.cursor_pos().line;
+        let caret_line = CaretCursorPos::from((
+            &*edit.core.buffer,
+            PrimarySelection::from(&*edit.core.carets).0,
+        ))
+        .0
+        .line;
         if LineHidden::from((&FoldView::from((&*edit.folds, total)), caret_line)).0 {
             let _ = FoldRevealed::from((&mut *edit.folds, caret_line));
             edit.sync_fold_view();

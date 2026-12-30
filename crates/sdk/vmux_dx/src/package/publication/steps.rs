@@ -1,4 +1,5 @@
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -260,7 +261,7 @@ fn rollback(
                 }
             }
             State::RestoreFailed => {
-                request.staging.retention().store(true, Ordering::Release);
+                Arc::<AtomicBool>::from(request.staging.as_ref()).store(true, Ordering::Release);
                 eprintln!(
                     "Artifact restore failed at {}; retained {}",
                     backup
@@ -288,7 +289,7 @@ fn rollback(
                 wake.0.wake_by_ref();
             }
             State::Removing => {
-                request.staging.retention().store(true, Ordering::Release);
+                Arc::<AtomicBool>::from(request.staging.as_ref()).store(true, Ordering::Release);
                 eprintln!(
                     "Artifact rollback failed at {}; retained {}",
                     destination.0.display(),

@@ -29,9 +29,10 @@ pub(super) fn FileStatusInfo(
         FileLineEnding::Crlf => "CRLF",
         FileLineEnding::Lf => "LF",
     };
-    let shows_caret = scope.shows_anything()
+    let shows_caret = scope.mode == Mode::Text
         && !(scope.mode == Mode::Text && scope.view == FileViewMode::Diff && scope.has_diff);
-    let shows_indent = shows_caret && !scope.reading_note();
+    let shows_indent = shows_caret
+        && !(scope.mode == Mode::Text && scope.view == FileViewMode::Note && scope.markdown);
     let indent_label = translate_with(
         match indent.spaces {
             true => "editor-status-spaces",
@@ -108,29 +109,10 @@ pub(super) fn EncodingRecovery() -> Element {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct FileStatusScope {
-    mode: Mode,
-    view: FileViewMode,
-    markdown: bool,
-    has_diff: bool,
-}
-
-impl FileStatusScope {
-    pub(super) fn new(mode: Mode, view: FileViewMode, markdown: bool, has_diff: bool) -> Self {
-        Self {
-            mode,
-            view,
-            markdown,
-            has_diff,
-        }
-    }
-
-    pub(super) fn reading_note(self) -> bool {
-        self.mode == Mode::Text && self.view == FileViewMode::Note && self.markdown
-    }
-
-    pub(super) fn shows_anything(self) -> bool {
-        self.mode == Mode::Text
-    }
+    pub(super) mode: Mode,
+    pub(super) view: FileViewMode,
+    pub(super) markdown: bool,
+    pub(super) has_diff: bool,
 }
 
 #[cfg(test)]
@@ -183,7 +165,7 @@ mod tests {
             };
             let html = render_status(scope);
 
-            assert!(!scope.shows_anything());
+            assert!(scope.mode != Mode::Text);
             assert!(!html.contains(&goto_title));
             assert!(!html.contains(&indent_title));
         }
@@ -194,7 +176,7 @@ mod tests {
         let scope = FileStatusScope::text(FileViewMode::Editor, false, false);
         let html = render_status(scope);
 
-        assert!(scope.shows_anything());
+        assert!(scope.mode == Mode::Text);
         assert!(html.contains(&translate("editor-status-goto-title")));
         assert!(html.contains(&translate("editor-status-indent-title")));
     }
@@ -221,7 +203,7 @@ mod tests {
         let scope = FileStatusScope::text(FileViewMode::Diff, false, true);
         let html = render_status(scope);
 
-        assert!(scope.shows_anything());
+        assert!(scope.mode == Mode::Text);
         assert!(!html.contains(&goto_title));
         assert!(!html.contains(&indent_title));
         assert!(

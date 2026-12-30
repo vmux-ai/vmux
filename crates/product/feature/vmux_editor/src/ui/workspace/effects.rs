@@ -10,10 +10,11 @@ use vmux_ui::scroll::ScrollIntoView;
 use super::model::WorkspaceState;
 use super::{Mode, NoteCursorActivation};
 use crate::ui::SCROLL_ID;
-use crate::ui::dom::ScrolledLineHeight;
+use crate::ui::dom::{CenterRow, ScrolledLineHeight};
 use crate::ui::explorer::{SEARCH_INPUT_ID, SidebarView};
 use crate::ui::input::EditorFocus;
-use crate::ui::note::NoteCursor;
+use crate::ui::note::{NoteActivate, NoteBlockIndex, NoteReveal};
+use crate::ui::outline_navigation::OutlineFollow;
 use crate::ui::state::{FileUi, use_file_ui_field};
 use crate::ui::text_geometry::GutterWidth;
 
@@ -43,7 +44,7 @@ fn use_focus_effects(ws: WorkspaceState) {
             .iter()
             .find(|line| line.row <= row && row < line.row + u32::from(line.rows))
         {
-            ws.outline_navigation.follow(line.line_no);
+            let () = From::from(OutlineFollow(ws.outline_navigation, line.line_no));
         }
     });
 
@@ -102,7 +103,7 @@ fn use_cursor_effects(ws: WorkspaceState) {
                 needs_rows: ws.vp.viewport_state.peek().is_none(),
             });
             hover_diag.set(None);
-            ws.cn.note_cursor.reset();
+            let _ = send(&FileNoteEditDismissRequest);
             note_dragging.set(false);
             editor_dragging.set(false);
             editor_drag_origin.set(None);
@@ -126,18 +127,26 @@ fn use_cursor_effects(ws: WorkspaceState) {
             let note_mode =
                 *ws.doc.file_view_mode.peek() == FileViewMode::Note && *ws.doc.is_markdown.peek();
             if note_mode {
-                let active = NoteCursor::block_index_for_line(
+                let active = NoteBlockIndex::from((
                     ws.cn.note_blocks.peek().as_slice(),
                     c.source_primary.line,
-                );
+                ))
+                .0;
                 if *ws.cn.keymap.peek() == KeymapKind::Vim
-                    && !ws.cn.note_cursor.editing()
+                    && !(ws.cn.note_cursor.editing)()
                     && let Some(index) = active
                 {
-                    ws.cn.note_cursor.activate(index, c.source_primary.line);
+                    let () = From::from(NoteActivate {
+                        block_index: index,
+                        line: c.source_primary.line,
+                        center: false,
+                    });
                 }
                 if moved && let Some(index) = active {
-                    ws.cn.note_cursor.reveal(index, c.source_primary.line);
+                    let () = From::from(NoteReveal {
+                        block_index: index,
+                        line: c.source_primary.line,
+                    });
                 }
             }
             if moved && !note_mode {
@@ -182,26 +191,32 @@ fn use_view_mode_effects(ws: WorkspaceState) {
                 return;
             }
             if event.mode != FileViewMode::Note {
-                ws.cn.note_cursor.set_editing(false);
+                let _ = send(&FileNoteEditDismissRequest);
             }
             match event.mode {
                 FileViewMode::Note if (ws.doc.is_markdown)() => {
                     let line = (ws.cn.source_cursor)().line;
                     if let Some(index) =
-                        NoteCursor::block_index_for_line(ws.cn.note_blocks.read().as_slice(), line)
+                        NoteBlockIndex::from((ws.cn.note_blocks.read().as_slice(), line)).0
                     {
-                        ws.cn.note_cursor.activate_centered(index, line);
+                        let () = From::from(NoteActivate {
+                            block_index: index,
+                            line,
+                            center: true,
+                        });
                     }
-                    if ws.cn.note_cursor.editing() {
+                    if (ws.cn.note_cursor.editing)() {
                         EditorFocus::FILE.request();
                     } else {
                         EditorFocus::CONTAINER.request();
                     }
                 }
                 FileViewMode::Editor => {
-                    ws.vp
-                        .dom
-                        .center_row((ws.cn.cursor)().row, (ws.vp.cell_dims)().height);
+                    let () = From::from(CenterRow {
+                        dom: ws.vp.dom,
+                        row: (ws.cn.cursor)().row,
+                        char_height: (ws.vp.cell_dims)().height,
+                    });
                     EditorFocus::FILE.request();
                 }
                 FileViewMode::Note | FileViewMode::Form | FileViewMode::Diff => {
@@ -227,14 +242,18 @@ fn use_note_effects(ws: WorkspaceState) {
             {
                 let line = (ws.cn.source_cursor)().line;
                 if let Some(index) =
-                    NoteCursor::block_index_for_line(ws.cn.note_blocks.read().as_slice(), line)
+                    NoteBlockIndex::from((ws.cn.note_blocks.read().as_slice(), line)).0
                 {
-                    ws.cn.note_cursor.activate_centered(index, line);
+                    let () = From::from(NoteActivate {
+                        block_index: index,
+                        line,
+                        center: true,
+                    });
                 }
             }
             if (ws.doc.file_view_mode)() == FileViewMode::Note
                 && (ws.doc.is_markdown)()
-                && !ws.cn.note_cursor.editing()
+                && !(ws.cn.note_cursor.editing)()
             {
                 EditorFocus::CONTAINER.request();
             } else {
@@ -258,29 +277,28 @@ fn use_note_effects(ws: WorkspaceState) {
                 references: _,
                 reveal_line,
             } = event;
-            let activation = NoteCursorActivation::resolve(
+            let activation = NoteCursorActivation::try_from((
                 reveal_line,
                 (ws.cn.keymap)() == KeymapKind::Vim
                     && (ws.doc.file_view_mode)() == FileViewMode::Note,
                 (ws.cn.source_cursor)().line,
-            );
+            ))
+            .ok();
             let activation = activation.and_then(|activation| {
                 let line = match activation {
                     NoteCursorActivation::Center(line)
                     | NoteCursorActivation::PreserveViewport(line) => line,
                 };
-                NoteCursor::block_index_for_line(blocks.as_slice(), line)
+                NoteBlockIndex::from((blocks.as_slice(), line))
+                    .0
                     .map(|index| (activation, index, line))
             });
             if let Some((activation, index, line)) = activation {
-                match activation {
-                    NoteCursorActivation::Center(_) => {
-                        ws.cn.note_cursor.activate_centered(index, line)
-                    }
-                    NoteCursorActivation::PreserveViewport(_) => {
-                        ws.cn.note_cursor.activate(index, line)
-                    }
-                }
+                let () = From::from(NoteActivate {
+                    block_index: index,
+                    line,
+                    center: matches!(activation, NoteCursorActivation::Center(_)),
+                });
             }
         }
     });
@@ -337,10 +355,10 @@ fn use_surface_effects(ws: WorkspaceState) {
         let total_lines = (ws.vp.total_lines)();
         let size = ws.vp.dom.geometry.read().size;
         let (cw, ch) = (cell.narrow, cell.height);
-        if !cell.measured() || size.0 <= 0.0 {
+        if !bool::from(cell) || size.0 <= 0.0 {
             return;
         }
-        let gutter = GutterWidth(total_lines).columns() as f64 * cw + 48.0;
+        let gutter = usize::from(GutterWidth(total_lines)) as f64 * cw + 48.0;
         let next = FileResizeEvent {
             char_height: ch as f32,
             viewport_height: size.1 as f32,
