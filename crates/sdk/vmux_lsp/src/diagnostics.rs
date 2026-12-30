@@ -5,6 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::Order;
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
 use crate::{Lookup, Set};
 
@@ -27,21 +28,21 @@ pub struct ReceivedDiagnostics {
 
 #[derive(Clone)]
 pub struct DiagnosticsSender {
-    sender: crossbeam_channel::Sender<ReceivedDiagnostics>,
+    sender: ChannelSender<ReceivedDiagnostics>,
     server: Option<Entity>,
     transport: Option<Uuid>,
 }
 
 impl DiagnosticsSender {
     pub fn channel() -> (Self, DiagnosticsInbox) {
-        let (sender, receiver) = crossbeam_channel::unbounded();
+        let (sender, receiver) = ChannelSender::unbounded();
         (
             Self {
                 sender,
                 server: None,
                 transport: None,
             },
-            DiagnosticsInbox(receiver),
+            DiagnosticsInbox(receiver.0),
         )
     }
 
@@ -71,8 +72,8 @@ impl Default for DiagnosticsSender {
     }
 }
 
-#[derive(Component, Clone)]
-pub struct DiagnosticsInbox(pub crossbeam_channel::Receiver<ReceivedDiagnostics>);
+#[derive(Component)]
+pub struct DiagnosticsInbox(pub ChannelReceiver<ReceivedDiagnostics>);
 
 #[derive(Component)]
 #[component(immutable)]
@@ -170,7 +171,7 @@ struct Pending {
 fn receive(inboxes: Query<&DiagnosticsInbox>, lookup: Lookup, mut commands: Commands) {
     let mut sequence = 0_u32;
     for inbox in &inboxes {
-        for input in inbox.0.try_iter() {
+        for input in inbox.0.drain() {
             let (Some(server), Some(transport)) = (input.server, input.transport) else {
                 continue;
             };

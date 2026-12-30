@@ -65,17 +65,17 @@ vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", op
 vmux_tui = { version = "=0.0.35", path = "../vmux_tui", features = ["runtime"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = { version = "0.2", optional = true }
+libc = { workspace = true, optional = true }
 
 [dev-dependencies]
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
-libc = "0.2"
+libc = { workspace = true }
 plist = "1"
 serde_json = { workspace = true }
 assert_cmd = "2"
 predicates = "3"
 vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
-semver = "1"
+semver = { workspace = true }
 toml = { workspace = true }
 
 [lints]

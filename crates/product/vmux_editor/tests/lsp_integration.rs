@@ -42,7 +42,7 @@ impl Mock {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut seen = Vec::new();
         loop {
-            for batch in self.diagnostics.0.try_iter() {
+            for batch in self.diagnostics.0.drain() {
                 for diagnostic in batch.diagnostics {
                     if diagnostic.message.contains(wanted) {
                         return (batch.path, diagnostic.message);

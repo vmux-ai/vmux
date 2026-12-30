@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -92,16 +93,16 @@ pub struct ServerLogInput {
 #[derive(Clone)]
 pub struct ReplyHandle {
     id: RequestId,
-    outgoing: crossbeam_channel::Sender<Value>,
+    outgoing: mpsc::SyncSender<Value>,
 }
 
 impl ReplyHandle {
-    pub fn new(id: RequestId, outgoing: crossbeam_channel::Sender<Value>) -> Self {
+    pub fn new(id: RequestId, outgoing: mpsc::SyncSender<Value>) -> Self {
         Self { id, outgoing }
     }
 
     pub fn err(&self, code: ErrorCode) {
-        let _ = self.outgoing.send(self.id.err(code));
+        let _ = self.outgoing.try_send(self.id.err(code));
     }
 }
 
@@ -204,7 +205,7 @@ fn answer_server_requests(
             let _ = request
                 .reply
                 .outgoing
-                .send(request.reply.id.ok(reply.result.clone()));
+                .try_send(request.reply.id.ok(reply.result.clone()));
         }
         commands.entity(entity).despawn();
         answered.insert(entity);
@@ -242,7 +243,7 @@ mod tests {
 
     struct Harness {
         app: App,
-        outgoing: crossbeam_channel::Receiver<Value>,
+        outgoing: mpsc::Receiver<Value>,
         inputs: ServerInputSender,
     }
 
@@ -263,7 +264,7 @@ mod tests {
                 let mut senders = world.query::<&ServerInputSender>();
                 senders.single(world).unwrap().clone()
             };
-            let (tx, outgoing) = crossbeam_channel::unbounded();
+            let (tx, outgoing) = mpsc::sync_channel(64);
             let reply = ReplyHandle::new(RequestId::Number(1000), tx);
             inputs
                 .apply_edits

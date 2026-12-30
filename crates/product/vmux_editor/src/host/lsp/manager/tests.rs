@@ -2,8 +2,8 @@ use std::env::{self, consts::EXE_SUFFIX};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -131,15 +131,16 @@ impl ProbeTransport {
     fn transport(
         replies: vmux_lsp::PendingReplies,
         capabilities: lsp_types::ServerCapabilities,
-    ) -> (Transport, crossbeam_channel::Receiver<serde_json::Value>) {
-        let (outgoing_tx, outgoing_rx) = crossbeam_channel::unbounded();
+    ) -> (Transport, Arc<Mutex<mpsc::Receiver<serde_json::Value>>>) {
+        let (outgoing_tx, outgoing_rx) = mpsc::sync_channel(256);
+        let outgoing_rx = Arc::new(Mutex::new(outgoing_rx));
         let handle = vmux_lsp::TransportHandle::new(
             outgoing_tx,
             replies,
             Arc::new(AtomicI64::new(1)),
             capabilities,
             Arc::new(AtomicBool::new(false)),
-            Some(Arc::new(outgoing_rx.clone())),
+            Some(outgoing_rx.clone()),
         );
         (Transport::from(handle), outgoing_rx)
     }
@@ -312,10 +313,10 @@ impl DiagnosticFixture {
         ))
         .insert_non_send(Browsers::default());
         let (sender, inbox) = LspDiagnosticsSender::channel();
-        let (_, lint_rx) = crossbeam_channel::unbounded();
+        let (_, lint_rx) = ChannelSender::unbounded();
         app.world_mut().spawn(inbox);
         app.world_mut()
-            .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx));
+            .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx.0));
         let path = PathBuf::from("/workspace/shared.rs");
         let mut servers = Vec::new();
         let mut documents = Vec::new();
@@ -484,7 +485,7 @@ impl RequestFixture {
         }
     }
 
-    fn pending(&mut self) -> (Entity, crossbeam_channel::Sender<serde_json::Value>) {
+    fn pending(&mut self) -> (Entity, mpsc::Sender<serde_json::Value>) {
         let buffer = Edit::read(self.app.world(), self.view)
             .unwrap()
             .core

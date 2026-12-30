@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::task::Waker;
 
 use serde_json::Value;
@@ -12,7 +13,7 @@ use crate::{DiagnosticsSender, PendingReplies, ReceivedDiagnostics};
 pub struct Reader {
     pub(crate) pending: PendingReplies,
     diagnostics: DiagnosticsSender,
-    outgoing: crossbeam_channel::Sender<Value>,
+    outgoing: mpsc::SyncSender<Value>,
     inputs: ServerInputSender,
     root_uri: String,
     root_name: String,
@@ -24,7 +25,7 @@ impl
     From<(
         PendingReplies,
         DiagnosticsSender,
-        crossbeam_channel::Sender<Value>,
+        mpsc::SyncSender<Value>,
         ServerInputSender,
         &Path,
         Option<Waker>,
@@ -34,7 +35,7 @@ impl
         (pending, diagnostics, outgoing, inputs, root, wake): (
             PendingReplies,
             DiagnosticsSender,
-            crossbeam_channel::Sender<Value>,
+            mpsc::SyncSender<Value>,
             ServerInputSender,
             &Path,
             Option<Waker>,
@@ -87,12 +88,12 @@ impl From<ServerResponder<'_>> for () {
                 | "workspace/codeLens/refresh"
                 | "workspace/inlayHint/refresh"
                 | "workspace/diagnostic/refresh" => {
-                    let _ = reader.outgoing.send(id.ok(Value::Null));
+                    let _ = reader.outgoing.try_send(id.ok(Value::Null));
                 }
                 "workspace/workspaceFolders" => {
                     let folders =
                         serde_json::json!([{ "uri": reader.root_uri, "name": reader.root_name }]);
-                    let _ = reader.outgoing.send(id.ok(folders));
+                    let _ = reader.outgoing.try_send(id.ok(folders));
                 }
                 "workspace/configuration" => {
                     let sections = params
@@ -101,7 +102,7 @@ impl From<ServerResponder<'_>> for () {
                         .map_or(0, |items| items.len());
                     let _ = reader
                         .outgoing
-                        .send(id.ok(Value::Array(vec![Value::Null; sections])));
+                        .try_send(id.ok(Value::Array(vec![Value::Null; sections])));
                 }
                 "workspace/applyEdit" => {
                     if let Ok(params) =
@@ -119,11 +120,11 @@ impl From<ServerResponder<'_>> for () {
                             reply.err(ErrorCode::RequestCancelled);
                         }
                     } else {
-                        let _ = reader.outgoing.send(id.err(ErrorCode::InvalidParams));
+                        let _ = reader.outgoing.try_send(id.err(ErrorCode::InvalidParams));
                     }
                 }
                 _ => {
-                    let _ = reader.outgoing.send(id.err(ErrorCode::MethodNotFound));
+                    let _ = reader.outgoing.try_send(id.err(ErrorCode::MethodNotFound));
                 }
             },
             Incoming::Notification { method, params } => match method.as_str() {
@@ -164,7 +165,7 @@ impl From<ServerResponder<'_>> for () {
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
-    use std::sync::{Arc, mpsc};
+    use std::sync::{Arc, Mutex, mpsc};
     use std::task::Wake;
     use std::time::Duration;
 
@@ -176,14 +177,14 @@ mod tests {
     struct Harness {
         reader: Reader,
         diagnostics: crate::DiagnosticsInbox,
-        sent: crossbeam_channel::Receiver<Value>,
+        sent: mpsc::Receiver<Value>,
         apply_edits: AsyncChannel<ApplyEditInput>,
         logs: AsyncChannel<ServerLogInput>,
     }
 
     impl Harness {
         fn start() -> Self {
-            let (outgoing, sent) = crossbeam_channel::unbounded();
+            let (outgoing, sent) = mpsc::sync_channel(64);
             let (apply_edit_tx, apply_edits) = ChannelSender::<ApplyEditInput>::unbounded();
             let (log_tx, logs) = ChannelSender::<ServerLogInput>::unbounded();
             let (diagnostics, inbox) = DiagnosticsSender::channel();
@@ -224,11 +225,11 @@ mod tests {
 
         fn with_response_wake(
             mut self,
-            response: crossbeam_channel::Receiver<Value>,
+            response: mpsc::Receiver<Value>,
             delivered: mpsc::Sender<Value>,
         ) -> Self {
             self.reader.wake = Some(Waker::from(Arc::new(ResponseWake {
-                response,
+                response: Mutex::new(response),
                 delivered,
             })));
             self
@@ -236,7 +237,7 @@ mod tests {
     }
 
     struct ResponseWake {
-        response: crossbeam_channel::Receiver<Value>,
+        response: Mutex<mpsc::Receiver<Value>>,
         delivered: mpsc::Sender<Value>,
     }
 
@@ -245,6 +246,8 @@ mod tests {
             self.delivered
                 .send(
                     self.response
+                        .lock()
+                        .unwrap()
                         .try_recv()
                         .expect("response published before wake"),
                 )
@@ -255,7 +258,7 @@ mod tests {
     #[test]
     fn response_is_published_before_the_runner_is_woken() {
         let harness = Harness::start();
-        let (sender, response) = crossbeam_channel::bounded(1);
+        let (sender, response) = mpsc::channel();
         harness.reader.pending.lock().unwrap().insert(5, sender);
         let (delivered, received) = mpsc::channel();
         let harness = harness.with_response_wake(response, delivered);
@@ -281,7 +284,7 @@ mod tests {
                 }]
             }
         }));
-        let q: Vec<_> = h.diagnostics.0.try_iter().collect();
+        let q = h.diagnostics.0.drain();
         assert_eq!(q.len(), 1);
         assert_eq!(q[0].path, PathBuf::from("/tmp/main.rs"));
         assert_eq!(q[0].diagnostics[0].message, "boom");
@@ -291,7 +294,7 @@ mod tests {
             "method": "textDocument/publishDiagnostics",
             "params": { "uri": "file:///tmp/main.rs", "version": 7, "diagnostics": [] }
         }));
-        let versioned: Vec<_> = h.diagnostics.0.try_iter().collect();
+        let versioned = h.diagnostics.0.drain();
         assert_eq!(versioned.len(), 1);
         assert_eq!(versioned[0].path, PathBuf::from("/tmp/main.rs"));
         assert_eq!(versioned[0].version, Some(7));
@@ -301,7 +304,7 @@ mod tests {
     #[test]
     fn response_routes_to_pending_sender() {
         let h = Harness::start();
-        let (tx, rx) = crossbeam_channel::unbounded();
+        let (tx, rx) = mpsc::channel();
         h.reader.pending.lock().unwrap().insert(7, tx);
         h.dispatch(json!({"jsonrpc": "2.0", "id": 7, "result": {}}));
         let got = rx.recv_timeout(Duration::from_secs(1)).unwrap();
@@ -316,7 +319,7 @@ mod tests {
     fn unknown_notification_is_ignored() {
         let h = Harness::start();
         h.dispatch(json!({"method": "telemetry/event", "params": {}}));
-        assert!(h.diagnostics.0.try_iter().next().is_none());
+        assert!(h.diagnostics.0.drain().is_empty());
         assert!(
             h.sent.try_recv().is_err(),
             "a notification is never answered"

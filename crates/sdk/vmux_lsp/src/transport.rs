@@ -2,17 +2,17 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use bevy_ecs::prelude::*;
 use lsp_types::ServerCapabilities;
 use serde_json::Value;
 
-pub type PendingReplies = Arc<Mutex<HashMap<i64, crossbeam_channel::Sender<Value>>>>;
+pub type PendingReplies = Arc<Mutex<HashMap<i64, mpsc::Sender<Value>>>>;
 
 pub struct WireReply {
     pub(crate) id: i64,
-    pub(crate) receiver: crossbeam_channel::Receiver<Value>,
+    pub(crate) receiver: Mutex<mpsc::Receiver<Value>>,
 }
 
 pub(crate) struct CancelledWireRequest;
@@ -26,7 +26,7 @@ impl From<(&TransportHandle, i64)> for CancelledWireRequest {
             .remove(&id)
             .is_some();
         if removed {
-            let _ = handle.outgoing.send(serde_json::json!({
+            let _ = handle.outgoing.try_send(serde_json::json!({
                 "jsonrpc": "2.0",
                 "method": "$/cancelRequest",
                 "params": { "id": id },
@@ -38,7 +38,7 @@ impl From<(&TransportHandle, i64)> for CancelledWireRequest {
 
 #[derive(Clone)]
 pub struct TransportHandle {
-    outgoing: crossbeam_channel::Sender<Value>,
+    outgoing: mpsc::SyncSender<Value>,
     pending: PendingReplies,
     next_id: Arc<AtomicI64>,
     capabilities: Arc<ServerCapabilities>,
@@ -48,7 +48,7 @@ pub struct TransportHandle {
 
 impl TransportHandle {
     pub fn new(
-        outgoing: crossbeam_channel::Sender<Value>,
+        outgoing: mpsc::SyncSender<Value>,
         pending: PendingReplies,
         next_id: Arc<AtomicI64>,
         capabilities: ServerCapabilities,
@@ -67,14 +67,14 @@ impl TransportHandle {
 
     pub fn request(&self, method: &str, params: Value) -> WireReply {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = crossbeam_channel::unbounded();
+        let (sender, receiver) = mpsc::channel();
         self.pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, sender);
         if self
             .outgoing
-            .send(serde_json::json!({
+            .try_send(serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": id,
                 "method": method,
@@ -87,7 +87,10 @@ impl TransportHandle {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .remove(&id);
         }
-        WireReply { id, receiver }
+        WireReply {
+            id,
+            receiver: Mutex::new(receiver),
+        }
     }
 
     pub fn capabilities(&self) -> &ServerCapabilities {
@@ -99,7 +102,7 @@ impl TransportHandle {
     }
 
     pub fn did_open(&self, uri: &str, language: &str, version: i32, text: &str) {
-        let _ = self.outgoing.send(serde_json::json!({
+        let _ = self.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didOpen",
             "params": { "textDocument": { "uri": uri, "languageId": language, "version": version, "text": text } },
@@ -107,7 +110,7 @@ impl TransportHandle {
     }
 
     pub fn did_change(&self, uri: &str, version: i32, text: &str) {
-        let _ = self.outgoing.send(serde_json::json!({
+        let _ = self.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didChange",
             "params": { "textDocument": { "uri": uri, "version": version }, "contentChanges": [{ "text": text }] },
@@ -115,7 +118,7 @@ impl TransportHandle {
     }
 
     pub fn did_close(&self, uri: &str) {
-        let _ = self.outgoing.send(serde_json::json!({
+        let _ = self.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didClose",
             "params": { "textDocument": { "uri": uri } },

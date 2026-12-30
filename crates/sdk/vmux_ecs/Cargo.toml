@@ -60,7 +60,7 @@ vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 [dev-dependencies]
 ron = { workspace = true }
 serde_json = { workspace = true }
-tempfile = "3"
+tempfile = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = { workspace = true }
@@ -69,7 +69,7 @@ web-time = { workspace = true }
 bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { workspace = true, features = [

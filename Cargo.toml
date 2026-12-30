@@ -90,7 +90,6 @@ syn = { version = "2", features = ["full", "visit"] }
 thiserror = "2"
 ron = "0.12"
 toml = "1"
-crossbeam-channel = "0.5"
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 url = "2"
 notify = "9"

@@ -1,8 +1,8 @@
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, ChildStderr, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, mpsc};
 use std::task::Waker;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -107,7 +107,7 @@ impl From<ClientCapabilitiesSpec> for lsp_types::ClientCapabilities {
 
 struct ServerProcessGuard {
     pending: PendingReplies,
-    _monitor_cmd: crossbeam_channel::Sender<()>,
+    _monitor_cmd: mpsc::SyncSender<()>,
 }
 
 impl Drop for ServerProcessGuard {
@@ -122,7 +122,7 @@ impl Drop for ServerProcessGuard {
 pub struct ServerClient {
     identity: uuid::Uuid,
     _process: ServerProcessGuard,
-    outgoing: crossbeam_channel::Sender<serde_json::Value>,
+    outgoing: mpsc::SyncSender<serde_json::Value>,
     pending: PendingReplies,
     next_id: Arc<AtomicI64>,
     capabilities: Capabilities,
@@ -162,7 +162,7 @@ impl TryFrom<(&ServerClient, &Path)> for Capabilities {
             "clientInfo": { "name": "vmux" }
         });
         let id = client.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = crossbeam_channel::unbounded();
+        let (tx, rx) = mpsc::channel();
         client
             .pending
             .lock()
@@ -170,7 +170,7 @@ impl TryFrom<(&ServerClient, &Path)> for Capabilities {
             .insert(id, tx);
         if client
             .outgoing
-            .send(serde_json::json!({
+            .try_send(serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": id,
                 "method": "initialize",
@@ -195,7 +195,7 @@ impl TryFrom<(&ServerClient, &Path)> for Capabilities {
         if let Some(error) = reply.get("error").filter(|v| !v.is_null()) {
             return Err(io::Error::other(format!("lsp initialize failed: {error}")));
         }
-        let _ = client.outgoing.send(serde_json::json!({
+        let _ = client.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "initialized",
             "params": {},
@@ -206,7 +206,7 @@ impl TryFrom<(&ServerClient, &Path)> for Capabilities {
 
 struct ProcessMonitor {
     child: Child,
-    cmd_rx: crossbeam_channel::Receiver<()>,
+    cmd_rx: mpsc::Receiver<()>,
     exited: Arc<AtomicBool>,
     pending: PendingReplies,
     wake: Option<Waker>,
@@ -217,7 +217,7 @@ impl From<ProcessMonitor> for JoinHandle<()> {
         thread::spawn(move || {
             loop {
                 match monitor.cmd_rx.recv_timeout(Duration::from_millis(250)) {
-                    Ok(()) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                         let _ = monitor.child.kill();
                         let _ = monitor.child.wait();
                         monitor.exited.store(true, Ordering::Release);
@@ -228,7 +228,7 @@ impl From<ProcessMonitor> for JoinHandle<()> {
                             .clear();
                         break;
                     }
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
                         if monitor.exited.load(Ordering::Acquire) {
                             let _ = monitor.child.kill();
                             let _ = monitor.child.wait();
@@ -297,7 +297,7 @@ impl
             return Err(io::Error::other("language server stdio is unavailable"));
         };
         let pending = PendingReplies::default();
-        let (outgoing, out_rx) = crossbeam_channel::unbounded::<serde_json::Value>();
+        let (outgoing, out_rx) = mpsc::sync_channel::<serde_json::Value>(1024);
         let exited = Arc::new(AtomicBool::new(false));
         let identity = uuid::Uuid::new_v4();
         let diagnostics = diagnostics.with_transport(identity);
@@ -344,7 +344,7 @@ impl
         let stderr_thread = thread::spawn(move || {
             let () = StderrDrain { stderr, server }.into();
         });
-        let (monitor_cmd, cmd_rx) = crossbeam_channel::bounded::<()>(1);
+        let (monitor_cmd, cmd_rx) = mpsc::sync_channel::<()>(1);
         let monitor = JoinHandle::from(ProcessMonitor {
             child,
             cmd_rx,
@@ -399,7 +399,7 @@ impl ServerClient {
     }
 
     pub fn did_open(&self, uri: &str, language_id: &str, version: i32, text: &str) {
-        let _ = self.outgoing.send(serde_json::json!({
+        let _ = self.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didOpen",
             "params": {

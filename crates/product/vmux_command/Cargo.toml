@@ -41,7 +41,7 @@ bevy_window = { workspace = true, optional = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tracing = "0.1"
+tracing = { workspace = true }
 url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", default-features = false }

@@ -24,7 +24,7 @@ host = [
 ]
 
 [dependencies]
-base64 = { version = "0.22", optional = true }
+base64 = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_log = { workspace = true, optional = true }
@@ -37,8 +37,8 @@ ring = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = { version = "0.10", optional = true }
-tempfile = { version = "3", optional = true }
+sha2 = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tungstenite = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
@@ -58,7 +58,7 @@ vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = { version = "0.2", optional = true }
+libc = { workspace = true, optional = true }
 
 [[bin]]
 name = "vmux-extension-conformance"

@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
@@ -20,7 +20,7 @@ struct LanguageWorkspace {
     server: Entity,
     owner: Entity,
     replies: PendingReplies,
-    outgoing: crossbeam_channel::Receiver<Value>,
+    outgoing: mpsc::Receiver<Value>,
     canceled: Arc<Mutex<Vec<i64>>>,
     calls: Arc<Mutex<Vec<(String, Value)>>>,
     diagnostics: DiagnosticsSender,
@@ -29,7 +29,7 @@ struct LanguageWorkspace {
 impl LanguageWorkspace {
     fn attach(app: &mut App, directory: &str) -> Self {
         let replies: PendingReplies = Default::default();
-        let (outgoing_tx, outgoing) = crossbeam_channel::unbounded();
+        let (outgoing_tx, outgoing) = mpsc::sync_channel(256);
         let canceled = Arc::new(Mutex::new(Vec::new()));
         let calls = Arc::new(Mutex::new(Vec::new()));
         let root = app
@@ -49,7 +49,7 @@ impl LanguageWorkspace {
                 ..Default::default()
             },
             Arc::new(AtomicBool::new(false)),
-            Some(Arc::new(outgoing.clone())),
+            None,
         );
         let server = app
             .world_mut()

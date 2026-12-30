@@ -256,7 +256,7 @@ fn drain_lint(
     views: Query<(Entity, &FileView)>,
     mut commands: Commands,
 ) {
-    for (path, diags) in inbox.0.try_iter() {
+    for (path, diags) in inbox.0.drain() {
         let target = PathIdentity::resolve(&path);
         for (entity, view) in &views {
             if PathIdentity::resolve(&view.path) == target {

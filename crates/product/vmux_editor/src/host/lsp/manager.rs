@@ -4,6 +4,7 @@ use std::task::Waker;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::event::{FileDiagnostic, LspServerState};
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
     JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
@@ -403,10 +404,10 @@ pub struct LspSemantic {
 
 fn start(inputs: Single<&ServerInputSender>, mut commands: Commands) {
     let (diagnostics, diagnostics_inbox) = LspDiagnosticsSender::channel();
-    let (lint_tx, lint_rx) = crossbeam_channel::unbounded();
+    let (lint_tx, lint_rx) = ChannelSender::unbounded();
     let (lint, lint_inbox) = (
         LintDiagnosticsSender(lint_tx),
-        crate::lsp::LintDiagnosticsInbox(lint_rx),
+        crate::lsp::LintDiagnosticsInbox(lint_rx.0),
     );
     commands.spawn((
         Name::new("LSP manager"),

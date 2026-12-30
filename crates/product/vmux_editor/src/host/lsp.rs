@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::{Commands, Component};
 use vmux_contract::event::FileDiagnostic;
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::ProviderBinding;
 use vmux_tool::io::ObservationIoPlugin;
@@ -49,14 +50,10 @@ fn spawn_tool_provider(mut commands: Commands) {
 }
 
 #[derive(Component, Clone)]
-pub struct LintDiagnosticsSender(
-    pub(crate) crossbeam_channel::Sender<(PathBuf, Vec<FileDiagnostic>)>,
-);
+pub struct LintDiagnosticsSender(pub(crate) ChannelSender<(PathBuf, Vec<FileDiagnostic>)>);
 
-#[derive(Component, Clone)]
-pub(crate) struct LintDiagnosticsInbox(
-    pub(crate) crossbeam_channel::Receiver<(PathBuf, Vec<FileDiagnostic>)>,
-);
+#[derive(Component)]
+pub(crate) struct LintDiagnosticsInbox(pub(crate) ChannelReceiver<(PathBuf, Vec<FileDiagnostic>)>);
 
 #[cfg(test)]
 mod tests {
