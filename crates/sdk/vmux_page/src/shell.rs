@@ -1,3 +1,5 @@
+use std::fmt::{self, Display, Formatter};
+
 use dioxus_interpreter_js::NATIVE_JS;
 use dioxus_interpreter_js::unified_bindings::SLEDGEHAMMER_JS;
 #[cfg(native_webview)]
@@ -10,19 +12,18 @@ use wry::http::{
 use crate::platform::CROSS_HOST_CSP;
 
 pub struct InterpreterShell {
-    root_id: &'static str,
-    base_uri: String,
-    head: String,
-    html_attributes: String,
-    body_class: String,
-    root_class: String,
-    initial_frame: String,
-    script_nonce: Option<String>,
+    pub root_id: &'static str,
+    pub base_uri: String,
+    pub head: String,
+    pub html_attributes: String,
+    pub body_class: String,
+    pub root_class: String,
+    pub(crate) initial_frame: String,
+    pub(crate) script_nonce: Option<String>,
 }
 
-impl InterpreterShell {
-    pub fn new(root_id: &'static str, base_uri: impl Into<String>) -> Self {
-        let base_uri = base_uri.into();
+impl From<(&'static str, String)> for InterpreterShell {
+    fn from((root_id, base_uri): (&'static str, String)) -> Self {
         let base_uri = match base_uri.split_once("://") {
             Some((scheme, remainder)) => {
                 let authority = remainder.split(['/', '?', '#']).next().unwrap_or_default();
@@ -41,34 +42,16 @@ impl InterpreterShell {
             script_nonce: None,
         }
     }
+}
 
-    pub fn with_head(mut self, head: impl Into<String>) -> Self {
-        self.head = head.into();
-        self
+impl From<(&'static str, &str)> for InterpreterShell {
+    fn from((root_id, base_uri): (&'static str, &str)) -> Self {
+        Self::from((root_id, base_uri.to_string()))
     }
+}
 
-    pub fn with_html_attributes(mut self, attributes: impl Into<String>) -> Self {
-        self.html_attributes = attributes.into();
-        self
-    }
-
-    pub fn with_body_class(mut self, class: impl Into<String>) -> Self {
-        self.body_class = class.into();
-        self
-    }
-
-    pub fn with_root_class(mut self, class: impl Into<String>) -> Self {
-        self.root_class = class.into();
-        self
-    }
-
-    #[cfg(native_webview)]
-    pub(crate) fn with_initial_frame(mut self, frame: impl Into<String>) -> Self {
-        self.initial_frame = frame.into();
-        self
-    }
-
-    pub fn html(&self) -> String {
+impl Display for InterpreterShell {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let Self {
             root_id,
             base_uri,
@@ -85,7 +68,8 @@ impl InterpreterShell {
             None => (String::new(), String::new()),
         };
 
-        format!(
+        write!(
+            f,
             r#"<!DOCTYPE html>
 <html {html_attributes}>
 <head>
@@ -128,7 +112,7 @@ impl From<InterpreterShell> for Response<Vec<u8>> {
             .header(CACHE_CONTROL, "no-store")
             .header("content-security-policy", csp)
             .header("x-content-type-options", "nosniff")
-            .body(shell.html().into_bytes())
+            .body(shell.to_string().into_bytes())
             .unwrap_or_else(|_| Self::new(Vec::new()))
     }
 }
@@ -155,14 +139,14 @@ mod tests {
                 "http://localhost:8787/__events",
             ),
         ] {
-            let shell = InterpreterShell::new("main", document);
+            let shell = InterpreterShell::from(("main", document));
             assert_eq!(format!("{}/__events", shell.base_uri), endpoint);
         }
     }
 
     #[test]
     fn the_events_path_the_interpreter_builds_has_one_slash() {
-        let shell = InterpreterShell::new("main", "vmux://layout/").html();
+        let shell = InterpreterShell::from(("main", "vmux://layout/")).to_string();
 
         assert!(
             shell.contains(r#"new NativeInterpreter("vmux://layout", false)"#),
@@ -172,7 +156,7 @@ mod tests {
 
     #[test]
     fn the_shell_never_waits_on_an_edit_socket() {
-        let shell = InterpreterShell::new("main", "vmux://layout").html();
+        let shell = InterpreterShell::from(("main", "vmux://layout")).to_string();
 
         assert!(
             !shell.contains("interpreter.waitForRequest"),
@@ -182,7 +166,7 @@ mod tests {
 
     #[test]
     fn the_root_the_interpreter_is_given_is_the_one_the_document_holds() {
-        let shell = InterpreterShell::new("vmux-root", "vmux://layout").html();
+        let shell = InterpreterShell::from(("vmux-root", "vmux://layout")).to_string();
 
         assert!(shell.contains(r#"<div id="vmux-root""#));
         assert!(shell.contains(r#"getElementById("vmux-root")"#));
@@ -190,12 +174,12 @@ mod tests {
 
     #[test]
     fn the_page_keeps_the_document_layout_it_was_written_against() {
-        let shell = InterpreterShell::new("main", "vmux://layout")
-            .with_head(r#"<base href="/"><link rel="stylesheet" href="./assets/index.css">"#)
-            .with_html_attributes(r#"class="h-full""#)
-            .with_body_class("flex h-full")
-            .with_root_class("flex flex-1")
-            .html();
+        let mut shell = InterpreterShell::from(("main", "vmux://layout"));
+        shell.head = r#"<base href="/"><link rel="stylesheet" href="./assets/index.css">"#.into();
+        shell.html_attributes = r#"class="h-full""#.into();
+        shell.body_class = "flex h-full".into();
+        shell.root_class = "flex flex-1".into();
+        let shell = shell.to_string();
 
         assert!(shell.contains(r#"<base href="/">"#));
         assert!(shell.contains("./assets/index.css"));
@@ -210,9 +194,9 @@ mod tests {
 
     #[test]
     fn script_nonce_is_passed_to_wry_start_for_csp_safe_run_script() {
-        let mut shell = InterpreterShell::new("main", "vmux://layout");
+        let mut shell = InterpreterShell::from(("main", "vmux://layout"));
         shell.script_nonce = Some("abc123nonce".to_string());
-        let html = shell.html();
+        let html = shell.to_string();
 
         assert!(html.contains(r#"<script type="module" nonce="abc123nonce">"#));
         assert!(html.contains(r#"window.vmuxWry.start("abc123nonce");"#));
@@ -221,7 +205,7 @@ mod tests {
     #[cfg(native_webview)]
     #[test]
     fn into_response_emits_matching_nonce_in_csp_and_start_call_without_unsafe_eval() {
-        let response: Response<Vec<u8>> = InterpreterShell::new("main", "vmux://layout").into();
+        let response: Response<Vec<u8>> = InterpreterShell::from(("main", "vmux://layout")).into();
         let csp = response
             .headers()
             .get("content-security-policy")

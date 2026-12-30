@@ -44,7 +44,7 @@ fn pump_platform_events(_: NonSendMarker) {
 #[cfg(any(feature = "hot-reload", native_host))]
 impl From<&mut OpenOptions> for RegularReadFlags {
     fn from(options: &mut OpenOptions) -> Self {
-        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
+        let _ = UnixRegularReadFlags::from(options);
         Self(())
     }
 }
@@ -102,7 +102,11 @@ impl LinuxWebView<'_> {
     }
 
     pub fn set_appearance(&self, appearance: Appearance, transparent: bool) {
-        let rgba = appearance.surface_rgba(transparent);
+        let rgba = if transparent {
+            (0, 0, 0, 0)
+        } else {
+            appearance.into()
+        };
         if let Err(error) = self.0.set_background_color(rgba) {
             error!("vmux_page: set_background_color failed on Linux: {error}");
         }

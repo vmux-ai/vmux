@@ -2,14 +2,22 @@ use wry::http::HeaderMap;
 
 #[derive(Default)]
 pub(crate) struct EventSelection {
-    field: Option<(String, usize, usize)>,
-    document: bool,
+    pub(crate) field: Option<(String, usize, usize)>,
+    pub(crate) document: bool,
 }
 
 impl From<&HeaderMap> for EventSelection {
     fn from(headers: &HeaderMap) -> Self {
+        let field = headers
+            .get(Self::FIELD)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|reported| {
+                let (rest, end) = reported.rsplit_once(':')?;
+                let (element, start) = rest.rsplit_once(':')?;
+                Some((element.to_string(), start.parse().ok()?, end.parse().ok()?))
+            });
         Self {
-            field: Self::field_in(headers),
+            field,
             document: headers
                 .get(Self::DOCUMENT)
                 .is_some_and(|value| value == "1"),
@@ -20,25 +28,6 @@ impl From<&HeaderMap> for EventSelection {
 impl EventSelection {
     const DOCUMENT: &'static str = "x-vmux-selected";
     const FIELD: &'static str = "x-vmux-caret";
-
-    pub(crate) fn in_field(&self, element_id: &str) -> (usize, usize) {
-        match &self.field {
-            Some((id, start, end)) if id == element_id => (*start, *end),
-            _ => (0, 0),
-        }
-    }
-
-    pub(crate) fn in_document(&self) -> bool {
-        self.document
-    }
-
-    fn field_in(headers: &HeaderMap) -> Option<(String, usize, usize)> {
-        let reported = headers.get(Self::FIELD)?.to_str().ok()?;
-        let (rest, end) = reported.rsplit_once(':')?;
-        let (element, start) = rest.rsplit_once(':')?;
-
-        Some((element.to_string(), start.parse().ok()?, end.parse().ok()?))
-    }
 }
 
 #[cfg(test)]
@@ -59,20 +48,27 @@ mod tests {
         EventSelection::from(&headers)
     }
 
+    fn field_range(selection: &EventSelection, element_id: &str) -> (usize, usize) {
+        match &selection.field {
+            Some((id, start, end)) if id == element_id => (*start, *end),
+            _ => (0, 0),
+        }
+    }
+
     #[test]
     fn a_caret_header_answers_for_the_field_it_names_and_no_other() {
         let selection = reported("vmux:prompt:3:7", "1");
 
-        assert_eq!(selection.in_field("vmux:prompt"), (3, 7));
-        assert_eq!(selection.in_field("somewhere-else"), (0, 0));
-        assert!(selection.in_document());
+        assert_eq!(field_range(&selection, "vmux:prompt"), (3, 7));
+        assert_eq!(field_range(&selection, "somewhere-else"), (0, 0));
+        assert!(selection.document);
     }
 
     #[test]
     fn an_event_that_reports_nothing_has_nothing_selected() {
         let selection = EventSelection::from(&HeaderMap::new());
 
-        assert_eq!(selection.in_field("vmux:prompt"), (0, 0));
-        assert!(!selection.in_document());
+        assert_eq!(field_range(&selection, "vmux:prompt"), (0, 0));
+        assert!(!selection.document);
     }
 }

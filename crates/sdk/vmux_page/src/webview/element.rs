@@ -13,33 +13,9 @@ type Answer<T> = Pin<Box<dyn Future<Output = MountedResult<T>>>>;
 
 #[derive(Clone)]
 pub(crate) struct Element {
-    node: ElementId,
-    requests: RequestQueue,
-    reads: PendingReads,
-}
-
-impl Element {
-    pub(crate) fn new(node: ElementId, requests: RequestQueue, reads: PendingReads) -> Self {
-        Self {
-            node,
-            requests,
-            reads,
-        }
-    }
-
-    fn queued(&self, request: DomRequest) -> Answer<()> {
-        self.requests.push(request);
-
-        Box::pin(ready(Ok(())))
-    }
-
-    fn asked(&self, what: Measure) -> Measurement {
-        let measurement = self.reads.ask();
-        self.requests
-            .push(DomRequest::measure_node(self.node, measurement.token, what));
-
-        measurement
-    }
+    pub(crate) node: ElementId,
+    pub(crate) requests: RequestQueue,
+    pub(crate) reads: PendingReads,
 }
 
 impl RenderedElementBacking for Element {
@@ -48,19 +24,30 @@ impl RenderedElementBacking for Element {
     }
 
     fn set_focus(&self, focus: bool) -> Answer<()> {
-        self.queued(DomRequest::focus_node(self.node, focus))
+        (&self.requests).extend([DomRequest::FocusNode {
+            node: self.node.0,
+            focus,
+        }]);
+        Box::pin(ready(Ok(())))
     }
 
     fn scroll(&self, coordinates: PixelsVector2D, behavior: ScrollBehavior) -> Answer<()> {
-        self.queued(DomRequest::scroll_node(self.node, coordinates, behavior))
+        (&self.requests).extend([DomRequest::from((self.node, coordinates, behavior))]);
+        Box::pin(ready(Ok(())))
     }
 
     fn scroll_to(&self, options: ScrollToOptions) -> Answer<()> {
-        self.queued(DomRequest::reveal_node(self.node, options))
+        (&self.requests).extend([DomRequest::from((self.node, options))]);
+        Box::pin(ready(Ok(())))
     }
 
     fn get_client_rect(&self) -> Answer<PixelsRect> {
-        let measured = self.asked(Measure::Rect);
+        let measured = Measurement::from((&self.reads, true));
+        (&self.requests).extend([DomRequest::MeasureNode {
+            node: self.node.0,
+            token: measured.token,
+            what: Measure::Rect,
+        }]);
 
         Box::pin(async move {
             let [x, y, width, height] = measured.await?;
@@ -73,7 +60,12 @@ impl RenderedElementBacking for Element {
     }
 
     fn get_scroll_size(&self) -> Answer<PixelsSize> {
-        let measured = self.asked(Measure::ScrollSize);
+        let measured = Measurement::from((&self.reads, true));
+        (&self.requests).extend([DomRequest::MeasureNode {
+            node: self.node.0,
+            token: measured.token,
+            what: Measure::ScrollSize,
+        }]);
 
         Box::pin(async move {
             let [width, height, _, _] = measured.await?;
@@ -83,7 +75,12 @@ impl RenderedElementBacking for Element {
     }
 
     fn get_scroll_offset(&self) -> Answer<PixelsVector2D> {
-        let measured = self.asked(Measure::ScrollOffset);
+        let measured = Measurement::from((&self.reads, true));
+        (&self.requests).extend([DomRequest::MeasureNode {
+            node: self.node.0,
+            token: measured.token,
+            what: Measure::ScrollOffset,
+        }]);
 
         Box::pin(async move {
             let [x, y, _, _] = measured.await?;

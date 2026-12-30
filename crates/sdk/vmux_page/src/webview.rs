@@ -17,14 +17,16 @@ use bevy_ecs::prelude::{Bundle, Component};
 #[cfg(feature = "webview")]
 use bevy_ecs::prelude::{Name, With};
 #[cfg(native_webview)]
-use tracing::error;
+use tracing::{error, warn};
 
 #[cfg(native_webview)]
 use crate::page::Page;
 #[cfg(native_webview)]
-use crate::webview::dom::Dom;
+use crate::platform::PlatformDocumentUrl;
 #[cfg(native_webview)]
-use crate::webview::route::PageRoutes;
+use crate::webview::dom::{Dom, FrameResponse};
+#[cfg(native_webview)]
+use crate::webview::embed::LifecycleUpdate;
 
 #[cfg(native_webview)]
 pub use crate::platform::PlatformWebView;
@@ -159,14 +161,11 @@ pub enum Appearance {
 }
 
 #[cfg(native_webview)]
-impl Appearance {
-    pub(crate) fn surface_rgba(self, transparent: bool) -> (u8, u8, u8, u8) {
-        if transparent {
-            return (0, 0, 0, 0);
-        }
-        match self {
-            Self::Light => (240, 240, 240, 255),
-            Self::Dark | Self::System => (20, 20, 20, 255),
+impl From<Appearance> for (u8, u8, u8, u8) {
+    fn from(appearance: Appearance) -> Self {
+        match appearance {
+            Appearance::Light => (240, 240, 240, 255),
+            Appearance::Dark | Appearance::System => (20, 20, 20, 255),
         }
     }
 }
@@ -306,7 +305,7 @@ impl WryWebView {
         }
         self.outbox.set_page(url);
         if document_changed {
-            let target = PageRoutes::platform_document_url(page);
+            let target = PlatformDocumentUrl::from(page.document_url()).0;
             if let Err(error) = self.raw.load_url(&target) {
                 error!("vmux_page: navigation failed for {}: {error}", page.url);
             }
@@ -315,7 +314,7 @@ impl WryWebView {
     }
 
     pub fn navigation_revision(&self) -> u64 {
-        self.dom.navigation_revision().get()
+        self.dom.navigation_revision.get()
     }
 
     pub fn set_url(&self, url: &str) {
@@ -323,7 +322,7 @@ impl WryWebView {
     }
 
     pub fn flush_dom(&self) {
-        self.dom.flush_to_page();
+        let _ = FrameResponse::from(&self.dom);
     }
 
     pub fn deliver(&self, id: &str, payload: &[u8]) -> bool {
@@ -331,7 +330,30 @@ impl WryWebView {
     }
 
     pub fn deliver_typed(&self, id: &str, value: &dyn Any) -> bool {
-        self.dom.deliver_typed(id, value)
+        let _reactor = self.dom.reactor.enter();
+        let Ok(mut borrowed) = self.dom.host.typed_listeners.try_borrow_mut() else {
+            warn!("vmux_page: a host emit arrived while the page was registering listeners");
+            return false;
+        };
+        let Some(mut registered) = borrowed.remove(id) else {
+            return false;
+        };
+        drop(borrowed);
+        if registered.is_empty() {
+            return false;
+        }
+        registered.retain_mut(|listener| listener(value));
+        self.dom.host.waker.wake_by_ref();
+        (self.dom.host.lifecycle.0)(LifecycleUpdate::HostEventDelivered);
+        if let Ok(mut borrowed) = self.dom.host.typed_listeners.try_borrow_mut() {
+            if let Some(mut added) = borrowed.remove(id) {
+                registered.append(&mut added);
+            }
+            if !registered.is_empty() {
+                borrowed.insert(id.to_string(), registered);
+            }
+        }
+        true
     }
 
     pub fn disable_interaction(&self) {

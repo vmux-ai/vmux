@@ -32,7 +32,7 @@ impl Plugin for PlatformWebViewPlugin {
 #[cfg(any(feature = "hot-reload", native_host))]
 impl From<&mut OpenOptions> for RegularReadFlags {
     fn from(options: &mut OpenOptions) -> Self {
-        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
+        let _ = UnixRegularReadFlags::from(options);
         Self(())
     }
 }
