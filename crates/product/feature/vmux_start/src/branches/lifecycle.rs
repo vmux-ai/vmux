@@ -98,7 +98,7 @@ fn request(
     if current.is_some_and(|current| input.request_id <= current.request_id) {
         return;
     }
-    let source = RepositorySource::capture(Path::new(&project));
+    let source = RepositorySource::from(Path::new(&project));
     commands.entity(owner).insert(ActiveBranchQuery {
         request_id: input.request_id,
         project: project.clone(),
@@ -155,14 +155,13 @@ fn retire(
             commands
                 .entity(entity)
                 .insert((RequestRetired, OperationState::Canceled));
-        } else if !request.source.matches(Path::new(&request.project)) {
+        } else if request.source != *Path::new(&request.project) {
             commands.entity(entity).insert(RequestRefused);
         }
     }
     for (entity, read, discovered) in &reads {
-        if !read.source.matches(read.source.path())
-            || discovered
-                .is_some_and(|discovered| !discovered.source.matches(discovered.source.path()))
+        if read.source != *read.source.as_ref()
+            || discovered.is_some_and(|discovered| discovered.source != *discovered.source.as_ref())
         {
             commands.entity(entity).insert((
                 ReadRetired,
@@ -333,7 +332,7 @@ fn start(
         if waiting {
             continue;
         }
-        if !request.source.matches(Path::new(&request.project)) {
+        if request.source != *Path::new(&request.project) {
             let read = commands
                 .spawn((
                     Name::new("start.branch.refused"),
@@ -349,12 +348,12 @@ fn start(
             continue;
         }
         let source = request.source.clone();
-        let path = source.path().to_path_buf();
+        let path = source.as_ref().to_path_buf();
         let started = Instant::now();
         let Ok(task) = runtime.background.try_spawn(waker.clone(), move || {
             CheckoutInfo::try_from(path.as_path())
                 .map(|checkout| {
-                    let observed = RepositorySource::capture(&checkout.root);
+                    let observed = RepositorySource::from(checkout.root.as_path());
                     DiscoveryOutput {
                         checkout,
                         source: observed,

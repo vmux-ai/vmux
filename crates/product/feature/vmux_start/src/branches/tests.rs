@@ -228,7 +228,7 @@ impl MetadataSwap {
         for (entity, swap) in &swaps {
             let directory = swap.target.parent().unwrap();
             if !requests.iter().any(|(request, subscriber)| {
-                request.source.path().starts_with(directory) && completed.contains(subscriber.0)
+                request.source.as_ref().starts_with(directory) && completed.contains(subscriber.0)
             }) {
                 continue;
             }

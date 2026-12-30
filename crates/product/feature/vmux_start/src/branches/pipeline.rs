@@ -57,9 +57,7 @@ fn discover(
                 .entity(entity)
                 .insert((ReadRetired, LookupFailure(error.message.clone())));
         } else if let Some(output) = output {
-            if read.source.matches(read.source.path())
-                && output.source.matches(output.source.path())
-            {
+            if read.source == *read.source.as_ref() && output.source == *output.source.as_ref() {
                 commands.entity(entity).insert(Discovered {
                     checkout: output.checkout.clone(),
                     source: output.source.clone(),
@@ -237,10 +235,10 @@ fn publish(
             let accepted = !refused
                 && !retired
                 && failure.is_none()
-                && request.source.matches(Path::new(&request.project))
-                && state.source.matches(state.source.path())
+                && request.source == *Path::new(&request.project)
+                && state.source == *state.source.as_ref()
                 && discovered
-                    .is_some_and(|discovered| discovered.source.matches(discovered.source.path()));
+                    .is_some_and(|discovered| discovered.source == *discovered.source.as_ref());
             if current {
                 let result = if accepted {
                     branches.clone()
