@@ -14,7 +14,7 @@ use crate::Result;
 use crate::environment::Environment;
 use crate::fs_jobs::{CreateDirAll, ReadSymlinkMetadata};
 use crate::platform::{OpenedLockNofollow, PermissionsModeSet, SignalChecked};
-use crate::tui::progress_feed::{LockHolder, LockHolderSet, ProgressFeed};
+use crate::tui::progress_feed::{FEED, LockHolder, LockHolderSet};
 use crate::tui::terminal::TerminalProbe;
 
 struct TargetLockGuard(Arc<File>);
@@ -30,19 +30,25 @@ pub struct TargetLock {
     _guard: TargetLockGuard,
 }
 
-impl TargetLock {
-    pub fn acquire(root: &Path, target: &Path) -> Result<Self> {
-        Self::acquire_cancellable(root, target, &CancelToken::none())
-    }
+impl<R: AsRef<Path>, T: AsRef<Path>> TryFrom<(R, T)> for TargetLock {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub fn acquire_cancellable(root: &Path, target: &Path, cancel: &CancelToken) -> Result<Self> {
+    fn try_from((root, target): (R, T)) -> Result<Self> {
+        Self::try_from((root.as_ref(), target.as_ref(), &CancelToken::none()))
+    }
+}
+
+impl TryFrom<(&Path, &Path, &CancelToken)> for TargetLock {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, target, cancel): (&Path, &Path, &CancelToken)) -> Result<Self> {
         ActiveAcquisition::try_from(cancel)?;
         let path = TargetLockPath::try_from((root, target))?.0;
         Self::try_from((
             path.as_path(),
             || {
-                if !TerminalProbe::current().interactive {
-                    if let Some(holder) = LockHolder::from(ProgressFeed::global()).0 {
+                if !TerminalProbe::from(&Environment::current()).interactive {
+                    if let Some(holder) = LockHolder::from(&*FEED).0 {
                         eprintln!(
                             "waiting for target cache lock: {} (held by {holder})",
                             target.display()
@@ -54,6 +60,14 @@ impl TargetLock {
             },
             cancel,
         ))
+    }
+}
+
+impl TryFrom<(&PathBuf, &PathBuf, &CancelToken)> for TargetLock {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, target, cancel): (&PathBuf, &PathBuf, &CancelToken)) -> Result<Self> {
+        Self::try_from((root.as_path(), target.as_path(), cancel))
     }
 }
 
@@ -78,7 +92,7 @@ impl<F: FnMut()> TryFrom<(&Path, F, &CancelToken)> for TargetLock {
                     Some(cmd) => format!("PID {pid}: {cmd}"),
                     None => format!("PID {pid}"),
                 });
-                let _ = LockHolderSet::from((ProgressFeed::global(), holder));
+                let _ = LockHolderSet::from((&*FEED, holder));
             }
             if !waiting {
                 on_wait();
@@ -87,7 +101,7 @@ impl<F: FnMut()> TryFrom<(&Path, F, &CancelToken)> for TargetLock {
             thread::sleep(Duration::from_millis(100));
         }
         let _ = WrittenLockHolder::from(file.as_ref());
-        let _ = LockHolderSet::from((ProgressFeed::global(), None));
+        let _ = LockHolderSet::from((&*FEED, None));
         ActiveAcquisition::try_from(cancel)?;
         Ok(Self {
             _guard: TargetLockGuard(file),

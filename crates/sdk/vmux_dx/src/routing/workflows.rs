@@ -9,7 +9,7 @@ use crate::cargo;
 use crate::debug;
 use crate::project_config::DxProjectConfig;
 use crate::repository::Checkout;
-use crate::serve::ServePlan;
+use crate::serve::ServePlatform;
 use crate::setup::SetupOnboarding;
 use crate::steps::AutoTailwindStep;
 use crate::steps::BinaryenStep;
@@ -73,7 +73,7 @@ fn plan_run(
 ) {
     for row in &operations {
         let website_serve = checkouts.get(row.entity).is_ok_and(|checkout| {
-            ServePlan::is_monorepo_website_serve(row.invocation, &checkout.root)
+            ServePlatform::try_from((row.invocation, checkout.root.as_path())).is_ok()
         });
         let profile = if website_serve {
             "dev"
@@ -221,13 +221,13 @@ fn plan_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
                 owner: row.entity,
                 name: "Check formatting",
                 passthrough: true,
-                request: cargo::Run::new(&["fmt", "--all", "--", "--check"]),
+                request: cargo::Run::from(&["fmt", "--all", "--", "--check"]),
             });
             commands.queue(PushRequest {
                 owner: row.entity,
                 name: "Run workspace tests",
                 passthrough: true,
-                request: cargo::Run::new(&["test", "--workspace"]),
+                request: cargo::Run::from(&["test", "--workspace"]),
             });
         }
         commands.queue(PushPassthroughStep {
@@ -322,7 +322,7 @@ fn plan_lint(
             owner: row.entity,
             name: "Check formatting",
             passthrough: true,
-            request: cargo::Run::new(&["fmt", "--all", "--", "--check"]),
+            request: cargo::Run::from(&["fmt", "--all", "--", "--check"]),
         });
         let mut args = vec![
             "clippy".into(),
@@ -418,7 +418,7 @@ fn plan_setup(
                 "Prepare stylesheet compiler",
                 TailwindStep,
             )));
-            if config.targets.uses_macos_app_bundle() {
+            if bool::from(&config.targets) {
                 commands.queue(PushStep::from((
                     entity,
                     "Prepare packaging tools",

@@ -258,7 +258,7 @@ fn collect<J, V, D>(
         }
         let result = match (outcome, failed) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         match result {
@@ -323,7 +323,13 @@ fn submit<J, V>(
         }
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(Guard::new(loan, temporary, complete, wake.0.clone(), None));
+        let guard = Arc::new(Guard::from((
+            loan,
+            temporary,
+            complete,
+            wake.0.clone(),
+            None,
+        )));
         let job = job.clone();
         if !WorkerTaskSpawned::from((
             &*runtime,
@@ -442,8 +448,9 @@ mod tests {
                 ChildOf(context),
             ))
             .id();
-        let temporary = Arc::new(crate::temporary::Temporary::create(&root, "signing").unwrap());
-        let signing = temporary.path().to_owned();
+        let temporary =
+            Arc::new(crate::temporary::Temporary::try_from((&root, "signing")).unwrap());
+        let signing = temporary.path.to_owned();
         let guard = app
             .world_mut()
             .spawn((
@@ -470,7 +477,7 @@ mod tests {
         app.world_mut().spawn((
             Io,
             Owner(step),
-            Purpose::new(PurposeKind::Copy),
+            Purpose::from(PurposeKind::Copy),
             Capture {
                 environment,
                 directory: root.clone(),

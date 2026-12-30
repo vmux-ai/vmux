@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use vmux_path::BoundedFile;
 
@@ -28,7 +29,11 @@ impl TryFrom<(&Native, &Path, &str, &str)> for BootstrappedDepotTools {
             "https://raw.githubusercontent.com/chromiumembedded/cef/{cef_commit}/tools/automate/automate-git.py"
         );
         DownloadedTool::try_from((native, url.as_str(), automate.as_path()))?;
-        native.env_set("GIT_LFS_SKIP_SMUDGE", "1");
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("GIT_LFS_SKIP_SMUDGE", "1");
         if !depot.join(".git").is_dir() {
             NativeRun::try_from((
                 native,
@@ -71,40 +76,50 @@ impl TryFrom<(&Native, &Path, &str, &str)> for BootstrappedDepotTools {
             "bootstrap-{}_bin",
             python_version.ok_or("CIPD manifest has no Python version")?
         );
-        let mut cipd = native.env_command(depot.join("cipd"), &depot);
+        let mut cipd = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command(depot.join("cipd"), &depot);
         cipd.args(["ensure", "-log-level", "warning", "-ensure-file"])
             .arg(&manifest)
             .arg("-root")
             .arg(&bootstrap);
-        Execution::new(cipd).run()?;
-        let mut bootstrap_command =
-            native.env_command(depot.join(&bootstrap).join("python3/bin/python3"), &depot);
+        <()>::try_from(Execution::from(cipd))?;
+        let mut bootstrap_command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command(depot.join(&bootstrap).join("python3/bin/python3"), &depot);
         bootstrap_command
             .arg(depot.join("bootstrap/bootstrap.py"))
             .arg("--bootstrap-name")
             .arg(&bootstrap);
-        Execution::new(bootstrap_command).run()?;
+        <()>::try_from(Execution::from(bootstrap_command))?;
         let python_rel = BoundedFile::read_following_symlinks_to_string(
             depot.join("python3_bin_reldir.txt"),
             MAX_CEF_TEXT_BYTES,
         )?;
         let python = depot.join(python_rel.trim());
         let old_path = NativeEnvRequired::try_from((native, "PATH"))?.0;
-        native.env_set(
-            "PATH",
-            format!(
-                "{}:{}:{}",
-                python.display(),
-                depot.display(),
-                old_path.to_string_lossy()
-            ),
-        );
-        native.env_set("PYTHONPATH", depot.as_os_str());
-        native.env_set(
-            "VPYTHON_BYPASS",
-            "manually managed python not supported by chrome operations",
-        );
-        native.env_set("DEPOT_TOOLS_UPDATE", "0");
+        {
+            let mut env = native.environment.lock().unwrap_or_else(|p| p.into_inner());
+            env.set(
+                "PATH",
+                format!(
+                    "{}:{}:{}",
+                    python.display(),
+                    depot.display(),
+                    old_path.to_string_lossy()
+                ),
+            );
+            env.set("PYTHONPATH", depot.as_os_str());
+            env.set(
+                "VPYTHON_BYPASS",
+                "manually managed python not supported by chrome operations",
+            );
+            env.set("DEPOT_TOOLS_UPDATE", "0");
+        }
         Ok(Self(automate, depot, old_path))
     }
 }
@@ -115,9 +130,13 @@ impl TryFrom<(&Native, &Path, &[&str])> for DepotGitCommand {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, root, args): (&Native, &Path, &[&str])) -> Result<Self> {
-        let mut command = native.env_command("git", root);
+        let mut command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("git", root);
         command.args(args);
-        Execution::new(command).run()?;
+        <()>::try_from(Execution::from(command))?;
         Ok(Self)
     }
 }
@@ -128,19 +147,29 @@ impl TryFrom<(&Native, &Path, &Path, bool)> for DepotGitPatch {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, root, path, reverse): (&Native, &Path, &Path, bool)) -> Result<Self> {
-        let mut command = native.env_command("git", root);
+        let mut command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("git", root);
         command.args(["apply", "--reverse", "--check"]).arg(path);
-        let applied = Execution::new(command).output_any(None)?.status.success();
+        let applied = Output::try_from(Execution::from((command, false)))?
+            .status
+            .success();
         if reverse && !applied || !reverse && applied {
             return Ok(Self);
         }
-        let mut command = native.env_command("git", root);
+        let mut command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("git", root);
         command.arg("apply");
         if reverse {
             command.arg("--reverse");
         }
         command.arg(path);
-        Execution::new(command).run()?;
+        <()>::try_from(Execution::from(command))?;
         Ok(Self)
     }
 }

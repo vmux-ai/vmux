@@ -34,7 +34,7 @@ impl TryFrom<(InspectCockpit, CancelToken)> for CockpitFacts {
 
     fn try_from((job, cancel): (InspectCockpit, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::interrupted(15));
+            return Err(Failure::from(15));
         }
         let canonical = job.root.canonicalize().unwrap_or_else(|_| job.root.clone());
         let mut worktrees = Vec::new();

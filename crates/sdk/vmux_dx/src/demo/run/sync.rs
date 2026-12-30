@@ -34,8 +34,8 @@ pub(crate) struct ManifestSummary {
     pub ui_fingerprints: BTreeMap<String, String>,
 }
 
-impl ManifestSummary {
-    pub(crate) fn parse_ron(text: &str) -> Self {
+impl From<&str> for ManifestSummary {
+    fn from(text: &str) -> Self {
         if let Ok(parsed) = ron::Options::default()
             .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str::<ManifestFile>(text)
@@ -128,8 +128,13 @@ pub(crate) struct RecordedDemo {
     pub telemetry: Option<DemoTelemetry>,
 }
 
-impl RecordedDemo {
-    pub(crate) fn sync_demos_ron_text(source: &str, manifest: &[Self]) -> String {
+pub(crate) struct ManifestRewrite<'a> {
+    pub source: &'a str,
+    pub manifest: &'a [RecordedDemo],
+}
+
+impl From<ManifestRewrite<'_>> for String {
+    fn from(ManifestRewrite { source, manifest }: ManifestRewrite<'_>) -> Self {
         let mut text = source.to_owned();
         for item in manifest {
             let needle = format!("slug: \"{}\",", item.slug);
@@ -170,17 +175,20 @@ impl RecordedDemo {
             let Some(block) = text.get(start_idx..end_idx) else {
                 continue;
             };
-            let updated = RewrittenEntryBlock::from((item, block)).0;
+            let updated = Self::from(EntryRewrite { item, block });
             text.replace_range(start_idx..end_idx, &updated);
         }
         text
     }
 }
 
-struct RewrittenEntryBlock(String);
+struct EntryRewrite<'a> {
+    item: &'a RecordedDemo,
+    block: &'a str,
+}
 
-impl From<(&RecordedDemo, &str)> for RewrittenEntryBlock {
-    fn from((item, block): (&RecordedDemo, &str)) -> Self {
+impl From<EntryRewrite<'_>> for String {
+    fn from(EntryRewrite { item, block }: EntryRewrite<'_>) -> Self {
         let mut out = Vec::new();
         let mut chapter_idx = 0usize;
         let has_agent_line = block
@@ -244,7 +252,7 @@ impl From<(&RecordedDemo, &str)> for RewrittenEntryBlock {
         if block.ends_with('\n') {
             joined.push('\n');
         }
-        Self(joined)
+        joined
     }
 }
 
@@ -321,7 +329,10 @@ mod tests {
                 telemetry: None,
             },
         ];
-        let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
+        let synced = String::from(ManifestRewrite {
+            source,
+            manifest: manifest.as_slice(),
+        });
         assert!(synced.contains("ui_fingerprint: Some(\"a1b2c3d4e5f60718\"),"));
         assert!(synced.contains("slug: \"hero\",\n        icon_slug: \"make-a-pr\",\n        prompt: \"hero prompt\",\n        agent: Some(\"Mistral Vibe\"),\n        video: \"/demos/hero-new.mp4\","));
         assert!(synced.contains("slug: \"make-a-pr\",\n            icon_slug: \"make-a-pr\",\n            prompt: \"pr prompt\",\n            agent: Some(\"Codex\"),\n            video: \"/demos/make-a-pr-new.mp4\","));
@@ -367,7 +378,10 @@ mod tests {
             ui_fingerprint: None,
             telemetry: None,
         }];
-        let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
+        let synced = String::from(ManifestRewrite {
+            source,
+            manifest: manifest.as_slice(),
+        });
         assert!(synced.contains("r2_key: Some(\"demos/git-new.mp4\"),"));
         assert!(synced.contains("video: Some(\"/demos/git-tui.mp4\"),"));
         assert!(synced.contains("r2_key: Some(\"demos/git-tui.mp4\"),"));
@@ -375,7 +389,7 @@ mod tests {
 
     #[test]
     fn manifest_summary_parses_implicit_some_and_explicit_some_identically() {
-        let explicit = ManifestSummary::parse_ron(
+        let explicit = ManifestSummary::from(
             r#"(
                 hero: Some((
                     slug: "hero",
@@ -389,7 +403,7 @@ mod tests {
                 )],
             )"#,
         );
-        let implicit = ManifestSummary::parse_ron(
+        let implicit = ManifestSummary::from(
             r#"(
                 hero: (
                     slug: "hero",

@@ -141,7 +141,7 @@ fn observe(
                                 || opened.is_some_and(|o| o.0.starts_with(&path.0)))
                     });
                     if in_use {
-                        commands.entity(entity).insert(Failed(Failure::message(
+                        commands.entity(entity).insert(Failed(Failure::from(
                             "Layout files are in use; quit that build before resetting",
                         )));
                     } else {
@@ -185,7 +185,7 @@ fn timestamp(
             if !output.0.status.success() {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::status(output.0.status)));
+                    .insert(Failed(Failure::from(output.0.status)));
             } else {
                 match str::from_utf8(&output.0.stdout) {
                     Ok(value) if !value.trim().is_empty() && !value.contains('/') => {
@@ -197,7 +197,7 @@ fn timestamp(
                     _ => {
                         commands
                             .entity(entity)
-                            .insert(Failed(Failure::message("Invalid layout backup timestamp")));
+                            .insert(Failed(Failure::from("Invalid layout backup timestamp")));
                     }
                 }
             }

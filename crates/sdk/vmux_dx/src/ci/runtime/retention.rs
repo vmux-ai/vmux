@@ -172,12 +172,12 @@ fn start(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                Capture::process(
+                Capture::from((
                     &context.root,
                     &settings.0,
                     "gh",
                     &["api", &format!("repos/{repository}/pulls/{number}")],
-                ),
+                )),
                 PullSlot,
             )));
         } else {
@@ -324,7 +324,7 @@ fn collect(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::process(&context.root, &settings.0, "gh", &["api", &endpoint]),
+            Capture::from((&context.root, &settings.0, "gh", &["api", &endpoint])),
             ListSlot,
         )));
     }
@@ -435,7 +435,7 @@ fn delete(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::process(
+            Capture::from((
                 &context.root,
                 &settings.0,
                 "gh",
@@ -445,7 +445,7 @@ fn delete(
                     "DELETE",
                     &format!("repos/{}/actions/caches/{}", retention.repository, entry.id),
                 ],
-            ),
+            )),
             DeleteSlot,
         )));
         retention.current = Some(id);

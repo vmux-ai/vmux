@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::fmt;
 use std::io::Read;
 
 use flate2::read::ZlibDecoder;
@@ -8,7 +9,7 @@ use serde_json::Value;
 
 use crate::Result;
 
-use super::qa::{SnapshotExpect, SnapshotExpectCheck};
+use super::qa::SnapshotExpect;
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct StepExpect {
@@ -32,30 +33,21 @@ pub(crate) struct StepExpect {
     pub max_visual_diff: Option<f32>,
 }
 
-impl StepExpect {
-    pub(crate) fn needs_snapshot(&self) -> bool {
-        !self.dom_contains.is_empty()
-            || !self.dom_absent.is_empty()
-            || !self.roles_present.is_empty()
+impl From<&StepExpect> for bool {
+    fn from(expect: &StepExpect) -> Self {
+        !expect.dom_contains.is_empty()
+            || !expect.dom_absent.is_empty()
+            || !expect.roles_present.is_empty()
     }
+}
 
-    pub(crate) fn verify_snapshot(&self, snap: &Value, label: &str) -> Result<()> {
-        let expect = SnapshotExpect {
-            dom_contains: self.dom_contains.clone(),
-            dom_absent: self.dom_absent.clone(),
-            roles_present: self.roles_present.clone(),
-        };
-        <()>::try_from(SnapshotExpectCheck {
-            expect: &expect,
-            snap,
-            label,
-        })
-    }
+impl TryFrom<(&StepExpect, &Value, &str)> for SnapshotExpect {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn verify_layout(&self, snap: &Value, label: &str) -> Result<()> {
+    fn try_from((expect, snap, label): (&StepExpect, &Value, &str)) -> Result<Self> {
         let tabs = snap.get("tabs").and_then(Value::as_array);
         let tab_count = tabs.map_or(0, Vec::len);
-        if let Some(min_tabs) = self.min_tabs
+        if let Some(min_tabs) = expect.min_tabs
             && tab_count < min_tabs
         {
             return Err(format!(
@@ -94,7 +86,7 @@ impl StepExpect {
                 }
             }
         }
-        if let Some(min_panes) = self.min_panes
+        if let Some(min_panes) = expect.min_panes
             && panes < min_panes
         {
             return Err(format!(
@@ -102,7 +94,7 @@ impl StepExpect {
             )
             .into());
         }
-        if let Some(min_stacks) = self.min_stacks
+        if let Some(min_stacks) = expect.min_stacks
             && stacks < min_stacks
         {
             return Err(format!(
@@ -110,7 +102,7 @@ impl StepExpect {
             )
             .into());
         }
-        for needle in &self.urls_contain {
+        for needle in &expect.urls_contain {
             if !urls.iter().any(|url| url.contains(needle.as_str())) {
                 return Err(format!(
                     "[{label}] Gate 2 expect failed: no live stack URL contains '{needle}' (active URLs: {urls:?})"
@@ -118,11 +110,15 @@ impl StepExpect {
                 .into());
             }
         }
-        Ok(())
+        Ok(Self {
+            dom_contains: expect.dom_contains.clone(),
+            dom_absent: expect.dom_absent.clone(),
+            roles_present: expect.roles_present.clone(),
+        })
     }
 }
 
-const BLANK_DOMINANCE_THRESHOLD: f32 = 0.975;
+pub(crate) const BLANK_DOMINANCE_THRESHOLD: f32 = 0.975;
 const MEDIA_WINDOW_ASPECT_RATIO: f64 = 1568.0 / 964.0;
 const MEDIA_WINDOW_ASPECT_TOLERANCE: f64 = 0.02;
 const MAX_THINKING_SPEED: f64 = 6.0;
@@ -155,11 +151,9 @@ pub(crate) struct PacingPlan {
     pub segments: Vec<PacedSegment>,
 }
 
-impl PacingPlan {
-    pub(crate) fn build(
-        raw_segments: &[RawSegment],
-        raw_duration_sec: f64,
-        target_duration_sec: f64,
+impl From<(&[RawSegment], f64, f64)> for PacingPlan {
+    fn from(
+        (raw_segments, raw_duration_sec, target_duration_sec): (&[RawSegment], f64, f64),
     ) -> Self {
         let clamped: Vec<RawSegment> = raw_segments
             .iter()
@@ -216,10 +210,14 @@ impl PacingPlan {
     }
 }
 
-pub(crate) struct ChapterMarkScaler<'a>(pub(crate) &'a PacingPlan);
+pub(crate) struct ChapterMarkScaler<'a>(
+    pub(crate) &'a PacingPlan,
+    pub(crate) &'a [f64],
+    pub(crate) f64,
+);
 
-impl ChapterMarkScaler<'_> {
-    pub(crate) fn scale(self, marks: &[f64], final_dur: f64) -> Vec<f64> {
+impl From<ChapterMarkScaler<'_>> for Vec<f64> {
+    fn from(ChapterMarkScaler(plan, marks, final_dur): ChapterMarkScaler<'_>) -> Self {
         let count = marks.len().max(1);
         let mut scaled = vec![0.0];
         if count == 1 {
@@ -233,7 +231,7 @@ impl ChapterMarkScaler<'_> {
             let max_allowed = (max_last - remaining * 0.5).max(prev + 0.1);
             let mut out_cursor = 0.0;
             let mut mapped = None;
-            for seg in &self.0.segments {
+            for seg in &plan.segments {
                 if mark <= seg.start_sec {
                     mapped = Some(out_cursor);
                     break;
@@ -254,8 +252,9 @@ impl ChapterMarkScaler<'_> {
     }
 }
 
-impl PacingPlan {
-    pub(crate) fn ffmpeg_filter_complex(&self, max_width: u32) -> String {
+impl fmt::Display for PacingPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let max_width = f.width().unwrap_or(1440);
         let mut parts = Vec::with_capacity(self.segments.len() + 1);
         let mut concat_inputs = String::new();
         for (idx, seg) in self.segments.iter().enumerate() {
@@ -269,7 +268,7 @@ impl PacingPlan {
             "{concat_inputs}concat=n={}:v=1:a=0,scale='min({max_width},iw)':-2:flags=lanczos[vout]",
             self.segments.len()
         ));
-        parts.join(";")
+        f.write_str(&parts.join(";"))
     }
 }
 
@@ -414,6 +413,28 @@ impl TryFrom<&[u8]> for PngSurface {
     }
 }
 
+impl TryFrom<&PngSurface> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(surface: &PngSurface) -> Result<Self> {
+        if surface.width == 0 || surface.height == 0 {
+            return Err("Gate 2 rejected zero-dimension frame".into());
+        }
+        let ratio = surface.width as f64 / surface.height as f64;
+        let rel_err = (ratio - MEDIA_WINDOW_ASPECT_RATIO).abs() / MEDIA_WINDOW_ASPECT_RATIO;
+        if rel_err > MEDIA_WINDOW_ASPECT_TOLERANCE {
+            return Err(format!(
+                "Gate 2 rejected aspect ratio {}x{} ({ratio:.3}, {:.1}% off .media-window 1568:964) — object-cover would clip bars",
+                surface.width,
+                surface.height,
+                rel_err * 100.0
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
 impl PngSurface {
     pub(crate) fn blank_ratio(&self, region: (f32, f32, f32, f32)) -> f32 {
         let x0 = (region.0.clamp(0.0, 1.0) * self.width as f32) as usize;
@@ -444,28 +465,6 @@ impl PngSurface {
         } else {
             max_bucket as f32 / sampled as f32
         }
-    }
-
-    pub(crate) fn is_blank_pane(&self, region: (f32, f32, f32, f32)) -> bool {
-        self.blank_ratio(region) >= BLANK_DOMINANCE_THRESHOLD
-    }
-
-    pub(crate) fn verify_aspect_ratio(&self, label: &str) -> Result<()> {
-        if self.width == 0 || self.height == 0 {
-            return Err(format!("[{label}] Gate 2 rejected zero-dimension frame").into());
-        }
-        let ratio = self.width as f64 / self.height as f64;
-        let rel_err = (ratio - MEDIA_WINDOW_ASPECT_RATIO).abs() / MEDIA_WINDOW_ASPECT_RATIO;
-        if rel_err > MEDIA_WINDOW_ASPECT_TOLERANCE {
-            return Err(format!(
-                "[{label}] Gate 2 rejected aspect ratio {}x{} ({ratio:.3}, {:.1}% off .media-window 1568:964) — object-cover would clip bars",
-                self.width,
-                self.height,
-                rel_err * 100.0
-            )
-            .into());
-        }
-        Ok(())
     }
 }
 
@@ -517,7 +516,7 @@ mod tests {
             }
         });
         let surface = PngSurface::try_from(blank_png.as_slice()).unwrap();
-        assert!(surface.is_blank_pane((0.5, 0.1, 0.98, 0.95)));
+        assert!(surface.blank_ratio((0.5, 0.1, 0.98, 0.95)) >= BLANK_DOMINANCE_THRESHOLD);
 
         let rich_png = encode_rgb_png(120, 80, |x, y| {
             let r = ((x * 7 + y * 3) % 255) as u8;
@@ -526,7 +525,7 @@ mod tests {
             [r, g, b]
         });
         let rich = PngSurface::try_from(rich_png.as_slice()).unwrap();
-        assert!(!rich.is_blank_pane((0.5, 0.1, 0.98, 0.95)));
+        assert!(rich.blank_ratio((0.5, 0.1, 0.98, 0.95)) < BLANK_DOMINANCE_THRESHOLD);
     }
 
     #[test]
@@ -537,7 +536,7 @@ mod tests {
             channels: 3,
             pixels: Vec::new(),
         };
-        assert!(valid.verify_aspect_ratio("valid").is_ok());
+        assert!(<()>::try_from(&valid).is_ok());
 
         let clipped = PngSurface {
             width: 1568,
@@ -545,7 +544,7 @@ mod tests {
             channels: 3,
             pixels: Vec::new(),
         };
-        assert!(clipped.verify_aspect_ratio("clipped").is_err());
+        assert!(<()>::try_from(&clipped).is_err());
     }
 
     #[test]
@@ -572,13 +571,13 @@ mod tests {
             urls_contain: vec!["vmux://spaces/".into(), "vmux://git/".into()],
             ..Default::default()
         };
-        assert!(ok.verify_layout(&snap, "layout").is_ok());
+        assert!(SnapshotExpect::try_from((&ok, &snap, "layout")).is_ok());
 
         let missing_url = StepExpect {
             urls_contain: vec!["vmux://workflows/".into()],
             ..Default::default()
         };
-        assert!(missing_url.verify_layout(&snap, "side-sheet").is_err());
+        assert!(SnapshotExpect::try_from((&missing_url, &snap, "side-sheet")).is_err());
     }
 
     #[test]
@@ -600,12 +599,12 @@ mod tests {
                 kind: SegmentKind::Action,
             },
         ];
-        let plan = PacingPlan::build(&segments, 28.0, 22.0);
+        let plan = PacingPlan::from((segments.as_slice(), 28.0, 22.0));
         assert!(plan.segments[0].out_duration_sec <= 3.6);
         assert!((plan.segments[1].out_duration_sec - 4.0).abs() < 0.05);
-        let scaled = ChapterMarkScaler(&plan).scale(&[0.0, 20.0, 24.0], 22.0);
+        let scaled = Vec::from(ChapterMarkScaler(&plan, &[0.0, 20.0, 24.0], 22.0));
         assert!(scaled[1] < scaled[2]);
-        let filter = plan.ffmpeg_filter_complex(1440);
+        let filter = format!("{plan:1440}");
         assert!(filter.contains("concat=n=3:v=1:a=0"));
     }
 }

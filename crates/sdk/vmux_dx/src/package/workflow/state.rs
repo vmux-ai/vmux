@@ -118,7 +118,7 @@ impl From<(Phase, &DxProjectConfig)> for CompileArguments {
             Phase::Desktop => Some(vec![
                 "build".into(),
                 "-p".into(),
-                config.targets.desktop_package(&config.project.name).into(),
+                <(&str, &str)>::from(config).0.into(),
                 "--release".into(),
             ]),
             Phase::ServiceBuild => desktop
@@ -212,8 +212,8 @@ pub(super) struct Purpose {
     pub(super) entity: Option<Entity>,
 }
 
-impl Purpose {
-    pub(super) fn new(kind: PurposeKind) -> Self {
+impl From<PurposeKind> for Purpose {
+    fn from(kind: PurposeKind) -> Self {
         Self { kind, entity: None }
     }
 }

@@ -3,16 +3,11 @@ use std::fs::{self, File, Metadata, OpenOptions, Permissions};
 use std::io;
 use std::mem;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
-use std::os::unix::process::CommandExt;
-#[cfg(any(feature = "development", test))]
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
-use std::process::Command;
-#[cfg(any(feature = "development", test))]
-use std::process::ExitStatus;
+use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicI32, Ordering};
 
-#[cfg(any(feature = "development", test))]
 use super::ExitStatusSignal;
 #[cfg(test)]
 use super::SignalTracked;
@@ -156,7 +151,6 @@ impl From<&mut Command> for ProcessGroupConfigured {
     }
 }
 
-#[cfg(any(feature = "development", test))]
 impl From<ExitStatus> for ExitStatusSignal {
     fn from(status: ExitStatus) -> Self {
         Self(status.signal())

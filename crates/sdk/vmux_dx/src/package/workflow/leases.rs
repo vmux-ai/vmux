@@ -98,12 +98,12 @@ fn collect_guards(
         };
         let result = match (outcome, failed) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         let failure = match result {
             Ok(output) if output.status.success() => None,
-            Ok(output) => Some(Failure::status(output.status)),
+            Ok(output) => Some(Failure::from(output.status)),
             Err(error) => Some(error),
         };
         if let Some(error) = failure {
@@ -167,7 +167,7 @@ fn cleanup_guards(
                     arguments.push(path);
                 }
                 *phase = CleanupPhase::Restore;
-                Some((Purpose::new(PurposeKind::Restore), arguments))
+                Some((Purpose::from(PurposeKind::Restore), arguments))
             }
             CleanupPhase::Restore => {
                 if !replies.iter().any(|(guard, purpose)| {
@@ -179,7 +179,7 @@ fn cleanup_guards(
                 if let Ok(path) = keys.get(entity) {
                     *phase = CleanupPhase::Delete;
                     Some((
-                        Purpose::new(PurposeKind::Delete),
+                        Purpose::from(PurposeKind::Delete),
                         vec!["delete-keychain".into(), path.0.clone().into_os_string()],
                     ))
                 } else {
@@ -240,13 +240,13 @@ fn submit_guards(
             .collect();
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let task_guard = Arc::new(Guard::new(
+        let task_guard = Arc::new(Guard::from((
             scope.lease.clone(),
             temporary,
             complete,
             wake.0.clone(),
             None,
-        ));
+        )));
         let job = job.clone();
         if !WorkerTaskSpawned::from((
             &*runtime,
@@ -314,7 +314,7 @@ fn retire_guards(
                     .map(|directory| {
                         Arc::<AtomicBool>::from(directory.0.as_ref())
                             .store(true, Ordering::Release);
-                        directory.0.path().display().to_string()
+                        directory.0.path.display().to_string()
                     })
                     .unwrap_or_default();
                 error = format!(
@@ -335,7 +335,7 @@ fn retire_guards(
                 }
                 commands
                     .entity(scope.context)
-                    .insert(crate::Retirement(Failure::message(error)));
+                    .insert(crate::Retirement(Failure::from(error)));
             }
         }
         commands.entity(entity).despawn();
@@ -366,7 +366,7 @@ fn forget_witnesses(
                 }
                 commands
                     .entity(witness.context)
-                    .insert(crate::Retirement(Failure::message(
+                    .insert(crate::Retirement(Failure::from(
                         "Development step owner disappeared",
                     )));
             }

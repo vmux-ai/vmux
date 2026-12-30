@@ -57,18 +57,18 @@ fn resources(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
                 continue;
             }
         };
         let destination = bundle.0.join("Contents/Resources");
         for (source, destination) in [
             (
-                PathBuf::from(product.value("VMUX_HOST_ICON")),
+                PathBuf::from(&product["VMUX_HOST_ICON"]),
                 destination.join("Vmux.icns"),
             ),
             (
-                PathBuf::from(product.value("VMUX_HOST_TRAY_ICON")),
+                PathBuf::from(&product["VMUX_HOST_TRAY_ICON"]),
                 destination.join("tray.png"),
             ),
             (
@@ -103,22 +103,22 @@ fn embed_service(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
                 continue;
             }
         };
         let source = bundle
             .0
             .join("Contents/MacOS")
-            .join(product.value("VMUX_HOST_SERVICE_NAME"));
+            .join(&product["VMUX_HOST_SERVICE_NAME"]);
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::Service),
+            Purpose::from(PurposeKind::Service),
             Inspect(source),
         )));
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::Launch),
+            Purpose::from(PurposeKind::Launch),
             ReadFile(checkout.root.join("packaging/macos/ai.vmux.service.plist")),
         )));
         *phase = Phase::ServiceCopy;
@@ -147,20 +147,20 @@ fn remove_service(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
                 continue;
             }
         };
         let source = bundle
             .0
             .join("Contents/MacOS")
-            .join(product.value("VMUX_HOST_SERVICE_NAME"));
+            .join(&product["VMUX_HOST_SERVICE_NAME"]);
         let destination = bundle
             .0
             .join("Contents/Library/LoginItems")
-            .join(product.value("VMUX_HOST_SERVICE_BUNDLE"))
+            .join(&product["VMUX_HOST_SERVICE_BUNDLE"])
             .join("Contents/MacOS")
-            .join(product.value("VMUX_HOST_SERVICE_NAME"));
+            .join(&product["VMUX_HOST_SERVICE_NAME"]);
         let mut inspected = false;
         for (receipt, owner, purpose, metadata) in &metadata {
             if owner.0 != entity
@@ -183,7 +183,7 @@ fn remove_service(
             } else {
                 commands.spawn(IoRequest::from((
                     entity,
-                    Purpose::new(PurposeKind::Required),
+                    Purpose::from(PurposeKind::Required),
                     Inspect(destination.clone()),
                 )));
             }
@@ -218,7 +218,7 @@ fn configure_service(
             let service = bundle
                 .0
                 .join("Contents/Library/LoginItems")
-                .join(product.value("VMUX_HOST_SERVICE_BUNDLE"))
+                .join(&product["VMUX_HOST_SERVICE_BUNDLE"])
                 .join("Contents");
             if remove_service {
                 commands.spawn(CaptureRequest::from((
@@ -228,7 +228,7 @@ fn configure_service(
                     bundle
                         .0
                         .join("Contents/MacOS")
-                        .join(product.value("VMUX_HOST_SERVICE_NAME")),
+                        .join(&product["VMUX_HOST_SERVICE_NAME"]),
                 )));
             }
             for (receipt, owner, purpose, metadata) in &metadata {
@@ -259,7 +259,7 @@ fn configure_service(
                 )));
                 commands.spawn(CopyRequest::from((
                     entity,
-                    product.value("VMUX_HOST_ICON").into(),
+                    PathBuf::from(&product["VMUX_HOST_ICON"]),
                     service.join("Resources/Vmux.icns"),
                 )));
                 commands.spawn(WriteRequest::from((
@@ -267,7 +267,7 @@ fn configure_service(
                     bundle
                         .0
                         .join("Contents/Library/LaunchAgents")
-                        .join(product.value("VMUX_HOST_AGENT_PLIST")),
+                        .join(&product["VMUX_HOST_AGENT_PLIST"]),
                     launch,
                 )));
                 commands.entity(receipt).despawn();
@@ -281,7 +281,7 @@ fn configure_service(
         if let Err(error) = result {
             commands
                 .entity(entity)
-                .insert(super::state::Failed(Failure::from_error(error)));
+                .insert(super::state::Failed(Failure::from(error)));
             continue;
         };
         *phase = Phase::SignScan;
@@ -317,7 +317,7 @@ impl
             .get("VMUX_GIT_HASH")
             .unwrap_or(OsStr::new(""))
             .to_string_lossy();
-        let id = product.value("VMUX_HOST_SERVICE_ID");
+        let id = &product["VMUX_HOST_SERVICE_ID"];
         let label = match profile {
             "local" => format!("{id}.{hash}"),
             "release" => id.to_owned(),
@@ -327,7 +327,7 @@ impl
             .get("VMUX_BUNDLE_ID")
             .unwrap_or(OsStr::new("ai.vmux.desktop"))
             .to_string_lossy();
-        let name = product.value("VMUX_HOST_SERVICE_NAME");
+        let name = &product["VMUX_HOST_SERVICE_NAME"];
         let mut info = plist::Dictionary::new();
         for (key, value) in [
             ("CFBundleDevelopmentRegion", "en"),
@@ -353,8 +353,7 @@ impl
             "BundleProgram".into(),
             plist::Value::String(format!(
                 "Contents/Library/LoginItems/{}/Contents/MacOS/{}",
-                product.value("VMUX_HOST_SERVICE_BUNDLE"),
-                product.value("VMUX_HOST_SERVICE_NAME")
+                &product["VMUX_HOST_SERVICE_BUNDLE"], &product["VMUX_HOST_SERVICE_NAME"]
             )),
         );
         dictionary.insert(
@@ -371,7 +370,7 @@ impl
             );
         let log = plist::Value::String(format!(
             "/tmp/{}-service.log",
-            product.value("VMUX_HOST_RUNTIME_STEM")
+            &product["VMUX_HOST_RUNTIME_STEM"]
         ));
         dictionary.insert("StandardOutPath".into(), log.clone());
         dictionary.insert("StandardErrorPath".into(), log);

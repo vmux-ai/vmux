@@ -1,3 +1,5 @@
+use std::ffi::{OsStr, OsString};
+
 use super::NativeRunner;
 use super::NativeStep;
 use super::ReadyNativeStep;
@@ -55,7 +57,7 @@ impl bevy_app::Plugin for SetupPlugin {
 fn run_seed(steps: Query<NativeStep, (With<SeedStep>, ReadyNativeStep)>, mut runner: NativeRunner) {
     for target in &steps {
         if runner.spawn(&target, "Seed target cache", |checkout, env, _, _, _| {
-            TargetSeeder::try_from(&Native::new(checkout, env)).map(|_| ())
+            TargetSeeder::try_from(&Native::from((checkout, env))).map(|_| ())
         }) {
             break;
         }
@@ -68,7 +70,7 @@ fn run_native_tools(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Prepare native tools", |checkout, env, _, _, _| {
-            EnsuredNativeTools::try_from(&Native::new(checkout, env)).map(|_| ())
+            EnsuredNativeTools::try_from(&Native::from((checkout, env))).map(|_| ())
         }) {
             break;
         }
@@ -81,7 +83,7 @@ fn run_helper(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Prepare CEF helper", |checkout, env, _, _, _| {
-            CefHelper::try_from(&Native::new(checkout, env)).map(|_| ())
+            CefHelper::try_from(&Native::from((checkout, env))).map(|_| ())
         }) {
             break;
         }
@@ -97,7 +99,7 @@ fn run_package_tools(
             &target,
             "Prepare packaging tools",
             |checkout, env, _, _, _| {
-                InstalledPackageTools::try_from(&Native::new(checkout, env)).map(|_| ())
+                InstalledPackageTools::try_from(&Native::from((checkout, env))).map(|_| ())
             },
         ) {
             break;
@@ -112,13 +114,19 @@ fn run_dioxus(steps: Query<(&DioxusStep, NativeStep), ReadyNativeStep>, mut runn
             &target,
             "Prepare Dioxus tools",
             move |checkout, env, tool_paths, _, entity| {
-                let native = Native::new(checkout, env);
+                let native = Native::from((checkout, env));
                 DioxusInstaller::try_from((&native, platform.as_str()))?;
                 let _ = tool_paths.send((
                     entity,
                     ConfiguredToolPath {
                         key: "DX_BIN",
-                        path: native.get("DX_BIN", "dx"),
+                        path: native
+                            .environment
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .get("DX_BIN")
+                            .map(OsStr::to_os_string)
+                            .unwrap_or_else(|| OsString::from("dx")),
                     },
                 ));
                 Ok(())
@@ -138,7 +146,7 @@ fn run_binaryen(
             &target,
             "Prepare wasm optimizer",
             |checkout, env, _, _, _| {
-                InstalledBinaryen::try_from(&Native::new(checkout, env)).map(|_| ())
+                InstalledBinaryen::try_from(&Native::from((checkout, env))).map(|_| ())
             },
         ) {
             break;
@@ -155,13 +163,19 @@ fn run_tailwind(
             &target,
             "Prepare stylesheet compiler",
             |checkout, env, tool_paths, _, entity| {
-                let native = Native::new(checkout, env);
+                let native = Native::from((checkout, env));
                 TailwindInstaller::try_from(&native)?;
                 let _ = tool_paths.send((
                     entity,
                     ConfiguredToolPath {
                         key: "TAILWINDCSS_BIN",
-                        path: native.get("TAILWINDCSS_BIN", "tailwindcss"),
+                        path: native
+                            .environment
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .get("TAILWINDCSS_BIN")
+                            .map(OsStr::to_os_string)
+                            .unwrap_or_else(|| OsString::from("tailwindcss")),
                     },
                 ));
                 Ok(())
@@ -183,15 +197,57 @@ fn run_auto_tailwind(
             &target,
             "Build Tailwind stylesheet",
             move |checkout, env, tool_paths, _, entity| {
-                let plans = TailwindPlan::detect_workspace(&checkout.root, &platform, minify);
+                let mut plans = Vec::new();
+                if let Ok(config) = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+                    && !config.assets.tailwind.is_empty()
+                {
+                    for entry in &config.assets.tailwind {
+                        if entry
+                            .platform
+                            .as_deref()
+                            .is_some_and(|configured| configured != platform)
+                        {
+                            continue;
+                        }
+                        let directory = match entry.dir.as_deref() {
+                            Some(".") | None => checkout.root.clone(),
+                            Some(rel) => checkout.root.join(rel),
+                        };
+                        if let (Some(input), Some(output)) =
+                            (entry.input.as_deref(), entry.output.as_deref())
+                        {
+                            let input_path = directory.join(input);
+                            if crate::fs_jobs::ReadSymlinkMetadata::try_from(input_path.clone())
+                                .is_ok_and(|metadata| {
+                                    metadata.0.is_file() && !metadata.0.file_type().is_symlink()
+                                })
+                            {
+                                plans.push(TailwindPlan {
+                                    target: crate::tailwind::TailwindTarget {
+                                        root: directory.clone(),
+                                        input: input_path,
+                                        output: directory.join(output),
+                                        config: None,
+                                    },
+                                    minify,
+                                });
+                            }
+                        } else if let Ok(plan) = TailwindPlan::try_from((&directory, minify)) {
+                            plans.push(plan);
+                        }
+                    }
+                } else if let Ok(plan) = TailwindPlan::try_from((&checkout.root, minify)) {
+                    plans.push(plan);
+                }
                 if plans.is_empty() {
                     return Ok(());
                 }
-                let tailwind = NativeTailwind(Native::new(checkout, env));
+                let native = Native::from((checkout, env));
                 let mut resolved = None;
                 for plan in &plans {
-                    if let Some(path) = tailwind.compile(plan)? {
-                        resolved = Some(path);
+                    NativeTailwind::try_from((&native, plan))?;
+                    if !crate::native::NativeEnvPresent::from((&native, "VMUX_SKIP_DX_BUILD")).0 {
+                        resolved = Option::<OsString>::from(&NativeTailwind(native.clone()));
                     }
                 }
                 if let Some(path) = resolved {
@@ -217,7 +273,7 @@ fn run_resources_ios(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Inject iOS resources", |checkout, env, _, _, _| {
-            IosResources::try_from(&Native::new(checkout, env)).map(|_| ())
+            IosResources::try_from(&Native::from((checkout, env))).map(|_| ())
         }) {
             break;
         }
@@ -233,8 +289,8 @@ fn run_release_ios(
             &target,
             "Sign and package iOS",
             |checkout, env, _, artifacts, entity| {
-                PackagedIosRelease::try_from(&Native::new(checkout, env))?;
-                let config = crate::project_config::DxProjectConfig::load(&checkout.root)
+                PackagedIosRelease::try_from(&Native::from((checkout, env)))?;
+                let config = crate::project_config::DxProjectConfig::try_from(&checkout.root)
                     .unwrap_or_default();
                 let mobile_pkg = config
                     .targets

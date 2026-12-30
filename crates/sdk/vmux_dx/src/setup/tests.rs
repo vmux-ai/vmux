@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Cursor;
+use std::io::{BufRead, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -143,13 +143,16 @@ fn interactive_setup_creates_default_worktree_under_managed_home_root() {
     let env = test_env(&home);
     let mut input = Cursor::new(b"\n\n".as_slice());
     let mut output = Vec::new();
-    let outcome = OnboardingPrompt {
-        root: &repo,
-        env: &env,
-        requested_branch: None,
-        mode: test_mode(),
-    }
-    .run_with_io(&mut input, &mut output)
+    let outcome = SetupOnboarding::try_from((
+        &OnboardingPrompt {
+            root: &repo,
+            env: &env,
+            requested_branch: None,
+            mode: test_mode(),
+        },
+        &mut input as &mut dyn BufRead,
+        &mut output as &mut dyn Write,
+    ))
     .unwrap();
     let expected = home
         .canonicalize()
@@ -173,13 +176,16 @@ fn interactive_setup_allows_skipping_worktree_creation_and_reprompts_invalid_nam
 
     let mut skip_input = Cursor::new(b"n\n".as_slice());
     let mut skip_output = Vec::new();
-    let skipped = OnboardingPrompt {
-        root: &repo,
-        env: &env,
-        requested_branch: None,
-        mode: test_mode(),
-    }
-    .run_with_io(&mut skip_input, &mut skip_output)
+    let skipped = SetupOnboarding::try_from((
+        &OnboardingPrompt {
+            root: &repo,
+            env: &env,
+            requested_branch: None,
+            mode: test_mode(),
+        },
+        &mut skip_input as &mut dyn BufRead,
+        &mut skip_output as &mut dyn Write,
+    ))
     .unwrap();
     assert!(!skipped.created_worktree);
     assert!(!skipped.switched_worktree);
@@ -187,13 +193,16 @@ fn interactive_setup_allows_skipping_worktree_creation_and_reprompts_invalid_nam
 
     let mut custom_input = Cursor::new(b"y\n../bad\nfeat-demo\n".as_slice());
     let mut custom_output = Vec::new();
-    let created = OnboardingPrompt {
-        root: &repo,
-        env: &env,
-        requested_branch: None,
-        mode: test_mode(),
-    }
-    .run_with_io(&mut custom_input, &mut custom_output)
+    let created = SetupOnboarding::try_from((
+        &OnboardingPrompt {
+            root: &repo,
+            env: &env,
+            requested_branch: None,
+            mode: test_mode(),
+        },
+        &mut custom_input as &mut dyn BufRead,
+        &mut custom_output as &mut dyn Write,
+    ))
     .unwrap();
     let expected = home
         .canonicalize()
@@ -219,25 +228,31 @@ fn interactive_setup_reuses_existing_worktree_and_continues_inside_linked_worktr
 
     let mut create_input = Cursor::new(b"y\nexisting-branch\n".as_slice());
     let mut create_output = Vec::new();
-    let first = OnboardingPrompt {
-        root: &repo,
-        env: &env,
-        requested_branch: None,
-        mode: test_mode(),
-    }
-    .run_with_io(&mut create_input, &mut create_output)
+    let first = SetupOnboarding::try_from((
+        &OnboardingPrompt {
+            root: &repo,
+            env: &env,
+            requested_branch: None,
+            mode: test_mode(),
+        },
+        &mut create_input as &mut dyn BufRead,
+        &mut create_output as &mut dyn Write,
+    ))
     .unwrap();
     assert!(first.created_worktree);
 
     let mut reuse_input = Cursor::new(b"y\nexisting-branch\n".as_slice());
     let mut reuse_output = Vec::new();
-    let reused = OnboardingPrompt {
-        root: &repo,
-        env: &env,
-        requested_branch: None,
-        mode: test_mode(),
-    }
-    .run_with_io(&mut reuse_input, &mut reuse_output)
+    let reused = SetupOnboarding::try_from((
+        &OnboardingPrompt {
+            root: &repo,
+            env: &env,
+            requested_branch: None,
+            mode: test_mode(),
+        },
+        &mut reuse_input as &mut dyn BufRead,
+        &mut reuse_output as &mut dyn Write,
+    ))
     .unwrap();
     assert!(!reused.created_worktree);
     assert!(reused.switched_worktree);
@@ -245,13 +260,16 @@ fn interactive_setup_reuses_existing_worktree_and_continues_inside_linked_worktr
 
     let mut stay_input = Cursor::new(b"\n".as_slice());
     let mut stay_output = Vec::new();
-    let stayed = OnboardingPrompt {
-        root: &first.worktree,
-        env: &env,
-        requested_branch: None,
-        mode: test_mode(),
-    }
-    .run_with_io(&mut stay_input, &mut stay_output)
+    let stayed = SetupOnboarding::try_from((
+        &OnboardingPrompt {
+            root: &first.worktree,
+            env: &env,
+            requested_branch: None,
+            mode: test_mode(),
+        },
+        &mut stay_input as &mut dyn BufRead,
+        &mut stay_output as &mut dyn Write,
+    ))
     .unwrap();
     assert!(!stayed.created_worktree);
     assert!(!stayed.switched_worktree);
@@ -261,13 +279,16 @@ fn interactive_setup_reuses_existing_worktree_and_continues_inside_linked_worktr
     let mut eof_input = Cursor::new(b"".as_slice());
     let mut eof_output = Vec::new();
     assert!(
-        OnboardingPrompt {
-            root: &repo,
-            env: &env,
-            requested_branch: None,
-            mode: test_mode(),
-        }
-        .run_with_io(&mut eof_input, &mut eof_output)
+        SetupOnboarding::try_from((
+            &OnboardingPrompt {
+                root: &repo,
+                env: &env,
+                requested_branch: None,
+                mode: test_mode(),
+            },
+            &mut eof_input as &mut dyn BufRead,
+            &mut eof_output as &mut dyn Write,
+        ))
         .is_err()
     );
 }
@@ -287,14 +308,16 @@ fn health_summary_reports_checks_and_next_commands_and_fails_on_missing_required
         ("CEF".into(), Ok("verified".into())),
     ];
     let mut output = Vec::new();
-    HealthSummary {
+    <()>::try_from(HealthSummary {
         platform: "desktop",
         profile: "dev",
         worktree,
         branch: Some("my-vmux"),
         switched: true,
-    }
-    .render_health_summary(&checks, true, &mut output)
+        checks: &checks,
+        hook_installed: true,
+        output: &mut output,
+    })
     .unwrap();
     let rendered = String::from_utf8(output).unwrap();
     assert!(rendered.contains("[ok] cargo: cargo 1.90.0"));
@@ -310,14 +333,16 @@ fn health_summary_reports_checks_and_next_commands_and_fails_on_missing_required
     ];
     let mut failed_output = Vec::new();
     assert!(
-        HealthSummary {
+        <()>::try_from(HealthSummary {
             platform: "desktop",
             profile: "dev",
             worktree,
             branch: Some("my-vmux"),
             switched: false,
-        }
-        .render_health_summary(&missing_checks, true, &mut failed_output)
+            checks: &missing_checks,
+            hook_installed: true,
+            output: &mut failed_output,
+        })
         .is_err()
     );
     assert!(
@@ -367,7 +392,7 @@ fn setup_plan_schedules_hooks_and_health_only_for_interactive_onboarding() {
                 Name::new("dx.setup"),
                 checkout,
                 Settings(Environment::current()),
-                Storage::new(Policy::environment().unwrap()),
+                Storage::from(Policy::environment().unwrap()),
             ))
             .id();
         app.update();
@@ -426,7 +451,7 @@ fn setup_hooks_step_installs_executable_pre_push_hook() {
             Name::new("dx.setup"),
             checkout,
             Settings(Environment::current()),
-            Storage::new(Policy::environment().unwrap()),
+            Storage::from(Policy::environment().unwrap()),
         ))
         .id();
     app.world_mut().spawn((

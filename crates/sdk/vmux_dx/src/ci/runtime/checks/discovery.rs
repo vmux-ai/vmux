@@ -83,11 +83,11 @@ fn start(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                Capture::git(
+                Capture::from((
                     &context.root,
                     &settings.0,
                     &["ls-tree", "-r", "-z", &checks.tree],
-                ),
+                )),
                 TreeSlot,
             )));
             commands.entity(entity).insert((checks, Phase::Tree));
@@ -231,12 +231,12 @@ fn list_runs(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            ProbeCapture::from(Capture::process(
+            ProbeCapture::from(Capture::from((
                 &context.root,
                 &settings.0,
                 "gh",
                 &["api", &endpoint],
-            )),
+            ))),
             RunsSlot,
         )));
         *phase = Phase::Candidate;
@@ -337,12 +337,12 @@ fn next_run(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            ProbeCapture::from(Capture::process(
+            ProbeCapture::from(Capture::from((
                 &context.root,
                 &settings.0,
                 "gh",
                 &["api", &endpoint],
-            )),
+            ))),
             JobsSlot,
         )));
         *phase = Phase::Jobs;

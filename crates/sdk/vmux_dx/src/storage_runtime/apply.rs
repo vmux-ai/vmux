@@ -227,9 +227,7 @@ fn remove(
                 "Refusing to delete outside Cargo target: {}",
                 path.0.display()
             );
-            commands
-                .entity(entity)
-                .insert(Failed(Failure::message(msg)));
+            commands.entity(entity).insert(Failed(Failure::from(msg)));
             continue;
         }
         let (mut profile, mut lock, mut cursor) = (None, None, target);
@@ -249,7 +247,7 @@ fn remove(
                 commands.queue(StorageIoJob {
                     job: Inspect(checkout.target.join(".vmux-seed")),
                     root: entity,
-                    purpose: Purpose::targeted(PurposeKind::Seed, profile),
+                    purpose: Purpose::from((PurposeKind::Seed, profile)),
                 });
                 continue;
             }
@@ -284,7 +282,7 @@ fn remove(
                     lock,
                 },
                 root: entity,
-                purpose: Purpose::targeted(PurposeKind::Delete, target),
+                purpose: Purpose::from((PurposeKind::Delete, target)),
             });
         }
     }

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use sha2::{Digest, Sha256};
 
@@ -19,44 +20,50 @@ pub(crate) struct StaleAuditReport {
     pub fresh: Vec<String>,
 }
 
-impl StaleAuditReport {
-    pub(crate) fn stale_slugs(&self) -> Vec<String> {
-        self.stale.iter().map(|item| item.slug.clone()).collect()
+impl From<&StaleAuditReport> for Vec<String> {
+    fn from(report: &StaleAuditReport) -> Self {
+        report.stale.iter().map(|item| item.slug.clone()).collect()
     }
+}
 
-    pub(crate) fn format_markdown(&self) -> String {
-        let mut out = String::from("### Demo Freshness Audit\n\n");
-        out.push_str(&format!(
-            "- UI fingerprint: `{}`\n- Fresh: **{}** · Stale: **{}**\n",
+impl fmt::Display for StaleAuditReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "### Demo Freshness Audit\n")?;
+        writeln!(
+            f,
+            "- UI fingerprint: `{}`\n- Fresh: **{}** · Stale: **{}**",
             self.current_ui_hash,
             self.fresh.len(),
             self.stale.len()
-        ));
+        )?;
         if self.stale.is_empty() {
-            out.push_str("\nAll recorded demos match current UI and scenario sources.\n");
-            return out;
+            return writeln!(
+                f,
+                "\nAll recorded demos match current UI and scenario sources."
+            );
         }
-        out.push_str("\n| Demo | Recorded | Current |\n| --- | --- | --- |\n");
+        writeln!(f, "\n| Demo | Recorded | Current |\n| --- | --- | --- |")?;
         for item in &self.stale {
             let rec = item.recorded_fingerprint.as_deref().unwrap_or("*(none)*");
-            out.push_str(&format!(
-                "| `{}` | `{rec}` | `{}` |\n",
+            writeln!(
+                f,
+                "| `{}` | `{rec}` | `{}` |",
                 item.slug, item.current_fingerprint
-            ));
+            )?;
         }
-        let slugs = self.stale_slugs().join(",");
-        out.push_str(&format!(
+        let slugs = Vec::<String>::from(self).join(",");
+        write!(
+            f,
             "\nRe-record stale demos on macOS with:\n```bash\nvmux dx demo --only-stale\n# or explicitly:\nvmux dx demo --only {slugs}\n```\n"
-        ));
-        out
+        )
     }
 }
 
 pub(crate) struct WatchedFilesHasher<'a>(pub &'a [(String, Vec<u8>)]);
 
-impl WatchedFilesHasher<'_> {
-    pub(crate) fn compute(&self) -> String {
-        let mut sorted: Vec<&(String, Vec<u8>)> = self.0.iter().collect();
+impl From<WatchedFilesHasher<'_>> for String {
+    fn from(hasher_input: WatchedFilesHasher<'_>) -> Self {
+        let mut sorted: Vec<&(String, Vec<u8>)> = hasher_input.0.iter().collect();
         sorted.sort_by(|a, b| a.0.cmp(&b.0));
         let mut hasher = Sha256::new();
         for (rel, bytes) in sorted {
@@ -65,7 +72,7 @@ impl WatchedFilesHasher<'_> {
             hasher.update(bytes);
             hasher.update([0u8]);
         }
-        String::from(HexPrefix(&hasher.finalize()))
+        Self::from(HexPrefix(&hasher.finalize()))
     }
 }
 
@@ -123,15 +130,15 @@ impl From<DemoScenarioHash<'_>> for String {
     }
 }
 
-pub(crate) struct StaleAuditor<'a>(pub &'a ScenarioCatalog);
+pub(crate) struct StaleAuditor<'a>(
+    pub &'a ScenarioCatalog,
+    pub &'a str,
+    pub &'a BTreeMap<String, String>,
+);
 
-impl StaleAuditor<'_> {
-    pub(crate) fn fingerprints(
-        &self,
-        base_ui_hash: &str,
-        demo_ui_hashes: &BTreeMap<String, String>,
-    ) -> BTreeMap<String, String> {
-        self.0
+impl From<StaleAuditor<'_>> for BTreeMap<String, String> {
+    fn from(StaleAuditor(catalog, base_ui_hash, demo_ui_hashes): StaleAuditor<'_>) -> Self {
+        catalog
             .demos
             .iter()
             .map(|demo| {
@@ -147,16 +154,18 @@ impl StaleAuditor<'_> {
             })
             .collect()
     }
+}
 
-    pub(crate) fn audit(
-        &self,
-        base_ui_hash: &str,
-        demo_ui_hashes: &BTreeMap<String, String>,
-        manifest: &ManifestSummary,
-    ) -> StaleAuditReport {
+impl From<(StaleAuditor<'_>, &ManifestSummary)> for StaleAuditReport {
+    fn from(
+        (StaleAuditor(catalog, base_ui_hash, demo_ui_hashes), manifest): (
+            StaleAuditor<'_>,
+            &ManifestSummary,
+        ),
+    ) -> Self {
         let mut stale = Vec::new();
         let mut fresh = Vec::new();
-        for demo in &self.0.demos {
+        for demo in &catalog.demos {
             let scope = demo_ui_hashes.get(&demo.slug).map(String::as_str);
             let current = String::from(DemoScenarioHash {
                 demo,
@@ -174,7 +183,7 @@ impl StaleAuditor<'_> {
                 });
             }
         }
-        StaleAuditReport {
+        Self {
             current_ui_hash: base_ui_hash.to_owned(),
             stale,
             fresh,
@@ -239,16 +248,15 @@ mod tests {
             "ui/theme.css".to_owned(),
             b":root { --card: #fff; }\n".to_vec(),
         )];
-        let hash_v1 = WatchedFilesHasher(&v1_files).compute();
+        let hash_v1 = String::from(WatchedFilesHasher(&v1_files));
         let mut demo_hashes = BTreeMap::new();
-        let cooking_ui_v1 = WatchedFilesHasher(&[(
+        let cooking_ui_v1 = String::from(WatchedFilesHasher(&[(
             "feature/knowledge/src/ui.rs".to_owned(),
             b"fn note() {}\n".to_vec(),
-        )])
-        .compute();
+        )]));
         demo_hashes.insert("cooking".to_owned(), cooking_ui_v1.clone());
 
-        let fps = StaleAuditor(&catalog).fingerprints(&hash_v1, &demo_hashes);
+        let fps = BTreeMap::from(StaleAuditor(&catalog, &hash_v1, &demo_hashes));
         assert!(fps["cooking"].starts_with(&format!("{hash_v1}:{cooking_ui_v1}:")));
         assert!(fps["layout"].starts_with(&format!("{hash_v1}:-:")));
         let manifest = ManifestSummary {
@@ -256,41 +264,40 @@ mod tests {
             ui_fingerprints: fps.clone(),
         };
 
-        let clean = StaleAuditor(&catalog).audit(&hash_v1, &demo_hashes, &manifest);
+        let clean =
+            StaleAuditReport::from((StaleAuditor(&catalog, &hash_v1, &demo_hashes), &manifest));
         assert!(clean.stale.is_empty());
         assert_eq!(clean.fresh, vec!["cooking", "layout"]);
 
         let mut demo_hashes_v2 = BTreeMap::new();
         demo_hashes_v2.insert(
             "cooking".to_owned(),
-            WatchedFilesHasher(&[(
+            String::from(WatchedFilesHasher(&[(
                 "feature/knowledge/src/ui.rs".to_owned(),
                 b"fn note_v2() {}\n".to_vec(),
-            )])
-            .compute(),
+            )])),
         );
-        let only_cooking_crate = StaleAuditor(&catalog).audit(&hash_v1, &demo_hashes_v2, &manifest);
-        assert_eq!(only_cooking_crate.stale_slugs(), vec!["cooking"]);
+        let only_cooking_crate =
+            StaleAuditReport::from((StaleAuditor(&catalog, &hash_v1, &demo_hashes_v2), &manifest));
+        assert_eq!(Vec::<String>::from(&only_cooking_crate), vec!["cooking"]);
         assert_eq!(only_cooking_crate.fresh, vec!["layout"]);
 
         let mut modified = catalog.clone();
         modified.demos[0].steps[0].prompt = Some("Plan quick lunch".into());
-        let only_cooking = StaleAuditor(&modified).audit(&hash_v1, &demo_hashes, &manifest);
-        assert_eq!(only_cooking.stale_slugs(), vec!["cooking"]);
+        let only_cooking =
+            StaleAuditReport::from((StaleAuditor(&modified, &hash_v1, &demo_hashes), &manifest));
+        assert_eq!(Vec::<String>::from(&only_cooking), vec!["cooking"]);
         assert_eq!(only_cooking.fresh, vec!["layout"]);
 
         let v2_files = vec![(
             "ui/theme.css".to_owned(),
             b":root { --card: #fafafa; }\n".to_vec(),
         )];
-        let hash_v2 = WatchedFilesHasher(&v2_files).compute();
+        let hash_v2 = String::from(WatchedFilesHasher(&v2_files));
         assert_ne!(hash_v1, hash_v2);
-        let all_stale = StaleAuditor(&catalog).audit(&hash_v2, &demo_hashes, &manifest);
-        assert_eq!(all_stale.stale_slugs(), vec!["cooking", "layout"]);
-        assert!(
-            all_stale
-                .format_markdown()
-                .contains("vmux dx demo --only-stale")
-        );
+        let all_stale =
+            StaleAuditReport::from((StaleAuditor(&catalog, &hash_v2, &demo_hashes), &manifest));
+        assert_eq!(Vec::<String>::from(&all_stale), vec!["cooking", "layout"]);
+        assert!(all_stale.to_string().contains("vmux dx demo --only-stale"));
     }
 }

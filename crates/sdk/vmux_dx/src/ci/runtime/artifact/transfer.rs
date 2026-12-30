@@ -92,14 +92,14 @@ fn publish_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::git(&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"]),
+            Capture::from((&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"])),
             TreeSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, "rust-toolchain.toml"),
+                location: Location::from((&context.root, "rust-toolchain.toml")),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -108,7 +108,7 @@ fn publish_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, PathBuf::from(&values[0])),
+                location: Location::from((&context.root, PathBuf::from(&values[0]))),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -144,14 +144,14 @@ fn install_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::git(&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"]),
+            Capture::from((&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"])),
             TreeSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, "rust-toolchain.toml"),
+                location: Location::from((&context.root, "rust-toolchain.toml")),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -160,7 +160,7 @@ fn install_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, directory.join("manifest.json")),
+                location: Location::from((&context.root, directory.join("manifest.json"))),
                 limit: 32768,
             },
             ManifestSlot,
@@ -169,7 +169,7 @@ fn install_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, directory.join("vmux")),
+                location: Location::from((&context.root, directory.join("vmux"))),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -262,7 +262,7 @@ fn publish(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(&context.root, publisher.directory.join("vmux")),
+                location: Location::from((&context.root, publisher.directory.join("vmux"))),
                 bytes,
                 executable: true,
             },
@@ -272,7 +272,10 @@ fn publish(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(&context.root, publisher.directory.join("manifest.json")),
+                location: Location::from((
+                    &context.root,
+                    publisher.directory.join("manifest.json"),
+                )),
                 bytes: encoded,
                 executable: false,
             },
@@ -341,7 +344,7 @@ fn install(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(&context.root, ".vmux/bin/vmux"),
+                location: Location::from((&context.root, ".vmux/bin/vmux")),
                 bytes,
                 executable: true,
             },

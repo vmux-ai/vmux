@@ -174,7 +174,7 @@ fn collect<J, V, D>(
         }
         let result = match (outcome, failed) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         match result {
@@ -221,7 +221,13 @@ fn submit<J, V>(
         let loan = loans.get(request.context).ok().map(|lease| lease.0.clone());
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
+        let guard = Arc::new(Guard::from((
+            loan,
+            Vec::new(),
+            complete,
+            wake.0.clone(),
+            None,
+        )));
         let job = job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
@@ -281,9 +287,7 @@ fn initialize(
             match settings.0.required("HOME") {
                 Ok(home) => PathBuf::from(home).join("Library/Application Support/Vmux"),
                 Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Failed(Failure::from_error(error)));
+                    commands.entity(entity).insert(Failed(Failure::from(error)));
                     continue;
                 }
             }
@@ -320,7 +324,7 @@ fn cancel(
         if valid && SignalPending::from(()).0.is_none() {
             continue;
         }
-        commands.entity(entity).insert(Failed(Failure::interrupted(
+        commands.entity(entity).insert(Failed(Failure::from(
             SignalPending::from(()).0.unwrap_or(15),
         )));
         for (child, owner) in &io {
@@ -466,7 +470,7 @@ mod tests {
             );
             environment.set("VMUX_DATA_DIR", data.as_os_str());
             environment.set("VMUX_BUILD_PROFILE", profile);
-            let policy = crate::policy::Policy::configured(&environment).unwrap();
+            let policy = crate::policy::Policy::try_from(&environment).unwrap();
             let mut app = App::new();
             app.add_plugins((
                 TimePlugin,
@@ -486,7 +490,7 @@ mod tests {
                         build_target: None,
                     },
                     Settings(environment),
-                    crate::storage::Storage::new(policy),
+                    crate::storage::Storage::from(policy),
                 ))
                 .id();
             let step = app

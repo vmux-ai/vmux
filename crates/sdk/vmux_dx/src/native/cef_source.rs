@@ -48,8 +48,16 @@ impl TryFrom<&Native> for CefSourceBuilder {
             cef_commit.as_str(),
             chromium_version.as_str(),
         ))?;
-        native.env_set("GN_DEFINES", "is_official_build=true");
-        native.env_set("CEF_ARCHIVE_FORMAT", "tar.bz2");
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("GN_DEFINES", "is_official_build=true");
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("CEF_ARCHIVE_FORMAT", "tar.bz2");
         common.extend(
             [
                 "--no-update",
@@ -61,8 +69,16 @@ impl TryFrom<&Native> for CefSourceBuilder {
             ]
             .map(Into::into),
         );
-        native.env_remove("PYTHONPATH");
-        NativeCargo(native.clone()).tool(OsStr::new("python3"), &common)?;
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove("PYTHONPATH");
+        <()>::try_from(NativeCargo::Tool(
+            native.clone(),
+            OsStr::new("python3"),
+            &common,
+        ))?;
         CefDistribution::try_from(CefDistributionInput {
             native,
             cef: &cef,
@@ -109,11 +125,37 @@ impl TryFrom<&Native> for CefSourcePreflight {
             OsStr::new("git-lfs"),
             [OsStr::new("--version")].as_slice(),
         ))?;
-        let build = PathBuf::from(native.get(
-            "CEF_BUILD_DIR",
-            PathBuf::from(native.get("RUNNER_TEMP", env::temp_dir())).join("vmux-cef-build"),
-        ));
-        let dist = PathBuf::from(native.get("CEF_DIST_DIR", native.checkout.root.join("cef/dist")));
+        let build = PathBuf::from(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get("CEF_BUILD_DIR")
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| {
+                    OsString::from(
+                        PathBuf::from(
+                            native
+                                .environment
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner())
+                                .get("RUNNER_TEMP")
+                                .map(OsStr::to_os_string)
+                                .unwrap_or_else(|| OsString::from(env::temp_dir())),
+                        )
+                        .join("vmux-cef-build"),
+                    )
+                }),
+        );
+        let dist = PathBuf::from(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get("CEF_DIST_DIR")
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| OsString::from(native.checkout.root.join("cef/dist"))),
+        );
         if build == native.checkout.root || native.checkout.root.starts_with(&build) {
             return Err("CEF build directory overlaps repository sources".into());
         }
@@ -217,7 +259,11 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
                 ]
                 .map(Into::into),
             );
-            NativeCargo(native.clone()).tool(OsStr::new("python3"), &args)?;
+            <()>::try_from(NativeCargo::Tool(
+                native.clone(),
+                OsStr::new("python3"),
+                &args,
+            ))?;
         }
         let sync_marker = build.join(format!(".gclient-{chromium_version}"));
         let cef_patch = native
@@ -243,7 +289,11 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
                 ]
                 .as_slice(),
             ))?;
-            let mut command = native.env_command("gclient", &build.join("chromium"));
+            let mut command = native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .command("gclient", &build.join("chromium"));
             command
                 .args([
                     "sync",
@@ -253,14 +303,18 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
                     "--revision",
                 ])
                 .arg(format!("src@refs/tags/{chromium_version}"));
-            Execution::new(command).run()?;
+            <()>::try_from(Execution::from(command))?;
             AtomicFile::write(sync_marker, b"")?;
         }
         let hooks_marker = build.join(format!(".gclient-hooks-{chromium_version}"));
         if !hooks_marker.is_file() {
-            let mut command = native.env_command("gclient", &build.join("chromium"));
+            let mut command = native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .command("gclient", &build.join("chromium"));
             command.arg("runhooks");
-            Execution::new(command).run()?;
+            <()>::try_from(Execution::from(command))?;
             AtomicFile::write(hooks_marker, b"")?;
         }
         CefPatches::try_from((
@@ -292,16 +346,17 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &Path, &Path)> for CefPatches 
             &Path,
         ),
     ) -> Result<Self> {
-        let cargo = NativeCargo(native.clone());
-        cargo.tool(
+        <()>::try_from(NativeCargo::Tool(
+            native.clone(),
             OsStr::new("python3"),
             &[
                 source.join("build/util/lastchange.py").into_os_string(),
                 "-o".into(),
                 source.join("build/util/LASTCHANGE").into_os_string(),
             ],
-        )?;
-        cargo.tool(
+        ))?;
+        <()>::try_from(NativeCargo::Tool(
+            native.clone(),
             OsStr::new("python3"),
             &[
                 source.join("tools/update_pgo_profiles.py").into_os_string(),
@@ -310,8 +365,9 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &Path, &Path)> for CefPatches 
                 "update".into(),
                 "--gs-url-base=chromium-optimization-profiles/pgo_profiles".into(),
             ],
-        )?;
-        cargo.tool(
+        ))?;
+        <()>::try_from(NativeCargo::Tool(
+            native.clone(),
             OsStr::new("python3"),
             &[
                 source
@@ -322,7 +378,7 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &str, &Path, &Path)> for CefPatches 
                 depot.as_os_str().to_owned(),
                 "--check-v8-revision".into(),
             ],
-        )?;
+        ))?;
         let compatibility = BoundedFile::read_following_symlinks_to_string(
             cef.join("CHROMIUM_BUILD_COMPATIBILITY.txt"),
             MAX_CEF_TEXT_BYTES,

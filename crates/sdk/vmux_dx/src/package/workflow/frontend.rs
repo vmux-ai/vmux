@@ -83,7 +83,7 @@ fn prepare_web(
             if verification.app.as_os_str().is_empty() {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("Missing app bundle path")));
+                    .insert(Failed(Failure::from("Missing app bundle path")));
                 continue;
             };
             commands
@@ -106,18 +106,18 @@ fn prepare_web(
                 if request.app.as_os_str().is_empty() {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message("Missing VMUX_APP_BUNDLE")));
+                        .insert(Failed(Failure::from("Missing VMUX_APP_BUNDLE")));
                     continue;
                 };
                 if !request.app.is_absolute() || request.app.extension() != Some(OsStr::new("app"))
                 {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Packaging requires an absolute app bundle path",
                     )));
                     continue;
                 }
                 commands.entity(entity).insert(Bundle(request.app.clone()));
-                let web_dir = crate::project_config::DxProjectConfig::load(&checkout.root)
+                let web_dir = crate::project_config::DxProjectConfig::try_from(&checkout.root)
                     .ok()
                     .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
                     .unwrap_or_else(|| "dist".into());
@@ -129,7 +129,7 @@ fn prepare_web(
             let Ok(checkout) = contexts.get(scope.context) else {
                 continue;
             };
-            let web_dir = crate::project_config::DxProjectConfig::load(&checkout.root)
+            let web_dir = crate::project_config::DxProjectConfig::try_from(&checkout.root)
                 .ok()
                 .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
                 .unwrap_or_else(|| "dist".into());
@@ -144,13 +144,13 @@ fn prepare_web(
         ] {
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Required),
+                Purpose::from(PurposeKind::Required),
                 Inspect(source.join(name)),
             )));
         }
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::Stamp),
+            Purpose::from(PurposeKind::Stamp),
             ReadFile(source.join(".bundle-stamp")),
         )));
         commands.entity(entity).insert(Source(source));
@@ -180,7 +180,7 @@ fn scan_web(
                 if !metadata.0.as_ref().is_some_and(|value| value.is_file()) {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message("Incomplete stylesheet bundle")));
+                        .insert(Failed(Failure::from("Incomplete stylesheet bundle")));
                     valid = false;
                 }
                 commands.entity(receipt).despawn();
@@ -222,9 +222,9 @@ fn scan_web(
                 commands.entity(receipt).despawn();
             }
             if !valid {
-                commands.entity(entity).insert(Failed(Failure::message(
-                    "Invalid or unsafe stylesheet stamp",
-                )));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::from("Invalid or unsafe stylesheet stamp")));
                 continue;
             }
             commands.spawn((Directory, Cwd(source.0.clone()), ChildOf(entity)));
@@ -283,7 +283,7 @@ fn scan_directories(
                 {
                     commands.spawn((Cwd(path.clone()), Owner(entity), Actual, ChildOf(entity)));
                 } else if !metadata.is_file() {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Stylesheet bundle contains a non-regular entry",
                     )));
                 }
@@ -362,7 +362,7 @@ fn verify_web(
             }
         }
         if !valid || actual_paths != expected_paths {
-            commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::from(
                 "Stylesheet checksum or file coverage mismatch",
             )));
         } else if is_binaries {
@@ -392,21 +392,17 @@ fn copy_binaries(
             else {
                 continue;
             };
-            let project = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+            let project = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
                 Ok(project) => project,
                 Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Failed(Failure::from_error(error)));
+                    commands.entity(entity).insert(Failed(Failure::from(error)));
                     continue;
                 }
             };
             let product = match settings.0.product(&checkout.root) {
                 Ok(product) => product,
                 Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Failed(Failure::from_error(error)));
+                    commands.entity(entity).insert(Failed(Failure::from(error)));
                     continue;
                 }
             };
@@ -429,7 +425,7 @@ fn copy_binaries(
             {
                 copies.push((
                     release.join(&service.bin),
-                    release.join(product.value("VMUX_HOST_SERVICE_NAME")),
+                    release.join(&product["VMUX_HOST_SERVICE_NAME"]),
                 ));
             }
             for (source, destination) in copies {

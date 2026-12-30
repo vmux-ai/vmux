@@ -64,16 +64,16 @@ fn copy_resources(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -100,7 +100,7 @@ fn copy_resources(
                     entity,
                     None,
                     CopyFile(
-                        product.value("VMUX_HOST_ICON").into(),
+                        (&product["VMUX_HOST_ICON"]).into(),
                         contents.join("Resources").join(app_icon),
                     ),
                     (),
@@ -114,7 +114,7 @@ fn copy_resources(
                     entity,
                     previous,
                     CopyFile(
-                        product.value("VMUX_HOST_TRAY_ICON").into(),
+                        (&product["VMUX_HOST_TRAY_ICON"]).into(),
                         contents.join("Resources").join(tray_icon),
                     ),
                     (),
@@ -169,7 +169,7 @@ fn configure_service(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -179,12 +179,12 @@ fn configure_service(
             continue;
         };
         let (plist, service_plist) = (&layout.plist, layout.service.join("Contents/Info.plist"));
-        let service_name = match serde_json::to_string(product.value("VMUX_HOST_SERVICE_NAME")) {
+        let service_name = match serde_json::to_string(&product["VMUX_HOST_SERVICE_NAME"]) {
             Ok(name) => name,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -207,7 +207,7 @@ fn configure_service(
                 .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
                 .to_owned();
             let args = vec!["-c".into(), update.into(), service_plist.as_os_str().into()];
-            let job = CaptureOutput::new(&settings.0, &checkout.root, program, args);
+            let job = CaptureOutput::from((&settings.0, &checkout.root, program, args));
             previous = Some(
                 commands
                     .spawn(IoRequest::from((&mut *sequence, entity, previous, job, ())))
@@ -217,7 +217,7 @@ fn configure_service(
         for update in [
             format!(
                 "Set :CFBundleIdentifier {}.dev",
-                product.value("VMUX_HOST_SERVICE_ID")
+                &product["VMUX_HOST_SERVICE_ID"]
             ),
             "Set :LSUIElement true".into(),
         ] {
@@ -227,7 +227,7 @@ fn configure_service(
                 .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
                 .to_owned();
             let args = vec!["-c".into(), update.into(), service_plist.as_os_str().into()];
-            let job = CaptureOutput::new(&settings.0, &checkout.root, program, args);
+            let job = CaptureOutput::from((&settings.0, &checkout.root, program, args));
             previous = Some(
                 commands
                     .spawn(IoRequest::from((&mut *sequence, entity, previous, job, ())))
@@ -265,16 +265,16 @@ fn bundle_service(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -349,7 +349,7 @@ fn bundle_wait(
         if let Err(error) = settings.0.product(&checkout.root) {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(error.to_string())));
+                .insert(Failed(Failure::from(error.to_string())));
             continue;
         }
 
@@ -376,7 +376,7 @@ fn bundle_wait(
             &mut *sequence,
             entity,
             None,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 settings
@@ -385,7 +385,7 @@ fn bundle_wait(
                     .unwrap_or(OsStr::new("rustc"))
                     .to_owned(),
                 ["--print", "target-libdir"].map(OsString::from).into(),
-            ),
+            )),
             StdlibSlot,
         )));
         *phase = BundlePhase::Desktop;
@@ -419,20 +419,20 @@ fn bundle_desktop(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        let desktop_bin = config.targets.desktop_bin(&config.project.name).to_owned();
+        let desktop_bin = <(&str, &str)>::from(&config).1.to_owned();
         let app_icon = config
             .packaging
             .as_ref()

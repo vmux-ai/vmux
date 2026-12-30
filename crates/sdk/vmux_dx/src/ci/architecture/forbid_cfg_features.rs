@@ -51,7 +51,7 @@ impl TryFrom<&ForbidCfgFeaturesScanner<'_>> for BTreeMap<String, usize> {
 
     fn try_from(scanner: &ForbidCfgFeaturesScanner<'_>) -> Result<Self> {
         let mut counts = BTreeMap::new();
-        if scanner.rule.checks_manifests() {
+        if scanner.rule.check_manifests || !scanner.rule.check_sources {
             for path in Vec::<PathBuf>::from(WorkspaceWalker::Manifests(scanner.root)) {
                 let rel = String::from(RelativePath(scanner.root, &path));
                 if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
@@ -71,7 +71,7 @@ impl TryFrom<&ForbidCfgFeaturesScanner<'_>> for BTreeMap<String, usize> {
                 }
             }
         }
-        if scanner.rule.checks_sources() {
+        if scanner.rule.check_sources || !scanner.rule.check_manifests {
             #[cfg(any(feature = "ci-syntax", test))]
             {
                 let sources = Vec::<PathBuf>::from(WorkspaceWalker::ProductionSources {

@@ -94,7 +94,7 @@ impl Fixture {
         environment.set("VMUX_BUILD_STORAGE_WARN_GIB", "0");
         environment.set("PATH", format!("{}:/usr/bin:/bin", bin.display()));
         environment.set("TEST_ROOT", root.as_os_str());
-        let storage = Storage::new(Policy::configured(&environment).unwrap());
+        let storage = Storage::from(Policy::try_from(&environment).unwrap());
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
@@ -501,13 +501,13 @@ fn stop_uses_the_accepted_rustc_library_path_before_invoking_the_service() {
     let other = fixture.app.world_mut().spawn(OperationState::Running).id();
     let complete = Arc::new(AtomicBool::new(false));
     let flight = Flight(complete.clone());
-    let held = Arc::new(Guard::new(
+    let held = Arc::new(Guard::from((
         None,
         Vec::new(),
         complete,
         Waker::noop().clone(),
         None,
-    ));
+    )));
     fixture.app.world_mut().spawn((Root(other), flight.clone()));
     assert_eq!(fixture.run(Stop), 0);
     assert!(

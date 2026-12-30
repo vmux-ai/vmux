@@ -1,4 +1,6 @@
+use std::mem;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use bevy_app::{App, Update};
@@ -13,16 +15,16 @@ use crate::platform::SignalPending;
 use crate::steps::StorageCleanStep;
 use crate::tui_render::{
     CardRenderer, CleanPrompt, CockpitPlugin, CockpitSet, ErrorHint, PromptDecided, PromptFrame,
-    PromptSelection, RenderedFrame, TerminalMode, TerminalModeOps,
+    PromptSelection, RenderedFrame, TerminalMode,
 };
-use crate::tui_theme::ThemePreset;
+use crate::tui_theme::{Theme, ThemePreset, ThemeSurface};
 use crate::{Artifact, Attempt, ExecutionSet, Predecessor, Stage, Step, Tail};
 use cockpit::CockpitSessionPlugin;
 use control::TerminalIo;
 use inspect::InspectOutcome;
 use live::HudLivePlugin;
 use progress::HudProgressPlugin;
-use progress_feed::ProgressFeed;
+use progress_feed::FEED;
 use state::{HudCommandMeta, PromptActive, ResultPresented};
 use terminal::{LiveWriter, TerminalProbe};
 
@@ -51,7 +53,7 @@ impl bevy_app::Plugin for TuiPlugin {
         app.init_resource::<ProcessEnvironment>();
         let process_env = app.world().resource::<ProcessEnvironment>().0.clone();
         let env_config = TuiEnvConfig::from(&process_env);
-        ProgressFeed::global().set_verbose(env_config.verbose);
+        FEED.verbose.store(env_config.verbose, Ordering::Release);
         let probe = TerminalProbe::from(&process_env);
         if app
             .world_mut()
@@ -231,12 +233,6 @@ pub(crate) struct ArtifactObserved {
     pub commit: Option<String>,
 }
 
-impl ArtifactObserved {
-    pub(crate) fn new(root: Entity, path: PathBuf, commit: Option<String>) -> Self {
-        Self { root, path, commit }
-    }
-}
-
 #[derive(Component)]
 pub(crate) struct HudSession {
     pub(super) command: String,
@@ -254,12 +250,8 @@ pub(crate) struct HudSession {
     pub(super) silent: bool,
 }
 
-impl HudSession {
-    pub(super) fn from_invocation(
-        invocation: &CliInvocation,
-        has_dispatch: bool,
-        header_shown: bool,
-    ) -> Self {
+impl From<(&CliInvocation, bool, bool)> for HudSession {
+    fn from((invocation, has_dispatch, header_shown): (&CliInvocation, bool, bool)) -> Self {
         let meta = HudCommandMeta::from((invocation, has_dispatch));
         let branch = CliArgValue::from((meta.invocation, "branch"))
             .0
@@ -373,12 +365,12 @@ fn finish_prompt(
             }
             tail.0 = Some(step.id());
         } else if mode.interactive {
-            let theme = TerminalModeOps(**mode).theme();
+            let theme = Theme::from(**mode);
             let line = format!(
                 "{}  {} {}\n",
-                theme.muted("│"),
-                theme.muted("·"),
-                theme.muted("Kept preview only; no caches deleted.")
+                ThemeSurface::Muted(theme, "│"),
+                ThemeSurface::Muted(theme, "·"),
+                ThemeSurface::Muted(theme, "Kept preview only; no caches deleted.")
             );
             io.write_stderr(&line);
         }
@@ -403,9 +395,13 @@ fn present_results(
     mut commands: Commands,
 ) {
     for (entity, mut result, hud_session, diagnostic, children) in &mut results {
-        let failure_tail = ProgressFeed::global().take_failure_tail();
-        ProgressFeed::global().set_quiet(false);
-        ProgressFeed::global().clear();
+        let failure_tail = FEED
+            .failure_tail
+            .lock()
+            .map(|mut tail| mem::take(&mut *tail))
+            .unwrap_or_default();
+        FEED.quiet.store(false, Ordering::Release);
+        let () = (&*FEED).into();
         if hud.live_session_active {
             output.deactivate();
             (hud.live_session_active, hud.expanded) = (false, false);

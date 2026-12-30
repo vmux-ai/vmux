@@ -202,7 +202,7 @@ impl TryFrom<CiRun> for u8 {
     fn try_from(run: CiRun) -> crate::Result<Self> {
         let mut app = App::new();
         let wake = Arc::new(CliWake::current());
-        app.insert_resource(Signals::install()?)
+        app.insert_resource(Signals::try_from(())?)
             .insert_resource(JobWake(Waker::from(wake)))
             .add_plugins((
                 TimePlugin,

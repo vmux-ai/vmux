@@ -119,13 +119,10 @@ fn inspect(
                 commands.entity(target).insert(State::Pending);
                 commands.entity(owner.0).insert((
                     Aborting,
-                    Failed(Failure::message("Refusing to replace a symlink artifact")),
+                    Failed(Failure::from("Refusing to replace a symlink artifact")),
                 ));
             } else if metadata.0.is_some() {
-                let backup = request
-                    .staging
-                    .path()
-                    .join(format!(".previous-{}", order.0));
+                let backup = request.staging.path.join(format!(".previous-{}", order.0));
                 commands
                     .entity(target)
                     .insert((Backup(backup.clone()), State::BackingUp));
@@ -267,7 +264,7 @@ fn rollback(
                     backup
                         .map_or(destination.0.as_path(), |backup| backup.0.as_path())
                         .display(),
-                    request.staging.path().display()
+                    request.staging.path.display()
                 );
                 commands.entity(entity).insert(State::Restored);
                 wake.0.wake_by_ref();
@@ -293,7 +290,7 @@ fn rollback(
                 eprintln!(
                     "Artifact rollback failed at {}; retained {}",
                     destination.0.display(),
-                    request.staging.path().display()
+                    request.staging.path.display()
                 );
                 commands.entity(entity).insert(if backup.is_some() {
                     State::Restoring
@@ -358,12 +355,12 @@ fn advance(
 
         match *state {
             State::Pending => {
-                if !source.0.starts_with(request.staging.path())
-                    || source.0.parent() != Some(request.staging.path())
+                if !source.0.starts_with(&request.staging.path)
+                    || source.0.parent() != Some(request.staging.path.as_path())
                 {
                     commands.entity(root).insert((
                         Aborting,
-                        Failed(Failure::message("Publication source is outside staging")),
+                        Failed(Failure::from("Publication source is outside staging")),
                     ));
                     wake.0.wake_by_ref();
                     continue;

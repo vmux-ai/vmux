@@ -31,7 +31,7 @@ impl TryFrom<(&Native, &str)> for CefManifestValue {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, key): (&Native, &str)) -> Result<Self> {
-        let manifest_path = DxProjectConfig::load(&native.checkout.root)
+        let manifest_path = DxProjectConfig::try_from(&native.checkout.root)
             .ok()
             .and_then(|config| {
                 config
@@ -54,24 +54,30 @@ impl TryFrom<(&Native, &str)> for CefManifestValue {
     }
 }
 
-impl CefManifest {
-    pub(crate) fn framework(&self) -> Result<PathBuf> {
-        Ok(PathBuf::from(
-            self.0.get(
-                "CEF_FRAMEWORK_DIR",
-                NativeHome::try_from(&self.0)?
-                    .0
-                    .join(".local/share/Chromium Embedded Framework.framework"),
-            ),
+impl TryFrom<&CefManifest> for PathBuf {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(manifest: &CefManifest) -> Result<Self> {
+        let fallback = NativeHome::try_from(&manifest.0)?
+            .0
+            .join(".local/share/Chromium Embedded Framework.framework");
+        Ok(Self::from(
+            NativeEnvValue::from((&manifest.0, "CEF_FRAMEWORK_DIR"))
+                .0
+                .unwrap_or_else(|| fallback.into_os_string()),
         ))
     }
+}
 
-    pub(crate) fn validate(&self, framework: &Path) -> Result<()> {
+impl TryFrom<(&Native, &Path)> for CefManifest {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, framework): (&Native, &Path)) -> Result<Self> {
         let binary = framework.join("Chromium Embedded Framework");
         if !crate::platform::ExecutableFile::from(&ReadMetadata::try_from(binary.clone())?.0).0 {
             return Err("CEF framework binary is not executable".into());
         }
-        let version = CefManifestValue::try_from((&self.0, "cef_version"))?.0;
+        let version = CefManifestValue::try_from((native, "cef_version"))?.0;
         let numbers = version
             .split('.')
             .map(str::parse::<u64>)
@@ -81,7 +87,7 @@ impl CefManifest {
         }
         let expected = format!("{}.0.{}", numbers[0] * 10 + numbers[1], numbers[2]);
         let architectures = NativeText::try_from((
-            &self.0,
+            native,
             OsStr::new("lipo"),
             [OsStr::new("-archs"), binary.as_os_str()].as_slice(),
         ))?
@@ -90,7 +96,7 @@ impl CefManifest {
             return Err("CEF framework is not ARM64".into());
         }
         let libraries = NativeText::try_from((
-            &self.0,
+            native,
             OsStr::new("otool"),
             [OsStr::new("-L"), binary.as_os_str()].as_slice(),
         ))?
@@ -103,7 +109,7 @@ impl CefManifest {
             return Err(format!("CEF version mismatch: expected {expected}").into());
         }
         let exports = NativeText::try_from((
-            &self.0,
+            native,
             OsStr::new("nm"),
             [OsStr::new("-gU"), binary.as_os_str()].as_slice(),
         ))?
@@ -114,7 +120,7 @@ impl CefManifest {
         {
             return Err("CEF does not export cef_set_os_crypt_keys".into());
         }
-        Ok(())
+        Ok(Self(native.clone()))
     }
 }
 
@@ -124,7 +130,7 @@ impl TryFrom<&Native> for CefInstaller {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        let destination = CefManifest(native.clone()).framework()?;
+        let destination = PathBuf::try_from(&CefManifest(native.clone()))?;
         if Host::IS_MACOS {
             MacosCefInstaller::try_from((native, destination.as_path()))?;
         } else {
@@ -143,25 +149,24 @@ impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
         if !Host::IS_MACOS_ARM64 {
             return Err("Custom CEF is published only for macOS ARM64".into());
         }
-        let manifest = CefManifest(native.clone());
-        if manifest.validate(destination).is_ok() {
+        if CefManifest::try_from((native, destination)).is_ok() {
             return Ok(Self(()));
         }
         let parent = destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
         CreateDirAll::try_from(parent.to_path_buf())?;
-        let _lock = TargetLock::acquire(&native.checkout.root, parent)?;
-        if manifest.validate(destination).is_ok() {
+        let _lock = TargetLock::try_from((&native.checkout.root, parent))?;
+        if CefManifest::try_from((native, destination)).is_ok() {
             return Ok(Self(()));
         }
         let expected = CefManifestValue::try_from((native, "artifact_sha256"))?.0;
         if expected.len() != 64 || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err("CEF archive requires a pinned SHA-256 checksum".into());
         }
-        let temporary = Temporary::create(parent, ".vmux-cef")?;
+        let temporary = Temporary::try_from((parent, ".vmux-cef"))?;
         let name = CefManifestValue::try_from((native, "artifact_name"))?.0;
-        let archive = temporary.path().join(&name);
+        let archive = temporary.path.join(&name);
         if let Some(source) = NativeEnvValue::from((native, "VMUX_CEF_ARCHIVE")).0 {
             NativeCopy::try_from((Path::new(&source), archive.as_path()))?;
         } else {
@@ -171,7 +176,13 @@ impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
                 CefManifestValue::try_from((native, "artifact_tag"))?.0,
                 name
             );
-            let url = native.get("VMUX_CEF_URL", default);
+            let url = native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get("VMUX_CEF_URL")
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| OsString::from(default));
             DownloadedTool::try_from((
                 native,
                 url.to_str().ok_or("Invalid CEF URL")?,
@@ -181,7 +192,7 @@ impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
         if NativeChecksum::try_from(archive.as_path())?.0 != expected {
             return Err("CEF archive checksum mismatch".into());
         }
-        let extracted = temporary.path().join("extracted");
+        let extracted = temporary.path.join("extracted");
         CreateDir::try_from(extracted.clone())?;
         NativeRun::try_from((
             native,
@@ -195,7 +206,7 @@ impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
             .as_slice(),
         ))?;
         let framework = extracted.join("Chromium Embedded Framework.framework");
-        manifest.validate(&framework)?;
+        CefManifest::try_from((native, framework.as_path()))?;
         FrameworkSwap::try_from((framework.as_path(), destination))?;
         Ok(Self(()))
     }
@@ -224,7 +235,13 @@ impl TryFrom<(&Native, &Path)> for ExportCefInstaller {
             }
         }
         let version = version.ok_or("Missing CEF version in lockfile")?;
-        let cargo_bin = native.get("CARGO_BIN", "cargo");
+        let cargo_bin = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("CARGO_BIN")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("cargo"));
         let export_spec = format!("export-cef-dir@{version}");
         NativeRun::try_from((
             native,
@@ -239,7 +256,13 @@ impl TryFrom<(&Native, &Path)> for ExportCefInstaller {
         let parent = destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
-        let export_bin = native.get("EXPORT_CEF_BIN", "export-cef-dir");
+        let export_bin = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("EXPORT_CEF_BIN")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("export-cef-dir"));
         NativeRun::try_from((
             native,
             export_bin.as_os_str(),
@@ -255,25 +278,37 @@ impl TryFrom<&Native> for CefHelper {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        let config = DxProjectConfig::load(&native.checkout.root)?;
+        let config = DxProjectConfig::try_from(&native.checkout.root)?;
         let Some(cef) = config.packaging.and_then(|pkg| pkg.cef) else {
             return Ok(Self);
         };
         CargoEnvironment::try_from(native)?;
-        let installed = CefManifest(native.clone())
-            .framework()?
+        let installed = PathBuf::try_from(&CefManifest(native.clone()))?
             .join("Libraries")
             .join(&cef.helper_bin);
         let home = NativeHome::try_from(native)?.0;
         let xdg_cache = NativeEnvValue::from((native, "XDG_CACHE_HOME"))
             .0
             .map(PathBuf::from);
-        let cache = PathBuf::from(native.get(
-            "VMUX_CEF_HELPER_CACHE",
-            crate::platform::CefHelperCacheDir::from((home.as_path(), xdg_cache.as_deref())).0,
-        ));
+        let cache = PathBuf::from(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get("VMUX_CEF_HELPER_CACHE")
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| {
+                    OsString::from(
+                        crate::platform::CefHelperCacheDir::from((
+                            home.as_path(),
+                            xdg_cache.as_deref(),
+                        ))
+                        .0,
+                    )
+                }),
+        );
         CreateDirAll::try_from(cache.clone())?;
-        let _lock = TargetLock::acquire(&native.checkout.root, &cache)?;
+        let _lock = TargetLock::try_from((&native.checkout.root, &cache))?;
         let fingerprint =
             HelperFingerprint::try_from((native, cef.fingerprint_patches.as_slice()))?.0;
         let stamp = installed.with_file_name(format!(".vmux-{}.fingerprint", cef.helper_bin));
@@ -296,7 +331,7 @@ impl TryFrom<&Native> for CefHelper {
             if let Some(features) = &cef.helper_dev_features {
                 args.extend(["--features".into(), features.clone().into()]);
             }
-            NativeCargo(native.clone()).cargo(&args)?;
+            <()>::try_from(NativeCargo::Cargo(native.clone(), &args))?;
             let built = crate::repository::CheckoutDirectory::from((&native.checkout, "debug"))
                 .0
                 .join(&cef.helper_bin);
@@ -337,7 +372,13 @@ impl TryFrom<(&Native, &[String])> for HelperFingerprint {
             paths.extend(DirectoryFiles::try_from(path.as_path())?.0);
         }
         paths.sort();
-        let rustc = native.get("RUSTC", "rustc");
+        let rustc = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("RUSTC")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("rustc"));
         let mut bytes = Vec::new();
         bytes.extend(
             NativeText::try_from((native, rustc.as_os_str(), [OsStr::new("-vV")].as_slice()))?
@@ -355,7 +396,16 @@ impl TryFrom<(&Native, &[String])> for HelperFingerprint {
             "VMUX_CEF_SDK_CACHE",
             "RUSTC_WRAPPER",
         ] {
-            bytes.extend(native.get(key, "").as_encoded_bytes());
+            bytes.extend(
+                native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get(key)
+                    .map(OsStr::to_os_string)
+                    .unwrap_or_else(|| OsString::from(""))
+                    .as_encoded_bytes(),
+            );
         }
         Ok(Self(format!("{:x}", Sha256::digest(bytes))))
     }
@@ -374,8 +424,8 @@ impl TryFrom<(&Path, &Path)> for FrameworkSwap {
             Rename::try_from((staged.to_path_buf(), destination.to_path_buf()))?;
             return Ok(Self(()));
         }
-        let backup_root = Temporary::create(parent, ".vmux-cef-backup")?;
-        let backup = backup_root.path().join("previous");
+        let backup_root = Temporary::try_from((parent, ".vmux-cef-backup"))?;
+        let backup = backup_root.path.join("previous");
         Rename::try_from((destination.to_path_buf(), backup.clone()))?;
         if let Err(error) = Rename::try_from((staged.to_path_buf(), destination.to_path_buf())) {
             let _ = Rename::try_from((backup, destination.to_path_buf()));
@@ -398,8 +448,8 @@ mod tests {
         fs::create_dir_all(&destination).unwrap();
         fs::write(destination.join("marker"), b"old").unwrap();
 
-        let staging = Temporary::create(directory.path(), ".vmux-cef").unwrap();
-        let staged = staging.path().join("Chromium Embedded Framework.framework");
+        let staging = Temporary::try_from((directory.path(), ".vmux-cef")).unwrap();
+        let staged = staging.path.join("Chromium Embedded Framework.framework");
         fs::create_dir_all(&staged).unwrap();
         fs::write(staged.join("marker"), b"new").unwrap();
 

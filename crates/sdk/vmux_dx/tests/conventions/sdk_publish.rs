@@ -23,8 +23,7 @@ fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
         String::from_utf8_lossy(&output.stderr)
     );
     let metadata = String::from_utf8(output.stdout).expect("UTF-8 cargo metadata");
-    LicenseAudit::default()
-        .verify_metadata(&metadata, audit.as_ref())
+    LicenseAudit::try_from((metadata.as_str(), audit.as_ref()))
         .expect("publishable SDK dependency closure must satisfy third-party license policy");
 
     assert!(

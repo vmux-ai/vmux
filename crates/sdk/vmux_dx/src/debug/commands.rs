@@ -63,7 +63,7 @@ fn stop(
                     &mut *sequence,
                     entity,
                     None,
-                    CaptureOutput::new(
+                    CaptureOutput::from((
                         &settings.0,
                         &checkout.root,
                         settings
@@ -72,7 +72,7 @@ fn stop(
                             .unwrap_or(OsStr::new("rustc"))
                             .to_owned(),
                         ["--print", "target-libdir"].map(OsString::from).into(),
-                    ),
+                    )),
                     StdlibSlot,
                 )));
                 *phase = StopPhase::Execute;
@@ -212,7 +212,7 @@ fn snapshot(
             SnapshotPhase::Inspect => {
                 let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && crate::platform::ExecutableFile::from(metadata).0);
                 if !valid {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Workspace provider build produced no bounded executable",
                     )));
                     continue;
@@ -230,7 +230,7 @@ fn snapshot(
                 let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
                     continue;
                 };
-                let path = temporary.path().join("provider");
+                let path = temporary.path.join("provider");
                 let previous = Some(
                     commands
                         .spawn(IoRequest::from((
@@ -254,7 +254,7 @@ fn snapshot(
             SnapshotPhase::Check => {
                 let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && crate::platform::ExecutableFile::from(metadata).0);
                 if !valid {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Workspace executable snapshot is incomplete",
                     )));
                     continue;
@@ -263,7 +263,7 @@ fn snapshot(
                     continue;
                 };
                 let executable =
-                    Executable::new(temporary.path().join("provider"), temporary.clone());
+                    Executable::from((temporary.path.join("provider"), temporary.clone()));
                 commands.entity(entity).insert((Complete, executable));
             }
         }
@@ -292,7 +292,7 @@ fn invoke(
 
         if *phase == InvokePhase::Start {
             let Some(program) = settings.0.get("VMUX_DX_PROVIDER_EXECUTABLE") else {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "Workspace executable snapshot is missing",
                 )));
                 continue;

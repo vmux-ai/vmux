@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -59,14 +60,30 @@ pub(super) struct PrintSlot;
 #[derive(Clone, Copy)]
 pub(super) struct SourceTimestamp(pub(super) i128);
 
-impl SourceTimestamp {
-    pub(super) fn now() -> Self {
+impl From<SystemTime> for SourceTimestamp {
+    fn from(time: SystemTime) -> Self {
         Self(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
+            time.duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos() as i128,
         )
+    }
+}
+
+impl From<&CapturedSources> for SourceTimestamp {
+    fn from(facts: &CapturedSources) -> Self {
+        let mut compiled = 0;
+        for entry in &facts.entries {
+            if !entry.directory
+                && entry
+                    .name
+                    .file_name()
+                    .is_some_and(|name| name == "invoked.timestamp")
+            {
+                compiled = compiled.max(entry.modified);
+            }
+        }
+        Self(compiled)
     }
 }
 
@@ -113,9 +130,10 @@ impl From<(&Settings, &str, &str)> for Configuration {
     }
 }
 
-impl Configuration {
-    pub(super) fn output(&self) -> String {
-        format!(
+impl fmt::Display for Configuration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
             "prefix={}\nrestore-prefix={}\nkey={}\npaths<<VMUX_CACHE_PATHS\n{}\nVMUX_CACHE_PATHS\nsnapshot={}\ntarget={}\nreceipt={}\nworkspace={}\nsave={}\n",
             self.prefix,
             self.restore_prefix,
@@ -158,22 +176,8 @@ impl Default for Snapshot {
     }
 }
 
-impl Snapshot {
-    pub(super) fn compiled(facts: &CapturedSources) -> i128 {
-        let mut compiled = 0;
-        for entry in &facts.entries {
-            if !entry.directory
-                && entry
-                    .name
-                    .file_name()
-                    .is_some_and(|name| name == "invoked.timestamp")
-            {
-                compiled = compiled.max(entry.modified);
-            }
-        }
-        compiled
-    }
-    pub(super) fn read(bytes: Option<&Vec<u8>>) -> Self {
+impl From<Option<&Vec<u8>>> for Snapshot {
+    fn from(bytes: Option<&Vec<u8>>) -> Self {
         let Some(bytes) = bytes else {
             return Self::default();
         };
@@ -182,7 +186,10 @@ impl Snapshot {
             _ => Self::default(),
         }
     }
-    pub(super) fn capture(facts: &CapturedSources) -> Self {
+}
+
+impl From<&CapturedSources> for Snapshot {
+    fn from(facts: &CapturedSources) -> Self {
         let mut snapshot = Self::default();
         let mut directory_hashes: BTreeMap<String, Sha256> = BTreeMap::new();
         for file in &facts.files {
@@ -234,9 +241,9 @@ pub(super) struct PublishedSnapshot;
 
 impl From<(&mut Snapshot, &Snapshot, &CapturedSources)> for PublishedSnapshot {
     fn from((snapshot, receipt, facts): (&mut Snapshot, &Snapshot, &CapturedSources)) -> Self {
-        let changed = SourceTimestamp::now()
+        let changed = SourceTimestamp::from(SystemTime::now())
             .0
-            .max(Snapshot::compiled(facts) + 1_000_000_000)
+            .max(SourceTimestamp::from(facts).0 + 1_000_000_000)
             .to_string();
         for (name, file) in &mut snapshot.files {
             file.mtime = match receipt.files.get(name) {
@@ -266,11 +273,12 @@ pub(super) struct Inputs {
     pub(super) target: PathBuf,
     pub(super) scope_root: PathBuf,
 }
-pub(super) struct InputsManifests<'a>(pub(super) &'a Value);
+pub(super) struct InputsManifests<'a>(pub(super) &'a Value, pub(super) &'a Context);
 
-impl InputsManifests<'_> {
-    pub(super) fn manifests(&self, context: &Context) -> Result<Vec<PathBuf>, String> {
-        let metadata = self.0;
+impl TryFrom<InputsManifests<'_>> for Vec<PathBuf> {
+    type Error = String;
+
+    fn try_from(InputsManifests(metadata, context): InputsManifests<'_>) -> Result<Self, String> {
         let members = metadata["workspace_members"]
             .as_array()
             .ok_or("Missing Cargo workspace members")?;
@@ -293,7 +301,7 @@ impl InputsManifests<'_> {
             let relative = path
                 .strip_prefix(&context.root)
                 .map_err(|_| "Cargo manifest escapes source cache workspace")?;
-            Location::new(&context.root, relative).resolve()?;
+            PathBuf::try_from(&Location::from((&context.root, relative)))?;
             paths.push(relative.into());
         }
         let workspace = PathBuf::from(
@@ -442,7 +450,11 @@ impl TryFrom<(&Inputs, &Settings, InputsDigest, &Value, &[u8])> for Configuratio
             return Err("Invalid cache Git identity".into());
         }
         let profiles = ProfileSet::try_from(manifest)?.0;
-        let paths = plan::ArtifactPlan::for_target(&inputs.target, metadata, &profiles)?;
+        let paths = BTreeSet::try_from(plan::ArtifactPlan {
+            target: &inputs.target,
+            metadata,
+            profiles: &profiles,
+        })?;
         let snapshot = format!(".vmux/source-cache-{}.json", inputs.partition);
         let target = inputs
             .target
@@ -455,7 +467,10 @@ impl TryFrom<(&Inputs, &Settings, InputsDigest, &Value, &[u8])> for Configuratio
             restore_prefix: digest.restore_prefix,
             artifacts: plan::ArtifactOrder::from(&paths).0,
             paths: format!(".vmux/workspace-cache-{}", inputs.partition),
-            receipt: format!("{snapshot}.{}.restore", SourceTimestamp::now().0),
+            receipt: format!(
+                "{snapshot}.{}.restore",
+                SourceTimestamp::from(SystemTime::now()).0
+            ),
             snapshot,
             target,
             workspace: inputs.workspace.clone(),
@@ -471,7 +486,7 @@ impl TryFrom<(&Context, &str)> for Context {
         if workspace == "." {
             return Ok(context.clone());
         }
-        let path = Location::new(&context.root, workspace).resolve()?;
+        let path = PathBuf::try_from(&Location::from((&context.root, workspace)))?;
         if !path.is_dir() {
             return Err("CI workspace must be a directory".into());
         }

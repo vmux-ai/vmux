@@ -169,7 +169,7 @@ fn configure_core(
             if lib {
                 arguments.push("--lib");
             }
-            let command = Capture::process(&context.root, &settings.0, cargo, &arguments);
+            let command = Capture::from((&context.root, &settings.0, cargo, &arguments));
             sdk.commands.push((
                 command.root,
                 command.environment,

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::io;
 use std::process::{Child, ExitStatus};
 use std::thread;
@@ -21,8 +22,10 @@ pub struct Signals {
     _guard: SignalsGuard,
 }
 
-impl Signals {
-    pub fn install() -> Result<Self> {
+impl TryFrom<()> for Signals {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((): ()) -> Result<Self> {
         let (previous, installed) =
             crate::platform::SignalHandlersInstalled::try_from(()).map(|value| value.0)?;
         Ok(Self {
@@ -54,6 +57,9 @@ impl Drop for GroupGuard {
 
 pub struct Group {
     guard: GroupGuard,
+    pub(crate) child: Option<Child>,
+    pub(crate) kill_stragglers: bool,
+    pub(crate) cancel: vmux_job::CancelToken,
 }
 
 impl From<(u32, Option<usize>)> for Group {
@@ -64,37 +70,40 @@ impl From<(u32, Option<usize>)> for Group {
                 slot,
                 armed: true,
             },
+            child: None,
+            kill_stragglers: false,
+            cancel: vmux_job::CancelToken::none(),
         }
     }
 }
 
-impl Group {
-    pub(crate) fn wait(
-        &mut self,
-        child: &mut Child,
-        kill_stragglers: bool,
-        cancel: &vmux_job::CancelToken,
-    ) -> io::Result<ExitStatus> {
+impl TryFrom<&mut Group> for ExitStatus {
+    type Error = io::Error;
+
+    fn try_from(group: &mut Group) -> io::Result<Self> {
+        let Some(child) = group.child.as_mut() else {
+            return Err(io::Error::other("Missing child process for signal group"));
+        };
         loop {
             let terminate =
                 if crate::platform::ChildExited::try_from(child.id()).map(|value| value.0)? {
-                    kill_stragglers
+                    group.kill_stragglers
                 } else if crate::platform::SignalChecked::try_from(())
                     .map(|value| value.0)
                     .is_err()
-                    || cancel.is_canceled()
+                    || group.cancel.is_canceled()
                 {
                     true
                 } else {
                     thread::sleep(Duration::from_millis(20));
                     continue;
                 };
-            if terminate && self.guard.armed {
-                let _ = crate::platform::SignalGroupTerminated::from(self.guard.pid);
+            if terminate && group.guard.armed {
+                let _ = crate::platform::SignalGroupTerminated::from(group.guard.pid);
             }
-            self.guard.armed = false;
-            if let Some(index) = self.guard.slot.take() {
-                let _ = crate::platform::SignalSlotDisarmed::from((index, self.guard.pid));
+            group.guard.armed = false;
+            if let Some(index) = group.guard.slot.take() {
+                let _ = crate::platform::SignalSlotDisarmed::from((index, group.guard.pid));
             }
             return child.wait();
         }
@@ -104,7 +113,7 @@ impl Group {
 #[cfg(test)]
 mod tests {
     use std::os::unix::process::CommandExt;
-    use std::process::Command;
+    use std::process::{Command, ExitStatus};
 
     use super::Group;
 
@@ -162,16 +171,16 @@ mod tests {
     #[test]
     fn group_wait_disarms_before_reaping_completed_child() {
         let _permit = crate::testing::Permit::acquire();
-        let mut child = Command::new("/bin/sh")
+        let child = Command::new("/bin/sh")
             .args(["-c", "exit 0"])
             .process_group(0)
             .spawn()
             .unwrap();
         let pid = child.id();
         let mut group = crate::platform::TrackedSignalGroup::from(pid).0;
-        let status = group
-            .wait(&mut child, true, &vmux_job::CancelToken::none())
-            .unwrap();
+        group.child = Some(child);
+        group.kill_stragglers = true;
+        let status = ExitStatus::try_from(&mut group).unwrap();
         assert!(status.success());
         assert!(!group.guard.armed);
         assert!(group.guard.slot.is_none());

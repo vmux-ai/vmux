@@ -73,7 +73,7 @@ fn directory(
                         commands.queue(StorageIoJob {
                             job: ReadFile(checkout.target.join("CACHEDIR.TAG")),
                             root: entity,
-                            purpose: Purpose::new(PurposeKind::Tag),
+                            purpose: Purpose::from(PurposeKind::Tag),
                         });
                         *phase = Phase::TagRead;
                     } else {
@@ -94,7 +94,7 @@ fn directory(
                     commands.queue(StorageIoJob {
                         job: Inspect(checkout.target.join("CACHEDIR.TAG")),
                         root: entity,
-                        purpose: Purpose::new(PurposeKind::Tag),
+                        purpose: Purpose::from(PurposeKind::Tag),
                     });
                 }
             }
@@ -125,7 +125,7 @@ fn directory(
                         Err(error) => {
                             commands
                                 .entity(entity)
-                                .insert(Failed(Failure::message(error.to_string())));
+                                .insert(Failed(Failure::from(error.to_string())));
                         }
                     }
                     commands.entity(receipt).despawn();
@@ -200,7 +200,7 @@ fn scan_roots(
                         batch: batch_size,
                     },
                     root: entity,
-                    purpose: Purpose::new(PurposeKind::Roots),
+                    purpose: Purpose::from(PurposeKind::Roots),
                 });
             } else {
                 *phase = Phase::Profiles;
@@ -224,7 +224,7 @@ fn scan_roots(
                     batch: batch_size,
                 },
                 root: entity,
-                purpose: Purpose::new(PurposeKind::Roots),
+                purpose: Purpose::from(PurposeKind::Roots),
             });
         }
     }
@@ -264,7 +264,7 @@ fn scan_profiles(
                     commands.queue(StorageIoJob {
                         job: Inspect(path),
                         root: entity,
-                        purpose: Purpose::targeted(PurposeKind::Profiles, candidate),
+                        purpose: Purpose::from((PurposeKind::Profiles, candidate)),
                     });
                 }
                 commands.entity(search).insert(Expanded);
@@ -342,7 +342,7 @@ fn scan_caches(
                 commands.queue(StorageIoJob {
                     job: Inspect(path),
                     root: entity,
-                    purpose: Purpose::targeted(PurposeKind::Caches, candidate),
+                    purpose: Purpose::from((PurposeKind::Caches, candidate)),
                 });
             }
             if path.0.file_name() == Some(OsStr::new("release")) {
@@ -353,7 +353,7 @@ fn scan_caches(
                         batch: batch_size,
                     },
                     root: entity,
-                    purpose: Purpose::targeted(PurposeKind::CacheEntries, profile),
+                    purpose: Purpose::from((PurposeKind::CacheEntries, profile)),
                 });
             }
             commands.entity(profile).insert(Expanded);
@@ -386,7 +386,7 @@ fn scan_caches(
                                     batch: batch_size,
                                 },
                                 root: entity,
-                                purpose: Purpose::targeted(PurposeKind::Increments, *candidate),
+                                purpose: Purpose::from((PurposeKind::Increments, *candidate)),
                             });
                         } else if path.0.file_name() == Some(OsStr::new("deps")) {
                             commands.entity(*candidate).insert(Deps);
@@ -420,7 +420,7 @@ fn collect_caches(
         let host_name = settings
             .0
             .product(&checkout.root)
-            .map(|product| product.value("VMUX_HOST_NAME").to_owned())
+            .map(|product| product["VMUX_HOST_NAME"].to_owned())
             .unwrap_or_else(|_| "Vmux".to_owned());
         let bundle_prefix = format!("{host_name} (");
         if *phase != Phase::Caches {

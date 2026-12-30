@@ -1,6 +1,6 @@
 use std::env;
 use std::error::Error;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::process::{Child, Stdio};
 
 use super::Native;
@@ -33,19 +33,21 @@ impl TryFrom<NativeServe<'_>> for () {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(NativeServe(native, plan): NativeServe<'_>) -> Result<Self> {
-        native.env_set("VMUX_HOT_RELOAD", "1");
+        let lock_env = || native.environment.lock().unwrap_or_else(|p| p.into_inner());
+        lock_env().set("VMUX_HOT_RELOAD", "1");
         let _tailwind_watcher = if let Some(tailwind) = &plan.tailwind {
             let runner = NativeTailwind(native.clone());
-            let binary = runner.prepare()?;
-            runner.compile(tailwind)?;
+            let binary = OsString::try_from(&runner)?;
+            NativeTailwind::try_from((&native, tailwind))?;
             if tailwind.target.input.is_file()
                 && let Some(watch_args) = Option::<Vec<OsString>>::from(plan)
             {
-                let mut watch_cmd = native.env_command(&binary, &tailwind.target.root);
+                let mut watch_cmd = lock_env().command(&binary, &tailwind.target.root);
                 watch_cmd.args(&watch_args).stdin(Stdio::null());
                 let _ = ProcessGroupConfigured::from(&mut watch_cmd);
-                let child = watch_cmd.spawn()?;
-                Some(ChildGuard { child })
+                Some(ChildGuard {
+                    child: watch_cmd.spawn()?,
+                })
             } else {
                 None
             }
@@ -56,18 +58,20 @@ impl TryFrom<NativeServe<'_>> for () {
         let mut _codegen_watcher = None;
         let mut _frontend_dev = None;
         if let Some(frontend) = &plan.frontend {
-            native.env_set("VMUX_BRIDGE_TOKEN", &frontend.bridge_token);
-            native.env_set("VMUX_HOST_URL", &frontend.host_url);
+            {
+                let mut env = lock_env();
+                env.set("VMUX_BRIDGE_TOKEN", &frontend.bridge_token);
+                env.set("VMUX_HOST_URL", &frontend.host_url);
+            }
             if let Some(codegen) = &frontend.codegen
                 && ReadSymlinkMetadata::try_from(codegen.src.clone()).is_ok()
             {
-                let _ = TsRustSync {
+                let _ = usize::try_from(&TsRustSync {
                     src: &codegen.src,
                     out: &codegen.out,
-                }
-                .write_if_changed();
+                });
                 if let Ok(exe) = env::current_exe() {
-                    let mut watch = native.env_command(&exe, &plan.work_dir);
+                    let mut watch = lock_env().command(&exe, &plan.work_dir);
                     watch
                         .args(["dx", "codegen", "--from-rust"])
                         .arg(&codegen.src)
@@ -82,7 +86,7 @@ impl TryFrom<NativeServe<'_>> for () {
                 }
             }
             if let Some((program, args)) = frontend.dev_command.split_first() {
-                let mut dev = native.env_command(program, &frontend.dir);
+                let mut dev = lock_env().command(program, &frontend.dir);
                 dev.args(args)
                     .env("VMUX_BRIDGE_TOKEN", &frontend.bridge_token)
                     .env("VMUX_HOST_URL", &frontend.host_url)
@@ -92,8 +96,9 @@ impl TryFrom<NativeServe<'_>> for () {
                     .env("NEXT_PUBLIC_VMUX_URL", &frontend.host_url)
                     .stdin(Stdio::null());
                 let _ = ProcessGroupConfigured::from(&mut dev);
-                let child = dev.spawn()?;
-                _frontend_dev = Some(ChildGuard { child });
+                _frontend_dev = Some(ChildGuard {
+                    child: dev.spawn()?,
+                });
                 println!(
                     "Serving frontend at {} (Rust ECS host: {})",
                     frontend.url, frontend.host_url
@@ -101,9 +106,15 @@ impl TryFrom<NativeServe<'_>> for () {
             }
         }
 
-        let cargo = native.get("CARGO_BIN", "cargo");
-        let mut command = native.env_command(cargo, &plan.work_dir);
+        let mut command = {
+            let env = lock_env();
+            let cargo = env
+                .get("CARGO_BIN")
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| OsString::from("cargo"));
+            env.command(cargo, &plan.work_dir)
+        };
         command.args(&plan.cargo_args);
-        Execution::new(command).run()
+        <()>::try_from(Execution::from(command))
     }
 }

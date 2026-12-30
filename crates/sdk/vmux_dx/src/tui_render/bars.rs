@@ -1,8 +1,9 @@
 use std::fmt;
 use std::time::Duration;
 
-use super::{TerminalMode, TerminalModeOps};
+use super::TerminalMode;
 use crate::policy::GIB;
+use crate::tui_theme::{Theme, ThemeSurface};
 
 #[derive(Clone, Copy)]
 pub(crate) struct BarRenderer {
@@ -14,7 +15,7 @@ pub(crate) struct BarRenderer {
 
 impl From<BarRenderer> for String {
     fn from(renderer: BarRenderer) -> Self {
-        let theme = TerminalModeOps(renderer.mode).theme();
+        let theme = Theme::from(renderer.mode);
         let total = renderer
             .free_bytes
             .saturating_add(renderer.cache_bytes)
@@ -29,7 +30,10 @@ impl From<BarRenderer> for String {
         } else {
             cache_bar
         };
-        format!("{filled}{}", theme.muted(&"─".repeat(free_cells)))
+        format!(
+            "{filled}{}",
+            ThemeSurface::Muted(theme, &"─".repeat(free_cells))
+        )
     }
 }
 

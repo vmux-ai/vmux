@@ -1,10 +1,11 @@
+use super::TerminalMode;
 use super::cards::CardRenderer;
 use super::text::TextWrap;
-use super::{TerminalMode, TerminalModeOps};
+use crate::tui_theme::{Theme, ThemeSurface};
 
 impl From<(TerminalMode, &str, Option<&str>)> for CardRenderer {
     fn from((mode, message, hint): (TerminalMode, &str, Option<&str>)) -> Self {
-        let theme = TerminalModeOps(mode).theme();
+        let theme = Theme::from(mode);
         let p = theme.palette;
         let mut lines = Vec::new();
         let wrap = usize::from(mode.width)
@@ -31,9 +32,12 @@ impl From<(TerminalMode, &str, Option<&str>)> for CardRenderer {
                     } else {
                         "try".to_owned()
                     };
-                    lines.push(format!("{try_label} {}", theme.muted(&chunk)));
+                    lines.push(format!(
+                        "{try_label} {}",
+                        ThemeSurface::Muted(theme, &chunk)
+                    ));
                 } else {
-                    lines.push(format!("    {}", theme.muted(&chunk)));
+                    lines.push(format!("    {}", ThemeSurface::Muted(theme, &chunk)));
                 }
             }
         }

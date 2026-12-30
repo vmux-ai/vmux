@@ -184,38 +184,6 @@ impl FromStr for ArchitectureSpec {
     }
 }
 
-impl ArchitectureSpec {
-    pub fn resolve_baseline_path(&self, file: &str) -> String {
-        let dir = self.baselines_dir.trim().trim_end_matches('/');
-        let file = file.trim().trim_start_matches('/');
-        if dir.is_empty() {
-            file.to_string()
-        } else {
-            format!("{dir}/{file}")
-        }
-    }
-}
-
-impl ForbidCfgFeaturesRule {
-    pub fn checks_manifests(&self) -> bool {
-        self.check_manifests || !self.check_sources
-    }
-
-    pub fn checks_sources(&self) -> bool {
-        self.check_sources || !self.check_manifests
-    }
-}
-
-impl ForbidInventoryRule {
-    pub fn checks_manifests(&self) -> bool {
-        self.check_manifests || !self.check_sources
-    }
-
-    pub fn checks_sources(&self) -> bool {
-        self.check_sources || !self.check_manifests
-    }
-}
-
 struct ValidRuleHeader;
 
 impl<'a> TryFrom<(&'a str, Option<&'a str>, &mut BTreeSet<&'a str>)> for ValidRuleHeader {

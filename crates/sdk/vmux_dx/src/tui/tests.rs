@@ -9,7 +9,7 @@ use vmux_job::JobWake;
 
 use super::inspect::WorktreeMatcher;
 use super::progress_feed::{
-    AnsiText, CargoLineObserver, CurrentDetail, LockHolder, LockHolderSet, ProgressFeed,
+    AnsiText, CargoLineObserver, CurrentDetail, FEED, LockHolder, LockHolderSet,
 };
 use super::terminal::KeyReader;
 use super::*;
@@ -38,14 +38,14 @@ fn duplicate_storage_check_and_preflight_deduplicate_per_operation() {
                 command: "dx.build".into(),
                 arguments: Default::default(),
             },
-            HudSession::from_invocation(
+            HudSession::from((
                 &CliInvocation {
                     command: "dx.build".into(),
                     arguments: Default::default(),
                 },
                 false,
                 false,
-            ),
+            )),
         ))
         .id();
     app.world_mut()
@@ -171,14 +171,14 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
 #[test]
 fn compact_path_fits_long_target_paths() {
     let long = Path::new("/Users/example/.vmux/projects/github.com/vmux-ai/vmux/.vmux/cargo");
-    let compact = crate::tui_render::CompactPath(long).fit(28);
-    assert!(crate::tui_theme::TextMeasure(&compact).display_width() <= 28);
+    let compact = format!("{:.28}", crate::tui_render::CompactPath(long));
+    assert!(usize::from(crate::tui_theme::TextMeasure(&compact)) <= 28);
     assert!(compact.ends_with("cargo"));
 }
 
 #[test]
 fn key_reader_decodes_arrow_vim_theme_and_action_sequences() {
-    let mut reader = KeyReader::new();
+    let mut reader = KeyReader::default();
     reader
         .pending
         .extend_from_slice(b"\x1b[A\x1b[B\x1b[C\x1b[Dkj\tptT\r\x02oz\x1bq\x03\x0f\x1b[111;5ufyn");
@@ -265,8 +265,8 @@ fn live_progress_extracts_cargo_and_tool_status_lines() {
 
 #[test]
 fn live_progress_parses_cargo_json_and_preserves_plain_and_unknown_json() {
-    let feed = ProgressFeed::global();
-    feed.clear();
+    let feed = &*FEED;
+    let () = feed.into();
     assert_eq!(
         Option::<String>::from(CargoLineObserver(
             feed,
@@ -296,5 +296,5 @@ fn live_progress_parses_cargo_json_and_preserves_plain_and_unknown_json() {
         Some("PID 4242: cargo build")
     );
     let _ = LockHolderSet::from((feed, None));
-    feed.clear();
+    let () = feed.into();
 }

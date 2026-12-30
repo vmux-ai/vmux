@@ -1,5 +1,7 @@
+use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -23,26 +25,35 @@ impl Drop for TemporaryGuard {
 }
 
 pub struct Temporary {
+    pub path: PathBuf,
     guard: TemporaryGuard,
 }
 
-impl Temporary {
-    pub fn create(parent: &Path, name: &str) -> Result<Self> {
+impl<P: AsRef<Path>, S: AsRef<str>> TryFrom<(P, S)> for Temporary {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((parent, name): (P, S)) -> Result<Self> {
         let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let seq = vmux_path::AtomicFile::next_temp_sequence();
-        let path = parent.join(format!("{name}-{}-{time}-{seq}", std::process::id()));
+        let path =
+            parent
+                .as_ref()
+                .join(format!("{}-{}-{time}-{seq}", name.as_ref(), process::id()));
         CreateDir::try_from(path.clone())?;
         crate::platform::PermissionsModeSet::try_from((path.as_ref(), 0o700))
             .map(|value| value.0)?;
         Ok(Self {
+            path: path.clone(),
             guard: TemporaryGuard {
                 path,
                 retained: Arc::new(AtomicBool::new(false)),
             },
         })
     }
+}
 
-    pub fn path(&self) -> &Path {
+impl AsRef<Path> for Temporary {
+    fn as_ref(&self) -> &Path {
         &self.guard.path
     }
 }

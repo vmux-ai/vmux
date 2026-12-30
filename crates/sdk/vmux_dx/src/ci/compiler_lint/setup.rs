@@ -41,7 +41,7 @@ fn read(
         if *phase != Phase::Read {
             continue;
         }
-        let dylint_path = DxProjectConfig::load(&checkout.root)
+        let dylint_path = DxProjectConfig::try_from(&checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path);
         let Some(relative) = dylint_path else {
@@ -134,9 +134,7 @@ fn configure(
         let path = match settings.0.required("PATH") {
             Ok(path) => path,
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from_error(error)));
+                commands.entity(entity).insert(Failed(Failure::from(error)));
                 continue;
             }
         };
@@ -146,7 +144,7 @@ fn configure(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -158,18 +156,16 @@ fn configure(
         settings
             .0
             .set("DYLINT_DRIVER_PATH", tools.join(".vmux/dylint-drivers"));
-        let policy = match Policy::configured(&settings.0) {
+        let policy = match Policy::try_from(&settings.0) {
             Ok(policy) => policy,
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from_error(error)));
+                commands.entity(entity).insert(Failed(Failure::from(error)));
                 continue;
             }
         };
         commands
             .entity(entity)
-            .insert((configuration, Storage::new(policy)));
+            .insert((configuration, Storage::from(policy)));
         *phase = Phase::Prepare;
         wake.0.wake_by_ref();
     }
@@ -223,12 +219,12 @@ fn guard(
             &mut *sequence,
             entity,
             None,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 "df".into(),
                 vec!["-Pk".into(), tools.join(".vmux/lints").into_os_string()],
-            ),
+            )),
             CapacitySlot,
         )));
         *phase = if *phase == Phase::GuardBefore {
@@ -269,7 +265,7 @@ fn capacity(
         let Ok(text) = str::from_utf8(&output.0.stdout) else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Invalid filesystem capacity")));
+                .insert(Failed(Failure::from("Invalid filesystem capacity")));
             continue;
         };
         let Some(blocks) = text
@@ -279,7 +275,7 @@ fn capacity(
         else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Invalid filesystem capacity")));
+                .insert(Failed(Failure::from("Invalid filesystem capacity")));
             continue;
         };
         let free = blocks
@@ -289,13 +285,14 @@ fn capacity(
         let Some(free) = free else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Invalid filesystem capacity")));
+                .insert(Failed(Failure::from("Invalid filesystem capacity")));
             continue;
         };
-        if let Err(error) = storage.policy.check(free) {
-            commands
-                .entity(entity)
-                .insert(Failed(Failure::from_error(error)));
+        if free < storage.policy.minimum {
+            commands.entity(entity).insert(Failed(Failure::from(format!(
+                "Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply",
+                storage.policy.minimum as f64 / crate::policy::GIB as f64
+            ))));
             continue;
         }
         *phase = if *phase == Phase::CapacityBefore {

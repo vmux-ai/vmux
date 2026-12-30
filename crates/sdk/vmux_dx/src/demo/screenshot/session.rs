@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::Result;
 use crate::demo::screenshot::StagedLayout;
 use crate::demo::screenshot::preset::{CaptureTrigger, ConversationStage, DEFAULT_PROFILE};
-use crate::demo::screenshot::stage::LayoutSnapshot;
+use crate::demo::screenshot::stage::{LayoutSnapshot, StageTreeBuilder};
 use crate::demo::storage::screenshot_mcp::{McpClient, McpEnvironment, McpToolCall};
 
 struct LayoutRestoreGuard {
@@ -22,18 +22,17 @@ impl Drop for LayoutRestoreGuard {
             return;
         };
         if let Some(url) = self.original_anchor_url.take() {
-            let _ = McpToolCall {
+            let _ = String::try_from(McpToolCall {
+                client: &mut self.mcp,
                 name: "browser_navigate",
                 arguments: json!({ "url": url }),
-            }
-            .run(&mut self.mcp);
+            });
         }
-        if let Err(error) = (McpToolCall {
+        if let Err(error) = String::try_from(McpToolCall {
+            client: &mut self.mcp,
             name: "update_layout",
             arguments: original,
-        })
-        .run(&mut self.mcp)
-        {
+        }) {
             eprintln!("vmux dx screenshot: failed to restore original layout: {error}");
         }
     }
@@ -49,13 +48,13 @@ impl TryFrom<Option<&str>> for ScreenshotSession {
     fn try_from(profile: Option<&str>) -> Result<Self> {
         let mut session = Self {
             guard: LayoutRestoreGuard {
-                mcp: McpClient::new(profile, DEFAULT_PROFILE)?,
+                mcp: McpClient::try_from((profile, DEFAULT_PROFILE))?,
                 saved_layout: None,
                 original_anchor_url: None,
             },
         };
         let snapshot = Value::try_from(&mut session)?;
-        session.guard.original_anchor_url = LayoutSnapshot(&snapshot).anchor_url();
+        session.guard.original_anchor_url = Option::<String>::from(LayoutSnapshot(&snapshot));
         session.guard.saved_layout = Some(snapshot);
         Ok(session)
     }
@@ -63,13 +62,13 @@ impl TryFrom<Option<&str>> for ScreenshotSession {
 
 impl From<&ScreenshotSession> for Vec<String> {
     fn from(_: &ScreenshotSession) -> Self {
-        McpEnvironment::default().available_acp_agents()
+        Self::from(&McpEnvironment::default())
     }
 }
 
 impl From<&ScreenshotSession> for u64 {
     fn from(_: &ScreenshotSession) -> Self {
-        McpEnvironment::default().default_seed()
+        Self::from(&McpEnvironment::default())
     }
 }
 
@@ -81,17 +80,17 @@ impl TryFrom<&mut ScreenshotSession> for () {
             return Ok(());
         };
         if let Some(url) = session.guard.original_anchor_url.clone() {
-            let _ = McpToolCall {
+            let _ = String::try_from(McpToolCall {
+                client: &mut session.guard.mcp,
                 name: "browser_navigate",
                 arguments: json!({ "url": url }),
-            }
-            .run(&mut session.guard.mcp);
+            });
         }
-        let _ = McpToolCall {
+        let _ = String::try_from(McpToolCall {
+            client: &mut session.guard.mcp,
             name: "update_layout",
             arguments: original,
-        }
-        .run(&mut session.guard.mcp)?;
+        })?;
         session.guard.saved_layout = None;
         Ok(())
     }
@@ -101,11 +100,11 @@ impl TryFrom<&mut ScreenshotSession> for Value {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(session: &mut ScreenshotSession) -> Result<Self> {
-        let text = McpToolCall {
+        let text = String::try_from(McpToolCall {
+            client: &mut session.guard.mcp,
             name: "read_layout",
             arguments: json!({}),
-        }
-        .run(&mut session.guard.mcp)?;
+        })?;
         serde_json::from_str(&text)
             .map_err(|error| format!("Failed to parse read_layout snapshot: {error}").into())
     }
@@ -135,11 +134,11 @@ impl TryFrom<ConversationStageWire<'_>> for String {
         {
             obj.insert("cwd".to_owned(), json!(cwd.display().to_string()));
         }
-        let started_raw = McpToolCall {
+        let started_raw = String::try_from(McpToolCall {
+            client: &mut session.guard.mcp,
             name: "start_session",
             arguments,
-        }
-        .run(&mut session.guard.mcp)?;
+        })?;
         let started: Value = serde_json::from_str(&started_raw)
             .map_err(|error| format!("Failed to parse start_session response: {error}"))?;
         let sid = started
@@ -150,11 +149,11 @@ impl TryFrom<ConversationStageWire<'_>> for String {
             .ok_or("start_session response is missing 'sid'")?;
         let deadline = SystemTime::now().checked_add(Duration::from_millis(stage.timeout_ms));
         while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
-            let status_raw = McpToolCall {
+            let status_raw = String::try_from(McpToolCall {
+                client: &mut session.guard.mcp,
                 name: "session_status",
                 arguments: json!({ "sid": sid }),
-            }
-            .run(&mut session.guard.mcp)?;
+            })?;
             let status: Value = serde_json::from_str(&status_raw)
                 .map_err(|error| format!("Failed to parse session_status response: {error}"))?;
             let state = status
@@ -178,7 +177,7 @@ impl TryFrom<ConversationStageWire<'_>> for String {
             };
             if ready
                 && (stage.capture_on == CaptureTrigger::AwaitingApproval
-                    || !LayoutSnapshot(&Value::try_from(&mut *session)?).is_loading())
+                    || !bool::from(LayoutSnapshot(&Value::try_from(&mut *session)?)))
             {
                 return Ok(sid);
             }
@@ -207,12 +206,12 @@ impl TryFrom<LayoutStageRetry<'_>> for bool {
             layout,
             timeout_ms,
         } = retry;
-        if let Some(url) = layout.navigate_url() {
-            let _ = McpToolCall {
+        if let Some(url) = Option::<&str>::from(layout) {
+            let _ = String::try_from(McpToolCall {
+                client: &mut session.guard.mcp,
                 name: "browser_navigate",
                 arguments: json!({ "url": url }),
-            }
-            .run(&mut session.guard.mcp)?;
+            })?;
         }
         let mut last_error = None;
         let mut updated = false;
@@ -221,13 +220,15 @@ impl TryFrom<LayoutStageRetry<'_>> for bool {
                 thread::sleep(Duration::from_millis(800));
             }
             let current = Value::try_from(&mut *session)?;
-            let staged = layout.build(&current)?;
-            match (McpToolCall {
+            let staged = Value::try_from(StageTreeBuilder {
+                layout,
+                original: &current,
+            })?;
+            match String::try_from(McpToolCall {
+                client: &mut session.guard.mcp,
                 name: "update_layout",
                 arguments: staged,
-            })
-            .run(&mut session.guard.mcp)
-            {
+            }) {
                 Ok(_) => {
                     updated = true;
                     break;
@@ -240,7 +241,7 @@ impl TryFrom<LayoutStageRetry<'_>> for bool {
         }
         let deadline = SystemTime::now().checked_add(Duration::from_millis(timeout_ms));
         while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
-            if !LayoutSnapshot(&Value::try_from(&mut *session)?).is_loading() {
+            if !bool::from(LayoutSnapshot(&Value::try_from(&mut *session)?)) {
                 return Ok(true);
             }
             thread::sleep(Duration::from_millis(200));

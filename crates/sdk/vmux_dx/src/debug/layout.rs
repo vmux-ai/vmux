@@ -77,7 +77,7 @@ fn bundle_start(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -98,14 +98,14 @@ fn bundle_start(
             &mut *sequence,
             entity,
             previous,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 "git".into(),
                 ["symbolic-ref", "--quiet", "--short", "HEAD"]
                     .map(OsString::from)
                     .into(),
-            ),
+            )),
             BranchSlot,
             true,
         )));
@@ -140,7 +140,7 @@ fn bundle_branch(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -155,14 +155,14 @@ fn bundle_branch(
                 &mut *sequence,
                 entity,
                 None,
-                CaptureOutput::new(
+                CaptureOutput::from((
                     &settings.0,
                     &checkout.root,
                     "git".into(),
                     ["rev-parse", "--short=7", "HEAD"]
                         .map(OsString::from)
                         .into(),
-                ),
+                )),
                 CommitSlot,
                 true,
             )));
@@ -198,7 +198,7 @@ fn bundle_plan(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -212,7 +212,7 @@ fn bundle_plan(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -224,7 +224,7 @@ fn bundle_plan(
         else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Missing workspace version")));
+                .insert(Failed(Failure::from("Missing workspace version")));
             continue;
         };
         let branch = facts.text::<BranchSlot>(entity).unwrap_or_default();
@@ -236,18 +236,18 @@ fn bundle_plan(
         } else {
             "unknown"
         };
-        let title = format!("{} Dev ({source})", product.value("VMUX_HOST_NAME"));
-        let app = debug.join(format!("{} Dev.app", product.value("VMUX_HOST_NAME")));
+        let title = format!("{} Dev ({source})", &product["VMUX_HOST_NAME"]);
+        let app = debug.join(format!("{} Dev.app", &product["VMUX_HOST_NAME"]));
         let contents = app.join("Contents");
         let plist = contents.join("Info.plist");
         let service = contents
             .join("Library/LoginItems")
-            .join(product.value("VMUX_HOST_SERVICE_BUNDLE"));
+            .join(&product["VMUX_HOST_SERVICE_BUNDLE"]);
         let service_contents = service.join("Contents");
 
         let binary = service_contents
             .join("MacOS")
-            .join(product.value("VMUX_HOST_SERVICE_NAME"));
+            .join(&product["VMUX_HOST_SERVICE_NAME"]);
         let draft = commands
             .spawn((
                 Draft,
@@ -296,7 +296,7 @@ fn bundle_directories(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -373,7 +373,7 @@ fn configure_app(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -392,16 +392,16 @@ fn configure_app(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        let usage = match serde_json::to_string(product.value("VMUX_HOST_USAGE_DESCRIPTIONS")) {
+        let usage = match serde_json::to_string(&product["VMUX_HOST_USAGE_DESCRIPTIONS"]) {
             Ok(usage) => usage,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -409,7 +409,7 @@ fn configure_app(
         let mut updates = vec![
             format!(
                 "Set :CFBundleIdentifier {}.dev",
-                product.value("VMUX_HOST_BUNDLE_ID")
+                &product["VMUX_HOST_BUNDLE_ID"]
             ),
             format!("Set :CFBundleDisplayName {title}"),
             format!("Set :CFBundleName {title}"),
@@ -424,7 +424,7 @@ fn configure_app(
                         &mut *sequence,
                         entity,
                         previous,
-                        CaptureOutput::new(
+                        CaptureOutput::from((
                             &settings.0,
                             &checkout.root,
                             settings
@@ -433,7 +433,7 @@ fn configure_app(
                                 .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
                                 .to_owned(),
                             vec!["-c".into(), update.into(), plist.as_os_str().into()],
-                        ),
+                        )),
                         (),
                     )))
                     .id(),

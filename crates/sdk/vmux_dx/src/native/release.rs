@@ -55,8 +55,9 @@ impl TryFrom<(&Native, &str)> for WorkspaceRelease {
         {
             return Err("Invalid release version".into());
         }
-        let repository = native
-            .get("VMUX_RELEASE_REPOSITORY", "vmux-ai/vmux")
+        let repository = NativeEnvValue::from((native, "VMUX_RELEASE_REPOSITORY"))
+            .0
+            .unwrap_or_else(|| OsString::from("vmux-ai/vmux"))
             .to_string_lossy()
             .into_owned();
         let tag = format!("v{version}");
@@ -236,7 +237,7 @@ impl TryFrom<(&Native, &str, &BTreeMap<String, String>)> for ReleaseAssets {
         if checksum.len() != 64 || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err("Invalid DMG checksum".into());
         }
-        let temporary = Temporary::create(&env::temp_dir(), "vmux-release-metadata")?;
+        let temporary = Temporary::try_from((&env::temp_dir(), "vmux-release-metadata"))?;
         let mut signatures = Vec::with_capacity(2);
         for (key, empty_error) in [
             ("VMUX_APP_SIGNATURE_NAME", "Empty update signature"),
@@ -253,12 +254,12 @@ impl TryFrom<(&Native, &str, &BTreeMap<String, String>)> for ReleaseAssets {
                     OsStr::new("--pattern"),
                     OsStr::new(pattern),
                     OsStr::new("--dir"),
-                    temporary.path().as_os_str(),
+                    temporary.path.as_os_str(),
                 ]
                 .as_slice(),
             ))?;
             let signature = BoundedFile::read_following_symlinks_to_string(
-                temporary.path().join(pattern),
+                temporary.path.join(pattern),
                 MAX_RELEASE_FILE_BYTES,
             )?;
             if signature.trim().is_empty() {
@@ -300,7 +301,7 @@ impl
         ),
     ) -> Result<Self> {
         let tag = &values["VMUX_RELEASE_TAG"];
-        let config = DxProjectConfig::load(&native.checkout.root).ok();
+        let config = DxProjectConfig::try_from(&native.checkout.root).ok();
         let manifest_rel = config
             .as_ref()
             .and_then(|cfg| cfg.packaging.as_ref())

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 
 use crate::Result;
 
@@ -33,8 +34,11 @@ impl Default for LicenseAudit {
     }
 }
 
-impl LicenseAudit {
-    pub fn verify_metadata(&self, metadata_json: &str, catalog: &[CrateSpec]) -> Result<()> {
+impl TryFrom<(&str, &[CrateSpec])> for LicenseAudit {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((metadata_json, catalog): (&str, &[CrateSpec])) -> Result<Self> {
+        let audit = Self::default();
         let parsed: serde_json::Value = serde_json::from_str(metadata_json)?;
         let packages = parsed
             .get("packages")
@@ -75,7 +79,7 @@ impl LicenseAudit {
                 violations.push(format!("{name} {version}: missing SPDX license expression"));
                 continue;
             };
-            if !SpdxAllowed::from((&self.allowed, license)).0 {
+            if !SpdxAllowed::from((&audit.allowed, license)).0 {
                 violations.push(format!("{name} {version}: disallowed license {license:?}"));
             }
         }
@@ -86,7 +90,7 @@ impl LicenseAudit {
             )
             .into());
         }
-        Ok(())
+        Ok(audit)
     }
 }
 

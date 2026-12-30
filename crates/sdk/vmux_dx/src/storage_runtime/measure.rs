@@ -145,7 +145,7 @@ fn collect_usage(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     commands.entity(receipt).despawn();
                     continue;
                 }
@@ -200,7 +200,7 @@ fn collect_usage(
             if invalid || matched.len() != expected {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("Invalid compile cache size")));
+                    .insert(Failed(Failure::from("Invalid compile cache size")));
             }
             commands.entity(receipt).despawn();
         }
@@ -286,7 +286,7 @@ fn usage(
         if overflow {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Compile cache size overflow")));
+                .insert(Failed(Failure::from("Compile cache size overflow")));
             continue;
         }
         if !measured {
@@ -298,7 +298,7 @@ fn usage(
                     arguments,
                 },
                 root: entity,
-                purpose: Purpose::new(PurposeKind::Usage),
+                purpose: Purpose::from(PurposeKind::Usage),
             });
             continue;
         }
@@ -424,7 +424,7 @@ fn locks(
             commands.queue(StorageIoJob {
                 job: Open(path.0.join(".cargo-lock"), options),
                 root: entity,
-                purpose: Purpose::targeted(PurposeKind::Lock, profile),
+                purpose: Purpose::from((PurposeKind::Lock, profile)),
             });
         }
         for (receipt, root, purpose, OpenedFile(file)) in &file_receipts {
@@ -446,7 +446,7 @@ fn locks(
                 Err(TryLockError::Error(error)) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                 }
             }
             commands.entity(receipt).despawn();

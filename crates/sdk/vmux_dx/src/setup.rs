@@ -6,6 +6,8 @@ use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
 
 use crate::ExecutionSet;
 use crate::Settings;
+use std::io;
+
 use crate::environment::ProcessEnvironment;
 use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
 use crate::intake;
@@ -44,21 +46,6 @@ pub(crate) struct SetupOnboarding {
     pub branch: Option<String>,
     pub created_worktree: bool,
     pub switched_worktree: bool,
-}
-
-pub(crate) struct RequiredSetupTool(pub(crate) bool);
-
-impl From<(&str, &str)> for RequiredSetupTool {
-    fn from((platform, name): (&str, &str)) -> Self {
-        if matches!(name, "cargo" | "rustup") {
-            return Self(true);
-        }
-        if platform == "desktop" {
-            Self(matches!(name, "cargo-packager" | "CEF") || name.ends_with("_bundle_app"))
-        } else {
-            Self(name == "dx")
-        }
-    }
 }
 
 fn onboard(
@@ -104,14 +91,12 @@ fn onboard(
             });
             continue;
         };
-        let outcome = match (OnboardingPrompt {
+        let outcome = match SetupOnboarding::try_from(&OnboardingPrompt {
             root: &checkout.root,
             env: &settings.0,
             requested_branch: CliArgValue::from((invocation, "branch")).0,
             mode: terminal_mode,
-        }
-        .run_terminal())
-        {
+        }) {
             Ok(outcome) => outcome,
             Err(error) => {
                 if let Some(signal) = crate::platform::SignalPending::from(()).0 {
@@ -171,7 +156,7 @@ fn run_hooks(
         if runner.spawn(
             &target,
             "Install Git pre-push hook",
-            |checkout, env, _, _, _| GitHooks(Native::new(checkout, env)).install(),
+            |checkout, env, _, _, _| <()>::try_from(&GitHooks(Native::from((checkout, env)))),
         ) {
             break;
         }
@@ -188,18 +173,21 @@ fn run_health(
             &target,
             "Verify development environment",
             move |checkout, env, _, _, _| {
-                let native = Native::new(checkout, env);
+                let native = Native::from((checkout, env));
                 let checks =
                     Vec::<(String, Result<String, String>)>::try_from(&Doctor(native.clone()))?;
-                let hook_installed = GitHooks(native).is_installed();
-                HealthSummary {
+                let hook_installed = bool::from(&GitHooks(native));
+                let mut stdout = io::stdout().lock();
+                <()>::try_from(HealthSummary {
                     platform: &step.platform,
                     profile: &step.profile,
                     worktree: &step.worktree,
                     branch: step.branch.as_deref(),
                     switched: step.switched_worktree,
-                }
-                .verify_environment(&checks, hook_installed)
+                    checks: &checks,
+                    hook_installed,
+                    output: &mut stdout,
+                })
             },
         ) {
             break;

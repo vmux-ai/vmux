@@ -2,7 +2,7 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::Output;
 use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
@@ -30,46 +30,15 @@ pub mod tailwind;
 #[derive(Clone)]
 pub struct Native {
     pub(crate) checkout: Checkout,
-    environment: Arc<Mutex<Environment>>,
+    pub(crate) environment: Arc<Mutex<Environment>>,
 }
 
-impl Native {
-    pub fn new(checkout: &Checkout, environment: Environment) -> Self {
+impl From<(&Checkout, Environment)> for Native {
+    fn from((checkout, environment): (&Checkout, Environment)) -> Self {
         Self {
             checkout: checkout.clone(),
             environment: Arc::new(Mutex::new(environment)),
         }
-    }
-
-    pub fn env_set(&self, name: &str, value: impl Into<OsString>) {
-        self.environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .set(name, value);
-    }
-
-    pub(crate) fn env_remove(&self, name: &str) {
-        self.environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(name);
-    }
-
-    pub fn env_command(&self, program: impl AsRef<OsStr>, dir: &Path) -> Command {
-        self.environment
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .command(program, dir)
-    }
-
-    pub(crate) fn command(&self, program: impl AsRef<OsStr>) -> Command {
-        self.env_command(program, &self.checkout.root)
-    }
-
-    pub fn get(&self, name: &str, default: impl AsRef<OsStr>) -> OsString {
-        NativeEnvValue::from((self, name))
-            .0
-            .unwrap_or_else(|| default.as_ref().to_owned())
     }
 }
 
@@ -185,9 +154,9 @@ impl TryFrom<(&Native, &OsStr, &[&OsStr])> for NativeRun {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, program, args): (&Native, &OsStr, &[&OsStr])) -> Result<Self> {
-        let mut command = native.command(program);
+        let mut command = Environment::from(native).command(program, &native.checkout.root);
         command.args(args);
-        Execution::new(command).run()?;
+        <()>::try_from(Execution::from(command))?;
         Ok(Self)
     }
 }
@@ -199,11 +168,11 @@ impl TryFrom<(&Native, &OsStr, &[&OsStr])> for NativeOutput {
 
     fn try_from((native, program, args): (&Native, &OsStr, &[&OsStr])) -> Result<Self> {
         let name = program.to_string_lossy().into_owned();
-        let mut command = native.command(program);
+        let mut command = Environment::from(native).command(program, &native.checkout.root);
         command.args(args);
-        match Execution::new(command).output(None) {
+        match Output::try_from(Execution::from(command)) {
             Ok(output) => Ok(Self(output.stdout)),
-            Err(error) => Err(Failure::from_error(error).context(&name).into()),
+            Err(error) => Err(Failure::from((Failure::from(error), name.as_str())).into()),
         }
     }
 }
@@ -226,7 +195,9 @@ impl TryFrom<(&Native, &Path, &str)> for NativePlist {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, path, command): (&Native, &Path, &str)) -> Result<Self> {
-        let buddy = native.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy");
+        let buddy = NativeEnvValue::from((native, "PLIST_BUDDY"))
+            .0
+            .unwrap_or_else(|| OsString::from("/usr/libexec/PlistBuddy"));
         NativeRun::try_from((
             native,
             buddy.as_os_str(),
@@ -251,8 +222,8 @@ impl TryFrom<(&Path, &Path)> for NativeCopy {
         let parent = destination
             .parent()
             .ok_or("Copy destination has no parent")?;
-        let temporary = Temporary::create(parent, ".vmux-copy")?;
-        let staged = temporary.path().join("file");
+        let temporary = Temporary::try_from((parent, ".vmux-copy"))?;
+        let staged = temporary.path.join("file");
         CopyFile::try_from((source.to_path_buf(), staged.clone()))?;
         Rename::try_from((staged, destination.to_path_buf()))?;
         Ok(Self)
@@ -279,130 +250,154 @@ impl TryFrom<&Path> for NativeChecksum {
     }
 }
 
-pub(crate) struct NativeCargo(pub(crate) Native);
+pub(crate) enum NativeCargo<'a> {
+    Tool(Native, &'a OsStr, &'a [OsString]),
+    Cargo(Native, &'a [OsString]),
+}
 
-impl NativeCargo {
-    pub(crate) fn tool(&self, program: &OsStr, args: &[OsString]) -> Result<()> {
-        let key = match program.to_str() {
-            Some("cargo") => Some("CARGO_BIN"),
-            Some("dx") => Some("DX_BIN"),
-            _ => None,
-        };
-        let program_path = key
-            .and_then(|key| NativeEnvValue::from((&self.0, key)).0)
-            .unwrap_or_else(|| program.to_os_string());
-        let mut command = self.0.command(program_path);
-        command.args(args);
-        if program == "dx"
-            && args
-                .windows(2)
-                .any(|pair| pair[0] == "--platform" && pair[1] == "web")
-        {
-            command.current_dir(self.0.checkout.root.join("website"));
-        }
-        Execution::new(command).run()
-    }
+impl TryFrom<NativeCargo<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn cargo(&self, args: &[OsString]) -> Result<()> {
-        let original = NativeEnvValue::from((&self.0, "CARGO_INCREMENTAL")).0;
-        let incremental =
-            NativeIncremental::from((&self.0, args.first().map(OsString::as_os_str))).0;
-        dependencies::CargoEnvironment::try_from(&self.0)?;
-        self.0.env_set("CARGO_INCREMENTAL", incremental);
-        let result = (|| -> Result<()> {
-            self.tool(OsStr::new("cargo"), args)?;
-            if matches!(
-                args.first().and_then(|arg| arg.to_str()),
-                Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
-            ) && !NativeEnvEq::from((&self.0, "CI", "true")).0
-            {
-                cache::RecordedSeed::try_from(&self.0)?;
+    fn try_from(request: NativeCargo<'_>) -> Result<Self> {
+        match request {
+            NativeCargo::Tool(native, program, args) => {
+                let key = match program.to_str() {
+                    Some("cargo") => Some("CARGO_BIN"),
+                    Some("dx") => Some("DX_BIN"),
+                    _ => None,
+                };
+                let program_path = key
+                    .and_then(|key| NativeEnvValue::from((&native, key)).0)
+                    .unwrap_or_else(|| program.to_os_string());
+                let mut command =
+                    Environment::from(&native).command(program_path, &native.checkout.root);
+                command.args(args);
+                if program == "dx"
+                    && args
+                        .windows(2)
+                        .any(|pair| pair[0] == "--platform" && pair[1] == "web")
+                {
+                    command.current_dir(native.checkout.root.join("website"));
+                }
+                <()>::try_from(Execution::from(command))
             }
-            Ok(())
-        })();
-        match original {
-            Some(value) => self.0.env_set("CARGO_INCREMENTAL", value),
-            None => self.0.env_remove("CARGO_INCREMENTAL"),
+            NativeCargo::Cargo(native, args) => {
+                let original = NativeEnvValue::from((&native, "CARGO_INCREMENTAL")).0;
+                let incremental =
+                    NativeIncremental::from((&native, args.first().map(OsString::as_os_str))).0;
+                dependencies::CargoEnvironment::try_from(&native)?;
+                native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .set("CARGO_INCREMENTAL", incremental);
+                let result = (|| -> Result<()> {
+                    Self::try_from(NativeCargo::Tool(native.clone(), OsStr::new("cargo"), args))?;
+                    if matches!(
+                        args.first().and_then(|arg| arg.to_str()),
+                        Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
+                    ) && !NativeEnvEq::from((&native, "CI", "true")).0
+                    {
+                        cache::RecordedSeed::try_from(&native)?;
+                    }
+                    Ok(())
+                })();
+                {
+                    let mut env = native
+                        .environment
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    match original {
+                        Some(value) => env.set("CARGO_INCREMENTAL", value),
+                        None => env.remove("CARGO_INCREMENTAL"),
+                    }
+                }
+                result
+            }
         }
-        result
     }
 }
 
-pub(crate) struct NativeWeb(pub(crate) Native);
+pub(crate) enum NativeWeb<'a> {
+    Css(Native),
+    Flatten(Native),
+    DemoDelegate(Native, &'a [OsString]),
+}
 
-impl NativeWeb {
-    pub(crate) fn css(&self) -> Result<()> {
-        let binary = tailwind::NativeTailwind(self.0.clone())
-            .configured()
-            .unwrap_or_else(|| OsString::from("tailwindcss"));
-        let mut command = self.0.command(binary);
-        command
-            .current_dir(self.0.checkout.root.join("website"))
-            .args([
-                "-i",
-                "tailwind.input.css",
-                "-o",
-                "public/style.css",
-                "--minify",
-            ]);
-        Execution::new(command).run()
-    }
+impl TryFrom<NativeWeb<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn flatten_web(&self) -> Result<()> {
-        let public = self
-            .0
-            .checkout
-            .target
-            .join("dx/vmux_website/release/web/public");
-        NativeCopy::try_from((
-            public.join("_home/index.html").as_path(),
-            public.join("index.html").as_path(),
-        ))?;
-        RemoveDirAll::try_from(public.join("_home"))?;
-        Ok(())
-    }
-
-    pub(crate) fn run_demo_delegate(&self, args: &[OsString]) -> Result<()> {
-        if !self
-            .0
-            .checkout
-            .root
-            .join("crates/sdk/vmux_dx/src/demo.rs")
-            .is_file()
-        {
-            return Err(
-                "vmux dx demo and vmux dx screenshot require the demo CLI feature (--features dx,demo)"
-                    .into(),
-            );
+    fn try_from(request: NativeWeb<'_>) -> Result<Self> {
+        match request {
+            NativeWeb::Css(native) => {
+                let binary = Option::<OsString>::from(&tailwind::NativeTailwind(native.clone()))
+                    .unwrap_or_else(|| OsString::from("tailwindcss"));
+                let mut command = Environment::from(&native).command(binary, &native.checkout.root);
+                command
+                    .current_dir(native.checkout.root.join("website"))
+                    .args([
+                        "-i",
+                        "tailwind.input.css",
+                        "-o",
+                        "public/style.css",
+                        "--minify",
+                    ]);
+                <()>::try_from(Execution::from(command))
+            }
+            NativeWeb::Flatten(native) => {
+                let public = native
+                    .checkout
+                    .target
+                    .join("dx/vmux_website/release/web/public");
+                NativeCopy::try_from((
+                    public.join("_home/index.html").as_path(),
+                    public.join("index.html").as_path(),
+                ))?;
+                RemoveDirAll::try_from(public.join("_home"))?;
+                Ok(())
+            }
+            NativeWeb::DemoDelegate(native, args) => {
+                if !native
+                    .checkout
+                    .root
+                    .join("crates/sdk/vmux_dx/src/demo.rs")
+                    .is_file()
+                {
+                    return Err(
+                        "vmux dx demo and vmux dx screenshot require the demo CLI feature (--features dx,demo)"
+                            .into(),
+                    );
+                }
+                let mut environment = Environment::from(&native);
+                for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
+                    environment.remove(key);
+                }
+                let target_dir =
+                    crate::repository::CheckoutToolsRoot::from((&native.checkout, &environment))
+                        .0
+                        .join(".vmux/demo");
+                let program = environment
+                    .get("CARGO_BIN")
+                    .unwrap_or(OsStr::new("cargo"))
+                    .to_owned();
+                let mut command = environment.command(program, &native.checkout.root);
+                command
+                    .args([
+                        "run",
+                        "--locked",
+                        "--quiet",
+                        "-p",
+                        "vmux_cli",
+                        "--no-default-features",
+                        "--features",
+                        "dx,demo",
+                        "--target-dir",
+                    ])
+                    .arg(&target_dir)
+                    .arg("--")
+                    .args(args);
+                <()>::try_from(Execution::from(command))
+            }
         }
-        let mut environment = Environment::from(&self.0);
-        for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
-            environment.remove(key);
-        }
-        let target_dir =
-            crate::repository::CheckoutToolsRoot::from((&self.0.checkout, &environment))
-                .0
-                .join(".vmux/demo");
-        let program = environment
-            .get("CARGO_BIN")
-            .unwrap_or(OsStr::new("cargo"))
-            .to_owned();
-        let mut command = environment.command(program, &self.0.checkout.root);
-        command
-            .args([
-                "run",
-                "--locked",
-                "--quiet",
-                "-p",
-                "vmux_cli",
-                "--no-default-features",
-                "--features",
-                "dx,demo",
-                "--target-dir",
-            ])
-            .arg(&target_dir)
-            .arg("--")
-            .args(args);
-        Execution::new(command).run()
     }
 }

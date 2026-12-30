@@ -81,27 +81,27 @@ fn prepare_cef(
         } else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Missing HOME")));
+                .insert(Failed(Failure::from("Missing HOME")));
             continue;
         };
         if *phase == Phase::Cef {
             commands.entity(entity).insert(Framework(framework.clone()));
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::CefManifest),
+                Purpose::from(PurposeKind::CefManifest),
                 ReadFile(checkout.root.join("cef/manifest.toml")),
             )));
         }
         let binary = framework.join("Chromium Embedded Framework");
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::CefBinary),
+            Purpose::from(PurposeKind::CefBinary),
             Inspect(binary.clone()),
         )));
         for (purpose, program, argument) in [
-            (Purpose::new(PurposeKind::CefArch), "lipo", "-archs"),
-            (Purpose::new(PurposeKind::CefVersion), "otool", "-L"),
-            (Purpose::new(PurposeKind::CefExport), "nm", "-gU"),
+            (Purpose::from(PurposeKind::CefArch), "lipo", "-archs"),
+            (Purpose::from(PurposeKind::CefVersion), "otool", "-L"),
+            (Purpose::from(PurposeKind::CefExport), "nm", "-gU"),
         ] {
             commands.spawn(CaptureRequest::from((
                 entity,
@@ -199,7 +199,7 @@ fn validate_cef(
             commands.entity(receipt).despawn();
         }
         if !executable || !arm64 || !version_matches || !exports {
-            commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::from(
                 "CEF binary, architecture, version or exports failed validation",
             )));
             continue;
@@ -215,7 +215,7 @@ fn validate_cef(
             };
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Locales),
+                Purpose::from(PurposeKind::Locales),
                 ReadDirectory(
                     bundle.0.join(
                         "Contents/Frameworks/Chromium Embedded Framework.framework/Resources",
@@ -246,7 +246,7 @@ fn inject_web(
         let web = bundle.0.join("Contents/Resources/webview-apps");
         commands.spawn(CaptureRequest::from((
             entity,
-            Purpose::new(PurposeKind::Copy),
+            Purpose::from(PurposeKind::Copy),
             checkout,
             settings,
             "rm",
@@ -283,7 +283,7 @@ fn bundle_cef(
             let web = bundle.0.join("Contents/Resources/webview-apps/_shared");
             commands.spawn(CaptureRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Copy),
+                Purpose::from(PurposeKind::Copy),
                 checkout,
                 settings,
                 "mkdir",
@@ -293,13 +293,13 @@ fn bundle_cef(
             continue;
         }
         if *phase == Phase::WebCopy {
-            let web_dir = crate::project_config::DxProjectConfig::load(&checkout.root)
+            let web_dir = crate::project_config::DxProjectConfig::try_from(&checkout.root)
                 .ok()
                 .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
                 .unwrap_or_else(|| "dist".into());
             commands.spawn(CaptureRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Copy),
+                Purpose::from(PurposeKind::Copy),
                 checkout,
                 settings,
                 "cp",
@@ -314,7 +314,7 @@ fn bundle_cef(
             )));
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Embedded),
+                Purpose::from(PurposeKind::Embedded),
                 Inspect(
                     bundle
                         .0
@@ -368,15 +368,13 @@ fn collect_cef(
         let verifier = match settings.0.required("VMUX_DX_BIN") {
             Ok(binary) => binary.to_owned(),
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from_error(error)));
+                commands.entity(entity).insert(Failed(Failure::from(error)));
                 continue;
             }
         };
         commands.spawn(CaptureRequest::from((
             entity,
-            Purpose::new(PurposeKind::Copy),
+            Purpose::from(PurposeKind::Copy),
             checkout,
             settings,
             verifier,
@@ -395,7 +393,7 @@ fn collect_cef(
                 Ok(FrameworkBundleCall(tool, args)) => {
                     commands.spawn(CaptureRequest::from((
                         entity,
-                        Purpose::new(PurposeKind::Copy),
+                        Purpose::from(PurposeKind::Copy),
                         checkout,
                         settings,
                         tool,
@@ -403,9 +401,7 @@ fn collect_cef(
                     )));
                 }
                 Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Failed(Failure::from_error(error)));
+                    commands.entity(entity).insert(Failed(Failure::from(error)));
                     continue;
                 }
             }
@@ -422,7 +418,7 @@ impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCal
     fn try_from(
         (framework, checkout, settings, bundle): (&Framework, &Checkout, &Settings, &Bundle),
     ) -> crate::Result<Self> {
-        let project = crate::project_config::DxProjectConfig::load(&checkout.root)?;
+        let project = crate::project_config::DxProjectConfig::try_from(&checkout.root)?;
         let cef = project
             .packaging
             .as_ref()
@@ -444,7 +440,7 @@ impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCal
             "--bundle-id-base".into(),
             bundle_id,
             "--bin-name".into(),
-            project.targets.desktop_bin(&project.project.name).into(),
+            <(&str, &str)>::from(&project).1.into(),
             "--cef-framework".into(),
             framework.0.clone().into_os_string(),
             "--helper-bin".into(),
@@ -493,7 +489,7 @@ fn trim_cef(
                 {
                     commands.spawn(CaptureRequest::from((
                         entity,
-                        Purpose::new(PurposeKind::Copy),
+                        Purpose::from(PurposeKind::Copy),
                         checkout,
                         settings,
                         "rm",
@@ -504,7 +500,7 @@ fn trim_cef(
             if !english {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("CEF English locale is missing")));
+                    .insert(Failed(Failure::from("CEF English locale is missing")));
             }
             commands.entity(receipt).despawn();
         }

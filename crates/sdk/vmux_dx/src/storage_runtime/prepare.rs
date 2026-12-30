@@ -83,7 +83,7 @@ fn initialize(
             OperationTarget::new(entity),
             OperationPolicy::SerializePerTarget,
             Inspect(checkout.target.clone()),
-            Purpose::new(PurposeKind::Target),
+            Purpose::from(PurposeKind::Target),
             Root(entity),
             ChildOf(entity),
         ));
@@ -100,9 +100,9 @@ fn status(
             commands.entity(entity).insert(Checked);
             continue;
         }
-        let mut error = Failure::status(output.0.status);
+        let mut error = Failure::from(output.0.status);
         if !output.0.stderr.is_empty() {
-            error = error.context(String::from_utf8_lossy(&output.0.stderr).trim());
+            error = Failure::from((error, String::from_utf8_lossy(&output.0.stderr).trim()));
         }
         commands.entity(root.0).insert(Failed(error));
         commands.entity(entity).despawn();
@@ -137,7 +137,7 @@ fn validate(
                     checkout.target.clone()
                 }
                 Some(_) => {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Build storage requires a dedicated, nonsymlink Cargo target directory",
                     )));
                     commands.entity(receipt).despawn();
@@ -147,7 +147,7 @@ fn validate(
                     let Some(parent) = checkout.target.parent() else {
                         commands
                             .entity(entity)
-                            .insert(Failed(Failure::message("Missing target parent")));
+                            .insert(Failed(Failure::from("Missing target parent")));
                         commands.entity(receipt).despawn();
                         continue;
                     };
@@ -159,7 +159,7 @@ fn validate(
             commands.queue(StorageIoJob {
                 job: Canonicalize(path),
                 root: entity,
-                purpose: Purpose::new(PurposeKind::Canonical),
+                purpose: Purpose::from(PurposeKind::Canonical),
             });
             *phase = Phase::Canonical;
             commands.entity(receipt).despawn();
@@ -176,7 +176,7 @@ fn validate(
                 let Some(name) = checkout.target.file_name() else {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message("Missing target filename")));
+                        .insert(Failed(Failure::from("Missing target filename")));
                     commands.entity(receipt).despawn();
                     continue;
                 };
@@ -185,7 +185,7 @@ fn validate(
                 path.clone()
             };
             if canonical != checkout.target || checkout.root.starts_with(&checkout.target) {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "Build storage requires a dedicated, nonsymlink Cargo target directory",
                 )));
             } else if matches!(request.kind, RequestKind::Validate) {
@@ -229,7 +229,7 @@ fn capacity(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     commands.entity(receipt).despawn();
                     continue;
                 }
@@ -244,7 +244,7 @@ fn capacity(
             if value.is_none() {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("Invalid filesystem capacity")));
+                    .insert(Failed(Failure::from("Invalid filesystem capacity")));
             }
         }
         if let Some(value) = value {
@@ -271,10 +271,11 @@ fn capacity(
                                 profile: None,
                             });
                         }
-                        if let Err(error) = policy.check(value) {
-                            commands
-                                .entity(entity)
-                                .insert(Failed(Failure::from_error(error)));
+                        if value < policy.minimum {
+                            commands.entity(entity).insert(Failed(Failure::from(format!(
+                                "Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply",
+                                policy.minimum as f64 / crate::policy::GIB as f64
+                            ))));
                         } else {
                             commands.entity(entity).insert(Complete);
                         }
@@ -301,7 +302,7 @@ fn capacity(
                 arguments: vec!["-Pk".into(), anchor.0.clone().into_os_string()],
             },
             root: entity,
-            purpose: Purpose::new(PurposeKind::Capacity),
+            purpose: Purpose::from(PurposeKind::Capacity),
         });
     }
 }
@@ -328,7 +329,7 @@ fn cancel(
         if !canceled {
             continue;
         }
-        commands.entity(entity).insert(Failed(Failure::interrupted(
+        commands.entity(entity).insert(Failed(Failure::from(
             crate::platform::SignalPending::from(()).0.unwrap_or(15),
         )));
         for (operation, root) in &operations {

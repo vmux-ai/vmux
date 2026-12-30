@@ -12,7 +12,7 @@ use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
 use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, CompactPath, TerminalMode};
 use crate::{Completed, Predecessor, Predecessors, Running, Step};
 
-use super::progress_feed::{CurrentDetail, LockHolder, ProgressFeed};
+use super::progress_feed::{CurrentDetail, FEED, LockHolder};
 use super::{Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet, StepTiming, TerminalIo};
 
 pub(super) struct HudLivePlugin;
@@ -103,9 +103,7 @@ fn poll_input(
     let visible = usize::from(crate::platform::TerminalSize::from(()).0.1)
         .saturating_sub(6)
         .max(1);
-    let max_scroll = Vec::<String>::from(ProgressFeed::global())
-        .len()
-        .saturating_sub(visible);
+    let max_scroll = Vec::<String>::from(&*FEED).len().saturating_sub(visible);
     for input in polled {
         if let Some(alt_screen) = LiveKeyController::from((max_scroll, input, &mut **hud)).0 {
             let _ = io.ensure_active(alt_screen);
@@ -205,9 +203,9 @@ fn render_expanded(
         Option<Entity>,
         Option<(&'static str, Option<String>, Duration)>,
     ) = if let Some((_, target, started)) = hud.active_lock.as_ref() {
-        let detail = LockHolder::from(ProgressFeed::global())
+        let detail = LockHolder::from(&*FEED)
             .0
-            .unwrap_or_else(|| CompactPath(target).fit(32));
+            .unwrap_or_else(|| format!("{:.32}", CompactPath(target)));
         (
             first_session,
             Some((
@@ -221,7 +219,7 @@ fn render_expanded(
             first_session,
             Some((
                 "Updating development CLI",
-                CurrentDetail::from(ProgressFeed::global()).0,
+                CurrentDetail::from(&*FEED).0,
                 now.saturating_duration_since(started),
             )),
         )
@@ -239,8 +237,8 @@ fn render_expanded(
     let (completed, total) = root_opt.map_or((0, 0), |root| StepCounts::from((&all_steps, root)).0);
     let steps = OrderedLiveSteps::from((&all_steps, root_opt)).0;
     let (cols, rows) = crate::platform::TerminalSize::from(()).0;
-    let logs = Vec::<String>::from(ProgressFeed::global());
-    let frame = ExpandedLiveView {
+    let logs = Vec::<String>::from(&*FEED);
+    let frame = String::from(&ExpandedLiveView {
         mode: TerminalMode {
             width: cols,
             ..**mode
@@ -256,7 +254,7 @@ fn render_expanded(
             .map_or(Duration::ZERO, |s| now.saturating_duration_since(s.started)),
         completed,
         total,
-        compiled_crates: u32::from(ProgressFeed::global()),
+        compiled_crates: u32::from(&*FEED),
         active_banner: active_banner
             .as_ref()
             .map(|(n, d, dur)| (*n, d.as_deref(), *dur)),
@@ -270,8 +268,7 @@ fn render_expanded(
             hud.step_scroll,
             hud.embedded_page,
         ),
-    }
-    .render();
+    });
     io.flush_screen(&frame);
 }
 
@@ -304,9 +301,9 @@ fn render_inline(
         if !hud.live_session_active {
             io.start_ticker();
         }
-        let detail = LockHolder::from(ProgressFeed::global())
+        let detail = LockHolder::from(&*FEED)
             .0
-            .unwrap_or_else(|| CompactPath(target).fit(32));
+            .unwrap_or_else(|| format!("{:.32}", CompactPath(target)));
         (
             first_session,
             Some((
@@ -323,7 +320,7 @@ fn render_inline(
             first_session,
             Some((
                 "Updating development CLI",
-                CurrentDetail::from(ProgressFeed::global()).0,
+                CurrentDetail::from(&*FEED).0,
                 now.saturating_duration_since(started),
             )),
         )
@@ -347,8 +344,8 @@ fn render_inline(
     let (completed, total) = root_opt.map_or((0, 0), |root| StepCounts::from((&all_steps, root)).0);
     let steps = OrderedLiveSteps::from((&all_steps, root_opt)).0;
     let (cols, _) = crate::platform::TerminalSize::from(()).0;
-    let logs = Vec::<String>::from(ProgressFeed::global());
-    let block = LiveBoxRenderer {
+    let logs = Vec::<String>::from(&*FEED);
+    let block = String::from(&LiveBoxRenderer {
         mode: TerminalMode {
             width: cols,
             ..**mode
@@ -362,14 +359,13 @@ fn render_inline(
             .map_or(Duration::ZERO, |s| now.saturating_duration_since(s.started)),
         completed,
         total,
-        compiled_crates: u32::from(ProgressFeed::global()),
+        compiled_crates: u32::from(&*FEED),
         active_banner: active_banner
             .as_ref()
             .map(|(n, d, dur)| (*n, d.as_deref(), *dur)),
         steps: &steps,
         recent_logs: &logs,
-    }
-    .render();
+    });
     if hud.live_session_active {
         io.flush_inline(&format!("{block}\n"));
     } else {
@@ -413,7 +409,7 @@ impl From<(&Query<'_, '_, StepRow, With<Step>>, Option<Entity>)> for OrderedLive
         let Some(root) = root else {
             return Self(Vec::new());
         };
-        let live_detail = CurrentDetail::from(ProgressFeed::global()).0;
+        let live_detail = CurrentDetail::from(&*FEED).0;
         let mut indegree: HashMap<Entity, usize> = HashMap::new();
         let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
         let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();

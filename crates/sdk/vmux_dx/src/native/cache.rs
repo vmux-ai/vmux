@@ -1,6 +1,7 @@
 use std::error::Error;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::process::Output;
 use std::str;
 
 use vmux_path::{AtomicFile, BoundedFile};
@@ -68,8 +69,20 @@ impl TryFrom<&Native> for SeedKey {
                 )
         });
         paths.sort();
-        let cargo_bin = native.get("CARGO_BIN", "cargo");
-        let rustc_bin = native.get("RUSTC", "rustc");
+        let cargo_bin = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("CARGO_BIN")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("cargo"));
+        let rustc_bin = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("RUSTC")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("rustc"));
         let cargo =
             NativeText::try_from((native, cargo_bin.as_os_str(), [OsStr::new("-V")].as_slice()))?.0;
         let rustc = NativeText::try_from((
@@ -93,7 +106,14 @@ impl TryFrom<&Native> for SeedKey {
         ] {
             input.push_str(&format!(
                 "{label}={}\n",
-                native.get(key, "").to_string_lossy()
+                native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get(key)
+                    .map(OsStr::to_os_string)
+                    .unwrap_or_else(|| OsString::from(""))
+                    .to_string_lossy()
             ));
         }
         for path in &paths {
@@ -103,19 +123,25 @@ impl TryFrom<&Native> for SeedKey {
             ));
         }
         if !paths.is_empty() {
-            let mut command = native.command("git");
+            let mut command = native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .command("git", &native.checkout.root);
             command.arg("hash-object").args(paths);
             input.push_str(str::from_utf8(
-                &Execution::new(command).output(None)?.stdout,
+                &Output::try_from(Execution::from(command))?.stdout,
             )?);
         }
-        let mut command = native.command("git");
+        let mut command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("git", &native.checkout.root);
         command.args(["hash-object", "--stdin"]);
         Ok(Self(
             String::from_utf8(
-                Execution::new(command)
-                    .output(Some(input.as_bytes()))?
-                    .stdout,
+                Output::try_from(Execution::from((command, input.as_bytes())))?.stdout,
             )?
             .trim()
             .into(),
@@ -230,19 +256,23 @@ impl TryFrom<&Native> for TargetSeeder {
         if !source.join(".vmux-seed").join(&key).is_file() {
             return Ok(Self);
         }
-        let staging = Temporary::create(
+        let staging = Temporary::try_from((
             native
                 .checkout
                 .target
                 .parent()
                 .ok_or("Missing target parent")?,
             ".vmux-target-seed",
-        )?;
-        let clone = staging.path().join("target");
-        let mut command = native.command("cp");
+        ))?;
+        let clone = staging.path.join("target");
+        let mut command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("cp", &native.checkout.root);
         command.args(Host::CLONE_DIR_FLAGS);
         command.arg(&source).arg(&clone);
-        Execution::new(command).run()?;
+        <()>::try_from(Execution::from(command))?;
         TargetRelocator::try_from((
             clone.as_path(),
             source.as_path(),

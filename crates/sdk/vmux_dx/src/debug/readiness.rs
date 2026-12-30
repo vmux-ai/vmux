@@ -45,13 +45,13 @@ impl TryFrom<(&Checkout, &crate::environment::Environment)> for ReadinessTarget 
     fn try_from(
         (checkout, environment): (&Checkout, &crate::environment::Environment),
     ) -> Result<Self, Failure> {
-        let config = DxProjectConfig::load(&checkout.root)
-            .map_err(|error| Failure::message(error.to_string()))?;
-        let product = if config.targets.uses_macos_app_bundle() {
+        let config = DxProjectConfig::try_from(&checkout.root)
+            .map_err(|error| Failure::from(error.to_string()))?;
+        let product = if bool::from(&config.targets) {
             Some(
                 environment
                     .product(&checkout.root)
-                    .map_err(|error| Failure::message(error.to_string()))?,
+                    .map_err(|error| Failure::from(error.to_string()))?,
             )
         } else {
             None
@@ -67,7 +67,7 @@ impl TryFrom<(&Checkout, &DxProjectConfig, Option<&ProductMetadata>)> for Readin
         (checkout, config, product): (&Checkout, &DxProjectConfig, Option<&ProductMetadata>),
     ) -> Result<Self, Failure> {
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
-        let desktop_bin = config.targets.desktop_bin(&config.project.name);
+        let desktop_bin = <(&str, &str)>::from(config).1;
         let mut executables = Vec::new();
         let mut directories = vec![debug.clone()];
         if let Some(desktop) = config.targets.desktop.as_ref() {
@@ -79,9 +79,9 @@ impl TryFrom<(&Checkout, &DxProjectConfig, Option<&ProductMetadata>)> for Readin
             }
         }
         executables.push(debug.join(desktop_bin));
-        let launch = if config.targets.uses_macos_app_bundle() {
+        let launch = if bool::from(&config.targets) {
             let host_name = product
-                .map(|p| p.value("VMUX_HOST_NAME"))
+                .map(|p| &p["VMUX_HOST_NAME"])
                 .unwrap_or(config.project.name.as_str());
             let bundle = debug.join(format!("{host_name} Dev.app"));
             let contents = bundle.join("Contents");
@@ -107,22 +107,22 @@ impl TryFrom<(&Checkout, &DxProjectConfig, Option<&ProductMetadata>)> for Readin
                     .components()
                     .any(|part| matches!(part, Component::CurDir | Component::ParentDir));
             if !clean {
-                return Err(Failure::message("Invalid readiness path"));
+                return Err(Failure::from("Invalid readiness path"));
             }
         }
         for path in &executables {
             let Some(path_str) = path.to_str() else {
-                return Err(Failure::message("Invalid readiness path"));
+                return Err(Failure::from("Invalid readiness path"));
             };
             if !unique.insert(path_str) {
-                return Err(Failure::message("Duplicate expected readiness path"));
+                return Err(Failure::from("Duplicate expected readiness path"));
             }
         }
         Ok(Self {
             executables,
             directories,
             launch,
-            macos_bundle: config.targets.uses_macos_app_bundle(),
+            macos_bundle: bool::from(&config.targets),
         })
     }
 }
@@ -140,7 +140,7 @@ impl TryFrom<(&ReadinessTarget, &str, &Path)> for ParsedStamp {
     ) -> Result<Self, Self::Error> {
         let mut lines = stamp.lines().peekable();
         if lines.next() != checkout_root.to_str() {
-            return Err(Failure::message("Artifact belongs to another checkout"));
+            return Err(Failure::from("Artifact belongs to another checkout"));
         }
         let recorded_head = lines
             .peek()
@@ -152,7 +152,7 @@ impl TryFrom<(&ReadinessTarget, &str, &Path)> for ParsedStamp {
         let mut remaining = BTreeMap::new();
         for path in &target.executables {
             let Some(path_str) = path.to_str() else {
-                return Err(Failure::message("Invalid readiness path"));
+                return Err(Failure::from("Invalid readiness path"));
             };
             remaining.insert(path_str, path.as_path());
         }
@@ -160,14 +160,14 @@ impl TryFrom<(&ReadinessTarget, &str, &Path)> for ParsedStamp {
         let mut rows = Vec::with_capacity(target.executables.len());
         for line in lines {
             let Some((checksum, raw_path)) = line.split_once("  ") else {
-                return Err(Failure::message("Invalid readiness stamp"));
+                return Err(Failure::from("Invalid readiness stamp"));
             };
             let hex = checksum.len() == 64
                 && checksum
                     .bytes()
                     .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
             if !hex {
-                return Err(Failure::message("Invalid readiness stamp"));
+                return Err(Failure::from("Invalid readiness stamp"));
             }
             let Some(path) = remaining.remove(raw_path) else {
                 let message = if expected.contains(raw_path) {
@@ -175,12 +175,12 @@ impl TryFrom<(&ReadinessTarget, &str, &Path)> for ParsedStamp {
                 } else {
                     "Development artifact is incomplete or has changed; run vmux build"
                 };
-                return Err(Failure::message(message));
+                return Err(Failure::from(message));
             };
             rows.push((path.to_owned(), checksum.to_owned()));
         }
         if !remaining.is_empty() {
-            return Err(Failure::message("Incomplete readiness stamp"));
+            return Err(Failure::from("Incomplete readiness stamp"));
         }
         Ok(Self {
             recorded_head,
@@ -215,29 +215,29 @@ fn inspect(
             continue;
         }
         let previous_phase = *phase;
-        let config = match DxProjectConfig::load(&checkout.root) {
+        let config = match DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        if config.targets.uses_macos_app_bundle()
+        if bool::from(&config.targets)
             && let Err(error) = settings.0.product(&checkout.root)
         {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(error.to_string())));
+                .insert(Failed(Failure::from(error.to_string())));
             continue;
         }
         match facts.get::<_, PathSlot>(entity) {
             Some(PathMetadata(None)) => *phase = RunPhase::Missing,
             Some(PathMetadata(Some(metadata))) if !metadata.is_file() => {
-                commands.entity(entity).insert(Failed(Failure::message(
-                    "Debug input must be a regular file",
-                )));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::from("Debug input must be a regular file")));
                 continue;
             }
             Some(PathMetadata(Some(_))) => {
@@ -394,7 +394,7 @@ fn verify(
         let Ok(target) = targets.get(entity) else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Incomplete readiness stamp")));
+                .insert(Failed(Failure::from("Incomplete readiness stamp")));
             continue;
         };
         let mut remaining_dirs: BTreeSet<&Path> =
@@ -455,7 +455,7 @@ fn verify(
         if let Some(message) = failure {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(message)));
+                .insert(Failed(Failure::from(message)));
             continue;
         }
         if stale.contains(entity) {

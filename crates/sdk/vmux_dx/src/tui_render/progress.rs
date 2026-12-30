@@ -2,44 +2,44 @@ use std::fmt;
 use std::time::Duration;
 
 use super::bars::{ByteSize, DurationFormat, FrameSpinner};
-use super::{Mascot, TerminalMode, TerminalModeOps};
-use crate::tui_theme::{Rgb, TextMeasure, Theme};
+use super::{Mascot, TerminalMode};
+use crate::tui_theme::{Rgb, TextMeasure, Theme, ThemeSurface};
 
 pub(crate) struct ProgressRenderer(pub(crate) String);
 
 impl From<(TerminalMode, usize, usize, &str)> for ProgressRenderer {
     fn from((mode, completed, total, step_name): (TerminalMode, usize, usize, &str)) -> Self {
-        let theme = TerminalModeOps(mode).theme();
+        let theme = Theme::from(mode);
         let badge = if total > 0 {
             let current = (completed + 1).min(total);
-            theme.primary(&format!("[{current}/{total}]"))
+            ThemeSurface::Primary(theme, &format!("[{current}/{total}]")).to_string()
         } else {
-            theme.primary("▸")
+            ThemeSurface::Primary(theme, "▸").to_string()
         };
         let quip: &str = Mascot::from(step_name).into();
         Self(format!(
             "{}\n{}  {badge} {}  {}\n",
-            theme.muted("│"),
-            theme.muted("├"),
-            theme.bold(step_name),
-            theme.muted(quip)
+            ThemeSurface::Muted(theme, "│"),
+            ThemeSurface::Muted(theme, "├"),
+            ThemeSurface::Bold(theme, step_name),
+            ThemeSurface::Muted(theme, quip)
         ))
     }
 }
 
 impl From<(TerminalMode, &str, Duration)> for ProgressRenderer {
     fn from((mode, step_name, elapsed): (TerminalMode, &str, Duration)) -> Self {
-        let theme = TerminalModeOps(mode).theme();
+        let theme = Theme::from(mode);
         let red = theme.palette.red;
         let (node, styled_name) = if theme.color {
             (format!("{red}✗\x1b[0m"), format!("{red}{step_name}\x1b[0m"))
         } else {
             ("✗".to_owned(), step_name.to_owned())
         };
-        let timer = theme.muted(&DurationFormat(elapsed).to_string());
+        let timer = ThemeSurface::Muted(theme, &DurationFormat(elapsed).to_string()).to_string();
         Self(format!(
             "{}  {node} {styled_name}  {timer}\n",
-            theme.muted("│")
+            ThemeSurface::Muted(theme, "│")
         ))
     }
 }
@@ -93,7 +93,7 @@ impl fmt::Display for LiveProgressSummary {
                     f.write_str("█")?;
                 }
             } else {
-                f.write_str(&self.theme.muted("░"))?;
+                f.write_str(&ThemeSurface::Muted(self.theme, "░").to_string())?;
             }
         }
         Ok(())
@@ -167,7 +167,7 @@ impl<'a>
             "Working..."
         };
         let active_status = match active_label {
-            None => theme.muted(fallback_status),
+            None => ThemeSurface::Muted(theme, fallback_status).to_string(),
             Some(label) => {
                 let mut out = if theme.color {
                     format!("{}{label}\x1b[0m", theme.palette.gold)
@@ -183,7 +183,7 @@ impl<'a>
                     } else if banner {
                         detail.to_owned()
                     } else {
-                        theme.muted(detail)
+                        ThemeSurface::Muted(theme, detail).to_string()
                     };
                     out.push_str(&format!("{sep}{text}"));
                 }
@@ -194,7 +194,7 @@ impl<'a>
                     } else {
                         format!("{}m {:02}s", secs / 60, secs % 60)
                     };
-                    out.push_str(&format!("  {}", theme.muted(&elapsed)));
+                    out.push_str(&format!("  {}", ThemeSurface::Muted(theme, &elapsed)));
                 }
                 out
             }
@@ -229,68 +229,75 @@ pub(crate) struct LiveBoxRenderer<'a> {
     pub(crate) recent_logs: &'a [String],
 }
 
-impl LiveBoxRenderer<'_> {
-    pub(crate) fn render(&self) -> String {
-        let theme = TerminalModeOps(self.mode).theme();
-        let width = usize::from(self.mode.width).clamp(52, 108);
+impl From<&LiveBoxRenderer<'_>> for String {
+    fn from(renderer: &LiveBoxRenderer<'_>) -> Self {
+        let theme = Theme::from(renderer.mode);
+        let width = usize::from(renderer.mode.width).clamp(52, 108);
         let inner = width.saturating_sub(4);
         let progress = LiveProgressSummary::from((
             theme,
-            self.frame,
+            renderer.frame,
             false,
-            self.completed,
-            self.total,
-            self.compiled_crates,
-            self.active_banner,
-            self.steps,
+            renderer.completed,
+            renderer.total,
+            renderer.compiled_crates,
+            renderer.active_banner,
+            renderer.steps,
         ));
 
-        let title_styled = theme.bold(&format!(" vmux {} ", self.command));
-        let secs = self.session_elapsed.as_secs();
+        let title_text = format!(" vmux {} ", renderer.command);
+        let title_styled = ThemeSurface::Bold(theme, &title_text).to_string();
+        let secs = renderer.session_elapsed.as_secs();
         let elapsed = if secs < 60 {
             format!("{secs}s")
         } else {
             format!("{}m {:02}s", secs / 60, secs % 60)
         };
-        let right_styled = theme.muted(&format!(" Ctrl+O expand · {elapsed} "));
-        let used = 4
-            + TextMeasure(&title_styled).display_width()
-            + TextMeasure(&right_styled).display_width();
+        let right_text = format!(" Ctrl+O expand · {elapsed} ");
+        let right_styled = ThemeSurface::Muted(theme, &right_text).to_string();
+        let used =
+            4 + usize::from(TextMeasure(&title_styled)) + usize::from(TextMeasure(&right_styled));
         let fill = width.saturating_sub(used).max(1);
+        let fill_rule = "─".repeat(fill);
         let top = format!(
             "{}{title_styled}{}{right_styled}{}",
-            theme.muted("╭─"),
-            theme.muted(&"─".repeat(fill)),
-            theme.muted("─╮"),
+            ThemeSurface::Muted(theme, "╭─"),
+            ThemeSurface::Muted(theme, &fill_rule),
+            ThemeSurface::Muted(theme, "─╮"),
         );
 
-        let mut rows = Vec::<String>::from(LiveHeaderRenderer {
-            mode: self.mode,
-            frame: self.frame,
-            branch: self.branch,
-            profile: self.profile,
-            free_bytes: self.free_bytes,
+        let mut rows = Vec::<Self>::from(LiveHeaderRenderer {
+            mode: renderer.mode,
+            frame: renderer.frame,
+            branch: renderer.branch,
+            profile: renderer.profile,
+            free_bytes: renderer.free_bytes,
             progress: &progress,
             inner,
         });
 
-        if let Some(latest) = self.recent_logs.last() {
-            rows.push(format!("{} {}", theme.muted("›"), theme.muted(latest)));
+        if let Some(latest) = renderer.recent_logs.last() {
+            rows.push(format!(
+                "{} {}",
+                ThemeSurface::Muted(theme, "›"),
+                ThemeSurface::Muted(theme, latest)
+            ));
         }
 
         let mut out = Vec::with_capacity(rows.len() + 2);
         out.push(format!("{:.width$}", TextMeasure(&top)));
         for row in rows {
             let fitted = format!("{:.inner$}", TextMeasure(&row));
-            let pad = inner.saturating_sub(TextMeasure(&fitted).display_width());
+            let pad = inner.saturating_sub(usize::from(TextMeasure(&fitted)));
             out.push(format!(
                 "{} {fitted}{} {}",
-                theme.muted("│"),
+                ThemeSurface::Muted(theme, "│"),
                 " ".repeat(pad),
-                theme.muted("│")
+                ThemeSurface::Muted(theme, "│")
             ));
         }
-        out.push(theme.muted(&format!("╰{}╯", "─".repeat(width.saturating_sub(2)))));
+        let bottom = format!("╰{}╯", "─".repeat(width.saturating_sub(2)));
+        out.push(ThemeSurface::Muted(theme, &bottom).to_string());
         out.join("\n")
     }
 }
@@ -307,7 +314,7 @@ struct LiveHeaderRenderer<'a> {
 
 impl From<LiveHeaderRenderer<'_>> for Vec<String> {
     fn from(header: LiveHeaderRenderer<'_>) -> Self {
-        let theme = TerminalModeOps(header.mode).theme();
+        let theme = Theme::from(header.mode);
         let p = theme.palette;
         let bar_width = if header.inner >= 74 { 18 } else { 14 };
         let bar = format!("{:bar_width$}", header.progress);
@@ -328,15 +335,15 @@ impl From<LiveHeaderRenderer<'_>> for Vec<String> {
             ),
             None => format!(" {}", header.progress.fallback_status),
         };
-        let spin = theme.primary(FrameSpinner(header.frame).into());
+        let spin = ThemeSurface::Primary(theme, FrameSpinner(header.frame).into()).to_string();
         let left_r1 = format!(
             "{} {bar}{} {spin}",
-            theme.muted("Build:  "),
-            theme.muted(&pct_meta)
+            ThemeSurface::Muted(theme, "Build:  "),
+            ThemeSurface::Muted(theme, &pct_meta)
         );
         let left_r2 = format!(
             "{} {}",
-            theme.muted("Status: "),
+            ThemeSurface::Muted(theme, "Status: "),
             header.progress.active_status
         );
 
@@ -348,21 +355,24 @@ impl From<LiveHeaderRenderer<'_>> for Vec<String> {
             } else {
                 branch.to_owned()
             };
-            let right_r1 = format!("{} {branch_styled}", theme.muted("Branch: "));
+            let right_r1 = format!("{} {branch_styled}", ThemeSurface::Muted(theme, "Branch: "));
             let mut prof = header.profile.unwrap_or("dev").to_string();
             if let Some(free) = header.free_bytes {
                 prof.push_str(&format!(" · {:.0} GiB", f64::from(ByteSize(free))));
             }
-            let right_r2 = format!("{} {}", theme.muted("Profile:"), theme.muted(&prof));
-            let max_right = TextMeasure(&right_r1)
-                .display_width()
-                .max(TextMeasure(&right_r2).display_width());
+            let right_r2 = format!(
+                "{} {}",
+                ThemeSurface::Muted(theme, "Profile:"),
+                ThemeSurface::Muted(theme, &prof)
+            );
+            let max_right =
+                usize::from(TextMeasure(&right_r1)).max(usize::from(TextMeasure(&right_r2)));
             let right_w = max_right.min(header.inner.saturating_sub(54).max(20));
             let col1_w = header.inner.saturating_sub(right_w + 2);
             for (left, right) in [(left_r1, right_r1), (left_r2, right_r2)] {
                 let fitted_left = format!("{:.col1_w$}", TextMeasure(&left));
                 let fitted_right = format!("{:.right_w$}", TextMeasure(&right));
-                let pad = col1_w.saturating_sub(TextMeasure(&fitted_left).display_width());
+                let pad = col1_w.saturating_sub(usize::from(TextMeasure(&fitted_left)));
                 rows.push(format!("{fitted_left}{}  {fitted_right}", " ".repeat(pad)));
             }
         } else {

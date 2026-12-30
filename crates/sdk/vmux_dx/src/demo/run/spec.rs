@@ -608,7 +608,7 @@ mod tests {
                 ),
             ],
         )"#;
-        let summary = ManifestSummary::parse_ron(ron);
+        let summary = ManifestSummary::from(ron);
         assert_eq!(summary.chapter_counts.get("demo-a"), Some(&2));
         assert!(ValidatedCatalog::try_from((&sample_catalog("npx", 1), &summary)).is_ok());
 
@@ -663,7 +663,7 @@ mod tests {
             fs::read_to_string(root.join("website/demo-scenarios.ron")).expect("scenarios");
         let demos_raw = fs::read_to_string(root.join("website/demos.ron")).expect("demos");
         let catalog: ScenarioCatalog = spec_raw.parse().expect("parse scenarios");
-        let manifest = ManifestSummary::parse_ron(&demos_raw);
+        let manifest = ManifestSummary::from(demos_raw.as_str());
         assert_eq!(manifest.chapter_counts.get("layout"), Some(&6));
         ValidatedCatalog::try_from((&catalog, &manifest)).expect("gate 1 validation");
         for shot in &catalog.screenshots {
@@ -672,7 +672,7 @@ mod tests {
                 .as_ref()
                 .unwrap_or_else(|| panic!("screenshot '{}' missing QA expect block", shot.slug));
             assert!(
-                expect.zero_errors || !expect.urls_contain.is_empty() || expect.needs_snapshot(),
+                expect.zero_errors || !expect.urls_contain.is_empty() || bool::from(expect),
                 "screenshot '{}' has empty QA expect block",
                 shot.slug
             );

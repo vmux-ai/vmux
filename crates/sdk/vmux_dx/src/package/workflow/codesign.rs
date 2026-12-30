@@ -57,8 +57,8 @@ fn scan_signatures(
         let (Ok(checkout), Ok(bundle)) = (contexts.get(scope.context), bundles.get(entity)) else {
             continue;
         };
-        let desktop_bin = DxProjectConfig::load(&checkout.root)
-            .map(|config| config.targets.desktop_bin(&config.project.name).to_owned())
+        let desktop_bin = DxProjectConfig::try_from(&checkout.root)
+            .map(|config| <(&str, &str)>::from(&config).1.to_owned())
             .unwrap_or_default();
         let mut remaining = false;
         let mut found = false;
@@ -152,7 +152,7 @@ fn inspect_signatures(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
                 continue;
             }
         };
@@ -184,9 +184,9 @@ fn inspect_signatures(
                     .to_string_lossy();
                 let identifier = if executable {
                     Some(if name == "vmux" {
-                        product.value("VMUX_HOST_CLI_ID").to_owned()
+                        product["VMUX_HOST_CLI_ID"].to_owned()
                     } else {
-                        format!("{}.{}", product.value("VMUX_HOST_NAMESPACE"), name)
+                        format!("{}.{}", &product["VMUX_HOST_NAMESPACE"], name)
                     })
                 } else {
                     None
@@ -287,7 +287,7 @@ fn sign(
             continue;
         };
         let result = (|| -> crate::Result<Vec<OsString>> {
-            let project = DxProjectConfig::load(&checkout.root)?;
+            let project = DxProjectConfig::try_from(&checkout.root)?;
             let product = settings.0.product(&checkout.root)?;
             let entitlements = path
                 .0
@@ -305,7 +305,7 @@ fn sign(
                         .as_deref()
                         .map(|rel| checkout.root.join(rel))
                 })
-                .unwrap_or_else(|| product.value("VMUX_HOST_ENTITLEMENTS").into());
+                .unwrap_or_else(|| (&product["VMUX_HOST_ENTITLEMENTS"]).into());
             let mut arguments = vec![
                 "--force".into(),
                 "--verify".into(),
@@ -342,7 +342,7 @@ fn sign(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
             }
         }
     }

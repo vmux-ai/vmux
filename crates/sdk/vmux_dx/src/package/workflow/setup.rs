@@ -71,7 +71,7 @@ fn prepare_desktop(
         if !Host::IS_MACOS {
             commands
                 .entity(entity)
-                .insert(super::state::Failed(Failure::message(
+                .insert(super::state::Failed(Failure::from(
                     "Desktop packaging requires macOS",
                 )));
             continue;
@@ -95,28 +95,28 @@ fn prepare_desktop(
                 || settings.0.get("IS_RELEASE_PR") == Some(OsStr::new("1"))
                 || !(event == Some(OsStr::new("pull_request")) || feature)
             {
-                commands.entity(entity).insert(super::state::Failed(Failure::message("Fast package mode requires a non-release pull request or verified feature preflight")));
+                commands.entity(entity).insert(super::state::Failed(Failure::from("Fast package mode requires a non-release pull request or verified feature preflight")));
                 continue;
             };
         }
         commands.entity(entity).insert(Fast(fast));
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::Metadata),
+            Purpose::from(PurposeKind::Metadata),
             ReadFile(checkout.root.join("Cargo.toml")),
         )));
-        let app_manifest = crate::project_config::DxProjectConfig::load(&checkout.root)
+        let app_manifest = crate::project_config::DxProjectConfig::try_from(&checkout.root)
             .ok()
             .and_then(|config| config.targets.desktop.and_then(|d| d.manifest_path))
             .unwrap_or_else(|| "Cargo.toml".into());
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::AppManifest),
+            Purpose::from(PurposeKind::AppManifest),
             ReadFile(checkout.root.join(app_manifest)),
         )));
         commands.spawn(CaptureRequest::from((
             entity,
-            Purpose::new(PurposeKind::Revision),
+            Purpose::from(PurposeKind::Revision),
             checkout,
             settings,
             "git",
@@ -125,7 +125,7 @@ fn prepare_desktop(
         let branch = commands
             .spawn(CaptureRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Branch),
+                Purpose::from(PurposeKind::Branch),
                 checkout,
                 settings,
                 "git",
@@ -217,7 +217,7 @@ fn configure_desktop(
                 labels.title,
                 CleanupPhase::Start,
             ));
-            let staging = Purpose::new(PurposeKind::Staging);
+            let staging = Purpose::from(PurposeKind::Staging);
             commands.spawn(IoRequest::from((
                 entity,
                 staging,
@@ -228,7 +228,7 @@ fn configure_desktop(
         if let Err(error) = result {
             commands
                 .entity(entity)
-                .insert(super::state::Failed(Failure::from_error(error)));
+                .insert(super::state::Failed(Failure::from(error)));
             continue;
         };
         *phase = Phase::Staging;
@@ -259,8 +259,8 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
         ),
     ) -> crate::Result<Self> {
         let product = settings.0.product(&checkout.root)?;
-        let host = product.value("VMUX_HOST_NAME");
-        let bundle_id = product.value("VMUX_HOST_BUNDLE_ID");
+        let host = &product["VMUX_HOST_NAME"];
+        let bundle_id = &product["VMUX_HOST_BUNDLE_ID"];
         let (name, identifier, title) = if desktop.profile == "local" {
             let label = branch
                 .filter(|b| !b.is_empty())
@@ -275,7 +275,7 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
         };
         let release_dir = crate::repository::CheckoutDirectory::from((checkout, "release")).0;
         let mut env: Vec<(&'static str, OsString)> = product
-            .values()
+            .values
             .iter()
             .map(|(&key, value)| (key, value.as_str().into()))
             .collect();

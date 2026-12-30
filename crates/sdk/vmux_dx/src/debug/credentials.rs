@@ -73,7 +73,7 @@ fn identity_start(
                     None => {
                         commands
                             .entity(entity)
-                            .insert(Failed(Failure::message("Invalid signing identity")));
+                            .insert(Failed(Failure::from("Invalid signing identity")));
                         continue;
                     }
                 },
@@ -93,11 +93,11 @@ fn identity_start(
         let Some(identity) = identity.to_str() else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Invalid signing identity")));
+                .insert(Failed(Failure::from("Invalid signing identity")));
             continue;
         };
         if identity.contains(['\r', '\n']) {
-            commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::from(
                 "Signing identity must be a single line",
             )));
             continue;
@@ -108,14 +108,14 @@ fn identity_start(
                 .entity(entity)
                 .insert(Keychain(keychain.to_owned()));
         } else {
-            let job = CaptureOutput::new(
+            let job = CaptureOutput::from((
                 environment,
                 &checkout.root,
                 "security".into(),
                 ["default-keychain", "-d", "user"]
                     .map(OsString::from)
                     .into(),
-            );
+            ));
             commands.spawn(IoRequest::from((
                 &mut *sequence,
                 entity,
@@ -158,14 +158,14 @@ fn identity_keychain(
         if keychain.is_empty() {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Default user keychain not found")));
+                .insert(Failed(Failure::from("Default user keychain not found")));
             continue;
         }
         let mut arguments = ["find-identity", "-v", "-p", "codesigning"]
             .map(OsString::from)
             .to_vec();
         arguments.push(keychain);
-        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        let job = CaptureOutput::from((environment, &checkout.root, "security".into(), arguments));
         commands.spawn(IoRequest::from((
             &mut *sequence,
             entity,
@@ -220,7 +220,7 @@ fn identity_lookup(
                 )))
                 .id(),
         );
-        let job = CaptureOutput::new(environment, &checkout.root, "uuidgen".into(), Vec::new());
+        let job = CaptureOutput::from((environment, &checkout.root, "uuidgen".into(), Vec::new()));
         commands.spawn(IoRequest::from((
             &mut *sequence,
             entity,
@@ -255,9 +255,9 @@ fn create_certificate(
         let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
             continue;
         };
-        let config = temporary.path().join("openssl.cnf");
-        let key = temporary.path().join("key.pem");
-        let cert = temporary.path().join("cert.pem");
+        let config = temporary.path.join("openssl.cnf");
+        let key = temporary.path.join("key.pem");
+        let cert = temporary.path.join("cert.pem");
         let text = format!(
             "[req]\ndistinguished_name=req_distinguished_name\nx509_extensions=v3_codesign\nprompt=no\n[req_distinguished_name]\nCN={identity}\n[v3_codesign]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
         );
@@ -285,7 +285,7 @@ fn create_certificate(
             "-out".into(),
             cert.clone().into_os_string(),
         ]);
-        let job = CaptureOutput::new(environment, &checkout.root, "openssl".into(), arguments);
+        let job = CaptureOutput::from((environment, &checkout.root, "openssl".into(), arguments));
         commands.spawn(IoRequest::from((&mut *sequence, entity, previous, job, ())));
         *phase = IdentityPhase::Export;
     }
@@ -318,9 +318,9 @@ fn import_identity(
             continue;
         };
         let password = password.trim();
-        let key = temporary.path().join("key.pem");
-        let cert = temporary.path().join("cert.pem");
-        let p12 = temporary.path().join("identity.p12");
+        let key = temporary.path.join("key.pem");
+        let cert = temporary.path.join("cert.pem");
+        let p12 = temporary.path.join("identity.p12");
         let arguments = vec![
             "pkcs12".into(),
             "-export".into(),
@@ -339,7 +339,7 @@ fn import_identity(
             "-macalg".into(),
             "sha1".into(),
         ];
-        let job = CaptureOutput::new(environment, &checkout.root, "openssl".into(), arguments);
+        let job = CaptureOutput::from((environment, &checkout.root, "openssl".into(), arguments));
         let previous = Some(
             commands
                 .spawn(IoRequest::from((&mut *sequence, entity, None, job, ())))
@@ -357,7 +357,7 @@ fn import_identity(
             "-T".into(),
             "/usr/bin/codesign".into(),
         ];
-        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        let job = CaptureOutput::from((environment, &checkout.root, "security".into(), arguments));
         commands.spawn(IoRequest::from((&mut *sequence, entity, previous, job, ())));
         *phase = IdentityPhase::Trust;
     }
@@ -391,7 +391,7 @@ fn trust_identity(
         let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
             continue;
         };
-        let cert = temporary.path().join("cert.pem");
+        let cert = temporary.path.join("cert.pem");
         let arguments = vec![
             "add-trusted-cert".into(),
             "-r".into(),
@@ -402,7 +402,7 @@ fn trust_identity(
             keychain.clone(),
             cert.into_os_string(),
         ];
-        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        let job = CaptureOutput::from((environment, &checkout.root, "security".into(), arguments));
         let previous = Some(
             commands
                 .spawn(IoRequest::from((&mut *sequence, entity, None, job, ())))
@@ -417,7 +417,7 @@ fn trust_identity(
             identity.into(),
             keychain.clone(),
         ];
-        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        let job = CaptureOutput::from((environment, &checkout.root, "security".into(), arguments));
         let previous = Some(
             commands
                 .spawn(IoRequest::from((
@@ -437,7 +437,7 @@ fn trust_identity(
             "codesigning".into(),
             keychain.clone(),
         ];
-        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        let job = CaptureOutput::from((environment, &checkout.root, "security".into(), arguments));
         commands.spawn(IoRequest::from((
             &mut *sequence,
             entity,
@@ -473,7 +473,7 @@ fn identity_confirm(
             continue;
         };
         if !found.contains(&format!("\"{}\"", identity.0)) {
-            commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::from(
                 "Created identity is not valid for codesigning",
             )));
             continue;

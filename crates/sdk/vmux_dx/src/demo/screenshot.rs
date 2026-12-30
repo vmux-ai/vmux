@@ -41,8 +41,8 @@ pub struct ScreenshotRequest {
     pub arrangement: StageArrangement,
 }
 
-impl ScreenshotRequest {
-    pub fn resolve_paths(&self, root: &Path) -> Self {
+impl From<(&Self, &Path)> for ScreenshotRequest {
+    fn from((request, root): (&Self, &Path)) -> Self {
         let resolve = |path: &PathBuf| {
             if path.is_absolute() {
                 path.clone()
@@ -50,22 +50,27 @@ impl ScreenshotRequest {
                 root.join(path)
             }
         };
-        let conversation = self.conversation.as_ref().map(|stage| ConversationStage {
-            cwd: stage.cwd.as_ref().map(resolve),
-            ..stage.clone()
-        });
+        let conversation = request
+            .conversation
+            .as_ref()
+            .map(|stage| ConversationStage {
+                cwd: stage.cwd.as_ref().map(resolve),
+                ..stage.clone()
+            });
         Self {
-            output: resolve(&self.output),
-            wallpaper: self.wallpaper.as_ref().map(resolve),
+            output: resolve(&request.output),
+            wallpaper: request.wallpaper.as_ref().map(resolve),
             conversation,
-            ..self.clone()
+            ..request.clone()
         }
     }
+}
 
-    pub fn staged_layout(&self) -> StagedLayout {
-        StagedLayout {
-            arrangement: self.arrangement,
-            pages: self.stage_pages.clone(),
+impl From<&ScreenshotRequest> for StagedLayout {
+    fn from(request: &ScreenshotRequest) -> Self {
+        Self {
+            arrangement: request.arrangement,
+            pages: request.stage_pages.clone(),
         }
     }
 }
@@ -124,47 +129,46 @@ impl TryFrom<&CliInvocation> for ScreenshotOptions {
                 None => Ok(None),
             }
         };
-        let out = non_empty("out", "Output path")?
-            .map(|value| -> Result<PathBuf> {
+        let out = match non_empty("out", "Output path")? {
+            Some(value) => {
                 let path = PathBuf::from(value);
-                let _ = ImageFormat::from_path(&path)?;
-                Ok(path)
-            })
-            .transpose()?;
-        let preset = non_empty("preset", "Preset name")?;
-        let presets_file = non_empty("presets", "Presets catalog path")?.map(PathBuf::from);
-        let theme = value("theme").map(BackdropTheme::parse).transpose()?;
-        let (backdrop, wallpaper) = BackdropKind::parse(value("wallpaper"))?;
+                let _ = ImageFormat::try_from(path.as_path())?;
+                Some(path)
+            }
+            None => None,
+        };
+        let (backdrop, wallpaper) = match value("wallpaper") {
+            None => (BackdropKind::Os, None),
+            Some(raw) => match raw.parse::<BackdropKind>()? {
+                BackdropKind::Custom => (BackdropKind::Custom, Some(PathBuf::from(raw.trim()))),
+                kind => (kind, None),
+            },
+        };
         let padding = match value("padding") {
-            Some(value) => value
+            Some(raw) => raw
                 .trim()
                 .parse::<u32>()
                 .map_err(|_| {
-                    format!("Invalid --padding value '{value}'; expected integer 0..={MAX_PADDING}")
+                    format!("Invalid --padding value '{raw}'; expected integer 0..={MAX_PADDING}")
                 })?
                 .min(MAX_PADDING),
             None => DEFAULT_PADDING,
         };
-        let app = non_empty("app", "App filter")?.unwrap_or_else(|| DEFAULT_APP.to_owned());
-        let pid = match value("pid") {
-            Some(value) => {
-                let parsed = value
-                    .trim()
+        let pid = value("pid")
+            .map(|raw| {
+                raw.trim()
                     .parse::<i32>()
                     .ok()
                     .filter(|&pid| pid > 0)
+                    .map(|pid| pid as u32)
                     .ok_or_else(|| {
                         format!(
-                            "Invalid --pid value '{value}'; expected positive PID in 1..={}",
+                            "Invalid --pid value '{raw}'; expected positive PID in 1..={}",
                             i32::MAX
                         )
-                    })?;
-                Some(parsed as u32)
-            }
-            None => None,
-        };
-        let profile = non_empty("profile", "Profile name")?;
-        let agent = non_empty("agent", "ACP agent id")?;
+                    })
+            })
+            .transpose()?;
         let seed = value("seed")
             .map(|raw| {
                 raw.trim().parse::<u64>().map_err(|_| {
@@ -172,12 +176,6 @@ impl TryFrom<&CliInvocation> for ScreenshotOptions {
                 })
             })
             .transpose()?;
-        let no_stage = flag("no-stage");
-        let stage_pages = if no_stage {
-            None
-        } else {
-            StagedLayout::parse_explicit_pages(invocation)?
-        };
         let settle_ms = value("settle-ms")
             .map(|raw| {
                 raw.trim()
@@ -188,53 +186,67 @@ impl TryFrom<&CliInvocation> for ScreenshotOptions {
                     })
             })
             .transpose()?;
+        let no_stage = flag("no-stage");
         Ok(Self {
             out,
-            preset,
-            presets_file,
+            preset: non_empty("preset", "Preset name")?,
+            presets_file: non_empty("presets", "Presets catalog path")?.map(PathBuf::from),
             backdrop,
-            theme,
+            theme: value("theme")
+                .map(str::parse::<BackdropTheme>)
+                .transpose()?,
             wallpaper,
             padding,
-            app,
+            app: non_empty("app", "App filter")?.unwrap_or_else(|| DEFAULT_APP.to_owned()),
             pid,
-            profile,
-            agent,
+            profile: non_empty("profile", "Profile name")?,
+            agent: non_empty("agent", "ACP agent id")?,
             seed,
             settle_ms,
-            stage_pages,
+            stage_pages: if no_stage {
+                None
+            } else {
+                value("page")
+                    .map(|raw| StagedLayout::try_from(raw).map(|layout| layout.pages))
+                    .transpose()?
+            },
             no_stage,
         })
     }
 }
 
-impl ScreenshotOptions {
-    pub fn build_request(&self, preset: Option<&ScreenshotPreset>) -> Result<ScreenshotRequest> {
-        let output = self
+impl TryFrom<(&ScreenshotOptions, Option<&ScreenshotPreset>)> for ScreenshotRequest {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (options, preset): (&ScreenshotOptions, Option<&ScreenshotPreset>),
+    ) -> Result<Self> {
+        let output = options
             .out
             .clone()
             .or_else(|| preset.map(|entry| entry.output.clone()))
             .ok_or("Provide --out <PATH>, --preset <NAME>, or --all")?;
-        let format = ImageFormat::from_path(&output)?;
-        let theme = self
+        let format = ImageFormat::try_from(output.as_path())?;
+        let theme = options
             .theme
             .or_else(|| preset.map(|entry| entry.theme))
             .unwrap_or(BackdropTheme::Dark);
-        let stage_pages = if self.no_stage {
+        let stage_pages = if options.no_stage {
             Vec::new()
         } else {
-            self.stage_pages
+            options
+                .stage_pages
                 .clone()
                 .or_else(|| preset.map(|entry| entry.pages.clone()))
                 .unwrap_or_default()
         };
-        let conversation = if self.no_stage || self.stage_pages.is_some() {
+        let conversation = if options.no_stage || options.stage_pages.is_some() {
             None
         } else {
             preset.and_then(|entry| entry.conversation.clone())
         };
         let has_staging = !stage_pages.is_empty() || conversation.is_some();
-        let settle_ms = self.settle_ms.unwrap_or(if has_staging {
+        let settle_ms = options.settle_ms.unwrap_or(if has_staging {
             DEFAULT_STAGED_SETTLE_MS
         } else {
             DEFAULT_SETTLE_MS
@@ -245,32 +257,37 @@ impl ScreenshotOptions {
         let name = preset
             .map(|entry| entry.name.clone())
             .unwrap_or_else(|| "custom".to_owned());
-        Ok(ScreenshotRequest {
+        Ok(Self {
             name,
             output,
             format,
-            backdrop: self.backdrop,
+            backdrop: options.backdrop,
             theme,
-            wallpaper: self.wallpaper.clone(),
-            padding: self.padding,
-            app: self.app.clone(),
-            pid: self.pid,
-            profile: self.profile.clone(),
-            agent: self.agent.clone(),
-            seed: self.seed,
+            wallpaper: options.wallpaper.clone(),
+            padding: options.padding,
+            app: options.app.clone(),
+            pid: options.pid,
+            profile: options.profile.clone(),
+            agent: options.agent.clone(),
+            seed: options.seed,
             settle_ms,
             stage_pages,
             conversation,
             arrangement,
         })
     }
+}
 
-    pub fn catalog_path(&self, root: &Path) -> PathBuf {
-        match &self.presets_file {
+impl TryFrom<(&ScreenshotOptions, &Path)> for ScreenshotCatalog {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((options, root): (&ScreenshotOptions, &Path)) -> Result<Self> {
+        let path = match &options.presets_file {
             Some(path) if path.is_absolute() => path.clone(),
             Some(path) => root.join(path),
             None => root.join(DEFAULT_PRESETS_PATH),
-        }
+        };
+        Self::try_from(path.as_path())
     }
 }
 
@@ -279,6 +296,7 @@ pub struct StudioScreenshotPlan {
     pub list_presets: bool,
     pub all: bool,
     pub options: ScreenshotOptions,
+    pub root: PathBuf,
 }
 
 impl TryFrom<&CliInvocation> for StudioScreenshotPlan {
@@ -310,50 +328,71 @@ impl TryFrom<&CliInvocation> for StudioScreenshotPlan {
             list_presets,
             all,
             options,
+            root: PathBuf::new(),
         })
     }
 }
 
-impl StudioScreenshotPlan {
-    pub fn expand_shots(&self, root: &Path) -> Result<Vec<ScreenshotRequest>> {
-        if !self.all && self.options.preset.is_none() && self.options.out.is_some() {
-            return Ok(vec![self.options.build_request(None)?.resolve_paths(root)]);
+impl TryFrom<&StudioScreenshotPlan> for Vec<ScreenshotRequest> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(plan: &StudioScreenshotPlan) -> Result<Self> {
+        let root = plan.root.as_path();
+        if !plan.all && plan.options.preset.is_none() && plan.options.out.is_some() {
+            let req = ScreenshotRequest::try_from((&plan.options, None))?;
+            return Ok(vec![ScreenshotRequest::from((&req, root))]);
         }
-        let catalog = ScreenshotCatalog::load(&self.options.catalog_path(root))?;
-        if self.all {
-            let presets = catalog.batch_presets();
+        let catalog = ScreenshotCatalog::try_from((&plan.options, root))?;
+        if plan.all {
+            let presets: Vec<&ScreenshotPreset> = catalog
+                .presets
+                .iter()
+                .filter(|preset| preset.batch)
+                .collect();
             if presets.is_empty() {
                 return Err("Screenshot preset catalog contains no batch presets".into());
             }
             let mut shots = Vec::with_capacity(presets.len());
             for preset in presets {
-                shots.push(
-                    self.options
-                        .build_request(Some(preset))?
-                        .resolve_paths(root),
-                );
+                let req = ScreenshotRequest::try_from((&plan.options, Some(preset)))?;
+                shots.push(ScreenshotRequest::from((&req, root)));
             }
             return Ok(shots);
         }
-        let preset = match self.options.preset.as_deref() {
-            Some(name) => catalog.find(name)?,
-            None => catalog.first()?,
+        let preset = match plan.options.preset.as_deref() {
+            Some(name) => {
+                let needle = name.trim().to_ascii_lowercase();
+                catalog
+                    .presets
+                    .iter()
+                    .find(|preset| preset.name.to_ascii_lowercase() == needle)
+                    .ok_or_else(|| {
+                        format!(
+                            "Unknown screenshot preset '{name}'; run --list-presets to see valid names"
+                        )
+                    })?
+            }
+            None => catalog
+                .presets
+                .first()
+                .ok_or("Screenshot preset catalog contains no presets")?,
         };
-        Ok(vec![
-            self.options
-                .build_request(Some(preset))?
-                .resolve_paths(root),
-        ])
+        let req = ScreenshotRequest::try_from((&plan.options, Some(preset)))?;
+        Ok(vec![ScreenshotRequest::from((&req, root))])
     }
+}
 
-    pub fn run(&self, root: &Path) -> Result<()> {
-        if self.list_presets {
-            let catalog = ScreenshotCatalog::load(&self.options.catalog_path(root))?;
-            print!("{}", catalog.format_catalog());
+impl TryFrom<&StudioScreenshotPlan> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(plan: &StudioScreenshotPlan) -> Result<Self> {
+        if plan.list_presets {
+            let catalog = ScreenshotCatalog::try_from((&plan.options, plan.root.as_path()))?;
+            print!("{catalog}");
             return Ok(());
         }
-        let shots = self.expand_shots(root)?;
-        let results = ScreenshotBatchCapture(&shots).run()?;
+        let shots = Vec::<ScreenshotRequest>::try_from(plan)?;
+        let results = Vec::<CaptureFrame>::try_from(ScreenshotBatchCapture(&shots))?;
         for (shot, frame) in shots.iter().zip(results) {
             println!(
                 "Captured {} ({}x{} pt, backdrop={}, theme={})",
@@ -370,10 +409,11 @@ impl StudioScreenshotPlan {
 
 struct ScreenshotBatchCapture<'a>(&'a [ScreenshotRequest]);
 
-impl ScreenshotBatchCapture<'_> {
-    fn run(self) -> Result<Vec<CaptureFrame>> {
+impl TryFrom<ScreenshotBatchCapture<'_>> for Vec<CaptureFrame> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(ScreenshotBatchCapture(shots): ScreenshotBatchCapture<'_>) -> Result<Self> {
         let _ = StudioScreenshotSupported::try_from(())?;
-        let shots = self.0;
         let needs_staging = shots
             .iter()
             .any(|shot| !shot.stage_pages.is_empty() || shot.conversation.is_some());
@@ -396,12 +436,14 @@ impl ScreenshotBatchCapture<'_> {
         for (index, shot) in shots.iter().enumerate() {
             if let Some(mcp) = session.as_mut() {
                 if let Some(conversation) = &shot.conversation {
-                    let chosen = conversation.resolve_agent(
+                    let chosen = AgentChoice::try_from((
+                        conversation,
                         shot.agent.as_deref(),
-                        &available_agents,
+                        available_agents.as_slice(),
                         batch_seed,
                         index,
-                    )?;
+                    ))?
+                    .to_string();
                     let sid = String::try_from(ConversationStageWire {
                         stage: conversation,
                         session: mcp,
@@ -414,7 +456,7 @@ impl ScreenshotBatchCapture<'_> {
                     );
                     thread::sleep(Duration::from_millis(shot.settle_ms));
                 } else if !shot.stage_pages.is_empty() {
-                    let layout = shot.staged_layout();
+                    let layout = StagedLayout::from(shot);
                     if !bool::try_from(LayoutStageRetry {
                         session: mcp,
                         layout: &layout,

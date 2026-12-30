@@ -37,7 +37,13 @@ impl TryFrom<(&Native, &str)> for DioxusInstaller {
             "web" => &["wasm32-unknown-unknown"],
             _ => return Err("Unsupported Dioxus platform".into()),
         };
-        let rustup = native.get("RUSTUP_BIN", "rustup");
+        let rustup = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("RUSTUP_BIN")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("rustup"));
         let installed = NativeText::try_from((
             native,
             rustup.as_os_str(),
@@ -78,29 +84,43 @@ impl TryFrom<Native> for DioxusBinary {
 
     fn try_from(native: Native) -> Result<Self> {
         let version = ToolVersion::try_from((&native, "DIOXUS_CLI_VERSION"))?.0;
-        let binary = native.get("DX_BIN", "dx");
+        let binary = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("DX_BIN")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("dx"));
         if ToolInstalled::from((&native, binary.as_os_str(), version.as_str())).0 {
             return Ok(Self);
         }
+        let default_dir = BinaryInstaller::try_from(&native)?
+            .0
+            .join("dioxus")
+            .join(&version);
         let directory = PathBuf::from(
-            native.get(
-                "DIOXUS_CLI_INSTALL_DIR",
-                BinaryInstaller::try_from(&native)?
-                    .0
-                    .join("dioxus")
-                    .join(&version),
-            ),
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get("DIOXUS_CLI_INSTALL_DIR")
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| default_dir.into_os_string()),
         );
         let destination = directory.join("dx");
         if ToolInstalled::from((&native, destination.as_os_str(), version.as_str())).0 {
-            native.env_set("DX_BIN", destination.as_os_str());
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("DX_BIN", destination.as_os_str());
             BinaryInstaller::try_from((&native, destination.as_path()))?;
             return Ok(Self);
         }
         let asset = Host::DIOXUS_RELEASE_ASSET;
-        let temporary = Temporary::create(&env::temp_dir(), "vmux-dioxus")?;
-        let archive = temporary.path().join(asset);
-        let checksums = temporary.path().join("checksums");
+        let temporary = Temporary::try_from((&env::temp_dir(), "vmux-dioxus"))?;
+        let archive = temporary.path.join(asset);
+        let checksums = temporary.path.join("checksums");
         let base = format!("https://github.com/DioxusLabs/dioxus/releases/download/v{version}");
         let archive_url = format!("{base}/{asset}");
         let checksum_url = format!("{base}/{}.sha256", asset.trim_end_matches(".tar.gz"));
@@ -125,11 +145,11 @@ impl TryFrom<Native> for DioxusBinary {
                 OsStr::new("-xzf"),
                 archive.as_os_str(),
                 OsStr::new("-C"),
-                temporary.path().as_os_str(),
+                temporary.path.as_os_str(),
             ]
             .as_slice(),
         ))?;
-        let extracted = temporary.path().join("dx");
+        let extracted = temporary.path.join("dx");
         BinaryInstaller::try_from((
             &native,
             extracted.as_path(),
@@ -140,7 +160,11 @@ impl TryFrom<Native> for DioxusBinary {
         if !ToolInstalled::from((&native, destination.as_os_str(), version.as_str())).0 {
             return Err("Installed Dioxus version does not match the pin".into());
         }
-        native.env_set("DX_BIN", destination.as_os_str());
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("DX_BIN", destination.as_os_str());
         BinaryInstaller::try_from((&native, destination.as_path()))?;
         Ok(Self)
     }
@@ -156,7 +180,7 @@ impl TryFrom<&Native> for TailwindInstaller {
         let version = ToolVersion::try_from((native, "TAILWINDCSS_VERSION"))
             .map(|value| value.0)
             .unwrap_or_else(|_| "4.2.4".into());
-        let mut binary = tailwind.configured();
+        let mut binary = Option::<OsString>::from(&tailwind);
         if binary.is_none()
             && let Some(path_env) = NativeEnvValue::from((native, "PATH")).0
         {
@@ -172,29 +196,49 @@ impl TryFrom<&Native> for TailwindInstaller {
         }
         let binary = binary.unwrap_or_else(|| OsString::from("tailwindcss"));
         if ToolInstalled::from((native, binary.as_os_str(), version.as_str(), "--help")).0 {
-            native.env_set("TAILWINDCSS_BIN", binary.clone());
-            native.env_set("TAILWINDCSS", binary);
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("TAILWINDCSS_BIN", binary.clone());
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("TAILWINDCSS", binary);
             return Ok(Self);
         }
+        let default_dir = BinaryInstaller::try_from(native)?
+            .0
+            .join("tailwind")
+            .join(&version);
         let directory = PathBuf::from(
-            native.get(
-                "TAILWINDCSS_INSTALL_DIR",
-                BinaryInstaller::try_from(native)?
-                    .0
-                    .join("tailwind")
-                    .join(&version),
-            ),
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get("TAILWINDCSS_INSTALL_DIR")
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| default_dir.into_os_string()),
         );
         let destination = directory.join("tailwindcss");
         if ToolInstalled::from((native, destination.as_os_str(), version.as_str(), "--help")).0 {
-            native.env_set("TAILWINDCSS_BIN", destination.as_os_str());
-            native.env_set("TAILWINDCSS", destination.as_os_str());
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("TAILWINDCSS_BIN", destination.as_os_str());
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("TAILWINDCSS", destination.as_os_str());
             BinaryInstaller::try_from((native, destination.as_path()))?;
             return Ok(Self);
         }
         let platform = Host::TAILWIND_PLATFORM;
-        let temporary = Temporary::create(&env::temp_dir(), "vmux-tailwind")?;
-        let downloaded = temporary.path().join("tailwindcss");
+        let temporary = Temporary::try_from((&env::temp_dir(), "vmux-tailwind"))?;
+        let downloaded = temporary.path.join("tailwindcss");
         let url = format!(
             "https://github.com/tailwindlabs/tailwindcss/releases/download/v{version}/tailwindcss-{platform}"
         );
@@ -206,8 +250,16 @@ impl TryFrom<&Native> for TailwindInstaller {
             version.as_str(),
             "--help",
         ))?;
-        native.env_set("TAILWINDCSS_BIN", destination.as_os_str());
-        native.env_set("TAILWINDCSS", destination.as_os_str());
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("TAILWINDCSS_BIN", destination.as_os_str());
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("TAILWINDCSS", destination.as_os_str());
         BinaryInstaller::try_from((native, destination.as_path()))?;
         Ok(Self)
     }

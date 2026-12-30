@@ -9,12 +9,9 @@ use super::*;
 fn loads_workspace_root_vmux_toml_with_all_targets_and_publish_catalog() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest_dir.ancestors().nth(3).unwrap();
-    let config = DxProjectConfig::load(root).unwrap();
+    let config = DxProjectConfig::try_from(root).unwrap();
     assert!((config.project.kind == crate::project_config::ProjectConfigKind::Workspace));
-    assert_eq!(
-        config.targets.uses_macos_app_bundle(),
-        cfg!(target_os = "macos")
-    );
+    assert_eq!(bool::from(&config.targets), cfg!(target_os = "macos"));
     assert!(config.targets.uses_macos_app_bundle_for_host(true));
     assert!(!config.targets.uses_macos_app_bundle_for_host(false));
     assert!(
@@ -51,9 +48,9 @@ bin = "sample_app"
 "#,
     )
     .unwrap();
-    let config = DxProjectConfig::load(root).unwrap();
+    let config = DxProjectConfig::try_from(root).unwrap();
     assert!(!(config.project.kind == crate::project_config::ProjectConfigKind::Workspace));
-    assert!(!config.targets.uses_macos_app_bundle());
+    assert!(!bool::from(&config.targets));
     assert!(
         config
             .packaging
@@ -61,14 +58,8 @@ bin = "sample_app"
             .and_then(|pkg| pkg.cef.as_ref())
             .is_none()
     );
-    assert_eq!(
-        config.targets.desktop_package(&config.project.name),
-        "sample_app"
-    );
-    assert_eq!(
-        config.targets.desktop_bin(&config.project.name),
-        "sample_app"
-    );
+    assert_eq!(<(&str, &str)>::from(&config).0, "sample_app");
+    assert_eq!(<(&str, &str)>::from(&config).1, "sample_app");
 }
 
 #[test]
@@ -91,9 +82,9 @@ bin = "meta_bin"
 "#,
     )
     .unwrap();
-    let config = DxProjectConfig::load(root).unwrap();
+    let config = DxProjectConfig::try_from(root).unwrap();
     assert_eq!(config.project.name, "meta_app");
-    assert_eq!(config.targets.desktop_bin(&config.project.name), "meta_bin");
+    assert_eq!(<(&str, &str)>::from(&config).1, "meta_bin");
 }
 
 #[test]
@@ -101,7 +92,7 @@ fn rejects_invalid_or_incomplete_vmux_toml_with_actionable_diagnostics() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::write(root.join("vmux.toml"), "[project]\nname = \"\"\n").unwrap();
-    let empty_name = DxProjectConfig::load(root).unwrap_err().to_string();
+    let empty_name = DxProjectConfig::try_from(root).unwrap_err().to_string();
     assert!(empty_name.contains("project.name"), "{empty_name}");
 
     fs::write(
@@ -109,7 +100,7 @@ fn rejects_invalid_or_incomplete_vmux_toml_with_actionable_diagnostics() {
         "[project]\nname = \"bad\"\nunknown_key = true\n",
     )
     .unwrap();
-    let unknown = DxProjectConfig::load(root).unwrap_err().to_string();
+    let unknown = DxProjectConfig::try_from(root).unwrap_err().to_string();
     assert!(unknown.contains("unknown_key"), "{unknown}");
 
     fs::write(
@@ -117,7 +108,7 @@ fn rejects_invalid_or_incomplete_vmux_toml_with_actionable_diagnostics() {
         "[project]\nname = \"bad\"\n[targets.desktop]\npackage = \"bad\"\nbundle_mode = \"macos-app\"\n",
     )
     .unwrap();
-    let missing_pkg = DxProjectConfig::load(root).unwrap_err().to_string();
+    let missing_pkg = DxProjectConfig::try_from(root).unwrap_err().to_string();
     assert!(missing_pkg.contains("[packaging]"), "{missing_pkg}");
 }
 

@@ -105,7 +105,7 @@ fn checkpoint_start(
         if let Some(snapshot) = snapshot {
             let configuration = Configuration::from((step.settings, workspace, snapshot));
             if !configuration.save {
-                let bytes = configuration.output().into_bytes();
+                let bytes = configuration.to_string().into_bytes();
                 commands.spawn(IoEmit::from((entity, &mut *seq, Print(bytes), PrintSlot)));
                 let checkpoint = Checkpoint {
                     scope_root: scope.root,
@@ -116,9 +116,9 @@ fn checkpoint_start(
                     .insert((checkpoint, CheckpointPhase::Done));
                 continue;
             }
-            let listed = Capture::git(&scope.root, env, &["ls-files", "-z"]);
+            let listed = Capture::from((&scope.root, env, &["ls-files", "-z"]));
             let receipt = OptionalRead {
-                location: Location::new(&scope.root, &configuration.receipt),
+                location: Location::from((&scope.root, &configuration.receipt)),
                 limit: 8 * 1024 * 1024,
             };
             commands.spawn(IoRequest::from((entity, &mut *seq, listed, ListedSlot)));
@@ -154,7 +154,7 @@ fn checkpoint_start(
             }
             let inputs_path = format!(".vmux/source-cache-{partition}.json.inputs");
             let read = ReadFile {
-                location: Location::new(&scope.root, inputs_path),
+                location: Location::from((&scope.root, inputs_path)),
                 limit: 1024 * 1024,
             };
             commands.spawn(IoRequest::from((
@@ -214,7 +214,7 @@ fn checkpoint_capture(
                 commands.spawn(IoEmit::from((
                     entity,
                     &mut *sequence,
-                    Print(configuration.output().into_bytes()),
+                    Print(configuration.to_string().into_bytes()),
                     PrintSlot,
                 )));
                 checkpoint.configuration = Some(configuration);
@@ -227,14 +227,14 @@ fn checkpoint_capture(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
+                Capture::from((&scope.root, &settings.0, &["ls-files", "-z"])),
                 ListedSlot,
             )));
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
                 OptionalRead {
-                    location: Location::new(&scope.root, &configuration.receipt),
+                    location: Location::from((&scope.root, &configuration.receipt)),
                     limit: 8 * 1024 * 1024,
                 },
                 CheckpointReceiptSlot,
@@ -334,7 +334,7 @@ fn checkpoint_write(
                 continue;
             }
         };
-        let mut snapshot = Snapshot::capture(facts);
+        let mut snapshot = Snapshot::from(facts);
         let _ = PublishedSnapshot::from((&mut snapshot, &receipt, facts));
         let bytes = match serde_json::to_vec(&snapshot) {
             Ok(value) => value,
@@ -349,7 +349,7 @@ fn checkpoint_write(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(&scope.root, &configuration.snapshot),
+                location: Location::from((&scope.root, &configuration.snapshot)),
                 bytes,
                 executable: false,
             },
@@ -358,7 +358,7 @@ fn checkpoint_write(
         commands.spawn(IoEmit::from((
             entity,
             &mut *sequence,
-            Print(configuration.output().into_bytes()),
+            Print(configuration.to_string().into_bytes()),
             PrintSlot,
         )));
         *phase = CheckpointPhase::Publish;
@@ -405,7 +405,7 @@ fn checkpoint_finish(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                RemoveFile(Location::new(&scope.root, &configuration.receipt)),
+                RemoveFile(Location::from((&scope.root, &configuration.receipt))),
                 CheckpointRemoveSlot,
             )));
             *phase = CheckpointPhase::Remove;
@@ -455,7 +455,7 @@ fn validate(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                DirectoryProbe(Location::new(&context.root, path)),
+                DirectoryProbe(Location::from((&context.root, path))),
                 ValidationSlot,
             )));
         }

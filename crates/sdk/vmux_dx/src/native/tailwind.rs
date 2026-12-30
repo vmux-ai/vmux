@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::ffi::OsString;
 
 use super::dependencies::TailwindInstaller;
@@ -11,60 +12,103 @@ use crate::tailwind::TailwindPlan;
 
 pub struct NativeTailwind(pub Native);
 
-impl NativeTailwind {
-    pub(crate) fn configured(&self) -> Option<OsString> {
-        NativeEnvValue::from((&self.0, "TAILWINDCSS"))
+impl From<&NativeTailwind> for Option<OsString> {
+    fn from(tailwind: &NativeTailwind) -> Self {
+        NativeEnvValue::from((&tailwind.0, "TAILWINDCSS"))
             .0
             .filter(|value| !value.is_empty())
             .or_else(|| {
-                NativeEnvValue::from((&self.0, "TAILWINDCSS_BIN"))
+                NativeEnvValue::from((&tailwind.0, "TAILWINDCSS_BIN"))
                     .0
                     .filter(|value| !value.is_empty())
             })
     }
+}
 
-    pub fn prepare(&self) -> Result<OsString> {
-        if let Some(binary) = self.configured() {
-            self.0.env_set("TAILWINDCSS", binary.clone());
-            self.0.env_set("TAILWINDCSS_BIN", binary.clone());
+impl TryFrom<&NativeTailwind> for OsString {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(tailwind: &NativeTailwind) -> Result<Self> {
+        if let Some(binary) = Option::<Self>::from(tailwind) {
+            tailwind
+                .0
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("TAILWINDCSS", binary.clone());
+            tailwind
+                .0
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("TAILWINDCSS_BIN", binary.clone());
             return Ok(binary);
         }
-        if let Some(path_env) = NativeEnvValue::from((&self.0, "PATH")).0 {
+        if let Some(path_env) = NativeEnvValue::from((&tailwind.0, "PATH")).0 {
             for directory in env::split_paths(&path_env) {
                 let candidate = directory.join("tailwindcss");
                 if ReadMetadata::try_from(candidate.clone()).is_ok_and(|metadata| {
                     metadata.0.is_file() && ExecutableFile::from(&metadata.0).0
                 }) {
                     let path = candidate.into_os_string();
-                    self.0.env_set("TAILWINDCSS", path.clone());
-                    self.0.env_set("TAILWINDCSS_BIN", path.clone());
+                    tailwind
+                        .0
+                        .environment
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .set("TAILWINDCSS", path.clone());
+                    tailwind
+                        .0
+                        .environment
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .set("TAILWINDCSS_BIN", path.clone());
                     return Ok(path);
                 }
             }
         }
-        TailwindInstaller::try_from(&self.0)?;
-        let resolved = self
-            .configured()
-            .unwrap_or_else(|| OsString::from("tailwindcss"));
-        self.0.env_set("TAILWINDCSS", resolved.clone());
-        self.0.env_set("TAILWINDCSS_BIN", resolved.clone());
+        TailwindInstaller::try_from(&tailwind.0)?;
+        let resolved = Option::<Self>::from(tailwind).unwrap_or_else(|| Self::from("tailwindcss"));
+        tailwind
+            .0
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("TAILWINDCSS", resolved.clone());
+        tailwind
+            .0
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("TAILWINDCSS_BIN", resolved.clone());
         Ok(resolved)
     }
+}
 
-    pub fn compile(&self, plan: &TailwindPlan) -> Result<Option<OsString>> {
-        if NativeEnvPresent::from((&self.0, "VMUX_SKIP_DX_BUILD")).0 {
-            return Ok(None);
+impl TryFrom<(&Native, &TailwindPlan)> for NativeTailwind {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, plan): (&Native, &TailwindPlan)) -> Result<Self> {
+        let runner = Self(native.clone());
+        if NativeEnvPresent::from((native, "VMUX_SKIP_DX_BUILD")).0 {
+            return Ok(runner);
         }
-        let binary = self.prepare()?;
+        let binary = OsString::try_from(&runner)?;
         if !plan.target.input.is_file() {
-            return Ok(Some(binary));
+            return Ok(runner);
         }
         if let Some(parent) = plan.target.output.parent() {
             CreateDirAll::try_from(parent.to_path_buf())?;
         }
-        let mut command = self.0.command(&binary);
-        command.current_dir(&plan.target.root).args(plan.args());
-        Execution::new(command).run()?;
-        Ok(Some(binary))
+        let mut command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command(&binary, &native.checkout.root);
+        command
+            .current_dir(&plan.target.root)
+            .args(Vec::<OsString>::from(plan));
+        <()>::try_from(Execution::from(command))?;
+        Ok(runner)
     }
 }

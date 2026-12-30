@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
+use std::process::Output;
 
 use crate::Result;
 use crate::environment::Environment;
@@ -42,7 +43,7 @@ impl TryFrom<(&GitProbe<'_>, &[&str])> for CargoTreeOutput {
                 "{p}",
             ])
             .args(args);
-        let output = Execution::new(command).output(None)?;
+        let output = Output::try_from(Execution::from(command))?;
         Ok(Self(String::from_utf8(output.stdout)?))
     }
 }
@@ -55,7 +56,7 @@ impl TryFrom<(&GitProbe<'_>, &str, &Path, bool)> for HistoricalBlob {
     fn try_from((probe, base, file, strict): (&GitProbe<'_>, &str, &Path, bool)) -> Result<Self> {
         let mut command = probe.env.command("git", probe.root);
         command.args(["ls-tree", "-z", base, "--"]).arg(file);
-        let output = Execution::new(command).output(None)?;
+        let output = Output::try_from(Execution::from(command))?;
         if output.stdout.is_empty() {
             return Ok(Self(None));
         }
@@ -84,13 +85,13 @@ impl TryFrom<&GitProbe<'_>> for CargoMetadataRecords {
     fn try_from(probe: &GitProbe<'_>) -> Result<Self> {
         let mut command = probe.env.command(&probe.cargo, probe.root);
         command.args(["metadata", "--locked", "--no-deps", "--format-version=1"]);
-        let metadata = Execution::new(command).output(None)?;
+        let metadata = Output::try_from(Execution::from(command))?;
         let mut command = probe.env.command("jq", probe.root);
         command.args([
             "-j",
             r#".packages[] | .name, "\u0000", .manifest_path, "\u0000", ([.dependencies[].name] | join(",")), "\u0000""#,
         ]);
-        let output = Execution::new(command).output(Some(&metadata.stdout))?;
+        let output = Output::try_from(Execution::from((command, &metadata.stdout)))?;
         Ok(Self(String::from_utf8(output.stdout)?))
     }
 }
@@ -103,6 +104,6 @@ impl TryFrom<(&GitProbe<'_>, &str)> for GitBlob {
     fn try_from((probe, spec): (&GitProbe<'_>, &str)) -> Result<Self> {
         let mut command = probe.env.command("git", probe.root);
         command.args(["show", spec]);
-        Ok(Self(Execution::new(command).output(None)?.stdout))
+        Ok(Self(Output::try_from(Execution::from(command))?.stdout))
     }
 }

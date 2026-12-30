@@ -113,7 +113,7 @@ fn checkout_start(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                Capture::git(&context.root, &settings.0, &["rev-parse", "HEAD"]),
+                Capture::from((&context.root, &settings.0, &["rev-parse", "HEAD"])),
                 CommitSlot,
             )));
             commands
@@ -133,11 +133,11 @@ fn checkout_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::git(
+            Capture::from((
                 &context.root,
                 &settings.0,
                 &["merge-tree", "--write-tree", &request.base, &request.head],
-            ),
+            )),
             CheckoutTreeSlot,
         )));
         commands
@@ -186,11 +186,11 @@ fn checkout_tree(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::git(
+            Capture::from((
                 &context.root,
                 &settings.0,
                 &["show", "-s", "--format=%cI", &request.head],
-            ),
+            )),
             DateSlot,
         )));
         *phase = CheckoutPhase::Date;
@@ -228,7 +228,7 @@ fn checkout_date(
                 continue;
             }
         };
-        let mut process = Capture::git(
+        let mut process = Capture::from((
             &context.root,
             &settings.0,
             &[
@@ -239,7 +239,7 @@ fn checkout_date(
                 "-p",
                 &request.head,
             ],
-        );
+        ));
         for (key, value) in [
             ("GIT_AUTHOR_NAME", "CI"),
             ("GIT_COMMITTER_NAME", "CI"),
@@ -309,11 +309,11 @@ fn checkout_commit(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                Capture::git(
+                Capture::from((
                     &context.root,
                     &settings.0,
                     &["checkout", "--detach", &request.commit],
-                ),
+                )),
                 CheckoutSlot,
             )));
             *phase = CheckoutPhase::Checkout;

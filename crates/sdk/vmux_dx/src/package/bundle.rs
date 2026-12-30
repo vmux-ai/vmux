@@ -1,5 +1,5 @@
 use std::error::Error;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -188,12 +188,12 @@ impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((dir, platform, release): (&Path, Option<BundlePlatform>, bool)) -> Result<Self> {
-        let project = ProjectKind::detect(dir)?;
-        let work_dir = project.root().to_path_buf();
+        let project = ProjectKind::try_from(dir)?;
+        let work_dir = project.as_ref().to_path_buf();
         let platform = platform.unwrap_or_default();
         let (tailwind, frontend, cargo_args, summary_binary_name) = match &project {
             ProjectKind::VmuxMonorepo { root } => {
-                let config = DxProjectConfig::load(root)?;
+                let config = DxProjectConfig::try_from(root)?;
                 let tailwind_scope = match platform {
                     BundlePlatform::Web => "web",
                     BundlePlatform::Ios => "ios",
@@ -203,14 +203,12 @@ impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
                     | BundlePlatform::Linux
                     | BundlePlatform::Windows => "desktop",
                 };
-                let tailwind = TailwindPlan::detect_workspace(root, tailwind_scope, true)
-                    .into_iter()
-                    .next();
+                let tailwind = TailwindPlan::try_from((root.as_path(), tailwind_scope, true)).ok();
                 let frontend = config
                     .targets
                     .frontend
                     .as_ref()
-                    .map(|fe| FrontendPlanner { root, config: fe }.build_plan())
+                    .map(|fe| FrontendBuildPlan::try_from(&FrontendPlanner { root, config: fe }))
                     .transpose()?;
                 let package = WorkspacePackage::try_from((platform, &config))?.0;
                 let mut args = vec![OsString::from("build")];
@@ -223,13 +221,13 @@ impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
             ProjectKind::ExternalVmuxApp {
                 root, package, bin, ..
             } => {
-                let frontend = DxProjectConfig::load(root)
+                let frontend = DxProjectConfig::try_from(root)
                     .ok()
                     .and_then(|config| config.targets.frontend)
-                    .map(|fe| FrontendPlanner { root, config: &fe }.build_plan())
+                    .map(|fe| FrontendBuildPlan::try_from(&FrontendPlanner { root, config: &fe }))
                     .transpose()?;
-                let tailwind = TailwindPlan::detect(root, true);
-                let declared = project.declared_features();
+                let tailwind = TailwindPlan::try_from((root.as_path(), true)).ok();
+                let declared = Vec::<String>::from(&project);
                 let candidates: &[&str] = match platform {
                     BundlePlatform::Desktop
                     | BundlePlatform::Macos
@@ -249,7 +247,7 @@ impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
                 (tailwind, frontend, args, name)
             }
         };
-        let packager_args = PackagerConfigPresent::from(project.root())
+        let packager_args = PackagerConfigPresent::from(project.as_ref())
             .0
             .then(|| PackagerArgs::from((platform, release)).0);
         Ok(Self {
@@ -274,21 +272,24 @@ impl TryFrom<(&BundlePlan, &Checkout, Environment)> for BundleExecution {
     fn try_from(
         (plan, checkout, environment): (&BundlePlan, &Checkout, Environment),
     ) -> Result<Self> {
-        let native = Native::new(checkout, environment);
+        let native = Native::from((checkout, environment));
         if let Some(frontend) = &plan.frontend {
             if let Some(codegen) = &frontend.codegen
                 && ReadSymlinkMetadata::try_from(codegen.src.clone()).is_ok()
             {
-                TsRustSync {
+                usize::try_from(&TsRustSync {
                     src: &codegen.src,
                     out: &codegen.out,
-                }
-                .write_if_changed()?;
+                })?;
             }
             if let Some((program, args)) = frontend.build_command.split_first() {
-                let mut fe_build = native.env_command(program, &frontend.dir);
+                let mut fe_build = native
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .command(program, &frontend.dir);
                 fe_build.args(args);
-                Execution::new(fe_build).run()?;
+                <()>::try_from(Execution::from(fe_build))?;
             }
             if ReadSymlinkMetadata::try_from(frontend.dist.clone()).is_err() {
                 return Err(format!(
@@ -297,24 +298,40 @@ impl TryFrom<(&BundlePlan, &Checkout, Environment)> for BundleExecution {
                 )
                 .into());
             }
-            native.env_set("VMUX_FRONTEND_DIST", frontend.dist.as_os_str());
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("VMUX_FRONTEND_DIST", frontend.dist.as_os_str());
         }
 
         if let Some(tailwind) = &plan.tailwind {
-            let runner = NativeTailwind(native.clone());
-            runner.prepare()?;
-            runner.compile(tailwind)?;
+            NativeTailwind::try_from((&native, tailwind))?;
         }
 
-        let cargo = native.get("CARGO_BIN", "cargo");
-        let mut build: Command = native.env_command(&cargo, &plan.work_dir);
+        let cargo = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("CARGO_BIN")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("cargo"));
+        let mut build: Command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command(&cargo, &plan.work_dir);
         build.args(&plan.cargo_args);
-        Execution::new(build).run()?;
+        <()>::try_from(Execution::from(build))?;
 
         if let Some(packager_args) = &plan.packager_args {
-            let mut packager: Command = native.env_command(&cargo, &plan.work_dir);
+            let mut packager: Command = native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .command(&cargo, &plan.work_dir);
             packager.args(packager_args);
-            Execution::new(packager).run()?;
+            <()>::try_from(Execution::from(packager))?;
         }
 
         let profile = if plan.release { "release" } else { "debug" };
@@ -375,7 +392,7 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
         assert!(standalone.packager_args.is_none());
         let tailwind = standalone.tailwind.expect("tailwind plan");
         assert!(tailwind.minify);
-        assert!(tailwind.args().contains(&OsString::from("--minify")));
+        assert!(Vec::<OsString>::from(&tailwind).contains(&OsString::from("--minify")));
 
         fs::write(root.join("Packager.toml"), "productName = \"MyApp\"\n").unwrap();
         let packaged =

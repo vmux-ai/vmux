@@ -12,7 +12,7 @@ impl Workspace {
             .ancestors()
             .nth(3)
             .unwrap();
-        crate::project_config::DxProjectConfig::load(root).unwrap()
+        crate::project_config::DxProjectConfig::try_from(root).unwrap()
     }
 
     fn fixture() -> Self {

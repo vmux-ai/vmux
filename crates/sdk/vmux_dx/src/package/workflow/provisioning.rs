@@ -65,7 +65,7 @@ fn create_staging(
             };
             commands.entity(entity).insert((
                 Staging(directory.0.clone()),
-                Bundle(directory.0.path().join(format!("{}.app", name.as_str()))),
+                Bundle(directory.0.path.join(format!("{}.app", name.as_str()))),
             ));
             commands.entity(receipt).despawn();
             created = true;
@@ -73,7 +73,7 @@ fn create_staging(
         if created {
             commands.spawn(CaptureRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Keychains),
+                Purpose::from(PurposeKind::Keychains),
                 checkout,
                 settings,
                 "security",
@@ -83,7 +83,7 @@ fn create_staging(
         } else {
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Staging),
+                Purpose::from(PurposeKind::Staging),
                 CreateTemporary {
                     parent: crate::repository::CheckoutDirectory::from((checkout, "release")).0,
                     prefix: ".vmux-package".into(),
@@ -154,7 +154,7 @@ fn provision_keychain(
         {
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::SigningDirectory),
+                Purpose::from(PurposeKind::SigningDirectory),
                 CreateTemporary {
                     parent: env::temp_dir(),
                     prefix: "vmux-build".into(),
@@ -199,7 +199,7 @@ fn prepare_certificate(
                     .insert(SigningDirectory(directory.0.clone()));
                 commands.spawn(CaptureRequest::from((
                     entity,
-                    Purpose::new(PurposeKind::Password),
+                    Purpose::from(PurposeKind::Password),
                     checkout,
                     settings,
                     "uuidgen",

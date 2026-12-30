@@ -13,7 +13,7 @@ use crate::debug::{Complete, Facts, Failed, Io, IoRequest, Root, Sequence, Stage
 use crate::execution::Failure;
 use crate::platform::CefSdkCacheDir;
 use crate::repository::Checkout;
-use crate::tui::progress_feed::ProgressFeed;
+use crate::tui::progress_feed::FEED;
 
 pub(crate) use state::Slot;
 use state::{
@@ -70,10 +70,10 @@ pub struct Run {
     pub arguments: Vec<OsString>,
 }
 
-impl Run {
-    pub fn new(arguments: &[&str]) -> Self {
+impl<'a, A: AsRef<[&'a str]>> From<A> for Run {
+    fn from(arguments: A) -> Self {
         let mut values = Vec::new();
-        for argument in arguments {
+        for argument in arguments.as_ref() {
             values.push(OsString::from(argument));
         }
         Self { arguments: values }
@@ -144,7 +144,7 @@ fn prepare(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -184,9 +184,7 @@ fn cache(
                 let home = match settings.0.required("HOME") {
                     Ok(home) => PathBuf::from(home),
                     Err(error) => {
-                        commands
-                            .entity(entity)
-                            .insert(Failed(Failure::from_error(error)));
+                        commands.entity(entity).insert(Failed(Failure::from(error)));
                         continue;
                     }
                 };
@@ -349,7 +347,7 @@ fn execute(
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
         let mut arguments = request.arguments.clone();
-        if ProgressFeed::global().is_quiet()
+        if bool::from(&*FEED)
             && matches!(
                 arguments.first().and_then(|arg| arg.to_str()),
                 Some("build" | "check" | "clippy")

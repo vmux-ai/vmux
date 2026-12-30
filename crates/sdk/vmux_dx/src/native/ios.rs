@@ -26,7 +26,7 @@ pub(super) struct IosTarget {
 
 impl From<&Native> for IosTarget {
     fn from(native: &Native) -> Self {
-        let config = DxProjectConfig::load(&native.checkout.root).unwrap_or_default();
+        let config = DxProjectConfig::try_from(&native.checkout.root).unwrap_or_default();
         let package = config
             .targets
             .mobile
@@ -82,13 +82,14 @@ impl TryFrom<&Native> for PackagedIosRelease {
     fn try_from(native: &Native) -> Result<Self> {
         let product = ProductMetadata::try_from(native)?;
         let target = IosTarget::from(native);
-        let temporary = Temporary::create(&env::temp_dir(), "vmux-ios-release")?;
+        let temporary = Temporary::try_from((&env::temp_dir(), "vmux-ios-release"))?;
         let signing = IosSigning::try_from((
             native,
-            temporary.path(),
-            product.value("VMUX_HOST_MOBILE_ID"),
+            temporary.path.as_path(),
+            &product["VMUX_HOST_MOBILE_ID"],
         ))?;
-        NativeCargo(native.clone()).tool(
+        <()>::try_from(NativeCargo::Tool(
+            native.clone(),
             OsStr::new("dx"),
             &[
                 "build",
@@ -101,22 +102,22 @@ impl TryFrom<&Native> for PackagedIosRelease {
                 "aarch64-apple-ios",
             ]
             .map(Into::into),
-        )?;
+        ))?;
         IosResources::try_from(native)?;
         IosPackager::try_from((
             native,
             target.bundle.as_path(),
             signing.profile.as_path(),
-            temporary.path(),
+            temporary.path.as_path(),
             &product,
             signing.team.as_str(),
         ))?;
-        IosVerifier(native.clone()).verify(true)?;
+        <()>::try_from(IosVerifier(native.clone(), true))?;
         IosPackager::try_from((
             native,
             target.bundle.as_path(),
-            temporary.path(),
-            product.value("VMUX_HOST_NAME"),
+            temporary.path.as_path(),
+            &product["VMUX_HOST_NAME"],
         ))?;
         Ok(Self)
     }
@@ -138,13 +139,17 @@ impl TryFrom<Native> for IosRelease {
             .join("release/ios/ipa");
         let ipa = directory.join(format!(
             "{}_{}_aarch64.ipa",
-            product.value("VMUX_HOST_NAME"),
+            &product["VMUX_HOST_NAME"],
             WorkspaceRelease::try_from(&native)?.version
         ));
         if !ipa.is_file() {
             return Err("No IPA was produced for the current version".into());
         }
-        let mut upload = native.command("xcrun");
+        let mut upload = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("xcrun", &native.checkout.root);
         upload
             .args(["altool", "--upload-app", "-f"])
             .arg(ipa)
@@ -154,7 +159,7 @@ impl TryFrom<Native> for IosRelease {
             .arg(NativeEnvRequired::try_from((&native, "APPLE_APP_PASSWORD"))?.0)
             .arg("--team-id")
             .arg(NativeEnvRequired::try_from((&native, "APPLE_TEAM_ID"))?.0);
-        Execution::new(upload).run()?;
+        <()>::try_from(Execution::from(upload))?;
         Ok(Self)
     }
 }

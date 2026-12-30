@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::mem;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -10,7 +11,7 @@ use crate::Result;
 use super::browser_actions::DemoBrowserActions;
 use super::knowledge_actions::DemoKnowledgeActions;
 use super::qa::DemoExpectVerifier;
-use super::quality::{RawSegment, SegmentKind};
+use super::quality::{PngSurface, RawSegment, SegmentKind};
 use super::session::{DemoAgentTurn, DemoPageActions, DemoSession, SinglePaneNav, SpaceRenamer};
 use super::spec::{DemoSpec, StepSpec};
 use super::stage::{LayoutBuilder, TabLayoutBuilder};
@@ -56,17 +57,19 @@ impl TryFrom<DemoSplitRunner<'_>> for () {
         if has_web {
             thread::sleep(Duration::from_millis(4500));
             let _ = runner.session.wait_settled(18.0);
-            DemoPageActions {
+            let _ = <(Vec<u8>, PngSurface)>::try_from(DemoPageActions {
                 session: runner.session,
-            }
-            .wait_pane_painted((0.50, 0.14, 0.98, 0.56), 14.0)?;
+                region: (0.50, 0.14, 0.98, 0.56),
+                timeout_sec: 14.0,
+            })?;
         } else {
             thread::sleep(Duration::from_millis(1600));
             let _ = runner.session.wait_settled(12.0);
-            let _ = DemoPageActions {
+            let _ = <(Vec<u8>, PngSurface)>::try_from(DemoPageActions {
                 session: runner.session,
-            }
-            .wait_pane_painted((0.50, 0.14, 0.98, 0.92), 6.0);
+                region: (0.50, 0.14, 0.98, 0.92),
+                timeout_sec: 6.0,
+            });
         }
         if let Some(cmd) = step.terminal_command.as_deref() {
             let formatted = cmd
@@ -108,34 +111,32 @@ impl TryFrom<(DemoNavRunner<'_>, &StepSpec, Duration)> for SegmentKind {
             "navigate" => {
                 let url = fmt_tpl(step.url.as_deref().unwrap_or(""));
                 if url.starts_with(runner.internal_scheme) {
-                    let kind = step.kind.as_deref().unwrap_or_else(|| {
-                        url.trim_start_matches(runner.internal_scheme)
-                            .split('/')
-                            .next()
-                            .unwrap_or("browser")
-                    });
-                    DemoPageActions {
-                        session: runner.session,
+                    let (err, _) = runner
+                        .session
+                        .call("open_in_new_stack", json!({ "url": url }))?;
+                    if err {
+                        let _ = runner
+                            .session
+                            .call("browser_navigate", json!({ "url": url }))?;
                     }
-                    .open_internal_url(&url, kind)?;
                 } else {
                     let (err, _) = runner
                         .session
                         .call("browser_navigate", json!({ "url": url }))?;
                     if err {
-                        SinglePaneNav {
+                        <()>::try_from(SinglePaneNav {
                             session: runner.session,
                             url: &url,
-                        }
-                        .open_only()?;
+                        })?;
                     }
                 }
                 let _ = runner.session.wait_settled(14.0);
                 if url.starts_with("http://") || url.starts_with("https://") {
-                    DemoPageActions {
+                    let _ = <(Vec<u8>, PngSurface)>::try_from(DemoPageActions {
                         session: runner.session,
-                    }
-                    .wait_pane_painted((0.20, 0.14, 0.98, 0.95), 14.0)?;
+                        region: (0.20, 0.14, 0.98, 0.95),
+                        timeout_sec: 14.0,
+                    })?;
                 }
             }
             "open_file" => {
@@ -203,7 +204,11 @@ impl TryFrom<(DemoStepExecutor<'_>, &DemoSpec, &StepSpec)> for SegmentKind {
     fn try_from(
         (executor, demo, step): (DemoStepExecutor<'_>, &DemoSpec, &StepSpec),
     ) -> Result<Self> {
-        let hold = SamplePhase::hold_duration(step.hold_sec);
+        let hold = Duration::from_secs_f64(if step.hold_sec.is_finite() && step.hold_sec > 0.0 {
+            step.hold_sec.min(3600.0)
+        } else {
+            2.8
+        });
         match step.action.as_str() {
             "hold" => {
                 thread::sleep(hold);
@@ -221,10 +226,11 @@ impl TryFrom<(DemoStepExecutor<'_>, &DemoSpec, &StepSpec)> for SegmentKind {
                 ))
             }
             "wait_visual_ready" => {
-                DemoPageActions {
+                let _ = <(Vec<u8>, PngSurface)>::try_from(DemoPageActions {
                     session: executor.session,
-                }
-                .wait_pane_painted((0.20, 0.14, 0.98, 0.95), 14.0)?;
+                    region: (0.20, 0.14, 0.98, 0.95),
+                    timeout_sec: 14.0,
+                })?;
                 thread::sleep(hold);
                 Ok(Self::Hold)
             }
@@ -303,11 +309,13 @@ impl TryFrom<(DemoSessionStarter<'_>, &DemoSpec, &StepSpec, Duration)> for Segme
         } else {
             35.0
         };
-        DemoAgentTurn {
+        <()>::try_from(DemoAgentTurn {
             session: starter.session,
             agent,
-        }
-        .run(prompt, Some(cwd), max_wait)?;
+            prompt,
+            cwd: Some(cwd),
+            max_wait_sec: max_wait,
+        })?;
         thread::sleep(hold);
         Ok(Self::Thinking)
     }
@@ -337,14 +345,20 @@ impl TryFrom<DemoRecorder<'_>> for (Vec<f64>, Vec<RawSegment>, Vec<StepLatency>)
         if session.wait_settled(24.0).is_none() {
             return Err(format!("[{}] desktop never became ready", demo.slug).into());
         }
-        let _ = session.take_settle_samples();
-        SpaceRenamer {
+        let _ = mem::take(&mut session.settle_ms);
+        let _ = bool::from(SpaceRenamer {
             session,
             name: demo.space_name.as_deref(),
+        });
+        for bm in &demo.bookmarks {
+            let tool = if bm.pinned {
+                "bookmark_pin"
+            } else {
+                "bookmark_add"
+            };
+            let _ = session.call(tool, json!({ "url": bm.url, "title": bm.title }));
         }
-        .rename_active();
-        DemoPageActions { session }.seed_bookmarks(&demo.bookmarks);
-        SamplePhase::Setup.sleep_sampled(Duration::from_secs(1), sampler);
+        let _ = SamplePhase::from((SamplePhase::Setup, Duration::from_secs(1), &mut *sampler));
         let (rerr, rtxt) = session.call(
             "record_start",
             json!({ "max_secs": 240, "show_cursor": false }),
@@ -360,7 +374,7 @@ impl TryFrom<DemoRecorder<'_>> for (Vec<f64>, Vec<RawSegment>, Vec<StepLatency>)
                 .as_secs_f64()
         };
         let (mut marks, mut segments, mut latencies) = (vec![0.0], Vec::new(), Vec::new());
-        SamplePhase::Idle.sleep_sampled(Duration::from_secs(1), sampler);
+        let _ = SamplePhase::from((SamplePhase::Idle, Duration::from_secs(1), &mut *sampler));
         for step in &demo.steps {
             let seg_start = elapsed();
             let (recorded_start, kind) = <(f64, SegmentKind)>::try_from(RecordedStep {
@@ -378,7 +392,7 @@ impl TryFrom<DemoRecorder<'_>> for (Vec<f64>, Vec<RawSegment>, Vec<StepLatency>)
             latencies.push(StepLatency {
                 action: step.action.clone(),
                 duration_ms: ((seg_end - seg_start).max(0.0) * 1000.0).round() as u64,
-                settle_ms: session.take_settle_samples(),
+                settle_ms: mem::take(&mut session.settle_ms),
             });
             segments.push(RawSegment {
                 start_sec: recorded_start,
@@ -386,7 +400,11 @@ impl TryFrom<DemoRecorder<'_>> for (Vec<f64>, Vec<RawSegment>, Vec<StepLatency>)
                 kind,
             });
         }
-        SamplePhase::Idle.sleep_sampled(Duration::from_millis(1500), sampler);
+        let _ = SamplePhase::from((
+            SamplePhase::Idle,
+            Duration::from_millis(1500),
+            &mut *sampler,
+        ));
         let (serr, stxt) = session.call(
             "record_stop",
             json!({ "dir": raw_dir.display().to_string(), "name": demo.slug }),
@@ -428,6 +446,11 @@ impl TryFrom<RecordedStep<'_>> for (f64, SegmentKind) {
             sampler,
         } = recorded;
         sampler(SamplePhase::Action);
+        let hold = Duration::from_secs_f64(if step.hold_sec.is_finite() && step.hold_sec > 0.0 {
+            step.hold_sec.min(3600.0)
+        } else {
+            2.8
+        });
         let (recorded_start, kind) = if step.action == "split_beside" {
             <()>::try_from(DemoSplitRunner {
                 session,
@@ -438,14 +461,14 @@ impl TryFrom<RecordedStep<'_>> for (f64, SegmentKind) {
             if step.mark {
                 marks.push(ready_at.max(0.1));
             }
-            SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
+            let _ = SamplePhase::from((SamplePhase::Idle, hold, &mut *sampler));
             (ready_at, SegmentKind::Hold)
         } else {
             if step.mark {
                 marks.push(seg_start.max(0.1));
             }
             let kind = if step.action == "hold" {
-                SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
+                let _ = SamplePhase::from((SamplePhase::Idle, hold, &mut *sampler));
                 SegmentKind::Hold
             } else {
                 SegmentKind::try_from((

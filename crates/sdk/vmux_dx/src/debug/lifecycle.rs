@@ -268,8 +268,8 @@ fn cancel(
         if failure.is_none() {
             let failure = match (parent_failure, crate::platform::SignalPending::from(()).0) {
                 (Some(failure), _) => failure.clone(),
-                (None, Some(signal)) => Failed(Failure::interrupted(signal)),
-                (None, None) => Failed(Failure::message("Debug request owner is no longer active")),
+                (None, Some(signal)) => Failed(Failure::from(signal)),
+                (None, None) => Failed(Failure::from("Debug request owner is no longer active")),
             };
             commands.entity(entity).insert(failure);
         }

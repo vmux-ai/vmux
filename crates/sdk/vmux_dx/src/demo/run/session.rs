@@ -1,5 +1,5 @@
+use std::error::Error;
 use std::io::{BufRead, Write};
-use std::mem;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -11,8 +11,7 @@ use serde_json::{Value, json};
 use crate::Result;
 use crate::demo::storage::mcp::McpWire;
 
-use super::quality::PngSurface;
-use super::spec::BookmarkSeed;
+use super::quality::{BLANK_DOMINANCE_THRESHOLD, PngSurface};
 use super::stage::{StageLayout, StageLayoutMut, StagePaneLookup};
 
 struct DemoWireGuard(Option<McpWire>);
@@ -28,21 +27,19 @@ impl Drop for DemoWireGuard {
 
 pub(crate) struct DemoSession {
     wire: DemoWireGuard,
-    settle_ms: Vec<u64>,
+    pub(crate) settle_ms: Vec<u64>,
 }
 
-impl DemoSession {
-    pub(crate) fn new(wire: McpWire) -> Self {
+impl From<McpWire> for DemoSession {
+    fn from(wire: McpWire) -> Self {
         Self {
             wire: DemoWireGuard(Some(wire)),
             settle_ms: Vec::new(),
         }
     }
+}
 
-    pub(crate) fn take_settle_samples(&mut self) -> Vec<u64> {
-        mem::take(&mut self.settle_ms)
-    }
-
+impl DemoSession {
     pub(crate) fn call(&mut self, name: &str, arguments: Value) -> Result<(bool, String)> {
         let wire = self.wire.0.as_mut().ok_or("demo mcp session closed")?;
         let id = wire.3;
@@ -126,39 +123,26 @@ impl DemoSession {
 
 pub(crate) struct DemoPageActions<'a> {
     pub session: &'a mut DemoSession,
+    pub region: (f32, f32, f32, f32),
+    pub timeout_sec: f64,
 }
 
-impl DemoPageActions<'_> {
-    pub(crate) fn seed_bookmarks(&mut self, bookmarks: &[BookmarkSeed]) {
-        for bm in bookmarks {
-            let tool = if bm.pinned {
-                "bookmark_pin"
-            } else {
-                "bookmark_add"
-            };
-            let _ = self
-                .session
-                .call(tool, json!({ "url": bm.url, "title": bm.title }));
-        }
-    }
+impl TryFrom<DemoPageActions<'_>> for (Vec<u8>, PngSurface) {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn wait_pane_painted_frame(
-        &mut self,
-        region: (f32, f32, f32, f32),
-        timeout_sec: f64,
-    ) -> Result<(Vec<u8>, PngSurface)> {
+    fn try_from(actions: DemoPageActions<'_>) -> Result<Self> {
+        let DemoPageActions {
+            session,
+            region,
+            timeout_sec,
+        } = actions;
         let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
             .unwrap_or(Duration::from_secs(60));
         let deadline = SystemTime::now().checked_add(timeout);
         let mut last_ratio = 1.0f32;
         while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
             let bytes: Result<Vec<u8>> = (|| {
-                let wire = self
-                    .session
-                    .wire
-                    .0
-                    .as_mut()
-                    .ok_or("demo mcp session closed")?;
+                let wire = session.wire.0.as_mut().ok_or("demo mcp session closed")?;
                 let id = wire.3;
                 wire.3 += 1;
                 let line = serde_json::to_string(&json!({
@@ -192,7 +176,7 @@ impl DemoPageActions<'_> {
                 && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
                 last_ratio = surface.blank_ratio(region);
-                if !surface.is_blank_pane(region) {
+                if last_ratio < BLANK_DOMINANCE_THRESHOLD {
                     return Ok((bytes, surface));
                 }
             }
@@ -204,28 +188,6 @@ impl DemoPageActions<'_> {
         )
         .into())
     }
-
-    pub(crate) fn wait_pane_painted(
-        &mut self,
-        region: (f32, f32, f32, f32),
-        timeout_sec: f64,
-    ) -> Result<()> {
-        self.wait_pane_painted_frame(region, timeout_sec)
-            .map(|_| ())
-    }
-
-    pub(crate) fn open_internal_url(&mut self, url: &str, kind: &str) -> Result<()> {
-        let (err, _) = self
-            .session
-            .call("open_in_new_stack", json!({ "url": url }))?;
-        if err {
-            let _ = self
-                .session
-                .call("browser_navigate", json!({ "url": url }))?;
-        }
-        let _ = kind;
-        Ok(())
-    }
 }
 
 pub(crate) struct SinglePaneNav<'a> {
@@ -233,21 +195,19 @@ pub(crate) struct SinglePaneNav<'a> {
     pub url: &'a str,
 }
 
-impl SinglePaneNav<'_> {
-    pub(crate) fn open_only(&mut self) -> Result<()> {
-        let url = self.url;
+impl TryFrom<SinglePaneNav<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(nav: SinglePaneNav<'_>) -> Result<Self> {
+        let SinglePaneNav { session, url } = nav;
         let navigated = if url.starts_with("file://") {
             false
         } else {
-            let (nav_err, _) = self
-                .session
-                .call("browser_navigate", json!({ "url": url }))?;
+            let (nav_err, _) = session.call("browser_navigate", json!({ "url": url }))?;
             !nav_err
         };
         if !navigated {
-            let (err, _) = self
-                .session
-                .call("open_in_new_stack", json!({ "url": url }))?;
+            let (err, _) = session.call("open_in_new_stack", json!({ "url": url }))?;
             if err {
                 return Ok(());
             }
@@ -255,7 +215,7 @@ impl SinglePaneNav<'_> {
         } else {
             thread::sleep(Duration::from_millis(250));
         }
-        let Ok((false, txt)) = self.session.call("read_layout", json!({})) else {
+        let Ok((false, txt)) = session.call("read_layout", json!({})) else {
             return Ok(());
         };
         let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
@@ -295,9 +255,7 @@ impl SinglePaneNav<'_> {
                 changed = true;
             }
             if changed {
-                let _ = self
-                    .session
-                    .call("update_layout", json!({ "tabs": tabs, "focused": focused }));
+                let _ = session.call("update_layout", json!({ "tabs": tabs, "focused": focused }));
                 thread::sleep(Duration::from_millis(250));
             }
         }
@@ -310,13 +268,14 @@ pub(crate) struct SettingsApplier<'a> {
     pub pairs: &'a [(String, String)],
 }
 
-impl SettingsApplier<'_> {
-    pub(crate) fn apply(&mut self) {
-        for (path, value) in self.pairs {
-            let _ = self
+impl From<SettingsApplier<'_>> for usize {
+    fn from(applier: SettingsApplier<'_>) -> Self {
+        for (path, value) in applier.pairs {
+            let _ = applier
                 .session
                 .call("update_settings", json!({ "path": path, "value": value }));
         }
+        applier.pairs.len()
     }
 }
 
@@ -325,16 +284,20 @@ pub(crate) struct SpaceRenamer<'a> {
     pub name: Option<&'a str>,
 }
 
-impl SpaceRenamer<'_> {
-    pub(crate) fn rename_active(&mut self) {
-        let Some(name) = self.name.map(str::trim).filter(|value| !value.is_empty()) else {
-            return;
+impl From<SpaceRenamer<'_>> for bool {
+    fn from(renamer: SpaceRenamer<'_>) -> Self {
+        let Some(name) = renamer
+            .name
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            return false;
         };
-        let Ok((false, txt)) = self.session.call("list_spaces", json!({})) else {
-            return;
+        let Ok((false, txt)) = renamer.session.call("list_spaces", json!({})) else {
+            return false;
         };
         let Ok(spaces) = serde_json::from_str::<Value>(&txt) else {
-            return;
+            return false;
         };
         let Some(space_id) = spaces
             .as_array()
@@ -345,33 +308,40 @@ impl SpaceRenamer<'_> {
             })
             .and_then(|item| item["id"].as_str())
         else {
-            return;
+            return false;
         };
-        let _ = self.session.call(
+        let _ = renamer.session.call(
             "rename_space",
             json!({ "space_id": space_id, "name": name }),
         );
+        true
     }
 }
 
 pub(crate) struct DemoAgentTurn<'a> {
     pub session: &'a mut DemoSession,
     pub agent: &'a str,
+    pub prompt: &'a str,
+    pub cwd: Option<&'a Path>,
+    pub max_wait_sec: f64,
 }
 
-impl DemoAgentTurn<'_> {
-    pub(crate) fn run(
-        &mut self,
-        prompt: &str,
-        cwd: Option<&Path>,
-        max_wait_sec: f64,
-    ) -> Result<()> {
-        let agent = self.agent;
+impl TryFrom<DemoAgentTurn<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(turn: DemoAgentTurn<'_>) -> Result<Self> {
+        let DemoAgentTurn {
+            session,
+            agent,
+            prompt,
+            cwd,
+            max_wait_sec,
+        } = turn;
         let mut args = json!({ "agent": agent, "prompt": prompt });
         if let Some(dir) = cwd {
             args["cwd"] = json!(dir.display().to_string());
         }
-        let (err, txt) = self.session.call("start_session", args)?;
+        let (err, txt) = session.call("start_session", args)?;
         if err {
             return Err(format!("start_session failed for {agent}: {txt}").into());
         }
@@ -386,7 +356,7 @@ impl DemoAgentTurn<'_> {
         let deadline = now.checked_add(timeout).unwrap_or(now);
         let mut last_status = String::new();
         while SystemTime::now() < deadline {
-            if let Ok((false, stxt)) = self.session.call("session_status", json!({ "sid": sid }))
+            if let Ok((false, stxt)) = session.call("session_status", json!({ "sid": sid }))
                 && let Ok(status) = serde_json::from_str::<Value>(&stxt)
             {
                 last_status = stxt;
@@ -402,7 +372,7 @@ impl DemoAgentTurn<'_> {
                     && let Some(call_id) = status.get("approval_call_id").and_then(Value::as_str)
                 {
                     thread::sleep(Duration::from_millis(1200));
-                    let _ = self.session.call(
+                    let _ = session.call(
                         "session_approve",
                         json!({ "sid": sid, "call_id": call_id, "decision": "allow_always" }),
                     );

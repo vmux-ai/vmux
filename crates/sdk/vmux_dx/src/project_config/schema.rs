@@ -34,34 +34,21 @@ pub struct TargetsConfig {
     pub cli: Option<CliTargetConfig>,
 }
 
-impl TargetsConfig {
-    pub fn uses_macos_app_bundle(&self) -> bool {
-        self.desktop
+impl From<&TargetsConfig> for bool {
+    fn from(targets: &TargetsConfig) -> Self {
+        targets
+            .desktop
             .as_ref()
             .is_some_and(|desktop| Host::IS_MACOS && desktop.bundle_mode == BundleMode::MacosApp)
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl TargetsConfig {
     pub(crate) fn uses_macos_app_bundle_for_host(&self, is_macos: bool) -> bool {
         self.desktop
             .as_ref()
             .is_some_and(|desktop| is_macos && desktop.bundle_mode == BundleMode::MacosApp)
-    }
-
-    pub fn desktop_package<'a>(&'a self, fallback: &'a str) -> &'a str {
-        self.desktop
-            .as_ref()
-            .map(|target| target.package.as_str())
-            .filter(|name| !name.is_empty())
-            .unwrap_or(fallback)
-    }
-
-    pub fn desktop_bin<'a>(&'a self, fallback: &'a str) -> &'a str {
-        self.desktop
-            .as_ref()
-            .and_then(|target| target.bin.as_deref())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| self.desktop_package(fallback))
     }
 }
 

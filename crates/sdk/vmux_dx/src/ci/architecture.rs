@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -58,41 +59,55 @@ pub struct AuditReport {
     pub outcomes: Vec<RatchetOutcome>,
 }
 
-impl AuditReport {
-    pub fn is_ok(&self) -> bool {
-        self.outcomes.iter().all(RatchetOutcome::is_ok)
+impl From<&AuditReport> for bool {
+    fn from(report: &AuditReport) -> Self {
+        report
+            .outcomes
+            .iter()
+            .all(|outcome| outcome.violations.is_empty())
     }
+}
 
-    pub fn violations(&self) -> Vec<&RatchetViolation> {
+impl<'a> From<&'a AuditReport> for Vec<&'a RatchetViolation> {
+    fn from(report: &'a AuditReport) -> Self {
         let mut items = Vec::new();
-        for outcome in &self.outcomes {
+        for outcome in &report.outcomes {
             items.extend(outcome.violations.iter());
         }
         items
     }
+}
 
-    pub fn format_summary(&self) -> String {
-        let mut lines = Vec::new();
+impl fmt::Display for AuditReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut first = true;
         for outcome in &self.outcomes {
             for violation in &outcome.violations {
-                lines.push(format!(
+                if !first {
+                    writeln!(f)?;
+                }
+                first = false;
+                write!(
+                    f,
                     "[{}] {}: {}",
                     violation.rule_id, violation.key, violation.detail
-                ));
+                )?;
             }
         }
-        lines.join("\n")
+        Ok(())
     }
 }
 
 pub struct WorkspaceAuditor {
-    root: PathBuf,
-    spec: ArchitectureSpec,
-    base_ref: Option<String>,
+    pub root: PathBuf,
+    pub spec: ArchitectureSpec,
+    pub base_ref: Option<String>,
 }
 
-impl WorkspaceAuditor {
-    pub fn load(root: &Path) -> Result<Self> {
+impl TryFrom<&Path> for WorkspaceAuditor {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(root: &Path) -> Result<Self> {
         let manifest_path = root.join("architecture.ron");
         let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
             &manifest_path,
@@ -107,22 +122,24 @@ impl WorkspaceAuditor {
             base_ref: None,
         })
     }
+}
 
-    pub fn with_base_ref(mut self, base_ref: impl Into<String>) -> Self {
-        self.base_ref = Some(base_ref.into());
-        self
+impl TryFrom<(&Path, &str)> for WorkspaceAuditor {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, base_ref): (&Path, &str)) -> Result<Self> {
+        let mut auditor = Self::try_from(root)?;
+        auditor.base_ref = Some(base_ref.to_string());
+        Ok(auditor)
     }
+}
 
-    pub fn spec(&self) -> &ArchitectureSpec {
-        &self.spec
-    }
+impl TryFrom<&Path> for AuditReport {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub fn verify_workspace(root: &Path) -> Result<AuditReport> {
-        Self::load(root)?.verify()
-    }
-
-    pub fn verify(&self) -> Result<AuditReport> {
-        AuditReport::try_from(self)
+    fn try_from(root: &Path) -> Result<Self> {
+        let auditor = WorkspaceAuditor::try_from(root)?;
+        Self::try_from(&auditor)
     }
 }
 
@@ -154,7 +171,15 @@ impl From<(&WorkspaceAuditor, &str, Option<&str>, bool)> for Ratchet {
     fn from(
         (auditor, rule_id, baseline, retired): (&WorkspaceAuditor, &str, Option<&str>, bool),
     ) -> Self {
-        let baseline_rel_path = baseline.map(|file| auditor.spec.resolve_baseline_path(file));
+        let baseline_rel_path = baseline.map(|file| {
+            let dir = auditor.spec.baselines_dir.trim().trim_end_matches('/');
+            let file = file.trim().trim_start_matches('/');
+            if dir.is_empty() {
+                file.to_string()
+            } else {
+                format!("{dir}/{file}")
+            }
+        });
         let config = RatchetConfig {
             rule_id: rule_id.to_string(),
             baseline_rel_path,
@@ -177,7 +202,11 @@ impl TryFrom<(&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ForbidDepsRule)> for R
             rule.retired,
         ));
         let current = BTreeSet::try_from(ForbidDepsScan(dep_scanner, rule))?;
-        Ok(ratchet.evaluate_workspace(&auditor.root, |_| current))
+        Ok(RatchetOutcome::from((
+            &ratchet,
+            auditor.root.as_path(),
+            &current,
+        )))
     }
 }
 
@@ -244,7 +273,11 @@ impl TryFrom<(&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ArchitectureRule)> for
                     &auditor.spec.layers,
                     inner,
                 ))?;
-                Ok(ratchet.evaluate_workspace(&auditor.root, |_| BTreeSet::from(&scanner)))
+                Ok(RatchetOutcome::from((
+                    &ratchet,
+                    auditor.root.as_path(),
+                    &BTreeSet::from(&scanner),
+                )))
             }
             ArchitectureRule::ForbidInventory(inner) => {
                 let ratchet = Ratchet::from((
@@ -306,7 +339,11 @@ impl TryFrom<(&WorkspaceAuditor, &ArchitectureRule, &Ratchet)> for RatchetOutcom
                     &auditor.spec.layers,
                     inner,
                 ))?;
-                Ok(ratchet.evaluate_workspace(&auditor.root, |_| BTreeSet::from(&scanner)))
+                Ok(RatchetOutcome::from((
+                    ratchet,
+                    auditor.root.as_path(),
+                    &BTreeSet::from(&scanner),
+                )))
             }
             ArchitectureRule::EntityRelationships(inner) => {
                 let scanner = EntityRelationshipsScanner::try_from((
@@ -314,7 +351,11 @@ impl TryFrom<(&WorkspaceAuditor, &ArchitectureRule, &Ratchet)> for RatchetOutcom
                     &auditor.spec.layers,
                     inner,
                 ))?;
-                Ok(ratchet.evaluate_workspace(&auditor.root, |_| BTreeSet::from(&scanner)))
+                Ok(RatchetOutcome::from((
+                    ratchet,
+                    auditor.root.as_path(),
+                    &BTreeSet::from(&scanner),
+                )))
             }
             ArchitectureRule::ResourceHygiene(inner) => {
                 let scanner = ResourceHygieneScanner::try_from((
@@ -322,7 +363,11 @@ impl TryFrom<(&WorkspaceAuditor, &ArchitectureRule, &Ratchet)> for RatchetOutcom
                     &auditor.spec.layers,
                     inner,
                 ))?;
-                Ok(ratchet.evaluate_workspace(&auditor.root, |_| BTreeSet::from(&scanner)))
+                Ok(RatchetOutcome::from((
+                    ratchet,
+                    auditor.root.as_path(),
+                    &BTreeSet::from(&scanner),
+                )))
             }
             _ => Err("Unsupported syntax architecture rule".into()),
         }

@@ -1,4 +1,7 @@
 use std::error::Error;
+use std::ffi::{OsStr, OsString};
+use std::path::PathBuf;
+use std::process::Output;
 use std::result;
 
 use super::super::Native;
@@ -14,7 +17,7 @@ impl TryFrom<&Doctor> for Vec<(String, result::Result<String, String>)> {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(doctor: &Doctor) -> Result<Self> {
-        let config = DxProjectConfig::load(&doctor.0.checkout.root).ok();
+        let config = DxProjectConfig::try_from(&doctor.0.checkout.root).ok();
         let mut tools: Vec<(String, String)> = vec![
             ("CARGO_BIN".into(), "cargo".into()),
             ("RUSTUP_BIN".into(), "rustup".into()),
@@ -26,10 +29,7 @@ impl TryFrom<&Doctor> for Vec<(String, result::Result<String, String>)> {
         }) {
             tools.push(("DX_BIN".into(), "dx".into()));
         }
-        if config
-            .as_ref()
-            .is_some_and(|c| c.targets.uses_macos_app_bundle())
-        {
+        if config.as_ref().is_some_and(|c| bool::from(&c.targets)) {
             tools.push(("CARGO_PACKAGER_BIN".into(), "cargo-packager".into()));
         }
         if let Some(cef) = config
@@ -40,10 +40,22 @@ impl TryFrom<&Doctor> for Vec<(String, result::Result<String, String>)> {
         }
         let mut results = Self::new();
         for (key, name) in &tools {
-            let binary = doctor.0.get(key, name);
-            let mut command = doctor.0.command(&binary);
+            let binary = doctor
+                .0
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(key)
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| OsString::from(name));
+            let mut command = doctor
+                .0
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .command(&binary, &doctor.0.checkout.root);
             command.arg("--version");
-            let status = match Execution::new(command).output_any(None) {
+            let status = match Output::try_from(Execution::from((command, false))) {
                 Ok(output) if output.status.success() => {
                     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
                 }
@@ -58,9 +70,9 @@ impl TryFrom<&Doctor> for Vec<(String, result::Result<String, String>)> {
                 .is_some()
         {
             let manifest = CefManifest(doctor.0.clone());
-            let status = manifest
-                .validate(&manifest.framework()?)
-                .map(|()| "verified".into())
+            let framework = PathBuf::try_from(&manifest)?;
+            let status = CefManifest::try_from((&doctor.0, framework.as_path()))
+                .map(|_| "verified".into())
                 .map_err(|e| e.to_string());
             results.push(("CEF".to_owned(), status));
         }

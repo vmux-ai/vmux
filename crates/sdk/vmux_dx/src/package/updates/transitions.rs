@@ -74,7 +74,7 @@ fn apply_failed(
         };
         commands
             .entity(entity)
-            .insert((state, CliOutcome(Ok(receipt.error.code() as u8))))
+            .insert((state, CliOutcome(Ok(receipt.error.code as u8))))
             .remove::<Lease>();
     }
 }

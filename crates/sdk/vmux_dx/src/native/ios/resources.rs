@@ -1,6 +1,6 @@
 use std::env;
 use std::error::Error;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
 use super::super::release::WorkspaceRelease;
@@ -24,8 +24,8 @@ impl TryFrom<&Native> for IosResources {
             return Err("iOS build produced no bundle Info.plist".into());
         }
         let packaging = native.checkout.root.join("packaging/ios");
-        let stage = Temporary::create(&env::temp_dir(), "vmux-ios-assets")?;
-        let catalog = stage.path().join("Assets.xcassets");
+        let stage = Temporary::try_from((&env::temp_dir(), "vmux-ios-assets"))?;
+        let catalog = stage.path.join("Assets.xcassets");
         let src_catalog = packaging.join("Assets.xcassets");
         NativeRun::try_from((
             native,
@@ -38,17 +38,21 @@ impl TryFrom<&Native> for IosResources {
             .as_slice(),
         ))?;
         NativeCopy::try_from((
-            Path::new(product.value("VMUX_HOST_MOBILE_ICON")),
+            Path::new(&product["VMUX_HOST_MOBILE_ICON"]),
             catalog
                 .join("AppIcon.appiconset/AppIcon-1024.png")
                 .as_path(),
         ))?;
-        let mut actool = native.command("xcrun");
+        let mut actool = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("xcrun", &native.checkout.root);
         actool
             .arg("actool")
             .arg(&catalog)
             .arg("--compile")
-            .arg(stage.path())
+            .arg(&stage.path)
             .args([
                 "--platform",
                 "iphoneos",
@@ -60,13 +64,17 @@ impl TryFrom<&Native> for IosResources {
                 "AppIcon",
                 "--output-partial-info-plist",
             ])
-            .arg(stage.path().join("partial.plist"))
+            .arg(stage.path.join("partial.plist"))
             .args(["--output-format", "human-readable-text"]);
-        Execution::new(actool).run()?;
-        let mut ibtool = native.command("xcrun");
+        <()>::try_from(Execution::from(actool))?;
+        let mut ibtool = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("xcrun", &native.checkout.root);
         ibtool
             .arg("ibtool")
-            .arg(product.value("VMUX_HOST_MOBILE_LAUNCH"))
+            .arg(&product["VMUX_HOST_MOBILE_LAUNCH"])
             .arg("--compile")
             .arg(app.join("LaunchScreen.storyboardc"))
             .args([
@@ -77,12 +85,12 @@ impl TryFrom<&Native> for IosResources {
                 "--output-format",
                 "human-readable-text",
             ]);
-        Execution::new(ibtool).run()?;
+        <()>::try_from(Execution::from(ibtool))?;
         NativeCopy::try_from((
-            stage.path().join("Assets.car").as_path(),
+            stage.path.join("Assets.car").as_path(),
             app.join("Assets.car").as_path(),
         ))?;
-        for entry in ReadDir::try_from(stage.path().to_path_buf())?.0 {
+        for entry in ReadDir::try_from(stage.path.to_path_buf())?.0 {
             let entry = entry?;
             let name = entry.file_name();
             let text = name.to_string_lossy();
@@ -92,7 +100,7 @@ impl TryFrom<&Native> for IosResources {
             }
         }
         NativeCopy::try_from((
-            Path::new(product.value("VMUX_HOST_MOBILE_PRIVACY")),
+            Path::new(&product["VMUX_HOST_MOBILE_PRIVACY"]),
             app.join("PrivacyInfo.xcprivacy").as_path(),
         ))?;
         let plist = app.join("Info.plist");
@@ -110,7 +118,7 @@ impl TryFrom<(&Native, &Path, &ProductMetadata)> for IosInfoPlist {
     fn try_from((native, plist, product): (&Native, &Path, &ProductMetadata)) -> Result<Self> {
         let version = WorkspaceRelease::try_from(native)?.version;
         let mut info = plist::Value::from_file(plist)?;
-        let selected = plist::Value::from_file(product.value("VMUX_HOST_MOBILE_PLIST"))?;
+        let selected = plist::Value::from_file(&product["VMUX_HOST_MOBILE_PLIST"])?;
         let template = selected
             .as_dictionary()
             .ok_or("Mobile Info.plist must be a dictionary")?;
@@ -123,18 +131,20 @@ impl TryFrom<(&Native, &Path, &ProductMetadata)> for IosInfoPlist {
         for (key, value) in [
             (
                 "CFBundleIdentifier",
-                product.value("VMUX_HOST_MOBILE_ID").to_string(),
+                product["VMUX_HOST_MOBILE_ID"].to_string(),
             ),
-            ("CFBundleName", product.value("VMUX_HOST_NAME").to_string()),
-            (
-                "CFBundleDisplayName",
-                product.value("VMUX_HOST_NAME").to_string(),
-            ),
+            ("CFBundleName", product["VMUX_HOST_NAME"].to_string()),
+            ("CFBundleDisplayName", product["VMUX_HOST_NAME"].to_string()),
             ("CFBundleShortVersionString", version),
             (
                 "CFBundleVersion",
                 native
-                    .get("VMUX_IOS_BUILD_NUMBER", "1")
+                    .environment
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get("VMUX_IOS_BUILD_NUMBER")
+                    .map(OsStr::to_os_string)
+                    .unwrap_or_else(|| OsString::from("1"))
                     .to_string_lossy()
                     .into_owned(),
             ),
@@ -146,7 +156,7 @@ impl TryFrom<(&Native, &Path, &ProductMetadata)> for IosInfoPlist {
                 if let Some(entry) = entry.as_dictionary_mut() {
                     entry.insert(
                         "CFBundleURLName".into(),
-                        product.value("VMUX_HOST_MOBILE_ID").into(),
+                        (&product["VMUX_HOST_MOBILE_ID"]).into(),
                     );
                 }
             }
@@ -231,14 +241,16 @@ impl TryFrom<(&Native, &Path)> for IosSdkMetadata {
     }
 }
 
-pub(crate) struct IosVerifier(pub(crate) Native);
+pub(crate) struct IosVerifier(pub(crate) Native, pub(crate) bool);
 
-impl IosVerifier {
-    pub(crate) fn verify(&self, signed: bool) -> Result<()> {
-        let product = ProductMetadata::try_from(&self.0)?;
-        let target = IosTarget::from(&self.0);
-        let app = if signed && !NativeEnvPresent::from((&self.0, "VMUX_IOS_APP_BUNDLE")).0 {
-            self.0
+impl TryFrom<IosVerifier> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(IosVerifier(native, signed): IosVerifier) -> Result<Self> {
+        let product = ProductMetadata::try_from(&native)?;
+        let target = IosTarget::from(&native);
+        let app = if signed && !NativeEnvPresent::from((&native, "VMUX_IOS_APP_BUNDLE")).0 {
+            native
                 .checkout
                 .target
                 .join("dx")
@@ -271,11 +283,17 @@ impl IosVerifier {
             }
         }
         let plist = app.join("Info.plist");
-        let buddy = self.0.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy");
+        let buddy = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get("PLIST_BUDDY")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("/usr/libexec/PlistBuddy"));
         for (key, expected) in [
-            ("CFBundleIdentifier", product.value("VMUX_HOST_MOBILE_ID")),
-            ("CFBundleName", product.value("VMUX_HOST_NAME")),
-            ("CFBundleDisplayName", product.value("VMUX_HOST_NAME")),
+            ("CFBundleIdentifier", &product["VMUX_HOST_MOBILE_ID"]),
+            ("CFBundleName", &product["VMUX_HOST_NAME"]),
+            ("CFBundleDisplayName", &product["VMUX_HOST_NAME"]),
             (
                 "CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName",
                 "AppIcon",
@@ -285,7 +303,7 @@ impl IosVerifier {
         ] {
             let print_cmd = format!("Print :{key}");
             let value = NativeText::try_from((
-                &self.0,
+                &native,
                 buddy.as_os_str(),
                 [OsStr::new("-c"), OsStr::new(&print_cmd), plist.as_os_str()].as_slice(),
             ))?
@@ -307,7 +325,7 @@ impl IosVerifier {
         ] {
             let print_cmd = format!("Print :{key}");
             let value = NativeText::try_from((
-                &self.0,
+                &native,
                 buddy.as_os_str(),
                 [OsStr::new("-c"), OsStr::new(&print_cmd), plist.as_os_str()].as_slice(),
             ))?

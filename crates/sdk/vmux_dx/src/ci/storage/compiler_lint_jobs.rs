@@ -48,48 +48,48 @@ impl TryFrom<(Prepare, CancelToken, Arc<Guard>)> for CompilerPayload<()> {
         for directory in &directories {
             match fs::symlink_metadata(directory) {
                 Ok(metadata) if !metadata.is_dir() || metadata.is_symlink() => {
-                    return Err(Failure::message(
+                    return Err(Failure::from(
                         "Compiler tools require dedicated nonsymlink cache directories",
                     ));
                 }
                 Ok(_) => {
                     let canonical = fs::canonicalize(directory)
-                        .map_err(|error| Failure::message(error.to_string()))?;
+                        .map_err(|error| Failure::from(error.to_string()))?;
                     if canonical != *directory {
-                        return Err(Failure::message(
+                        return Err(Failure::from(
                             "Compiler tools require dedicated nonsymlink cache directories",
                         ));
                     }
                 }
                 Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(error) => return Err(Failure::message(error.to_string())),
+                Err(error) => return Err(Failure::from(error.to_string())),
             }
         }
         for directory in &directories {
             if cancel.is_canceled() {
-                return Err(Failure::message("Compiler tool preparation canceled"));
+                return Err(Failure::from("Compiler tool preparation canceled"));
             }
             match fs::create_dir(directory) {
                 Ok(()) => {}
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(Failure::message(error.to_string())),
+                Err(error) => return Err(Failure::from(error.to_string())),
             }
             match fs::symlink_metadata(directory) {
                 Ok(metadata) if !metadata.is_dir() || metadata.is_symlink() => {
-                    return Err(Failure::message(
+                    return Err(Failure::from(
                         "Compiler tools require dedicated nonsymlink cache directories",
                     ));
                 }
                 Ok(_) => {
                     let canonical = fs::canonicalize(directory)
-                        .map_err(|error| Failure::message(error.to_string()))?;
+                        .map_err(|error| Failure::from(error.to_string()))?;
                     if canonical != *directory {
-                        return Err(Failure::message(
+                        return Err(Failure::from(
                             "Compiler tools require dedicated nonsymlink cache directories",
                         ));
                     }
                 }
-                Err(error) => return Err(Failure::message(error.to_string())),
+                Err(error) => return Err(Failure::from(error.to_string())),
             }
         }
         Ok(Self(()))
@@ -106,27 +106,27 @@ impl TryFrom<(Read, CancelToken, Arc<Guard>)> for CompilerPayload<Vec<u8>> {
 
     fn try_from((job, cancel, _guard): (Read, CancelToken, Arc<Guard>)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Compiler metadata read canceled"));
+            return Err(Failure::from("Compiler metadata read canceled"));
         }
         let mut options = fs::OpenOptions::new();
         options.read(true);
         let _ = crate::platform::Nonblock::from(&mut options);
         let file = options
             .open(job.0)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if !file
             .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?
+            .map_err(|error| Failure::from(error.to_string()))?
             .is_file()
         {
-            return Err(Failure::message("Compiler metadata must be a regular file"));
+            return Err(Failure::from("Compiler metadata must be a regular file"));
         }
         let mut bytes = Vec::new();
         file.take(4097)
             .read_to_end(&mut bytes)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if bytes.len() > 4096 {
-            return Err(Failure::message("Compiler lint metadata exceeds 4 KiB"));
+            return Err(Failure::from("Compiler lint metadata exceeds 4 KiB"));
         }
         Ok(Self(bytes))
     }

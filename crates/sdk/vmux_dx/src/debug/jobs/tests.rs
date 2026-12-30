@@ -18,13 +18,13 @@ use crate::environment::Environment;
 use crate::target_lock::TryTargetLock;
 
 fn dummy_guard() -> Arc<Guard> {
-    Arc::new(Guard::new(
+    Arc::new(Guard::from((
         None,
         Vec::new(),
         Arc::new(AtomicBool::new(false)),
         Waker::noop().clone(),
         None,
-    ))
+    )))
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().canonicalize().unwrap();
     let target = root.join("target");
-    let held = TargetLock::acquire(&root, &target).unwrap();
+    let held = TargetLock::try_from((&root, &target)).unwrap();
     assert!(
         TryTargetLock::try_from((root.as_path(), target.as_path()))
             .unwrap()
@@ -64,13 +64,13 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
     let pool = WorkerPool::new("lock-cancellation", 1, 1);
     let complete = Arc::new(AtomicBool::new(false));
     let flight = Flight(complete.clone());
-    let guard = Arc::new(Guard::new(
+    let guard = Arc::new(Guard::from((
         None,
         Vec::new(),
         complete,
         Waker::noop().clone(),
         None,
-    ));
+    )));
     let job = AcquireTarget {
         root: root.clone(),
         target: target.clone(),
@@ -241,8 +241,8 @@ impl Wake for Released {
 #[test]
 fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
     let directory = tempfile::tempdir().unwrap();
-    let temporary = Arc::new(Temporary::create(directory.path(), "loan").unwrap());
-    let path = temporary.path().to_owned();
+    let temporary = Arc::new(Temporary::try_from((directory.path(), "loan")).unwrap());
+    let path = temporary.path.to_owned();
     let queue = CleanupQueue::default();
     let wake = Waker::noop().clone();
     let route = CleanupRoute::from((
@@ -252,22 +252,22 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         wake.clone(),
     ));
     let environment = Environment::current();
-    let process = SpawnProcess::new(
+    let process = SpawnProcess::from((
         &environment,
         directory.path(),
         "/bin/sleep".into(),
         vec!["60".into()],
-    );
+    ));
     let cleanup = CleanupFlight(route.flight.clone());
     let complete = Arc::new(AtomicBool::new(false));
     let io = Flight(complete.clone());
-    let guard = Arc::new(Guard::new(
+    let guard = Arc::new(Guard::from((
         None,
         vec![temporary.clone()],
         complete,
         wake,
         Some(route),
-    ));
+    )));
     drop(temporary);
     let report = (
         Payload::<Arc<Process>>::try_from((process, CancelToken::none(), guard.clone())),
@@ -315,13 +315,13 @@ fn native_result_cleanup_finishes_before_the_completion_notification() {
     });
     let complete = Arc::new(AtomicBool::new(false));
     let flight = Flight(complete.clone());
-    let guard = Arc::new(Guard::new(
+    let guard = Arc::new(Guard::from((
         None,
         Vec::new(),
         complete,
         wake.clone().into(),
         None,
-    ));
+    )));
     *wake.flight.lock().unwrap() = Some(flight.clone());
     let report = (
         Payload::<Arc<Pending>>::try_from((

@@ -4,7 +4,7 @@ use std::error::Error;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "development")]
-use std::process::Command;
+use std::process::{Command, Output};
 
 use vmux_path::BoundedFile;
 
@@ -311,39 +311,38 @@ impl From<DependencyAudit<'_>> for Vec<String> {
 
 #[cfg(feature = "development")]
 pub(crate) struct PublishRunner<'a> {
-    root: &'a Path,
-    target: &'a Path,
-    environment: &'a Environment,
+    pub(crate) root: &'a Path,
+    pub(crate) target: &'a Path,
+    pub(crate) environment: &'a Environment,
 }
 
 #[cfg(feature = "development")]
-impl<'a> PublishRunner<'a> {
-    pub(crate) fn new(root: &'a Path, target: &'a Path, environment: &'a Environment) -> Self {
-        Self {
-            root,
-            target,
-            environment,
-        }
-    }
+impl TryFrom<PublishRunner<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn run(&self) -> Result<()> {
+    fn try_from(runner: PublishRunner<'_>) -> Result<Self> {
         let cargo = |args: &[&str]| -> Command {
-            let mut command = self.environment.command(
-                self.environment
+            let mut command = runner.environment.command(
+                runner
+                    .environment
                     .get("CARGO_BIN")
                     .unwrap_or(OsStr::new("cargo")),
-                self.root,
+                runner.root,
             );
-            command.current_dir(self.root).args(args);
+            command.current_dir(runner.root).args(args);
             command
         };
-        let audit = PublishAudit::try_from(self.root)?;
+        let audit = PublishAudit::try_from(runner.root)?;
         <()>::try_from(&audit)?;
-        let metadata = Execution::new(cargo(&["metadata", "--format-version", "1", "--locked"]))
-            .output(None)?;
-        LicenseAudit::default()
-            .verify_metadata(&String::from_utf8(metadata.stdout)?, audit.as_ref())?;
-        let target = self.target.join("sdk-package");
+        let metadata = Output::try_from(Execution::from(cargo(&[
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+        ])))?;
+        let metadata_json = String::from_utf8(metadata.stdout)?;
+        LicenseAudit::try_from((metadata_json.as_str(), audit.as_ref()))?;
+        let target = runner.target.join("sdk-package");
         let mut command = cargo(&[
             "package",
             "--locked",
@@ -360,7 +359,7 @@ impl<'a> PublishRunner<'a> {
             .arg("--target-dir")
             .arg(&target)
             .env("VMUX_SKIP_DX_BUILD", "1");
-        Execution::new(command).run()?;
+        <()>::try_from(Execution::from(command))?;
         println!(
             "Verified manifests, licenses, and crate packages for {} publishable workspace crates",
             audit.as_ref().len()

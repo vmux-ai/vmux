@@ -10,6 +10,7 @@ use super::worktree::{
 use crate::Result;
 use crate::environment::Environment;
 use crate::tui_render::TerminalMode;
+use crate::tui_theme::{Theme, ThemeSurface};
 
 const DEFAULT_BRANCH: &str = "my-vmux";
 
@@ -20,36 +21,44 @@ pub(crate) struct OnboardingPrompt<'a> {
     pub(crate) mode: TerminalMode,
 }
 
-impl OnboardingPrompt<'_> {
-    pub(crate) fn run_terminal(&self) -> Result<SetupOnboarding> {
+impl TryFrom<&OnboardingPrompt<'_>> for SetupOnboarding {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(prompt: &OnboardingPrompt<'_>) -> Result<Self> {
         let mut stdin = io::stdin().lock();
         let mut stderr = io::stderr().lock();
-        self.run_with_io(&mut stdin, &mut stderr)
+        Self::try_from((
+            prompt,
+            &mut stdin as &mut dyn BufRead,
+            &mut stderr as &mut dyn Write,
+        ))
     }
+}
 
-    pub(crate) fn run_with_io<R: BufRead, W: Write>(
-        &self,
-        input: &mut R,
-        output: &mut W,
-    ) -> Result<SetupOnboarding> {
-        let context = WorktreeInspector::from((self.root, self.env));
-        let worktrees = ListedWorktrees::from((self.root, self.env)).0;
-        let theme = crate::tui_render::TerminalModeOps(self.mode).theme();
+impl TryFrom<(&OnboardingPrompt<'_>, &mut dyn BufRead, &mut dyn Write)> for SetupOnboarding {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (prompt, input, output): (&OnboardingPrompt<'_>, &mut dyn BufRead, &mut dyn Write),
+    ) -> Result<Self> {
+        let context = WorktreeInspector::from((prompt.root, prompt.env));
+        let worktrees = ListedWorktrees::from((prompt.root, prompt.env)).0;
+        let theme = Theme::from(prompt.mode);
         writeln!(
             output,
             "\n{}  {}",
-            theme.primary("✦"),
-            theme.bold("Vmux interactive developer setup")
+            ThemeSurface::Primary(theme, "✦"),
+            ThemeSurface::Bold(theme, "Vmux interactive developer setup")
         )?;
-        if let Some(branch) = self.requested_branch {
+        if let Some(branch) = prompt.requested_branch {
             writeln!(
                 output,
                 "  Using selected worktree: {} ({branch})",
-                self.root.display()
+                prompt.root.display()
             )?;
-            return Ok(SetupOnboarding {
+            return Ok(Self {
                 interactive: true,
-                worktree: self.root.to_path_buf(),
+                worktree: prompt.root.to_path_buf(),
                 branch: Some(branch.to_owned()),
                 created_worktree: false,
                 switched_worktree: false,
@@ -60,14 +69,14 @@ impl OnboardingPrompt<'_> {
             writeln!(
                 output,
                 "  Current worktree: {} ({branch_label})",
-                self.root.display()
+                prompt.root.display()
             )?;
             "Continue setup in this worktree?"
         } else {
             writeln!(
                 output,
                 "  Current checkout: {} (primary checkout on {branch_label})",
-                self.root.display()
+                prompt.root.display()
             )?;
             writeln!(
                 output,
@@ -90,21 +99,21 @@ impl OnboardingPrompt<'_> {
             }
         };
         if context.is_linked == accepted {
-            return Ok(SetupOnboarding {
+            return Ok(Self {
                 interactive: true,
-                worktree: self.root.to_path_buf(),
+                worktree: prompt.root.to_path_buf(),
                 branch: context.current_branch,
                 created_worktree: false,
                 switched_worktree: false,
             });
         }
         WorktreeSelector::try_from((
-            self,
+            prompt,
             context.owner.as_str(),
             context.repo.as_str(),
             worktrees.as_slice(),
-            input as &mut dyn BufRead,
-            output as &mut dyn Write,
+            input,
+            output,
         ))
         .map(|selected| selected.0)
     }
@@ -214,71 +223,68 @@ pub(crate) struct HealthSummary<'a> {
     pub(crate) worktree: &'a Path,
     pub(crate) branch: Option<&'a str>,
     pub(crate) switched: bool,
+    pub(crate) checks: &'a [(String, result::Result<String, String>)],
+    pub(crate) hook_installed: bool,
+    pub(crate) output: &'a mut dyn Write,
 }
 
-impl HealthSummary<'_> {
-    pub(crate) fn verify_environment(
-        &self,
-        checks: &[(String, result::Result<String, String>)],
-        hook_installed: bool,
-    ) -> Result<()> {
-        let mut stdout = io::stdout().lock();
-        self.render_health_summary(checks, hook_installed, &mut stdout)
-    }
+impl TryFrom<HealthSummary<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn render_health_summary<W: Write>(
-        &self,
-        checks: &[(String, result::Result<String, String>)],
-        hook_installed: bool,
-        output: &mut W,
-    ) -> Result<()> {
+    fn try_from(summary: HealthSummary<'_>) -> Result<Self> {
         let mut missing_required = false;
-        for (name, status) in checks {
-            let required = crate::setup::RequiredSetupTool::from((self.platform, name.as_str())).0;
+        for (name, status) in summary.checks {
+            let required = matches!(name.as_str(), "cargo" | "rustup")
+                || if summary.platform == "desktop" {
+                    matches!(name.as_str(), "cargo-packager" | "CEF")
+                        || name.ends_with("_bundle_app")
+                } else {
+                    name == "dx"
+                };
             match status {
-                Ok(detail) => writeln!(output, "  [ok] {name}: {detail}")?,
+                Ok(detail) => writeln!(summary.output, "  [ok] {name}: {detail}")?,
                 Err(error) if required => {
-                    writeln!(output, "  [missing] {name}: {error}")?;
+                    writeln!(summary.output, "  [missing] {name}: {error}")?;
                     missing_required = true;
                 }
                 Err(_) => {
                     writeln!(
-                        output,
+                        summary.output,
                         "  [optional] {name}: not installed (not required for {})",
-                        self.platform
+                        summary.platform
                     )?;
                 }
             }
         }
-        if hook_installed {
-            writeln!(output, "  [ok] pre-push hook: installed")?;
+        if summary.hook_installed {
+            writeln!(summary.output, "  [ok] pre-push hook: installed")?;
         } else {
-            writeln!(output, "  [missing] pre-push hook: not installed")?;
+            writeln!(summary.output, "  [missing] pre-push hook: not installed")?;
             missing_required = true;
         }
         if missing_required {
             return Err("Development tools are incomplete".into());
         }
-        let branch_arg = self
+        let branch_arg = summary
             .branch
             .filter(|value| !value.is_empty())
             .map(|value| format!(" {value}"))
             .unwrap_or_default();
-        let profile_arg = if self.profile == "dev" {
+        let profile_arg = if summary.profile == "dev" {
             String::new()
         } else {
-            format!(" -p {}", self.profile)
+            format!(" -p {}", summary.profile)
         };
-        let action = if self.platform == "desktop" {
+        let action = if summary.platform == "desktop" {
             format!("vmux build{branch_arg}{profile_arg} && vmux desktop{branch_arg}{profile_arg}")
         } else {
             format!(
                 "vmux build -P {}{branch_arg}{profile_arg} && vmux run -P {}{branch_arg}{profile_arg}",
-                self.platform, self.platform
+                summary.platform, summary.platform
             )
         };
-        let next = if self.switched {
-            let text = self.worktree.display().to_string();
+        let next = if summary.switched {
+            let text = summary.worktree.display().to_string();
             let escaped = if text
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '~'))
@@ -291,13 +297,13 @@ impl HealthSummary<'_> {
         } else {
             action
         };
-        writeln!(output, "\nSetup summary:")?;
-        writeln!(output, "  worktree: {}", self.worktree.display())?;
-        if let Some(branch) = self.branch {
-            writeln!(output, "  branch:   {branch}")?;
+        writeln!(summary.output, "\nSetup summary:")?;
+        writeln!(summary.output, "  worktree: {}", summary.worktree.display())?;
+        if let Some(branch) = summary.branch {
+            writeln!(summary.output, "  branch:   {branch}")?;
         }
-        writeln!(output, "  next:     {next}")?;
-        output.flush()?;
+        writeln!(summary.output, "  next:     {next}")?;
+        summary.output.flush()?;
         Ok(())
     }
 }

@@ -162,10 +162,10 @@ fn start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(
+                location: Location::from((
                     &context.root,
                     format!(".vmux/source-cache-{partition}.json.inputs"),
-                ),
+                )),
                 limit: 8 * 1024 * 1024,
             },
             ConfigurationSlot,
@@ -217,7 +217,9 @@ fn load(
             ));
             continue;
         }
-        if let Err(error) = Location::new(&context.root, &configuration.target).resolve() {
+        if let Err(error) =
+            PathBuf::try_from(&Location::from((&context.root, &configuration.target)))
+        {
             commands.entity(entity).insert(Completed::from(error));
             continue;
         }
@@ -225,7 +227,7 @@ fn load(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                DirectoryProbe(Location::new(&context.root, &configuration.paths)),
+                DirectoryProbe(Location::from((&context.root, &configuration.paths))),
                 DirectorySlot,
             )));
         } else {
@@ -325,7 +327,7 @@ fn transfer(
                 .insert(Completed::from("Missing cache configuration"));
             continue;
         };
-        let staging = Location::new(&context.root, &configuration.paths);
+        let staging = Location::from((&context.root, &configuration.paths));
         if transfer.restore {
             commands.spawn(IoRequest::from((
                 entity,
@@ -337,16 +339,12 @@ fn transfer(
                 TransferSlot,
             )));
         } else {
-            let mut locations = Vec::new();
-            for file in files {
-                locations.push(Location::new(&context.root, file));
-            }
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
                 StageFiles {
                     destination: staging,
-                    files: locations,
+                    files,
                 },
                 TransferSlot,
             )));

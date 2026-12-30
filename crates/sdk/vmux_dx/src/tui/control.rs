@@ -79,7 +79,7 @@ impl TerminalIo<'_, '_> {
         if s.inline_lines > 0 {
             let _ = FrameOutput::from((s.inline_lines, false));
         }
-        (s.inline_lines, s.guard, s.reader) = (0, None, KeyReader::new());
+        (s.inline_lines, s.guard, s.reader) = (0, None, KeyReader::default());
         s.last_frame.clear();
     }
 

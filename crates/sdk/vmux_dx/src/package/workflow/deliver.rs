@@ -132,7 +132,7 @@ fn verify_desktop(
             commands.entity(receipt).despawn();
         }
         if !valid || cli.is_none() || desktop.is_none() || cli == desktop {
-            commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::from(
                 "Package resources, LaunchAgent or executable identities failed validation",
             )));
             continue;
@@ -143,7 +143,7 @@ fn verify_desktop(
         };
         commands.spawn(CaptureRequest::from((
             entity,
-            Purpose::new(PurposeKind::VerifyBundle),
+            Purpose::from(PurposeKind::VerifyBundle),
             checkout,
             settings,
             "codesign",
@@ -156,7 +156,7 @@ fn verify_desktop(
         )));
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::CertificateDirectory),
+            Purpose::from(PurposeKind::CertificateDirectory),
             CreateTemporary {
                 parent: env::temp_dir(),
                 prefix: "vmux-signature-check".into(),
@@ -194,10 +194,10 @@ fn extract_certificate(
                 .insert(CertificateDirectory(directory.0.clone()));
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Certificate),
+                Purpose::from(PurposeKind::Certificate),
                 Capture {
                     environment: settings.0.clone(),
-                    directory: directory.0.path().into(),
+                    directory: directory.0.path.clone(),
                     program: "codesign".into(),
                     arguments: vec![
                         "--display".into(),
@@ -260,7 +260,7 @@ fn cleanup_keychain(
                     .as_ref()
                     .is_some_and(|metadata| metadata.is_file() && metadata.len() > 0)
                 {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Packaged CLI has no signing certificate",
                     )));
                 }
@@ -275,8 +275,8 @@ fn cleanup_keychain(
             {
                 commands.spawn(IoRequest::from((
                     entity,
-                    Purpose::new(PurposeKind::Certificate),
-                    Inspect(directory.0.path().join("codesign0")),
+                    Purpose::from(PurposeKind::Certificate),
+                    Inspect(directory.0.path.join("codesign0")),
                 )));
                 continue;
             }
@@ -424,7 +424,7 @@ fn publish_desktop(
                     })
                 })
             }) {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "An artifact being replaced is running; quit that build first",
                 )));
                 continue;
@@ -464,8 +464,8 @@ fn publish_desktop(
         if !listed {
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Staging),
-                ReadDirectory(staging.0.path().into()),
+                Purpose::from(PurposeKind::Staging),
+                ReadDirectory(staging.0.path.clone()),
             )));
         }
     }

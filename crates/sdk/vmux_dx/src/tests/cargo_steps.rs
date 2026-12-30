@@ -271,7 +271,7 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
         .world_mut()
         .entity_mut(fixture.operation)
         .insert(Lease(Arc::new(
-            TargetLock::acquire(&checkout.root, &checkout.target).unwrap(),
+            TargetLock::try_from((&checkout.root, &checkout.target)).unwrap(),
         )));
     let deadline = Instant::now() + Duration::from_secs(5);
     let pid = loop {

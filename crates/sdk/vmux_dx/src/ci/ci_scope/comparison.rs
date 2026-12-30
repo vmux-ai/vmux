@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use crate::Result;
 use crate::environment::Environment;
@@ -54,7 +55,7 @@ impl TryFrom<(&Comparison, &Path)> for ComparisonFiles {
             .args(["merge-base", "--"])
             .arg(base)
             .arg(&comparison.head);
-        let output = Execution::new(command).output(None)?;
+        let output = Output::try_from(Execution::from(command))?;
         let base = String::from_utf8(output.stdout)?;
         let mut command = env.command("git", root);
         command
@@ -62,7 +63,7 @@ impl TryFrom<(&Comparison, &Path)> for ComparisonFiles {
             .arg(base.trim())
             .arg(&comparison.head)
             .arg("--");
-        let output = Execution::new(command).output(None)?;
+        let output = Output::try_from(Execution::from(command))?;
         let paths = String::from_utf8(output.stdout)?;
         let mut files = Vec::new();
         for path in paths.split('\0') {

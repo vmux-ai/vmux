@@ -40,7 +40,7 @@ impl Fixture {
             target,
             build_target: None,
         };
-        let storage = Storage::new(Policy {
+        let storage = Storage::from(Policy {
             minimum: 0,
             warning: 0,
             cache_limit: u64::MAX,

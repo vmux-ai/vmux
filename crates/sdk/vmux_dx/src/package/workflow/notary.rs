@@ -64,7 +64,7 @@ fn verify_signature(
         };
         commands.spawn(CaptureRequest::from((
             entity,
-            Purpose::new(PurposeKind::Copy),
+            Purpose::from(PurposeKind::Copy),
             checkout,
             settings,
             "codesign",
@@ -107,7 +107,7 @@ fn notarize(
             } else {
                 commands.spawn(CaptureRequest::from((
                     entity,
-                    Purpose::new(PurposeKind::Copy),
+                    Purpose::from(PurposeKind::Copy),
                     checkout,
                     settings,
                     "ditto",
@@ -142,7 +142,7 @@ fn notarize(
                 Ok(arguments) => {
                     commands.spawn(CaptureRequest::from((
                         entity,
-                        Purpose::new(PurposeKind::Notary),
+                        Purpose::from(PurposeKind::Notary),
                         checkout,
                         settings,
                         "xcrun",
@@ -153,7 +153,7 @@ fn notarize(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(super::state::Failed(Failure::from_error(error)));
+                        .insert(super::state::Failed(Failure::from(error)));
                 }
             }
         } else {
@@ -172,7 +172,7 @@ fn notarize(
                 } else {
                     commands
                         .entity(entity)
-                        .insert(super::state::Failed(Failure::message(
+                        .insert(super::state::Failed(Failure::from(
                             "Notarization did not accept the app",
                         )));
                 }
@@ -200,7 +200,7 @@ fn staple(
         };
         commands.spawn(CaptureRequest::from((
             entity,
-            Purpose::new(PurposeKind::Copy),
+            Purpose::from(PurposeKind::Copy),
             checkout,
             settings,
             "xcrun",
@@ -235,7 +235,7 @@ fn assess(
         if *phase == Phase::Assess {
             commands.spawn(CaptureRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Copy),
+                Purpose::from(PurposeKind::Copy),
                 checkout,
                 settings,
                 "spctl",
@@ -250,7 +250,7 @@ fn assess(
         } else {
             commands.spawn(CaptureRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Copy),
+                Purpose::from(PurposeKind::Copy),
                 checkout,
                 settings,
                 "rm",

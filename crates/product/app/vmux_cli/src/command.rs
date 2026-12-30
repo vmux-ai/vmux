@@ -194,7 +194,7 @@ fn verify_desktop_bundle(
     mut outcomes: Query<&mut PackagingHookOutcome>,
 ) {
     let event = trigger.event();
-    if event.context.config.targets.uses_macos_app_bundle()
+    if bool::from(&event.context.config.targets)
         && event
             .context
             .config

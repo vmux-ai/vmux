@@ -19,10 +19,10 @@ impl TryFrom<(Rename, CancelToken)> for Payload<()> {
 
     fn try_from((job, cancel): (Rename, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Layout reset canceled"));
+            return Err(Failure::from("Layout reset canceled"));
         }
         fs::rename(job.source, job.destination)
             .map(Self)
-            .map_err(|error| Failure::message(error.to_string()))
+            .map_err(|error| Failure::from(error.to_string()))
     }
 }

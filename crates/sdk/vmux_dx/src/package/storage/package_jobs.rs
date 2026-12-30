@@ -29,25 +29,23 @@ impl TryFrom<(Hash, CancelToken)> for Payload<String> {
         let _ = crate::platform::NofollowNonblock::from(&mut options);
         let mut file = options
             .open(job.0)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if !file
             .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?
+            .map_err(|error| Failure::from(error.to_string()))?
             .is_file()
         {
-            return Err(Failure::message(
-                "Package hash input must be a regular file",
-            ));
+            return Err(Failure::from("Package hash input must be a regular file"));
         }
         let mut hash = Sha256::new();
         let mut bytes = [0; 65536];
         loop {
             if cancel.is_canceled() {
-                return Err(Failure::message("Package hashing canceled"));
+                return Err(Failure::from("Package hashing canceled"));
             }
             let count = file
                 .read(&mut bytes)
-                .map_err(|error| Failure::message(error.to_string()))?;
+                .map_err(|error| Failure::from(error.to_string()))?;
             if count == 0 {
                 break;
             }
@@ -78,26 +76,26 @@ impl TryFrom<(Copy, CancelToken)> for Payload<()> {
 
     fn try_from((job, cancel): (Copy, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Package copy canceled"));
+            return Err(Failure::from("Package copy canceled"));
         }
         let parent = job
             .destination
             .parent()
-            .ok_or_else(|| Failure::message("Missing copy parent"))?;
-        fs::create_dir_all(parent).map_err(|error| Failure::message(error.to_string()))?;
-        let temporary = Temporary::create(parent, ".vmux-copy").map_err(Failure::from_error)?;
-        let staging = temporary.path().join("file");
+            .ok_or_else(|| Failure::from("Missing copy parent"))?;
+        fs::create_dir_all(parent).map_err(|error| Failure::from(error.to_string()))?;
+        let temporary = Temporary::try_from((parent, ".vmux-copy")).map_err(Failure::from)?;
+        let staging = temporary.path.join("file");
         let mut source_options = OpenOptions::new();
         source_options.read(true);
         let _ = crate::platform::NofollowNonblock::from(&mut source_options);
         let mut source = source_options
             .open(job.source)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         let metadata = source
             .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if !metadata.is_file() || metadata.len() > 512 * 1024 * 1024 {
-            return Err(Failure::message(
+            return Err(Failure::from(
                 "Package copy source must be a bounded regular file",
             ));
         }
@@ -109,38 +107,37 @@ impl TryFrom<(Copy, CancelToken)> for Payload<()> {
         ));
         let mut destination = dest_options
             .open(&staging)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         let mut bytes = [0; 65536];
         let mut size = 0u64;
         loop {
             if cancel.is_canceled() {
-                return Err(Failure::message("Package copy canceled"));
+                return Err(Failure::from("Package copy canceled"));
             }
             let count = source
                 .read(&mut bytes)
-                .map_err(|error| Failure::message(error.to_string()))?;
+                .map_err(|error| Failure::from(error.to_string()))?;
             if count == 0 {
                 break;
             }
             size += count as u64;
             if size > 512 * 1024 * 1024 {
-                return Err(Failure::message("Package copy exceeds 512 MiB"));
+                return Err(Failure::from("Package copy exceeds 512 MiB"));
             }
             destination
                 .write_all(&bytes[..count])
-                .map_err(|error| Failure::message(error.to_string()))?;
+                .map_err(|error| Failure::from(error.to_string()))?;
         }
         destination
             .set_permissions(metadata.permissions())
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         destination
             .sync_all()
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if cancel.is_canceled() {
-            return Err(Failure::message("Package copy canceled"));
+            return Err(Failure::from("Package copy canceled"));
         }
-        fs::rename(staging, job.destination)
-            .map_err(|error| Failure::message(error.to_string()))?;
+        fs::rename(staging, job.destination).map_err(|error| Failure::from(error.to_string()))?;
         Ok(Self(()))
     }
 }
@@ -158,13 +155,13 @@ impl TryFrom<(Write, CancelToken)> for Payload<()> {
 
     fn try_from((job, cancel): (Write, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Package write canceled"));
+            return Err(Failure::from("Package write canceled"));
         }
         if job.path.parent().is_none() {
-            return Err(Failure::message("Missing write parent"));
+            return Err(Failure::from("Missing write parent"));
         }
         vmux_path::AtomicFile::write_with_mode(&job.path, &job.bytes, job.mode)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         Ok(Self(()))
     }
 }
@@ -190,7 +187,7 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
         let _ = crate::platform::ProcessGroupConfigured::from(&mut command);
         let mut child = command
             .spawn()
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         let clock = Clock::real();
         let deadline = clock.now() + Duration::from_secs(15);
         loop {
@@ -209,7 +206,7 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
                 result => {
                     let _ = crate::platform::SignalGroupTerminated::from(child.id());
                     let _ = child.wait();
-                    return Err(Failure::message(match result {
+                    return Err(Failure::from(match result {
                         Err(error) => error.to_string(),
                         _ => "Keychain cleanup timed out".into(),
                     }));

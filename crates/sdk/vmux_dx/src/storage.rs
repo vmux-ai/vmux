@@ -5,8 +5,8 @@ pub struct Storage {
     pub policy: Policy,
 }
 
-impl Storage {
-    pub fn new(policy: Policy) -> Self {
+impl From<Policy> for Storage {
+    fn from(policy: Policy) -> Self {
         Self { policy }
     }
 }

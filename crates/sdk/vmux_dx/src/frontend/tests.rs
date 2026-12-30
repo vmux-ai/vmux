@@ -77,7 +77,7 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
     assert_eq!(plan.codegen_out.as_deref(), Some("web/src/contracts.ts"));
     <()>::try_from(&plan).unwrap();
 
-    let config = DxProjectConfig::load(root).unwrap();
+    let config = DxProjectConfig::try_from(root).unwrap();
     let frontend = config.targets.frontend.as_ref().unwrap();
     assert_eq!(frontend.dir, "web");
     assert_eq!(frontend.dev.as_deref(), Some("pnpm dev"));
@@ -118,11 +118,10 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
     assert_eq!(codegen.src, canonical.join("src"));
     assert_eq!(codegen.out, canonical.join("web/src/contracts.ts"));
 
-    let fe_bundle = FrontendPlanner {
+    let fe_bundle = crate::frontend::FrontendBuildPlan::try_from(&FrontendPlanner {
         root: &canonical,
         config: frontend,
-    }
-    .build_plan()
+    })
     .unwrap();
     assert_eq!(fe_bundle.dir, canonical.join("web"));
     assert_eq!(
@@ -153,23 +152,22 @@ fn init_js_detects_bun_nextjs_at_root() {
     assert_eq!(plan.url, "http://127.0.0.1:3000");
 
     let config =
-        DxProjectConfig::from_toml(&plan.vmux_toml_contents, &root.join("vmux.toml")).unwrap();
+        DxProjectConfig::try_from((&plan.vmux_toml_contents, &root.join("vmux.toml"))).unwrap();
     let frontend = config.targets.frontend.unwrap();
-    let build = FrontendPlanner {
+    let build = crate::frontend::FrontendBuildPlan::try_from(&FrontendPlanner {
         root,
         config: &frontend,
-    }
-    .build_plan()
+    })
     .unwrap();
     assert_eq!(build.dist, root.join(".next"));
 }
 
 #[test]
 fn rejects_empty_frontend_dir_in_vmux_toml() {
-    let err = DxProjectConfig::from_toml(
+    let err = DxProjectConfig::try_from((
         "[project]\nname = \"demo\"\n\n[targets.frontend]\ndir = \"  \"\n",
         Path::new("vmux.toml"),
-    )
+    ))
     .unwrap_err();
     assert!(err.to_string().contains("targets.frontend.dir"), "{err}");
 }

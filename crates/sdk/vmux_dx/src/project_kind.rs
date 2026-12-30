@@ -33,28 +33,27 @@ pub enum ProjectKind {
     },
 }
 
-impl ProjectKind {
-    pub fn detect(dir: &Path) -> Result<Self> {
+impl TryFrom<&Path> for ProjectKind {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(dir: &Path) -> Result<Self> {
         let start = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
         for ancestor in start.ancestors() {
             if HasProjectManifest::from(ancestor).0 {
-                let config = DxProjectConfig::load(ancestor)?;
+                let config = DxProjectConfig::try_from(ancestor)?;
                 if config.project.kind == crate::project_config::ProjectConfigKind::Workspace {
                     return Ok(Self::VmuxMonorepo {
                         root: ancestor.to_path_buf(),
                     });
                 }
-                let tailwind = TailwindPlan::detect(ancestor, false);
+                let tailwind = TailwindPlan::try_from((ancestor, false)).ok();
                 let has_ui = tailwind.is_some()
                     || !config.assets.tailwind.is_empty()
                     || MaybeManifest::try_from(ancestor)
                         .ok()
                         .and_then(|manifest| manifest.0)
                         .is_some_and(|manifest| ManifestHasUi::from(&manifest).0);
-                let package = config
-                    .targets
-                    .desktop_package(&config.project.name)
-                    .to_owned();
+                let package = <(&str, &str)>::from(&config).0.to_owned();
                 let bin = config
                     .targets
                     .desktop
@@ -79,20 +78,32 @@ impl ProjectKind {
         )
         .into())
     }
+}
 
-    pub fn root(&self) -> &Path {
+impl TryFrom<&PathBuf> for ProjectKind {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(dir: &PathBuf) -> Result<Self> {
+        Self::try_from(dir.as_path())
+    }
+}
+
+impl AsRef<Path> for ProjectKind {
+    fn as_ref(&self) -> &Path {
         match self {
             Self::VmuxMonorepo { root } | Self::ExternalVmuxApp { root, .. } => root,
         }
     }
+}
 
-    pub fn declared_features(&self) -> Vec<String> {
-        match self {
-            Self::VmuxMonorepo { .. } => Vec::new(),
-            Self::ExternalVmuxApp { root, .. } => {
+impl From<&ProjectKind> for Vec<String> {
+    fn from(kind: &ProjectKind) -> Self {
+        match kind {
+            ProjectKind::VmuxMonorepo { .. } => Self::new(),
+            ProjectKind::ExternalVmuxApp { root, .. } => {
                 let Ok(MaybeManifest(Some(manifest))) = MaybeManifest::try_from(root.as_path())
                 else {
-                    return Vec::new();
+                    return Self::new();
                 };
                 manifest
                     .table
@@ -254,7 +265,7 @@ impl TryFrom<&Path> for DetectedExternalApp {
         {
             return Ok(Self(None));
         }
-        let tailwind = TailwindPlan::detect(dir, false);
+        let tailwind = TailwindPlan::try_from((dir, false)).ok();
         let has_ui = tailwind.is_some() || ManifestHasUi::from(&manifest).0;
         let bin = manifest
             .table
@@ -290,14 +301,14 @@ mod tests {
         )
         .unwrap();
 
-        let from_root = ProjectKind::detect(&root).unwrap();
+        let from_root = ProjectKind::try_from(&root).unwrap();
         assert_eq!(
             from_root,
             ProjectKind::VmuxMonorepo {
                 root: root.canonicalize().unwrap()
             }
         );
-        let from_nested = ProjectKind::detect(&root.join("crates/feature/demo/src")).unwrap();
+        let from_nested = ProjectKind::try_from(&root.join("crates/feature/demo/src")).unwrap();
         assert_eq!(from_nested, from_root);
     }
 
@@ -326,7 +337,7 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
         )
         .unwrap();
 
-        let detected = ProjectKind::detect(&root.join("src")).unwrap();
+        let detected = ProjectKind::try_from(&root.join("src")).unwrap();
         let canonical = root.canonicalize().unwrap();
         match detected {
             ProjectKind::ExternalVmuxApp {
@@ -370,7 +381,7 @@ vmux_app = { version = "0.0.35", features = ["http-server"] }
         )
         .unwrap();
 
-        let detected = ProjectKind::detect(&root).unwrap();
+        let detected = ProjectKind::try_from(&root).unwrap();
         match detected {
             ProjectKind::ExternalVmuxApp {
                 package,
@@ -391,7 +402,7 @@ vmux_app = { version = "0.0.35", features = ["http-server"] }
     #[test]
     fn rejects_non_vmux_cargo_project_and_empty_directories() {
         let empty = tempfile::tempdir().unwrap();
-        assert!(ProjectKind::detect(empty.path()).is_err());
+        assert!(ProjectKind::try_from(empty.path()).is_err());
 
         let plain = tempfile::tempdir().unwrap();
         fs::write(
@@ -399,7 +410,7 @@ vmux_app = { version = "0.0.35", features = ["http-server"] }
             "[package]\nname = \"plain\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1\"\n",
         )
         .unwrap();
-        let error = ProjectKind::detect(plain.path()).unwrap_err().to_string();
+        let error = ProjectKind::try_from(plain.path()).unwrap_err().to_string();
         assert!(error.contains("vmux.toml"), "{error}");
     }
 }

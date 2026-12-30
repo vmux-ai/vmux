@@ -63,7 +63,7 @@ fn signature_done(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -101,7 +101,7 @@ fn signature_rpaths(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -122,7 +122,7 @@ fn signature_rpaths(
                         &mut *sequence,
                         entity,
                         previous,
-                        CaptureOutput::new(
+                        CaptureOutput::from((
                             &settings.0,
                             &checkout.root,
                             "install_name_tool".into(),
@@ -131,7 +131,7 @@ fn signature_rpaths(
                                 rpath.0.as_os_str().into(),
                                 binary.as_os_str().into(),
                             ],
-                        ),
+                        )),
                         (),
                     )))
                     .id(),
@@ -169,7 +169,7 @@ fn signature_libraries(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -190,13 +190,13 @@ fn signature_libraries(
             let Some(original) = line.trim().split(" (compatibility").next() else {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("Malformed library path")));
+                    .insert(Failed(Failure::from("Malformed library path")));
                 break;
             };
             let Some(name) = Path::new(original).file_name() else {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("Missing library name")));
+                    .insert(Failed(Failure::from("Missing library name")));
                 break;
             };
             let replacement = format!("@rpath/{}", name.to_string_lossy());
@@ -257,7 +257,7 @@ fn signature_bindings(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -271,7 +271,7 @@ fn signature_bindings(
             {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("Missing shared Bevy library")));
+                    .insert(Failed(Failure::from("Missing shared Bevy library")));
                 break;
             }
             if binding.original != binding.replacement {
@@ -281,7 +281,7 @@ fn signature_bindings(
                             &mut *sequence,
                             entity,
                             previous,
-                            CaptureOutput::new(
+                            CaptureOutput::from((
                                 &settings.0,
                                 &checkout.root,
                                 "install_name_tool".into(),
@@ -291,7 +291,7 @@ fn signature_bindings(
                                     binding.replacement.as_str().into(),
                                     binary.as_os_str().into(),
                                 ],
-                            ),
+                            )),
                             (),
                         )))
                         .id(),

@@ -13,7 +13,7 @@ impl fmt::Display for TextMeasure<'_> {
         if max_width == 0 {
             return Ok(());
         }
-        if self.display_width() <= max_width {
+        if usize::from(*self) <= max_width {
             return f.write_str(self.0);
         }
         let limit = max_width.saturating_sub(1);
@@ -57,10 +57,10 @@ impl fmt::Display for TextMeasure<'_> {
     }
 }
 
-impl TextMeasure<'_> {
-    pub(crate) fn display_width(self) -> usize {
+impl From<TextMeasure<'_>> for usize {
+    fn from(measure: TextMeasure<'_>) -> Self {
         let mut width = 0usize;
-        let mut chars = self.0.chars().peekable();
+        let mut chars = measure.0.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '\x1b' && chars.peek() == Some(&'[') {
                 chars.next();
@@ -92,7 +92,7 @@ impl fmt::Display for TextTitle<'_> {
         if max_width == 0 {
             return Ok(());
         }
-        if TextMeasure(self.0).display_width() <= max_width {
+        if usize::from(TextMeasure(self.0)) <= max_width {
             return f.write_str(self.0);
         }
         if !self.0.contains('/') {
@@ -103,7 +103,7 @@ impl fmt::Display for TextTitle<'_> {
             let mut kept: Vec<&str> = Vec::new();
             let mut width = 2usize;
             for seg in segments.iter().rev() {
-                let seg_w = TextMeasure(seg).display_width();
+                let seg_w = usize::from(TextMeasure(seg));
                 let extra = if kept.is_empty() { seg_w } else { seg_w + 1 };
                 if width + extra <= max_width {
                     kept.push(seg);

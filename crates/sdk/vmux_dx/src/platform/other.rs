@@ -2,16 +2,13 @@ use std::error::Error;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::path::Path;
-use std::process::Command;
-#[cfg(any(feature = "development", test))]
-use std::process::ExitStatus;
+use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicI32, Ordering};
 #[cfg(feature = "development")]
 use std::thread;
 #[cfg(feature = "development")]
 use std::time::Duration;
 
-#[cfg(any(feature = "development", test))]
 use super::ExitStatusSignal;
 #[cfg(test)]
 use super::SignalTracked;
@@ -121,7 +118,6 @@ impl From<&mut Command> for ProcessGroupConfigured {
     }
 }
 
-#[cfg(any(feature = "development", test))]
 impl From<ExitStatus> for ExitStatusSignal {
     fn from(_status: ExitStatus) -> Self {
         Self(None)

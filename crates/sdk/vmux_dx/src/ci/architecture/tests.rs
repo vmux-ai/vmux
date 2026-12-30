@@ -7,10 +7,11 @@ use ron::ser::{PrettyConfig, to_string_pretty};
 use tempfile::TempDir;
 
 use super::{
-    ArchitectureRule, ArchitectureSpec, BaselineCounts, BaselineSet, CrossCrateSystemSetsRule,
-    EntityRelationshipRule, ForbidBuildScriptCfgsRule, ForbidCfgFeaturesRule, ForbidDepsRule,
-    ForbidInventoryRule, LayerKind, LayerSpec, Ratchet, RatchetConfig, RatchetOutcome,
-    RatchetViolationKind, ResourceHygieneRule, RuleSpec, WorkspaceAuditor,
+    ArchitectureRule, ArchitectureSpec, AuditReport, BaselineCounts, BaselineSet,
+    CrossCrateSystemSetsRule, EntityRelationshipRule, ForbidBuildScriptCfgsRule,
+    ForbidCfgFeaturesRule, ForbidDepsRule, ForbidInventoryRule, LayerKind, LayerSpec, Ratchet,
+    RatchetConfig, RatchetOutcome, RatchetViolation, RatchetViolationKind, ResourceHygieneRule,
+    RuleSpec,
 };
 
 struct SyntheticWorkspace(TempDir);
@@ -162,7 +163,7 @@ fn architecture_spec_rejects_duplicate_rule_ids_and_unsafe_paths() {
 #[test]
 fn ratchet_enforces_subset_shrink_only_and_retirement() {
     let baseline = BaselineSet::from_str("a|x\nb|y\n").expect("valid baseline");
-    let ratchet = Ratchet::new(RatchetConfig {
+    let ratchet = Ratchet::from(RatchetConfig {
         rule_id: "sample_rule".into(),
         baseline_rel_path: None,
         retired: false,
@@ -171,7 +172,7 @@ fn ratchet_enforces_subset_shrink_only_and_retirement() {
     let shrunk_current = BTreeSet::from(["a|x".to_string()]);
     let shrunk_outcome =
         RatchetOutcome::from((&ratchet, &shrunk_current, Some(&baseline.entries), None));
-    assert!(shrunk_outcome.is_ok(), "{shrunk_outcome:?}");
+    assert!(shrunk_outcome.violations.is_empty(), "{shrunk_outcome:?}");
     assert_eq!(shrunk_outcome.current_count, 1);
     assert_eq!(shrunk_outcome.baseline_count, 2);
 
@@ -182,7 +183,7 @@ fn ratchet_enforces_subset_shrink_only_and_retirement() {
         Some(&baseline.entries),
         None,
     ));
-    assert!(!new_outcome.is_ok());
+    assert!(!new_outcome.violations.is_empty());
     assert_eq!(new_outcome.violations.len(), 1);
     assert_eq!(
         new_outcome.violations[0].kind,
@@ -197,7 +198,7 @@ fn ratchet_enforces_subset_shrink_only_and_retirement() {
         Some(&grown_baseline.entries),
         Some(&baseline.entries),
     ));
-    assert!(!growth_outcome.is_ok());
+    assert!(!growth_outcome.violations.is_empty());
     assert_eq!(growth_outcome.violations.len(), 1);
     assert_eq!(
         growth_outcome.violations[0].kind,
@@ -205,15 +206,19 @@ fn ratchet_enforces_subset_shrink_only_and_retirement() {
     );
     assert_eq!(growth_outcome.violations[0].key, "c|z");
 
-    let retired = Ratchet::new(RatchetConfig {
+    let retired = Ratchet::from(RatchetConfig {
         rule_id: "retired_rule".into(),
         baseline_rel_path: None,
         retired: true,
     });
-    assert!(RatchetOutcome::from((&retired, &BTreeSet::new(), None, None)).is_ok());
+    assert!(
+        RatchetOutcome::from((&retired, &BTreeSet::new(), None, None))
+            .violations
+            .is_empty()
+    );
     let retired_with_debt =
         RatchetOutcome::from((&retired, &shrunk_current, Some(&baseline.entries), None));
-    assert!(!retired_with_debt.is_ok());
+    assert!(!retired_with_debt.violations.is_empty());
     assert!(
         retired_with_debt
             .violations
@@ -248,7 +253,7 @@ fn baseline_counts_enforces_strict_ordering_and_shrink_only_counts() {
     assert!(BaselineCounts::from_str("crates/a.rs|0\n").is_err());
     assert!(BaselineCounts::from_str("crates/a.rs|abc\n").is_err());
 
-    let ratchet = Ratchet::new(RatchetConfig {
+    let ratchet = Ratchet::from(RatchetConfig {
         rule_id: "counted_rule".into(),
         baseline_rel_path: None,
         retired: false,
@@ -262,7 +267,8 @@ fn baseline_counts_enforces_strict_ordering_and_shrink_only_counts() {
             Some(&base.entries),
             Some(&base.entries),
         ))
-        .is_ok()
+        .violations
+        .is_empty()
     );
 
     let grown_baseline =
@@ -274,7 +280,7 @@ fn baseline_counts_enforces_strict_ordering_and_shrink_only_counts() {
         Some(&grown_baseline.entries),
         Some(&base.entries),
     ));
-    assert!(!growth.is_ok());
+    assert!(!growth.violations.is_empty());
     assert_eq!(growth.violations.len(), 1);
     assert_eq!(
         growth.violations[0].kind,
@@ -369,8 +375,8 @@ acme_render = { path = "../../modules/acme_render" }
 "#,
     );
 
-    let initial = WorkspaceAuditor::verify_workspace(workspace.root()).expect("audit initial");
-    assert!(initial.is_ok(), "{}", initial.format_summary());
+    let initial = AuditReport::try_from(workspace.root()).expect("audit initial");
+    assert!(bool::from(&initial), "{}", initial);
 
     workspace.write(
         "crates/modules/acme_render/Cargo.toml",
@@ -385,9 +391,9 @@ acme_core = { path = "../../core/acme_core" }
 acme_debug = { path = "../../core/acme_debug" }
 "#,
     );
-    let with_new_dep = WorkspaceAuditor::verify_workspace(workspace.root()).expect("audit new dep");
-    assert!(!with_new_dep.is_ok());
-    let violations = with_new_dep.violations();
+    let with_new_dep = AuditReport::try_from(workspace.root()).expect("audit new dep");
+    assert!(!bool::from(&with_new_dep));
+    let violations = Vec::<&RatchetViolation>::from(&with_new_dep);
     assert_eq!(violations.len(), 1);
     assert_eq!(violations[0].kind, RatchetViolationKind::NewViolation);
     assert_eq!(
@@ -420,13 +426,8 @@ acme_core = { path = "../../core/acme_core" }
 acme_debug = { path = "../../core/acme_debug", optional = true }
 "#,
     );
-    let after_deleting_debt =
-        WorkspaceAuditor::verify_workspace(workspace.root()).expect("audit deleted debt");
-    assert!(
-        after_deleting_debt.is_ok(),
-        "{}",
-        after_deleting_debt.format_summary()
-    );
+    let after_deleting_debt = AuditReport::try_from(workspace.root()).expect("audit deleted debt");
+    assert!(bool::from(&after_deleting_debt), "{}", after_deleting_debt);
 }
 
 #[test]
@@ -479,8 +480,8 @@ impl BevyPlugin for PhysicsPlugin {
 "#,
     );
 
-    let baseline_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("audit baseline");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok = AuditReport::try_from(workspace.root()).expect("audit baseline");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     workspace.write(
         "crates/modules/acme_physics/src/extra.rs",
@@ -496,10 +497,9 @@ impl Plugin for ExtraPlugin {
 }
 "#,
     );
-    let regression =
-        WorkspaceAuditor::verify_workspace(workspace.root()).expect("audit regression");
-    assert!(!regression.is_ok());
-    let violations = regression.violations();
+    let regression = AuditReport::try_from(workspace.root()).expect("audit regression");
+    assert!(!bool::from(&regression));
+    let violations = Vec::<&RatchetViolation>::from(&regression);
     assert_eq!(violations.len(), 1);
     assert_eq!(violations[0].kind, RatchetViolationKind::NewViolation);
     assert_eq!(
@@ -628,8 +628,8 @@ pub fn register() {
 "#,
     );
 
-    let ok_report = WorkspaceAuditor::verify_workspace(workspace.root()).expect("baseline ok");
-    assert!(ok_report.is_ok(), "{}", ok_report.format_summary());
+    let ok_report = AuditReport::try_from(workspace.root()).expect("baseline ok");
+    assert!(bool::from(&ok_report), "{}", ok_report);
 
     workspace.write(
         "crates/core/acme_core/src/extra.rs",
@@ -638,11 +638,11 @@ pub fn register() {
 pub fn extra() {}
 "#,
     );
-    let regressed = WorkspaceAuditor::verify_workspace(workspace.root()).expect("regressed");
-    assert!(!regressed.is_ok());
-    assert_eq!(regressed.violations().len(), 1);
+    let regressed = AuditReport::try_from(workspace.root()).expect("regressed");
+    assert!(!bool::from(&regressed));
+    assert_eq!(Vec::<&RatchetViolation>::from(&regressed).len(), 1);
     assert_eq!(
-        regressed.violations()[0].key,
+        Vec::<&RatchetViolation>::from(&regressed)[0].key,
         "crates/core/acme_core/src/extra.rs"
     );
 }
@@ -703,8 +703,8 @@ struct TestOnlyForeignKey {
 "#,
     );
 
-    let baseline_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("baseline ok");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok = AuditReport::try_from(workspace.root()).expect("baseline ok");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     workspace.write(
         "crates/modules/acme_guild/src/quest.rs",
@@ -715,15 +715,15 @@ pub struct ActiveQuest {
 }
 "#,
     );
-    let regressed = WorkspaceAuditor::verify_workspace(workspace.root()).expect("regressed");
-    assert!(!regressed.is_ok());
-    assert_eq!(regressed.violations().len(), 1);
+    let regressed = AuditReport::try_from(workspace.root()).expect("regressed");
+    assert!(!bool::from(&regressed));
+    assert_eq!(Vec::<&RatchetViolation>::from(&regressed).len(), 1);
     assert_eq!(
-        regressed.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&regressed)[0].kind,
         RatchetViolationKind::NewViolation
     );
     assert_eq!(
-        regressed.violations()[0].key,
+        Vec::<&RatchetViolation>::from(&regressed)[0].key,
         "crates/modules/acme_guild/src/quest.rs|ActiveQuest|quest_id"
     );
 
@@ -751,8 +751,8 @@ pub struct ActiveQuest {
 )
 "#,
     );
-    let retired_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("retired ok");
-    assert!(retired_ok.is_ok(), "{}", retired_ok.format_summary());
+    let retired_ok = AuditReport::try_from(workspace.root()).expect("retired ok");
+    assert!(bool::from(&retired_ok), "{}", retired_ok);
 }
 
 #[test]
@@ -809,8 +809,8 @@ struct TestOnlyEntitySet(BTreeSet<Entity>);
 "#,
     );
 
-    let baseline_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("baseline ok");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok = AuditReport::try_from(workspace.root()).expect("baseline ok");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     workspace.write(
         "crates/core/acme_world/src/extra.rs",
@@ -819,15 +819,15 @@ struct TestOnlyEntitySet(BTreeSet<Entity>);
 pub struct BadSet(Option<HashSet<Entity>>);
 "#,
     );
-    let regressed = WorkspaceAuditor::verify_workspace(workspace.root()).expect("regressed");
-    assert!(!regressed.is_ok());
-    assert_eq!(regressed.violations().len(), 1);
+    let regressed = AuditReport::try_from(workspace.root()).expect("regressed");
+    assert!(!bool::from(&regressed));
+    assert_eq!(Vec::<&RatchetViolation>::from(&regressed).len(), 1);
     assert_eq!(
-        regressed.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&regressed)[0].kind,
         RatchetViolationKind::NewViolation
     );
     assert_eq!(
-        regressed.violations()[0].key,
+        Vec::<&RatchetViolation>::from(&regressed)[0].key,
         "crates/core/acme_world/src/extra.rs|BadSet"
     );
 }
@@ -916,8 +916,8 @@ pub fn inspect() {
 "#,
     );
 
-    let baseline_ok = WorkspaceAuditor::verify_workspace(workspace.root()).expect("baseline ok");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok = AuditReport::try_from(workspace.root()).expect("baseline ok");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     workspace.write(
         "crates/modules/acme_clean/Cargo.toml",
@@ -939,10 +939,9 @@ use inventory::submit;
 submit! { PluginEntry }
 "#,
     );
-    let regressed = WorkspaceAuditor::verify_workspace(workspace.root()).expect("regressed");
-    assert!(!regressed.is_ok());
-    let keys: BTreeSet<&str> = regressed
-        .violations()
+    let regressed = AuditReport::try_from(workspace.root()).expect("regressed");
+    assert!(!bool::from(&regressed));
+    let keys: BTreeSet<&str> = Vec::<&RatchetViolation>::from(&regressed)
         .into_iter()
         .map(|violation| violation.key.as_str())
         .collect();

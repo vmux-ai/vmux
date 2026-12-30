@@ -282,7 +282,7 @@ fn presentation_start(mut plans: Query<PlanRow, PlanFilter>, mut commands: Comma
         commands.spawn(IoRequest::from((
             row.entity,
             &mut *row.sequence,
-            Capture::git(
+            Capture::from((
                 &row.context.root,
                 &row.settings.0,
                 &[
@@ -294,47 +294,47 @@ fn presentation_start(mut plans: Query<PlanRow, PlanFilter>, mut commands: Comma
                     &row.plan.tree,
                     "--",
                 ],
-            ),
+            )),
             ChangedSlot,
         )));
         commands.spawn(IoRequest::from((
             row.entity,
             &mut *row.sequence,
-            Capture::git(
+            Capture::from((
                 &row.context.root,
                 &row.settings.0,
                 &["ls-tree", &row.plan.base, "--", file],
-            ),
+            )),
             BeforeModeSlot,
         )));
         commands.spawn(IoRequest::from((
             row.entity,
             &mut *row.sequence,
-            Capture::git(
+            Capture::from((
                 &row.context.root,
                 &row.settings.0,
                 &["ls-tree", &row.plan.tree, "--", file],
-            ),
+            )),
             AfterModeSlot,
         )));
         commands.spawn(IoRequest::from((
             row.entity,
             &mut *row.sequence,
-            Capture::git(
+            Capture::from((
                 &row.context.root,
                 &row.settings.0,
                 &["show", &format!("{}:{file}", row.plan.base)],
-            ),
+            )),
             BeforeWorkflowSlot,
         )));
         commands.spawn(IoRequest::from((
             row.entity,
             &mut *row.sequence,
-            Capture::git(
+            Capture::from((
                 &row.context.root,
                 &row.settings.0,
                 &["show", &format!("{}:{file}", row.plan.tree)],
-            ),
+            )),
             AfterWorkflowSlot,
         )));
         *row.phase = Phase::Comparing;

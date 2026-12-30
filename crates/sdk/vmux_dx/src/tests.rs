@@ -33,7 +33,7 @@ impl Fixture {
             target: target.clone(),
             build_target: None,
         };
-        let storage = Storage::new(policy::Policy::environment().unwrap());
+        let storage = Storage::from(policy::Policy::environment().unwrap());
         let mut app = App::new();
         app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, DxPlugin));
         let operation = app
@@ -143,7 +143,7 @@ exit "${VMUX_CARGO_FIXTURE_EXIT:-0}"
         self.app
             .world_mut()
             .spawn((
-                cargo::Run::new(arguments),
+                cargo::Run::from(arguments),
                 OperationState::Pending,
                 ChildOf(self.operation),
                 Attempt(1),
@@ -158,7 +158,7 @@ fn lock_inheritance_uses_the_process_contract_and_rejects_configuration_override
     if env::var_os("VMUX_LOCK_BORROWER_TEST").is_some() {
         let root = PathBuf::from(env::var_os("VMUX_BUILD_STORAGE_ROOT").unwrap());
         let target = PathBuf::from(env::var_os("VMUX_TARGET_LOCK_TARGET").unwrap());
-        let storage = Storage::new(policy::Policy::environment().unwrap());
+        let storage = Storage::from(policy::Policy::environment().unwrap());
         fixture
             .app
             .world_mut()
@@ -193,7 +193,7 @@ fn lock_inheritance_uses_the_process_contract_and_rejects_configuration_override
         .get::<Checkout>(fixture.operation)
         .unwrap()
         .clone();
-    let held = TargetLock::acquire(&checkout.root, &checkout.target).unwrap();
+    let held = TargetLock::try_from((&checkout.root, &checkout.target)).unwrap();
     let child = Command::new(env::current_exe().unwrap())
         .args([
             "--exact",
@@ -420,7 +420,7 @@ fn detached_or_changed_admission_reports_to_its_original_unaccepted_command() {
             entity: guard,
             context,
             attempt: 1,
-            result: Err(Failure::message("native admission failed")),
+            result: Err(Failure::from("native admission failed")),
         });
         fixture.app.update();
         assert!(matches!(

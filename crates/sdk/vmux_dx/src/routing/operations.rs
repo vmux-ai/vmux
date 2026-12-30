@@ -8,7 +8,7 @@ use super::RouteStep;
 use crate::cargo;
 use crate::debug;
 use crate::repository::Checkout;
-use crate::serve::ServePlan;
+use crate::serve::ServePlatform;
 use crate::steps::BundleStep;
 use crate::steps::CliCompileStep;
 use crate::steps::CliPackageStep;
@@ -204,7 +204,7 @@ fn plan_serve(
             continue;
         }
         if checkouts.get(row.entity).is_ok_and(|checkout| {
-            ServePlan::is_monorepo_website_serve(row.invocation, &checkout.root)
+            ServePlatform::try_from((row.invocation, checkout.root.as_path())).is_ok()
         }) {
             continue;
         }

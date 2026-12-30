@@ -1,10 +1,10 @@
 use std::time::Duration;
 
+use super::TerminalMode;
 use super::bars::ByteSize;
 use super::live_panes::{LiveStatusBars, LogsPaneRenderer, PipelineStepsRenderer};
 use super::progress::{LiveProgressSummary, LiveStepRow};
-use super::{TerminalMode, TerminalModeOps};
-use crate::tui_theme::{SplitLayout, TextMeasure, ThemeFrame, ThemePaneBox};
+use crate::tui_theme::{SplitLayout, TextMeasure, Theme, ThemeFrame, ThemePaneBox, ThemeSurface};
 
 pub(crate) struct ExpandedLiveView<'a> {
     pub(crate) mode: TerminalMode,
@@ -26,22 +26,22 @@ pub(crate) struct ExpandedLiveView<'a> {
     pub(crate) layout_state: (bool, bool, bool, usize, bool),
 }
 
-impl ExpandedLiveView<'_> {
-    pub(crate) fn render(&self) -> String {
-        let width = usize::from(self.cols).max(52);
-        let height = usize::from(self.rows).max(14);
-        let (log_scroll, follow_logs) = self.log_state;
-        let (sidebar_open, zoomed, focus_logs, step_scroll, embedded_page) = self.layout_state;
-        let theme = TerminalModeOps(self.mode).theme();
+impl From<&ExpandedLiveView<'_>> for String {
+    fn from(view: &ExpandedLiveView<'_>) -> Self {
+        let width = usize::from(view.cols).max(52);
+        let height = usize::from(view.rows).max(14);
+        let (log_scroll, follow_logs) = view.log_state;
+        let (sidebar_open, zoomed, focus_logs, step_scroll, embedded_page) = view.layout_state;
+        let theme = Theme::from(view.mode);
         let progress = LiveProgressSummary::from((
             theme,
-            self.frame,
+            view.frame,
             true,
-            self.completed,
-            self.total,
-            self.compiled_crates,
-            self.active_banner,
-            self.steps,
+            view.completed,
+            view.total,
+            view.compiled_crates,
+            view.active_banner,
+            view.steps,
         ));
         let (side_w, _) = <(usize, usize)>::from(SplitLayout {
             total_width: width,
@@ -50,64 +50,64 @@ impl ExpandedLiveView<'_> {
             min_side: 28,
             max_side: 42,
         });
-        let session = (self.command, self.branch, self.session_elapsed);
+        let session = (view.command, view.branch, view.session_elapsed);
         let composed = if zoomed && !focus_logs {
-            Vec::<String>::from(ExpandedMainPane {
-                mode: self.mode,
+            Vec::<Self>::from(ExpandedMainPane {
+                mode: view.mode,
                 progress: &progress,
-                logs: self.logs,
-                dims: (width, height, self.frame),
+                logs: view.logs,
+                dims: (width, height, view.frame),
                 session,
                 view: (0, follow_logs, true, true, embedded_page),
                 zoomed_pipeline: Some(step_scroll),
             })
         } else if side_w > 0 {
             let main_w = width.saturating_sub(side_w);
-            let side = Vec::<String>::from(ExpandedSidebar {
-                mode: self.mode,
+            let side = Vec::<Self>::from(ExpandedSidebar {
+                mode: view.mode,
                 progress: &progress,
-                dims: (side_w, height, self.frame),
+                dims: (side_w, height, view.frame),
                 meta_info: (
-                    self.command,
-                    self.branch,
-                    self.profile,
-                    self.free_bytes,
-                    self.session_elapsed,
+                    view.command,
+                    view.branch,
+                    view.profile,
+                    view.free_bytes,
+                    view.session_elapsed,
                 ),
                 focus_state: (!focus_logs, step_scroll),
             });
-            let main = Vec::<String>::from(ExpandedMainPane {
-                mode: self.mode,
+            let main = Vec::<Self>::from(ExpandedMainPane {
+                mode: view.mode,
                 progress: &progress,
-                logs: self.logs,
-                dims: (main_w, height, self.frame),
+                logs: view.logs,
+                dims: (main_w, height, view.frame),
                 session,
                 view: (log_scroll, follow_logs, focus_logs, false, false),
                 zoomed_pipeline: None,
             });
             let mut joined = Vec::with_capacity(side.len().max(main.len()));
             for row in 0..side.len().max(main.len()) {
-                let left = side.get(row).map(String::as_str).unwrap_or("");
-                let right = main.get(row).map(String::as_str).unwrap_or("");
+                let left = side.get(row).map(Self::as_str).unwrap_or("");
+                let right = main.get(row).map(Self::as_str).unwrap_or("");
                 joined.push(format!("{left}{right}"));
             }
             joined
         } else if zoomed || (!embedded_page && !sidebar_open) {
-            Vec::<String>::from(ExpandedMainPane {
-                mode: self.mode,
+            Vec::<Self>::from(ExpandedMainPane {
+                mode: view.mode,
                 progress: &progress,
-                logs: self.logs,
-                dims: (width, height, self.frame),
+                logs: view.logs,
+                dims: (width, height, view.frame),
                 session,
                 view: (log_scroll, follow_logs, true, zoomed, embedded_page),
                 zoomed_pipeline: None,
             })
         } else {
-            Vec::<String>::from(ExpandedPageView {
-                mode: self.mode,
+            Vec::<Self>::from(ExpandedPageView {
+                mode: view.mode,
                 progress: &progress,
-                logs: self.logs,
-                dims: (width, height, self.frame),
+                logs: view.logs,
+                dims: (width, height, view.frame),
                 session,
                 view: (log_scroll, follow_logs, focus_logs, step_scroll),
             })
@@ -139,16 +139,16 @@ impl From<ExpandedSidebar<'_>> for Vec<String> {
         let (width, height, frame) = sidebar.dims;
         let (command, branch, profile, free_bytes, session_elapsed) = sidebar.meta_info;
         let (focused, step_scroll) = sidebar.focus_state;
-        let theme = TerminalModeOps(sidebar.mode).theme();
+        let theme = Theme::from(sidebar.mode);
         let p = theme.palette;
         let inner = width.saturating_sub(1);
         let head_raw = format!(
             " {} {}",
-            theme.primary("●"),
-            theme.bold(branch.unwrap_or("current"))
+            ThemeSurface::Primary(theme, "●"),
+            ThemeSurface::Bold(theme, branch.unwrap_or("current"))
         );
         let trimmed = format!("{:.inner$}", TextMeasure(&head_raw));
-        let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
+        let pad = inner.saturating_sub(usize::from(TextMeasure(&trimmed)));
         let header_row = if theme.color {
             let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
             format!(
@@ -195,23 +195,24 @@ impl From<ExpandedSidebar<'_>> for Vec<String> {
         } else if focused {
             "PIPELINE".to_owned()
         } else {
-            theme.primary("PIPELINE")
+            ThemeSurface::Primary(theme, "PIPELINE").to_string()
         };
         let badge = if sidebar.progress.effective_total > 0 {
-            theme.muted(&format!(
+            let ratio = format!(
                 " {}/{}",
                 sidebar.progress.completed, sidebar.progress.effective_total
-            ))
+            );
+            ThemeSurface::Muted(theme, &ratio).to_string()
         } else {
             String::new()
         };
         let mut rows = vec![
             header_row,
-            format!("   {}", theme.muted(&meta)),
+            format!("   {}", ThemeSurface::Muted(theme, &meta)),
             String::new(),
-            format!(" {}", theme.muted("PROGRESS")),
+            format!(" {}", ThemeSurface::Muted(theme, "PROGRESS")),
             format!(" {:bar_width$}", sidebar.progress),
-            theme.muted(&stats),
+            ThemeSurface::Muted(theme, &stats).to_string(),
             String::new(),
             format!(" {head}{badge}"),
         ];
@@ -249,7 +250,7 @@ impl From<ExpandedMainPane<'_>> for Vec<String> {
         let (width, height, frame) = pane.dims;
         let (command, branch, session_elapsed) = pane.session;
         let (log_scroll, follow_logs, focused, zoomed, embedded_page) = pane.view;
-        let theme = TerminalModeOps(pane.mode).theme();
+        let theme = Theme::from(pane.mode);
         if let Some(step_scroll) = pane.zoomed_pipeline {
             let pane_h = height.saturating_sub(1).max(4);
             let rows = Self::from(PipelineStepsRenderer {
@@ -284,7 +285,7 @@ impl From<ExpandedMainPane<'_>> for Vec<String> {
         }
         let status_raw = format!(" {}", pane.progress.active_status);
         let trimmed = format!("{:.width$}", TextMeasure(&status_raw));
-        let pad = width.saturating_sub(TextMeasure(&trimmed).display_width());
+        let pad = width.saturating_sub(usize::from(TextMeasure(&trimmed)));
         let p = theme.palette;
         let status_line = if theme.color {
             let bg = format!("\x1b[48;2;{};{};{}m", p.bg.0, p.bg.1, p.bg.2);
@@ -339,11 +340,11 @@ impl From<ExpandedPageView<'_>> for Vec<String> {
         let (width, height, frame) = page.dims;
         let (command, branch, session_elapsed) = page.session;
         let (log_scroll, follow_logs, focus_logs, step_scroll) = page.view;
-        let theme = TerminalModeOps(page.mode).theme();
+        let theme = Theme::from(page.mode);
         let p = theme.palette;
         let canvas_row = |text: &str| {
             let trimmed = format!("{:.width$}", TextMeasure(text));
-            let pad = width.saturating_sub(TextMeasure(&trimmed).display_width());
+            let pad = width.saturating_sub(usize::from(TextMeasure(&trimmed)));
             if theme.color {
                 let bg = format!("\x1b[48;2;{};{};{}m", p.bg.0, p.bg.1, p.bg.2);
                 format!(
@@ -370,10 +371,10 @@ impl From<ExpandedPageView<'_>> for Vec<String> {
         };
         let head = canvas_row(&format!(
             " {} {}  {:16} {}",
-            theme.bold(&format!("vmux {command}")),
-            theme.muted(branch.unwrap_or("current")),
+            ThemeSurface::Bold(theme, &format!("vmux {command}")),
+            ThemeSurface::Muted(theme, branch.unwrap_or("current")),
             page.progress,
-            theme.muted(&summary_text)
+            ThemeSurface::Muted(theme, &summary_text)
         ));
         let status = canvas_row(&format!(" {}", page.progress.active_status));
         let rem = height.saturating_sub(3);

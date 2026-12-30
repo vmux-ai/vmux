@@ -67,7 +67,7 @@ impl From<(&GitChanges, &str, &str, &str)> for NativeRequired {
         if file.parent() == Some(Path::new("crates")) {
             return Self(true);
         }
-        let dx_dir = DxProjectConfig::load(&git.root)
+        let dx_dir = DxProjectConfig::try_from(&git.root)
             .ok()
             .and_then(|config| config.workspace.dx_dir);
         if let Some(dx_dir) = dx_dir

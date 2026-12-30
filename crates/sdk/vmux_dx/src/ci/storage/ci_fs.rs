@@ -23,24 +23,28 @@ pub(crate) struct Location {
     pub(crate) relative: PathBuf,
 }
 
-impl Location {
-    pub(crate) fn new(root: impl Into<PathBuf>, relative: impl Into<PathBuf>) -> Self {
+impl<R: Into<PathBuf>, P: Into<PathBuf>> From<(R, P)> for Location {
+    fn from((root, relative): (R, P)) -> Self {
         Self {
             root: root.into(),
             relative: relative.into(),
         }
     }
+}
 
-    pub(crate) fn resolve(&self) -> Result<PathBuf, String> {
-        let root = self
+impl TryFrom<&Location> for PathBuf {
+    type Error = String;
+
+    fn try_from(location: &Location) -> Result<Self, String> {
+        let root = location
             .root
             .canonicalize()
             .map_err(|error| error.to_string())?;
-        if self.relative.is_absolute() || self.relative.as_os_str().is_empty() {
+        if location.relative.is_absolute() || location.relative.as_os_str().is_empty() {
             return Err("CI path must be relative to its checkout".into());
         }
         let mut path = root.clone();
-        for part in self.relative.components() {
+        for part in location.relative.components() {
             match part {
                 PathComponent::Normal(part) => path.push(part),
                 PathComponent::CurDir => continue,
@@ -72,7 +76,7 @@ impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
     type Error = String;
 
     fn try_from((job, _cancel): (ReadFile, CancelToken)) -> Result<Self, String> {
-        let path = job.location.resolve()?;
+        let path = PathBuf::try_from(&job.location)?;
         let mut options = OpenOptions::new();
         options.read(true);
         let _ = NofollowNonblock::from(&mut options);
@@ -124,7 +128,7 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
     type Error = String;
 
     fn try_from((job, _cancel): (Publish, CancelToken)) -> Result<Self, String> {
-        let path = job.location.resolve()?;
+        let path = PathBuf::try_from(&job.location)?;
         let parent = path.parent().ok_or("Missing CI publication directory")?;
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let digest = format!("{:x}", Sha256::digest(&job.bytes));
@@ -156,7 +160,7 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
             .map_err(|error| error.to_string())?;
         file.sync_all().map_err(|error| error.to_string())?;
         drop(file);
-        job.location.resolve()?;
+        PathBuf::try_from(&job.location)?;
         fs::rename(&staging, &path).map_err(|error| error.to_string())?;
         owned.0 = PathBuf::new();
         Ok(Self(()))
@@ -192,7 +196,7 @@ impl TryFrom<(OptionalRead, CancelToken)> for Payload<Option<Vec<u8>>> {
     type Error = String;
 
     fn try_from((job, cancel): (OptionalRead, CancelToken)) -> Result<Self, String> {
-        let path = job.location.resolve()?;
+        let path = PathBuf::try_from(&job.location)?;
         if !path.exists() {
             return Ok(Self(None));
         }
@@ -293,7 +297,7 @@ impl TryFrom<(SetTimes, CancelToken)> for Payload<()> {
     type Error = String;
 
     fn try_from((job, _cancel): (SetTimes, CancelToken)) -> Result<Self, String> {
-        let path = job.location.resolve()?;
+        let path = PathBuf::try_from(&job.location)?;
         let atime = SystemTime::try_from(UnixNanos(job.accessed))?;
         let mtime = SystemTime::try_from(UnixNanos(job.modified))?;
         let times = FileTimes::new().set_accessed(atime).set_modified(mtime);
@@ -313,7 +317,7 @@ impl TryFrom<(RemoveFile, CancelToken)> for Payload<()> {
     type Error = String;
 
     fn try_from((job, _cancel): (RemoveFile, CancelToken)) -> Result<Self, String> {
-        let path = job.0.resolve()?;
+        let path = PathBuf::try_from(&job.0)?;
         match fs::remove_file(path) {
             Ok(()) => Ok(Self(())),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(())),
@@ -330,11 +334,10 @@ impl TryFrom<(RemoveLink, CancelToken)> for Payload<()> {
 
     fn try_from((job, _cancel): (RemoveLink, CancelToken)) -> Result<Self, String> {
         let parent = job.0.relative.parent().ok_or("Missing symlink parent")?;
-        let parent = Location {
+        let parent = PathBuf::try_from(&Location {
             root: job.0.root,
             relative: parent.into(),
-        }
-        .resolve()?;
+        })?;
         let name = job
             .0
             .relative

@@ -81,7 +81,6 @@ pub(crate) struct SymlinkLoopError(pub(crate) bool);
 
 pub struct ProcessGroupConfigured(pub ());
 
-#[cfg(any(feature = "development", test))]
 pub(crate) struct ExitStatusSignal(pub(crate) Option<i32>);
 
 pub(crate) struct ChildExited(pub(crate) bool);
@@ -146,9 +145,9 @@ impl TryFrom<()> for SignalChecked {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((): ()) -> Result<Self> {
-        SignalPending::from(()).0.map_or(Ok(Self(())), |signal| {
-            Err(Failure::interrupted(signal).into())
-        })
+        SignalPending::from(())
+            .0
+            .map_or(Ok(Self(())), |signal| Err(Failure::from(signal).into()))
     }
 }
 

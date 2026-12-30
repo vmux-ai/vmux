@@ -27,20 +27,30 @@ pub use super::process_jobs::{
 pub struct Payload<T>(pub T);
 
 pub struct Guard {
-    pub(super) target: Option<Arc<TargetLock>>,
-    pub(super) temporary: Vec<Arc<Temporary>>,
-    pub(super) complete: Arc<AtomicBool>,
-    wake: Waker,
-    pub(super) cleanup: Option<CleanupRoute>,
+    pub(crate) target: Option<Arc<TargetLock>>,
+    pub(crate) temporary: Vec<Arc<Temporary>>,
+    pub(crate) complete: Arc<AtomicBool>,
+    pub(crate) wake: Waker,
+    pub(crate) cleanup: Option<CleanupRoute>,
 }
 
-impl Guard {
-    pub fn new(
-        target: Option<Arc<TargetLock>>,
-        temporary: Vec<Arc<Temporary>>,
-        complete: Arc<AtomicBool>,
-        wake: Waker,
-        cleanup: Option<CleanupRoute>,
+impl
+    From<(
+        Option<Arc<TargetLock>>,
+        Vec<Arc<Temporary>>,
+        Arc<AtomicBool>,
+        Waker,
+        Option<CleanupRoute>,
+    )> for Guard
+{
+    fn from(
+        (target, temporary, complete, wake, cleanup): (
+            Option<Arc<TargetLock>>,
+            Vec<Arc<Temporary>>,
+            Arc<AtomicBool>,
+            Waker,
+            Option<CleanupRoute>,
+        ),
     ) -> Self {
         Self {
             target,
@@ -276,14 +286,14 @@ impl TryFrom<(Output, bool)> for ToolOutput {
 
     fn try_from((output, optional): (Output, bool)) -> Result<Self, Failure> {
         if !output.status.success() && !optional {
-            let mut failure = Failure::status(output.status);
+            let mut failure = Failure::from(output.status);
             let diagnostic = String::from_utf8_lossy(&output.stderr);
             if !diagnostic.trim().is_empty() {
-                failure = failure.context(diagnostic.trim());
+                failure = Failure::from((failure, diagnostic.trim()));
             }
             return Err(failure);
         }
-        str::from_utf8(&output.stdout).map_err(|error| Failure::message(error.to_string()))?;
+        str::from_utf8(&output.stdout).map_err(|error| Failure::from(error.to_string()))?;
         Ok(Self(output))
     }
 }
@@ -292,7 +302,7 @@ impl TryFrom<(Vec<u8>, bool)> for FileBytes {
     type Error = Failure;
 
     fn try_from((bytes, _optional): (Vec<u8>, bool)) -> Result<Self, Failure> {
-        str::from_utf8(&bytes).map_err(|error| Failure::message(error.to_string()))?;
+        str::from_utf8(&bytes).map_err(|error| Failure::from(error.to_string()))?;
         Ok(Self(bytes))
     }
 }

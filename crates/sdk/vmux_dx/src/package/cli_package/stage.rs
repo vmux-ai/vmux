@@ -41,7 +41,7 @@ fn compile(
         }
         if *phase == Phase::Start {
             if !Host::IS_MACOS_ARM64 {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "Standalone CLI release packaging currently targets macOS aarch64",
                 )));
                 continue;
@@ -51,9 +51,7 @@ fn compile(
                 continue;
             };
             if let Err(error) = settings.0.required("VMUX_UPDATE_PUBLIC_KEY") {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from_error(error)));
+                commands.entity(entity).insert(Failed(Failure::from(error)));
                 continue;
             }
             let mut environment = settings.0.clone();
@@ -64,8 +62,8 @@ fn compile(
                 .get("CARGO_BIN")
                 .unwrap_or(OsStr::new("cargo"))
                 .to_owned();
-            let config =
-                crate::project_config::DxProjectConfig::load(&checkout.root).unwrap_or_default();
+            let config = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+                .unwrap_or_default();
             let cli_package = config
                 .targets
                 .cli
@@ -116,7 +114,7 @@ fn compile(
             } else {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::status(output.0.status)));
+                    .insert(Failed(Failure::from(output.0.status)));
             }
             commands.entity(receipt).despawn();
         }
@@ -138,7 +136,7 @@ fn prepare(
         };
         if *phase == Phase::Start {
             if !Host::IS_MACOS_ARM64 {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "Standalone CLI release packaging currently targets macOS aarch64",
                 )));
                 continue;
@@ -171,7 +169,7 @@ fn prepare(
             let Some(version) = version else {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("Missing workspace version")));
+                    .insert(Failed(Failure::from("Missing workspace version")));
                 commands.entity(receipt).despawn();
                 continue;
             };
@@ -233,7 +231,7 @@ fn create_staging(
                 || str::from_utf8(&output.0.stdout).ok().map(str::trim)
                     != Some(format!("vmux {}", version.0).as_str())
             {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "Standalone release CLI does not match the workspace version",
                 )));
             } else {

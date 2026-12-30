@@ -67,14 +67,14 @@ fn key_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::git(&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"]),
+            Capture::from((&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"])),
             TreeSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, "rust-toolchain.toml"),
+                location: Location::from((&context.root, "rust-toolchain.toml")),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -82,13 +82,13 @@ fn key_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::process(&context.root, &settings.0, "rustc", &["-vV"]),
+            Capture::from((&context.root, &settings.0, "rustc", &["-vV"])),
             CompilerSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::git(&context.root, &settings.0, &["ls-files", "-z"]),
+            Capture::from((&context.root, &settings.0, &["ls-files", "-z"])),
             FilesSlot,
         )));
         commands
@@ -141,7 +141,7 @@ fn key_capture(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                Capture::process(&context.root, &settings.0, "cargo", &["-V"]),
+                Capture::from((&context.root, &settings.0, "cargo", &["-V"])),
                 CargoSlot,
             )));
             let args = [
@@ -161,7 +161,7 @@ fn key_capture(
                 "--format",
                 "{p}",
             ];
-            let tree = Capture::process(&context.root, &settings.0, "cargo", &args);
+            let tree = Capture::from((&context.root, &settings.0, "cargo", &args));
             commands.spawn(IoRequest::from((entity, &mut *sequence, tree, GraphSlot)));
             *phase = KeyPhase::Probes;
             continue;
@@ -305,7 +305,7 @@ fn key_encode(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(&context.root, ".vmux/cli-inputs.json"),
+                location: Location::from((&context.root, ".vmux/cli-inputs.json")),
                 bytes,
                 executable: false,
             },

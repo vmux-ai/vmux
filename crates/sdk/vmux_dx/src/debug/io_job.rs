@@ -99,7 +99,7 @@ fn collect<J, V, D>(
         }
         let result = match (outcome, failed_task) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         let value = match result.and_then(|value| D::try_from((value, optional))) {
@@ -177,13 +177,13 @@ fn submit<J, V, P>(
         let cleanup_flight = CleanupFlight(route.flight.clone());
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(Guard::new(
+        let guard = Arc::new(Guard::from((
             target,
             temporary_dirs,
             complete,
             wake.0.clone(),
             Some(route),
-        ));
+        )));
         let job = job.clone();
         if !WorkerTaskSpawned::from((
             &*runtime,
