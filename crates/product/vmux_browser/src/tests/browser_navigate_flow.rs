@@ -655,7 +655,7 @@ fn page_open_error_renders_error_page() {
         .world_mut()
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(pane),
         ))
         .id();

@@ -11,7 +11,7 @@ use vmux_contract::layout::surface::{Browser, Current};
 use vmux_contract::layout::tab::Tab;
 use vmux_contract::page::{PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest};
 use vmux_contract::terminal::Terminal;
-use vmux_ecs::host_spawn::HostSpawnRoute;
+use vmux_ecs::host_spawn::{HostSpawnRoute, HostSpawnRouteKind};
 use vmux_ecs::page::HostedPage;
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_manifest::command::CommandRuntimePlugin;
@@ -45,10 +45,14 @@ fn build_app() -> App {
             captured.0.push(trigger.url.clone());
         },
     );
-    app.world_mut()
-        .spawn(HostSpawnRoute::page("vmux://terminal/"));
-    app.world_mut()
-        .spawn(HostSpawnRoute::subtree("vmux://sessions/"));
+    app.world_mut().spawn(HostSpawnRoute {
+        kind: HostSpawnRouteKind::Page,
+        target: "vmux://terminal/",
+    });
+    app.world_mut().spawn(HostSpawnRoute {
+        kind: HostSpawnRouteKind::Subtree,
+        target: "vmux://sessions/",
+    });
     for (url, title) in [
         ("vmux://services/", "Services"),
         ("vmux://settings/", "Settings"),
@@ -57,7 +61,10 @@ fn build_app() -> App {
     ] {
         app.world_mut().spawn(HostedPage::subtree(url, title));
     }
-    app.world_mut().spawn(HostSpawnRoute::scheme("file"));
+    app.world_mut().spawn(HostSpawnRoute {
+        kind: HostSpawnRouteKind::Scheme,
+        target: "file",
+    });
     app
 }
 

@@ -2,7 +2,7 @@ use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::editor::EditMode;
 use vmux_contract::event::*;
-use vmux_ecs::scroll::{EDGE_TRIGGER_K, ScrollWindow};
+use vmux_ecs::scroll::EDGE_TRIGGER_K;
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 
@@ -154,8 +154,12 @@ pub(super) fn WorkspaceTextPane(
                     .read()
                     .last()
                     .map_or(0, |line| line.row + line.rows as u32 - rfirst);
-                let needs_rows = ScrollWindow::new((ws.vp.total_lines)(), vis_first, vis_rows)
-                    .needs_refetch(rfirst, loaded_len, trigger);
+                let loaded_end = rfirst.saturating_add(loaded_len);
+                let needs_rows = vis_first < rfirst.saturating_add(trigger)
+                    || vis_first
+                        .saturating_add(vis_rows)
+                        .saturating_add(trigger)
+                        > loaded_end;
                 let _ = send(&FileScrollEvent {
                     top_row: vis_first,
                     needs_rows,

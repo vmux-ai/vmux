@@ -198,7 +198,7 @@ fn begin(
         }
         Err(error) => {
             commands.entity(operation).insert(OperationState::Failed);
-            if let Ok(error) = OperationError::new(error) {
+            if let Ok(error) = OperationError::try_from(error) {
                 commands.entity(operation).insert(error);
             }
             return;
@@ -374,7 +374,7 @@ fn reject(
                 continue;
             }
             commands.entity(operation).insert(OperationState::Failed);
-            if let Ok(error) = OperationError::new(format!("{:?}", rejected.reason)) {
+            if let Ok(error) = OperationError::try_from(format!("{:?}", rejected.reason)) {
                 commands.entity(operation).insert(error);
             }
         }

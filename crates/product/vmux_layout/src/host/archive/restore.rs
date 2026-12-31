@@ -164,7 +164,7 @@ fn preflight(world: &mut World, pending: &mut QueryState<Entity, With<Pending>>)
             Some("archive restore was canceled".into())
         };
         if let Some(error) = error {
-            let op_error = vmux_ecs::OperationError::new(error)
+            let op_error = vmux_ecs::OperationError::try_from(error)
                 .unwrap_or_else(|_| vmux_ecs::OperationError("archive restore failed".into()));
             world
                 .entity_mut(operation)
@@ -272,7 +272,7 @@ impl Command for FocusRestored {
         for _ in 0..128 {
             world
                 .entity_mut(current)
-                .insert(vmux_ecs::LastActivatedAt::now());
+                .insert(vmux_ecs::LastActivatedAt(vmux_ecs::UnixMillis::now().0));
             let Some(parent) = world.get::<ChildOf>(current) else {
                 break;
             };
@@ -411,7 +411,7 @@ impl Command for RefuseRestore {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let op_error = vmux_ecs::OperationError::new(self.error)
+        let op_error = vmux_ecs::OperationError::try_from(self.error)
             .unwrap_or_else(|_| vmux_ecs::OperationError("archive restore failed".into()));
         world
             .entity_mut(self.operation)

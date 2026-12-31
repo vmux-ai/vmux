@@ -70,7 +70,9 @@ fn reset_sent(
 ) {
     let entity = trigger.event().page;
     if views.contains(entity) {
-        commands.entity(entity).insert(Dirty::<ExplorerTree>::new());
+        commands
+            .entity(entity)
+            .insert(Dirty::<ExplorerTree>::default());
     }
 }
 
@@ -144,9 +146,10 @@ fn init_state(
                 tree_entity
             }
         };
-        commands
-            .entity(entity)
-            .insert((UsesExplorerTree(tree_entity), Dirty::<ExplorerTree>::new()));
+        commands.entity(entity).insert((
+            UsesExplorerTree(tree_entity),
+            Dirty::<ExplorerTree>::default(),
+        ));
     }
 }
 

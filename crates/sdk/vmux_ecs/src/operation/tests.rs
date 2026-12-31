@@ -321,14 +321,18 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         .world_mut()
         .spawn((
             OperationBundle::try_new("slow").unwrap().running(),
-            OperationTimeout::from_secs(5),
+            OperationTimeout {
+                duration: Duration::from_secs(5),
+            },
         ))
         .id();
     let finished_early = app
         .world_mut()
         .spawn((
             OperationBundle::try_new("fast").unwrap().running(),
-            OperationTimeout::from_secs(5),
+            OperationTimeout {
+                duration: Duration::from_secs(5),
+            },
         ))
         .id();
     assert_eq!(
@@ -401,9 +405,19 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
             OperationBundle::try_new("upload").unwrap(),
             OperationTarget::new(target),
             OperationPolicy::SerializePerTarget,
-            OperationTimeout::from_secs(10),
-            OperationRetry::exponential(Duration::from_secs(1), Duration::from_secs(4))
-                .with_max_attempts(2),
+            OperationTimeout {
+                duration: Duration::from_secs(10),
+            },
+            OperationRetry {
+                policy: vmux_time::BackoffPolicy {
+                    max_attempts: Some(2),
+                    ..vmux_time::BackoffPolicy::exponential(
+                        Duration::from_secs(1),
+                        Duration::from_secs(4),
+                    )
+                },
+                attempts: 0,
+            },
         ))
         .id();
     app.update();
@@ -413,8 +427,10 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
     );
     assert!(app.world().get::<OperationAdmitted>(operation).is_some());
 
-    app.world_mut()
-        .trigger(OperationRetryRequested::new(operation, "temporary 503"));
+    app.world_mut().trigger(OperationRetryRequested {
+        entity: operation,
+        error: "temporary 503".to_string(),
+    });
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(operation),
@@ -460,8 +476,10 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
     assert!(app.world().get::<OperationAdmitted>(operation).is_some());
     assert!(app.world().get::<OperationError>(operation).is_none());
 
-    app.world_mut()
-        .trigger(OperationRetryRequested::new(operation, "still 503"));
+    app.world_mut().trigger(OperationRetryRequested {
+        entity: operation,
+        error: "still 503".to_string(),
+    });
     app.update();
     assert_eq!(
         app.world()
@@ -496,8 +514,10 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         Some(&OperationState::Running)
     );
 
-    app.world_mut()
-        .trigger(OperationRetryRequested::new(operation, "final 503"));
+    app.world_mut().trigger(OperationRetryRequested {
+        entity: operation,
+        error: "final 503".to_string(),
+    });
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(operation),
@@ -540,7 +560,9 @@ fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations()
             OperationBundle::try_new("managed").unwrap(),
             OperationTarget::new(target),
             OperationPolicy::SerializePerTarget,
-            OperationTimeout::from_secs(10),
+            OperationTimeout {
+                duration: Duration::from_secs(10),
+            },
         ))
         .id();
     let unmanaged = app
@@ -622,12 +644,22 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
         .world_mut()
         .spawn((
             OperationBundle::try_new("push").unwrap().running(),
-            OperationRetry::exponential(Duration::from_secs(2), Duration::from_secs(8))
-                .with_max_attempts(3),
+            OperationRetry {
+                policy: vmux_time::BackoffPolicy {
+                    max_attempts: Some(3),
+                    ..vmux_time::BackoffPolicy::exponential(
+                        Duration::from_secs(2),
+                        Duration::from_secs(8),
+                    )
+                },
+                attempts: 0,
+            },
         ))
         .id();
-    app.world_mut()
-        .trigger(OperationRetryRequested::new(retried, "temporary"));
+    app.world_mut().trigger(OperationRetryRequested {
+        entity: retried,
+        error: "temporary".to_string(),
+    });
     app.update();
     assert!(app.world().get::<OperationRetryWaiting>(retried).is_some());
 

@@ -271,14 +271,14 @@ fn finish(
             Err(error) => {
                 file.retry_allowed = false;
                 *state = OperationState::Failed;
-                if let Ok(failure) = OperationError::new(error.clone()) {
+                if let Ok(failure) = OperationError::try_from(error.clone()) {
                     commands.entity(operation).insert(failure);
                 }
                 if !ready {
                     commands
                         .entity(vmux_ecs::EntityTargetOps(*target).entity())
                         .insert(Unavailable);
-                    if let Ok(failure) = OperationError::new(error.clone()) {
+                    if let Ok(failure) = OperationError::try_from(error.clone()) {
                         commands
                             .entity(vmux_ecs::EntityTargetOps(*target).entity())
                             .insert(failure);

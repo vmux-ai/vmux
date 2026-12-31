@@ -173,17 +173,24 @@ impl NavArrow {
 
         let tab = app
             .world_mut()
-            .spawn((Tab::default(), LastActivatedAt::now()))
+            .spawn((
+                Tab::default(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ))
             .id();
         let pane = app
             .world_mut()
-            .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+            .spawn((
+                Pane,
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+                ChildOf(tab),
+            ))
             .id();
         let stack = app
             .world_mut()
             .spawn((
                 StackBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(pane),
             ))
             .id();
@@ -242,14 +249,18 @@ impl NavArrow {
         let other_pane = self
             .app
             .world_mut()
-            .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+            .spawn((
+                Pane,
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+                ChildOf(tab),
+            ))
             .id();
         let other_stack = self
             .app
             .world_mut()
             .spawn((
                 StackBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(other_pane),
             ))
             .id();

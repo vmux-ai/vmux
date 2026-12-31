@@ -104,7 +104,10 @@ impl NativePages<'_> {
         let page_url = Arc::new(Mutex::new(mount.page.url.to_string()));
         let navigation_revision = Rc::new(Cell::new(1));
         let ipc_epoch = Rc::new(Cell::new(1));
-        let waker = vmux_ecs::WinitWake::optional_waker(mount.proxy)
+        let waker = mount
+            .proxy
+            .map(vmux_ecs::WinitWake::from)
+            .map(Waker::from)
             .unwrap_or_else(|| Waker::noop().clone());
         let embed = Embedding {
             outbox: Outbox::from(ChannelOutbox {

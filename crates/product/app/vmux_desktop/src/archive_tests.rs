@@ -112,7 +112,7 @@ impl ArchiveEditorFixture {
             .spawn((
                 Tab::default(),
                 ChildOf(space),
-                vmux_ecs::LastActivatedAt::now(),
+                vmux_ecs::LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ))
             .id();
         let pane = app
@@ -121,7 +121,7 @@ impl ArchiveEditorFixture {
                 PaneBundle::default(),
                 ChildOf(tab),
                 HostWindow(window),
-                vmux_ecs::LastActivatedAt::now(),
+                vmux_ecs::LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ))
             .id();
         let stack = app
@@ -129,7 +129,7 @@ impl ArchiveEditorFixture {
             .spawn((
                 StackBundle::default(),
                 ChildOf(pane),
-                vmux_ecs::LastActivatedAt::now(),
+                vmux_ecs::LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ))
             .id();
         let id = vmux_ecs::PageOpenId::new();

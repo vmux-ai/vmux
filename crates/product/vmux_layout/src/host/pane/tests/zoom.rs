@@ -53,7 +53,10 @@ fn zoom_command_inserts_zoomed_with_correct_hidden_set() {
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let split = app
         .world_mut()
@@ -70,7 +73,7 @@ fn zoom_command_inserts_zoomed_with_correct_hidden_set() {
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(split),
         ))
         .id();
@@ -79,17 +82,23 @@ fn zoom_command_inserts_zoomed_with_correct_hidden_set() {
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(split),
         ))
         .id();
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_a)));
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_b)));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(leaf_a),
+    ));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(leaf_b),
+    ));
     app.world_mut()
         .entity_mut(leaf_b)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
 
     app.world_mut()
         .resource_mut::<Messages<ToggleZoomRequest>>()
@@ -112,7 +121,10 @@ fn zoom_command_on_zoomed_tab_removes_zoomed() {
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let split = app
         .world_mut()
@@ -129,7 +141,7 @@ fn zoom_command_on_zoomed_tab_removes_zoomed() {
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(split),
         ))
         .id();
@@ -138,17 +150,23 @@ fn zoom_command_on_zoomed_tab_removes_zoomed() {
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(split),
         ))
         .id();
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_a)));
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_b)));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(leaf_a),
+    ));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(leaf_b),
+    ));
     app.world_mut()
         .entity_mut(leaf_b)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
 
     app.world_mut()
         .resource_mut::<Messages<ToggleZoomRequest>>()
@@ -170,14 +188,25 @@ fn zoom_command_on_single_pane_tab_is_noop() {
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let only = app
         .world_mut()
-        .spawn((Pane, Node::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            Node::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(only)));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(only),
+    ));
 
     app.world_mut()
         .resource_mut::<Messages<ToggleZoomRequest>>()
@@ -222,7 +251,10 @@ fn split_command_auto_unzooms_first() {
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let split = app
         .world_mut()
@@ -239,7 +271,7 @@ fn split_command_auto_unzooms_first() {
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(split),
         ))
         .id();
@@ -248,17 +280,23 @@ fn split_command_auto_unzooms_first() {
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(split),
         ))
         .id();
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_a)));
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_b)));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(leaf_a),
+    ));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(leaf_b),
+    ));
     app.world_mut()
         .entity_mut(leaf_b)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
 
     app.world_mut()
         .resource_mut::<Messages<ToggleZoomRequest>>()
@@ -289,7 +327,10 @@ fn select_command_auto_unzooms() {
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let split = app
         .world_mut()
@@ -306,7 +347,7 @@ fn select_command_auto_unzooms() {
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(split),
         ))
         .id();
@@ -315,17 +356,23 @@ fn select_command_auto_unzooms() {
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(split),
         ))
         .id();
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_a)));
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(leaf_b)));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(leaf_a),
+    ));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(leaf_b),
+    ));
     app.world_mut()
         .entity_mut(leaf_b)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
 
     app.world_mut()
         .resource_mut::<Messages<ToggleZoomRequest>>()
@@ -500,7 +547,10 @@ fn closing_zoomed_pane_mid_transition_restores_hidden_panes_and_gaps() {
     let _window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let split = app
         .world_mut()

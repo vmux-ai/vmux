@@ -1,6 +1,8 @@
+use std::marker::PhantomData;
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::{Relationship, RelationshipTarget};
-use bevy_reflect::{CreateTypeData, Reflect, TypeInfo, TypeRegistry, Typed};
+use bevy_reflect::{CreateTypeData, Reflect, TypeInfo, Typed};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -36,27 +38,17 @@ pub struct Receipt {
 
 #[derive(Reflect)]
 pub struct Format {
-    pub(super) key: String,
-    pub(super) version: i32,
+    pub key: String,
+    pub version: i32,
 }
 
-impl Format {
-    pub fn new(key: &str, version: i32) -> Self {
+impl From<(&str, i32)> for Format {
+    fn from((key, version): (&str, i32)) -> Self {
         assert!(!key.is_empty() && version > 0);
         Self {
             key: key.to_string(),
             version,
         }
-    }
-
-    pub(super) fn of<T: Typed>() -> &'static Self {
-        let format = match T::type_info() {
-            TypeInfo::Struct(info) => info.get_attribute::<Self>(),
-            TypeInfo::TupleStruct(info) => info.get_attribute::<Self>(),
-            TypeInfo::Enum(info) => info.get_attribute::<Self>(),
-            _ => None,
-        };
-        format.expect("stored types require a Format reflection attribute")
     }
 }
 
@@ -71,13 +63,19 @@ pub struct ReflectRelationship {
 
 impl<R: Relationship + Typed> CreateTypeData<R> for ReflectRelationship {
     fn create_type_data(_: ()) -> Self {
-        let format = Format::of::<R>();
-        Self::new::<R>(&format.key, format.version)
+        let format = match R::type_info() {
+            TypeInfo::Struct(info) => info.get_attribute::<Format>(),
+            TypeInfo::TupleStruct(info) => info.get_attribute::<Format>(),
+            TypeInfo::Enum(info) => info.get_attribute::<Format>(),
+            _ => None,
+        }
+        .expect("stored types require a Format reflection attribute");
+        Self::from((PhantomData::<R>, format.key.as_str(), format.version))
     }
 }
 
-impl ReflectRelationship {
-    pub fn new<R: Relationship>(key: &'static str, version: i32) -> Self {
+impl<R: Relationship> From<(PhantomData<R>, &'static str, i32)> for ReflectRelationship {
+    fn from((_, key, version): (PhantomData<R>, &'static str, i32)) -> Self {
         assert!(!key.is_empty() && version > 0);
         Self {
             key,
@@ -113,23 +111,6 @@ impl ReflectRelationship {
                 Ok(())
             },
         }
-    }
-
-    pub(super) fn of<'a>(registry: &'a TypeRegistry, key: &str) -> Result<&'a Self, String> {
-        let mut found = None;
-        for registration in registry.iter() {
-            let Some(metadata) = registration.data::<Self>() else {
-                continue;
-            };
-            if metadata.key != key {
-                continue;
-            }
-            if found.is_some() {
-                return Err(format!("ambiguous relationship key {key}"));
-            }
-            found = Some(metadata);
-        }
-        found.ok_or_else(|| format!("unknown relationship {key}"))
     }
 }
 

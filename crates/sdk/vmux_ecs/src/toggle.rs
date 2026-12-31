@@ -67,18 +67,18 @@ mod tests {
             .add_observer(record::<Disabled>);
         let entity = app.world_mut().spawn_empty().id();
 
-        app.world_mut().trigger(Toggle::<Pin>::new(entity));
-        app.world_mut().trigger(Toggle::<Collapsed>::new(entity));
-        app.world_mut().trigger(Toggle::<Disabled>::new(entity));
+        app.world_mut().trigger(Toggle::<Pin>::from(entity));
+        app.world_mut().trigger(Toggle::<Collapsed>::from(entity));
+        app.world_mut().trigger(Toggle::<Disabled>::from(entity));
         app.world_mut().flush();
 
         assert!(app.world().get::<Pin>(entity).is_some());
         assert!(app.world().get::<Collapsed>(entity).is_some());
         assert!(app.world().get::<Disabled>(entity).is_some());
 
-        app.world_mut().trigger(Toggle::<Pin>::new(entity));
-        app.world_mut().trigger(Toggle::<Collapsed>::new(entity));
-        app.world_mut().trigger(Toggle::<Disabled>::new(entity));
+        app.world_mut().trigger(Toggle::<Pin>::from(entity));
+        app.world_mut().trigger(Toggle::<Collapsed>::from(entity));
+        app.world_mut().trigger(Toggle::<Disabled>::from(entity));
         app.world_mut().flush();
 
         assert!(app.world().get::<Pin>(entity).is_none());
@@ -107,7 +107,7 @@ mod tests {
         let entity = app.world_mut().spawn_empty().id();
         app.world_mut().despawn(entity);
 
-        app.world_mut().trigger(Toggle::<Disabled>::new(entity));
+        app.world_mut().trigger(Toggle::<Disabled>::from(entity));
         app.world_mut().flush();
 
         assert!(

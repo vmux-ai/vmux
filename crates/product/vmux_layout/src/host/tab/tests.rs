@@ -290,7 +290,7 @@ fn build_main_and_tab(app: &mut App, startup_url: &str) -> Entity {
             name: "Tab 1".into(),
             startup_dir: None,
         },
-        LastActivatedAt::now(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
         ChildOf(space),
     ));
     main
@@ -584,7 +584,7 @@ fn tabs_close_event_emits_tab_closed() {
                 name: "Tab 1".into(),
                 startup_dir: None,
             },
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(main),
         ))
         .id();

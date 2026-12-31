@@ -75,10 +75,6 @@ impl Default for ShutdownTimeout {
 
 impl ShutdownTimeout {
     pub const DEFAULT: Duration = Duration::from_secs(3);
-
-    pub const fn new(duration: Duration) -> Self {
-        Self(duration)
-    }
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -88,22 +84,20 @@ pub struct ShutdownRequest {
 
 impl Default for ShutdownRequest {
     fn default() -> Self {
-        Self::success()
-    }
-}
-
-impl ShutdownRequest {
-    pub const fn new(exit: AppExit) -> Self {
-        Self { exit }
-    }
-
-    pub const fn success() -> Self {
         Self {
             exit: AppExit::Success,
         }
     }
+}
 
-    pub const fn error(code: NonZero<u8>) -> Self {
+impl From<AppExit> for ShutdownRequest {
+    fn from(exit: AppExit) -> Self {
+        Self { exit }
+    }
+}
+
+impl From<NonZero<u8>> for ShutdownRequest {
+    fn from(code: NonZero<u8>) -> Self {
         Self {
             exit: AppExit::Error(code),
         }
@@ -140,7 +134,7 @@ mod tests {
     fn shutdown_plugin_is_idempotent_and_preserves_custom_timeout() {
         let mut app = App::new();
         let timeout = Duration::from_millis(250);
-        app.insert_resource(ShutdownTimeout::new(timeout))
+        app.insert_resource(ShutdownTimeout(timeout))
             .add_plugins((ShutdownPlugin, ShutdownPlugin));
         assert_eq!(app.world().resource::<ShutdownTimeout>().0, timeout);
         assert_eq!(
@@ -156,8 +150,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(ShutdownPlugin);
         let code = NonZero::new(7).unwrap();
-        app.world_mut().write_message(ShutdownRequest::error(code));
-        app.world_mut().write_message(ShutdownRequest::success());
+        app.world_mut().write_message(ShutdownRequest::from(code));
+        app.world_mut().write_message(ShutdownRequest::default());
         app.update();
 
         let state = app.world().resource::<ShutdownState>();

@@ -114,7 +114,8 @@ fn scan(
         }
         let Some(generation) = generation.0.checked_add(1) else {
             commands.entity(source).insert(CatalogCapability::Failed);
-            if let Ok(error) = vmux_ecs::OperationError::new("native catalog generation exhausted")
+            if let Ok(error) =
+                vmux_ecs::OperationError::try_from("native catalog generation exhausted")
             {
                 commands.entity(source).insert(error);
             }

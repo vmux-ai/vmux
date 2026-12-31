@@ -302,7 +302,7 @@ fn ensure_bootstrap(
             },
         ));
         if is_active {
-            space.insert((Active, LastActivatedAt::now()));
+            space.insert((Active, LastActivatedAt(vmux_ecs::UnixMillis::now().0)));
         } else {
             space.insert(LastActivatedAt(0));
         }

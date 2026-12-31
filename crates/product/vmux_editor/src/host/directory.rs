@@ -238,11 +238,12 @@ impl From<DirectoryPath<'_>> for PathBuf {
 mod tests {
     use super::*;
     use std::fs;
+    use std::sync::atomic::Ordering;
     use std::thread;
     use std::time::{Duration, Instant};
     use vmux_cef::prelude::Browsers;
     use vmux_contract::event::FileUiState;
-    use vmux_ecs::{AsyncTask, TaskOutcome, TaskToken};
+    use vmux_ecs::{AsyncTask, TaskOutcome, TaskState, TaskToken};
 
     struct BreadcrumbFixture {
         app: App,
@@ -394,7 +395,7 @@ mod tests {
         let previous = fixture.request(&first);
         fixture.request(&latest);
         let state = fixture.wait(&latest);
-        assert!(previous.is_canceled());
+        assert_eq!(previous.state.load(Ordering::Acquire), TaskState::CANCELED);
         let names = state
             .entries
             .iter()
@@ -424,7 +425,7 @@ mod tests {
         for _ in 0..3 {
             fixture.app.update();
         }
-        assert!(token.is_canceled());
+        assert_eq!(token.state.load(Ordering::Acquire), TaskState::CANCELED);
         assert!(
             fixture
                 .app

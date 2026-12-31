@@ -109,7 +109,7 @@ fn place_pane_with_url(app: &mut App, parent: Entity, seq: u64, size: Vec2, url:
             Pane,
             SpawnSeq(seq),
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(parent),
             ComputedNode::from_origin(size),
         ))
@@ -118,7 +118,7 @@ fn place_pane_with_url(app: &mut App, parent: Entity, seq: u64, size: Vec2, url:
         .world_mut()
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(pane),
         ))
         .id();

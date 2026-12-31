@@ -14,7 +14,7 @@ fn auto_first_file_splits_terminal_when_terminal_is_newer() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -83,7 +83,7 @@ fn auto_browser_open_after_files_becomes_anchor_for_terminal() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -156,7 +156,7 @@ fn auto_file_after_terminal_stacks_in_existing_file_bucket() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -227,7 +227,7 @@ fn auto_duplicate_url_reuses_pending_open_in_same_batch() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -271,7 +271,7 @@ fn auto_duplicate_url_reuses_pending_page_open_task() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -342,7 +342,7 @@ fn direction_batched_new_type_uses_split_target_size() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -411,7 +411,7 @@ fn auto_new_type_splits_anchor() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -449,7 +449,7 @@ fn auto_reuse_focuses_existing_url_without_new_stack() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -496,7 +496,7 @@ fn auto_reuse_focuses_existing_file_with_different_fragment() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -544,7 +544,7 @@ fn auto_reuse_file_with_different_fragment_navigates_existing_stack() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -592,7 +592,7 @@ fn explicit_direction_reuse_focuses_existing_file_with_different_fragment() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();

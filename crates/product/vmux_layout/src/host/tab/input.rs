@@ -130,7 +130,9 @@ fn request_activate(
     else {
         return;
     };
-    commands.entity(target).insert(LastActivatedAt::now());
+    commands
+        .entity(target)
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
 }
 
 fn request_reorder(

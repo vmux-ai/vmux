@@ -153,13 +153,13 @@ impl UiStateProjection<TerminalUiStatePatch> for TerminalUiState {
         }
         if let Some(viewport) = patch.viewport {
             let first = viewport.first_row;
-            let overscan = Overscan::new(
+            let overscan = Overscan::from((
                 viewport.rows,
                 TERMINAL_OVERSCAN_K,
                 OVERSCAN_FLOOR,
                 OVERSCAN_CAP,
-            )
-            .rows();
+            ))
+            .0;
             let keep_hi = (first + viewport.rows as u32 + overscan * 2 + 2)
                 .min(viewport.total_rows.saturating_sub(1));
             if viewport.full {

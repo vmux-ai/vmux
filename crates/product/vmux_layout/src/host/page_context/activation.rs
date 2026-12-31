@@ -314,7 +314,7 @@ fn finish_selection(
             .insert(state)
             .remove::<(ProjectActivation, ResolutionProgress)>();
         if let Err(error) = &result
-            && let Ok(error) = OperationError::new(error.clone())
+            && let Ok(error) = OperationError::try_from(error.clone())
         {
             commands.entity(operation).insert(error);
         }

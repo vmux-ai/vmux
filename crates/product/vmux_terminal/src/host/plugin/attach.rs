@@ -277,7 +277,7 @@ pub(crate) mod test_placement {
                 new_pane
             };
             let activation = if intent.focus {
-                vmux_ecs::LastActivatedAt::now()
+                vmux_ecs::LastActivatedAt(vmux_ecs::UnixMillis::now().0)
             } else {
                 vmux_ecs::LastActivatedAt(0)
             };

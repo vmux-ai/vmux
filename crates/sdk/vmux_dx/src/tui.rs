@@ -356,7 +356,7 @@ fn finish_prompt(
                     allowed_targets: Some(decision.targets.clone()),
                 },
                 OperationState::Pending,
-                CreatedAt::now(),
+                CreatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(decision.root),
                 Attempt(1),
             ));

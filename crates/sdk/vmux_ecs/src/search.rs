@@ -84,12 +84,12 @@ pub struct Request<M: Send + Sync + 'static> {
     #[event_target]
     pub target: Entity,
     pub query: String,
-    force: bool,
+    pub force: bool,
     marker: PhantomData<fn() -> M>,
 }
 
-impl<M: Send + Sync + 'static> Request<M> {
-    pub fn new(target: Entity, query: String) -> Self {
+impl<M: Send + Sync + 'static> From<(Entity, String)> for Request<M> {
+    fn from((target, query): (Entity, String)) -> Self {
         Self {
             target,
             query,
@@ -97,12 +97,14 @@ impl<M: Send + Sync + 'static> Request<M> {
             marker: PhantomData,
         }
     }
+}
 
-    pub fn forced(target: Entity, query: String) -> Self {
+impl<M: Send + Sync + 'static> From<(Entity, String, bool)> for Request<M> {
+    fn from((target, query, force): (Entity, String, bool)) -> Self {
         Self {
             target,
             query,
-            force: true,
+            force,
             marker: PhantomData,
         }
     }
@@ -115,8 +117,8 @@ pub struct Cancel<M: Send + Sync + 'static> {
     marker: PhantomData<fn() -> M>,
 }
 
-impl<M: Send + Sync + 'static> Cancel<M> {
-    pub fn new(target: Entity) -> Self {
+impl<M: Send + Sync + 'static> From<Entity> for Cancel<M> {
+    fn from(target: Entity) -> Self {
         Self {
             target,
             marker: PhantomData,
@@ -296,9 +298,9 @@ mod tests {
             .id();
 
         app.world_mut()
-            .trigger(Request::<Catalog>::new(target, "old".to_string()));
+            .trigger(Request::<Catalog>::from((target, "old".to_string())));
         app.world_mut()
-            .trigger(Request::<Catalog>::new(target, "latest".to_string()));
+            .trigger(Request::<Catalog>::from((target, "latest".to_string())));
         app.update();
 
         let pending = app.world().get::<Pending<Catalog>>(target).unwrap();
@@ -320,9 +322,9 @@ mod tests {
             .id();
 
         app.world_mut()
-            .trigger(Request::<Catalog>::new(target, "same".to_string()));
+            .trigger(Request::<Catalog>::from((target, "same".to_string())));
         app.world_mut()
-            .trigger(Request::<Catalog>::new(target, "same".to_string()));
+            .trigger(Request::<Catalog>::from((target, "same".to_string())));
         app.update();
 
         assert_eq!(app.world().get::<Captured>(target).unwrap().0.len(), 1);
@@ -342,8 +344,8 @@ mod tests {
             .id();
 
         app.world_mut()
-            .trigger(Request::<Catalog>::new(target, "query".to_string()));
-        app.world_mut().trigger(Cancel::<Catalog>::new(target));
+            .trigger(Request::<Catalog>::from((target, "query".to_string())));
+        app.world_mut().trigger(Cancel::<Catalog>::from(target));
         app.update();
 
         assert!(app.world().get::<Captured>(target).unwrap().0.is_empty());
@@ -368,7 +370,7 @@ mod tests {
         assert_eq!(counter.0.load(Ordering::Relaxed), 0);
 
         app.world_mut()
-            .trigger(Request::<Catalog>::new(target, "query".to_string()));
+            .trigger(Request::<Catalog>::from((target, "query".to_string())));
         app.update();
         app.update();
         assert_eq!(counter.0.load(Ordering::Relaxed), 0);

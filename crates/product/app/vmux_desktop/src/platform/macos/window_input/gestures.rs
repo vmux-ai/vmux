@@ -80,7 +80,7 @@ fn gestures(
                 w.resize.active = false;
                 w.clicks.0 = None;
                 w.native_drag.0 = None;
-                w.capture.claim.clear();
+                w.capture.claim = Default::default();
                 w.gesture.live_resize = false;
             }
             WindowInputKind::LiveResizeStart => w.gesture.live_resize = true,
@@ -90,7 +90,7 @@ fn gestures(
                 if let Ok(started) = WindowResizeDrag::try_from(input) {
                     *w.resize = started;
                     w.clicks.0 = None;
-                    w.capture.claim.claim(input.window, MouseButton::Left);
+                    w.capture.claim = (w.capture.claim, input.window, MouseButton::Left).into();
                     w.capture.consumed.extend(token);
                     w.gesture.live_resize = true;
                     continue;
@@ -117,7 +117,7 @@ fn gestures(
                 let kind = WindowTitlebarGesture::from((count, input.preference.as_deref()));
                 let frame = (kind == WindowTitlebarGesture::Zoom)
                     .then(|| WindowFrame::from((input.frame, input.screen, &mut w.zoom.0)));
-                w.capture.claim.claim(input.window, MouseButton::Left);
+                w.capture.claim = (w.capture.claim, input.window, MouseButton::Left).into();
                 w.capture.consumed.extend(token);
                 if kind == WindowTitlebarGesture::Drag {
                     w.native_drag.0 = Some(input.token);
@@ -145,7 +145,7 @@ fn gestures(
                     ));
                     if up {
                         w.resize.active = false;
-                        w.capture.claim.release(MouseButton::Left);
+                        w.capture.claim = (w.capture.claim, MouseButton::Left).into();
                         w.gesture.live_resize = false;
                     }
                     w.capture.consumed.extend(token);
@@ -158,7 +158,7 @@ fn gestures(
                 } else if w.capture.claim.owner == Some(input.window) {
                     w.capture.consumed.extend(token);
                     if up {
-                        w.capture.claim.release(MouseButton::Left);
+                        w.capture.claim = (w.capture.claim, MouseButton::Left).into();
                     }
                 }
             }
@@ -182,9 +182,9 @@ fn finish(
         if native_drag.0 != Some(event.token) {
             continue;
         }
-        capture.claim.release(MouseButton::Left);
+        capture.claim = (capture.claim, MouseButton::Left).into();
         native_drag.0 = None;
-        let mut input = vmux_input::PointerInput::buttons(event.window, event.buttons);
+        let mut input = vmux_input::PointerInput::from((event.window, event.buttons));
         input.native_token = event.token;
         let transition = PointerTransition::from((*pointer, input));
         *pointer = transition.state;

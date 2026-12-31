@@ -643,10 +643,10 @@ fn search_debounce_starts_filesystem_path_completion_and_wakes_loop() {
         .insert(State::<PathSearch>::default());
     app.update();
 
-    app.world_mut().trigger(Request::<PathSearch>::new(
+    app.world_mut().trigger(Request::<PathSearch>::from((
         surface,
         format!("{}/", root.path().display()),
-    ));
+    )));
     app.world_mut().flush();
     thread::sleep(Duration::from_millis(5));
     let _ = wakes.try_iter().count();

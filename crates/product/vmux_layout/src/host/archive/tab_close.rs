@@ -299,11 +299,13 @@ fn schedule_siblings(
                         current = transition.outgoing;
                     }
                     commands.entity(next).insert((
-                        LastActivatedAt::now(),
+                        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                         Transition::from((visible, tab, pending)),
                     ));
                 } else {
-                    commands.entity(next).insert(LastActivatedAt::now());
+                    commands
+                        .entity(next)
+                        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
                 }
             }
         }

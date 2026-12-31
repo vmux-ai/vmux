@@ -299,7 +299,7 @@ mod tests {
         }
         app.world_mut()
             .entity_mut(views[0])
-            .insert(vmux_ecs::Dirty::<LspChangeElapsed>::new());
+            .insert(vmux_ecs::Dirty::<LspChangeElapsed>::default());
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(Duration::from_millis(100));
@@ -313,7 +313,7 @@ mod tests {
         );
         app.world_mut()
             .entity_mut(views[1])
-            .insert(vmux_ecs::Dirty::<LspChangeElapsed>::new());
+            .insert(vmux_ecs::Dirty::<LspChangeElapsed>::default());
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(Duration::from_millis(50));

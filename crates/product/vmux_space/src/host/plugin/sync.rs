@@ -108,7 +108,7 @@ fn activate_synced(
     }
     commands
         .entity(event.target)
-        .insert((Active, LastActivatedAt::now()));
+        .insert((Active, LastActivatedAt(vmux_ecs::UnixMillis::now().0)));
     if !tabs.iter().any(|parent| parent.parent() == event.target)
         && let Some(window) = hierarchy.get(event.main)
     {

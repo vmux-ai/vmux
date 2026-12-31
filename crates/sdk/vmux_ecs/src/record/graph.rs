@@ -6,12 +6,14 @@ use super::Record;
 
 pub struct Graph(pub Vec<Record>);
 
-impl Graph {
-    pub(super) fn validate(&self) -> Result<(), String> {
+impl TryFrom<&Graph> for () {
+    type Error = String;
+
+    fn try_from(graph: &Graph) -> Result<Self, Self::Error> {
         let mut records = HashMap::new();
-        let scope = self.0.first().map(|record| record.scope_id);
-        for record in &self.0 {
-            if !record.is_valid()
+        let scope = graph.0.first().map(|record| record.scope_id);
+        for record in &graph.0 {
+            if !bool::from(record)
                 || Some(record.scope_id) != scope
                 || records.insert(record.id, record).is_some()
             {
@@ -20,10 +22,10 @@ impl Graph {
         }
         let mut parents = HashMap::<Uuid, usize>::new();
         let mut children = HashMap::<Uuid, Vec<Uuid>>::new();
-        for record in &self.0 {
+        for record in &graph.0 {
             parents.insert(record.id, 0);
         }
-        for record in &self.0 {
+        for record in &graph.0 {
             for relationship in &record.relationships {
                 let target = records
                     .get(&relationship.target)
@@ -58,7 +60,7 @@ impl Graph {
                 }
             }
         }
-        if visited != self.0.len() {
+        if visited != graph.0.len() {
             return Err("ownership cycle".to_string());
         }
         Ok(())

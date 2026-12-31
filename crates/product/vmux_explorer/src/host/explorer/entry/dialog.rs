@@ -91,7 +91,7 @@ fn open_file_prompt(
                 name: String::new(),
             },
             TextDraft::default(),
-            Dirty::<PromptTarget>::new(),
+            Dirty::<PromptTarget>::default(),
         ));
 }
 
@@ -150,7 +150,7 @@ fn open_directory_prompt(
                 name: String::new(),
             },
             TextDraft::default(),
-            Dirty::<PromptTarget>::new(),
+            Dirty::<PromptTarget>::default(),
         ));
 }
 
@@ -174,7 +174,7 @@ fn open_rename_prompt(trigger: On<UiEvent<ExplorerRenamePromptRequest>>, mut com
                 name: request.name.clone(),
             },
             TextDraft(request.name.clone()),
-            Dirty::<PromptTarget>::new(),
+            Dirty::<PromptTarget>::default(),
         ));
 }
 
@@ -198,7 +198,7 @@ fn open_delete_prompt(trigger: On<UiEvent<ExplorerDeletePromptRequest>>, mut com
                 name: request.name.clone(),
             },
             TextDraft::default(),
-            Dirty::<PromptTarget>::new(),
+            Dirty::<PromptTarget>::default(),
         ));
 }
 
@@ -215,7 +215,9 @@ fn update_draft(
         return;
     }
     draft.0.clone_from(&trigger.event().payload.draft);
-    commands.entity(entity).insert(Dirty::<PromptTarget>::new());
+    commands
+        .entity(entity)
+        .insert(Dirty::<PromptTarget>::default());
 }
 
 fn submit_prompt(
@@ -273,7 +275,7 @@ fn submit_prompt(
             PromptTarget,
             TextDraft,
         )>()
-        .insert(Dirty::<PromptTarget>::new());
+        .insert(Dirty::<PromptTarget>::default());
 }
 
 fn dismiss_prompt(trigger: On<UiEvent<ExplorerPromptDismissRequest>>, mut commands: Commands) {
@@ -287,7 +289,7 @@ fn dismiss_prompt(trigger: On<UiEvent<ExplorerPromptDismissRequest>>, mut comman
             PromptTarget,
             TextDraft,
         )>()
-        .insert(Dirty::<PromptTarget>::new());
+        .insert(Dirty::<PromptTarget>::default());
 }
 
 fn clear_prompt(
@@ -305,7 +307,7 @@ fn clear_prompt(
                 PromptTarget,
                 TextDraft,
             )>()
-            .insert(Dirty::<PromptTarget>::new());
+            .insert(Dirty::<PromptTarget>::default());
     }
 }
 

@@ -510,7 +510,7 @@ fn accept(
             Accepted,
             operation.running(),
             Name::new(row.invocation.command.clone()),
-            CreatedAt::now(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
             Cwd(row.checkout.root.clone()),
             row.checkout.clone(),
             storage,

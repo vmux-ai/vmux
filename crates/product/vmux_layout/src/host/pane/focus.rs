@@ -11,7 +11,7 @@ use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::input::PointerState;
-use vmux_ecs::{KeyboardOwner, LastActivatedAt, LastActivatedAtOps, PointerSet};
+use vmux_ecs::{KeyboardOwner, LastActivatedAt, PointerSet};
 use vmux_flex::prelude::*;
 
 use super::resize::PointerResizeSet;
@@ -177,17 +177,17 @@ fn select(
                 .iter()
                 .map(|(_, gap)| *gap)
                 .fold(f32::INFINITY, f32::min);
-            let Some(target) = LastActivatedAtOps::latest(
-                candidates
-                    .iter()
-                    .filter(|(_, gap)| *gap <= min_gap + 1.0)
-                    .filter_map(|&(entity, _)| {
-                        pane_nodes
-                            .get(entity)
-                            .ok()
-                            .and_then(|(e, _, at)| at.map(|at| (e, *at)))
-                    }),
-            )
+            let Some(target) = (candidates
+                .iter()
+                .filter(|(_, gap)| *gap <= min_gap + 1.0)
+                .filter_map(|&(entity, _)| {
+                    pane_nodes
+                        .get(entity)
+                        .ok()
+                        .and_then(|(e, _, at)| at.map(|at| (e, *at)))
+                }))
+            .max_by_key(|(_, activated_at)| activated_at.0)
+            .map(|(entity, _)| entity)
             .or_else(|| pane_hierarchy.sibling(current, pane_dir)) else {
                 continue;
             };

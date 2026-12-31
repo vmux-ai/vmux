@@ -146,34 +146,34 @@ pub struct PointerClaim {
     pub buttons: PointerButtons,
 }
 
-impl PointerClaim {
-    pub fn claim(&mut self, owner: Entity, button: MouseButton) {
-        if self.owner != Some(owner) {
-            self.clear();
+impl From<(PointerClaim, Entity, MouseButton)> for PointerClaim {
+    fn from((mut claim, owner, button): (PointerClaim, Entity, MouseButton)) -> Self {
+        if claim.owner != Some(owner) {
+            claim = Self::default();
         }
-        self.owner = Some(owner);
-        self.set_button(button, true);
-    }
-
-    pub fn release(&mut self, button: MouseButton) {
-        self.set_button(button, false);
-        if !self.buttons.left && !self.buttons.right && !self.buttons.middle {
-            self.owner = None;
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.owner = None;
-        self.buttons = PointerButtons::default();
-    }
-
-    fn set_button(&mut self, button: MouseButton, pressed: bool) {
+        claim.owner = Some(owner);
         match button {
-            MouseButton::Left => self.buttons.left = pressed,
-            MouseButton::Right => self.buttons.right = pressed,
-            MouseButton::Middle => self.buttons.middle = pressed,
+            MouseButton::Left => claim.buttons.left = true,
+            MouseButton::Right => claim.buttons.right = true,
+            MouseButton::Middle => claim.buttons.middle = true,
             _ => {}
         }
+        claim
+    }
+}
+
+impl From<(PointerClaim, MouseButton)> for PointerClaim {
+    fn from((mut claim, button): (PointerClaim, MouseButton)) -> Self {
+        match button {
+            MouseButton::Left => claim.buttons.left = false,
+            MouseButton::Right => claim.buttons.right = false,
+            MouseButton::Middle => claim.buttons.middle = false,
+            _ => {}
+        }
+        if !claim.buttons.left && !claim.buttons.right && !claim.buttons.middle {
+            claim.owner = None;
+        }
+        claim
     }
 }
 
@@ -196,13 +196,8 @@ pub struct PointerInput {
     pub modifiers: Option<KeyModifiers>,
 }
 
-impl PointerInput {
-    pub fn sample(
-        window: Entity,
-        position_px: Vec2,
-        buttons: PointerButtons,
-        motion: bool,
-    ) -> Self {
+impl From<(Entity, Vec2, PointerButtons, bool)> for PointerInput {
+    fn from((window, position_px, buttons, motion): (Entity, Vec2, PointerButtons, bool)) -> Self {
         Self {
             native_token: 0,
             window,
@@ -213,8 +208,10 @@ impl PointerInput {
             modifiers: None,
         }
     }
+}
 
-    pub fn buttons(window: Entity, buttons: PointerButtons) -> Self {
+impl From<(Entity, PointerButtons)> for PointerInput {
+    fn from((window, buttons): (Entity, PointerButtons)) -> Self {
         Self {
             native_token: 0,
             window,
@@ -225,11 +222,13 @@ impl PointerInput {
             modifiers: None,
         }
     }
+}
 
-    pub fn cancel(window: Entity) -> Self {
+impl From<Entity> for PointerInput {
+    fn from(window: Entity) -> Self {
         Self {
             cancelled: true,
-            ..Self::buttons(window, PointerButtons::default())
+            ..Self::from((window, PointerButtons::default()))
         }
     }
 }

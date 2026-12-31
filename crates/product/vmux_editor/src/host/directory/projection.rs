@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::task::Waker;
 use vmux_cef::prelude::Browsers;
 
@@ -10,7 +11,8 @@ use vmux_contract::event::{
 };
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
-    AsyncTask, TaskApply, TaskOutcome, TaskPlugin, TaskSet, TaskToken, TaskWaker, UiEvent,
+    AsyncTask, TaskApply, TaskOutcome, TaskPlugin, TaskSet, TaskState, TaskToken, TaskWaker,
+    UiEvent,
 };
 
 use super::{
@@ -156,8 +158,8 @@ fn breadcrumb(
         }
     });
     commands.entity(entity).insert((
-        AsyncTask::new(task),
-        TaskWaker::new((wake.as_deref()).map_or_else(
+        AsyncTask::from(task),
+        TaskWaker::from((wake.as_deref()).map_or_else(
             || Waker::noop().clone(),
             |wake: &vmux_ecs::JobWake| wake.0.clone(),
         )),
@@ -168,7 +170,12 @@ fn breadcrumb(
 fn cancel_breadcrumbs(tasks: Populated<(&FileView, &BreadcrumbPath, &TaskToken)>) {
     for (view, requested, token) in &tasks {
         if !view.path.starts_with(&requested.0) {
-            token.cancel();
+            let _ = token.state.compare_exchange(
+                TaskState::ACTIVE,
+                TaskState::CANCELED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
         }
     }
 }
@@ -193,11 +200,11 @@ fn finish_breadcrumb(
                 pending: false,
             },
         };
-        commands.queue(TaskApply::for_result(
+        commands.queue(TaskApply::from((
             entity,
-            &completion,
+            &*completion,
             BreadcrumbReady { entity, state },
-        ));
+        )));
     }
 }
 

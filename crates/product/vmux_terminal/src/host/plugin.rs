@@ -15,7 +15,7 @@ use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::page::{PaneFontZoomRequest, PaneRestartRequest};
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalSpawnRequest;
-use vmux_ecs::host_spawn::HostSpawnRoute;
+use vmux_ecs::host_spawn::{HostSpawnRoute, HostSpawnRouteKind};
 use vmux_ecs::page::PageManifestPlugin;
 use vmux_manifest::command::CommandMessagePlugin;
 use vmux_transport::ServiceRequest;
@@ -64,8 +64,10 @@ impl Plugin for TerminalPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::TerminalPage::plugin());
         app.add_plugins(
-            PageManifestPlugin::new(Self::manifest())
-                .route(HostSpawnRoute::page("vmux://terminal/")),
+            PageManifestPlugin::new(Self::manifest()).route(HostSpawnRoute {
+                kind: HostSpawnRouteKind::Page,
+                target: "vmux://terminal/",
+            }),
         )
         .add_message::<ServiceRequest>()
         .add_message::<super::command::TerminalCloseRequest>()

@@ -49,7 +49,7 @@ fn on_incoming(
         trace.events.lock().unwrap().push("channel");
     }
     if trace.ready && !trace.received.is_empty() {
-        shutdown.write(ShutdownRequest::success());
+        shutdown.write(ShutdownRequest::default());
     }
 }
 

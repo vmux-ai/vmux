@@ -282,15 +282,26 @@ fn focused_stack_not_rewritten_when_focus_is_stable() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(pane)))
+        .spawn((
+            Stack::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(pane),
+        ))
         .id();
 
     app.update();

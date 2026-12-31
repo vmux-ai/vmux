@@ -76,13 +76,17 @@ fn self_stack_is_marked_is_self() {
         .id();
     let leaf = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let stack = app
         .world_mut()
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(leaf),
         ))
         .id();
@@ -113,13 +117,17 @@ fn terminal_url_classifies_tab_as_terminal() {
         .id();
     let leaf = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let stack = app
         .world_mut()
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(leaf),
         ))
         .id();
@@ -151,13 +159,17 @@ fn browser_url_classifies_tab_as_browser() {
         .id();
     let leaf = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let stack = app
         .world_mut()
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(leaf),
         ))
         .id();
@@ -319,13 +331,17 @@ fn favicon_url_propagated_from_page_metadata() {
         .id();
     let leaf = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let stack = app
         .world_mut()
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(leaf),
         ))
         .id();

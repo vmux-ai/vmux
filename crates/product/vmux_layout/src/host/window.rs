@@ -423,9 +423,9 @@ fn spawn(
             .as_deref()
             .and_then(|d| d.canonicalize().ok().filter(|p| p.is_dir()))
             .and_then(|d| d.to_str().map(str::to_string));
-        let now = CreatedAt::now();
+        let now = CreatedAt(vmux_ecs::UnixMillis::now().0);
         let activated = if request.focus {
-            LastActivatedAt::now()
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0)
         } else {
             LastActivatedAt(0)
         };

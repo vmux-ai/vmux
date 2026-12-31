@@ -55,29 +55,6 @@ pub struct Progress {
     pub label: Option<String>,
 }
 
-impl Progress {
-    pub const fn new(completed: u64, total: Option<u64>) -> Self {
-        Self {
-            completed,
-            total,
-            label: None,
-        }
-    }
-
-    pub const fn indeterminate() -> Self {
-        Self {
-            completed: 0,
-            total: None,
-            label: None,
-        }
-    }
-
-    pub fn with_label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-}
-
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 #[component(storage = "SparseSet", on_insert = on_retired)]
 pub struct Retired;

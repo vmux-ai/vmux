@@ -58,10 +58,11 @@ impl Command for SplitPane {
             before: self.before,
         };
         if self.split {
-            let activity = self
-                .focus
-                .then(LastActivatedAt::now)
-                .unwrap_or(LastActivatedAt(0));
+            let activity = if self.focus {
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0)
+            } else {
+                LastActivatedAt(0)
+            };
             if let Ok(mut target) = world.get_entity_mut(self.target) {
                 target.insert((PaneBundle::default(), activity, entrance));
                 if !self.before {
@@ -76,7 +77,7 @@ impl Command for SplitPane {
             TouchPane(self.target).apply(world);
             return;
         }
-        let now = LastActivatedAt::now().0;
+        let now = LastActivatedAt(vmux_ecs::UnixMillis::now().0).0;
         let (existing_activity, new_activity) = if self.focus {
             (LastActivatedAt(now.saturating_sub(1)), LastActivatedAt(now))
         } else {
@@ -130,7 +131,7 @@ impl Command for FinishOpen {
 
     fn apply(self, world: &mut World) {
         if let Some((stack, pane, tab)) = self.focus {
-            let now = LastActivatedAt::now();
+            let now = LastActivatedAt(vmux_ecs::UnixMillis::now().0);
             for entity in [Some(stack), Some(pane), tab].into_iter().flatten() {
                 if let Ok(mut target) = world.get_entity_mut(entity) {
                     target.insert(now);
@@ -167,9 +168,11 @@ impl Command for RouteOpen {
         if let Some((pane, focus)) = self.new_stack
             && let Ok(mut target) = world.get_entity_mut(self.stack)
         {
-            let activity = focus
-                .then(LastActivatedAt::now)
-                .unwrap_or(LastActivatedAt(0));
+            let activity = if focus {
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0)
+            } else {
+                LastActivatedAt(0)
+            };
             let url = self
                 .request
                 .as_ref()
@@ -183,7 +186,7 @@ impl Command for RouteOpen {
                 });
         }
         if let Some((pane, tab)) = self.focus {
-            let now = LastActivatedAt::now();
+            let now = LastActivatedAt(vmux_ecs::UnixMillis::now().0);
             for entity in [Some(self.stack), Some(pane), tab].into_iter().flatten() {
                 if let Ok(mut target) = world.get_entity_mut(entity) {
                     target.insert(now);

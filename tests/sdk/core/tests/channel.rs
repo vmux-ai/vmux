@@ -95,7 +95,7 @@ fn consumer_uses_message_spawn_and_entity_channels_through_job_wake() {
     notes.send(NoteEvent("first".into())).unwrap();
     notes.send(NoteEvent("second".into())).unwrap();
     assert_eq!(
-        notes.send(NoteEvent("overflow".into())).unwrap_err().kind(),
+        notes.send(NoteEvent("overflow".into())).unwrap_err().kind,
         ChannelSendErrorKind::Full
     );
     orders.send(WorkOrder(42)).unwrap();

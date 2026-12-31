@@ -236,7 +236,7 @@ fn completed_write_keeps_its_identity_when_the_path_becomes_a_symlink() {
     let identity = written.canonicalize().unwrap();
     let mut app = App::new();
     app.add_plugins(FileWatchPlugin);
-    let request = SuppressWatchPath::new(&written);
+    let request = SuppressWatchPath::from(&written);
     fs::remove_file(&written).unwrap();
     symlink(&target, &written).unwrap();
     app.world_mut().write_message(request);
@@ -261,10 +261,13 @@ fn out_of_order_writes_reuse_a_recent_receipt_until_it_expires() {
         .add_plugins(FileWatchPlugin);
     for text in ["first", "latest"] {
         fs::write(&path, text).unwrap();
-        app.world_mut().write_message(SuppressWatchPath::new(&path));
+        app.world_mut()
+            .write_message(SuppressWatchPath::from(&path));
     }
-    app.world_mut()
-        .write_message(SuppressWatchPath::new(&path).with_ttl(Duration::from_millis(100)));
+    app.world_mut().write_message(SuppressWatchPath {
+        ttl: Duration::from_millis(100),
+        ..SuppressWatchPath::from(&path)
+    });
     app.update();
     let receipts: Vec<_> = app
         .world_mut()

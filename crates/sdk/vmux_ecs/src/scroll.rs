@@ -6,86 +6,72 @@ pub const EDGE_TRIGGER_K: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollWindow {
-    total_lines: u32,
-    top_line: u32,
-    rows: u32,
+    pub total_lines: u32,
+    pub top_line: u32,
+    pub rows: u32,
 }
 
-impl ScrollWindow {
-    pub fn new(total_lines: u32, top_line: u32, rows: impl Into<u32>) -> Self {
+impl From<(u32, u32, u32)> for ScrollWindow {
+    fn from((total_lines, top_line, rows): (u32, u32, u32)) -> Self {
         Self {
             total_lines,
             top_line,
-            rows: rows.into(),
+            rows,
         }
     }
+}
 
-    pub fn top(self) -> u32 {
-        self.top_line
-            .min(self.total_lines.saturating_sub(self.rows))
+impl From<(u32, u32, u16)> for ScrollWindow {
+    fn from((total_lines, top_line, rows): (u32, u32, u16)) -> Self {
+        Self {
+            total_lines,
+            top_line,
+            rows: u32::from(rows),
+        }
     }
+}
 
-    pub fn range(self) -> (u32, u32) {
-        let first = self.top();
-        let end = first.saturating_add(self.rows).min(self.total_lines);
-        (first, end)
-    }
-
-    pub fn needs_refetch(self, loaded_first: u32, loaded_len: u32, trigger: u32) -> bool {
-        let loaded_end = loaded_first.saturating_add(loaded_len);
-        let near_top = self.top_line < loaded_first.saturating_add(trigger);
-        let near_bottom = self
+impl From<ScrollWindow> for (u32, u32) {
+    fn from(window: ScrollWindow) -> Self {
+        let first = window
             .top_line
-            .saturating_add(self.rows)
-            .saturating_add(trigger)
-            > loaded_end;
-        near_top || near_bottom
+            .min(window.total_lines.saturating_sub(window.rows));
+        let end = first.saturating_add(window.rows).min(window.total_lines);
+        (first, end)
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ViewportRows(u16);
+pub struct ViewportRows(pub u16);
 
-impl ViewportRows {
-    pub fn from_pixels(character_height: f32, viewport_height: f32) -> Self {
+impl From<(f32, f32)> for ViewportRows {
+    fn from((character_height, viewport_height): (f32, f32)) -> Self {
         if character_height <= 0.0 || viewport_height <= 0.0 {
             return Self(0);
         }
         Self((viewport_height / character_height).floor() as u16)
     }
-
-    pub fn get(self) -> u16 {
-        self.0
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Overscan(u32);
+pub struct Overscan(pub u32);
 
-impl Overscan {
-    pub fn new(visible: u16, factor: f32, floor: u32, cap: u32) -> Self {
+impl From<(u16, f32, u32, u32)> for Overscan {
+    fn from((visible, factor, floor, cap): (u16, f32, u32, u32)) -> Self {
         let scaled = (visible as f32 * factor).ceil() as u32;
         Self(scaled.clamp(floor, cap))
-    }
-
-    pub fn rows(self) -> u32 {
-        self.0
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BottomPadding(f32);
+pub struct BottomPadding(pub f32);
 
-impl BottomPadding {
-    pub fn aligned(client_height: f32, padding: f32, character_height: f32) -> Self {
+impl From<(f32, f32, f32)> for BottomPadding {
+    fn from((client_height, padding, character_height): (f32, f32, f32)) -> Self {
         if character_height <= 0.0 {
             return Self(0.0);
         }
         Self((client_height - padding).rem_euclid(character_height))
-    }
-
-    pub fn pixels(self) -> f32 {
-        self.0
     }
 }
 
@@ -95,39 +81,76 @@ mod tests {
 
     #[test]
     fn window_clamps_at_end() {
-        assert_eq!(ScrollWindow::new(10, 8, 4_u16).range(), (6, 10));
+        assert_eq!(
+            <(u32, u32)>::from(ScrollWindow {
+                total_lines: 10,
+                top_line: 8,
+                rows: 4,
+            }),
+            (6, 10)
+        );
     }
 
     #[test]
     fn window_from_top() {
-        assert_eq!(ScrollWindow::new(10, 0, 4_u16).range(), (0, 4));
+        assert_eq!(
+            <(u32, u32)>::from(ScrollWindow {
+                total_lines: 10,
+                top_line: 0,
+                rows: 4,
+            }),
+            (0, 4)
+        );
     }
 
     #[test]
     fn window_smaller_than_viewport() {
-        assert_eq!(ScrollWindow::new(3, 0, 10_u16).range(), (0, 3));
+        assert_eq!(
+            <(u32, u32)>::from(ScrollWindow {
+                total_lines: 3,
+                top_line: 0,
+                rows: 10,
+            }),
+            (0, 3)
+        );
     }
 
     #[test]
     fn clamp_caps_at_max_scroll() {
-        assert_eq!(ScrollWindow::new(10, 99, 4_u16).top(), 6);
-        assert_eq!(ScrollWindow::new(10, 2, 4_u16).top(), 2);
-        assert_eq!(ScrollWindow::new(3, 5, 10_u16).top(), 0);
+        assert_eq!(
+            <(u32, u32)>::from(ScrollWindow {
+                total_lines: 10,
+                top_line: 99,
+                rows: 4,
+            })
+            .0,
+            6
+        );
+        assert_eq!(
+            <(u32, u32)>::from(ScrollWindow {
+                total_lines: 10,
+                top_line: 2,
+                rows: 4,
+            })
+            .0,
+            2
+        );
+        assert_eq!(
+            <(u32, u32)>::from(ScrollWindow {
+                total_lines: 3,
+                top_line: 5,
+                rows: 10,
+            })
+            .0,
+            0
+        );
     }
 
     #[test]
     fn overscan_scales_and_clamps() {
-        assert_eq!(Overscan::new(50, 2.0, 48, 512).rows(), 100);
-        assert_eq!(Overscan::new(10, 2.0, 48, 512).rows(), 48);
-        assert_eq!(Overscan::new(400, 2.0, 48, 512).rows(), 512);
-    }
-
-    #[test]
-    fn refetch_fires_near_edges_only() {
-        assert!(ScrollWindow::new(u32::MAX, 120, 50_u32).needs_refetch(100, 200, 50));
-        assert!(ScrollWindow::new(u32::MAX, 220, 50_u32).needs_refetch(100, 200, 50));
-        assert!(!ScrollWindow::new(u32::MAX, 170, 50_u32).needs_refetch(100, 200, 50));
-        assert!(ScrollWindow::new(u32::MAX, u32::MAX - 10, 50_u32).needs_refetch(0, 100, 50));
+        assert_eq!(Overscan::from((50, 2.0, 48, 512)).0, 100);
+        assert_eq!(Overscan::from((10, 2.0, 48, 512)).0, 48);
+        assert_eq!(Overscan::from((400, 2.0, 48, 512)).0, 512);
     }
 
     #[test]
@@ -140,7 +163,7 @@ mod tests {
             (1234.0, 0.0, 19.0),
         ];
         for (client_h, pad, ch) in cases {
-            let e = BottomPadding::aligned(client_h, pad, ch).pixels();
+            let e = BottomPadding::from((client_h, pad, ch)).0;
             assert!((0.0..ch).contains(&e), "e={e} out of [0,{ch})");
             let total = 200.0_f32;
             let scroll_height = total * ch + 2.0 * pad + e;
@@ -156,6 +179,6 @@ mod tests {
 
     #[test]
     fn follow_bottom_pad_zero_ch_is_safe() {
-        assert_eq!(BottomPadding::aligned(800.0, 4.0, 0.0).pixels(), 0.0);
+        assert_eq!(BottomPadding::from((800.0, 4.0, 0.0)).0, 0.0);
     }
 }

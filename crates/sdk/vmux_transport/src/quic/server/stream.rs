@@ -74,8 +74,8 @@ impl IntoFuture for AcceptTask {
                             incoming: Some(incoming),
                         }) {
                             Ok(()) => {}
-                            Err(error) if error.kind() == ChannelSendErrorKind::Full => {
-                                if let Some(incoming) = error.into_inner().incoming.take() {
+                            Err(mut error) if error.kind == ChannelSendErrorKind::Full => {
+                                if let Some(incoming) = error.value.incoming.take() {
                                     incoming.refuse();
                                 }
                             }
@@ -347,8 +347,8 @@ impl IntoFuture for StreamReader {
                 loop {
                     match self.frames.send(pending) {
                         Ok(()) => break,
-                        Err(error) if error.kind() == ChannelSendErrorKind::Full => {
-                            pending = error.into_inner();
+                        Err(error) if error.kind == ChannelSendErrorKind::Full => {
+                            pending = error.value;
                             tokio::select! {
                                 biased;
                                 _ = self.connection.closed() => {

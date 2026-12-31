@@ -140,7 +140,7 @@ impl Command for OpenStackPage {
         {
             entity.insert((
                 StackBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(pane),
             ));
         }
@@ -348,7 +348,7 @@ fn open_startup_url_if_no_stacks(
     let stack = commands
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(pane),
         ))
         .id();

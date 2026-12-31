@@ -91,14 +91,8 @@ pub enum ChannelSet {
     Drain,
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set(typed)]
 pub struct ChannelDrain(TypeId);
-
-impl ChannelDrain {
-    pub fn of<T: Send + Sync + 'static>() -> Self {
-        Self(TypeId::of::<T>())
-    }
-}
 
 pub struct ChannelSender<T: Send + Sync + 'static> {
     pub(crate) sender: RawSender<T>,

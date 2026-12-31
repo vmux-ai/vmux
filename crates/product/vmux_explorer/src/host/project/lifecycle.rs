@@ -4,7 +4,7 @@ use bevy_tasks::IoTaskPool;
 use vmux_contract::layout::space::{Space, SpaceHierarchy};
 use vmux_ecs::{
     CollectionView, JobWake, OperationCompleted, OperationState, OperationTarget,
-    OperationTargetRevision, OperationTargetRevisionOps, PageMetadata, TaskPoll, UiStateWrite,
+    OperationTargetRevision, PageMetadata, TaskPoll, UiStateWrite,
 };
 use vmux_git::RepositoryProvisionCompleted;
 use vmux_project::ProjectRoute;
@@ -173,7 +173,7 @@ fn finish_deletes(
             && pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 <&str>::try_from(ProjectRoute(&page.url))
                     .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && captured.0 == revision.value
             }) {
             Some(target.entity())
         } else {
@@ -269,7 +269,7 @@ fn start_imports(
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 <&str>::try_from(ProjectRoute(&page.url))
                     .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && captured.0 == revision.value
             }) {
                 commands
                     .entity(target.entity())
@@ -319,7 +319,7 @@ fn finish_imports(
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 <&str>::try_from(ProjectRoute(&page.url))
                     .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && captured.0 == revision.value
             }) {
                 commands
                     .entity(target.entity())
@@ -354,7 +354,7 @@ fn finish_imports(
         let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
             <&str>::try_from(ProjectRoute(&page.url))
                 .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                && captured.0 == revision.value
         });
         if current {
             match result {
@@ -411,7 +411,7 @@ fn finish_repository_operations(
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 <&str>::try_from(ProjectRoute(&page.url))
                     .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && captured.0 == revision.value
             }) {
                 commands
                     .entity(target.entity())
@@ -447,7 +447,7 @@ fn finish_repository_operations(
         let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
             <&str>::try_from(ProjectRoute(&page.url))
                 .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                && captured.0 == revision.value
         });
         if current {
             match &completed.result {
@@ -492,7 +492,7 @@ fn finish_registrations(
             && pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 <&str>::try_from(ProjectRoute(&page.url))
                     .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && captured.0 == revision.value
             })
         {
             commands.trigger(UiStateWrite::<ProjectUiState>::from_event(

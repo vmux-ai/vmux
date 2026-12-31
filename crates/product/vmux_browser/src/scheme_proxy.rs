@@ -24,7 +24,7 @@ impl Plugin for SchemeProxyPlugin {
                 Ok(request) => {
                     if let Err(error) = favicon.0.send(FaviconProxyEnvelope { request, responser })
                     {
-                        let _ = error.into_inner().responser.0.send(SchemeResponse {
+                        let _ = error.value.responser.0.send(SchemeResponse {
                             mime_type: "text/plain".to_string(),
                             status_code: 404,
                             data: Vec::new(),
@@ -47,7 +47,7 @@ impl Plugin for SchemeProxyPlugin {
                 Ok(request) => {
                     if let Err(error) = map_tile.0.send(MapTileProxyEnvelope { request, responser })
                     {
-                        let _ = error.into_inner().responser.0.send(SchemeResponse {
+                        let _ = error.value.responser.0.send(SchemeResponse {
                             mime_type: "image/png".to_string(),
                             status_code: 200,
                             data: TRANSPARENT_PNG.to_vec(),

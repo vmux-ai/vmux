@@ -269,7 +269,7 @@ fn respond_process_stack_spawn(
     };
     for request in requests.read() {
         let stack_ts = if request.activate {
-            LastActivatedAt::now()
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0)
         } else {
             LastActivatedAt(0)
         };

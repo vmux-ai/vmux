@@ -513,7 +513,11 @@ fn new_split_wraps_existing_pane_without_converting_it() {
         .id();
     let existing_pane = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let stack = app
         .world_mut()
@@ -774,7 +778,11 @@ fn new_split_preserves_submitted_children_order_with_new_pane_first() {
         .id();
     let existing_pane = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let stack = app
         .world_mut()

@@ -14,18 +14,8 @@ pub enum ChannelSendErrorKind {
 
 #[derive(PartialEq, Eq)]
 pub struct ChannelSendError<T> {
-    kind: ChannelSendErrorKind,
-    value: T,
-}
-
-impl<T> ChannelSendError<T> {
-    pub fn kind(&self) -> ChannelSendErrorKind {
-        self.kind
-    }
-
-    pub fn into_inner(self) -> T {
-        self.value
-    }
+    pub kind: ChannelSendErrorKind,
+    pub value: T,
 }
 
 impl<T> fmt::Debug for ChannelSendError<T> {

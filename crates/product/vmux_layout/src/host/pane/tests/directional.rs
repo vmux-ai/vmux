@@ -47,15 +47,26 @@ fn build_in_pane_app() -> App {
 fn build_single_pane(app: &mut App) -> (Entity, Entity, Entity) {
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let stack = app
         .world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(pane)))
+        .spawn((
+            Stack::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(pane),
+        ))
         .id();
     (tab, pane, stack)
 }

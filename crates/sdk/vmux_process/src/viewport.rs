@@ -449,12 +449,17 @@ impl<'a> From<DocumentInput<'a>> for DocumentViewport {
         let overscan = if viewport.following {
             0
         } else {
-            Overscan::new(visible, TERMINAL_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows()
+            Overscan::from((visible, TERMINAL_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP)).0
         };
         let view_top = if viewport.following {
             history
         } else {
-            ScrollWindow::new(frame.total_rows, viewport.view_top, visible).top()
+            <(u32, u32)>::from(ScrollWindow {
+                total_lines: frame.total_rows,
+                top_line: viewport.view_top,
+                rows: visible as u32,
+            })
+            .0
         };
         let first_row = view_top.saturating_sub(overscan);
         let end_row = (view_top + u32::from(visible) + overscan).min(frame.total_rows);

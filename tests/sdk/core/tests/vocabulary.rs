@@ -7,8 +7,9 @@ use vmux_app::ecs::time::TimePlugin;
 use vmux_app::ecs::{
     Busy, Collapsed, ContentDigest, Description, Disabled, Failure, FilePath, Icon, Loading,
     Operation, OperationBundle, OperationPlugin, OperationState, OperationTarget, Order,
-    OrderPlugin, Pin, PrimitivesPlugin, Progress, Ready, RenamePlugin, RenameRequest, Renamed,
-    ReorderRequest, Reordered, Retired, StatusPlugin, Toggle, TogglePlugin, Toggled, TogglesPlugin,
+    OrderPlugin, OrderPosition, Pin, PrimitivesPlugin, Progress, Ready, RenamePlugin,
+    RenameRequest, Renamed, ReorderRequest, Reordered, Retired, StatusPlugin, Toggle,
+    TogglePlugin, Toggled, TogglesPlugin,
 };
 
 #[derive(Component, Default)]
@@ -72,14 +73,19 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
         .spawn((
             Name::new("Workspace"),
             Description("Headless consumer workspace".into()),
-            Icon::new("folder"),
+            Icon::from("folder"),
             ProfileId("default".into()),
         ))
         .id();
 
-    app.world_mut().trigger(RenameRequest::new(root, "   "));
-    app.world_mut()
-        .trigger(RenameRequest::new(root, "  Notes Workspace  "));
+    app.world_mut().trigger(RenameRequest {
+        entity: root,
+        name: "   ".into(),
+    });
+    app.world_mut().trigger(RenameRequest {
+        entity: root,
+        name: "  Notes Workspace  ".into(),
+    });
     app.world_mut().flush();
 
     assert_eq!(
@@ -113,8 +119,10 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
     assert_eq!(app.world().get::<Order>(first), Some(&Order(1)));
     assert_eq!(app.world().get::<Order>(third), Some(&Order(2)));
 
-    app.world_mut()
-        .trigger(ReorderRequest::before(third, second));
+    app.world_mut().trigger(ReorderRequest {
+        entity: third,
+        position: OrderPosition::Before(second),
+    });
     app.world_mut().flush();
     assert_eq!(app.world().get::<Order>(third), Some(&Order(0)));
     assert_eq!(app.world().get::<Order>(second), Some(&Order(1)));
@@ -125,17 +133,17 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
     assert_eq!(app.world().get::<Order>(third), Some(&Order(0)));
     assert_eq!(app.world().get::<Order>(first), Some(&Order(1)));
 
-    app.world_mut().trigger(Toggle::<Pin>::new(first));
-    app.world_mut().trigger(Toggle::<Collapsed>::new(first));
-    app.world_mut().trigger(Toggle::<Disabled>::new(first));
-    app.world_mut().trigger(Toggle::<Archived>::new(first));
+    app.world_mut().trigger(Toggle::<Pin>::from(first));
+    app.world_mut().trigger(Toggle::<Collapsed>::from(first));
+    app.world_mut().trigger(Toggle::<Disabled>::from(first));
+    app.world_mut().trigger(Toggle::<Archived>::from(first));
     app.world_mut().flush();
     assert!(app.world().get::<Pin>(first).is_some());
     assert!(app.world().get::<Collapsed>(first).is_some());
     assert!(app.world().get::<Disabled>(first).is_some());
     assert!(app.world().get::<Archived>(first).is_some());
 
-    app.world_mut().trigger(Toggle::<Disabled>::new(first));
+    app.world_mut().trigger(Toggle::<Disabled>::from(first));
     app.world_mut().flush();
     assert!(app.world().get::<Disabled>(first).is_none());
 
@@ -160,15 +168,18 @@ fn status_hooks_and_resource_addressing_compose_without_host_features() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("sub/../doc.txt");
     std::fs::write(dir.path().join("doc.txt"), b"vmux").unwrap();
-    let path = FilePath::resolve(&file);
-    let digest = ContentDigest::from_file(&path).unwrap();
+    let path = FilePath::from(file.as_path());
+    let digest = ContentDigest::try_from(path.as_ref()).unwrap();
     assert_eq!(
         path.as_ref(),
         dir.path().canonicalize().unwrap().join("doc.txt")
     );
-    assert_eq!(FilePath::lexical("a/./b/../c").as_ref(), Path::new("a/c"));
-    assert_eq!(digest, ContentDigest::sha256(b"vmux"));
-    assert_eq!(ContentDigest::parse(digest.as_ref()).unwrap(), digest);
+    assert_eq!(FilePath::from("a/./b/../c").as_ref(), Path::new("a/c"));
+    assert_eq!(digest, ContentDigest::from(b"vmux".as_slice()));
+    assert_eq!(
+        digest.as_ref().parse::<ContentDigest>().unwrap(),
+        digest
+    );
 
     let document = app
         .world_mut()
@@ -177,7 +188,11 @@ fn status_hooks_and_resource_addressing_compose_without_host_features() {
             digest,
             Loading,
             Busy,
-            Progress::new(1, Some(2)).with_label("Syncing"),
+            Progress {
+                completed: 1,
+                total: Some(2),
+                label: Some("Syncing".into()),
+            },
         ))
         .id();
     app.world_mut().flush();

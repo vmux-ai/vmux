@@ -145,7 +145,7 @@ fn apply(
                             error = Some(format!("{}: {err}", document.path.as_path().display()));
                             break;
                         }
-                        commands.trigger(SuppressWatchPath::new(document.path.as_path()));
+                        commands.trigger(SuppressWatchPath::from(document.path.as_path()));
                         for row in &parked {
                             if PathIdentity::resolve(&row.file_id.0) == document.identity {
                                 commands.entity(row.entity).try_despawn();

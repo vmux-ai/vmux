@@ -77,7 +77,7 @@ fn begin(
                 continue;
             }
             commands.entity(source).insert(CatalogCapability::Failed);
-            if let Ok(error) = vmux_ecs::OperationError::new("catalog generation exhausted") {
+            if let Ok(error) = vmux_ecs::OperationError::try_from("catalog generation exhausted") {
                 commands.entity(source).insert(error);
             }
         }
@@ -118,7 +118,7 @@ fn installed(
         ));
         let Some(wire_id) = state.next_request_id.checked_add(1) else {
             commands.entity(source).insert(CatalogCapability::Failed);
-            if let Ok(error) = vmux_ecs::OperationError::new("catalog wire ID exhausted") {
+            if let Ok(error) = vmux_ecs::OperationError::try_from("catalog wire ID exhausted") {
                 commands.entity(source).insert(error);
             }
             continue;
@@ -212,7 +212,7 @@ fn configured(
             Err(error) => {
                 tracing::debug!("configured ACP catalog skipped for {}: {error}", config.id);
                 commands.entity(source).insert(CatalogCapability::Failed);
-                if let Ok(error) = vmux_ecs::OperationError::new(error) {
+                if let Ok(error) = vmux_ecs::OperationError::try_from(error) {
                     commands.entity(source).insert(error);
                 }
                 continue;
@@ -220,7 +220,7 @@ fn configured(
         };
         let Some(wire_id) = state.next_request_id.checked_add(1) else {
             commands.entity(source).insert(CatalogCapability::Failed);
-            if let Ok(error) = vmux_ecs::OperationError::new("catalog wire ID exhausted") {
+            if let Ok(error) = vmux_ecs::OperationError::try_from("catalog wire ID exhausted") {
                 commands.entity(source).insert(error);
             }
             continue;
@@ -302,7 +302,7 @@ fn collect(
                     .entity(parent.parent())
                     .insert(CatalogCapability::Failed)
                     .remove::<EntityTarget<CatalogRead>>();
-                if let Ok(error) = vmux_ecs::OperationError::new(error.clone()) {
+                if let Ok(error) = vmux_ecs::OperationError::try_from(error.clone()) {
                     commands.entity(parent.parent()).insert(error);
                 }
             }

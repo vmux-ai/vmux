@@ -196,14 +196,14 @@ fn activate(
     let mut current = trigger.event_target();
     loop {
         if let Ok(mut activated_at) = sessions.get_mut(current) {
-            *activated_at = LastActivatedAt::now();
+            *activated_at = LastActivatedAt(vmux_ecs::UnixMillis::now().0);
             return;
         }
         if let Ok(target) = targets.get(current)
             && let Ok(mut activated_at) =
                 sessions.get_mut(vmux_ecs::EntityTargetOps(*target).entity())
         {
-            *activated_at = LastActivatedAt::now();
+            *activated_at = LastActivatedAt(vmux_ecs::UnixMillis::now().0);
             return;
         }
         let Ok(parent) = parents.get(current) else {

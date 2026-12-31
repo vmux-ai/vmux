@@ -182,7 +182,7 @@ fn automation_app() -> (App, Entity) {
         .world_mut()
         .spawn((
             StackBundle::default(),
-            vmux_ecs::LastActivatedAt::now(),
+            vmux_ecs::LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(pane),
         ))
         .id();

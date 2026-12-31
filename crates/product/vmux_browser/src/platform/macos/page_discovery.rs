@@ -168,13 +168,13 @@ pub(crate) struct OpenScratch {
 fn mark_candidate_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
     commands
         .entity(event.entity)
-        .try_insert(Dirty::<PageRegistration>::new());
+        .try_insert(Dirty::<PageRegistration>::default());
 }
 
 fn mark_candidate_removed<C: Component>(event: On<Remove<C>>, mut commands: Commands) {
     commands
         .entity(event.entity)
-        .try_insert(Dirty::<PageRegistration>::new());
+        .try_insert(Dirty::<PageRegistration>::default());
 }
 
 fn begin_discovery(

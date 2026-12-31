@@ -253,7 +253,7 @@ fn hold_then_reply_during_shutdown(
     for (request, mut responder) in &mut requests {
         if request.uri.path() == "/slow" && !state.shutdown_sent {
             state.shutdown_sent = true;
-            shutdown.write(ShutdownRequest::success());
+            shutdown.write(ShutdownRequest::default());
         }
         if let Some(rx) = state.release_rx.as_mut()
             && rx.try_recv().is_ok()
@@ -295,7 +295,7 @@ fn graceful_shutdown_drains_in_flight_request_and_closes_port() {
         tokio::spawn(async move {
             time::sleep(Duration::from_millis(30)).await;
             let _ = release_tx.send(());
-            release_handle.wake();
+            let _ = release_handle.wake_tx.send(());
         });
         let response = send_raw_http_async(
             addr,
@@ -455,7 +455,7 @@ async fn max_connections_rejects_excess_and_recovers_after_close() {
         drop(second);
 
         let _ = release_tx.send(());
-        driver_handle.wake();
+        let _ = driver_handle.wake_tx.send(());
         let first_response = first.await.unwrap();
         assert!(
             first_response.starts_with("HTTP/1.1 200 OK\r\n"),
@@ -485,7 +485,7 @@ async fn max_connections_rejects_excess_and_recovers_after_close() {
         assert!(recovered.starts_with("HTTP/1.1 200 OK\r\n"), "{recovered}");
         assert!(recovered.ends_with("\r\n\r\npong"), "{recovered}");
 
-        driver_handle.shutdown();
+        let _ = driver_handle.shutdown_tx.try_send(());
         addr
     });
 
@@ -567,7 +567,7 @@ async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body(
             "stalled header connection should close promptly on header_read_timeout"
         );
 
-        driver_handle.shutdown();
+        let _ = driver_handle.shutdown_tx.try_send(());
         addr
     });
 
@@ -595,7 +595,7 @@ fn serve_async_roundtrip(
             if let Some(tx) = responder.tx.take() {
                 let _ = tx.send(Response::from((StatusCode::OK, "async-pong")));
             }
-            shutdown.write(ShutdownRequest::success());
+            shutdown.write(ShutdownRequest::default());
         } else if let Some(tx) = responder.tx.take() {
             let _ = tx.send(Response::from((StatusCode::NOT_FOUND, "not found")));
         }

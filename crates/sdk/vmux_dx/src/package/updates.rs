@@ -285,7 +285,7 @@ impl<S: Component> From<(Entity, S)> for ActiveStepBundle<S> {
         Self {
             parent: ChildOf(parent),
             name: Name::new("CLI update step"),
-            created: CreatedAt::now(),
+            created: CreatedAt(vmux_ecs::UnixMillis::now().0),
             state: OperationState::Running,
             attempt: Attempt(0),
             marker: Active,
@@ -507,7 +507,7 @@ fn accept(
             Accepted,
             OperationBundle::named("dx.update").running(),
             Name::new("CLI release update"),
-            CreatedAt::now(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
             installation,
         ));
         commands.spawn(ActiveStepBundle::from((

@@ -27,12 +27,6 @@ pub struct DirtySet(TypeId);
 #[vmux_ecs::phantom_default(clone, copy)]
 pub struct Dirty<Tag: Send + Sync + 'static = ()>(PhantomData<fn() -> Tag>);
 
-impl<Tag: Send + Sync + 'static> Dirty<Tag> {
-    pub const fn new() -> Self {
-        Self(PhantomData)
-    }
-}
-
 impl<Tag: Send + Sync + 'static> PartialEq for Dirty<Tag> {
     fn eq(&self, _: &Self) -> bool {
         true
@@ -104,8 +98,8 @@ mod tests {
             .spawn((
                 Counter(7),
                 SummaryProjection::default(),
-                Dirty::<SummaryView>::new(),
-                Dirty::<DetailView>::new(),
+                Dirty::<SummaryView>::default(),
+                Dirty::<DetailView>::default(),
             ))
             .id();
 
@@ -121,7 +115,7 @@ mod tests {
         app.world_mut().get_mut::<Counter>(entity).unwrap().0 = 12;
         app.world_mut()
             .entity_mut(entity)
-            .insert(Dirty::<SummaryView>::new());
+            .insert(Dirty::<SummaryView>::default());
         app.update();
         assert_eq!(app.world().get::<SummaryProjection>(entity).unwrap().0, 12);
         assert_eq!(app.world().resource::<RebuildCount>().0, 2);

@@ -140,7 +140,11 @@ fn record_visits(
         commands
             .entity(entity)
             .insert(LastRecordedVisit(meta.url.clone()));
-        commands.spawn((Visit, meta.clone(), CreatedAt::now()));
+        commands.spawn((
+            Visit,
+            meta.clone(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
+        ));
     }
 }
 
@@ -368,7 +372,7 @@ fn navigate(
                         })
                 });
                 let activated = if activate_new {
-                    LastActivatedAt::now()
+                    LastActivatedAt(vmux_ecs::UnixMillis::now().0)
                 } else {
                     LastActivatedAt(0)
                 };

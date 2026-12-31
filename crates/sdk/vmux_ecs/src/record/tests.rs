@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(Component, Reflect, Serialize, Deserialize)]
-#[reflect(Component, Serialize, Deserialize, Stored, @Format::new("preferences", 2))]
+#[reflect(Component, Serialize, Deserialize, Stored, @Format::from(("preferences", 2)))]
 struct Preferences {
     appearance: Appearance,
     #[reflect(ignore)]
@@ -47,7 +47,7 @@ fn component_codecs_preserve_an_external_nested_schema_and_exclude_runtime_state
         .get::<Preferences>(entity)
         .expect("materialized typed component");
     assert_eq!(serde_json::to_value(preferences).unwrap(), expected);
-    app.world_mut().entity_mut(entity).insert(Dirty::new());
+    app.world_mut().entity_mut(entity).insert(Dirty::default());
     app.world_mut().entity_mut(request).insert(CaptureSpec {
         scope_id: scope,
         entities: vec![entity],
@@ -115,7 +115,11 @@ impl RecordPlugin {
         registry
             .get_mut(TypeId::of::<ChildOf>())
             .unwrap()
-            .insert(ReflectRelationship::new::<ChildOf>("parent", 1));
+            .insert(ReflectRelationship::from((
+                PhantomData::<ChildOf>,
+                "parent",
+                1,
+            )));
         drop(registry);
         app
     }
@@ -261,7 +265,7 @@ fn graph_restore_rejects_cycles_missing_targets_duplicate_ids_and_mixed_scopes_w
 }
 
 #[derive(Component, Reflect, Serialize, Deserialize)]
-#[reflect(Component, Serialize, Deserialize, Stored, no_auto_register, @Format::new("name", 1))]
+#[reflect(Component, Serialize, Deserialize, Stored, no_auto_register, @Format::from(("name", 1)))]
 struct ConflictingName(String);
 
 #[test]
@@ -330,7 +334,7 @@ fn records_and_receipts_preserve_the_existing_json_wire_contract() {
         }]
     });
     let record: Record = serde_json::from_value(value.clone()).unwrap();
-    assert!(record.is_valid());
+    assert!(bool::from(&record));
     assert_eq!(serde_json::to_value(record).unwrap(), value);
     let value = serde_json::json!({
         "operation_id": "44444444-4444-4444-8444-444444444444",

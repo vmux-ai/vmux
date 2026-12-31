@@ -161,7 +161,7 @@ impl Fixture {
         self.app
             .world_mut()
             .entity_mut(self.views[index])
-            .insert(Dirty::<FoldState>::new());
+            .insert(Dirty::<FoldState>::default());
     }
 
     fn collapsed(&self, index: usize) -> HashSet<u32> {

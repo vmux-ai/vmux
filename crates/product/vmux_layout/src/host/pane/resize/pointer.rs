@@ -91,7 +91,7 @@ impl Command for ReleasePaneDrag {
             && let Some(mut capture) = world.get_mut::<PointerCapture>(window)
             && capture.claim.owner == Some(self.split)
         {
-            capture.claim.release(MouseButton::Left);
+            capture.claim = (capture.claim, MouseButton::Left).into();
         }
     }
 }
@@ -222,7 +222,7 @@ impl ResizeScene<'_, '_> {
                 });
                 if pressed {
                     if let Ok(mut capture) = control.captures.get_mut(window) {
-                        capture.claim.claim(entity, MouseButton::Left);
+                        capture.claim = (capture.claim, entity, MouseButton::Left).into();
                         if event.native_token != 0 {
                             capture.consumed.push(event.native_token);
                         }
@@ -384,7 +384,7 @@ impl ResizeDrag<'_, '_> {
                 if let Ok(mut capture) = control.captures.get_mut(window)
                     && capture.claim.owner == Some(entity)
                 {
-                    capture.claim.release(MouseButton::Left);
+                    capture.claim = (capture.claim, MouseButton::Left).into();
                 }
                 self.commands.queue(ReleaseResizeCursor(window));
                 continue;

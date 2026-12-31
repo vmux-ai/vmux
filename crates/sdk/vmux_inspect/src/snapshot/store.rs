@@ -44,7 +44,7 @@ impl Command for CommitSnapshotCommand {
             ));
         }
         EvictSnapshotsCommand(incoming).apply(world)?;
-        let created_at = CreatedAt::now();
+        let created_at = CreatedAt(vmux_ecs::UnixMillis::now().0);
         let final_label = self
             .label
             .map(|t| t.trim().to_string())

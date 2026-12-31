@@ -395,7 +395,7 @@ fn finish(
     });
     commands
         .entity(webview)
-        .insert(Dirty::<ExplorerTree>::new());
+        .insert(Dirty::<ExplorerTree>::default());
     commands.trigger(ExplorerFileRenamed {
         entity: webview,
         old_path: outcome.old_path.clone(),

@@ -119,7 +119,7 @@ fn project(
         }
         edit.core.viewport.top_row = vp.top_row;
     }
-    let overscan = Overscan::new(vp.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
+    let overscan = Overscan::from((vp.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP)).0;
     if text_changed || fold_changed || vp.top_row.abs_diff(top_before) > overscan / 2 {
         commands.trigger(ViewportRenderRequest::from(entity));
     }
@@ -130,13 +130,14 @@ fn project(
             commands.entity(entity).remove::<NoteSent>();
         }
     }
-    if fold_changed {
-        commands.entity(entity).insert(Dirty::<FoldState>::new());
-    }
-    if dirty_changed {
-        commands
-            .entity(entity)
-            .insert(Dirty::<ExplorerState>::new());
+    if fold_changed || dirty_changed {
+        let mut ec = commands.entity(entity);
+        if fold_changed {
+            ec.insert(Dirty::<FoldState>::default());
+        }
+        if dirty_changed {
+            ec.insert(Dirty::<ExplorerState>::default());
+        }
     }
     if text_changed || dirty_changed {
         diff_source.content = edit.core.buffer.rope.to_string();
@@ -153,12 +154,12 @@ fn project(
             .then(|| ParsedNote::from((edit.core.buffer.rope.to_string().as_str(), edit.hl.dark)));
         let mut entity_commands = commands.entity(entity);
         entity_commands
-            .insert(Dirty::<LspChangeElapsed>::new())
+            .insert(Dirty::<LspChangeElapsed>::default())
             .remove::<LintRan>();
         if is_markdown {
             entity_commands
                 .remove::<NoteSent>()
-                .insert(Dirty::<OutlineRows>::new());
+                .insert(Dirty::<OutlineRows>::default());
         }
     }
 }

@@ -144,7 +144,7 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
                     Name::new(label),
                     work,
                     OperationState::Pending,
-                    CreatedAt::now(),
+                    CreatedAt(vmux_ecs::UnixMillis::now().0),
                     ChildOf(entity),
                     Attempt(1),
                 ));
@@ -167,7 +167,7 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
             Tail(last_entity),
             OperationBundle::named("dx.workflow.run").running(),
             Name::new(wf_name),
-            CreatedAt::now(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
             Cwd(root),
             checkout,
             storage,

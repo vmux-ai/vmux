@@ -7,7 +7,7 @@ use dioxus::html::geometry::{ClientPoint, WheelDelta};
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use unicode_width::UnicodeWidthChar;
-use vmux_ecs::scroll::{EDGE_TRIGGER_K, ScrollWindow};
+use vmux_ecs::scroll::EDGE_TRIGGER_K;
 use vmux_ui::hooks::{DeferredSend, send};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::platform::Platform;
@@ -379,7 +379,6 @@ struct ViewportScrollInput<'a> {
     viewport: Viewport,
     padding: f64,
     event: &'a Event<ScrollData>,
-    total_rows: u32,
     loaded_first: u32,
     loaded_len: u32,
     following: &'a mut Signal<bool>,
@@ -414,12 +413,10 @@ impl From<ViewportScrollInput<'_>> for ViewportScrollApplied {
             return Self;
         }
         let trigger = (vis_rows as f32 * EDGE_TRIGGER_K).ceil() as u32;
-        if ScrollWindow::new(input.total_rows, vis_first, vis_rows).needs_refetch(
-            input.loaded_first,
-            input.loaded_len,
-            trigger,
-        ) && (*input.last_scroll_req)() != vis_first
-        {
+        let loaded_end = input.loaded_first.saturating_add(input.loaded_len);
+        let needs_refetch = vis_first < input.loaded_first.saturating_add(trigger)
+            || vis_first.saturating_add(vis_rows).saturating_add(trigger) > loaded_end;
+        if needs_refetch && (*input.last_scroll_req)() != vis_first {
             input.last_scroll_req.set(vis_first);
             let _ = send(&TermScrollEvent {
                 top_row: vis_first,

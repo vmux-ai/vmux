@@ -4,6 +4,7 @@ use std::io::{self, Read};
 #[cfg(not(feature = "headless-host"))]
 use std::path::Component;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use bevy_ecs::reflect::ReflectComponent;
 use bevy_reflect::std_traits::ReflectDefault;
@@ -13,43 +14,29 @@ use crate::platform::OpenedRegularFile;
 #[vmux_ecs::component(reflect = "vmux_ecs", default, ord, hash)]
 pub struct FilePath(PathBuf);
 
-impl FilePath {
-    #[cfg(feature = "headless-host")]
-    pub fn resolve(path: impl AsRef<Path>) -> Self {
-        let path = path.as_ref();
+impl AsRef<Path> for FilePath {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(feature = "headless-host")]
+impl From<&Path> for FilePath {
+    fn from(path: &Path) -> Self {
         if let Ok(canonical) = path.canonicalize() {
             return Self(canonical);
         }
         let lexical = vmux_path::PathIdentity::lexical(path);
         Self(PathBuf::from(vmux_path::PathIdentity::resolve(lexical)))
     }
+}
 
-    #[cfg(not(feature = "headless-host"))]
-    pub fn resolve(path: impl AsRef<Path>) -> Self {
-        let path = path.as_ref();
+#[cfg(not(feature = "headless-host"))]
+impl From<&Path> for FilePath {
+    fn from(path: &Path) -> Self {
         if let Ok(canonical) = path.canonicalize() {
             return Self(canonical);
         }
-        let normalized = Self::lexical(path).0;
-        if let Ok(canonical) = normalized.canonicalize() {
-            return Self(canonical);
-        }
-        if let (Some(parent), Some(name)) = (normalized.parent(), normalized.file_name())
-            && let Ok(canonical_parent) = parent.canonicalize()
-        {
-            return Self(canonical_parent.join(name));
-        }
-        Self(normalized)
-    }
-
-    #[cfg(feature = "headless-host")]
-    pub fn lexical(path: impl AsRef<Path>) -> Self {
-        Self(PathBuf::from(vmux_path::PathIdentity::lexical(path)))
-    }
-
-    #[cfg(not(feature = "headless-host"))]
-    pub fn lexical(path: impl AsRef<Path>) -> Self {
-        let path = path.as_ref();
         let mut normalized = PathBuf::new();
         for component in path.components() {
             match component {
@@ -66,31 +53,27 @@ impl FilePath {
                 _ => normalized.push(component.as_os_str()),
             }
         }
+        if let Ok(canonical) = normalized.canonicalize() {
+            return Self(canonical);
+        }
+        if let (Some(parent), Some(name)) = (normalized.parent(), normalized.file_name())
+            && let Ok(canonical_parent) = parent.canonicalize()
+        {
+            return Self(canonical_parent.join(name));
+        }
         Self(normalized)
-    }
-}
-
-impl AsRef<Path> for FilePath {
-    fn as_ref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl From<&Path> for FilePath {
-    fn from(path: &Path) -> Self {
-        Self::resolve(path)
     }
 }
 
 impl From<PathBuf> for FilePath {
     fn from(path: PathBuf) -> Self {
-        Self::resolve(path)
+        Self::from(path.as_path())
     }
 }
 
 impl From<&str> for FilePath {
     fn from(path: &str) -> Self {
-        Self::resolve(path)
+        Self::from(Path::new(path))
     }
 }
 
@@ -124,17 +107,25 @@ impl Error for ContentDigestError {}
 #[vmux_ecs::component(reflect = "vmux_ecs", default, ord, hash)]
 pub struct ContentDigest(String);
 
-impl ContentDigest {
-    pub fn sha256(mut bytes: &[u8]) -> Self {
+impl From<&[u8]> for ContentDigest {
+    fn from(mut bytes: &[u8]) -> Self {
         Self::try_from(&mut bytes as &mut dyn Read).expect("in-memory sha256 read cannot fail")
     }
+}
 
-    pub fn from_file(path: impl AsRef<Path>) -> io::Result<Self> {
-        let mut file = OpenedRegularFile::try_from(path.as_ref())?.0;
+impl TryFrom<&Path> for ContentDigest {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let mut file = OpenedRegularFile::try_from(path)?.0;
         Self::try_from(&mut file as &mut dyn Read)
     }
+}
 
-    pub fn parse(raw: &str) -> Result<Self, ContentDigestError> {
+impl FromStr for ContentDigest {
+    type Err = ContentDigestError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
         let trimmed = raw.trim();
         let Some((algorithm, hex)) = trimmed.split_once(':') else {
             return Err(ContentDigestError::MissingDelimiter);
@@ -274,7 +265,7 @@ impl TryFrom<&mut dyn Read> for ContentDigest {
         for word in state {
             let _ = write!(&mut encoded, "{word:08x}");
         }
-        Ok(Self::parse(&encoded).expect("formatted sha256 digest is valid"))
+        Ok(encoded.parse().expect("formatted sha256 digest is valid"))
     }
 }
 
@@ -286,8 +277,11 @@ mod tests {
 
     #[test]
     fn file_path_normalizes_lexical_and_existing_filesystem_paths() {
-        assert_eq!(FilePath::lexical("a/./b/../c").as_ref(), Path::new("a/c"));
-        assert_eq!(FilePath::lexical("../../a").as_ref(), Path::new("../../a"));
+        assert_eq!(
+            FilePath::from("/nonexistent/a/./b/../c").as_ref(),
+            Path::new("/nonexistent/a/c")
+        );
+        assert!(FilePath::from("a/./b/../c").as_ref().ends_with("a/c"));
 
         let directory = tempfile::tempdir().unwrap();
         let canonical_dir = directory.path().canonicalize().unwrap();
@@ -295,11 +289,11 @@ mod tests {
         fs::write(&existing, b"hello").unwrap();
 
         assert_eq!(
-            FilePath::resolve(&existing).as_ref(),
+            FilePath::from(existing.as_path()).as_ref(),
             canonical_dir.join("note.md")
         );
         assert_eq!(
-            FilePath::resolve(directory.path().join("missing.md")).as_ref(),
+            FilePath::from(directory.path().join("missing.md")).as_ref(),
             canonical_dir.join("missing.md")
         );
     }
@@ -307,40 +301,42 @@ mod tests {
     #[test]
     fn content_digest_matches_standard_sha256_vectors_and_files() {
         assert_eq!(
-            ContentDigest::sha256(b"").as_ref(),
+            ContentDigest::from(b"".as_slice()).as_ref(),
             "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         assert_eq!(
-            ContentDigest::sha256(b"abc").as_ref(),
+            ContentDigest::from(b"abc".as_slice()).as_ref(),
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(
-            ContentDigest::sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
-                .as_ref(),
+            ContentDigest::from(
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".as_slice()
+            )
+            .as_ref(),
             "sha256:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
 
-        let parsed = ContentDigest::parse("SHA256:BA7816BF").unwrap();
+        let parsed = "SHA256:BA7816BF".parse::<ContentDigest>().unwrap();
         assert_eq!(
             parsed.as_ref().split_once(':'),
             Some(("sha256", "ba7816bf"))
         );
-        assert!(ContentDigest::parse("missing-colon").is_err());
-        assert!(ContentDigest::parse("sha256:not-hex").is_err());
+        assert!("missing-colon".parse::<ContentDigest>().is_err());
+        assert!("sha256:not-hex".parse::<ContentDigest>().is_err());
 
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("sample.txt");
         fs::write(&file, b"abc").unwrap();
-        let digest = ContentDigest::from_file(&file).unwrap();
-        assert_eq!(digest, ContentDigest::sha256(b"abc"));
-        assert_ne!(digest, ContentDigest::sha256(b"abd"));
+        let digest = ContentDigest::try_from(file.as_path()).unwrap();
+        assert_eq!(digest, ContentDigest::from(b"abc".as_slice()));
+        assert_ne!(digest, ContentDigest::from(b"abd".as_slice()));
 
         let chunked = directory.path().join("chunked.bin");
         let payload = vec![b'z'; 20_000];
         fs::write(&chunked, &payload).unwrap();
         assert_eq!(
-            ContentDigest::from_file(&chunked).unwrap(),
-            ContentDigest::sha256(&payload)
+            ContentDigest::try_from(chunked.as_path()).unwrap(),
+            ContentDigest::from(payload.as_slice())
         );
     }
 }

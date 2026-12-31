@@ -96,7 +96,7 @@ impl Command for SpawnSpace {
                 Name::new(id),
                 Order::END,
                 Active,
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 SpaceBundle::default(),
                 ChildOf(self.main),
             ))

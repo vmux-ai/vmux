@@ -249,7 +249,7 @@ fn reconcile_watch(
         commands.spawn((
             FlagOverrideWatch,
             FileWatch::non_recursive(parent.to_path_buf()),
-            WatchTargetFile::new(path),
+            WatchTargetFile::from(path),
         ));
     }
 
@@ -439,7 +439,10 @@ fn persist_local_overrides(
         }
     };
     let content_hash = WatchContentHash::from(encoded.as_bytes());
-    suppressions.write(SuppressWatchPath::new(path).with_content_hash(content_hash));
+    suppressions.write(SuppressWatchPath {
+        content_hash: Some(content_hash),
+        ..SuppressWatchPath::from(path)
+    });
     doc_config.path = Some(path.to_path_buf());
     doc.0 = local.0.clone();
     flush.write(DocumentFlushRequest::default());

@@ -214,7 +214,7 @@ fn respond_spawn(
                 commands
                     .spawn((
                         StackBundle::default(),
-                        LastActivatedAt::now(),
+                        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                         ChildOf(pane),
                     ))
                     .id(),
@@ -234,14 +234,20 @@ fn respond_spawn(
             commands.entity(stack_e).try_insert(metadata);
         }
         commands.entity(term_e).insert(ChildOf(stack_e));
-        commands.entity(stack_e).try_insert(LastActivatedAt::now());
+        commands
+            .entity(stack_e)
+            .try_insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         match requested_pane {
             Some(pane) => {
-                commands.entity(pane).try_insert(LastActivatedAt::now());
+                commands
+                    .entity(pane)
+                    .try_insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
             }
             None => {
                 if let Ok(parent) = child_of_q.get(stack_e) {
-                    commands.entity(parent.0).try_insert(LastActivatedAt::now());
+                    commands
+                        .entity(parent.0)
+                        .try_insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
                 }
             }
         }
@@ -258,7 +264,7 @@ fn respond_stack_spawn(
     let settings = settings_q.iter().next().unwrap_or(&default_settings);
     for request in reader.read() {
         let stack_ts = if request.activate {
-            LastActivatedAt::now()
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0)
         } else {
             LastActivatedAt(0)
         };

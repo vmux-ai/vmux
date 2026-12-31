@@ -70,7 +70,7 @@ fn apply_test_pointer(
         };
         let capture_owner = capture.claim.owner;
         if input.cancelled {
-            capture.claim.clear();
+            capture.claim = Default::default();
         }
         let transition = PointerTransition::from((*pointer, *input));
         *pointer = transition.state;
@@ -84,7 +84,7 @@ fn apply_test_pointer(
             .owner
             .is_some_and(|owner| !entities.contains(owner))
         {
-            capture.claim.clear();
+            capture.claim = Default::default();
         }
     }
 }
@@ -146,7 +146,7 @@ impl FocusFixture {
             .spawn((
                 Pane,
                 Node::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(parent),
                 ComputedNode {
                     size,
@@ -155,9 +155,11 @@ impl FocusFixture {
                 },
             ))
             .id();
-        self.app
-            .world_mut()
-            .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(pane)));
+        self.app.world_mut().spawn((
+            Stack::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(pane),
+        ));
         pane
     }
 
@@ -176,7 +178,10 @@ fn select_right_picks_most_recently_active_among_overlapping_neighbors() {
     let tab = fixture
         .app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let row = fixture
         .app
@@ -208,19 +213,19 @@ fn select_right_picks_most_recently_active_among_overlapping_neighbors() {
         .app
         .world_mut()
         .entity_mut(bottom)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
     thread::sleep(Duration::from_millis(2));
     fixture
         .app
         .world_mut()
         .entity_mut(top)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
     thread::sleep(Duration::from_millis(2));
     fixture
         .app
         .world_mut()
         .entity_mut(left)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
 
     let previous_top = fixture.app.world().get::<LastActivatedAt>(top).unwrap().0;
     let previous_bottom = fixture
@@ -251,7 +256,10 @@ fn select_left_picks_full_height_neighbor_from_sub_split_pane() {
     let tab = fixture
         .app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let row = fixture
         .app
@@ -307,7 +315,10 @@ fn select_left_picks_left_neighbor_in_horizontal_split() {
     let tab = fixture
         .app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let row = fixture
         .app
@@ -327,7 +338,7 @@ fn select_left_picks_left_neighbor_in_horizontal_split() {
         .app
         .world_mut()
         .entity_mut(right)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
     thread::sleep(Duration::from_millis(2));
 
     fixture.select(PaneDirection::Left);
@@ -458,7 +469,7 @@ impl HoverFixture {
         pressed: bool,
         modifiers: Option<KeyModifiers>,
     ) {
-        let mut input = PointerInput::sample(
+        let mut input = PointerInput::from((
             self.window,
             position,
             PointerButtons {
@@ -466,7 +477,7 @@ impl HoverFixture {
                 ..Default::default()
             },
             !pressed,
-        );
+        ));
         input.modifiers = modifiers;
         self.app.world_mut().write_message(input);
     }
@@ -708,7 +719,10 @@ fn directional_focus_reaches_middle_pane_in_three_pane_row_regardless_of_mru() {
     let tab = fixture
         .app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let row = fixture
         .app
@@ -758,7 +772,10 @@ fn select_pane_last_toggles_between_current_and_previous_pane() {
     let tab = fixture
         .app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let row = fixture
         .app

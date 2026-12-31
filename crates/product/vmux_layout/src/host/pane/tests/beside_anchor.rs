@@ -14,7 +14,7 @@ fn auto_browser_reuses_bucket_before_terminal_splits_existing_tail() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -88,7 +88,7 @@ fn auto_browser_reuses_bucket_before_same_batch_terminal_splits_existing_tail() 
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -160,7 +160,7 @@ fn forced_split_anchor_keeps_current_tail_when_browser_reuses_bucket() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -216,7 +216,7 @@ fn forced_split_anchor_ignores_exact_reused_browser_page() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -356,7 +356,7 @@ impl SpiralFixture {
             .spawn((
                 Tab::default(),
                 Active,
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(space),
             ))
             .id();
@@ -444,11 +444,15 @@ fn open_beside_splits_the_given_pane() {
     let tab = app.world_mut().spawn(TabBundle::default()).id();
     let anchor_pane = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     app.world_mut().spawn((
         StackBundle::default(),
-        LastActivatedAt::now(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
         ChildOf(anchor_pane),
     ));
 
@@ -481,11 +485,15 @@ fn open_beside_with_focus_false_leaves_new_stack_unactivated() {
     let tab = app.world_mut().spawn(TabBundle::default()).id();
     let anchor_pane = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     app.world_mut().spawn((
         StackBundle::default(),
-        LastActivatedAt::now(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
         ChildOf(anchor_pane),
     ));
 
@@ -521,11 +529,15 @@ fn batched_open_beside_makes_no_empty_panes() {
     let tab = app.world_mut().spawn(TabBundle::default()).id();
     let anchor_pane = app
         .world_mut()
-        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     app.world_mut().spawn((
         StackBundle::default(),
-        LastActivatedAt::now(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
         ChildOf(anchor_pane),
     ));
 

@@ -311,7 +311,7 @@ struct RemoteProfileRecord<'a>(&'a Record);
 impl RemoteProfileRecord<'_> {
     fn name(&self, scope: Uuid) -> Result<Option<String>, String> {
         let record = self.0;
-        if !record.is_valid()
+        if !bool::from(record)
             || record.scope_id != scope
             || record.components.len() > 2
             || record.relationships.len() != 1

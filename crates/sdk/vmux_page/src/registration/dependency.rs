@@ -25,13 +25,13 @@ impl<C: Component> Plugin for PageDependencyPlugin<C> {
 fn mark_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
     commands
         .entity(event.entity)
-        .try_insert(Dirty::<PageRegistration>::new());
+        .try_insert(Dirty::<PageRegistration>::default());
 }
 
 fn mark_removed<C: Component>(event: On<Remove<C>>, mut commands: Commands) {
     commands
         .entity(event.entity)
-        .try_insert(Dirty::<PageRegistration>::new());
+        .try_insert(Dirty::<PageRegistration>::default());
 }
 
 fn mark_changed<C: Component>(
@@ -42,6 +42,6 @@ fn mark_changed<C: Component>(
     for entity in &changed {
         commands
             .entity(entity)
-            .try_insert(Dirty::<PageRegistration>::new());
+            .try_insert(Dirty::<PageRegistration>::default());
     }
 }

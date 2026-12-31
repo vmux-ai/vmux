@@ -160,8 +160,8 @@ fn extract(
             .commands
             .spawn((
                 TabBundle::default(),
-                LastActivatedAt::now(),
-                CreatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+                CreatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(space),
             ))
             .id();
@@ -180,7 +180,7 @@ fn extract(
                 justify_content: JustifyContent::Stretch,
                 ..Default::default()
             },
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
         ));
         let active_stack = focus
             .stack(pane)

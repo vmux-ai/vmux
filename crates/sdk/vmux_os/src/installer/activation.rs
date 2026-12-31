@@ -329,7 +329,7 @@ fn restored(
             (None, None) => continue,
         };
         let failure = format!("{}; package backup restore failed: {error}", original.0);
-        let operation_error = OperationError::new(failure)
+        let operation_error = OperationError::try_from(failure)
             .unwrap_or_else(|_| OperationError("package backup restore failed".into()));
         commands
             .entity(entity)

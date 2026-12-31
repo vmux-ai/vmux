@@ -34,7 +34,11 @@ impl Command for ApplyLayoutTabs {
             let target = match tab.id.as_deref() {
                 Some(id) => <(NodeKind, Entity)>::try_from(NodeIdParser(id))?.1,
                 None => world
-                    .spawn((TabBundle::default(), CreatedAt::now(), LastActivatedAt(0)))
+                    .spawn((
+                        TabBundle::default(),
+                        CreatedAt(vmux_ecs::UnixMillis::now().0),
+                        LastActivatedAt(0),
+                    ))
                     .id(),
             };
             let startup_dir = world
@@ -289,7 +293,7 @@ impl Command for ApplyLayoutStack {
         let entity = world
             .spawn((
                 StackBundle::default(),
-                CreatedAt::now(),
+                CreatedAt(vmux_ecs::UnixMillis::now().0),
                 LastActivatedAt(0),
                 ChildOf(self.parent),
             ))

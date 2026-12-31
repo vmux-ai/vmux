@@ -32,26 +32,26 @@ impl PointerFixture {
 fn pointer_ingress_retains_window_identity_and_button_motion_order() {
     let mut fixture = PointerFixture::new();
     for input in [
-        PointerInput::sample(
+        PointerInput::from((
             fixture.first,
             Vec2::new(10.0, 20.0),
             PointerButtons::default(),
             true,
-        ),
-        PointerInput::buttons(
+        )),
+        PointerInput::from((
             fixture.first,
             PointerButtons {
                 left: true,
                 ..Default::default()
             },
-        ),
-        PointerInput::sample(
+        )),
+        PointerInput::from((
             fixture.second,
             Vec2::new(30.0, 40.0),
             PointerButtons::default(),
             true,
-        ),
-        PointerInput::buttons(fixture.first, PointerButtons::default()),
+        )),
+        PointerInput::from((fixture.first, PointerButtons::default())),
     ] {
         fixture.send(input);
     }
@@ -93,7 +93,7 @@ fn pointer_ingress_rejects_removed_origins_and_nonfinite_samples() {
     let stale = fixture.first;
     fixture.app.world_mut().despawn(stale);
     let replacement = fixture.app.world_mut().spawn(Window::default()).id();
-    fixture.send(PointerInput::sample(
+    fixture.send(PointerInput::from((
         stale,
         Vec2::ONE,
         PointerButtons {
@@ -101,13 +101,13 @@ fn pointer_ingress_rejects_removed_origins_and_nonfinite_samples() {
             ..Default::default()
         },
         true,
-    ));
-    fixture.send(PointerInput::sample(
+    )));
+    fixture.send(PointerInput::from((
         fixture.second,
         Vec2::splat(f32::NAN),
         PointerButtons::default(),
         true,
-    ));
+    )));
     fixture.app.update();
     assert_eq!(
         fixture
@@ -133,7 +133,7 @@ fn pointer_ingress_rejects_removed_origins_and_nonfinite_samples() {
 fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
     let mut fixture = PointerFixture::new();
     let owner = fixture.app.world_mut().spawn_empty().id();
-    fixture.send(PointerInput::sample(
+    fixture.send(PointerInput::from((
         fixture.first,
         Vec2::new(30.0, 40.0),
         PointerButtons {
@@ -141,16 +141,15 @@ fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
             ..Default::default()
         },
         true,
-    ));
+    )));
     fixture.app.update();
-    fixture
+    let mut capture = fixture
         .app
         .world_mut()
         .get_mut::<PointerCapture>(fixture.first)
-        .unwrap()
-        .claim
-        .claim(owner, MouseButton::Left);
-    fixture.send(PointerInput::cancel(fixture.first));
+        .unwrap();
+    capture.claim = (capture.claim, owner, MouseButton::Left).into();
+    fixture.send(PointerInput::from(fixture.first));
     fixture.app.update();
     assert_eq!(
         fixture
@@ -187,13 +186,12 @@ fn pointer_focus_loss_preserves_release_position_and_clears_capture() {
 fn pointer_owner_despawn_releases_capture_without_an_input_event() {
     let mut fixture = PointerFixture::new();
     let owner = fixture.app.world_mut().spawn_empty().id();
-    fixture
+    let mut capture = fixture
         .app
         .world_mut()
         .get_mut::<PointerCapture>(fixture.second)
-        .unwrap()
-        .claim
-        .claim(owner, MouseButton::Left);
+        .unwrap();
+    capture.claim = (capture.claim, owner, MouseButton::Left).into();
     fixture.app.world_mut().despawn(owner);
     fixture.app.update();
     assert_eq!(
@@ -211,7 +209,7 @@ fn pointer_owner_despawn_releases_capture_without_an_input_event() {
 #[test]
 fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
     let mut fixture = PointerFixture::new();
-    fixture.send(PointerInput::sample(
+    fixture.send(PointerInput::from((
         fixture.first,
         Vec2::ONE,
         PointerButtons {
@@ -219,7 +217,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
             ..Default::default()
         },
         true,
-    ));
+    )));
     fixture.app.update();
     let inbox = fixture
         .app
@@ -229,18 +227,18 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
         .unwrap()
         .clone();
     for _ in 0..super::inbox::POINTER_INBOX_CAPACITY {
-        inbox.0.send(PointerInput::buttons(
+        inbox.0.send(PointerInput::from((
             fixture.first,
             PointerButtons {
                 left: true,
                 ..Default::default()
             },
-        ));
+        )));
     }
-    inbox.0.send(PointerInput::buttons(
+    inbox.0.send(PointerInput::from((
         fixture.first,
         PointerButtons::default(),
-    ));
+    )));
     fixture.app.update();
     assert!(
         !fixture

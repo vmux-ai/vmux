@@ -156,7 +156,7 @@ fn materialize(
                                 Cwd(cwd),
                                 RepositoryDirectory(repository),
                                 EntityTarget::<KeyNamespace>::new(origin.namespace),
-                                AtGeneration::<VaultNamespace>::new(origin.generation),
+                                AtGeneration::<VaultNamespace>::from(origin.generation),
                                 Generation::<VaultKey>::default(),
                             ))
                             .id();
@@ -349,7 +349,7 @@ fn creates(
         commands
             .entity(owner)
             .remove::<UnlockedKey>()
-            .insert(Generation::<VaultKey>::new(io.generation));
+            .insert(Generation::<VaultKey>::from(io.generation));
         let job = commands
             .spawn((
                 OperationBundle::named("vault.key.generate").running(),
@@ -405,7 +405,7 @@ fn stores(
         commands
             .entity(owner)
             .remove::<UnlockedKey>()
-            .insert(Generation::<VaultKey>::new(io.generation));
+            .insert(Generation::<VaultKey>::from(io.generation));
         let job = commands
             .spawn((
                 OperationBundle::named("vault.key.write").running(),

@@ -162,7 +162,7 @@ fn reconcile_service_processes(
     if let Ok(entity) = runtime.single() {
         commands
             .entity(entity)
-            .insert(Dirty::<ProcessMonitor>::new());
+            .insert(Dirty::<ProcessMonitor>::default());
     }
 }
 

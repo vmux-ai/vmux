@@ -38,28 +38,24 @@ impl<T: Send + Sync + 'static> Plugin for TaskPlugin<T> {
             (bind_waker::<T>, collect::<T>, discard::<T>)
                 .chain()
                 .in_set(TaskSet::of::<T>())
-                .in_set(TaskSet::all()),
+                .in_set(TaskSet::default()),
         );
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[vmux_ecs::system_set(typed)]
 pub struct TaskSet(TypeId);
 
-impl TaskSet {
-    pub fn all() -> Self {
+impl Default for TaskSet {
+    fn default() -> Self {
         Self(TypeId::of::<Self>())
-    }
-
-    pub fn of<T: Send + Sync + 'static>() -> Self {
-        Self(TypeId::of::<T>())
     }
 }
 
 #[derive(Clone)]
 pub struct TaskState {
-    id: uuid::Uuid,
-    state: Arc<AtomicU8>,
+    pub id: uuid::Uuid,
+    pub state: Arc<AtomicU8>,
 }
 
 impl Default for TaskState {
@@ -72,60 +68,13 @@ impl Default for TaskState {
 }
 
 impl TaskState {
-    const ACTIVE: u8 = 0;
-    const APPLIED: u8 = 1;
-    const CANCELED: u8 = 2;
-
-    fn active() -> Self {
-        Self {
-            id: uuid::Uuid::new_v4(),
-            state: Arc::new(AtomicU8::new(Self::ACTIVE)),
-        }
-    }
-
-    pub fn is_active(&self) -> bool {
-        self.state.load(Ordering::Acquire) == Self::ACTIVE
-    }
-
-    pub fn is_canceled(&self) -> bool {
-        self.state.load(Ordering::Acquire) == Self::CANCELED
-    }
-
-    pub fn cancel(&self) {
-        let _ = self.state.compare_exchange(
-            Self::ACTIVE,
-            Self::CANCELED,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
-    }
-
-    fn same(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-
-    fn claim(&self, current: &Self) -> bool {
-        self.same(current)
-            && self
-                .state
-                .compare_exchange(
-                    Self::ACTIVE,
-                    Self::APPLIED,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                )
-                .is_ok()
-    }
+    pub const ACTIVE: u8 = 0;
+    pub const APPLIED: u8 = 1;
+    pub const CANCELED: u8 = 2;
 }
 
 #[derive(Component, Clone, Default)]
 pub struct TaskToken(pub TaskState);
-
-impl TaskToken {
-    fn new() -> Self {
-        Self(TaskState::active())
-    }
-}
 
 impl Deref for TaskToken {
     type Target = TaskState;
@@ -140,15 +89,15 @@ impl Deref for TaskToken {
 #[component(on_insert = bind::<T>)]
 pub struct AsyncTask<T: Send + Sync + 'static> {
     task: Option<Task<T>>,
-    token: TaskToken,
+    token: TaskState,
 }
 
 #[derive(Component, Default)]
 #[component(on_insert = wake)]
 pub struct TaskWaker(pub Option<Waker>);
 
-impl TaskWaker {
-    pub fn new(waker: Waker) -> Self {
+impl From<Waker> for TaskWaker {
+    fn from(waker: Waker) -> Self {
         Self(Some(waker))
     }
 }
@@ -162,11 +111,14 @@ fn wake(world: DeferredWorld, context: HookContext) {
     }
 }
 
-impl<T: Send + Sync + 'static> AsyncTask<T> {
-    pub fn new(task: Task<T>) -> Self {
+impl<T: Send + Sync + 'static> From<Task<T>> for AsyncTask<T> {
+    fn from(task: Task<T>) -> Self {
         Self {
             task: Some(task),
-            token: TaskToken::new(),
+            token: TaskState {
+                id: uuid::Uuid::new_v4(),
+                state: Arc::new(AtomicU8::new(TaskState::ACTIVE)),
+            },
         }
     }
 }
@@ -174,7 +126,12 @@ impl<T: Send + Sync + 'static> AsyncTask<T> {
 impl<T: Send + Sync + 'static> Drop for AsyncTask<T> {
     fn drop(&mut self) {
         if self.task.is_some() {
-            self.token.cancel();
+            let _ = self.token.state.compare_exchange(
+                TaskState::ACTIVE,
+                TaskState::CANCELED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
         }
     }
 }
@@ -187,8 +144,13 @@ fn bind<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext
         return;
     };
     if let Some(mut current) = world.get_mut::<TaskToken>(context.entity) {
-        current.cancel();
-        *current = token;
+        let _ = current.state.compare_exchange(
+            TaskState::ACTIVE,
+            TaskState::CANCELED,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+        current.0 = token;
     }
     let fallback = world.get_resource::<TaskWake>().map(|wake| wake.0.clone());
     if let Some(mut waker) = world.get_mut::<TaskWaker>(context.entity) {
@@ -205,7 +167,7 @@ fn bind<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext
 
 #[derive(Component)]
 pub struct TaskOutcome<T: Send + Sync + 'static> {
-    pub token: TaskToken,
+    pub token: TaskState,
     pub value: Option<Result<T, TaskFailure>>,
 }
 
@@ -224,13 +186,15 @@ impl fmt::Display for TaskFailure {
 
 pub struct TaskApply<T: Send + Sync + 'static, C: Command<Out = ()>> {
     entity: Entity,
-    token: TaskToken,
+    token: TaskState,
     command: C,
     marker: PhantomData<fn() -> T>,
 }
 
-impl<T: Send + Sync + 'static, C: Command<Out = ()>> TaskApply<T, C> {
-    pub fn for_result(entity: Entity, result: &TaskOutcome<T>, command: C) -> Self {
+impl<T: Send + Sync + 'static, C: Command<Out = ()>> From<(Entity, &TaskOutcome<T>, C)>
+    for TaskApply<T, C>
+{
+    fn from((entity, result, command): (Entity, &TaskOutcome<T>, C)) -> Self {
         Self {
             entity,
             token: result.token.clone(),
@@ -247,12 +211,23 @@ impl<T: Send + Sync + 'static, C: Command<Out = ()>> Command for TaskApply<T, C>
         let Some(current) = world.get::<TaskToken>(self.entity) else {
             return;
         };
-        if !self.token.claim(current) {
+        if self.token.id != current.id
+            || self
+                .token
+                .state
+                .compare_exchange(
+                    TaskState::ACTIVE,
+                    TaskState::APPLIED,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_err()
+        {
             return;
         }
         if world
             .get::<TaskOutcome<T>>(self.entity)
-            .is_some_and(|result| result.token.same(&self.token))
+            .is_some_and(|result| result.token.id == self.token.id)
         {
             world.entity_mut(self.entity).remove::<TaskOutcome<T>>();
         }
@@ -262,7 +237,7 @@ impl<T: Send + Sync + 'static, C: Command<Out = ()>> Command for TaskApply<T, C>
 
 struct Completion<T: Send + Sync + 'static> {
     entity: Entity,
-    token: TaskToken,
+    token: TaskState,
     value: Result<T, TaskFailure>,
 }
 
@@ -273,14 +248,16 @@ impl<T: Send + Sync + 'static> Command for Completion<T> {
         let Some(task) = world.get::<AsyncTask<T>>(self.entity) else {
             return;
         };
-        if !task.token.same(&self.token) {
+        if task.token.id != self.token.id {
             return;
         }
         let Some(current) = world.get::<TaskToken>(self.entity) else {
             world.entity_mut(self.entity).remove::<AsyncTask<T>>();
             return;
         };
-        if !self.token.same(current) || !self.token.is_active() {
+        if self.token.id != current.id
+            || self.token.state.load(Ordering::Acquire) != TaskState::ACTIVE
+        {
             world.entity_mut(self.entity).remove::<AsyncTask<T>>();
             return;
         }
@@ -296,7 +273,7 @@ impl<T: Send + Sync + 'static> Command for Completion<T> {
 
 struct Discard<T: Send + Sync + 'static> {
     entity: Entity,
-    token: TaskToken,
+    token: TaskState,
     marker: PhantomData<fn() -> T>,
 }
 
@@ -306,13 +283,13 @@ impl<T: Send + Sync + 'static> Command for Discard<T> {
     fn apply(self, world: &mut World) {
         if world
             .get::<TaskOutcome<T>>(self.entity)
-            .is_some_and(|result| result.token.same(&self.token))
+            .is_some_and(|result| result.token.id == self.token.id)
         {
             world.entity_mut(self.entity).remove::<TaskOutcome<T>>();
         }
         if world
             .get::<AsyncTask<T>>(self.entity)
-            .is_some_and(|task| task.token.same(&self.token))
+            .is_some_and(|task| task.token.id == self.token.id)
         {
             world.entity_mut(self.entity).remove::<AsyncTask<T>>();
         }
@@ -347,7 +324,9 @@ fn collect<T: Send + Sync + 'static>(
             });
             continue;
         };
-        if !pending.token.same(current) || !pending.token.is_active() {
+        if pending.token.id != current.id
+            || pending.token.state.load(Ordering::Acquire) != TaskState::ACTIVE
+        {
             commands.queue(Discard::<T> {
                 entity,
                 token: pending.token.clone(),
@@ -387,8 +366,8 @@ fn discard<T: Send + Sync + 'static>(
     for (entity, result) in &results {
         if !tokens
             .get(entity)
-            .is_ok_and(|current| result.token.same(current))
-            || !result.token.is_active()
+            .is_ok_and(|current| result.token.id == current.id)
+            || result.token.state.load(Ordering::Acquire) != TaskState::ACTIVE
         {
             commands.queue(Discard::<T> {
                 entity,
@@ -443,7 +422,7 @@ mod tests {
         fn start(&mut self, value: u32) -> Entity {
             self.app
                 .world_mut()
-                .spawn(AsyncTask::new(self.pool.spawn(async move { value })))
+                .spawn(AsyncTask::from(self.pool.spawn(async move { value })))
                 .id()
         }
 
@@ -466,7 +445,7 @@ mod tests {
                 .get_mut::<TaskOutcome<u32>>(entity)
                 .unwrap();
             let value = result.value.take().unwrap().unwrap();
-            TaskApply::for_result(entity, &result, Append(value))
+            TaskApply::from((entity, &*result, Append(value)))
         }
     }
 
@@ -480,7 +459,7 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(entity)
-            .insert(AsyncTask::new(fixture.pool.spawn(async { 2u32 })));
+            .insert(AsyncTask::from(fixture.pool.spawn(async { 2u32 })));
         fixture.app.world_mut().commands().queue(previous);
         fixture.app.world_mut().flush();
         assert!(fixture.app.world().resource::<Applied>().0.is_empty());
@@ -497,12 +476,18 @@ mod tests {
         let entity = fixture.start(1);
         fixture.ready(entity);
         let result = fixture.command(entity);
-        fixture
+        let _ = fixture
             .app
             .world()
             .get::<TaskToken>(entity)
             .unwrap()
-            .cancel();
+            .state
+            .compare_exchange(
+                TaskState::ACTIVE,
+                TaskState::CANCELED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
         fixture.app.world_mut().commands().queue(result);
         fixture.app.world_mut().flush();
         fixture.app.update();
@@ -527,8 +512,8 @@ mod tests {
             .get_mut::<TaskOutcome<u32>>(entity)
             .unwrap();
         let value = result.value.take().unwrap().unwrap();
-        let first = TaskApply::for_result(entity, &result, Append(value));
-        let second = TaskApply::for_result(entity, &result, Append(2));
+        let first = TaskApply::from((entity, &*result, Append(value)));
+        let second = TaskApply::from((entity, &*result, Append(2)));
         fixture.app.world_mut().commands().queue(first);
         fixture.app.world_mut().commands().queue(second);
         fixture.app.world_mut().flush();
@@ -553,7 +538,7 @@ mod tests {
         let entity = fixture
             .app
             .world_mut()
-            .spawn(AsyncTask::new(fixture.pool.spawn::<u32>(async {
+            .spawn(AsyncTask::from(fixture.pool.spawn::<u32>(async {
                 panic!("task failure");
             })))
             .id();
@@ -572,7 +557,7 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(entity)
-            .insert(AsyncTask::new(fixture.pool.spawn(async { 3u32 })));
+            .insert(AsyncTask::from(fixture.pool.spawn(async { 3u32 })));
         fixture.ready(entity);
         let result = fixture.command(entity);
         fixture.app.world_mut().commands().queue(result);
@@ -601,11 +586,11 @@ mod tests {
             .app
             .world_mut()
             .spawn((
-                AsyncTask::new(fixture.pool.spawn(async move {
+                AsyncTask::from(fixture.pool.spawn(async move {
                     release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
                     4u32
                 })),
-                TaskWaker::new(Waker::from(Arc::new(Notify(wake_tx)))),
+                TaskWaker::from(Waker::from(Arc::new(Notify(wake_tx)))),
             ))
             .id();
         wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -666,13 +651,13 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(entity)
-            .insert(TaskWaker::new(Waker::from(Arc::new(Notify(wake_tx)))));
+            .insert(TaskWaker::from(Waker::from(Arc::new(Notify(wake_tx)))));
         wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         fixture
             .app
             .world_mut()
             .entity_mut(entity)
-            .insert(AsyncTask::new(fixture.pool.spawn(async { 2u32 })));
+            .insert(AsyncTask::from(fixture.pool.spawn(async { 2u32 })));
         wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         fixture.ready(entity);
         let result = fixture.command(entity);
@@ -697,7 +682,7 @@ mod tests {
             started_tx.send(()).unwrap();
             future::pending::<u32>().await
         });
-        let entity = fixture.app.world_mut().spawn(AsyncTask::new(task)).id();
+        let entity = fixture.app.world_mut().spawn(AsyncTask::from(task)).id();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         let token = fixture
             .app
@@ -707,7 +692,7 @@ mod tests {
             .clone();
         fixture.app.world_mut().entity_mut(entity).despawn();
         released_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(token.is_canceled());
+        assert_eq!(token.state.load(Ordering::Acquire), TaskState::CANCELED);
         assert!(fixture.app.world().resource::<Applied>().0.is_empty());
     }
 }

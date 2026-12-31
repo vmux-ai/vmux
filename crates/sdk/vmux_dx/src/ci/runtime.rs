@@ -311,7 +311,7 @@ fn admit(
             Settings(input.environment.clone()),
             Sequence::default(),
             Cwd(root),
-            CreatedAt::now(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
             Name::new(invocation.command.clone()),
             operation.running(),
         ));

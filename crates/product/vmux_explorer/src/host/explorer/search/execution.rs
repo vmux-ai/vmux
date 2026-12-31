@@ -108,7 +108,7 @@ fn apply(
                 collapsed: Vec::new(),
                 opened: String::new(),
             },
-            Dirty::<ExplorerSearchQuery>::new(),
+            Dirty::<ExplorerSearchQuery>::default(),
         ));
         commands.entity(pending_entity).despawn();
     }
@@ -174,7 +174,7 @@ fn adopt_completed(
             collapsed,
             opened,
         },
-        Dirty::<ExplorerSearchQuery>::new(),
+        Dirty::<ExplorerSearchQuery>::default(),
     ));
 }
 

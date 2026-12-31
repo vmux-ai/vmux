@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Map;
 use tracing::warn;
 use vmux_ecs::time::{Clock, DeadlinePlugin, DeadlineReached, Debounce, Instant};
-use vmux_ecs::watch::SuppressWatchPath;
+use vmux_ecs::watch::{SuppressWatchPath, WatchContentHash};
 use vmux_manifest::settings::SettingsRegistry;
 
 use super::persistence::{
@@ -151,7 +151,10 @@ fn flush_on_exit(world: &mut World) -> EcsResult {
         *last_hash = LastSelfWriteHash::from(bytes);
     }
     if world.contains_resource::<Messages<SuppressWatchPath>>() {
-        world.write_message(SuppressWatchPath::new(&path.0).with_content_bytes(bytes));
+        world.write_message(SuppressWatchPath {
+            content_hash: Some(WatchContentHash::from(bytes)),
+            ..SuppressWatchPath::from(&path.0)
+        });
     }
     Ok(())
 }
@@ -171,7 +174,10 @@ fn persist(
         let outcome = vmux_path::AtomicFile::write(&path.0, bytes)
             .map(|()| {
                 if let Some(suppressions) = suppressions.as_mut() {
-                    suppressions.write(SuppressWatchPath::new(&path.0).with_content_bytes(bytes));
+                    suppressions.write(SuppressWatchPath {
+                        content_hash: Some(WatchContentHash::from(bytes)),
+                        ..SuppressWatchPath::from(&path.0)
+                    });
                 }
                 LastSelfWriteHash::from(bytes)
             })

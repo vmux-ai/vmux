@@ -436,7 +436,7 @@ fn rename_preserves_space_identity_and_tab_membership() {
         .spawn((
             Tab::default(),
             SpaceId("rename-src-test".to_string()),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();

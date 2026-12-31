@@ -52,7 +52,7 @@ impl OperationBundle {
         Ok(Self {
             operation: Operation,
             id: Uuid(uuid::Uuid::new_v4().to_string()),
-            kind: OperationKind::new(kind)?,
+            kind: OperationKind::try_from(kind.into())?,
             state: OperationState::Pending,
         })
     }
@@ -98,17 +98,9 @@ pub struct OperationTimeout {
     pub duration: Duration,
 }
 
-impl OperationTimeout {
-    pub const fn new(duration: Duration) -> Self {
+impl From<Duration> for OperationTimeout {
+    fn from(duration: Duration) -> Self {
         Self { duration }
-    }
-
-    pub const fn from_secs(secs: u64) -> Self {
-        Self::new(Duration::from_secs(secs))
-    }
-
-    pub const fn from_millis(millis: u64) -> Self {
-        Self::new(Duration::from_millis(millis))
     }
 }
 
@@ -118,21 +110,12 @@ pub struct OperationRetry {
     pub attempts: u32,
 }
 
-impl OperationRetry {
-    pub const fn new(policy: BackoffPolicy) -> Self {
+impl From<BackoffPolicy> for OperationRetry {
+    fn from(policy: BackoffPolicy) -> Self {
         Self {
             policy,
             attempts: 0,
         }
-    }
-
-    pub const fn exponential(initial: Duration, max: Duration) -> Self {
-        Self::new(BackoffPolicy::exponential(initial, max))
-    }
-
-    pub const fn with_max_attempts(mut self, max_attempts: u32) -> Self {
-        self.policy.max_attempts = Some(max_attempts);
-        self
     }
 }
 
@@ -145,15 +128,6 @@ pub struct OperationRetryRequested {
     #[event_target]
     pub entity: Entity,
     pub error: String,
-}
-
-impl OperationRetryRequested {
-    pub fn new(entity: Entity, error: impl Into<String>) -> Self {
-        Self {
-            entity,
-            error: error.into(),
-        }
-    }
 }
 
 #[derive(EntityEvent)]
@@ -192,13 +166,22 @@ impl OperationCompleted {
 #[type_path = "vmux_ecs"]
 pub struct OperationKind(String);
 
-impl OperationKind {
-    pub fn new(value: impl Into<String>) -> Result<Self, OperationValidationError> {
-        let value = value.into();
+impl TryFrom<String> for OperationKind {
+    type Error = OperationValidationError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
         if value.trim().is_empty() {
             return Err(OperationValidationError::EmptyKind);
         }
         Ok(Self(value))
+    }
+}
+
+impl TryFrom<&str> for OperationKind {
+    type Error = OperationValidationError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        Self::try_from(value.to_string())
     }
 }
 
@@ -246,36 +229,27 @@ pub struct TargetedOperations(Vec<Entity>);
 #[type_path = "vmux_ecs"]
 pub struct OperationTargetRevision(pub u64);
 
-#[derive(Clone, Copy)]
-pub struct OperationTargetRevisionOps(pub OperationTargetRevision);
-
-impl OperationTargetRevisionOps {
-    pub fn accepts(self, current: Option<u64>) -> bool {
-        current == Some(self.0.0)
-    }
-}
-
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[type_path = "vmux_ecs"]
 pub struct OperationError(pub String);
 
-impl OperationError {
-    pub fn new(value: impl Into<String>) -> Result<Self, OperationValidationError> {
-        let value = value.into();
+impl TryFrom<String> for OperationError {
+    type Error = OperationValidationError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
         if value.trim().is_empty() {
             return Err(OperationValidationError::EmptyError);
         }
         Ok(Self(value))
     }
+}
 
-    pub(super) fn from_message(error: &str, fallback: &str) -> Self {
-        let message = if error.trim().is_empty() {
-            fallback
-        } else {
-            error
-        };
-        Self(message.to_string())
+impl TryFrom<&str> for OperationError {
+    type Error = OperationValidationError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        Self::try_from(value.to_string())
     }
 }
 

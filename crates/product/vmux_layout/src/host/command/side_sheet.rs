@@ -157,7 +157,9 @@ fn create_stack(
     else {
         return;
     };
-    commands.entity(target_pane).insert(LastActivatedAt::now());
+    commands
+        .entity(target_pane)
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
     requests.write(PageOpenRequest {
         target: PageOpenTarget::NewStackInPane(target_pane),
         url,

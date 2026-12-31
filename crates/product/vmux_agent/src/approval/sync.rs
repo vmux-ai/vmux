@@ -299,7 +299,7 @@ fn finish_scope(
             }
             Err(error) => {
                 warn!("approval scope IO failed: {error}");
-                let op_error = vmux_ecs::OperationError::new(error).unwrap_or_else(|_| {
+                let op_error = vmux_ecs::OperationError::try_from(error).unwrap_or_else(|_| {
                     vmux_ecs::OperationError("approval scope IO failed".to_string())
                 });
                 commands

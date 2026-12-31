@@ -66,7 +66,10 @@ fn on_timeout(
     if !matches!(state, OperationState::Pending | OperationState::Running) || waiting {
         return;
     }
-    commands.trigger(OperationRetryRequested::new(entity, "Operation timed out"));
+    commands.trigger(OperationRetryRequested {
+        entity,
+        error: "Operation timed out".to_string(),
+    });
 }
 
 fn retry_requested(
@@ -90,7 +93,12 @@ fn retry_requested(
     if !matches!(*state, OperationState::Pending | OperationState::Running) || waiting {
         return;
     }
-    let failure = OperationError::from_message(&event.error, "Operation failed");
+    let message = if event.error.trim().is_empty() {
+        "Operation failed"
+    } else {
+        event.error.as_str()
+    };
+    let failure = OperationError(message.to_string());
     if let Some(mut retry) = retry {
         let tracker = RetryBackoff::<RetryDeadline>::from((
             match backoff {

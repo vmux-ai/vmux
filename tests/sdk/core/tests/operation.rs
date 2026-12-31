@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_app::VmuxEcsPlugin;
-use vmux_app::ecs::time::{Clock, DeadlineScheduler};
+use vmux_app::ecs::time::{BackoffPolicy, Clock, DeadlineScheduler};
 use vmux_app::ecs::{
     OperationAdmitted, OperationBundle, OperationCompleted, OperationError, OperationPolicy,
     OperationRetry, OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState,
@@ -110,7 +110,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
             OperationBundle::try_new("sync.state").unwrap().running(),
             OperationTarget::new(supersede_target),
             OperationPolicy::SupersedePrevious,
-            OperationTimeout::from_secs(30),
+            OperationTimeout::from(Duration::from_secs(30)),
         ))
         .id();
     let unrelated = app
@@ -155,7 +155,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         .world_mut()
         .spawn((
             OperationBundle::try_new("rpc.call").unwrap().running(),
-            OperationTimeout::from_secs(4),
+            OperationTimeout::from(Duration::from_secs(4)),
         ))
         .id();
     clock.advance(Duration::from_secs(3));
@@ -179,12 +179,16 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
         .world_mut()
         .spawn((
             OperationBundle::try_new("sync.push").unwrap().running(),
-            OperationRetry::exponential(Duration::from_secs(2), Duration::from_secs(6))
-                .with_max_attempts(2),
+            OperationRetry::from(BackoffPolicy {
+                max_attempts: Some(2),
+                ..BackoffPolicy::exponential(Duration::from_secs(2), Duration::from_secs(6))
+            }),
         ))
         .id();
-    app.world_mut()
-        .trigger(OperationRetryRequested::new(retried, "transient timeout"));
+    app.world_mut().trigger(OperationRetryRequested {
+        entity: retried,
+        error: "transient timeout".into(),
+    });
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(retried),
@@ -197,8 +201,10 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     app.world_mut()
         .entity_mut(retried)
         .insert(OperationState::Running);
-    app.world_mut()
-        .trigger(OperationRetryRequested::new(retried, "transient 502"));
+    app.world_mut().trigger(OperationRetryRequested {
+        entity: retried,
+        error: "transient 502".into(),
+    });
     app.update();
     clock.advance(Duration::from_secs(4));
     app.update();
@@ -206,8 +212,10 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     app.world_mut()
         .entity_mut(retried)
         .insert(OperationState::Running);
-    app.world_mut()
-        .trigger(OperationRetryRequested::new(retried, "permanent 502"));
+    app.world_mut().trigger(OperationRetryRequested {
+        entity: retried,
+        error: "permanent 502".into(),
+    });
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(retried),
@@ -229,7 +237,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
             OperationBundle::try_new("target.work").unwrap(),
             OperationTarget::new(despawn_target),
             OperationPolicy::SerializePerTarget,
-            OperationTimeout::from_secs(10),
+            OperationTimeout::from(Duration::from_secs(10)),
         ))
         .id();
     app.update();

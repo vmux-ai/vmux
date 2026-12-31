@@ -257,8 +257,8 @@ impl From<(&PointerMonitor, &NSEvent, Entity, Option<Vec2>, u64)> for PointerMot
         };
         if motion || button_event || event_type == NSEventType::FlagsChanged {
             let mut sample = match position {
-                Some(position) => PointerInput::sample(source, position, buttons, motion),
-                None => PointerInput::buttons(source, buttons),
+                Some(position) => PointerInput::from((source, position, buttons, motion)),
+                None => PointerInput::from((source, buttons)),
             };
             sample.native_token = token;
             let flags = event.modifierFlags();

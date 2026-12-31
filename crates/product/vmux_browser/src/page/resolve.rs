@@ -173,7 +173,7 @@ fn split_columns(
         let mut panes = Vec::with_capacity(count);
         for slot_idx in 0..count {
             let activated = if slot_idx == 0 {
-                LastActivatedAt::now()
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0)
             } else {
                 LastActivatedAt(0)
             };
@@ -345,7 +345,7 @@ fn enqueue_open_tasks(
             (None, Some(pane)) => {
                 let mut stack = commands.spawn((
                     StackBundle::default(),
-                    LastActivatedAt::now(),
+                    LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                     ChildOf(pane),
                 ));
                 stack.insert(

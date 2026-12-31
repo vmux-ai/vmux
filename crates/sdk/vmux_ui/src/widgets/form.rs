@@ -240,7 +240,7 @@ fn change_field(
         if now_dirty && !was_dirty {
             commands
                 .entity(entity)
-                .insert(Dirty::<FormFieldEntry>::new());
+                .insert(Dirty::<FormFieldEntry>::default());
         } else if !now_dirty && was_dirty {
             commands.entity(entity).remove::<Dirty<FormFieldEntry>>();
         }

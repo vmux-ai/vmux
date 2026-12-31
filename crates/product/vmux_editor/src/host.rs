@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use vmux_contract::event::FileUiState;
-use vmux_ecs::host_spawn::HostSpawnRoute;
+use vmux_ecs::host_spawn::{HostSpawnRoute, HostSpawnRouteKind};
 use vmux_ecs::page::{HostedPage, PageManifestPlugin};
 use vmux_manifest::settings::SettingsSectionPlugin;
 
@@ -57,7 +57,10 @@ impl Plugin for EditorPlugin {
             vmux_ecs::UiStatePlugin::<crate::event::ExplorerSearchPaginationUiState>::default(),
         ))
         .add_plugins((
-            PageManifestPlugin::new(Self::manifest()).route(HostSpawnRoute::scheme("file")),
+            PageManifestPlugin::new(Self::manifest()).route(HostSpawnRoute {
+                kind: HostSpawnRouteKind::Scheme,
+                target: "file",
+            }),
             PageManifestPlugin::new(PdfPage::manifest()).hosted(HostedPage::subtree(
                 PdfPage::url(),
                 PdfPage::manifest().title,

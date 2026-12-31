@@ -32,7 +32,7 @@ fn task_plugin_auto_binds_task_waker_from_task_wake_resource() {
 
     let entity = app
         .world_mut()
-        .spawn(AsyncTask::new(pool.spawn(async move {
+        .spawn(AsyncTask::from(pool.spawn(async move {
             release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
             42u32
         })))
@@ -67,7 +67,7 @@ fn task_plugin_binds_unbound_waker_when_task_wake_arrives_later() {
 
     let entity = app
         .world_mut()
-        .spawn(AsyncTask::new(pool.spawn(async move {
+        .spawn(AsyncTask::from(pool.spawn(async move {
             release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
             99u32
         })))

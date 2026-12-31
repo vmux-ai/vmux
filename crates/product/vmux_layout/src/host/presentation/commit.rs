@@ -179,11 +179,11 @@ fn expire(
                 .try_remove::<Retiring>();
         }
         if let Ok(mut timestamp) = activated.get_mut(transition.outgoing) {
-            *timestamp = LastActivatedAt::now();
+            *timestamp = LastActivatedAt(vmux_ecs::UnixMillis::now().0);
         } else {
             commands
                 .entity(transition.outgoing)
-                .try_insert(LastActivatedAt::now());
+                .try_insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         }
         for entity in &transition.retire {
             commands.entity(*entity).try_remove::<Retiring>();

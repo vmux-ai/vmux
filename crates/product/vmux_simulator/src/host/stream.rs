@@ -671,7 +671,7 @@ mod tests {
         RunSystemOnce::run_system_once(&mut world, super::super::sync_stream_activity).unwrap();
         world
             .entity_mut(entity)
-            .insert(vmux_ecs::Selected::<crate::SimulatorPlugin>::new());
+            .insert(vmux_ecs::Selected::<crate::SimulatorPlugin>::default());
         RunSystemOnce::run_system_once(&mut world, super::super::sync_stream_activity).unwrap();
         assert!(capture.lock().unwrap().is_none());
     }

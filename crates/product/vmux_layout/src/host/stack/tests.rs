@@ -94,14 +94,24 @@ fn build_hierarchy(app: &mut App, startup_url: &str) -> (Entity, Entity, Entity)
         .id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now(), ChildOf(space)))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(space),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
-    let stack = app
-        .world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(pane)));
+    let stack = app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(pane),
+    ));
     (tab, pane, stack.id())
 }

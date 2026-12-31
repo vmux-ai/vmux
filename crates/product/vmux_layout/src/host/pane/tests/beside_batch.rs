@@ -25,16 +25,24 @@ fn open_beside_reuses_sibling_pane_as_stack() {
         .id();
     let agent_pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(split)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(split),
+        ))
         .id();
     app.world_mut().spawn((
         Stack::default(),
-        LastActivatedAt::now(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
         ChildOf(agent_pane),
     ));
     let other_pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(split)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(split),
+        ))
         .id();
 
     app.world_mut()
@@ -77,9 +85,15 @@ fn open_beside_splits_when_no_sibling() {
         .add_plugins(BesideOpenPlugin);
     app.world_mut().spawn(SpawnCounter::default());
 
-    let pane = app.world_mut().spawn((Pane, LastActivatedAt::now())).id();
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(pane)));
+    let pane = app
+        .world_mut()
+        .spawn((Pane, LastActivatedAt(vmux_ecs::UnixMillis::now().0)))
+        .id();
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(pane),
+    ));
 
     app.world_mut()
         .resource_mut::<Messages<OpenBesideRequest>>()
@@ -107,7 +121,7 @@ fn auto_same_type_adds_tab_without_splitting() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -153,7 +167,7 @@ fn auto_batched_files_stack_in_first_file_pane() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -213,7 +227,7 @@ fn auto_batched_new_types_split_from_newest_target() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -305,7 +319,7 @@ fn auto_batched_new_browser_stacks_in_existing_browser_bucket_after_other_work()
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -372,7 +386,7 @@ fn auto_batched_new_browser_stacks_after_nonbrowser_tab_reuse() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -438,7 +452,7 @@ fn auto_file_bucket_stays_reusable_after_multiple_file_tabs() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
@@ -512,7 +526,7 @@ fn auto_terminal_splits_current_file_tail_after_file_bucket_reuse() {
         .spawn((
             Tab::default(),
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();

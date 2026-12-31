@@ -179,9 +179,11 @@ fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut comman
         .remove::<NoteSent>()
         .remove::<LspStatusSent>()
         .remove::<DiagSent>()
-        .insert(Dirty::<ExplorerState>::new());
+        .insert(Dirty::<ExplorerState>::default());
     if vmux_markdown::Parser::try_from(&file.path).is_ok() {
-        commands.entity(entity).insert(Dirty::<OutlineRows>::new());
+        commands
+            .entity(entity)
+            .insert(Dirty::<OutlineRows>::default());
     }
 }
 

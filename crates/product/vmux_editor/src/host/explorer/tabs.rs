@@ -123,7 +123,7 @@ fn restore_buffers(
     }
     commands
         .entity(view)
-        .insert((closed, Dirty::<ExplorerState>::new()));
+        .insert((closed, Dirty::<ExplorerState>::default()));
     if !state.preview_checkout.is_empty() {
         commands
             .entity(view)
@@ -355,7 +355,7 @@ fn sync_open_editors(
         state.active_editor_is_dir = file_view.path.is_dir();
         commands
             .entity(entity)
-            .insert(Dirty::<ExplorerState>::new());
+            .insert(Dirty::<ExplorerState>::default());
     }
 }
 
@@ -466,7 +466,7 @@ fn close(
         });
     commands
         .entity(entity)
-        .insert(Dirty::<ExplorerState>::new());
+        .insert(Dirty::<ExplorerState>::default());
     let Some(next) = next else {
         let mut current = entity;
         for _ in 0..8 {

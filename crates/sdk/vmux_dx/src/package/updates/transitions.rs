@@ -170,7 +170,7 @@ fn apply_checked(
             commands.spawn((
                 ChildOf(entity),
                 Name::new(platform.clone()),
-                CreatedAt::now(),
+                CreatedAt(vmux_ecs::UnixMillis::now().0),
                 download.clone(),
             ));
         }
@@ -239,7 +239,7 @@ fn apply_published(
             commands.spawn((
                 ChildOf(entity),
                 Name::new("Standalone CLI"),
-                CreatedAt::now(),
+                CreatedAt(vmux_ecs::UnixMillis::now().0),
                 crate::Artifact(receipt.published.executable.clone()),
                 vmux_ecs::Ready,
             ));

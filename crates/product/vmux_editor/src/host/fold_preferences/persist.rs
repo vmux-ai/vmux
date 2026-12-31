@@ -92,7 +92,7 @@ fn mutate(
             if collapsed == previous {
                 continue;
             }
-            revision = revision.saturating_next();
+            revision.0 = revision.0.saturating_add(1);
             changed = true;
             if let Some(state) = state.as_mut() {
                 let revision = state

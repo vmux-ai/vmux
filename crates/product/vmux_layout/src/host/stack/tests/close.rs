@@ -76,11 +76,18 @@ fn close_stack_request_despawns_target_keeps_siblings() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let s1 = app
         .world_mut()
@@ -109,11 +116,18 @@ fn duplicate_close_requests_despawn_a_stack_once() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let target = app
         .world_mut()
@@ -147,11 +161,19 @@ fn closing_every_stack_in_one_frame_creates_one_replacement() {
     let space = app.world_mut().spawn(crate::space::CurrentSpace).id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now(), ChildOf(space)))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(space),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let first = app
         .world_mut()
@@ -199,11 +221,19 @@ fn resetting_a_pane_retains_every_old_stack_until_replacement() {
     let space = app.world_mut().spawn(crate::space::CurrentSpace).id();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now(), ChildOf(space)))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(space),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let outgoing = app
         .world_mut()
@@ -247,11 +277,18 @@ fn closing_a_retained_stack_defers_retirement_to_its_owner() {
     let mut app = close_request_app();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let outgoing = app
         .world_mut()
@@ -290,11 +327,18 @@ fn close_request_ignores_an_already_retiring_stack() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let retiring = app
         .world_mut()
@@ -438,11 +482,18 @@ fn tidying_the_last_stack_in_a_pane_leaves_the_pane_alone() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let only = app
         .world_mut()
@@ -476,11 +527,18 @@ fn closing_an_inactive_stack_by_id_leaves_activation_where_it_was() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let first = app
         .world_mut()
@@ -522,11 +580,18 @@ fn closing_the_active_stack_keeps_it_until_the_successor_is_presented() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let oldest = app
         .world_mut()
@@ -570,11 +635,18 @@ fn closing_an_unpresented_close_successor_preserves_every_close_obligation() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let visible = app
         .world_mut()
@@ -626,11 +698,18 @@ fn closing_an_unpresented_focus_successor_restores_its_predecessor() {
     let mut app = close_request_app();
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     let visible = app
         .world_mut()

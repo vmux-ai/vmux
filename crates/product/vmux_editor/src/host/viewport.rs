@@ -167,14 +167,14 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ViewportPatch {
         let wrap = <&WrapView>::from((&mut *edit, viewport));
         let (visible, wrap_columns) = (wrap.total_rows, wrap.columns);
         let (visible_first, visible_end) =
-            ScrollWindow::new(visible, viewport.top_row, viewport.rows).range();
-        let overscan = Overscan::new(
+            ScrollWindow::from((visible, viewport.top_row, viewport.rows)).into();
+        let overscan = Overscan::from((
             viewport.rows,
             EDITOR_OVERSCAN_K,
             OVERSCAN_FLOOR,
             OVERSCAN_CAP,
-        )
-        .rows();
+        ))
+        .0;
         let first_row = visible_first.saturating_sub(overscan);
         let end_row = (visible_end + overscan).min(visible);
         let visible_top = WrapLineAt::from((wrap, visible_first)).0;
@@ -292,14 +292,14 @@ fn render_cursor(
     let view = FoldView::from((&*edit.folds, total));
     let wrap = <&WrapView>::from((&mut edit, viewport));
     let (first_row, end_row) =
-        ScrollWindow::new(wrap.total_rows, viewport.top_row, viewport.rows).range();
-    let overscan = Overscan::new(
+        ScrollWindow::from((wrap.total_rows, viewport.top_row, viewport.rows)).into();
+    let overscan = Overscan::from((
         viewport.rows,
         EDITOR_OVERSCAN_K,
         OVERSCAN_FLOOR,
         OVERSCAN_CAP,
-    )
-    .rows();
+    ))
+    .0;
     let from = first_row.saturating_sub(overscan);
     let to = end_row.saturating_add(overscan).min(wrap.total_rows);
     let span_first = WrapLineAt::from((wrap, from)).0.unwrap_or(0);
@@ -439,7 +439,7 @@ fn file_resize(
     let Ok((mut viewport, edit, has_keymap)) = views.get_mut(entity) else {
         return;
     };
-    let rows = ViewportRows::from_pixels(event.char_height, event.viewport_height).get();
+    let rows = ViewportRows::from((event.char_height, event.viewport_height)).0;
     if viewport.rows == rows && viewport.wrap_columns == event.wrap_columns {
         return;
     }
@@ -463,7 +463,7 @@ fn file_scroll(
         return;
     };
     let visible = <&WrapView>::from((&mut edit, &*viewport)).total_rows;
-    viewport.top_row = ScrollWindow::new(visible, event.top_row, viewport.rows).top();
+    (viewport.top_row, _) = ScrollWindow::from((visible, event.top_row, viewport.rows)).into();
     edit.core.viewport.top_row = viewport.top_row;
     if !event.needs_rows {
         return;
@@ -490,7 +490,8 @@ fn file_fold_toggle(
     }
     commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
-    commands.entity(entity).insert(Dirty::<FoldState>::new());
+    let dirty = Dirty::<FoldState>::default();
+    commands.entity(entity).insert(dirty);
 }
 
 fn apply_lsp_folds(

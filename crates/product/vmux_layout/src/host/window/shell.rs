@@ -159,7 +159,7 @@ impl Command for SpawnWindowWorkspace {
             Active,
             crate::space::EffectiveStartupDir(self.startup_dir.clone()),
             EffectiveStartupUrl(self.startup_url.clone().unwrap_or_default()),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             crate::space::SpaceBundle::default(),
             ChildOf(self.main),
         ));
