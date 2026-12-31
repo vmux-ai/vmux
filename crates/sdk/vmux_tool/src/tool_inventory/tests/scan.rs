@@ -221,17 +221,23 @@ impl InventoryFixture {
             .query_filtered::<ItemData, With<Item>>();
         let items: Vec<(u32, crate::state::Item)> = query
             .iter(self.app.world())
-            .filter(|row| row.11.parent() == self.registry)
-            .map(
-                |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
-                    (
-                        order.0,
-                        crate::state::Item::from((
-                            p, id, name, version, icon, detail, status, ops, managed,
-                        )),
-                    )
-                },
-            )
+            .filter(|row| row.parent.parent() == self.registry)
+            .map(|row| {
+                (
+                    row.order.0,
+                    crate::state::Item::from((
+                        row.provider,
+                        row.id,
+                        row.name,
+                        row.version,
+                        row.icon,
+                        row.detail,
+                        row.status,
+                        row.operations,
+                        row.managed,
+                    )),
+                )
+            })
             .collect();
         let catalog = self.app.world().get::<Catalog>(self.registry).unwrap();
         ToolsSnapshot::from((catalog, items.as_slice()))

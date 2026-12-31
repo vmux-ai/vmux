@@ -5,6 +5,7 @@ use crate::channel::{AsyncChannelPlugin, MessageSender};
 use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use vmux_path::PathIdentity;
 
@@ -71,13 +72,14 @@ fn start(world: &mut World) -> EcsResult {
     Ok(())
 }
 
-type WatchRow = (
-    Entity,
-    Ref<'static, FileWatch>,
-    Has<Watching>,
-    Has<WatchReset>,
-    Option<&'static WatchError>,
-);
+#[derive(QueryData)]
+struct WatchRow {
+    entity: Entity,
+    watch: Ref<'static, FileWatch>,
+    watching: Has<Watching>,
+    reset: Has<WatchReset>,
+    error: Option<&'static WatchError>,
+}
 
 fn reconcile(
     watches: Query<WatchRow>,
@@ -86,22 +88,21 @@ fn reconcile(
     mut reconciled: MessageWriter<FileWatchReconciled>,
     mut commands: Commands,
 ) {
-    let Some(mut handle) = handle else {
-        return;
-    };
-    let Some(mut registered) = registered_q.iter_mut().next() else {
+    let (Some(mut handle), Some(mut registered)) = (handle, registered_q.iter_mut().next()) else {
         return;
     };
     let mut desired: HashMap<PathBuf, (WatchMode, bool)> = HashMap::new();
     let mut groups: HashMap<PathBuf, Vec<Entity>> = HashMap::new();
-    for (entity, watch, _, reset, _) in &watches {
-        let path = PathBuf::from(PathIdentity::resolve(&watch.path));
-        let entry = desired.entry(path.clone()).or_insert((watch.mode, false));
-        if watch.mode == WatchMode::Recursive {
+    for row in &watches {
+        let path = PathBuf::from(PathIdentity::resolve(&row.watch.path));
+        let entry = desired
+            .entry(path.clone())
+            .or_insert((row.watch.mode, false));
+        if row.watch.mode == WatchMode::Recursive {
             entry.0 = WatchMode::Recursive;
         }
-        entry.1 |= reset;
-        groups.entry(path).or_default().push(entity);
+        entry.1 |= row.reset;
+        groups.entry(path).or_default().push(row.entity);
     }
     let stale: Vec<PathBuf> = registered
         .0
@@ -149,13 +150,13 @@ fn reconcile(
             Ok(synced) => {
                 let mut became_watching = synced;
                 for &entity in entities {
-                    let Ok((_, watch, watching, entity_reset, error)) = watches.get(entity) else {
+                    let Ok(row) = watches.get(entity) else {
                         continue;
                     };
-                    if !watching || entity_reset || watch.is_changed() {
+                    if !row.watching || row.reset || row.watch.is_changed() {
                         became_watching = true;
                     }
-                    if !watching || entity_reset || error.is_some() {
+                    if !row.watching || row.reset || row.error.is_some() {
                         commands
                             .entity(entity)
                             .insert(Watching)
@@ -169,10 +170,10 @@ fn reconcile(
             Err(message) => {
                 let still_watching = registered.0.contains_key(&path);
                 for &entity in entities {
-                    let Ok((_, _, _, _, error)) = watches.get(entity) else {
+                    let Ok(row) = watches.get(entity) else {
                         continue;
                     };
-                    if error.is_none_or(|current| current.0 != message) {
+                    if row.error.is_none_or(|current| current.0 != message) {
                         tracing::warn!(path = %path.display(), "file watch failed: {message}");
                         commands.entity(entity).insert(WatchError(message.clone()));
                     }

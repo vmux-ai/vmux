@@ -60,9 +60,9 @@ fn cleanup_request<In: EcsComponent>(
     requests: Query<CleanupIoData, CleanupIoFilter<In>>,
     mut commands: Commands,
 ) {
-    for (entity, state) in &requests {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<In>();
+    for row in &requests {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<In>();
         }
     }
 }
@@ -287,15 +287,16 @@ fn submit_cleanup(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, job, state, policy, admitted) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<CleanupPath>();
+    for row in &pending {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<CleanupPath>();
             continue;
         }
-        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+        if row.policy == Some(&OperationPolicy::SerializePerTarget) && !row.admitted {
             continue;
         }
-        let receipt = job.receipt.clone();
+        let entity = row.entity;
+        let receipt = row.job.receipt.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
@@ -335,15 +336,16 @@ fn submit_create(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, job, state, policy, admitted) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<LinkPath>();
+    for row in &pending {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<LinkPath>();
             continue;
         }
-        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+        if row.policy == Some(&OperationPolicy::SerializePerTarget) && !row.admitted {
             continue;
         }
-        let job = job.clone();
+        let entity = row.entity;
+        let job = row.job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
@@ -443,15 +445,16 @@ fn submit_remove(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, job, state, policy, admitted) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<UnlinkPath>();
+    for row in &pending {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<UnlinkPath>();
             continue;
         }
-        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+        if row.policy == Some(&OperationPolicy::SerializePerTarget) && !row.admitted {
             continue;
         }
-        let job = job.clone();
+        let entity = row.entity;
+        let job = row.job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),

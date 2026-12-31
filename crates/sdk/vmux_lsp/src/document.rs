@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 
 use crate::{
     Document, DocumentBinding, DocumentConnection, DocumentPath, DocumentUri, DocumentViews,
@@ -152,15 +153,17 @@ fn cleanup(
     }
 }
 
-type OpenDocumentRow = (
-    Entity,
-    &'static DocumentPath,
-    &'static mut Document,
-    &'static ChildOf,
-    &'static DocumentConnection,
-    Has<Closed>,
-    Option<&'static Contents>,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct OpenDocumentRow {
+    entity: Entity,
+    path: &'static DocumentPath,
+    document: &'static mut Document,
+    parent: &'static ChildOf,
+    connection: &'static DocumentConnection,
+    closed: Has<Closed>,
+    contents: Option<&'static Contents>,
+}
 
 #[derive(Clone, Copy)]
 struct ExistingOpenDocument(Option<(Entity, i32)>);
@@ -187,18 +190,19 @@ impl
             &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
         ),
     ) -> Result<Self, &'static str> {
-        for (entity, candidate, mut document, parent, connection, closed, contents) in documents {
-            if candidate.0 != request.path
-                || parent.parent() != request.server
-                || connection.0 != Some(transport.identity)
+        for mut row in documents {
+            if row.path.0 != request.path
+                || row.parent.parent() != request.server
+                || row.connection.0 != Some(transport.identity)
             {
                 continue;
             }
-            if !closed && contents.is_some_and(|contents| contents.language != request.language) {
+            let (entity, closed, contents) = (row.entity, row.closed, row.contents);
+            if !closed && contents.is_some_and(|c| c.language != request.language) {
                 return Err("document already has another language");
             }
-            if closed || contents.is_none_or(|contents| contents.text != request.text) {
-                let Some(version) = document.version.checked_add(1) else {
+            if closed || contents.is_none_or(|c| c.text != request.text) {
+                let Some(version) = row.document.version.checked_add(1) else {
                     return Err("document version exhausted");
                 };
                 if closed {
@@ -217,7 +221,7 @@ impl
                         request.text.as_str(),
                     ));
                 }
-                document.version = version;
+                row.document.version = version;
                 commands.entity(entity).remove::<Closed>().insert(Contents {
                     language: request.language.clone(),
                     text: request.text.clone(),
@@ -227,11 +231,11 @@ impl
                 request.server,
                 request.path.clone(),
                 entity,
-                document.version,
+                row.document.version,
                 request.language.clone(),
                 request.text.clone(),
             ));
-            return Ok(Self(Some((entity, document.version))));
+            return Ok(Self(Some((entity, row.document.version))));
         }
         Ok(Self(None))
     }

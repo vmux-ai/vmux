@@ -2,7 +2,7 @@ use super::Complete;
 use super::DecideStep;
 use super::Failed;
 use super::IoRequest;
-use super::queries::Facts;
+use super::queries::{Facts, RequestRowItem, SnapshotRequestRowItem};
 use super::requests::Compile;
 use super::requests::CompilePhase;
 use super::requests::Invoke;
@@ -52,7 +52,15 @@ fn stop(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for RequestRowItem {
+        entity,
+        checkout,
+        settings,
+        mut phase,
+        mut sequence,
+        ..
+    } in &mut requests
+    {
         if facts.pending(entity) {
             continue;
         }
@@ -131,7 +139,15 @@ fn compile(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for RequestRowItem {
+        entity,
+        request,
+        checkout,
+        settings,
+        mut phase,
+        mut sequence,
+    } in &mut requests
+    {
         let Compile {
             package,
             binary,
@@ -188,7 +204,14 @@ fn snapshot(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, mut phase, mut sequence) in &mut requests {
+    for SnapshotRequestRowItem {
+        entity,
+        request,
+        checkout,
+        mut phase,
+        mut sequence,
+    } in &mut requests
+    {
         let Snapshot { binary } = request;
         if facts.pending(entity) {
             continue;
@@ -283,7 +306,15 @@ fn invoke(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for RequestRowItem {
+        entity,
+        request,
+        checkout,
+        settings,
+        mut phase,
+        mut sequence,
+    } in &mut requests
+    {
         let Invoke { arguments } = request;
         if facts.pending(entity) {
             continue;

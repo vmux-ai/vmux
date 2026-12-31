@@ -65,7 +65,15 @@ fn inspect_missing_branch(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, RunPhase::MissingBranch) || request.platform != "desktop" {
             continue;
         }
@@ -103,7 +111,8 @@ fn report_missing(
     facts: Facts,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, _, phase, _) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, phase) = (row.entity, row.request, row.checkout, row.phase);
         if !matches!(*phase, RunPhase::MissingReport) || request.platform != "desktop" {
             continue;
         }
@@ -142,7 +151,15 @@ fn run_verify(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, RunPhase::Verify) {
             continue;
         }
@@ -223,7 +240,15 @@ fn run_execute(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, RunPhase::Execute) {
             continue;
         }
@@ -308,7 +333,8 @@ fn finish_run(
     facts: Facts,
     mut commands: Commands,
 ) {
-    for (entity, _, _, _, phase, _) in &mut requests {
+    for row in &mut requests {
+        let (entity, phase) = (row.entity, row.phase);
         if *phase != RunPhase::Done || facts.pending(entity) {
             continue;
         }
@@ -324,7 +350,14 @@ fn run_select(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+        );
         if !matches!(*phase, RunPhase::Select)
             || request.platform != "desktop"
             || facts.pending(entity)
@@ -381,7 +414,15 @@ fn resolve_missing(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, RunPhase::Missing) || request.platform != "desktop" {
             continue;
         }

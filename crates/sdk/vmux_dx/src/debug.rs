@@ -311,7 +311,14 @@ fn inspect_package(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+        );
         if !matches!(*phase, RunPhase::Inspect) {
             continue;
         }
@@ -387,7 +394,14 @@ fn collect_local_entries(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+        );
         if !matches!(*phase, RunPhase::Inputs) {
             continue;
         }

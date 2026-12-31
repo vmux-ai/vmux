@@ -3,6 +3,7 @@ use std::str;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use semver::Version;
 use toml::Value;
 use vmux_ecs::JobWake;
@@ -121,16 +122,24 @@ impl TryFrom<(&[u8], &[u8])> for Configuration {
     }
 }
 
-type RequestRow = (
-    Entity,
-    &'static Run,
-    &'static Checkout,
-    &'static mut Settings,
-    &'static mut Phase,
-    &'static mut Sequence,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct RequestRow {
+    entity: Entity,
+    request: &'static Run,
+    checkout: &'static Checkout,
+    settings: &'static mut Settings,
+    phase: &'static mut Phase,
+    sequence: &'static mut Sequence,
+}
 
-type RequestFilter = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);
+#[derive(QueryFilter)]
+struct RequestFilter {
+    _root: With<Root>,
+    _not_io: Without<Io>,
+    _incomplete: Without<Complete>,
+    _unfailed: Without<Failed>,
+}
 
 fn toolchain(
     mut requests: Query<RequestRow, RequestFilter>,
@@ -138,11 +147,11 @@ fn toolchain(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Toolchain {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Toolchain {
             continue;
         }
-        let Ok(configuration) = configs.get(entity) else {
+        let Ok(configuration) = configs.get(row.entity) else {
             continue;
         };
         let args = [
@@ -158,13 +167,13 @@ fn toolchain(
         .map(OsString::from)
         .to_vec();
         commands.spawn(IoRequest::from((
-            &mut *sequence,
-            entity,
+            &mut *row.sequence,
+            row.entity,
             None,
             RunProcess::from((
-                &settings.0,
-                checkout.root.as_path(),
-                settings
+                &row.settings.0,
+                row.checkout.root.as_path(),
+                row.settings
                     .0
                     .get("RUSTUP_BIN")
                     .unwrap_or(OsStr::new("rustup"))
@@ -173,7 +182,7 @@ fn toolchain(
             )),
             (),
         )));
-        *phase = Phase::Install;
+        *row.phase = Phase::Install;
         wake.0.wake_by_ref();
     }
 }
@@ -185,14 +194,14 @@ fn install(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Install || facts.pending(entity) {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Install || facts.pending(row.entity) {
             continue;
         }
-        let Ok(configuration) = configs.get(entity) else {
+        let Ok(configuration) = configs.get(row.entity) else {
             continue;
         };
-        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        let tools = CheckoutToolsRoot::from((row.checkout, &row.settings.0)).0;
         let args = vec![
             format!("+{}", configuration.channel).into(),
             "install".into(),
@@ -207,13 +216,13 @@ fn install(
             tools.join(".vmux/dylint-cargo").into_os_string(),
         ];
         commands.spawn(IoRequest::from((
-            &mut *sequence,
-            entity,
+            &mut *row.sequence,
+            row.entity,
             None,
             RunProcess::from((
-                &settings.0,
-                checkout.root.as_path(),
-                settings
+                &row.settings.0,
+                row.checkout.root.as_path(),
+                row.settings
                     .0
                     .get("CARGO_BIN")
                     .unwrap_or(OsStr::new("cargo"))
@@ -222,7 +231,7 @@ fn install(
             )),
             (),
         )));
-        *phase = Phase::Fixtures;
+        *row.phase = Phase::Fixtures;
         wake.0.wake_by_ref();
     }
 }
@@ -234,22 +243,22 @@ fn fixtures(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Fixtures || facts.pending(entity) {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Fixtures || facts.pending(row.entity) {
             continue;
         }
-        let Ok(configuration) = configs.get(entity) else {
+        let Ok(configuration) = configs.get(row.entity) else {
             continue;
         };
-        let Some(relative) = DxProjectConfig::try_from(&checkout.root)
+        let Some(relative) = DxProjectConfig::try_from(&row.checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path)
         else {
-            *phase = Phase::Done;
+            *row.phase = Phase::Done;
             wake.0.wake_by_ref();
             continue;
         };
-        if request.fixtures {
+        if row.request.fixtures {
             let args = vec![
                 format!("+{}", configuration.channel).into(),
                 "test".into(),
@@ -257,13 +266,13 @@ fn fixtures(
                 "--lib".into(),
             ];
             commands.spawn(IoRequest::from((
-                &mut *sequence,
-                entity,
+                &mut *row.sequence,
+                row.entity,
                 None,
                 RunProcess::from((
-                    &settings.0,
-                    checkout.root.join(&relative).as_path(),
-                    settings
+                    &row.settings.0,
+                    row.checkout.root.join(&relative).as_path(),
+                    row.settings
                         .0
                         .get("CARGO_BIN")
                         .unwrap_or(OsStr::new("cargo"))
@@ -273,7 +282,7 @@ fn fixtures(
                 (),
             )));
         }
-        *phase = Phase::Check;
+        *row.phase = Phase::Check;
         wake.0.wake_by_ref();
     }
 }
@@ -285,27 +294,27 @@ fn check(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Check || facts.pending(entity) {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Check || facts.pending(row.entity) {
             continue;
         }
-        let Ok(configuration) = configs.get(entity) else {
+        let Ok(configuration) = configs.get(row.entity) else {
             continue;
         };
-        let Some(relative) = DxProjectConfig::try_from(&checkout.root)
+        let Some(relative) = DxProjectConfig::try_from(&row.checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path)
         else {
-            *phase = Phase::Done;
+            *row.phase = Phase::Done;
             wake.0.wake_by_ref();
             continue;
         };
-        if let Some(arguments) = &request.arguments {
+        if let Some(arguments) = &row.request.arguments {
             let mut args = vec![
                 format!("+{}", configuration.channel).into(),
                 "dylint".into(),
                 "--path".into(),
-                checkout.root.join(&relative).into_os_string(),
+                row.checkout.root.join(&relative).into_os_string(),
                 "--".into(),
             ];
             if arguments.is_empty() {
@@ -314,13 +323,13 @@ fn check(
                 args.extend(arguments.iter().cloned());
             }
             commands.spawn(IoRequest::from((
-                &mut *sequence,
-                entity,
+                &mut *row.sequence,
+                row.entity,
                 None,
                 RunProcess::from((
-                    &settings.0,
-                    checkout.root.as_path(),
-                    settings
+                    &row.settings.0,
+                    row.checkout.root.as_path(),
+                    row.settings
                         .0
                         .get("CARGO_BIN")
                         .unwrap_or(OsStr::new("cargo"))
@@ -330,15 +339,15 @@ fn check(
                 (),
             )));
         }
-        *phase = Phase::Done;
+        *row.phase = Phase::Done;
         wake.0.wake_by_ref();
     }
 }
 
 fn finish(mut requests: Query<RequestRow, RequestFilter>, facts: Facts, mut commands: Commands) {
-    for (entity, _, _, _, phase, _) in &mut requests {
-        if *phase == Phase::Done && !facts.pending(entity) {
-            commands.entity(entity).insert(Complete);
+    for row in &mut requests {
+        if *row.phase == Phase::Done && !facts.pending(row.entity) {
+            commands.entity(row.entity).insert(Complete);
         }
     }
 }

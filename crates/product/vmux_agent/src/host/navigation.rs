@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_contract::agent::{AgentSessionRoot, SwapStackSession};
 use vmux_contract::launcher::{HostsLauncher, StartInlineTransition, StartInlineTransitionView};
 use vmux_contract::layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree};
@@ -38,12 +39,18 @@ mod resolve;
 mod surface;
 mod transition;
 
-type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
-type ReadyPageOpen = (
-    Without<PageOpenHandled>,
-    Without<PageOpenError>,
-    Without<PageOpenDeferred>,
-);
+#[derive(QueryFilter)]
+struct PendingPageOpen {
+    _unhandled: Without<PageOpenHandled>,
+    _no_error: Without<PageOpenError>,
+}
+
+#[derive(QueryFilter)]
+struct ReadyPageOpen {
+    _unhandled: Without<PageOpenHandled>,
+    _no_error: Without<PageOpenError>,
+    _not_deferred: Without<PageOpenDeferred>,
+}
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum NavigationPhase {

@@ -10,10 +10,6 @@ use super::support::ast::{
     expr_attrs, foreign_item_attrs, has_test_attr, impl_item_attrs, is_test_only_cfg, item_attrs,
     stmt_attrs, trait_item_attrs,
 };
-use super::support::ratchet::{
-    assert_set_baseline_not_grown_vs_merge_base, evaluate_set_baseline_growth,
-    parse_sorted_entries, read_baseline_file,
-};
 use super::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/query_type_alias.baseline";
@@ -44,25 +40,30 @@ fn production_sources_have_zero_query_type_aliases() {
 }
 
 #[test]
-fn query_tuple_aliases_do_not_exceed_baseline() {
-    let baseline = parse_sorted_entries(
-        &read_baseline_file(TUPLE_BASELINE_REL_PATH),
-        false,
-        validate_pipe_alias_entry,
-    )
-    .expect("valid query_tuple_alias.baseline");
-    let current = collect_workspace_query_tuple_aliases();
-    let errors = evaluate_query_tuple_lock(&current, &baseline);
-    assert!(errors.is_empty(), "{}", errors.join("\n\n"));
+fn production_sources_have_zero_query_tuple_aliases() {
+    let baseline_path = workspace_index().root().join(TUPLE_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; production sources are permanently locked at 0 ECS query-tuple/filter `type` aliases (VMX-1047)",
+        baseline_path.display()
+    );
+    let violations: Vec<String> = collect_workspace_query_tuple_aliases()
+        .into_iter()
+        .collect();
+
+    assert!(
+        violations.is_empty(),
+        "production sources in crates/**/src/ are permanently locked at 0 ECS query-tuple/filter `type` aliases (VMX-1047); inline short `Query<(...)>` types or use `#[derive(QueryData)]` / `#[derive(QueryFilter)]` instead:\n{}",
+        violations.join("\n")
+    );
 }
 
 #[test]
-fn query_tuple_alias_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_set_baseline_not_grown_vs_merge_base(
-        TUPLE_BASELINE_REL_PATH,
-        false,
-        true,
-        validate_pipe_alias_entry,
+fn query_tuple_alias_baseline_is_permanently_retired() {
+    let baseline_path = workspace_index().root().join(TUPLE_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "query_tuple_alias debt is permanently retired; do not restore {TUPLE_BASELINE_REL_PATH}"
     );
 }
 
@@ -121,28 +122,6 @@ fn query_tuple_alias_detector_catches_ecs_tuples_and_filters_and_allows_query_da
     .map(String::from)
     .collect();
     assert_eq!(found, expected);
-
-    let baseline: BTreeSet<String> = ["crates/sdk/a/src/lib.rs|ExistingRow".to_string()].into();
-    let with_new: BTreeSet<String> = [
-        "crates/sdk/a/src/lib.rs|ExistingRow".to_string(),
-        "crates/sdk/a/src/lib.rs|PromptDirectoryRow".to_string(),
-    ]
-    .into();
-    let lock_errors = evaluate_query_tuple_lock(&with_new, &baseline);
-    assert_eq!(lock_errors.len(), 1);
-    assert!(lock_errors[0].contains("PromptDirectoryRow"));
-    assert!(lock_errors[0].contains("#[derive(QueryData)]"));
-
-    let shrunk = BTreeSet::new();
-    let stale_errors = evaluate_query_tuple_lock(&shrunk, &baseline);
-    assert_eq!(stale_errors.len(), 1);
-    assert!(stale_errors[0].contains("stale entries"));
-
-    assert!(evaluate_set_baseline_growth(&shrunk, &baseline, true).is_empty());
-    assert_eq!(
-        evaluate_set_baseline_growth(&with_new, &baseline, true).len(),
-        1
-    );
 }
 
 #[test]
@@ -289,42 +268,6 @@ fn collect_file_query_tuple_aliases(file: &File) -> BTreeSet<String> {
     let mut visitor = QueryTupleAliasVisitor::default();
     visitor.visit_file(file);
     visitor.aliases
-}
-
-fn evaluate_query_tuple_lock(
-    current: &BTreeSet<String>,
-    baseline: &BTreeSet<String>,
-) -> Vec<String> {
-    let mut errors = Vec::new();
-    let added: Vec<String> = current.difference(baseline).cloned().collect();
-    if !added.is_empty() {
-        errors.push(format!(
-            "new ECS query-tuple/filter `type` alias is disallowed by default; inline short `Query<(...)>` types or use `#[derive(QueryData)]` / `#[derive(QueryFilter)]` (shrink-only baseline in {TUPLE_BASELINE_REL_PATH}):\n{}",
-            added.join("\n")
-        ));
-    }
-    let stale: Vec<String> = baseline.difference(current).cloned().collect();
-    if !stale.is_empty() {
-        errors.push(format!(
-            "stale entries in {TUPLE_BASELINE_REL_PATH}; remove retired entries so the shrink-only baseline strictly shrinks:\n{}",
-            stale.join("\n")
-        ));
-    }
-    errors
-}
-
-fn validate_pipe_alias_entry(entry: &str) -> Result<(), String> {
-    let Some((rel, alias)) = entry.split_once('|') else {
-        return Err(format!("expected `<rel_path>|<AliasName>`, got `{entry}`"));
-    };
-    if !rel.starts_with("crates/")
-        || !rel.ends_with(".rs")
-        || alias.is_empty()
-        || alias.contains('|')
-    {
-        return Err(format!("invalid query-tuple baseline entry `{entry}`"));
-    }
-    Ok(())
 }
 
 #[derive(Default)]

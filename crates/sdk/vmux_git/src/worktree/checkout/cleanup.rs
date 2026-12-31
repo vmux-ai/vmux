@@ -4,9 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use super::{
-    BlockingResultData, BlockingResultFilter, CleanupFinished, CleanupHold, FinishStep, Job,
-    KeepCheckout, LeaseCheckout, PauseRetry, Phase, Progress, RepositoryGuard, RepositoryIdentity,
-    RetainStep, RetainedReason, StartIo, io, lease,
+    BlockingResultData, BlockingResultDataItem, BlockingResultFilter, CleanupFinished, CleanupHold,
+    FinishStep, Job, KeepCheckout, LeaseCheckout, PauseRetry, Phase, Progress, RepositoryGuard,
+    RepositoryIdentity, RetainStep, RetainedReason, StartIo, io, lease,
 };
 
 mod finalize;
@@ -130,7 +130,7 @@ fn lock(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

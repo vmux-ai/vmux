@@ -41,12 +41,14 @@ pub(super) struct PollProcess {
     pub(super) exited: Option<&'static Exited>,
 }
 
-type ProcessOutputMetaRow = (
-    &'static ProcessRawOutput,
-    &'static mut ProcessDirectory,
-    &'static mut ProcessCommandStatus,
-    &'static mut ProcessRunCompletion,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(super) struct ProcessOutputMetaRow {
+    raw_output: &'static ProcessRawOutput,
+    pub(super) directory: &'static mut ProcessDirectory,
+    command_status: &'static mut ProcessCommandStatus,
+    run_completion: &'static mut ProcessRunCompletion,
+}
 
 const MAX_PTY_CHUNKS_PER_POLL: usize = 64;
 
@@ -76,9 +78,7 @@ impl
             &mut ProcessExit,
         ),
     ) -> Self {
-        let Ok((raw_output, mut directory, mut command_status, mut run_completion)) =
-            meta.get_mut(entity)
-        else {
+        let Ok(mut row) = meta.get_mut(entity) else {
             return Self {
                 got_data: false,
                 pty_closed: false,
@@ -114,15 +114,15 @@ impl
                 }
             };
             remaining -= 1;
-            if raw_output.0.receiver_count() > 0 {
-                let _ = raw_output.0.send(data.clone());
+            if row.raw_output.0.receiver_count() > 0 {
+                let _ = row.raw_output.0.send(data.clone());
             }
             let _ = emulator.write(&data);
             let events = ParsedShellEvents::from((&mut emulator.shell_events, data.as_slice())).0;
             let markers = RunMarkers::from((&mut emulator.run_marker, data.as_slice())).0;
             for event in events {
                 match event {
-                    ShellEvent::Directory(cwd) => directory.0 = cwd,
+                    ShellEvent::Directory(cwd) => row.directory.0 = cwd,
                     ShellEvent::CommandStart => {
                         if let Ok(mut shell_input) = input.0.shell_input.lock() {
                             let _ = ShellInputApplied::from((&mut *shell_input, true));
@@ -135,8 +135,8 @@ impl
                         if let Ok(mut shell_input) = input.0.shell_input.lock() {
                             let _ = ShellInputApplied::from((&mut *shell_input, false));
                         }
-                        command_status.ended_seq = command_status.ended_seq.wrapping_add(1);
-                        command_status.last_exit = exit_code;
+                        row.command_status.ended_seq = row.command_status.ended_seq.wrapping_add(1);
+                        row.command_status.last_exit = exit_code;
                         let _ = updates
                             .0
                             .send(Update::CommandLifecycle(CommandLifecycle::Ended {
@@ -145,12 +145,12 @@ impl
                     }
                 }
                 let _ = updates.0.send(Update::Directory {
-                    cwd: directory.0.clone(),
+                    cwd: row.directory.0.clone(),
                     ready: bool::from(&input.0),
                 });
             }
             if let Some(marker) = markers.into_iter().last() {
-                run_completion.0 = Some(marker);
+                row.run_completion.0 = Some(marker);
             }
             got_data = true;
         }

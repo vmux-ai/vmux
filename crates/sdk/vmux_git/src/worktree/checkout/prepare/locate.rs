@@ -7,10 +7,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationTarget};
 
 use super::super::{
-    AbortRequested, BlockingResultData, BlockingResultFilter, BranchValidated, Canonicalize,
-    CanonicalizeOutcome, FailStep, Failure, FinishStep, Identify, IdentifyOutcome, Job, PauseRetry,
-    Phase, Progress, RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch,
-    RunCommand, RunCommandOutcome, SourceDirectory, SourceRepository, StartIo, io, lease,
+    AbortRequested, BlockingResultData, BlockingResultDataItem, BlockingResultFilter,
+    BranchValidated, Canonicalize, CanonicalizeOutcome, FailStep, Failure, FinishStep, Identify,
+    IdentifyOutcome, Job, PauseRetry, Phase, Progress, RelativeDirectory, RepositoryGuard,
+    RepositoryIdentity, RequestedBranch, RunCommand, RunCommandOutcome, SourceDirectory,
+    SourceRepository, StartIo, io, lease,
 };
 use super::PreparePhase;
 
@@ -60,7 +61,7 @@ fn input(
             commands.queue(StartIo(operation, Canonicalize(directory.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -98,7 +99,7 @@ fn identity(
             commands.queue(StartIo(operation, Identify(directory.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -191,7 +192,7 @@ fn lock(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -260,7 +261,7 @@ fn validate_branch(
                 .insert(Progress(Phase::ValidateBranch));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

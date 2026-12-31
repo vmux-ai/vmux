@@ -1,6 +1,6 @@
 use super::super::io::{
-    self, BlockingResultData as ResultData, BlockingResultFilter as ResultFilter,
-    DirectoryPathsOutcome, ReadFileOutcome,
+    self, BlockingResultData as ResultData, BlockingResultDataItem as ResultDataItem,
+    BlockingResultFilter as ResultFilter, DirectoryPathsOutcome, ReadFileOutcome,
 };
 use super::{
     JournalFile, NativeJob, Pending, Record, RecoverCheckouts, Recovery, RecoveryPhase,
@@ -59,7 +59,7 @@ fn repositories(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(ResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         let result = match (outcome, failed) {
@@ -107,7 +107,7 @@ fn journals(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(ResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         let result = match (outcome, failed) {
@@ -163,7 +163,7 @@ fn read(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(ResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         let record = match (outcome, failed) {

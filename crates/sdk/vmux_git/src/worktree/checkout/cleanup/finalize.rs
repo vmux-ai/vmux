@@ -121,7 +121,7 @@ fn reference_results(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(io::BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         let output = match (outcome, failed) {
@@ -259,7 +259,7 @@ fn remove(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(io::BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -328,7 +328,7 @@ fn branch(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(io::BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

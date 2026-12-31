@@ -5,12 +5,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use super::{
-    AbortRequested, BaseRef, BlockingResultData, BlockingResultFilter, BranchCreated,
-    CleanupFinished, CreationRevision, Destination, FailStep, Failure, FinishStep, Generated,
-    IdentityObserved, Inspect, InspectOutcome, Job, JournalPath, JournalWritten, LeaseCheckout,
-    MaterializeSet, MutationAttempted, MutationMade, Phase, Progress, RepositoryGuard,
-    RepositoryIdentity, RequestedBranch, RetainStep, RunCommand, RunCommandOutcome, StartIo,
-    StorageDirectory, io, lease,
+    AbortRequested, BaseRef, BlockingResultData, BlockingResultDataItem, BlockingResultFilter,
+    BranchCreated, CleanupFinished, CreationRevision, Destination, FailStep, Failure, FinishStep,
+    Generated, IdentityObserved, Inspect, InspectOutcome, Job, JournalPath, JournalWritten,
+    LeaseCheckout, MaterializeSet, MutationAttempted, MutationMade, Phase, Progress,
+    RepositoryGuard, RepositoryIdentity, RequestedBranch, RetainStep, RunCommand,
+    RunCommandOutcome, StartIo, StorageDirectory, io, lease,
 };
 
 pub(super) struct MaterializePlugin;
@@ -74,7 +74,7 @@ fn observe_identity(
             commands.queue(StartIo(operation, Inspect(destination.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         commands.entity(operation).insert(IdentityObserved);
@@ -175,7 +175,7 @@ fn evidence(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -214,7 +214,7 @@ fn journal_directory(
             commands.queue(StartIo(operation, io::CreateDirectory(path)));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -303,7 +303,7 @@ fn journal(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -401,7 +401,7 @@ fn created(
         if progress.0 != Phase::Add {
             continue;
         }
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         commands.entity(operation).insert(IdentityObserved);
@@ -486,7 +486,7 @@ fn record_base(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use super::super::custody::Locations;
 use super::super::io::{
-    self, BlockingResultData as ResultData, BlockingResultFilter as ResultFilter, InspectOutcome,
+    self, BlockingResultData as ResultData, BlockingResultDataItem as ResultDataItem,
+    BlockingResultFilter as ResultFilter, InspectOutcome,
 };
 use super::super::lease;
 use super::{
@@ -114,7 +115,7 @@ fn inspect_locations(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(ResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         commands.entity(job.0).try_despawn();

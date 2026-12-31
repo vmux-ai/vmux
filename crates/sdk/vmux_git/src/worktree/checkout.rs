@@ -17,8 +17,9 @@ pub use intake::{
     SelectBranchCheckout,
 };
 pub use io::{
-    BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
-    IdentifyOutcome, Inspect, InspectOutcome, RunCommand, RunCommandOutcome,
+    BlockingResultData, BlockingResultDataItem, BlockingResultFilter, Canonicalize,
+    CanonicalizeOutcome, Identify, IdentifyOutcome, Inspect, InspectOutcome, RunCommand,
+    RunCommandOutcome,
 };
 pub use recovery::{CheckoutRecoveryComplete, RecoverCheckouts};
 

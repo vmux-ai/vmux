@@ -9,12 +9,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationTarget};
 
 use super::{
-    AbortRequested, BlockingResultData, BlockingResultFilter, BranchCreated, BranchSelected,
-    Canonicalize, CanonicalizeOutcome, CleanupHold, Destination, DestinationSet, Existing,
-    FailStep, Failure, FinishStep, Job, LeaseCheckout, LocalBranch, PathAttempt, Phase, Progress,
-    Prunable, PrunedRegistration, Registration, RepositoryGuard, RepositoryIdentity,
-    RequestedBranch, RestoreMissing, Restored, RunCommand, RunCommandOutcome, StartIo,
-    StorageDirectory, StorageRoot, io, lease,
+    AbortRequested, BlockingResultData, BlockingResultDataItem, BlockingResultFilter,
+    BranchCreated, BranchSelected, Canonicalize, CanonicalizeOutcome, CleanupHold, Destination,
+    DestinationSet, Existing, FailStep, Failure, FinishStep, Job, LeaseCheckout, LocalBranch,
+    PathAttempt, Phase, Progress, Prunable, PrunedRegistration, Registration, RepositoryGuard,
+    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, RunCommand, RunCommandOutcome,
+    StartIo, StorageDirectory, StorageRoot, io, lease,
 };
 
 pub(super) struct DestinationPlugin;
@@ -100,7 +100,7 @@ fn registrations(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -189,7 +189,7 @@ fn branches(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -267,7 +267,7 @@ fn prune_registration(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -418,7 +418,7 @@ fn storage(
             commands.queue(StartIo(operation, io::CreateDirectory(storage.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -462,7 +462,7 @@ fn canonical_storage(
             commands.queue(StartIo(operation, Canonicalize(storage.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

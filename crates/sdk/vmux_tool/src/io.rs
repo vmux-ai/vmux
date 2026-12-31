@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryFilter;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{Operation, OperationAdmitted, OperationPolicy, OperationState};
 use vmux_job::{JobSet, WorkerTaskRunning};
 
@@ -46,13 +46,14 @@ impl Plugin for ObservationIoPlugin {
     }
 }
 
-pub(crate) type PendingIoData<In> = (
-    Entity,
-    &'static In,
-    &'static OperationState,
-    Option<&'static OperationPolicy>,
-    Has<OperationAdmitted>,
-);
+#[derive(QueryData)]
+pub(crate) struct PendingIoData<In: Component> {
+    pub(crate) entity: Entity,
+    pub(crate) job: &'static In,
+    pub(crate) state: &'static OperationState,
+    pub(crate) policy: Option<&'static OperationPolicy>,
+    pub(crate) admitted: Has<OperationAdmitted>,
+}
 
 #[derive(QueryFilter)]
 pub(crate) struct PendingIoFilter<Out: Component> {
@@ -60,7 +61,11 @@ pub(crate) struct PendingIoFilter<Out: Component> {
     _not_running: Without<WorkerTaskRunning<Out>>,
 }
 
-pub(crate) type CleanupIoData = (Entity, &'static OperationState);
+#[derive(QueryData)]
+pub(crate) struct CleanupIoData {
+    pub(crate) entity: Entity,
+    pub(crate) state: &'static OperationState,
+}
 
 #[derive(QueryFilter)]
 pub(crate) struct CleanupIoFilter<In: Component> {

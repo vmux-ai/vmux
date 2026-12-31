@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bytes::Bytes;
 use quinn::{Connection, Endpoint, Incoming};
 use tokio::runtime::Handle;
@@ -158,10 +159,11 @@ pub(super) struct PeerClosed {
     pub(super) reason: String,
 }
 
-pub(super) type PeerSlotFilter = (
-    Or<(With<QuicPeer>, With<PendingHandshake>)>,
-    Without<PeerClosing>,
-);
+#[derive(QueryFilter)]
+pub(super) struct PeerSlotFilter {
+    _slot: Or<(With<QuicPeer>, With<PendingHandshake>)>,
+    _open: Without<PeerClosing>,
+}
 
 fn send_frames(
     mut sends: MessageReader<QuicSendFrame>,

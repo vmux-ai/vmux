@@ -43,8 +43,9 @@ use crate::debug::jobs::ProcessValue;
 use crate::debug::jobs::TemporaryValue;
 use crate::debug::jobs::ToolOutput;
 use crate::repository::Checkout;
+use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryFilter;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use std::path::PathBuf;
@@ -60,14 +61,15 @@ pub(super) struct Layout {
     pub(super) plist: PathBuf,
 }
 
-pub(super) type ScopeRequestRow = (
-    &'static Root,
-    &'static Owner,
-    &'static ChildOf,
-    Option<&'static Failed>,
-    Option<&'static Captured>,
-    Option<&'static crate::Attempt>,
-);
+#[derive(QueryData)]
+pub(super) struct ScopeRequestRow {
+    pub(super) root: &'static Root,
+    pub(super) owner: &'static Owner,
+    pub(super) parent: &'static ChildOf,
+    pub(super) failure: Option<&'static Failed>,
+    pub(super) captured: Option<&'static Captured>,
+    pub(super) attempt: Option<&'static crate::Attempt>,
+}
 
 #[derive(SystemParam)]
 pub struct Facts<'w, 's> {
@@ -137,28 +139,29 @@ impl Facts<'_, '_> {
             return false;
         }
         loop {
-            let Ok((root, owner, parent, failure, captured, attempt)) = self.requests.get(entity)
-            else {
+            let Ok(row) = self.requests.get(entity) else {
                 return false;
             };
-            if failure.is_some() || owner.0 != parent.parent() {
+            if row.failure.is_some() || row.owner.0 != row.parent.parent() {
                 return false;
             }
-            if let Some(captured) = captured
-                && (captured.root != root.0
-                    || captured.root != parent.parent()
-                    || attempt.is_none_or(|current| current.0 != captured.attempt))
+            if let Some(captured) = row.captured
+                && (captured.root != row.root.0
+                    || captured.root != row.parent.parent()
+                    || row
+                        .attempt
+                        .is_none_or(|current| current.0 != captured.attempt))
             {
                 return false;
             }
-            if owner.0 == root.0 {
-                return captured.is_some()
+            if row.owner.0 == row.root.0 {
+                return row.captured.is_some()
                     && self
                         .roots
-                        .get(root.0)
+                        .get(row.root.0)
                         .is_ok_and(|state| *state == OperationState::Running);
             }
-            entity = owner.0;
+            entity = row.owner.0;
         }
     }
     pub fn get<T: Component, R: Component>(&self, owner: Entity) -> Option<&T> {
@@ -232,22 +235,26 @@ impl Facts<'_, '_> {
     }
 }
 
-pub(super) type RequestRow<R, P> = (
-    Entity,
-    &'static R,
-    &'static Checkout,
-    &'static Settings,
-    &'static mut P,
-    &'static mut Sequence,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(super) struct RequestRow<R: Component, P: Component<Mutability = Mutable>> {
+    pub(super) entity: Entity,
+    pub(super) request: &'static R,
+    pub(super) checkout: &'static Checkout,
+    pub(super) settings: &'static Settings,
+    pub(super) phase: &'static mut P,
+    pub(super) sequence: &'static mut Sequence,
+}
 
-pub(super) type SnapshotRequestRow = (
-    Entity,
-    &'static Snapshot,
-    &'static Checkout,
-    &'static mut SnapshotPhase,
-    &'static mut Sequence,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(super) struct SnapshotRequestRow {
+    pub(super) entity: Entity,
+    pub(super) request: &'static Snapshot,
+    pub(super) checkout: &'static Checkout,
+    pub(super) phase: &'static mut SnapshotPhase,
+    pub(super) sequence: &'static mut Sequence,
+}
 
 #[derive(QueryFilter)]
 pub(super) struct ActiveRequest {

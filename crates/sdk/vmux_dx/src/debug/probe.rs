@@ -59,7 +59,15 @@ fn prepare_frontend(
     facts: Facts,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         let Run { platform, .. } = request;
         if platform == "desktop" || *phase != RunPhase::Start || facts.pending(entity) {
             continue;
@@ -107,7 +115,15 @@ fn serve(
     facts: Facts,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         let Run { platform, .. } = request;
         if platform == "desktop" || *phase != RunPhase::Execute || facts.pending(entity) {
             continue;
@@ -167,7 +183,15 @@ fn run_start_binary(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, RunPhase::Start)
             || request.platform != "desktop"
             || facts.pending(entity)
@@ -235,20 +259,22 @@ fn run_start(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if !matches!(*phase, RunPhase::Start) {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
+        if !matches!(*phase, RunPhase::Start)
+            || request.platform != "desktop"
+            || facts.pending(entity)
+        {
             continue;
         }
-
-        let Run {
-            profile, platform, ..
-        } = request;
-        if platform != "desktop" {
-            continue;
-        }
-        if facts.pending(entity) {
-            continue;
-        }
+        let profile = &request.profile;
         let previous_phase = *phase;
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
@@ -340,7 +366,15 @@ fn inspect_local(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, RunPhase::Inspect) {
             continue;
         }

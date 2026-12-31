@@ -5,9 +5,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use super::super::{
-    AbortRequested, BaseRef, BlockingResultData, BlockingResultFilter, BranchSelected, FailStep,
-    Failure, FinishStep, Job, Phase, Progress, RepositoryGuard, RepositoryIdentity, Restored,
-    RunCommand, RunCommandOutcome, SourceBranch, StartIo,
+    AbortRequested, BaseRef, BlockingResultData, BlockingResultDataItem, BlockingResultFilter,
+    BranchSelected, FailStep, Failure, FinishStep, Job, Phase, Progress, RepositoryGuard,
+    RepositoryIdentity, Restored, RunCommand, RunCommandOutcome, SourceBranch, StartIo,
 };
 use super::PreparePhase;
 
@@ -69,7 +69,7 @@ fn verify(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -128,7 +128,7 @@ fn initial_commit(
             commands.queue(StartIo(operation, RunCommand(command)));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -194,7 +194,7 @@ fn read(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

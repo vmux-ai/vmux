@@ -6,8 +6,8 @@ use vmux_ecs::Cwd;
 use vmux_git::worktree::WorktreeCommand;
 
 use vmux_git::worktree::io::{
-    BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
-    IdentifyOutcome, RunCommand, RunCommandOutcome,
+    BlockingResultData, BlockingResultDataItem, BlockingResultFilter, Canonicalize,
+    CanonicalizeOutcome, Identify, IdentifyOutcome, RunCommand, RunCommandOutcome,
 };
 
 use super::ActivationStep;
@@ -74,7 +74,7 @@ fn source_info(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -147,7 +147,7 @@ fn head(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -228,7 +228,7 @@ fn git_directory(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -312,7 +312,7 @@ fn project_root(
             });
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         match outcome {
@@ -367,7 +367,7 @@ fn configured_project_root(
             });
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         let root = match outcome {
@@ -408,7 +408,7 @@ fn canonical_project_root(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

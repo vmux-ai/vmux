@@ -149,7 +149,7 @@ fn submit<J, V, P>(
         let Ok(entry) = facts.requests.get(parent.parent()) else {
             continue;
         };
-        let root = entry.0.0;
+        let root = entry.root.0;
         let mut current = parent.parent();
         let mut target = None;
         let mut temporary_dirs = Vec::new();
@@ -162,13 +162,13 @@ fn submit<J, V, P>(
                     temporary_dirs.push(directory.0.clone());
                 }
             }
-            let Ok((req_root, owner, _, _, _, _)) = facts.requests.get(current) else {
+            let Ok(req) = facts.requests.get(current) else {
                 break;
             };
-            if owner.0 == req_root.0 {
+            if req.owner.0 == req.root.0 {
                 break;
             }
-            current = owner.0;
+            current = req.owner.0;
         }
         let witness = commands
             .spawn((Root(root), Owner(parent.parent()), CleanupWitness))

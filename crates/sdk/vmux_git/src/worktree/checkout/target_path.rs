@@ -4,11 +4,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::Cwd;
 
 use super::{
-    AbortRequested, BlockingResultData, BlockingResultFilter, BranchCreated, Canonicalize,
-    CanonicalizeOutcome, Destination, Existing, FailStep, Failure, FinishStep, Generated, Inspect,
-    InspectOutcome, Job, LocalBranch, PathAttempt, Phase, Progress, PrunedRegistration,
-    RecoveryRegistration, Registration, RequestedBranch, RestoreMissing, Restored, StartIo,
-    StorageDirectory, TargetPathSet, io, lease,
+    AbortRequested, BlockingResultData, BlockingResultDataItem, BlockingResultFilter,
+    BranchCreated, Canonicalize, CanonicalizeOutcome, Destination, Existing, FailStep, Failure,
+    FinishStep, Generated, Inspect, InspectOutcome, Job, LocalBranch, PathAttempt, Phase, Progress,
+    PrunedRegistration, RecoveryRegistration, Registration, RequestedBranch, RestoreMissing,
+    Restored, StartIo, StorageDirectory, TargetPathSet, io, lease,
 };
 use crate::worktree::WorktreeName;
 
@@ -127,7 +127,7 @@ fn inspect_destination(
             commands.queue(StartIo(operation, Inspect(destination.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -193,7 +193,7 @@ fn canonical_destination(
             commands.queue(StartIo(operation, Canonicalize(destination.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -254,7 +254,7 @@ fn normalize_recovery(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         let path = match (outcome, failed) {

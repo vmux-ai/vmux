@@ -78,11 +78,11 @@ impl<T: Component, S: Component> From<(&Query<'_, '_, ReadRow<T>, ReadFilter<S>>
     for PendingRead
 {
     fn from((captures, root): (&Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)) -> Self {
-        for (owner, parent, _, state, data) in captures {
-            if owner.0 == root
-                && (parent.parent() != root
-                    || *state != OperationState::Succeeded
-                    || data.is_none())
+        for row in captures {
+            if row.owner.0 == root
+                && (row.parent.parent() != root
+                    || *row.state != OperationState::Succeeded
+                    || row.data.is_none())
             {
                 return Self(true);
             }
@@ -98,15 +98,15 @@ impl<'a, T: Component, S: Component> From<(&'a Query<'_, '_, ReadRow<T>, ReadFil
 {
     fn from((captures, root): (&'a Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)) -> Self {
         let mut latest = None;
-        for (owner, parent, order, state, data) in captures {
-            if owner.0 != root {
+        for row in captures {
+            if row.owner.0 != root {
                 continue;
             }
             if latest
                 .as_ref()
-                .is_none_or(|(previous, _, _, _)| order.0 > *previous)
+                .is_none_or(|(previous, _, _, _)| row.order.0 > *previous)
             {
-                latest = Some((order.0, parent, state, data));
+                latest = Some((row.order.0, row.parent, row.state, row.data));
             }
         }
         let Some((_, parent, state, data)) = latest else {

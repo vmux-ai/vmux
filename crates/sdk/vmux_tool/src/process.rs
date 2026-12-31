@@ -48,9 +48,9 @@ fn cleanup_request<In: Component>(
     requests: Query<CleanupIoData, CleanupIoFilter<In>>,
     mut commands: Commands,
 ) {
-    for (entity, state) in &requests {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<In>();
+    for row in &requests {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<In>();
         }
     }
 }
@@ -73,15 +73,16 @@ fn submit_execute(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, job, state, policy, admitted) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<Execute>();
+    for row in &pending {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<Execute>();
             continue;
         }
-        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+        if row.policy == Some(&OperationPolicy::SerializePerTarget) && !row.admitted {
             continue;
         }
-        let job = job.clone();
+        let entity = row.entity;
+        let job = row.job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),

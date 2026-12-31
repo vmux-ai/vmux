@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
 
 use vmux_git::worktree::io::{
-    BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, RunCommand,
-    RunCommandOutcome,
+    BlockingResultData, BlockingResultDataItem, BlockingResultFilter, Canonicalize,
+    CanonicalizeOutcome, RunCommand, RunCommandOutcome,
 };
 
 use super::ActivationStep;
@@ -80,7 +80,7 @@ fn execution_directory(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -147,7 +147,7 @@ fn remote(
             });
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         match outcome {
@@ -220,7 +220,7 @@ fn candidate(
             });
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         match outcome {
@@ -296,7 +296,7 @@ fn configuration(
             });
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         match outcome {
@@ -359,7 +359,7 @@ fn verify(
             });
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         let reference = match outcome {

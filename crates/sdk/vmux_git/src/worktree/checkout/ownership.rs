@@ -7,10 +7,10 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationTarget};
 
 use super::{
-    AbortRequested, BaseRef, BlockingResultData, BlockingResultFilter, BranchCreated,
-    BranchSelected, CleanupFinished, CleanupHold, CreationRevision, Destination, Existing,
-    FailStep, Failure, FinishStep, Generated, IdentityObserved, Inspect, InspectOutcome, Job,
-    JournalPath, JournalWritten, LeaseCheckout, MutationAttempted, MutationMade, OwnershipSet,
+    AbortRequested, BaseRef, BlockingResultData, BlockingResultDataItem, BlockingResultFilter,
+    BranchCreated, BranchSelected, CleanupFinished, CleanupHold, CreationRevision, Destination,
+    Existing, FailStep, Failure, FinishStep, Generated, IdentityObserved, Inspect, InspectOutcome,
+    Job, JournalPath, JournalWritten, LeaseCheckout, MutationAttempted, MutationMade, OwnershipSet,
     Phase, Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch, RestoreMissing,
     Restored, RetainStep, RunCommand, RunCommandOutcome, SourceRepository, StartIo, lease,
 };
@@ -238,7 +238,7 @@ fn adopt(
             commands.queue(StartIo(operation, Inspect(destination.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -310,7 +310,7 @@ fn resolve_base(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

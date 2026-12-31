@@ -55,25 +55,25 @@ fn read(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, _, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Read {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Read {
             continue;
         }
-        let dylint_path = DxProjectConfig::try_from(&checkout.root)
+        let dylint_path = DxProjectConfig::try_from(&row.checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path);
         let Some(relative) = dylint_path else {
-            commands.entity(entity).insert(Complete);
-            *phase = Phase::Done;
+            commands.entity(row.entity).insert(Complete);
+            *row.phase = Phase::Done;
             wake.0.wake_by_ref();
             continue;
         };
-        let library = checkout.root.join(relative);
+        let library = row.checkout.root.join(relative);
         let previous = Some(
             commands
                 .spawn(IoRequest::from((
-                    &mut *sequence,
-                    entity,
+                    &mut *row.sequence,
+                    row.entity,
                     None,
                     Read(library.join("rust-toolchain.toml")),
                     ToolchainFile,
@@ -81,13 +81,13 @@ fn read(
                 .id(),
         );
         commands.spawn(IoRequest::from((
-            &mut *sequence,
-            entity,
+            &mut *row.sequence,
+            row.entity,
             previous,
             Read(library.join("tool-versions.toml")),
             VersionFile,
         )));
-        *phase = Phase::Configure;
+        *row.phase = Phase::Configure;
         wake.0.wake_by_ref();
     }
 }
@@ -106,14 +106,14 @@ fn configure(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, mut settings, mut phase, _) in &mut requests {
-        if *phase != Phase::Configure || facts.pending(entity) {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Configure || facts.pending(row.entity) {
             continue;
         }
         let Some((toolchain, _)) = toolchain_files
             .iter()
             .filter(|(_, parent, _, state)| {
-                parent.parent() == entity && **state == OperationState::Succeeded
+                parent.parent() == row.entity && **state == OperationState::Succeeded
             })
             .max_by_key(|(_, _, order, _)| order.0)
             .map(|(value, _, order, _)| (value, order.0))
@@ -123,7 +123,7 @@ fn configure(
         let Some((versions, _)) = version_files
             .iter()
             .filter(|(_, parent, _, state)| {
-                parent.parent() == entity && **state == OperationState::Succeeded
+                parent.parent() == row.entity && **state == OperationState::Succeeded
             })
             .max_by_key(|(_, _, order, _)| order.0)
             .map(|(value, _, order, _)| (value, order.0))
@@ -134,7 +134,7 @@ fn configure(
             match Configuration::try_from((toolchain.0.as_slice(), versions.0.as_slice())) {
                 Ok(configuration) => configuration,
                 Err(error) => {
-                    commands.entity(entity).insert(Failed(error));
+                    commands.entity(row.entity).insert(Failed(error));
                     continue;
                 }
             };
@@ -145,14 +145,16 @@ fn configure(
             "RUSTC_WRAPPER",
             "RUSTC_WORKSPACE_WRAPPER",
         ] {
-            settings.0.remove(name);
+            row.settings.0.remove(name);
         }
-        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        let tools = CheckoutToolsRoot::from((row.checkout, &row.settings.0)).0;
         let mut paths = vec![tools.join(".vmux/dylint/bin")];
-        let path = match settings.0.required("PATH") {
+        let path = match row.settings.0.required("PATH") {
             Ok(path) => path,
             Err(error) => {
-                commands.entity(entity).insert(Failed(Failure::from(error)));
+                commands
+                    .entity(row.entity)
+                    .insert(Failed(Failure::from(error)));
                 continue;
             }
         };
@@ -161,30 +163,32 @@ fn configure(
             Ok(path) => path,
             Err(error) => {
                 commands
-                    .entity(entity)
+                    .entity(row.entity)
                     .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        settings.0.set("PATH", path);
-        settings
+        row.settings.0.set("PATH", path);
+        row.settings
             .0
             .set("CARGO_TARGET_DIR", tools.join(".vmux/lints"));
-        settings.0.set("CARGO_INCREMENTAL", "0");
-        settings
+        row.settings.0.set("CARGO_INCREMENTAL", "0");
+        row.settings
             .0
             .set("DYLINT_DRIVER_PATH", tools.join(".vmux/dylint-drivers"));
-        let policy = match Policy::try_from(&settings.0) {
+        let policy = match Policy::try_from(&row.settings.0) {
             Ok(policy) => policy,
             Err(error) => {
-                commands.entity(entity).insert(Failed(Failure::from(error)));
+                commands
+                    .entity(row.entity)
+                    .insert(Failed(Failure::from(error)));
                 continue;
             }
         };
         commands
-            .entity(entity)
+            .entity(row.entity)
             .insert((configuration, Storage::from(policy)));
-        *phase = Phase::Prepare;
+        *row.phase = Phase::Prepare;
         wake.0.wake_by_ref();
     }
 }
@@ -194,20 +198,20 @@ fn prepare(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Prepare {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Prepare {
             continue;
         }
         commands.spawn(IoRequest::from((
-            &mut *sequence,
-            entity,
+            &mut *row.sequence,
+            row.entity,
             None,
             Prepare {
-                root: CheckoutToolsRoot::from((checkout, &settings.0)).0,
+                root: CheckoutToolsRoot::from((row.checkout, &row.settings.0)).0,
             },
             Directories,
         )));
-        *phase = Phase::GuardBefore;
+        *row.phase = Phase::GuardBefore;
         wake.0.wake_by_ref();
     }
 }
@@ -222,30 +226,31 @@ fn guard(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if !matches!(*phase, Phase::GuardBefore | Phase::GuardAfter) || facts.pending(entity) {
-            continue;
-        }
-        if !directories
-            .iter()
-            .any(|(parent, state)| parent.parent() == entity && *state == OperationState::Succeeded)
+    for mut row in &mut requests {
+        if !matches!(*row.phase, Phase::GuardBefore | Phase::GuardAfter)
+            || facts.pending(row.entity)
         {
             continue;
         }
-        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        if !directories.iter().any(|(parent, state)| {
+            parent.parent() == row.entity && *state == OperationState::Succeeded
+        }) {
+            continue;
+        }
+        let tools = CheckoutToolsRoot::from((row.checkout, &row.settings.0)).0;
         commands.spawn(IoRequest::from((
-            &mut *sequence,
-            entity,
+            &mut *row.sequence,
+            row.entity,
             None,
             CaptureOutput::from((
-                &settings.0,
-                &checkout.root,
+                &row.settings.0,
+                &row.checkout.root,
                 "df".into(),
                 vec!["-Pk".into(), tools.join(".vmux/lints").into_os_string()],
             )),
             CapacitySlot,
         )));
-        *phase = if *phase == Phase::GuardBefore {
+        *row.phase = if *row.phase == Phase::GuardBefore {
             Phase::CapacityBefore
         } else {
             Phase::CapacityAfter
@@ -265,24 +270,25 @@ fn capacity(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, _, _, mut phase, _) in &mut requests {
-        if !matches!(*phase, Phase::CapacityBefore | Phase::CapacityAfter) || facts.pending(entity)
+    for mut row in &mut requests {
+        if !matches!(*row.phase, Phase::CapacityBefore | Phase::CapacityAfter)
+            || facts.pending(row.entity)
         {
             continue;
         }
         let latest = capacities
             .iter()
             .filter(|(_, parent, _, state)| {
-                parent.parent() == entity && **state == OperationState::Succeeded
+                parent.parent() == row.entity && **state == OperationState::Succeeded
             })
             .max_by_key(|(_, _, order, _)| order.0)
             .map(|(value, _, _, _)| value);
-        let (Some(output), Ok(storage)) = (latest, storage.get(entity)) else {
+        let (Some(output), Ok(storage)) = (latest, storage.get(row.entity)) else {
             continue;
         };
         let Ok(text) = str::from_utf8(&output.0.stdout) else {
             commands
-                .entity(entity)
+                .entity(row.entity)
                 .insert(Failed(Failure::from("Invalid filesystem capacity")));
             continue;
         };
@@ -292,7 +298,7 @@ fn capacity(
             .and_then(|line| line.split_whitespace().nth(3))
         else {
             commands
-                .entity(entity)
+                .entity(row.entity)
                 .insert(Failed(Failure::from("Invalid filesystem capacity")));
             continue;
         };
@@ -302,18 +308,20 @@ fn capacity(
             .and_then(|blocks| blocks.checked_mul(1024));
         let Some(free) = free else {
             commands
-                .entity(entity)
+                .entity(row.entity)
                 .insert(Failed(Failure::from("Invalid filesystem capacity")));
             continue;
         };
         if free < storage.policy.minimum {
-            commands.entity(entity).insert(Failed(Failure::from(format!(
-                "Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply",
-                storage.policy.minimum as f64 / crate::policy::GIB as f64
-            ))));
+            commands
+                .entity(row.entity)
+                .insert(Failed(Failure::from(format!(
+                    "Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply",
+                    storage.policy.minimum as f64 / crate::policy::GIB as f64
+                ))));
             continue;
         }
-        *phase = if *phase == Phase::CapacityBefore {
+        *row.phase = if *row.phase == Phase::CapacityBefore {
             Phase::Acquire
         } else {
             Phase::Toolchain
@@ -327,22 +335,22 @@ fn acquire(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Acquire {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Acquire {
             continue;
         }
-        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
+        let tools = CheckoutToolsRoot::from((row.checkout, &row.settings.0)).0;
         commands.spawn(IoRequest::from((
-            &mut *sequence,
-            entity,
+            &mut *row.sequence,
+            row.entity,
             None,
             AcquireTarget {
-                root: checkout.root.clone(),
+                root: row.checkout.root.clone(),
                 target: tools.join(".vmux/lints"),
             },
             Lock,
         )));
-        *phase = Phase::Adopt;
+        *row.phase = Phase::Adopt;
         wake.0.wake_by_ref();
     }
 }
@@ -357,42 +365,44 @@ fn adopt(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, mut settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Adopt || facts.pending(entity) {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Adopt || facts.pending(row.entity) {
             continue;
         }
         let Some((child, lock, _, _, _)) = locks
             .iter()
             .filter(|(_, _, parent, _, state)| {
-                parent.parent() == entity && **state == OperationState::Succeeded
+                parent.parent() == row.entity && **state == OperationState::Succeeded
             })
             .max_by_key(|(_, _, _, order, _)| order.0)
         else {
             continue;
         };
-        let tools = CheckoutToolsRoot::from((checkout, &settings.0)).0;
-        commands.entity(entity).insert(Lease(Some(lock.0.clone())));
+        let tools = CheckoutToolsRoot::from((row.checkout, &row.settings.0)).0;
+        commands
+            .entity(row.entity)
+            .insert(Lease(Some(lock.0.clone())));
         commands.entity(child).remove::<AcquiredLock>();
-        settings
+        row.settings
             .0
             .set("VMUX_TARGET_LOCK_TARGET", tools.join(".vmux/lints"));
-        settings
+        row.settings
             .0
             .set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
-        settings
+        row.settings
             .0
             .set("VMUX_BUILD_STORAGE_TARGET", tools.join(".vmux/lints"));
-        settings
+        row.settings
             .0
-            .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
+            .set("VMUX_BUILD_STORAGE_ROOT", row.checkout.root.as_os_str());
         commands.spawn(IoRequest::from((
-            &mut *sequence,
-            entity,
+            &mut *row.sequence,
+            row.entity,
             None,
             Prepare { root: tools },
             Directories,
         )));
-        *phase = Phase::GuardAfter;
+        *row.phase = Phase::GuardAfter;
         wake.0.wake_by_ref();
     }
 }

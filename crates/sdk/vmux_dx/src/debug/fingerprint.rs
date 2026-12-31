@@ -73,7 +73,15 @@ fn read_signature_inputs(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::Start | SignaturePhase::Refresh) {
             continue;
         }
@@ -169,7 +177,14 @@ fn hash_inputs(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+        );
         if !matches!(*phase, SignaturePhase::Inputs | SignaturePhase::Record) {
             continue;
         }
@@ -262,7 +277,15 @@ fn inspect_cache(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::InspectCache) {
             continue;
         }
@@ -349,7 +372,15 @@ fn write_stamp(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::Save) {
             continue;
         }
@@ -416,7 +447,9 @@ fn signature_cache(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _request, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase) =
+            (row.entity, row.checkout, row.settings, row.phase);
         if !matches!(*phase, SignaturePhase::Cache) {
             continue;
         }

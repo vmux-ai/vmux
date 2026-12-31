@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use bevy_app::{App, PostUpdate, PreStartup, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryFilter;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome, CliWake};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{CreatedAt, Cwd, JobWake, OperationBundle, OperationPlugin, OperationState, Order};
@@ -225,13 +225,14 @@ impl TryFrom<CiRun> for u8 {
 #[vmux_manifest::manifest("runtime/vmux.ron")]
 pub struct Feature;
 
-type ReadRow<T> = (
-    &'static Owner,
-    &'static ChildOf,
-    &'static Order,
-    &'static OperationState,
-    Option<&'static T>,
-);
+#[derive(QueryData)]
+struct ReadRow<T: Component> {
+    owner: &'static Owner,
+    parent: &'static ChildOf,
+    order: &'static Order,
+    state: &'static OperationState,
+    data: Option<&'static T>,
+}
 
 #[derive(QueryFilter)]
 struct ReadFilter<S: Component> {
