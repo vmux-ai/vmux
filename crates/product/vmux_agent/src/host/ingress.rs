@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet};
+#[cfg(test)]
+use vmux_api::session::MemberKind;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -486,7 +488,7 @@ mod tests {
             .resource_mut::<Messages<AgentMessagesSnapshot>>()
             .write(AgentMessagesSnapshot {
                 sid: "session-1".into(),
-                messages: vec![Message::user("hello")],
+                messages: vec![Message::from("hello")],
             });
 
         app.update();
@@ -515,12 +517,12 @@ mod tests {
             ConversationEvent,
             EventIdentity {
                 event_id: EventId::new("event-1"),
-                actor_id: MemberId::local(&session_id),
+                actor_id: MemberId::from((&session_id, MemberKind::Human)),
                 client_op_id: None,
                 sequence: 1,
                 reply_to: None,
             },
-            MessageContent(Message::user("persisted")),
+            MessageContent(Message::from("persisted")),
             vmux_ecs::CreatedAt(1),
             ChildOf(session),
         ));

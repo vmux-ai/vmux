@@ -2,7 +2,8 @@ pub use crate::ProcessId;
 pub use crate::json::JsonValue;
 pub use agent::*;
 pub use layout::{
-    Focus, LayoutIdParseError, LayoutNode, LayoutSnapshot, NodeKind, SplitDirection, Stack, Tab,
+    Focus, LayoutIdParseError, LayoutNode, LayoutSnapshot, NodeId, NodeKind, SplitDirection, Stack,
+    Tab,
 };
 pub use process::*;
 pub use query::*;

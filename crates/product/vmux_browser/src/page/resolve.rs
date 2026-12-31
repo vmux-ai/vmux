@@ -5,7 +5,7 @@ use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_time::prelude::*;
-use vmux_api::VmuxRoute;
+use vmux_api::{CanonicalRoute, VmuxRoute};
 use vmux_contract::layout::pane::{
     Pane, PaneBundle, PaneSplit, PaneSplitBundle, PaneSplitDirection,
 };
@@ -114,8 +114,9 @@ fn split_columns(
 ) {
     let mut same_frame: HashMap<PageOpenId, Vec<Entity>> = HashMap::new();
     for request in reader.read() {
-        let url = VmuxRoute::parse(&request.url)
-            .map(|route| route.canonicalized().to_string())
+        let url = VmuxRoute::try_from(request.url.as_str())
+            .ok()
+            .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string())
             .unwrap_or_else(|| request.url.trim().to_string());
         let (group, index, count) = match request.target {
             PageOpenTarget::SplitColumn {

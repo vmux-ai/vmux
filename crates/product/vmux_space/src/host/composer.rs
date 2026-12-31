@@ -106,7 +106,7 @@ fn push_context_to_page(
             continue;
         }
         let stack = parent.parent();
-        let route = page.and_then(|page| Route::parse(&page.url));
+        let route = page.and_then(|page| Route::try_from(page.url.as_str()).ok());
         let session = match route {
             Some(Route::Session(id)) => {
                 let Some(identities) = identities.as_deref() else {
@@ -212,7 +212,10 @@ impl From<ComposerContextInput<'_>> for ComposerContext {
         let directory = info
             .map(|info| <&Path>::from(info).to_string_lossy().into_owned())
             .unwrap_or_else(|| input.cwd.to_string_lossy().into_owned());
-        let project = ProjectRow::for_directory(&input.projects, &directory);
+        let project = Option::<&ProjectRow>::from(vmux_api::ProjectDirectoryMatch(
+            &input.projects,
+            &directory,
+        ));
         let workspace_name = match (project, info) {
             (Some(project), _) => project.label.clone(),
             (_, Some(info)) => String::from(info),
@@ -402,7 +405,7 @@ fn chat_go_to_branch(
         return;
     };
     requests.write(AgentRequestInput {
-        request_id: AgentRequestId::new(),
+        request_id: AgentRequestId::default(),
         origin: CommandOrigin::User,
         request,
     });
@@ -430,7 +433,7 @@ fn chat_select_workspace(
         return;
     };
     requests.write(AgentRequestInput {
-        request_id: AgentRequestId::new(),
+        request_id: AgentRequestId::default(),
         origin: CommandOrigin::User,
         request,
     });

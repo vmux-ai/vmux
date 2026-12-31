@@ -9,7 +9,7 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Entity};
-use vmux_api::media::MediaKind;
+use vmux_api::media::{MediaKind, TypedMediaPath};
 use vmux_cef::prelude::{
     Browsers, MediaAllowlistPermissions, attach_media_overlay, set_media_overlay,
 };
@@ -271,7 +271,9 @@ fn load_file_preview(
     if !is_native_video && let Some(browsers) = browsers.as_deref() {
         browsers.detach_media_overlay(&entity);
     }
-    if request.thumb && MediaKind::image_mime(&path.to_string_lossy()).is_some() {
+    if request.thumb
+        && Option::<&str>::from(TypedMediaPath(MediaKind::Image, &path.to_string_lossy())).is_some()
+    {
         let within_cap = FileMetadata::try_from(path.as_path())
             .map(|metadata| metadata.0.is_file() && metadata.0.len() <= PreviewImage::BYTES_CAP)
             .unwrap_or(false);

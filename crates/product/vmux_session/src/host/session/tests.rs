@@ -8,10 +8,12 @@ use bevy_ecs::system::SystemState;
 use std::path::{Path, PathBuf};
 use vmux_api::command_bar::{CommandBarPage, PromptRequest};
 use vmux_api::protocol::{
-    AgentAttachment, AgentPayload, AgentPromptEnvelope, AgentRequest, AgentRequestId,
+    AgentAttachment, AgentPayload, AgentPromptComposition, AgentRequest, AgentRequestId,
     ApprovalDecision, ClientMessage, SharedMessage,
 };
-use vmux_api::session::{AssistantBlock, EventId, MemberId, Message};
+use vmux_api::session::{
+    AgentManagerRoute, AssistantBlock, EventId, MemberId, MemberKind, Message, SessionRouteUrl,
+};
 use vmux_contract::PendingPromptAttachments;
 use vmux_contract::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
 use vmux_contract::launcher::InlineTransitionRequested;
@@ -309,7 +311,7 @@ fn session_views_resolve_the_page_before_runtime_attachment_and_ignore_stale_tar
             SessionView,
             ChildOf(stack),
             PageMetadata {
-                url: Route::Session(SessionId::new("actual")).url("vmux"),
+                url: SessionRouteUrl(&Route::Session(SessionId::new("actual")), "vmux").into(),
                 ..Default::default()
             },
         ))
@@ -327,16 +329,18 @@ fn a_launcher_uses_its_selected_directory_when_another_pane_is_active() {
         .add_message::<CreateRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<InlineTransitionRequested>();
-    let url = Route::manager_for_agent("vmux", "codex");
-    let page = CommandBarPage {
-        url: url.clone(),
-        title: "Codex".into(),
-        ..Default::default()
-    };
+    let url = String::from(AgentManagerRoute {
+        scheme: "vmux",
+        agent: "codex",
+    });
     app.world_mut().spawn(ContributedPage {
         id: "codex".into(),
         rank: 0,
-        page,
+        page: CommandBarPage {
+            url: url.clone(),
+            title: "Codex".into(),
+            ..Default::default()
+        },
     });
     let active = app
         .world_mut()
@@ -506,7 +510,10 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].url, Route::Session(id).url("vmux"));
+    assert_eq!(
+        requests[0].url,
+        String::from(SessionRouteUrl(&Route::Session(id), "vmux"))
+    );
     assert!(matches!(requests[0].target, PageOpenTarget::Stack(target) if target == stack));
     let prompt = app
         .world_mut()
@@ -523,7 +530,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
         .write_message(vmux_session::SnapshotReceived {
             session: id,
             messages: vec![
-                Message::user_with_attachments(prompt.1, prompt.2),
+                Message::from((prompt.1, prompt.2)),
                 Message::Assistant {
                     blocks: vec![AssistantBlock::Text("Started".into())],
                 },
@@ -655,7 +662,7 @@ fn host_title_finalization_updates_pending_session_on_idle() {
             TitlePending,
         ))
         .id();
-    let actor_id = MemberId::local(&session_id);
+    let actor_id = MemberId::from((&session_id, MemberKind::Human));
     app.world_mut().spawn((
         ConversationEvent,
         EventIdentity {
@@ -665,7 +672,7 @@ fn host_title_finalization_updates_pending_session_on_idle() {
             sequence: 1,
             reply_to: None,
         },
-        MessageContent(Message::user("Please fix the terminal resize race")),
+        MessageContent(Message::from("Please fix the terminal resize race")),
         vmux_ecs::CreatedAt(1),
         ChildOf(session),
     ));
@@ -722,7 +729,7 @@ fn host_title_finalization_fills_description_without_overwriting_native_title() 
             RunState::Streaming,
         ))
         .id();
-    let actor_id = MemberId::local(&session_id);
+    let actor_id = MemberId::from((&session_id, MemberKind::Human));
     app.world_mut().spawn((
         ConversationEvent,
         EventIdentity {
@@ -732,7 +739,7 @@ fn host_title_finalization_fills_description_without_overwriting_native_title() 
             sequence: 1,
             reply_to: None,
         },
-        MessageContent(Message::user("Build a landing page")),
+        MessageContent(Message::from("Build a landing page")),
         vmux_ecs::CreatedAt(1),
         ChildOf(session),
     ));
@@ -783,7 +790,7 @@ fn agent_choice_request_and_selection_emit_a_continuation() {
         .spawn((anchor, SessionView, ChatSynced, ChildOf(stack)))
         .id();
     app.world_mut().write_message(AgentRequestInput {
-        request_id: AgentRequestId::new(),
+        request_id: AgentRequestId::default(),
         origin: CommandOrigin::Agent {
             sid: None,
             anchor: Some(anchor),
@@ -867,7 +874,10 @@ fn setup_opens_a_session_without_creating_user_content() {
         .drain()
         .collect();
     assert_eq!(opens.len(), 1);
-    assert_eq!(opens[0].url, Route::Setup.url("vmux"));
+    assert_eq!(
+        opens[0].url,
+        String::from(SessionRouteUrl(&Route::Setup, "vmux"))
+    );
     assert_eq!(
         Entity::from(*app.world().get::<EntityTarget<Session>>(stack).unwrap()),
         session
@@ -893,11 +903,11 @@ fn host_title_finalization_strips_handoff_context_envelope() {
             TitlePending,
         ))
         .id();
-    let actor_id = MemberId::local(&session_id);
-    let wrapped = AgentPromptEnvelope::compose(
+    let actor_id = MemberId::from((&session_id, MemberKind::Human));
+    let wrapped = String::from(AgentPromptComposition(
         "Summarize the release checklist",
         Some("VMUX CLI: Control Vmux via the vmux CLI."),
-    );
+    ));
     app.world_mut().spawn((
         ConversationEvent,
         EventIdentity {
@@ -907,7 +917,7 @@ fn host_title_finalization_strips_handoff_context_envelope() {
             sequence: 1,
             reply_to: None,
         },
-        MessageContent(Message::user(wrapped)),
+        MessageContent(Message::from(wrapped)),
         vmux_ecs::CreatedAt(1),
         ChildOf(session),
     ));
@@ -955,7 +965,7 @@ fn agent_session_approve_resolves_pending_approval_and_resumes_streaming() {
         ))
         .id();
     app.world_mut().write_message(AgentRequestInput {
-        request_id: AgentRequestId::new(),
+        request_id: AgentRequestId::default(),
         origin: CommandOrigin::Agent {
             sid: None,
             anchor: None,

@@ -80,8 +80,11 @@ fn update(manifests: Query<&PageManifest>, mut snapshot: Single<&mut CommandBarP
         }
         pages.push(RegisteredPage {
             page: CommandBarPage {
-                url: vmux_api::VmuxRoute::parse(manifest.url)
-                    .map(|route| route.canonicalized().to_string())
+                url: vmux_api::VmuxRoute::try_from(manifest.url)
+                    .ok()
+                    .map(|route| {
+                        vmux_api::VmuxRoute::from(vmux_api::CanonicalRoute(&route)).to_string()
+                    })
                     .unwrap_or_else(|| manifest.url.to_string()),
                 title: manifest.title.to_string(),
                 keywords: manifest.keywords.iter().map(|k| k.to_string()).collect(),

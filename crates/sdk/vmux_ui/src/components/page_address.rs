@@ -2,7 +2,9 @@ use crate::components::manager::ManagerView;
 use crate::components::page::PageToolbarRow;
 use crate::hooks::{use_keyed_versioned_effect, use_ui_state};
 use dioxus::prelude::*;
-use vmux_api::address::{AddressIntent, PageAddress, PageAddressPublish, PageAddressUiState};
+use vmux_api::address::{
+    AddressEffectMatch, AddressIntent, PageAddress, PageAddressPublish, PageAddressUiState,
+};
 
 #[component]
 pub fn PageBreadcrumbs(
@@ -25,7 +27,7 @@ pub fn PageBreadcrumbs(
             .effect
             .as_ref()
             .zip(state.address.as_ref())
-            .filter(|(effect, address)| effect.matches(address))
+            .filter(|(effect, address)| bool::from(AddressEffectMatch(effect, address)))
             .map(|(effect, _)| (effect.owner, effect.revision))
     };
     use_keyed_versioned_effect(
@@ -34,7 +36,7 @@ pub fn PageBreadcrumbs(
             let state = source.read();
             let effect = state.effect.as_ref()?;
             let address = state.address.as_ref()?;
-            if !effect.matches(address) {
+            if !bool::from(AddressEffectMatch(effect, address)) {
                 return None;
             }
             Some((effect.owner, effect.revision, effect.intent.clone()))

@@ -103,10 +103,7 @@ impl From<(crate::event::TabBoundaryState, Option<&TabBoundary>)> for ActiveWork
             if row.depth != 0 || row.missing || row.kind != ProjectRowKind::Project {
                 continue;
             }
-            if choices
-                .iter()
-                .any(|held| held.identity_seed() == row.identity_seed())
-            {
+            if choices.iter().any(|held| held.as_ref() == row.as_ref()) {
                 continue;
             }
             choices.push(row);
@@ -151,7 +148,7 @@ impl From<(crate::event::TabBoundaryState, Option<&TabBoundary>)> for ActiveWork
 #[component]
 fn CurrentPagePath(url: String) -> Element {
     if matches!(
-        SessionRoute::parse(&url),
+        SessionRoute::try_from(url.as_str()).ok(),
         Some(SessionRoute::Session(_) | SessionRoute::Provider { .. })
     ) {
         return rsx! {};
@@ -223,7 +220,7 @@ fn ActiveWorkspaceProjectTree(project: ActiveWorkspaceProject, pane_id: u64) -> 
         .map(|pending| pending.expected)
         .unwrap_or_else(|()| root.clone());
     let selected_path = selected_project.path.clone();
-    let selected_identity = selected_project.identity_seed().to_string();
+    let selected_identity = selected_project.as_ref().to_string();
     let selected_label = selected_project.label.clone();
     let selected_display_path = selected_project.display_path.clone();
     let selected_branch = Pending::try_from((optimistic_branch, &branch_key))

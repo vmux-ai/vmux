@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::prelude::*;
+use vmux_api::session::AgentManagerRoute;
 use vmux_ecs::{Description, Order, Revision};
 use vmux_store::Save;
 
@@ -264,8 +265,13 @@ fn restore(
     match &event.content {
         Content::Models(records) => {
             for (agent, record) in records {
-                let url = if !record.url.is_empty() && Route::parse(&record.url).is_none() {
-                    Route::manager_for_agent("vmux", agent)
+                let url = if !record.url.is_empty()
+                    && Route::try_from(record.url.as_str()).ok().is_none()
+                {
+                    String::from(AgentManagerRoute {
+                        scheme: "vmux",
+                        agent,
+                    })
                 } else {
                     record.url.clone()
                 };
@@ -287,7 +293,9 @@ fn restore(
         }
         Content::Modes(records) => {
             for (agent, record) in records {
-                let url = if !record.url.is_empty() && Route::parse(&record.url).is_none() {
+                let url = if !record.url.is_empty()
+                    && Route::try_from(record.url.as_str()).ok().is_none()
+                {
                     String::new()
                 } else {
                     record.url.clone()

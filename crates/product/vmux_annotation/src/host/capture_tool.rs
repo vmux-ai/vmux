@@ -233,23 +233,21 @@ fn forward_screenshot_responses(
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for response in responses.read() {
-        let result = response.result.as_ref().map_or_else(
-            |message| Err(message.clone()),
-            |image| {
-                Ok((
-                    format!("saved {} ({}×{})", image.path, image.width, image.height),
-                    AgentImage {
-                        path: image.path.clone(),
-                        png: image.png.clone(),
-                        width: image.width,
-                        height: image.height,
-                    },
-                ))
-            },
-        );
-        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::from((AgentRequestId(response.request_id), result)),
-        )));
+        let request_id = AgentRequestId(response.request_id);
+        let reply = match &response.result {
+            Ok(image) => AgentQueryResult::from((
+                request_id,
+                format!("saved {} ({}×{})", image.path, image.width, image.height),
+                AgentImage {
+                    path: image.path.clone(),
+                    png: image.png.clone(),
+                    width: image.width,
+                    height: image.height,
+                },
+            )),
+            Err(message) => AgentQueryResult::from((request_id, Err(message.clone()))),
+        };
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(reply)));
     }
 }
 
@@ -263,7 +261,7 @@ fn forward_record_start_responses(
             .clone()
             .map(|max_secs| format!("recording started, max {max_secs}s"));
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(AgentRequestId(response.request_id), result),
+            AgentQueryResult::from((AgentRequestId(response.request_id), result)),
         )));
     }
 }
@@ -291,7 +289,7 @@ fn forward_record_stop_responses(
             },
         );
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(AgentRequestId(response.request_id), result),
+            AgentQueryResult::from((AgentRequestId(response.request_id), result)),
         )));
     }
 }

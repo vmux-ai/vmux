@@ -4,7 +4,7 @@ use vmux_api::session::ConversationEvent as SerializedEvent;
 #[test]
 fn partial_snapshot_prefix_keeps_its_place_between_new_native_pages() {
     let messages = (0..1230)
-        .map(|index| Message::user(format!("Request {index}")))
+        .map(|index| Message::from(format!("Request {index}")))
         .collect::<Vec<_>>();
     let mut fixture = Fixture::new(messages[..300].to_vec());
     let facts = FileFacts {
@@ -98,7 +98,7 @@ fn a_native_page_can_fill_a_hole_inside_a_cached_assistant_event() {
     let b = AssistantBlock::Text("B".into());
     let c = AssistantBlock::Text("C".into());
     let mut fixture = Fixture::new(vec![
-        Message::user("Request"),
+        Message::from("Request"),
         Message::Assistant {
             blocks: vec![a.clone(), c.clone()],
         },
@@ -161,7 +161,7 @@ fn a_native_page_can_fill_a_hole_inside_a_cached_assistant_event() {
     assert_eq!(
         full.messages,
         vec![
-            Message::user("Request"),
+            Message::from("Request"),
             Message::Assistant {
                 blocks: vec![a, b, c]
             }
@@ -179,7 +179,7 @@ fn a_native_page_can_fill_a_hole_inside_a_cached_assistant_event() {
 #[test]
 fn cached_snapshot_prefix_is_reused_when_loading_native_older_pages() {
     let messages = (0..1230)
-        .map(|index| Message::user(format!("Request {index}")))
+        .map(|index| Message::from(format!("Request {index}")))
         .collect::<Vec<_>>();
     let mut fixture = Fixture::new(messages.clone());
     let original = fixture.transcript();
@@ -254,7 +254,7 @@ fn older_native_pages_preserve_ids_repeated_prompts_and_live_replies() {
         fixture.receive_file(
             operation,
             vec![
-                (None, Message::user("Current request")),
+                (None, Message::from("Current request")),
                 (
                     None,
                     Message::Assistant {
@@ -273,7 +273,7 @@ fn older_native_pages_preserve_ids_repeated_prompts_and_live_replies() {
         .world_mut()
         .write_message(ConversationAppendReceived {
             session: SessionId::new("canonical"),
-            messages: vec![Message::user("Repeated request")],
+            messages: vec![Message::from("Repeated request")],
         });
     fixture.app.update();
     let original = fixture.transcript();
@@ -282,7 +282,7 @@ fn older_native_pages_preserve_ids_repeated_prompts_and_live_replies() {
         fixture.receive_file(
             operation,
             vec![
-                (None, Message::user("Repeated request")),
+                (None, Message::from("Repeated request")),
                 (
                     None,
                     Message::Assistant {
@@ -305,15 +305,15 @@ fn older_native_pages_preserve_ids_repeated_prompts_and_live_replies() {
     assert_eq!(
         loaded.messages,
         vec![
-            Message::user("Repeated request"),
+            Message::from("Repeated request"),
             Message::Assistant {
                 blocks: vec![AssistantBlock::Text("Older answer".into())]
             },
-            Message::user("Current request"),
+            Message::from("Current request"),
             Message::Assistant {
                 blocks: vec![AssistantBlock::Text("Current answer".into())]
             },
-            Message::user("Repeated request"),
+            Message::from("Repeated request"),
         ]
     );
     assert_eq!(&loaded.event_ids[2..], original.event_ids.as_slice());
@@ -330,14 +330,14 @@ fn older_native_pages_preserve_ids_repeated_prompts_and_live_replies() {
         fixture.receive_file(
             operation,
             vec![
-                (None, Message::user("Repeated request")),
+                (None, Message::from("Repeated request")),
                 (
                     None,
                     Message::Assistant {
                         blocks: vec![AssistantBlock::Text("Older answer".into())]
                     }
                 ),
-                (None, Message::user("Current request")),
+                (None, Message::from("Current request")),
                 (
                     None,
                     Message::Assistant {
@@ -395,7 +395,7 @@ fn stale_or_malformed_file_reads_cannot_advance_the_accepted_generation() {
     assert_eq!(
         fixture.receive_file(
             operation,
-            vec![(None, Message::user("kept"))],
+            vec![(None, Message::from("kept"))],
             true,
             None,
             Some(facts.clone())
@@ -412,7 +412,7 @@ fn stale_or_malformed_file_reads_cannot_advance_the_accepted_generation() {
     assert_eq!(
         fixture.receive_file(
             stale,
-            vec![(None, Message::user("stale"))],
+            vec![(None, Message::from("stale"))],
             true,
             None,
             Some(replacement.clone())
@@ -422,20 +422,20 @@ fn stale_or_malformed_file_reads_cannot_advance_the_accepted_generation() {
     assert_eq!(
         fixture.receive_file(
             current,
-            vec![(None, Message::user("kept"))],
+            vec![(None, Message::from("kept"))],
             true,
             None,
             Some(facts.clone())
         ),
         Ok(true)
     );
-    assert_eq!(fixture.messages(), [Message::user("kept")]);
+    assert_eq!(fixture.messages(), [Message::from("kept")]);
     for positions in [Vec::new(), vec![(20, 0)], vec![(10, 0), (10, 0)]] {
         let operation = fixture.operation(false);
         let entries = if positions.len() == 2 {
-            vec![(None, Message::user("bad")); 2]
+            vec![(None, Message::from("bad")); 2]
         } else {
-            vec![(None, Message::user("bad"))]
+            vec![(None, Message::from("bad"))]
         };
         assert_eq!(
             fixture.receive_file(
@@ -456,14 +456,14 @@ fn stale_or_malformed_file_reads_cannot_advance_the_accepted_generation() {
     assert_eq!(
         fixture.receive_file(
             operation,
-            vec![(None, Message::user("kept"))],
+            vec![(None, Message::from("kept"))],
             true,
             None,
             Some(facts)
         ),
         Ok(true)
     );
-    assert_eq!(fixture.messages(), [Message::user("kept")]);
+    assert_eq!(fixture.messages(), [Message::from("kept")]);
 }
 
 #[test]
@@ -554,7 +554,7 @@ fn stored_aliases_restore_retired_events_and_preserve_operations_and_file_retry(
     assert_eq!(
         fixture.receive_file(
             operation,
-            vec![(None, Message::user("file entry"))],
+            vec![(None, Message::from("file entry"))],
             true,
             None,
             Some(facts.clone())
@@ -568,7 +568,7 @@ fn stored_aliases_restore_retired_events_and_preserve_operations_and_file_retry(
         Message::Assistant {
             blocks: vec![c.clone()],
         },
-        Message::user("file entry"),
+        Message::from("file entry"),
     ];
     assert_eq!(fixture.messages(), expected);
     fixture.roundtrip();
@@ -577,7 +577,7 @@ fn stored_aliases_restore_retired_events_and_preserve_operations_and_file_retry(
     assert_eq!(
         fixture.receive_file(
             operation,
-            vec![(None, Message::user("file entry"))],
+            vec![(None, Message::from("file entry"))],
             true,
             None,
             Some(facts)
@@ -610,7 +610,7 @@ fn stored_aliases_restore_retired_events_and_preserve_operations_and_file_retry(
             Message::Assistant {
                 blocks: vec![c.clone()]
             },
-            Message::user("file entry")
+            Message::from("file entry")
         ]
     );
     let operation = fixture.operation(false);
@@ -632,7 +632,7 @@ fn file_position_retry_reuses_events_outside_the_tail_and_keeps_new_repeated_tex
     let mut entries = Vec::new();
     let mut positions = Vec::new();
     for number in 0..600 {
-        entries.push((None, Message::user(format!("message {number}"))));
+        entries.push((None, Message::from(format!("message {number}"))));
         positions.push((number * 10, 0));
     }
     let facts = FileFacts {
@@ -659,7 +659,7 @@ fn file_position_retry_reuses_events_outside_the_tail_and_keeps_new_repeated_tex
     assert_eq!(
         fixture.receive_file(
             operation,
-            vec![(None, Message::user("message 0"))],
+            vec![(None, Message::from("message 0"))],
             true,
             None,
             Some(FileFacts {
@@ -674,13 +674,13 @@ fn file_position_retry_reuses_events_outside_the_tail_and_keeps_new_repeated_tex
         Ok(true)
     );
     let mut expected = expected;
-    expected.push(Message::user("message 0"));
+    expected.push(Message::from("message 0"));
     assert_eq!(fixture.messages(), expected);
     let operation = fixture.operation(false);
     assert_eq!(
         fixture.receive_file(
             operation,
-            vec![(None, Message::user("message 0"))],
+            vec![(None, Message::from("message 0"))],
             false,
             None,
             Some(FileFacts {

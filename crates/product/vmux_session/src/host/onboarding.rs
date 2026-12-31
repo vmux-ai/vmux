@@ -1,5 +1,6 @@
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
+use vmux_api::session::SessionRouteUrl;
 use vmux_api::session::SetupReadinessUiState;
 use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::page::{HostsPage, PrewarmedPage};
@@ -176,9 +177,9 @@ fn begin(
             SetupTarget,
         ));
         commands.entity(session).insert(crate::SetupPending);
-        crate::Route::Setup.url("vmux")
+        String::from(SessionRouteUrl(&crate::Route::Setup, "vmux"))
     } else {
-        crate::Route::Session(selected).url("vmux")
+        String::from(SessionRouteUrl(&crate::Route::Session(selected), "vmux"))
     };
     commands.write_message(vmux_ecs::PageOpenRequest {
         target: PageOpenTarget::Stack(stack),
@@ -237,7 +238,7 @@ fn connect(
         ));
         commands.write_message(vmux_ecs::PageOpenRequest {
             target: PageOpenTarget::Stack(parent.parent()),
-            url: crate::Route::Setup.url("vmux"),
+            url: String::from(SessionRouteUrl(&crate::Route::Setup, "vmux")),
             request_id: None,
         });
         return;

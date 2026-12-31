@@ -1,9 +1,9 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressIntent, AddressOption, PageAddress, PageAddressPublish};
-use vmux_api::session::{AgentSetupRoute, SetupReadinessUiState};
+use vmux_api::session::{AgentSetupRoute, SessionRouteUrl, SetupReadinessUiState};
+use vmux_api::{BuiltinIcon, VmuxRoute};
 pub use vmux_contract::session::surface::{SetupTarget, SetupView};
 use vmux_ecs::page::{HostsPage, PrewarmedPage};
 use vmux_ecs::{
@@ -98,7 +98,7 @@ fn mark_setup(
     mut commands: Commands,
 ) {
     for (view, metadata, setup) in &views {
-        if Route::parse(&metadata.url) == Some(Route::Setup) {
+        if Route::try_from(metadata.url.as_str()).ok() == Some(Route::Setup) {
             if !setup {
                 commands.entity(view).insert(SetupView);
             }
@@ -128,7 +128,7 @@ fn sync_targets(
     targets: Query<(&EntityTarget<Session>, Has<SetupTarget>)>,
     mut commands: Commands,
 ) {
-    let setup_url = Route::Setup.url("vmux");
+    let setup_url = String::from(SessionRouteUrl(&Route::Setup, "vmux"));
     let draft = drafts.single().ok();
     let desired = draft
         .filter(|d| d.setup_started && !d.session_id.is_empty())
@@ -162,7 +162,7 @@ fn sync_targets(
             Some(RunState::Idle | RunState::Streaming | RunState::AwaitingApproval)
         );
         if bound && session_view && !pending && attached && ready {
-            metadata.url = Route::Session(id.clone()).url("vmux");
+            metadata.url = String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux"));
             commands.entity(view).remove::<SetupView>();
             commands.entity(stack).remove::<SetupTarget>();
             let intent = Some(AddressIntent::Navigate {
@@ -217,7 +217,7 @@ fn sync_titles(
     drafts: Query<(&Draft, &Catalog)>,
     mut commands: Commands,
 ) {
-    let setup_url = Route::Setup.url("vmux");
+    let setup_url = String::from(SessionRouteUrl(&Route::Setup, "vmux"));
     let setup_title = drafts
         .single()
         .ok()
@@ -273,8 +273,11 @@ fn publish_readiness(
                     .any(|(id, pending)| id.0 == draft.session_id && pending));
     let next = SetupReadinessUiState { pending };
     for (view, metadata) in &pages {
-        let is_start = vmux_api::VmuxRoute::parse(&metadata.url)
-            .is_some_and(|route| route.is_host("start") && route.is_root());
+        let is_start = VmuxRoute::try_from(metadata.url.as_str())
+            .ok()
+            .is_some_and(|route| {
+                route.as_ref().host_str() == Some("start") && route.as_ref().path() == "/"
+            });
         if is_start {
             writer.push_if_changed(view, next.clone());
         }

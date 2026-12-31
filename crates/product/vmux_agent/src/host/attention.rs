@@ -306,7 +306,7 @@ mod tests {
                 .world_mut()
                 .resource_mut::<Messages<AgentRequestInput>>()
                 .write(AgentRequestInput {
-                    request_id: AgentRequestId::new(),
+                    request_id: AgentRequestId::default(),
                     origin: CommandOrigin::Agent {
                         sid: None,
                         anchor: Some(anchor),

@@ -423,7 +423,7 @@ impl TryFrom<ScalarValidation<'_>> for () {
 
 #[cfg(test)]
 mod object_shape_tests {
-    use super::super::Present;
+    use super::super::{JsonSchemaValueCheck, Present};
     use super::*;
     use serde_json::json;
     use std::collections::BTreeMap;
@@ -434,13 +434,13 @@ mod object_shape_tests {
             schema_type: Present(Some(JsonSchemaType::String)),
             ..JsonSchema::default()
         };
-        let mut branch_a = JsonSchema::object();
+        let mut branch_a = JsonSchema::from(JsonSchemaType::Object);
         branch_a
             .properties
             .insert("uuid".to_string(), string_schema.clone());
         branch_a.required.push("uuid".to_string());
 
-        let mut branch_b = JsonSchema::object();
+        let mut branch_b = JsonSchema::from(JsonSchemaType::Object);
         branch_b.properties.insert("url".to_string(), string_schema);
         branch_b.required.push("url".to_string());
 
@@ -449,19 +449,21 @@ mod object_shape_tests {
             ..JsonSchema::default()
         };
         assert!(
-            one_of_schema
-                .validate_value(&json!({"uuid": "abc"}))
-                .is_ok()
+            <()>::try_from(JsonSchemaValueCheck(
+                &one_of_schema,
+                &json!({"uuid": "abc"})
+            ))
+            .is_ok()
         );
         assert!(
-            one_of_schema
-                .validate_value(&json!({"url": "https://example.com"}))
-                .is_ok()
+            <()>::try_from(JsonSchemaValueCheck(
+                &one_of_schema,
+                &json!({"url": "https://example.com"}),
+            ))
+            .is_ok()
         );
         assert!(
-            one_of_schema
-                .validate_value(&json!({"unknown": 1}))
-                .is_err()
+            <()>::try_from(JsonSchemaValueCheck(&one_of_schema, &json!({"unknown": 1}))).is_err()
         );
 
         let mut defs = BTreeMap::new();
@@ -471,13 +473,15 @@ mod object_shape_tests {
             definitions: defs,
             ..JsonSchema::default()
         };
-        assert!(ref_schema.validate_value(&json!({"uuid": "abc"})).is_ok());
-        assert!(ref_schema.validate_value(&json!({"bad": 1})).is_err());
+        assert!(<()>::try_from(JsonSchemaValueCheck(&ref_schema, &json!({"uuid": "abc"}))).is_ok());
+        assert!(<()>::try_from(JsonSchemaValueCheck(&ref_schema, &json!({"bad": 1}))).is_err());
 
         let untyped = JsonSchema {
             description: Some("any".to_string()),
             ..JsonSchema::default()
         };
-        assert!(untyped.validate_value(&json!({"kind": "builtin"})).is_ok());
+        assert!(
+            <()>::try_from(JsonSchemaValueCheck(&untyped, &json!({"kind": "builtin"}))).is_ok()
+        );
     }
 }

@@ -1,4 +1,4 @@
-use vmux_api::VmuxRoute;
+use vmux_api::{CanonicalRoute, VmuxRoute};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ToolRoute(pub(crate) String);
@@ -10,15 +10,22 @@ impl TryFrom<&str> for ToolRoute {
     type Error = InvalidToolRoute;
 
     fn try_from(url: &str) -> Result<Self, Self::Error> {
-        let root = VmuxRoute::parse(VmuxRoute::TOOLS_ROOT).ok_or(InvalidToolRoute)?;
-        let route = VmuxRoute::parse(url)
-            .ok_or(InvalidToolRoute)?
-            .canonicalized();
-        if route.host() != root.host() || route.query().is_some() || route.fragment().is_some() {
+        let root = VmuxRoute::try_from(VmuxRoute::TOOLS_ROOT).map_err(|_| InvalidToolRoute)?;
+        let route = VmuxRoute::from(CanonicalRoute(
+            &VmuxRoute::try_from(url).map_err(|_| InvalidToolRoute)?,
+        ));
+        if route.as_ref().host_str() != root.as_ref().host_str()
+            || route.as_ref().query().is_some()
+            || route.as_ref().fragment().is_some()
+        {
             return Err(InvalidToolRoute);
         }
         Ok(Self(
-            route.path_segments().next().unwrap_or_default().to_string(),
+            Vec::<&str>::from(&route)
+                .first()
+                .copied()
+                .unwrap_or_default()
+                .to_string(),
         ))
     }
 }

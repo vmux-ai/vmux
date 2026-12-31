@@ -74,7 +74,7 @@ mod disclosure_tests {
     };
     use vmux_api::command_bar::OpenRequest;
     use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
-    use vmux_api::protocol::AgentPromptEnvelope;
+    use vmux_api::protocol::AgentPromptComposition;
     use vmux_ui::transport::{HostBinding, PageHost};
 
     #[component]
@@ -207,10 +207,10 @@ mod disclosure_tests {
 
     #[test]
     fn inter_agent_output_is_labelled_as_agent_message_and_keeps_its_input_expandable() {
-        let input = AgentPromptEnvelope::compose(
+        let input = String::from(AgentPromptComposition(
             "Review the next PR\nKeep the existing branch.",
             Some("private project instructions"),
-        );
+        ));
         let content = format!(
             "<codex_delegation><source_thread_id>peer</source_thread_id><input>{input}</input></codex_delegation>"
         );
@@ -838,7 +838,7 @@ mod disclosure_tests {
         rsx! {
             ChatItemRow {
                 absolute_index: 0,
-                item: ChatItem::user("hello"),
+                item: ChatItem::from("hello"),
                 agent_id: "claude".to_string(),
                 agent_name: "Claude".to_string(),
                 agent_avatar: None,

@@ -293,7 +293,7 @@ fn respond_open_tasks(
             });
             commands.entity(entity).despawn();
         } else if now.saturating_sub(await_snapshot.started) >= Duration::from_secs(10) {
-            let outcome = if VmuxRoute::parse(&task.url).is_some()
+            let outcome = if VmuxRoute::try_from(task.url.as_str()).is_ok()
                 && surfaces.current(task.stack).is_some()
             {
                 Ok(())

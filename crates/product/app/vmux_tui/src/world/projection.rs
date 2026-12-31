@@ -132,13 +132,11 @@ impl LayoutProjection<'_, '_> {
     }
 
     pub(crate) fn terminal_palette(&self) -> Option<Palette> {
-        let (terminal, _) = self.focused_terminal()?;
-        let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
+        let (_, ui, _, _, _, _) = self.terminals.get(self.focused_terminal()?.0).ok()?;
         let theme = ui?.retained.as_ref()?.theme.as_ref()?;
         let to_rgb = |c: [u8; 3]| Rgb(c[0], c[1], c[2]);
-        let [bg, fg] = [theme.background, theme.foreground].map(|c| to_rgb(c.components()));
-        let ansi = theme.ansi.map(|c| to_rgb(c.components()));
-        Some(Palette::from((bg, fg, ansi)))
+        let [bg, fg] = [theme.background, theme.foreground].map(|c| to_rgb(c.0));
+        Some(Palette::from((bg, fg, theme.ansi.map(|c| to_rgb(c.0)))))
     }
 
     pub(crate) fn active_stack_of(&self, pane: Entity) -> Option<Entity> {

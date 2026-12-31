@@ -122,12 +122,6 @@ pub struct AgentRequestId(pub [u8; 16]);
 
 impl Default for AgentRequestId {
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AgentRequestId {
-    pub fn new() -> Self {
         Self(*uuid::Uuid::new_v4().as_bytes())
     }
 }
@@ -265,18 +259,14 @@ pub struct AgentAttachment {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AgentPromptEnvelope<'a>(&'a str);
+pub struct AgentPromptEnvelope<'a>(pub &'a str);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AgentDelegationEnvelope<'a>(&'a str);
+pub struct AgentDelegationEnvelope<'a>(pub &'a str);
 
-impl<'a> AgentDelegationEnvelope<'a> {
-    pub fn new(output: &'a str) -> Self {
-        Self(output)
-    }
-
-    pub fn input(self) -> Option<&'a str> {
-        let body = self
+impl<'a> From<AgentDelegationEnvelope<'a>> for Option<&'a str> {
+    fn from(envelope: AgentDelegationEnvelope<'a>) -> Self {
+        let body = envelope
             .0
             .trim()
             .strip_prefix("<codex_delegation>")?
@@ -297,62 +287,71 @@ impl<'a> AgentDelegationEnvelope<'a> {
     }
 }
 
-impl AgentPromptEnvelope<'static> {
-    pub fn compose(display_text: &str, context: Option<&str>) -> String {
-        match context {
-            Some(context) => format!(
-                "{}\n{}{}\n{}{}{}{display_text}",
-                Self::PRIVATE_CONTEXT_PREFIX,
-                Self::PRIVATE_CONTEXT_LENGTH_PREFIX,
-                context.len(),
-                context,
-                Self::PRIVATE_CONTEXT_CLOSING_TAG,
-                Self::PRIVATE_CONTEXT_PROMPT_MARKER,
-            ),
-            None => display_text.to_string(),
-        }
-    }
-}
-
-impl<'a> AgentPromptEnvelope<'a> {
+impl AgentPromptEnvelope<'_> {
     const PRIVATE_CONTEXT_PREFIX: &'static str = "<vmux_handoff_context>";
     const PRIVATE_CONTEXT_PROMPT_MARKER: &'static str = "\n\nCurrent user prompt:\n";
     const PRIVATE_CONTEXT_LENGTH_PREFIX: &'static str = "Context bytes: ";
     const PRIVATE_CONTEXT_CLOSING_TAG: &'static str = "\n</vmux_handoff_context>";
+}
 
-    pub fn new(prompt: &'a str) -> Self {
-        Self(prompt)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgentPromptComposition<'a>(pub &'a str, pub Option<&'a str>);
+
+impl From<AgentPromptComposition<'_>> for String {
+    fn from(input: AgentPromptComposition<'_>) -> Self {
+        let AgentPromptComposition(display, context) = input;
+        match context {
+            Some(context) => format!(
+                "{}\n{}{}\n{}{}{}{}",
+                AgentPromptEnvelope::PRIVATE_CONTEXT_PREFIX,
+                AgentPromptEnvelope::PRIVATE_CONTEXT_LENGTH_PREFIX,
+                context.len(),
+                context,
+                AgentPromptEnvelope::PRIVATE_CONTEXT_CLOSING_TAG,
+                AgentPromptEnvelope::PRIVATE_CONTEXT_PROMPT_MARKER,
+                display,
+            ),
+            None => display.to_string(),
+        }
     }
+}
 
-    pub fn display(self) -> Option<&'a str> {
-        self.split().map(|(_, display)| display)
-    }
-
-    pub fn split(self) -> Option<(&'a str, &'a str)> {
-        let body = Option::<&'a str>::from(PrivateContextBody(self.0))?;
+impl<'a> From<AgentPromptEnvelope<'a>> for Option<(&'a str, &'a str)> {
+    fn from(envelope: AgentPromptEnvelope<'a>) -> Self {
+        let body = Option::<&'a str>::from(PrivateContextBody(envelope.0))?;
         if let Some((length, rest)) = body.split_once('\n')
             && let Some(context_len) = length
-                .strip_prefix(Self::PRIVATE_CONTEXT_LENGTH_PREFIX)
+                .strip_prefix(AgentPromptEnvelope::PRIVATE_CONTEXT_LENGTH_PREFIX)
                 .and_then(|value| value.parse::<usize>().ok())
             && let Some(context) = rest.get(..context_len)
             && let Some(display) = rest
                 .get(context_len..)?
-                .strip_prefix(Self::PRIVATE_CONTEXT_CLOSING_TAG)
-                .and_then(|after| after.strip_prefix(Self::PRIVATE_CONTEXT_PROMPT_MARKER))
+                .strip_prefix(AgentPromptEnvelope::PRIVATE_CONTEXT_CLOSING_TAG)
+                .and_then(|after| {
+                    after.strip_prefix(AgentPromptEnvelope::PRIVATE_CONTEXT_PROMPT_MARKER)
+                })
         {
             return Some((context, display));
         }
         let separator = format!(
             "{}{}",
-            Self::PRIVATE_CONTEXT_CLOSING_TAG,
-            Self::PRIVATE_CONTEXT_PROMPT_MARKER
+            AgentPromptEnvelope::PRIVATE_CONTEXT_CLOSING_TAG,
+            AgentPromptEnvelope::PRIVATE_CONTEXT_PROMPT_MARKER
         );
         body.rsplit_once(&separator)
     }
+}
 
-    pub fn has_private_context(self) -> bool {
-        Option::<&'a str>::from(PrivateContextBody(self.0))
-            .is_some_and(|body| body.contains(Self::PRIVATE_CONTEXT_CLOSING_TAG))
+impl<'a> From<AgentPromptEnvelope<'a>> for Option<&'a str> {
+    fn from(envelope: AgentPromptEnvelope<'a>) -> Self {
+        Option::<(&'a str, &'a str)>::from(envelope).map(|(_, display)| display)
+    }
+}
+
+impl From<AgentPromptEnvelope<'_>> for bool {
+    fn from(envelope: AgentPromptEnvelope<'_>) -> Self {
+        Option::<&str>::from(PrivateContextBody(envelope.0))
+            .is_some_and(|body| body.contains(AgentPromptEnvelope::PRIVATE_CONTEXT_CLOSING_TAG))
     }
 }
 

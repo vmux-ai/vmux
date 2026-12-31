@@ -9,7 +9,7 @@ use bevy_app::{App as BevyApp, Plugin};
 use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, On, Query, Resource, With, World};
 use vmux_api::UiEventPermissions;
-use vmux_api::page::UiPermissionQuery;
+use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
 use vmux_ecs::{
     OperationBundle, OperationState, PageMetadata, UiEmitEvent, UiIpcBlocked, UiIpcEpoch,
     UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady,
@@ -141,7 +141,13 @@ fn capture_emit(
     {
         return;
     }
-    if !UiPermissionQuery::new(&metadata.url, event.permission).allowed_by(permissions.iter()) {
+    if !bool::from(UiPermissionCheck(
+        UiPermissionQuery {
+            page_url: &metadata.url,
+            permission: event.permission,
+        },
+        permissions.iter(),
+    )) {
         return;
     }
     seq.0 = seq.0.saturating_add(1);

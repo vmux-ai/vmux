@@ -2,6 +2,7 @@ use super::*;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::TimePlugin;
 use vmux_api::session::AssistantBlock;
+use vmux_api::session::SessionRouteUrl;
 use vmux_ecs::page::PageReady;
 
 use crate::host::handoff::HandoffEventBatch;
@@ -42,7 +43,7 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
         ))
         .id();
     for event in
-        HandoffEventBatch::from((session, vec![SessionMessage::user("retained history")])).0
+        HandoffEventBatch::from((session, vec![SessionMessage::from("retained history")])).0
     {
         app.world_mut().spawn(event);
     }
@@ -181,7 +182,10 @@ fn tool_file_placement_is_selected_by_the_host_and_keeps_explicit_destinations()
         .spawn((
             SessionView,
             PageMetadata {
-                url: Route::Session(SessionId("files".into())).url("vmux"),
+                url: String::from(SessionRouteUrl(
+                    &Route::Session(SessionId("files".into())),
+                    "vmux",
+                )),
                 ..Default::default()
             },
         ))
@@ -293,7 +297,7 @@ fn first_snapshot_restores_the_history_window_before_page_ready() {
     for event in HandoffEventBatch::from((
         session,
         (0..40)
-            .map(|index| SessionMessage::user(format!("message {index}")))
+            .map(|index| SessionMessage::from(format!("message {index}")))
             .collect(),
     ))
     .0
@@ -325,7 +329,7 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
         .add_observer(Published::record);
     let mut messages = Vec::new();
     for index in 0..80 {
-        messages.push(SessionMessage::user(format!("message {index}")));
+        messages.push(SessionMessage::from(format!("message {index}")));
         messages.push(SessionMessage::Assistant {
             blocks: vec![AssistantBlock::Text(format!("response {index}"))],
         });
@@ -358,7 +362,10 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
             PageReady,
             ChildOf(stack),
             PageMetadata {
-                url: Route::Session(SessionId("saved".into())).url("vmux"),
+                url: String::from(SessionRouteUrl(
+                    &Route::Session(SessionId("saved".into())),
+                    "vmux",
+                )),
                 ..Default::default()
             },
         ))
@@ -521,7 +528,7 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
     for event in HandoffEventBatch::from((
         session,
         (0..40)
-            .map(|index| SessionMessage::user(format!("message {index}")))
+            .map(|index| SessionMessage::from(format!("message {index}")))
             .collect(),
     ))
     .0
@@ -534,7 +541,10 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
         .spawn(EntityTarget::<Session>::new(session))
         .id();
     let metadata = PageMetadata {
-        url: Route::Session(SessionId("saved".into())).url("vmux"),
+        url: String::from(SessionRouteUrl(
+            &Route::Session(SessionId("saved".into())),
+            "vmux",
+        )),
         ..Default::default()
     };
     let view = app
@@ -619,7 +629,7 @@ fn snapshot_reports_grouped_imported_item_boundary() {
         first_prompt: None,
     };
     let imported_messages = vec![
-        SessionMessage::user("one"),
+        SessionMessage::from("one"),
         SessionMessage::Assistant {
             blocks: vec![AssistantBlock::ToolUse {
                 call_id: "call-1".into(),

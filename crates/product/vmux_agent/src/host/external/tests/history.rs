@@ -1,5 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::thread;
+use vmux_api::session::MemberKind;
+use vmux_api::session::SessionRouteUrl;
 
 use vmux_api::session::{
     AssistantBlock, ConversationEvent as ApiConversationEvent, EventId, MemberId, Message,
@@ -96,7 +98,7 @@ fn shared_jsonl_reader_follows_a_wrapped_chat_log_with_a_cached_path() {
     .unwrap()
     .read(&paths, None, NativeReaders::default(), None, None)
     .unwrap();
-    assert_eq!(first.messages(), [Message::user("first")]);
+    assert_eq!(first.messages(), [Message::from("first")]);
     let mut file = OpenOptions::new().append(true).open(&path).unwrap();
     file.write_all(b"{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"next\"}]}}\n").unwrap();
     let next = ConversationSource::try_from((
@@ -180,7 +182,7 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
             None,
         )
         .unwrap();
-    assert_eq!(read.messages(), [Message::user("live update")]);
+    assert_eq!(read.messages(), [Message::from("live update")]);
     let _ = watch.sender.send(HashSet::new());
     watch.paths.clear();
     thread::sleep(ConversationWatch::POLL_INTERVAL * 2);
@@ -260,7 +262,7 @@ impl PagingFixture {
                 PageReady,
                 ChildOf(stack),
                 PageMetadata {
-                    url: Route::Session(id).url("vmux"),
+                    url: String::from(SessionRouteUrl(&Route::Session(id), "vmux")),
                     ..Default::default()
                 },
             ))
@@ -374,7 +376,7 @@ fn nonfocused_history_retries_a_failed_page_and_reaches_the_first_prompt() {
     }
     let full = fixture.transcript();
     assert_eq!(full.messages.len(), 1230);
-    assert_eq!(full.messages[0], Message::user("First request"));
+    assert_eq!(full.messages[0], Message::from("First request"));
     for (index, message) in full.messages.iter().enumerate().skip(1) {
         assert_eq!(
             *message,
@@ -537,7 +539,7 @@ impl FailedReadFixture {
                 .write_message(OperationReceived(ApiConversationEvent {
                     event_id: EventId::new(format!("cached-{sequence}")),
                     session_id: SessionId::new("canonical"),
-                    actor_id: MemberId::local(&SessionId::new("canonical")),
+                    actor_id: MemberId::from((&SessionId::new("canonical"), MemberKind::Human)),
                     client_op_id: None,
                     server_seq: sequence as u64,
                     created_at_ms: 1,
@@ -640,14 +642,14 @@ impl FailedReadFixture {
 fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries() {
     let mut fixture = FailedReadFixture::new();
     fixture.finish();
-    let entity = fixture.native(Message::user("first"));
+    let entity = fixture.native(Message::from("first"));
     let sequence = fixture
         .app
         .world()
         .get::<EventIdentity>(entity)
         .unwrap()
         .sequence;
-    assert_eq!(fixture.native(Message::user("updated")), entity);
+    assert_eq!(fixture.native(Message::from("updated")), entity);
     assert_eq!(
         fixture
             .app
@@ -659,7 +661,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
     );
     assert_eq!(
         fixture.app.world().get::<MessageContent>(entity).unwrap().0,
-        Message::user("updated")
+        Message::from("updated")
     );
     let changed = fixture
         .app
@@ -668,7 +670,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
         .get_ref::<MessageContent>()
         .unwrap()
         .last_changed();
-    assert_eq!(fixture.native(Message::user("updated")), entity);
+    assert_eq!(fixture.native(Message::from("updated")), entity);
     assert_eq!(
         fixture
             .app
@@ -684,7 +686,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
 #[test]
 fn failed_codex_resume_reads_the_original_history_without_replacing_its_identity() {
     let mut fixture = FailedReadFixture::new();
-    assert_eq!(fixture.finish(), [Message::user("original conversation")]);
+    assert_eq!(fixture.finish(), [Message::from("original conversation")]);
     assert_eq!(
         fixture.app.world().get::<RunState>(fixture.session),
         Some(&RunState::Errored)
@@ -705,11 +707,11 @@ fn failed_codex_resume_reads_the_original_history_without_replacing_its_identity
 
 #[test]
 fn failed_codex_resume_keeps_cached_history_and_appends_new_provider_messages() {
-    let cached = Message::user("original conversation");
+    let cached = Message::from("original conversation");
     let mut fixture = FailedReadFixture::with_cached(vec![cached.clone()]);
     assert_eq!(
         fixture.finish(),
-        [cached, Message::user("new message after cached history")]
+        [cached, Message::from("new message after cached history")]
     );
     assert_eq!(
         fixture
@@ -767,16 +769,16 @@ fn history_that_arrives_after_local_input_is_not_retried_as_a_new_snapshot() {
         ConversationEvent,
         EventIdentity {
             event_id: EventId::new("local-event"),
-            actor_id: MemberId::local(&SessionId::new("canonical")),
+            actor_id: MemberId::from((&SessionId::new("canonical"), MemberKind::Human)),
             client_op_id: None,
             sequence: 1,
             reply_to: None,
         },
-        MessageContent(Message::user("local")),
+        MessageContent(Message::from("local")),
         CreatedAt(1),
         ChildOf(fixture.session),
     ));
-    assert_eq!(fixture.finish(), [Message::user("local")]);
+    assert_eq!(fixture.finish(), [Message::from("local")]);
     fixture.app.update();
     assert!(
         fixture

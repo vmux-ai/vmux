@@ -76,7 +76,7 @@ fn answer_queries(
             Ok(query) => query.unwrap_or_default(),
             Err(error) => {
                 service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                    AgentQueryResult::text(request.request_id, Err(error.to_string())),
+                    AgentQueryResult::from((request.request_id, Err(error.to_string()))),
                 )));
                 continue;
             }
@@ -143,7 +143,7 @@ fn answer_queries(
             serde_json::to_string(&rows).map_err(|error| error.to_string())
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request.request_id, result),
+            AgentQueryResult::from((request.request_id, result)),
         )));
     }
 }

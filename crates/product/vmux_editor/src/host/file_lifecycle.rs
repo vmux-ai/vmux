@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_api::media::MediaKind;
+use vmux_api::media::{MediaKind, MediaPath};
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::*;
 use vmux_ecs::time::Clock;
@@ -265,9 +265,10 @@ fn reload_changed_files(
             continue;
         }
 
-        if let Some(kind) = MediaKind::from_path(&file.path.to_string_lossy()) {
+        let path_lossy = file.path.to_string_lossy();
+        if let Ok(kind) = MediaKind::try_from(path_lossy.as_ref()) {
             if ready {
-                let mime = MediaKind::mime(&file.path.to_string_lossy())
+                let mime = Option::<&str>::from(MediaPath(path_lossy.as_ref()))
                     .unwrap_or("application/octet-stream")
                     .to_string();
                 let nonce = SystemTime::now()

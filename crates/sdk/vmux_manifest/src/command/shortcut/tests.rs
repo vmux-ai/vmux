@@ -1,6 +1,6 @@
 use super::*;
 use crate::command::CommandDefinition;
-use vmux_api::input::{KeyClaimsUiState, KeyStroke};
+use vmux_api::input::{KeyClaimLookup, KeyClaimsUiState, KeyStroke};
 
 struct KeymapFixture;
 
@@ -409,13 +409,22 @@ fn a_claim_matches_the_stroke_that_produced_it() {
         repeat: false,
     };
 
-    assert!(claims.contains(&stroke(KeyModifiers::from(KeymapFixture::CTRL))));
-    assert!(!claims.contains(&stroke(KeyModifiers::default())));
-    assert!(!claims.contains(&stroke(KeyModifiers {
-        ctrl: true,
-        shift: true,
-        ..Default::default()
-    })));
+    assert!(bool::from(KeyClaimLookup(
+        &claims,
+        &stroke(KeyModifiers::from(KeymapFixture::CTRL)),
+    )));
+    assert!(!bool::from(KeyClaimLookup(
+        &claims,
+        &stroke(KeyModifiers::default()),
+    )));
+    assert!(!bool::from(KeyClaimLookup(
+        &claims,
+        &stroke(KeyModifiers {
+            ctrl: true,
+            shift: true,
+            ..Default::default()
+        }),
+    )));
 }
 
 #[test]

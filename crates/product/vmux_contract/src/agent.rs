@@ -250,7 +250,7 @@ mod dispatch_tests {
             anchor: Option<vmux_api::ProcessId>,
             sid: Option<&str>,
         ) -> AgentRequestId {
-            let request_id = AgentRequestId::new();
+            let request_id = AgentRequestId::default();
             self.app.world_mut().write_message(AgentRequestInput {
                 request_id,
                 origin: CommandOrigin::Agent {
@@ -313,7 +313,7 @@ mod dispatch_tests {
             .spawn(AgentRequestGate {
                 anchor,
                 sid: Some("held".into()),
-                request_id: AgentRequestId::new(),
+                request_id: AgentRequestId::default(),
                 active: true,
             })
             .id();
@@ -340,7 +340,7 @@ mod dispatch_tests {
             .spawn(AgentRequestGate {
                 anchor,
                 sid: None,
-                request_id: AgentRequestId::new(),
+                request_id: AgentRequestId::default(),
                 active: true,
             })
             .id();
@@ -363,7 +363,7 @@ mod dispatch_tests {
             .spawn(AgentRequestGate {
                 anchor,
                 sid: None,
-                request_id: AgentRequestId::new(),
+                request_id: AgentRequestId::default(),
                 active: true,
             })
             .id();

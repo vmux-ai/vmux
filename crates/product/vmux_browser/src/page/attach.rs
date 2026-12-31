@@ -120,13 +120,16 @@ fn classify_unclaimed(
                 task.url.as_str(),
                 error.message.as_str(),
             )));
-        } else if VmuxRoute::parse(&task.url).is_some_and(|route| route.is_host("error")) {
+        } else if VmuxRoute::try_from(task.url.as_str())
+            .ok()
+            .is_some_and(|route| route.as_ref().host_str() == Some("error"))
+        {
             commands.entity(entity).insert(ErrorPageAttachment::from((
                 task.stack,
                 task.url.as_str(),
                 task.url.as_str(),
             )));
-        } else if VmuxRoute::parse(&task.url).is_some() {
+        } else if VmuxRoute::try_from(task.url.as_str()).is_ok() {
             if deferred_once.is_none() {
                 commands.entity(entity).insert(PageOpenFallbackDeferred);
                 continue;

@@ -319,7 +319,7 @@ mod tests {
             .add_systems(Update, send_to);
 
         let missing = vmux_ecs::ProcessId::default();
-        let req_id = AgentRequestId::new();
+        let req_id = AgentRequestId::default();
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply { request_id: req_id },
             origin: CommandOrigin::User,
@@ -389,7 +389,7 @@ mod tests {
 
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply {
-                request_id: AgentRequestId::new(),
+                request_id: AgentRequestId::default(),
             },
             origin: CommandOrigin::User,
             payload: AgentTerminalSend {
@@ -401,7 +401,7 @@ mod tests {
         });
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply {
-                request_id: AgentRequestId::new(),
+                request_id: AgentRequestId::default(),
             },
             origin: CommandOrigin::User,
             payload: AgentTerminalSend {

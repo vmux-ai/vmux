@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(test)]
+use vmux_api::protocol::AgentPromptComposition;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -95,10 +97,10 @@ impl TryFrom<&[u8]> for HandoffRecord {
             let Message::User { text, .. } = message else {
                 continue;
             };
-            let prompt = AgentPromptEnvelope::new(text);
-            if let Some(display_text) = prompt.display().map(str::to_string) {
+            let prompt = AgentPromptEnvelope(text);
+            if let Some(display_text) = Option::<&str>::from(prompt).map(str::to_string) {
                 *text = display_text;
-            } else if prompt.has_private_context()
+            } else if bool::from(prompt)
                 && let Some(display_text) = fallback.take()
             {
                 *text = display_text.to_string();
@@ -529,7 +531,7 @@ mod tests {
         }
 
         fn user(text: &str) -> Message {
-            Message::user(text)
+            Message::from(text)
         }
 
         fn assistant(text: &str) -> Message {
@@ -541,9 +543,12 @@ mod tests {
 
     #[test]
     fn private_wire_prompt_keeps_display_prompt_separate() {
-        let prompt = AgentPromptEnvelope::compose("continue here", Some("prior conversation"));
+        let prompt = String::from(AgentPromptComposition(
+            "continue here",
+            Some("prior conversation"),
+        ));
 
-        assert!(AgentPromptEnvelope::new(&prompt).has_private_context());
+        assert!(bool::from(AgentPromptEnvelope(&prompt)));
         assert!(prompt.contains("prior conversation"));
         assert!(prompt.ends_with("continue here"));
     }
@@ -562,10 +567,10 @@ mod tests {
                 first_prompt: Some("continue here".into()),
             },
             vec![
-                HandoffFixture::user(&AgentPromptEnvelope::compose(
+                HandoffFixture::user(&String::from(AgentPromptComposition(
                     "continue here",
                     Some("prior conversation"),
-                )),
+                ))),
                 HandoffFixture::assistant("done"),
             ],
         );
@@ -589,14 +594,14 @@ mod tests {
                 first_prompt: Some("stale sidecar text".into()),
             },
             vec![
-                HandoffFixture::user(&AgentPromptEnvelope::compose(
+                HandoffFixture::user(&String::from(AgentPromptComposition(
                     "first try",
                     Some("prior conversation"),
-                )),
-                HandoffFixture::user(&AgentPromptEnvelope::compose(
+                ))),
+                HandoffFixture::user(&String::from(AgentPromptComposition(
                     "second try",
                     Some("prior conversation"),
-                )),
+                ))),
             ],
         );
         let (_, messages) = fixture.load_and_wait("agent", "retry");

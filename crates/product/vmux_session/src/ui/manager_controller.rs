@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use vmux_api::session::SessionRouteUrl;
 
 use crate::event::{
     ManagerCategorySelected, ManagerFilterRemoved, ManagerModeChanged, ManagerQueryChanged,
@@ -314,12 +315,17 @@ impl From<&SessionSummary> for ResumeTarget {
 impl From<&ResumeTarget> for String {
     fn from(target: &ResumeTarget) -> Self {
         if target.managed {
-            return Route::Session(SessionId(target.id.clone())).url("vmux");
+            return String::from(SessionRouteUrl(
+                &Route::Session(SessionId(target.id.clone())),
+                "vmux",
+            ));
         }
-        Route::Provider {
-            kind: target.kind.clone(),
-            sid: target.sid.clone(),
-        }
-        .url("vmux")
+        String::from(SessionRouteUrl(
+            &Route::Provider {
+                kind: target.kind.clone(),
+                sid: target.sid.clone(),
+            },
+            "vmux",
+        ))
     }
 }

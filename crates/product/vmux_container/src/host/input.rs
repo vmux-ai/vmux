@@ -35,10 +35,16 @@ fn page_ready(
     let Ok((page, revision)) = pages.get(entity) else {
         return;
     };
-    if !vmux_api::RoutePattern::new(ContainerPlugin::url(), false).matches(&page.url)
-        && !vmux_api::RoutePattern::new(crate::Docker::url(), false).matches(&page.url)
-        && !vmux_api::RoutePattern::new(crate::Containers::url(), true).matches(&page.url)
-    {
+    if !bool::from(vmux_api::RouteMatch(
+        vmux_api::RoutePattern::from((ContainerPlugin::url(), false)),
+        &page.url,
+    )) && !bool::from(vmux_api::RouteMatch(
+        vmux_api::RoutePattern::from((crate::Docker::url(), false)),
+        &page.url,
+    )) && !bool::from(vmux_api::RouteMatch(
+        vmux_api::RoutePattern::from((crate::Containers::url(), true)),
+        &page.url,
+    )) {
         commands.entity(entity).remove::<(PageView, AddressScope)>();
         return;
     }

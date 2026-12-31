@@ -4,6 +4,7 @@ use crate::focus::FocusClaim;
 use crate::hooks::send;
 use crate::i18n::translate;
 use dioxus::prelude::*;
+use vmux_api::ProjectDirectoryMatch;
 use vmux_api::command_bar::{
     CommandPaletteAgentMenuToggleRequest, CommandPaletteBranchMenuToggleRequest,
     CommandPaletteComposer, CommandPaletteModelMenuToggleRequest,
@@ -81,8 +82,11 @@ impl From<(&CommandPaletteComposer, OpenId)> for ComposerChips {
             })),
             ..ComposerChip::default()
         });
-        let project_seed = ProjectRow::for_directory(&composer.projects, &composer.project)
-            .map_or(composer.project.as_str(), ProjectRow::identity_seed);
+        let project_seed = Option::<&ProjectRow>::from(ProjectDirectoryMatch(
+            &composer.projects,
+            &composer.project,
+        ))
+        .map_or(composer.project.as_str(), AsRef::as_ref);
         let project = ComposerChip {
             label: composer.workspace_label.clone(),
             title: composer.workspace_title.clone(),

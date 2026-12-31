@@ -278,9 +278,12 @@ fn refresh(
     mut state: Single<&mut CatalogControl>,
 ) {
     let present = !manager_views.is_empty()
-        || provider_pages
-            .iter()
-            .any(|page| matches!(Route::parse(&page.url), Some(Route::Provider { .. })));
+        || provider_pages.iter().any(|page| {
+            matches!(
+                Route::try_from(page.url.as_str()).ok(),
+                Some(Route::Provider { .. })
+            )
+        });
     if present != state.active || !present {
         state.refresh = true;
     }

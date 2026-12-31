@@ -8,7 +8,7 @@ use vmux_api::command_bar::CommandBarResultItem;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::mcp::{McpServerRequest, McpServerStatus};
 #[cfg(feature = "ui")]
-use vmux_api::{BuiltinIcon, PageIcon, VmuxRoute};
+use vmux_api::{BuiltinIcon, CanonicalRoute, PageIcon, VmuxRoute};
 use vmux_ecs::UiEvent;
 #[cfg(feature = "ui")]
 use vmux_ecs::page::PageManifest;
@@ -105,8 +105,9 @@ fn routes(
         if filter.is_empty()
             && pages.iter().any(|page| {
                 page.command_bar
-                    && VmuxRoute::parse(page.url)
-                        .map(|route| route.canonicalized().to_string())
+                    && VmuxRoute::try_from(page.url)
+                        .ok()
+                        .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string())
                         .unwrap_or_else(|| page.url.to_string())
                         == url
             })

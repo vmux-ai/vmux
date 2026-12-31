@@ -84,7 +84,7 @@ fn ready(
 ) {
     let webview = trigger.event().page;
     if let Ok(mut pending) = pending_q.get_mut(webview)
-        && pending.open_id.is_open()
+        && bool::from(pending.open_id)
         && pending.started_at.is_none()
     {
         let now = clock
@@ -126,14 +126,14 @@ fn resize(
     let visible = overlay_open.0 && pending_reveal.is_none();
     if !visible
         && !pending_reveal
-            .is_some_and(|pending| pending.open_id.is_open() && pending.payload.is_some())
+            .is_some_and(|pending| bool::from(pending.open_id) && pending.payload.is_some())
     {
         return;
     }
     let payload = trigger.event().payload;
     if native_windowed
         && let Some(open_id) = pending_reveal
-            .filter(|pending| pending.open_id.is_open())
+            .filter(|pending| bool::from(pending.open_id))
             .map(|pending| pending.open_id)
     {
         commands.trigger(CommandBarFocusRequested { target: webview });
@@ -197,7 +197,7 @@ fn retry(
         let Some(payload) = pending.payload.as_ref() else {
             continue;
         };
-        if !pending.open_id.is_open() || rendered_open_id == Some(pending.open_id) {
+        if !bool::from(pending.open_id) || rendered_open_id == Some(pending.open_id) {
             pending.last_retry = None;
             continue;
         }

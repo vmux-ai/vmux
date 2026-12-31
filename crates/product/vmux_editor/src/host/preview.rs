@@ -5,7 +5,7 @@ use std::time::UNIX_EPOCH;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use vmux_api::media::MediaKind;
+use vmux_api::media::{MediaKind, TypedMediaPath};
 use vmux_contract::event::PreviewKind;
 
 use crate::host::directory::DirectoryPath;
@@ -48,7 +48,9 @@ impl From<PreviewSource<'_>> for PreviewKind {
         if !metadata.file_type().is_file() {
             return info(&metadata, "file");
         }
-        if let Some(mime) = MediaKind::image_mime(&path.to_string_lossy()) {
+        if let Some(mime) =
+            Option::<&str>::from(TypedMediaPath(MediaKind::Image, &path.to_string_lossy()))
+        {
             return match BoundedRegularFile::try_from((path, source.cap)).map(|file| file.0) {
                 Ok(Some(bytes)) => Self::Image {
                     url: format!("data:{mime};base64,{}", STANDARD.encode(&bytes)),
@@ -57,7 +59,7 @@ impl From<PreviewSource<'_>> for PreviewKind {
                 Err(error) => Self::Error(error.to_string()),
             };
         }
-        if MediaKind::from_path(&path.to_string_lossy()) == Some(MediaKind::Video) {
+        if MediaKind::try_from(path.to_string_lossy().as_ref()).ok() == Some(MediaKind::Video) {
             let path_string = path.to_string_lossy();
             let url = url::Url::from_file_path(path)
                 .map(|url| format!("{url}?vmux-raw=1"))

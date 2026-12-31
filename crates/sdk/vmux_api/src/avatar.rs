@@ -26,9 +26,24 @@ impl From<&str> for AvatarSpec {
 
 impl From<(&str, &str)> for AvatarSpec {
     fn from((name, seed): (&str, &str)) -> Self {
+        let lower = seed.to_ascii_lowercase();
+        let color = if lower.contains("claude") {
+            "#d97757".to_string()
+        } else if lower.contains("codex") {
+            "#10a37f".to_string()
+        } else if lower.contains("mistral") || lower.contains("vibe") {
+            "#ff7000".to_string()
+        } else {
+            let mut hash: u64 = 0xcbf29ce484222325;
+            for byte in seed.as_bytes() {
+                hash ^= *byte as u64;
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+            Self::PALETTE[(hash % Self::PALETTE.len() as u64) as usize].to_string()
+        };
         Self {
             initials: String::from(AvatarInitials(name)),
-            color: Self::agent_color(seed),
+            color,
         }
     }
 }
@@ -38,25 +53,6 @@ impl AvatarSpec {
     pub const PALETTE: [&'static str; 8] = [
         "#ef4444", "#f97316", "#eab308", "#22c55e", "#14b8a6", "#3b82f6", "#8b5cf6", "#ec4899",
     ];
-
-    pub fn agent_color(segment: &str) -> String {
-        let lower = segment.to_ascii_lowercase();
-        if lower.contains("claude") {
-            return "#d97757".to_string();
-        }
-        if lower.contains("codex") {
-            return "#10a37f".to_string();
-        }
-        if lower.contains("mistral") || lower.contains("vibe") {
-            return "#ff7000".to_string();
-        }
-        let mut hash: u64 = 0xcbf29ce484222325;
-        for byte in segment.as_bytes() {
-            hash ^= *byte as u64;
-            hash = hash.wrapping_mul(0x100000001b3);
-        }
-        Self::PALETTE[(hash % Self::PALETTE.len() as u64) as usize].to_string()
-    }
 }
 
 struct AvatarInitials<'a>(&'a str);
@@ -251,20 +247,20 @@ mod tests {
 
     #[test]
     fn built_in_agents_keep_their_brand_colours() {
-        assert_eq!(AvatarSpec::agent_color("claude"), "#d97757");
-        assert_eq!(AvatarSpec::agent_color("Claude Agent"), "#d97757");
-        assert_eq!(AvatarSpec::agent_color("codex"), "#10a37f");
-        assert_eq!(AvatarSpec::agent_color("codex-acp"), "#10a37f");
-        assert_eq!(AvatarSpec::agent_color("vibe"), "#ff7000");
-        assert_eq!(AvatarSpec::agent_color("mistral"), "#ff7000");
-        assert_eq!(AvatarSpec::agent_color("Mistral Vibe"), "#ff7000");
+        assert_eq!(AvatarSpec::from(("", "claude")).color, "#d97757");
+        assert_eq!(AvatarSpec::from(("", "Claude Agent")).color, "#d97757");
+        assert_eq!(AvatarSpec::from(("", "codex")).color, "#10a37f");
+        assert_eq!(AvatarSpec::from(("", "codex-acp")).color, "#10a37f");
+        assert_eq!(AvatarSpec::from(("", "vibe")).color, "#ff7000");
+        assert_eq!(AvatarSpec::from(("", "mistral")).color, "#ff7000");
+        assert_eq!(AvatarSpec::from(("", "Mistral Vibe")).color, "#ff7000");
     }
 
     #[test]
     fn a_registry_agent_hashes_to_a_stable_palette_colour() {
-        let first = AvatarSpec::agent_color("some-acp-agent");
-        assert_eq!(first, AvatarSpec::agent_color("some-acp-agent"));
-        assert_ne!(first, AvatarSpec::agent_color("another-acp-agent"));
+        let first = AvatarSpec::from(("", "some-acp-agent")).color;
+        assert_eq!(first, AvatarSpec::from(("", "some-acp-agent")).color);
+        assert_ne!(first, AvatarSpec::from(("", "another-acp-agent")).color);
         assert!(AvatarSpec::PALETTE.contains(&first.as_str()));
     }
 

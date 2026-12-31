@@ -21,13 +21,14 @@ impl TryFrom<ShellIcon<'_>> for BuiltinIcon {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct StoredPageIcons<'a>(pub &'a str);
 
-impl StoredPageIcons<'_> {
-    pub fn normalize(self) -> Option<(String, Vec<String>)> {
-        let mut normalized = String::with_capacity(self.0.len());
+impl From<StoredPageIcons<'_>> for Option<(String, Vec<String>)> {
+    fn from(input: StoredPageIcons<'_>) -> Self {
+        let mut normalized = String::with_capacity(input.0.len());
         let mut unknown = Vec::new();
-        for line in self.0.split_inclusive('\n') {
+        for line in input.0.split_inclusive('\n') {
             let (content, newline) = match line.strip_suffix('\n') {
                 Some(content) => (content, "\n"),
                 None => (line, ""),

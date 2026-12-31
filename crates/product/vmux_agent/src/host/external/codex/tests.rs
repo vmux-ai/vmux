@@ -30,7 +30,7 @@ fn bounded_initial_tail_backfills_every_message_through_the_first_prompt() {
         body.push_str(&serde_json::json!({"type":"response_item", "payload":{"type":"message", "role":role, "content":[{"type":content_kind, "text":text}]}}).to_string());
         body.push('\n');
         expected.push(if index == 0 {
-            Message::user(text)
+            Message::from(text)
         } else {
             Message::Assistant {
                 blocks: vec![AssistantBlock::Text(text)],
@@ -93,7 +93,7 @@ fn oversized_middle_record_does_not_hide_an_older_prompt() {
         found.extend(page.history.entries.into_iter().map(|(_, message)| message));
         before = page.history.file.as_ref().and_then(|file| file.before);
     }
-    assert_eq!(found, vec![Message::user("First request")]);
+    assert_eq!(found, vec![Message::from("First request")]);
 }
 struct Fixture {
     root: tempfile::TempDir,
@@ -146,7 +146,7 @@ fn accepted_file_identity_preserves_append_cursor_and_restarts_replacement_reads
     fs::write(&path, format!("{original}{appended}")).unwrap();
     let updated =
         Reader::conversation_file(&path, Some(initial.cursor), Some(known), 4096).unwrap();
-    assert_eq!(updated.messages(), [Message::user("appended")]);
+    assert_eq!(updated.messages(), [Message::from("appended")]);
     let replacement = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"replacement beginning"}]}}
 {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"replacement ending"}]}}
 "#;
@@ -163,8 +163,8 @@ fn accepted_file_identity_preserves_append_cursor_and_restarts_replacement_reads
     assert_eq!(
         replaced.messages(),
         [
-            Message::user("replacement beginning"),
-            Message::user("replacement ending")
+            Message::from("replacement beginning"),
+            Message::from("replacement ending")
         ]
     );
     fs::write(&path, appended).unwrap();
@@ -175,7 +175,7 @@ fn accepted_file_identity_preserves_append_cursor_and_restarts_replacement_reads
         4096,
     )
     .unwrap();
-    assert_eq!(truncated.messages(), [Message::user("appended")]);
+    assert_eq!(truncated.messages(), [Message::from("appended")]);
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn codex_reader_loads_visible_conversation_without_starting_the_agent() {
     assert_eq!(
         messages,
         vec![
-            Message::user("Fix session loading"),
+            Message::from("Fix session loading"),
             Message::Assistant {
                 blocks: vec![AssistantBlock::Text("Done".into())],
             },
@@ -508,7 +508,7 @@ fn codex_conversation_resumes_after_the_last_complete_record() {
 
     let initial = Reader::conversation_file(&path, None, None, 1024).unwrap();
 
-    assert_eq!(initial.messages(), vec![Message::user("first")]);
+    assert_eq!(initial.messages(), vec![Message::from("first")]);
     assert_eq!(initial.cursor, first.len() as u64 + 1);
     fs::write(&path, format!("{first}\n{second}\n")).unwrap();
 
@@ -545,7 +545,7 @@ fn codex_conversation_batches_incremental_records_without_skipping_them() {
 
     assert_eq!(first.messages().len(), FileConversation::TAIL_MESSAGES);
     assert!(!first.complete);
-    assert_eq!(second.messages(), vec![Message::user("512")]);
+    assert_eq!(second.messages(), vec![Message::from("512")]);
     assert!(second.complete);
     assert_eq!(second.cursor, fs::metadata(path).unwrap().len());
 }
@@ -569,7 +569,7 @@ fn codex_file_facts_report_real_offsets_after_invalid_records_and_keep_append_id
     let initial = Reader::conversation_file(&path, Some(0), None, 1024).unwrap();
     assert_eq!(
         initial.messages(),
-        [Message::user("first"), Message::user("second")]
+        [Message::from("first"), Message::from("second")]
     );
     let facts = initial.history.file.as_ref().unwrap();
     assert_eq!(facts.positions, [(first_offset, 0), (second_offset, 0)]);
@@ -583,7 +583,7 @@ fn codex_file_facts_report_real_offsets_after_invalid_records_and_keep_append_id
     let facts = next.history.file.as_ref().unwrap();
     assert_eq!(facts.identity, identity);
     assert_eq!(facts.positions, [(next_offset, 0)]);
-    assert_eq!(next.messages(), [Message::user("second")]);
+    assert_eq!(next.messages(), [Message::from("second")]);
     assert_eq!(facts.cursor, bytes.len() as u64);
 }
 

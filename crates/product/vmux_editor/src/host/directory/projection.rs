@@ -23,7 +23,7 @@ use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::media::FilePreviewLoad;
 use crate::host::status::FileInitialMetaSent;
-use vmux_api::media::MediaKind;
+use vmux_api::media::{MediaKind, TypedMediaPath};
 
 pub(super) struct ProjectionPlugin;
 
@@ -111,7 +111,9 @@ fn publish(
             });
         }
         for entry in &state.entries {
-            if entry.is_dir || MediaKind::image_mime(&entry.path).is_none() {
+            if entry.is_dir
+                || Option::<&str>::from(TypedMediaPath(MediaKind::Image, &entry.path)).is_none()
+            {
                 continue;
             }
             commands.trigger(FilePreviewLoad {

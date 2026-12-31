@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde::Deserialize;
-use vmux_api::media::MediaKind;
+use vmux_api::media::MediaPath;
 use vmux_api::session::{AgentAttachment, AssistantBlock, Message};
 use vmux_contract::session::SourceUpdatedAt;
 
@@ -241,7 +241,7 @@ impl From<&CodexConversationPayload> for Option<Message> {
                 {
                     return None;
                 }
-                Some(Message::user_with_attachments(text, attachments))
+                Some(Message::from((text, attachments)))
             }
             "assistant" => {
                 let mut parts = Vec::new();
@@ -303,7 +303,7 @@ impl From<CodexImageTag> for AgentAttachment {
             .and_then(|name| name.to_str())
             .unwrap_or("image")
             .to_string();
-        let mime_type = MediaKind::attachment_mime(&tag.0.to_string_lossy()).to_string();
+        let mime_type = <&str>::from(MediaPath(&tag.0.to_string_lossy())).to_string();
         let size = tag
             .0
             .metadata()

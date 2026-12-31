@@ -233,7 +233,7 @@ mod tests {
     #[cfg(feature = "ui")]
     use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
     #[cfg(feature = "ui")]
-    use vmux_api::page::UiPermissionQuery;
+    use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
     #[cfg(feature = "ui")]
     use vmux_api::{BinEvent, UiEventPermissions};
     use vmux_ecs::UiStateWrite;
@@ -366,14 +366,20 @@ mod tests {
         app.world_mut().run_schedule(PreStartup);
         let mut permissions = app.world_mut().query::<&UiEventPermissions>();
 
-        assert!(
-            UiPermissionQuery::new(StartPlugin::url(), KeyContextRequest::PERMISSION)
-                .allowed_by(permissions.iter(app.world()))
-        );
-        assert!(
-            UiPermissionQuery::new(StartPlugin::url(), KeyClaimsUiState::PERMISSION)
-                .allowed_by(permissions.iter(app.world()))
-        );
+        assert!(bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: StartPlugin::url(),
+                permission: KeyContextRequest::PERMISSION,
+            },
+            permissions.iter(app.world()),
+        )));
+        assert!(bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: StartPlugin::url(),
+                permission: KeyClaimsUiState::PERMISSION,
+            },
+            permissions.iter(app.world()),
+        )));
     }
 
     #[test]

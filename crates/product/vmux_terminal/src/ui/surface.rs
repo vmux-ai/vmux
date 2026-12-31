@@ -172,15 +172,15 @@ impl From<ThemeStyle> for String {
         let mut s = if t.follow_app_theme {
             "--term-fg:var(--foreground);--term-bg:var(--background);--term-cursor:var(--foreground);".to_string()
         } else {
-            let [fr, fg, fb] = t.foreground.components();
-            let [br, bg, bb] = t.background.components();
-            let [cr, cg, cb] = t.cursor.components();
+            let [fr, fg, fb] = t.foreground.0;
+            let [br, bg, bb] = t.background.0;
+            let [cr, cg, cb] = t.cursor.0;
             format!(
                 "--term-fg:rgb({fr},{fg},{fb});--term-bg:rgb({br},{bg},{bb});--term-cursor:rgb({cr},{cg},{cb});"
             )
         };
         for (i, color) in t.ansi.iter().enumerate() {
-            let [r, g, b] = color.components();
+            let [r, g, b] = color.0;
             s.push_str(&format!("--ansi-{i}:rgb({r},{g},{b});"));
         }
         if !t.font_family.is_empty() {
@@ -504,7 +504,7 @@ mod tests {
     use rkyv::rancor;
     use vmux_api::BinEvent;
     #[cfg(feature = "host")]
-    use vmux_api::page::UiPermissionQuery;
+    use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
     use vmux_api::terminal::CursorStyle;
     use vmux_ui::transport::{HostBinding, PageHost};
 
@@ -589,10 +589,13 @@ mod tests {
     fn process_specific_terminal_pages_can_exchange_their_state_and_input() {
         let permissions = TerminalPage::page().page_permissions();
         for permission in ["TerminalUiState", "TermResizeEvent", "KeyClaimsUiState"] {
-            assert!(
-                UiPermissionQuery::new("vmux://terminal/29876", permission)
-                    .allowed_by_page(&permissions)
-            );
+            assert!(bool::from(UiPermissionCheck(
+                UiPermissionQuery {
+                    page_url: "vmux://terminal/29876",
+                    permission,
+                },
+                [&permissions],
+            )));
         }
     }
 

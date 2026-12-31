@@ -153,7 +153,8 @@ impl From<PromptMediaPaths<'_>> for Vec<String> {
             } else {
                 continue;
             };
-            if crate::media::MediaKind::from_path(&path) == Some(crate::media::MediaKind::Video)
+            if crate::media::MediaKind::try_from(path.as_str()).ok()
+                == Some(crate::media::MediaKind::Video)
                 && !paths.contains(&path)
             {
                 paths.push(path);
@@ -163,13 +164,18 @@ impl From<PromptMediaPaths<'_>> for Vec<String> {
     }
 }
 
-impl PromptMediaPaths<'_> {
-    pub fn append_videos(&self, attachments: &mut Vec<ChatAttachment>) {
-        for path in Vec::<String>::from(Self(self.0)) {
+pub struct PromptVideoAppend<'a>(pub PromptMediaPaths<'a>, pub &'a mut Vec<ChatAttachment>);
+
+impl From<PromptVideoAppend<'_>> for () {
+    fn from(input: PromptVideoAppend<'_>) -> Self {
+        let PromptVideoAppend(paths, attachments) = input;
+        for path in Vec::<String>::from(paths) {
             if !attachments.iter().any(|attachment| attachment.path == path) {
                 attachments.push(ChatAttachment {
                     name: path.rsplit('/').next().unwrap_or(&path).to_string(),
-                    mime_type: crate::media::MediaKind::mime(&path).unwrap_or("").into(),
+                    mime_type: Option::<&str>::from(crate::media::MediaPath(&path))
+                        .unwrap_or("")
+                        .into(),
                     path,
                     ..Default::default()
                 });
@@ -201,30 +207,36 @@ impl From<&crate::session::RemoteMediaEntry> for ChatMediaEntry {
     }
 }
 
-impl ChatMediaEntry {
-    pub fn reference(&self) -> String {
+#[derive(Clone, Copy, Debug)]
+pub struct ChatMediaReference<'a>(pub &'a ChatMediaEntry);
+
+impl From<ChatMediaReference<'_>> for String {
+    fn from(input: ChatMediaReference<'_>) -> Self {
+        let entry = input.0;
         let encode = |value: &str| value.replace('%', "%25").replace(' ', "%20");
-        if self.parent.is_empty() {
-            return encode(&self.name);
+        if entry.parent.is_empty() {
+            return encode(&entry.name);
         }
-        if self.parent == "~" {
-            return format!("~/{name}", name = encode(&self.name));
+        if entry.parent == "~" {
+            return format!("~/{name}", name = encode(&entry.name));
         }
         format!(
             "{parent}/{name}",
-            parent = encode(&self.parent),
-            name = encode(&self.name)
+            parent = encode(&entry.parent),
+            name = encode(&entry.name)
         )
     }
+}
 
-    pub fn display_path(&self) -> String {
-        if self.parent.is_empty() {
-            return self.name.clone();
+impl From<&ChatMediaEntry> for String {
+    fn from(entry: &ChatMediaEntry) -> Self {
+        if entry.parent.is_empty() {
+            return entry.name.clone();
         }
-        if self.parent == "~" {
-            return format!("~/{}", self.name);
+        if entry.parent == "~" {
+            return format!("~/{}", entry.name);
         }
-        format!("{}/{}", self.parent.trim_end_matches('/'), self.name)
+        format!("{}/{}", entry.parent.trim_end_matches('/'), entry.name)
     }
 }
 
@@ -258,22 +270,34 @@ pub struct InlineMediaQuery<'a> {
     pub query: &'a str,
 }
 
-impl<'a> InlineMediaQuery<'a> {
-    pub fn parse(draft: &'a str) -> Option<Self> {
-        draft.rmatch_indices('@').find_map(|(start, _)| {
-            let boundary = start == 0
-                || draft
-                    .get(..start)
-                    .and_then(|s| s.chars().next_back())
-                    .is_some_and(char::is_whitespace);
-            let query = draft.get(start + 1..)?;
-            (boundary && !query.chars().any(char::is_whitespace)).then_some(Self { start, query })
-        })
-    }
+impl<'a> TryFrom<&'a str> for InlineMediaQuery<'a> {
+    type Error = ();
 
-    pub fn replace(self, draft: &str, replacement: &str) -> String {
-        let prefix_end = draft.floor_char_boundary(self.start.min(draft.len()));
-        let mut value = String::with_capacity(draft.len() + replacement.len());
+    fn try_from(draft: &'a str) -> Result<Self, Self::Error> {
+        draft
+            .rmatch_indices('@')
+            .find_map(|(start, _)| {
+                let boundary = start == 0
+                    || draft
+                        .get(..start)
+                        .and_then(|s| s.chars().next_back())
+                        .is_some_and(char::is_whitespace);
+                let query = draft.get(start + 1..)?;
+                (boundary && !query.chars().any(char::is_whitespace))
+                    .then_some(Self { start, query })
+            })
+            .ok_or(())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct InlineMediaReplacement<'a>(pub InlineMediaQuery<'a>, pub &'a str, pub &'a str);
+
+impl From<InlineMediaReplacement<'_>> for String {
+    fn from(input: InlineMediaReplacement<'_>) -> Self {
+        let InlineMediaReplacement(query, draft, replacement) = input;
+        let prefix_end = draft.floor_char_boundary(query.start.min(draft.len()));
+        let mut value = Self::with_capacity(draft.len() + replacement.len());
         value.push_str(draft.get(..prefix_end).unwrap_or_default());
         value.push_str(replacement);
         value
@@ -300,8 +324,11 @@ mod tests {
             path: "/tmp/a clip.webm".into(),
             ..Default::default()
         }];
-        PromptMediaPaths("'/tmp/a clip.webm' /tmp/b.mov /tmp/b.mov")
-            .append_videos(&mut attachments);
+        let () = PromptVideoAppend(
+            PromptMediaPaths("'/tmp/a clip.webm' /tmp/b.mov /tmp/b.mov"),
+            &mut attachments,
+        )
+        .into();
         assert_eq!(attachments.len(), 2);
         assert_eq!(attachments[1].path, "/tmp/b.mov");
     }
@@ -324,61 +351,78 @@ mod tests {
     #[test]
     fn inline_media_query_requires_a_token_boundary_and_open_tail() {
         assert_eq!(
-            InlineMediaQuery::parse("inspect @Pictures/scr"),
+            InlineMediaQuery::try_from("inspect @Pictures/scr").ok(),
             Some(InlineMediaQuery {
                 start: 8,
                 query: "Pictures/scr",
             })
         );
         assert_eq!(
-            InlineMediaQuery::parse("@"),
+            InlineMediaQuery::try_from("@").ok(),
             Some(InlineMediaQuery {
                 start: 0,
                 query: "",
             })
         );
-        assert_eq!(InlineMediaQuery::parse("mail@example.com"), None);
-        assert_eq!(InlineMediaQuery::parse("inspect @image.png next"), None);
+        assert_eq!(InlineMediaQuery::try_from("mail@example.com").ok(), None);
+        assert_eq!(
+            InlineMediaQuery::try_from("inspect @image.png next").ok(),
+            None
+        );
     }
 
     #[test]
     fn inline_media_replacement_preserves_prompt_prefix() {
         let draft = "inspect @Pictures/scr";
-        let query = InlineMediaQuery::parse(draft).unwrap();
+        let query = InlineMediaQuery::try_from(draft).unwrap();
         assert_eq!(
-            query.replace(draft, "@Pictures/photo.png "),
+            String::from(InlineMediaReplacement(query, draft, "@Pictures/photo.png ")),
             "inspect @Pictures/photo.png "
         );
-        assert_eq!(query.replace(draft, ""), "inspect ");
         assert_eq!(
-            InlineMediaQuery {
-                start: 2,
-                query: ""
-            }
-            .replace("日本語テスト", "@img.png"),
+            String::from(InlineMediaReplacement(query, draft, "")),
+            "inspect "
+        );
+        assert_eq!(
+            String::from(InlineMediaReplacement(
+                InlineMediaQuery {
+                    start: 2,
+                    query: ""
+                },
+                "日本語テスト",
+                "@img.png",
+            )),
             "@img.png"
         );
         assert_eq!(
-            InlineMediaQuery {
-                start: 2,
-                query: ""
-            }
-            .replace("🔥test", "@img.png"),
+            String::from(InlineMediaReplacement(
+                InlineMediaQuery {
+                    start: 2,
+                    query: ""
+                },
+                "🔥test",
+                "@img.png",
+            )),
             "@img.png"
         );
         assert_eq!(
-            InlineMediaQuery {
-                start: 99,
-                query: ""
-            }
-            .replace("日本語", "@img.png"),
+            String::from(InlineMediaReplacement(
+                InlineMediaQuery {
+                    start: 99,
+                    query: ""
+                },
+                "日本語",
+                "@img.png",
+            )),
             "日本語@img.png"
         );
         let jp_draft = "確認 @画像.png";
         assert_eq!(
-            InlineMediaQuery::parse(jp_draft)
-                .unwrap()
-                .replace(jp_draft, ""),
+            String::from(InlineMediaReplacement(
+                InlineMediaQuery::try_from(jp_draft).unwrap(),
+                jp_draft,
+                "",
+            )),
             "確認 "
         );
     }
@@ -411,14 +455,14 @@ mod tests {
             parent: "~/Library".into(),
             ..Default::default()
         };
-        assert_eq!(entry.display_path(), "~/Library/Accessibility");
+        assert_eq!(String::from(&entry), "~/Library/Accessibility");
 
         let root = ChatMediaEntry {
             name: "Pictures".into(),
             parent: "~".into(),
             ..Default::default()
         };
-        assert_eq!(root.display_path(), "~/Pictures");
+        assert_eq!(String::from(&root), "~/Pictures");
     }
 
     #[test]

@@ -9,7 +9,7 @@ fn delegation_input_preserves_prompt_markup_and_rejects_partial_envelopes() {
         "<codex_delegation>\n  <source_thread_id>source</source_thread_id>\n  <input>{prompt}</input>\n</codex_delegation>"
     );
     assert_eq!(
-        AgentDelegationEnvelope::new(&envelope).input(),
+        Option::<&str>::from(AgentDelegationEnvelope(&envelope)),
         Some(prompt)
     );
     for malformed in [
@@ -18,7 +18,7 @@ fn delegation_input_preserves_prompt_markup_and_rejects_partial_envelopes() {
         envelope.replace("</codex_delegation>", ""),
         envelope.replace(prompt, " "),
     ] {
-        assert!(AgentDelegationEnvelope::new(&malformed).input().is_none());
+        assert!(Option::<&str>::from(AgentDelegationEnvelope(&malformed)).is_none());
     }
 }
 
@@ -53,11 +53,11 @@ fn existing_run_status_archives_remain_compatible_with_the_deployed_layout() {
 #[test]
 fn composed_agent_prompt_preserves_marker_literals_in_display_text() {
     let display = "before\n\nCurrent user prompt:\nafter".to_string();
-    let wire = AgentPromptEnvelope::compose(&display, Some("context"));
+    let wire = String::from(AgentPromptComposition(&display, Some("context")));
 
     assert!(wire.contains("Context bytes: 7\ncontext"));
     assert_eq!(
-        AgentPromptEnvelope::new(&wire).display(),
+        Option::<&str>::from(AgentPromptEnvelope(&wire)),
         Some(display.as_str())
     );
 }
@@ -67,19 +67,25 @@ fn legacy_composed_agent_prompt_remains_decodable() {
     let wire =
         "<vmux_handoff_context>\ncontext\n</vmux_handoff_context>\n\nCurrent user prompt:\ndisplay";
 
-    assert_eq!(AgentPromptEnvelope::new(wire).display(), Some("display"));
+    assert_eq!(
+        Option::<&str>::from(AgentPromptEnvelope(wire)),
+        Some("display")
+    );
 }
 
 #[test]
 fn embedded_private_context_is_split_from_visible_prompt() {
-    let envelope = AgentPromptEnvelope::compose("show me something fun", Some("host policy"));
+    let envelope = String::from(AgentPromptComposition(
+        "show me something fun",
+        Some("host policy"),
+    ));
     let echoed = format!("show me something fun{envelope}");
 
     assert_eq!(
-        AgentPromptEnvelope::new(&echoed).split(),
+        Option::<(&str, &str)>::from(AgentPromptEnvelope(&echoed)),
         Some(("host policy", "show me something fun"))
     );
-    assert!(AgentPromptEnvelope::new(&echoed).has_private_context());
+    assert!(bool::from(AgentPromptEnvelope(&echoed)));
 }
 
 #[test]
@@ -122,7 +128,7 @@ fn shared_event_variants_are_the_whole_remote_surface() {
 
 #[test]
 fn agent_request_id_roundtrips() {
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     let bytes = rkyv::to_bytes::<rancor::Error>(&request_id).unwrap();
     let decoded = rkyv::from_bytes::<AgentRequestId, rancor::Error>(&bytes).unwrap();
 
@@ -182,7 +188,7 @@ fn agent_command_catalog_rkyv_round_trip() {
         Some(AgentListCommands)
     );
 
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     let commands = vec![AgentCommandTool {
         name: "terminal_clear".to_string(),
         description: "Clear Terminal".to_string(),
@@ -223,7 +229,7 @@ fn agent_image_rkyv_round_trip() {
 
 #[test]
 fn generic_agent_query_result_round_trips() {
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     let response = ServiceMessage::AgentQueryResult(AgentQueryResult {
         request_id,
         content: "saved /tmp/frame.png (320×200)".to_string(),
@@ -256,7 +262,7 @@ fn agent_query_json_result_rkyv_round_trip() {
         ahead: u32,
     }
 
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     let payload = SamplePayload {
         root: "/Users/test/.vmux".into(),
         connected: true,
@@ -361,7 +367,7 @@ fn agent_command_result_roundtrips() {
 
 #[test]
 fn agent_command_response_messages_roundtrip() {
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     let client_msg = ClientMessage::AgentCommandResponse {
         request_id,
         result: AgentCommandResult::Ok,
@@ -432,7 +438,7 @@ fn process_create_failed_round_trips_reason() {
 
 #[test]
 fn settings_query_result_rkyv_roundtrip() {
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     let settings = JsonValue::Object(vec![("auto_update".to_string(), JsonValue::Bool(true))]);
     let value = serde_json::Value::try_from(&settings).unwrap();
     let response = ServiceMessage::AgentQueryResult(AgentQueryResult {
@@ -492,7 +498,7 @@ fn agent_session_client_messages_roundtrip() {
         }),
         ClientMessage::CloseAgentSession { sid: "s".into() },
         ClientMessage::AgentToolResult {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             content: "ok".into(),
             is_error: false,
         },
@@ -714,7 +720,7 @@ fn page_agent_service_messages_roundtrip() {
             call_id: "c".into(),
         }),
         ServiceMessage::AgentToolCall {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             sid: "s".into(),
             name: "n".into(),
             args: JsonValue::Object(Vec::new()),

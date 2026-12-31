@@ -289,7 +289,7 @@ fn load_on_startup(
         let source =
             BoundedFile::read_following_symlinks_to_string(path.as_path(), MAX_STORE_BYTES)
                 .ok()
-                .and_then(|body| StoredPageIcons(&body).normalize())
+                .and_then(|body| Option::from(StoredPageIcons(&body)))
                 .map(|(body, unknown)| {
                     tracing::warn!(?unknown, "Replacing unavailable persisted page icons");
                     body

@@ -113,7 +113,7 @@ impl WorkspaceFixture {
     }
 
     fn named(&mut self, branch: &str) -> AgentRequestId {
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         self.app.world_mut().write_message(AgentRequestInput {
             request_id,
             origin: CommandOrigin::Agent {
@@ -131,7 +131,7 @@ impl WorkspaceFixture {
     }
 
     fn following(&mut self) -> AgentRequestId {
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         self.app.world_mut().write_message(AgentRequestInput {
             request_id,
             origin: CommandOrigin::Agent {

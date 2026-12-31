@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use vmux_api::BuiltinIcon;
-use vmux_api::flag::Declaration;
+use vmux_api::flag::ValidFlagKey;
 
 use super::ManifestError;
 
@@ -165,7 +165,7 @@ impl TryFrom<&Page> for ValidPage {
             }
         }
         if let Some(flag) = &page.flag
-            && !Declaration::is_valid_key(flag)
+            && ValidFlagKey::try_from(flag.as_str()).is_err()
         {
             return Err(ManifestError::ValidationFailed(format!(
                 "invalid page flag key {flag} for {}",

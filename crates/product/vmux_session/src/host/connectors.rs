@@ -4,8 +4,8 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::mcp::{
-    ConnectorSetupRoute, McpServerOperation, McpServerSelectionRequest, McpServerStatus,
-    McpServersUiState,
+    ConnectorSetupRoute, ConnectorSetupUrl, McpServerOperation, McpServerSelectionRequest,
+    McpServerStatus, McpServersUiState,
 };
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
@@ -109,7 +109,7 @@ fn select(
     };
     pages.write(PageOpenRequest {
         target,
-        url: ConnectorSetupRoute(id.clone()).url("vmux"),
+        url: String::from(ConnectorSetupUrl(&ConnectorSetupRoute(id.clone()), "vmux")),
         request_id: None,
     });
 }

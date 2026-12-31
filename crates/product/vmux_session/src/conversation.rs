@@ -138,7 +138,7 @@ fn ensure(
         if !has_local {
             commands.spawn((
                 Member,
-                MemberId::local(id),
+                MemberId::from((id, MemberKind::Human)),
                 Name::new("You"),
                 MemberRole::Owner,
                 MemberKind::Human,
@@ -178,7 +178,7 @@ fn sync_agent(
         if *kind != MemberKind::Agent {
             continue;
         }
-        *id = MemberId::agent(session_id);
+        *id = MemberId::from((session_id, MemberKind::Agent));
         *name = Name::new(agent_id.0.clone());
         *role = MemberRole::Participant;
         found = true;
@@ -186,7 +186,7 @@ fn sync_agent(
     if !found {
         commands.spawn((
             Member,
-            MemberId::agent(session_id),
+            MemberId::from((session_id, MemberKind::Agent)),
             Name::new(agent_id.0.clone()),
             MemberRole::Participant,
             MemberKind::Agent,

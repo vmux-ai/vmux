@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::*;
+use vmux_api::session::SessionRouteUrl;
 use vmux_contract::launcher::{HostsLauncher, StartInlineTransition, StartInlineTransitionView};
 use vmux_contract::session::event::{ChatSnapshot, ChatTranscriptState};
 use vmux_contract::session::state::{ChatUiState, SessionDetailUiState};
@@ -117,18 +118,18 @@ impl From<TransitionTarget<'_>> for PageMetadata {
     fn from(target: TransitionTarget<'_>) -> Self {
         match target.0 {
             Route::Setup => PageMetadata {
-                url: Route::Setup.url("vmux"),
+                url: String::from(SessionRouteUrl(&Route::Setup, "vmux")),
                 title: translate("onboarding-setup"),
                 ..Default::default()
             },
             Route::Manager => PageMetadata {
                 url: Option::<String>::from(SessionManagerRoute(target.1))
-                    .unwrap_or_else(|| Route::Manager.url("vmux")),
+                    .unwrap_or_else(|| String::from(SessionRouteUrl(&Route::Manager, "vmux"))),
                 title: translate("sessions-title"),
                 ..Default::default()
             },
             Route::Session(id) => PageMetadata {
-                url: Route::Session(id.clone()).url("vmux"),
+                url: String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux")),
                 title: id.0.clone(),
                 ..Default::default()
             },

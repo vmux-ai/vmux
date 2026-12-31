@@ -257,8 +257,8 @@ mod tests {
         app.world_mut()
             .spawn((Space, SpaceId("work".into()), Name::new("Work")));
 
-        let rename_id = AgentRequestId::new();
-        let delete_id = AgentRequestId::new();
+        let rename_id = AgentRequestId::default();
+        let delete_id = AgentRequestId::default();
 
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply {

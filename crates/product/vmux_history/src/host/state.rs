@@ -17,7 +17,9 @@ impl Plugin for StatePlugin {
         app.add_plugins((
             vmux_ecs::UiStatePlugin::<HistoryUiState>::default(),
             PageRoutePlugin::<HistoryPageState>::new(|url| {
-                vmux_api::VmuxRoute::parse(url).is_some_and(|route| route.is_host("history"))
+                vmux_api::VmuxRoute::try_from(url)
+                    .ok()
+                    .is_some_and(|route| route.as_ref().host_str() == Some("history"))
             }),
         ));
     }

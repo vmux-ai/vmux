@@ -2,11 +2,11 @@ use std::ops::Deref;
 use std::str::FromStr;
 
 #[vmux_api::contract(Copy, Default, Eq, Hash)]
-pub struct RgbColor([u8; 3]);
+pub struct RgbColor(pub [u8; 3]);
 
-impl RgbColor {
-    pub const fn components(self) -> [u8; 3] {
-        self.0
+impl From<RgbColor> for [u8; 3] {
+    fn from(color: RgbColor) -> Self {
+        color.0
     }
 }
 

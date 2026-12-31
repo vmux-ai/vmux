@@ -202,7 +202,7 @@ fn start_surface_initializes_with_the_none_open_id() {
     let draft = app.world().get::<PaletteDraftInput>(page).unwrap();
     let snapshot = app.world().get::<PaletteSnapshot>(page).unwrap();
     assert!(draft.initialized);
-    assert!(draft.surface.is_start());
+    assert_eq!(draft.surface, CommandPaletteSurface::Start);
     assert_eq!(snapshot.projection.composer.agents.len(), 1);
     assert_eq!(
         snapshot.projection.composer.agents[0].url,
@@ -554,14 +554,9 @@ fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
         app.world_mut().flush();
         assert!(app.world().get::<CommandBarPanelActive>(page).is_none());
         assert!(app.world().get::<CommandBarPanelActive>(other).is_some());
-        assert!(
-            !app.world()
-                .get::<PaletteOpen>(page)
-                .unwrap()
-                .0
-                .open_id
-                .is_open()
-        );
+        assert!(!bool::from(
+            app.world().get::<PaletteOpen>(page).unwrap().0.open_id
+        ));
         assert_eq!(
             app.world()
                 .get::<CapturedPaletteOutputs>(page)

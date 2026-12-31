@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use bevy_transform::prelude::*;
 use bevy_window::{ClosingWindow, PrimaryWindow};
-use vmux_api::VmuxRoute;
+use vmux_api::{CanonicalRoute, RouteMatch, RoutePattern, VmuxRoute};
 pub use vmux_contract::layout::stack::{LiveStack, Stack, StackBundle};
 use vmux_contract::store::WorkspaceStoredPlugin;
 pub use vmux_contract::workspace::{ComputeFocusSet, StackCommandSet};
@@ -173,8 +173,12 @@ impl Command for OpenStackPage {
                 .map(str::to_owned);
             let navigates = existing.is_none_or(|existing| {
                 let same = match (
-                    VmuxRoute::parse(&self.url).map(|route| route.canonicalized().to_string()),
-                    VmuxRoute::parse(&existing).map(|route| route.canonicalized().to_string()),
+                    VmuxRoute::try_from(self.url.as_str())
+                        .ok()
+                        .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string()),
+                    VmuxRoute::try_from(existing.as_str())
+                        .ok()
+                        .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string()),
                 ) {
                     (Some(l), Some(r)) => l == r,
                     _ => self.url.trim_end_matches('/') == existing.trim_end_matches('/'),
@@ -233,8 +237,10 @@ fn open(
             .clone()
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| startup_url.clone());
-        let same_url = |l: &str, r: &str| match (VmuxRoute::parse(l), VmuxRoute::parse(r)) {
-            (Some(l), Some(r)) => l.canonicalized().to_string() == r.canonicalized().to_string(),
+        let same_url = |l: &str, r: &str| match (VmuxRoute::try_from(l), VmuxRoute::try_from(r)) {
+            (Ok(l), Ok(r)) => {
+                VmuxRoute::from(CanonicalRoute(&l)) == VmuxRoute::from(CanonicalRoute(&r))
+            }
             _ => l.trim_end_matches('/') == r.trim_end_matches('/'),
         };
         let stack_urls = |s: Entity| {
@@ -277,42 +283,40 @@ fn open(
                 }
             }
         }
-        if let Some((_, stack)) = best {
+        let (stack, spawn_in, outgoing, reused) = if let Some((_, stack)) = best {
             let outgoing = parents
                 .get(stack)
                 .ok()
                 .and_then(|p| focus.stack(p.parent()))
                 .filter(|&c| c != stack);
             focus.focus_stack(stack, &mut commands);
-            commands.queue(OpenStackPage {
-                stack,
-                spawn_in: None,
-                outgoing,
-                url,
-                reused: true,
-            });
-            continue;
-        }
-        let (stack, spawn_in, outgoing) = if request.policy == OpenPolicy::ReplaceStartup
+            (stack, None, outgoing, true)
+        } else if request.policy == OpenPolicy::ReplaceStartup
             && !startup_reused
             && let Some(stack) = active_stack
             && let Some(e) = stack_urls(stack).into_iter().flatten().next()
-            && match (VmuxRoute::parse(e), VmuxRoute::parse(&startup_url)) {
-                (Some(_), Some(_)) => vmux_api::RoutePattern::new(e, false).matches(&startup_url),
-                _ => e.trim_end_matches('/') == startup_url.trim_end_matches('/'),
-            } {
+            && if VmuxRoute::try_from(e).is_ok()
+                && VmuxRoute::try_from(startup_url.as_str()).is_ok()
+            {
+                bool::from(RouteMatch(RoutePattern::from((e, false)), &startup_url))
+            } else {
+                e.trim_end_matches('/') == startup_url.trim_end_matches('/')
+            }
+        {
             startup_reused = true;
-            (stack, None, None)
+            (stack, None, None, false)
         } else {
-            (commands.spawn_empty().id(), Some(pane), active_stack)
+            (commands.spawn_empty().id(), Some(pane), active_stack, false)
         };
-        pending.push((url.clone(), stack));
+        if !reused {
+            pending.push((url.clone(), stack));
+        }
         commands.queue(OpenStackPage {
             stack,
             spawn_in,
             outgoing,
             url,
-            reused: false,
+            reused,
         });
     }
 }

@@ -11,7 +11,7 @@ use vmux_api::UiState;
 #[cfg(host)]
 use vmux_api::mcp::McpServersUiState;
 #[cfg(not(host))]
-use vmux_api::page::UiStateEmit;
+use vmux_api::page::{UiStateEmit, UiStateSnapshot};
 pub use vmux_contract::session::remote::{
     ChatRuntime, PublishComposerEffect, RepublishChatUiState,
 };
@@ -110,7 +110,7 @@ fn emit_ui(
     for patch in patches {
         vmux_api::UiStateProjection::apply(&mut projection.state, patch);
     }
-    let Some(emit) = UiStateEmit::from_state(&projection.state) else {
+    let Ok(emit) = UiStateEmit::try_from(UiStateSnapshot(&projection.state)) else {
         return;
     };
     emits.write(emit);

@@ -59,7 +59,7 @@ impl<'a> IntoFuture for DesktopTerminalSend<'a> {
                 target: send.target.clone(),
                 raw_bytes: Some(send.bytes.clone()),
             }))?;
-            let request_id = AgentRequestId::new();
+            let request_id = AgentRequestId::default();
             let timeout = Duration::from_secs(65);
             let socket = ServicePaths::from(send.profile.as_deref()).socket();
             let conn = time::timeout(timeout, ServiceConnect(&socket))

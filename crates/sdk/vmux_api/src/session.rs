@@ -12,7 +12,10 @@ pub use remote::{
     RemoteAgent, RemoteApproval, RemoteEvent, RemoteMediaEntry, RemoteModelState, RemoteSession,
     RemoteStatus, SetupReadinessUiState,
 };
-pub use route::{ActiveTask, AgentSetupRoute, SessionManagerRoute, SessionRoute};
+pub use route::{
+    ActiveTask, AgentManagerRoute, AgentSetupRoute, SessionManagerFilter, SessionManagerRoute,
+    SessionRoute, SessionRouteUrl,
+};
 
 use vmux_macro::string_id;
 
@@ -39,13 +42,14 @@ pub struct SessionId(pub String);
 #[string_id]
 pub struct MemberId(pub String);
 
-impl MemberId {
-    pub fn local(session_id: &SessionId) -> Self {
-        Self::new(format!("session:{}:member:local", session_id.as_str()))
-    }
-
-    pub fn agent(session_id: &SessionId) -> Self {
-        Self::new(format!("session:{}:member:agent", session_id.as_str()))
+impl From<(&SessionId, MemberKind)> for MemberId {
+    fn from((session_id, kind): (&SessionId, MemberKind)) -> Self {
+        let role = match kind {
+            MemberKind::Human => "local",
+            MemberKind::Agent => "agent",
+            MemberKind::System => "system",
+        };
+        Self::new(format!("session:{}:member:{role}", session_id.as_str()))
     }
 }
 
@@ -120,15 +124,15 @@ pub struct ConversationEvent {
     pub message: Message,
 }
 
-impl ConversationEvent {
-    pub fn from_messages(
-        session_id: &SessionId,
-        created_at_ms: u64,
-        messages: &[Message],
-    ) -> Vec<Self> {
-        let local_member = MemberId::local(session_id);
-        let agent_member = MemberId::agent(session_id);
-        let mut events = Vec::with_capacity(messages.len());
+#[derive(Clone, Copy, Debug)]
+pub struct ConversationHistory<'a>(pub &'a SessionId, pub u64, pub &'a [Message]);
+
+impl From<ConversationHistory<'_>> for Vec<ConversationEvent> {
+    fn from(input: ConversationHistory<'_>) -> Self {
+        let ConversationHistory(session_id, created_at_ms, messages) = input;
+        let local_member = MemberId::from((session_id, MemberKind::Human));
+        let agent_member = MemberId::from((session_id, MemberKind::Agent));
+        let mut events = Self::with_capacity(messages.len());
         let mut reply_to = None;
         for (index, message) in messages.iter().cloned().enumerate() {
             let server_seq = index as u64 + 1;
@@ -137,7 +141,7 @@ impl ConversationEvent {
                 session_id.as_str()
             ));
             let is_user = matches!(message, Message::User { .. });
-            events.push(Self {
+            events.push(ConversationEvent {
                 event_id: event_id.clone(),
                 session_id: session_id.clone(),
                 actor_id: if is_user {
@@ -159,20 +163,31 @@ impl ConversationEvent {
     }
 }
 
-impl Message {
-    pub fn user(text: impl Into<String>) -> Self {
+impl From<String> for Message {
+    fn from(text: String) -> Self {
         Self::User {
-            text: text.into(),
+            text,
             attachments: Vec::new(),
         }
     }
+}
 
-    pub fn user_with_attachments(
-        text: impl Into<String>,
-        attachments: Vec<AgentAttachment>,
-    ) -> Self {
+impl From<&str> for Message {
+    fn from(text: &str) -> Self {
+        Self::from(text.to_string())
+    }
+}
+
+impl From<(String, Vec<AgentAttachment>)> for Message {
+    fn from((text, attachments): (String, Vec<AgentAttachment>)) -> Self {
+        Self::User { text, attachments }
+    }
+}
+
+impl From<(&str, Vec<AgentAttachment>)> for Message {
+    fn from((text, attachments): (&str, Vec<AgentAttachment>)) -> Self {
         Self::User {
-            text: text.into(),
+            text: text.to_string(),
             attachments,
         }
     }
@@ -247,7 +262,7 @@ mod tests {
 
     #[test]
     fn user_roundtrip() {
-        let message = Message::user("hi");
+        let message = Message::from("hi");
         let json = serde_json::to_string(&message).unwrap();
         let back: Message = serde_json::from_str(&json).unwrap();
         assert_eq!(message, back);
@@ -257,7 +272,7 @@ mod tests {
     #[test]
     fn user_deserializes_legacy_message_without_attachments() {
         let message: Message = serde_json::from_str(r#"{"User":{"text":"hi"}}"#).unwrap();
-        assert_eq!(message, Message::user("hi"));
+        assert_eq!(message, Message::from("hi"));
     }
 
     #[test]
@@ -297,13 +312,16 @@ mod tests {
     #[test]
     fn inline_media_query_requires_an_open_token() {
         assert_eq!(
-            InlineMediaQuery::parse("inspect @Pictures/scr"),
+            InlineMediaQuery::try_from("inspect @Pictures/scr").ok(),
             Some(InlineMediaQuery {
                 start: 8,
                 query: "Pictures/scr",
             })
         );
-        assert_eq!(InlineMediaQuery::parse("mail@example.com"), None);
-        assert_eq!(InlineMediaQuery::parse("inspect @image.png next"), None);
+        assert_eq!(InlineMediaQuery::try_from("mail@example.com").ok(), None);
+        assert_eq!(
+            InlineMediaQuery::try_from("inspect @image.png next").ok(),
+            None
+        );
     }
 }

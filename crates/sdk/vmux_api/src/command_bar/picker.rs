@@ -2,9 +2,15 @@
 #[vmux_api::string_id]
 pub struct CommandBarPicker(pub String);
 
-impl CommandBarPicker {
-    pub fn is(&self, id: &str) -> bool {
-        self.0 == id
+impl PartialEq<str> for CommandBarPicker {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for CommandBarPicker {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
     }
 }
 

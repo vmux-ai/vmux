@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::path::{self, Path, PathBuf};
+use vmux_api::session::{SessionManagerFilter, SessionManagerRoute, SessionRouteUrl};
 use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
@@ -244,8 +245,13 @@ fn create(
     if !cwd.is_dir() {
         return;
     }
-    let agent =
-        metadata.and_then(|metadata| Route::requested_agent_id(&metadata.url).map(crate::AgentId));
+    let agent = metadata.and_then(|metadata| {
+        Option::<String>::from(SessionManagerFilter(
+            SessionManagerRoute(&metadata.url),
+            "agent",
+        ))
+        .map(crate::AgentId)
+    });
     let request = CreateRequest {
         name: request.name.clone(),
         description: request.description.clone(),
@@ -333,7 +339,7 @@ fn open_created(
     };
     opens.write(PageOpenRequest {
         target: PageOpenTarget::Stack(stack),
-        url: Route::Session(event.id.clone()).url("vmux"),
+        url: String::from(SessionRouteUrl(&Route::Session(event.id.clone()), "vmux")),
         request_id: None,
     });
 }

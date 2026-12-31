@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use vmux_api::session::MemberKind;
 
 use super::*;
 use bevy_app::TaskPoolPlugin;
@@ -35,7 +36,7 @@ fn read_lifecycle_children_do_not_rewrite_the_transcript_cache() {
         .id();
     app.world_mut().write_message(SnapshotReceived {
         session: SessionId::new("cache"),
-        messages: vec![Message::user("first")],
+        messages: vec![Message::from("first")],
     });
     app.update();
     assert_eq!(observed.swap(0, Ordering::SeqCst), 1);
@@ -52,7 +53,7 @@ fn read_lifecycle_children_do_not_rewrite_the_transcript_cache() {
     assert_eq!(observed.load(Ordering::SeqCst), 0);
     app.world_mut().write_message(ConversationAppendReceived {
         session: SessionId::new("cache"),
-        messages: vec![Message::user("next")],
+        messages: vec![Message::from("next")],
     });
     app.update();
     assert_eq!(observed.load(Ordering::SeqCst), 1);
@@ -69,7 +70,7 @@ fn a_session_created_with_its_first_message_is_materialized_in_one_update() {
     };
     let id = request.id.clone();
     app.world_mut().write_message(request);
-    let messages = vec![Message::user("first message")];
+    let messages = vec![Message::from("first message")];
     app.world_mut().write_message(ConversationAppendReceived {
         session: id.clone(),
         messages: messages.clone(),
@@ -98,7 +99,7 @@ fn duplicate_session_ids_refuse_events_and_recover_after_removal() {
     let duplicate = app.world_mut().spawn((Session, id.clone())).id();
     app.world_mut().write_message(ConversationAppendReceived {
         session: id.clone(),
-        messages: vec![Message::user("ambiguous")],
+        messages: vec![Message::from("ambiguous")],
     });
     app.update();
     assert!(
@@ -110,7 +111,7 @@ fn duplicate_session_ids_refuse_events_and_recover_after_removal() {
     );
 
     app.world_mut().despawn(duplicate);
-    let messages = vec![Message::user("resolved")];
+    let messages = vec![Message::from("resolved")];
     app.world_mut().write_message(ConversationAppendReceived {
         session: id,
         messages: messages.clone(),
@@ -129,7 +130,7 @@ fn saved_history_is_available_before_replay_and_replaced_without_duplicates() {
     let path = dir.path().join("conversation.ron");
     let id = SessionId("saved-session".into());
     let messages = vec![
-        Message::user("history"),
+        Message::from("history"),
         Message::Assistant {
             blocks: vec![AssistantBlock::Text("answer".into())],
         },
@@ -192,7 +193,7 @@ fn saved_history_is_available_before_replay_and_replaced_without_duplicates() {
         .unwrap();
     assert_eq!(history.messages, messages);
     assert_eq!(history.created_at, original.created_at);
-    let replacement = vec![Message::user("replayed")];
+    let replacement = vec![Message::from("replayed")];
     restored.world_mut().write_message(SnapshotReceived {
         session: id,
         messages: replacement.clone(),
@@ -219,7 +220,7 @@ fn snapshot_materializes_ordered_events_under_session() {
         .write(SnapshotReceived {
             session: SessionId("session-1".into()),
             messages: vec![
-                Message::user("hello"),
+                Message::from("hello"),
                 Message::Assistant {
                     blocks: vec![AssistantBlock::Text("again".into())],
                 },
@@ -252,7 +253,7 @@ fn a_large_repeated_snapshot_finishes_in_one_update_and_replays_without_duplicat
     let session = app.world_mut().spawn((Session, id.clone())).id();
     let mut messages = Vec::new();
     for _ in 0..512 {
-        messages.push(Message::user("repeat"));
+        messages.push(Message::from("repeat"));
         messages.push(Message::Assistant {
             blocks: vec![AssistantBlock::Text("same answer".into())],
         });
@@ -330,13 +331,13 @@ fn committed_operation_replaces_the_pending_client_operation() {
             MaterializedEvent,
             EventIdentity {
                 event_id: EventId::new("pending-1"),
-                actor_id: MemberId::local(&session_id),
+                actor_id: MemberId::from((&session_id, MemberKind::Human)),
                 client_op_id: Some(client_op_id.clone()),
                 sequence: 0,
                 reply_to: None,
             },
             CreatedAt(1),
-            MessageContent(Message::user("draft")),
+            MessageContent(Message::from("draft")),
             MessageDelivery::Pending,
             ChildOf(session),
         ))
@@ -352,14 +353,14 @@ fn committed_operation_replaces_the_pending_client_operation() {
             server_seq: 1,
             created_at_ms: 2,
             reply_to: None,
-            message: Message::user("committed"),
+            message: Message::from("committed"),
         }));
 
     app.update();
 
     assert_eq!(
         app.world().get::<MessageContent>(pending),
-        Some(&MessageContent(Message::user("committed")))
+        Some(&MessageContent(Message::from("committed")))
     );
     assert_eq!(
         app.world().get::<MessageDelivery>(pending),
@@ -384,12 +385,12 @@ fn snapshot_does_not_remove_operation_events() {
         .write(OperationCommitted(SerializedEvent {
             event_id: EventId::new("operation-1"),
             session_id: session_id.clone(),
-            actor_id: MemberId::local(&session_id),
+            actor_id: MemberId::from((&session_id, MemberKind::Human)),
             client_op_id: Some(ClientOpId::new("op-1")),
             server_seq: 1,
             created_at_ms: 10,
             reply_to: None,
-            message: Message::user("operation"),
+            message: Message::from("operation"),
         }));
     app.update();
     app.world_mut()
@@ -405,7 +406,7 @@ fn snapshot_does_not_remove_operation_events() {
         .world_mut()
         .run_system_once(move |transcripts: Transcripts| transcripts.get(session))
         .unwrap();
-    assert_eq!(transcript.messages, vec![Message::user("operation")]);
+    assert_eq!(transcript.messages, vec![Message::from("operation")]);
 }
 
 #[test]
@@ -418,7 +419,7 @@ fn append_preserves_the_snapshot_and_orders_new_messages() {
         .resource_mut::<Messages<SnapshotReceived>>()
         .write(SnapshotReceived {
             session: session_id.clone(),
-            messages: vec![Message::user("first")],
+            messages: vec![Message::from("first")],
         });
     app.update();
     app.world_mut()
@@ -429,7 +430,7 @@ fn append_preserves_the_snapshot_and_orders_new_messages() {
                 Message::Assistant {
                     blocks: vec![AssistantBlock::Text("second".into())],
                 },
-                Message::user("third"),
+                Message::from("third"),
             ],
         });
 
@@ -442,11 +443,11 @@ fn append_preserves_the_snapshot_and_orders_new_messages() {
     assert_eq!(
         transcript.messages,
         vec![
-            Message::user("first"),
+            Message::from("first"),
             Message::Assistant {
                 blocks: vec![AssistantBlock::Text("second".into())],
             },
-            Message::user("third"),
+            Message::from("third"),
         ]
     );
 }
@@ -461,7 +462,7 @@ fn operation_replaces_stale_snapshot_event_in_the_same_update() {
         .resource_mut::<Messages<SnapshotReceived>>()
         .write(SnapshotReceived {
             session: session_id.clone(),
-            messages: vec![Message::user("snapshot")],
+            messages: vec![Message::from("snapshot")],
         });
     app.update();
     app.world_mut()
@@ -475,12 +476,12 @@ fn operation_replaces_stale_snapshot_event_in_the_same_update() {
         .write(OperationCommitted(SerializedEvent {
             event_id: EventId::new("session:session-1:event:1"),
             session_id: session_id.clone(),
-            actor_id: MemberId::local(&session_id),
+            actor_id: MemberId::from((&session_id, MemberKind::Human)),
             client_op_id: None,
             server_seq: 1,
             created_at_ms: 20,
             reply_to: None,
-            message: Message::user("operation"),
+            message: Message::from("operation"),
         }));
 
     app.update();
@@ -489,7 +490,7 @@ fn operation_replaces_stale_snapshot_event_in_the_same_update() {
         .world_mut()
         .run_system_once(move |transcripts: Transcripts| transcripts.get(session))
         .unwrap();
-    assert_eq!(transcript.messages, vec![Message::user("operation")]);
+    assert_eq!(transcript.messages, vec![Message::from("operation")]);
 }
 
 #[test]
@@ -502,7 +503,7 @@ fn operation_replacement_survives_a_later_snapshot() {
         .resource_mut::<Messages<SnapshotReceived>>()
         .write(SnapshotReceived {
             session: session_id.clone(),
-            messages: vec![Message::user("snapshot")],
+            messages: vec![Message::from("snapshot")],
         });
     app.update();
     app.world_mut()
@@ -510,12 +511,12 @@ fn operation_replacement_survives_a_later_snapshot() {
         .write(OperationCommitted(SerializedEvent {
             event_id: EventId::new("session:session-1:event:1"),
             session_id: session_id.clone(),
-            actor_id: MemberId::local(&session_id),
+            actor_id: MemberId::from((&session_id, MemberKind::Human)),
             client_op_id: None,
             server_seq: 1,
             created_at_ms: 20,
             reply_to: None,
-            message: Message::user("operation"),
+            message: Message::from("operation"),
         }));
     app.update();
     app.world_mut()
@@ -531,7 +532,7 @@ fn operation_replacement_survives_a_later_snapshot() {
         .world_mut()
         .run_system_once(move |transcripts: Transcripts| transcripts.get(session))
         .unwrap();
-    assert_eq!(transcript.messages, vec![Message::user("operation")]);
+    assert_eq!(transcript.messages, vec![Message::from("operation")]);
 }
 
 #[test]
@@ -544,7 +545,7 @@ fn repeated_snapshot_preserves_existing_timestamp() {
         .resource_mut::<Messages<SnapshotReceived>>()
         .write(SnapshotReceived {
             session: session_id.clone(),
-            messages: vec![Message::user("hello")],
+            messages: vec![Message::from("hello")],
         });
     app.update();
     let event = app
@@ -557,7 +558,7 @@ fn repeated_snapshot_preserves_existing_timestamp() {
         .resource_mut::<Messages<SnapshotReceived>>()
         .write(SnapshotReceived {
             session: session_id,
-            messages: vec![Message::user("hello")],
+            messages: vec![Message::from("hello")],
         });
 
     app.update();

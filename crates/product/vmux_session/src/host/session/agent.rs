@@ -1,5 +1,6 @@
 use std::env;
 use std::path::PathBuf;
+use vmux_api::session::SessionRouteUrl;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -129,7 +130,7 @@ fn start(
                 Vec::new(),
             ));
             let id = start.create.id.clone();
-            let url = Route::Session(id.clone()).url("vmux");
+            let url = String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux"));
             starts.write(start);
             AgentCommandResult::Text(
                 json!({
@@ -318,10 +319,9 @@ fn finalize_conversation_title(
         for message in &history.messages {
             match message {
                 SessionMessage::User { text, .. } if first_user.is_none() => {
-                    let envelope = AgentPromptEnvelope::new(text);
-                    first_user = envelope
-                        .display()
-                        .or_else(|| (!envelope.has_private_context()).then_some(text.as_str()))
+                    let envelope = AgentPromptEnvelope(text);
+                    first_user = Option::<&str>::from(envelope)
+                        .or_else(|| (!bool::from(envelope)).then_some(text.as_str()))
                         .map(str::trim)
                         .filter(|value| !value.is_empty());
                 }

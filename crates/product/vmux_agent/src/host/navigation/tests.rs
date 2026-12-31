@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
+use vmux_api::session::{AgentManagerRoute, SessionRouteUrl};
 
 use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
@@ -77,8 +78,11 @@ fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
 
 #[test]
 fn manager_target_preserves_requested_agent() {
-    let url = Route::manager_for_agent("vmux", AgentId("codex".into()));
-    let target = TransitionTarget(&Route::parse(&url).unwrap(), &url).metadata();
+    let url = String::from(AgentManagerRoute {
+        scheme: "vmux",
+        agent: "codex",
+    });
+    let target = TransitionTarget(&Route::try_from(url.as_str()).ok().unwrap(), &url).metadata();
 
     assert_eq!(target.url, url);
 }
@@ -96,7 +100,7 @@ fn stale_inline_transition_restores_the_previous_view() {
     let stale = vmux_ecs::PageOpenId::new();
     let current = vmux_ecs::PageOpenId::new();
     let original = PageMetadata {
-        url: Route::Manager.url("vmux"),
+        url: String::from(SessionRouteUrl(&Route::Manager, "vmux")),
         title: "Sessions".into(),
         ..Default::default()
     };
@@ -104,7 +108,10 @@ fn stale_inline_transition_restores_the_previous_view() {
         .world_mut()
         .spawn((
             PageMetadata {
-                url: Route::Session(SessionId("stale".into())).url("vmux"),
+                url: String::from(SessionRouteUrl(
+                    &Route::Session(SessionId("stale".into())),
+                    "vmux",
+                )),
                 title: "Stale".into(),
                 ..Default::default()
             },
@@ -252,7 +259,10 @@ fn opening_session_rebinds_the_ancestor_tab_workspace() {
     app.world_mut().spawn(PageOpenTask {
         id: nav,
         stack,
-        url: Route::Session(SessionId("s-rebind".into())).url("vmux"),
+        url: String::from(SessionRouteUrl(
+            &Route::Session(SessionId("s-rebind".into())),
+            "vmux",
+        )),
         request_id: None,
     });
 
@@ -392,7 +402,10 @@ fn cleanup_detaches_runtime_and_redirects_open_views() {
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].url, Route::Manager.url("vmux"));
+    assert_eq!(
+        requests[0].url,
+        String::from(SessionRouteUrl(&Route::Manager, "vmux"))
+    );
     assert!(matches!(
         requests[0].target,
         vmux_ecs::PageOpenTarget::Stack(entity) if entity == stack
@@ -401,7 +414,10 @@ fn cleanup_detaches_runtime_and_redirects_open_views() {
 
 #[test]
 fn setup_route_does_not_prepare_a_work_conversation() {
-    assert_eq!(Route::parse(&Route::Setup.url("vmux")), Some(Route::Setup));
+    assert_eq!(
+        Route::try_from(String::from(SessionRouteUrl(&Route::Setup, "vmux")).as_str()).ok(),
+        Some(Route::Setup)
+    );
 }
 
 #[derive(Resource)]
@@ -416,7 +432,7 @@ fn inline_capture_preserves_the_original_page_through_repeated_prepare_frames() 
     let mut app = App::new();
     app.add_systems(Update, capture_transition);
     let original = PageMetadata {
-        url: Route::Manager.url("vmux"),
+        url: String::from(SessionRouteUrl(&Route::Manager, "vmux")),
         title: "Original page".into(),
         ..Default::default()
     };
@@ -499,9 +515,12 @@ fn retry_reopens_the_same_session_and_preserves_its_resume_identity() {
         assert_eq!(
             opens[0].url,
             if setup == 0 {
-                Route::Session(SessionId("same-session".into())).url("vmux")
+                String::from(SessionRouteUrl(
+                    &Route::Session(SessionId("same-session".into())),
+                    "vmux",
+                ))
             } else {
-                Route::Setup.url("vmux")
+                String::from(SessionRouteUrl(&Route::Setup, "vmux"))
             }
         );
         assert!(
@@ -535,7 +554,7 @@ fn stale_inline_transition_on_existing_session_view_preserves_page_ready() {
     let task = PageOpenTask {
         id: next_nav,
         stack,
-        url: route.url("vmux"),
+        url: String::from(SessionRouteUrl(&route, "vmux")),
         request_id: None,
     };
 

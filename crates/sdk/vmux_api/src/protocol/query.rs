@@ -131,8 +131,8 @@ pub struct AgentQueryResult {
     pub image: Option<AgentImage>,
 }
 
-impl AgentQueryResult {
-    pub fn text(request_id: AgentRequestId, result: Result<String, String>) -> Self {
+impl From<(AgentRequestId, Result<String, String>)> for AgentQueryResult {
+    fn from((request_id, result): (AgentRequestId, Result<String, String>)) -> Self {
         match result {
             Ok(content) => Self {
                 request_id,
@@ -150,21 +150,13 @@ impl AgentQueryResult {
     }
 }
 
-impl From<(AgentRequestId, Result<(String, AgentImage), String>)> for AgentQueryResult {
-    fn from((request_id, result): (AgentRequestId, Result<(String, AgentImage), String>)) -> Self {
-        match result {
-            Ok((content, image)) => Self {
-                request_id,
-                content,
-                is_error: false,
-                image: Some(image),
-            },
-            Err(content) => Self {
-                request_id,
-                content,
-                is_error: true,
-                image: None,
-            },
+impl From<(AgentRequestId, String, AgentImage)> for AgentQueryResult {
+    fn from((request_id, content, image): (AgentRequestId, String, AgentImage)) -> Self {
+        Self {
+            request_id,
+            content,
+            is_error: false,
+            image: Some(image),
         }
     }
 }

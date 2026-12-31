@@ -9,7 +9,7 @@ use vmux_api::command_bar::{
     CommandPaletteComposer, HistoryEntry, PathEntry, SearchEngine,
 };
 use vmux_api::space::ProjectRow;
-use vmux_api::{BuiltinIcon, PageIcon};
+use vmux_api::{BuiltinIcon, PageIcon, ProjectDirectoryMatch};
 use vmux_i18n::{TranslationValue, translate, translate_with};
 
 impl From<(String, bool)> for PaletteRow {
@@ -26,7 +26,7 @@ impl From<(String, bool)> for PaletteRow {
                 "command-open-value",
                 &[(
                     "value",
-                    TranslationValue::String(UrlPresentation::new(&url).text()),
+                    TranslationValue::String(UrlPresentation::from(url.as_str()).as_ref()),
                 )],
             )
         } else {
@@ -105,8 +105,9 @@ impl From<PaletteComposerInput<'_>> for CommandPaletteComposer {
             .and_then(|m| m.description.as_deref())
             .filter(|d| !d.is_empty())
             .map_or_else(|| translate("composer-permission-change"), str::to_string);
-        let project_row = ProjectRow::for_directory(&context.projects, &context.cwd)
-            .or_else(|| context.projects.iter().find(|p| p.is_active));
+        let project_row =
+            Option::<&ProjectRow>::from(ProjectDirectoryMatch(&context.projects, &context.cwd))
+                .or_else(|| context.projects.iter().find(|p| p.is_active));
         let workspace_label = project_row
             .map(|p| p.label.clone())
             .or_else(|| {
@@ -301,7 +302,7 @@ impl From<&PathEntry> for PaletteRow {
 
 impl From<&SlashCommandEntry> for PaletteRow {
     fn from(command: &SlashCommandEntry) -> Self {
-        let name = command.command.name().to_string();
+        let name = command.command.as_ref().to_string();
         let display = CommandBarResultItem {
             leading: "/".to_string(),
             title: name.clone(),

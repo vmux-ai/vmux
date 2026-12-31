@@ -86,10 +86,11 @@ fn RowIcon(item: CommandBarResultItem) -> Element {
             LineIconView { icon, class: "mt-0.5 h-4 w-4 shrink-0 text-muted-foreground".to_string() }
         };
     }
-    let is_agent_row = vmux_api::VmuxRoute::parse(&item.url)
-        .filter(|route| route.is_agent())
+    let is_agent_row = vmux_api::VmuxRoute::try_from(item.url.as_str())
+        .ok()
+        .filter(|route| route.as_ref().host_str() == Some("sessions"))
         .and_then(|route| {
-            route.query().map(|query| {
+            route.as_ref().query().map(|query| {
                 form_urlencoded::parse(query.as_bytes())
                     .any(|(key, value)| key == "agent" && !value.is_empty())
             })

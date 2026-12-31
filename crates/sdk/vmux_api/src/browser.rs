@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fmt;
+use std::str::FromStr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BrowserUrlError {
@@ -57,8 +58,10 @@ pub struct BrowserModalCloseRequest {
 
 pub struct Url(String);
 
-impl Url {
-    pub fn parse(value: &str) -> Result<Self, BrowserUrlError> {
+impl TryFrom<&str> for Url {
+    type Error = BrowserUrlError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         if value.trim() != value || value.chars().any(char::is_control) {
             return Err(BrowserUrlError::WhitespaceOrControl);
         }
@@ -69,9 +72,25 @@ impl Url {
         }
         Ok(Self(value.to_string()))
     }
+}
 
-    pub fn as_str(&self) -> &str {
+impl FromStr for Url {
+    type Err = BrowserUrlError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
+    }
+}
+
+impl AsRef<str> for Url {
+    fn as_ref(&self) -> &str {
         &self.0
+    }
+}
+
+impl fmt::Display for Url {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
     }
 }
 
@@ -89,7 +108,10 @@ mod tests {
             " https://example.test/",
             "https://example.test/\n",
         ] {
-            assert!(Url::parse(url).is_err(), "unexpected browser URL: {url:?}");
+            assert!(
+                Url::try_from(url).is_err(),
+                "unexpected browser URL: {url:?}"
+            );
         }
     }
 }

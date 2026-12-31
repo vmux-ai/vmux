@@ -113,21 +113,33 @@ pub struct AddressEffect {
     pub intent: AddressIntent,
 }
 
-impl AddressEffect {
-    pub fn matches(&self, address: &PageAddress) -> bool {
-        self.owner == address.owner
-            && self.url == address.url
-            && self.address_revision == address.revision
+#[derive(Clone, Copy, Debug)]
+pub struct AddressEffectMatch<'a>(pub &'a AddressEffect, pub &'a PageAddress);
+
+impl From<AddressEffectMatch<'_>> for bool {
+    fn from(input: AddressEffectMatch<'_>) -> Self {
+        let AddressEffectMatch(effect, address) = input;
+        effect.owner == address.owner
+            && effect.url == address.url
+            && effect.address_revision == address.revision
     }
 }
 
-impl PageAddress {
-    pub fn document_url(&self) -> &str {
-        self.url.split('#').next().unwrap_or_default()
+impl<'a> From<&'a PageAddress> for &'a str {
+    fn from(address: &'a PageAddress) -> Self {
+        address.url.split('#').next().unwrap_or_default()
     }
+}
 
-    pub fn accepts(&self, request: &PageAddressRequest) -> bool {
-        self.owner == request.owner && self.revision == request.revision && self.url == request.url
+#[derive(Clone, Copy, Debug)]
+pub struct PageAddressAcceptance<'a>(pub &'a PageAddress, pub &'a PageAddressRequest);
+
+impl From<PageAddressAcceptance<'_>> for bool {
+    fn from(input: PageAddressAcceptance<'_>) -> Self {
+        let PageAddressAcceptance(address, request) = input;
+        address.owner == request.owner
+            && address.revision == request.revision
+            && address.url == request.url
     }
 }
 
@@ -176,7 +188,7 @@ impl crate::UiStateProjection<PageAddressUiStatePatch> for PageAddressUiState {
             if self
                 .effect
                 .as_ref()
-                .is_some_and(|effect| !effect.matches(&address))
+                .is_some_and(|effect| !bool::from(AddressEffectMatch(effect, &address)))
             {
                 self.effect = None;
             }
@@ -192,8 +204,8 @@ impl crate::UiStateProjection<PageAddressUiStatePatch> for PageAddressUiState {
     }
 }
 
-impl AddressOption {
-    pub fn file(label: String, path: String, is_dir: bool) -> Self {
+impl From<(String, String, bool)> for AddressOption {
+    fn from((label, path, is_dir): (String, String, bool)) -> Self {
         Self {
             label,
             title: path.clone(),
@@ -234,11 +246,14 @@ mod tests {
                 effect: Some(effect.clone()),
             }],
         );
-        assert!(state.effect.as_ref().unwrap().matches(&address));
+        assert!(bool::from(AddressEffectMatch(
+            state.effect.as_ref().unwrap(),
+            &address,
+        )));
         assert!(state.retained().unwrap().effect.is_none());
         let mut replacement = address;
         replacement.url = "vmux://settings/#general".into();
-        assert!(!effect.matches(&replacement));
+        assert!(!bool::from(AddressEffectMatch(&effect, &replacement)));
         state.apply(PageAddressUiStatePatch {
             address: Some(replacement),
             ..Default::default()

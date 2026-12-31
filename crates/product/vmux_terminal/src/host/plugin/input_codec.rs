@@ -1,6 +1,6 @@
 use bevy_input::keyboard::{Key, NativeKeyCode};
 use bevy_input::prelude::KeyCode;
-use vmux_api::input::KeyStroke;
+use vmux_api::input::{KeyStroke, KeyStrokeKind};
 use vmux_ecs::clipboard::Clipboard;
 use vmux_manifest::command::{KeyCombo, Modifiers};
 
@@ -72,14 +72,14 @@ impl From<KeyStrokeCodec<'_>> for Key {
             "PageDown" => Self::PageDown,
             "Delete" => Self::Delete,
             "Insert" => Self::Insert,
-            _ => Self::Character(codec.0.typed_text().into()),
+            _ => Self::Character(codec.0.as_ref().into()),
         }
     }
 }
 
 impl From<KeyStrokeCodec<'_>> for Option<KeyCombo> {
     fn from(codec: KeyStrokeCodec<'_>) -> Self {
-        if codec.0.is_modifier_key() {
+        if KeyStrokeKind::from(codec.0) == KeyStrokeKind::Modifier {
             return None;
         }
         let key = KeyCode::from(KeyCodeParser(&codec.0.code));
@@ -100,7 +100,7 @@ impl From<KeyStrokeCodec<'_>> for Option<KeyCombo> {
 
 impl From<KeyStrokeCodec<'_>> for Vec<u8> {
     fn from(codec: KeyStrokeCodec<'_>) -> Self {
-        if codec.0.is_modifier_key() {
+        if KeyStrokeKind::from(codec.0) == KeyStrokeKind::Modifier {
             return Self::new();
         }
         let key = Key::from(codec);

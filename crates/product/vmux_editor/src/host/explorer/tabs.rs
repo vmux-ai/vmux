@@ -507,7 +507,7 @@ mod tests {
     #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
     use crate::ui::FilePage;
     #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
-    use vmux_api::page::UiPermissionQuery;
+    use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
     #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
     use vmux_api::{BinEvent, UiEventPermissions};
     #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
@@ -541,10 +541,13 @@ mod tests {
             ExplorerFilesToggle::PERMISSION,
             ExplorerOutlineToggle::PERMISSION,
         ] {
-            assert!(
-                UiPermissionQuery::new("file:///project/main.rs", permission)
-                    .allowed_by(permissions.iter().copied())
-            );
+            assert!(bool::from(UiPermissionCheck(
+                UiPermissionQuery {
+                    page_url: "file:///project/main.rs",
+                    permission,
+                },
+                permissions.iter().copied(),
+            )));
         }
     }
 

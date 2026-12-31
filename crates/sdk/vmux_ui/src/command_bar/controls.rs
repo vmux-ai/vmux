@@ -24,7 +24,7 @@ pub(super) fn PaletteResultsPopup(
     media_options: Vec<PromptMediaOption>,
 ) -> Element {
     rsx! {
-        if !projection.menus.is_open() && media_menu_open {
+        if !bool::from(projection.menus) && media_menu_open {
             PromptPopup {
                 placement: PromptPopupPlacement::Downward,
                 id: "command-bar-results",
@@ -49,7 +49,7 @@ pub(super) fn PaletteResultsPopup(
                 }
             }
         }
-        if !projection.menus.is_open() && !media_menu_open && !projection.rows.is_empty() {
+        if !bool::from(projection.menus) && !media_menu_open && !projection.rows.is_empty() {
             PromptPopup {
                 placement: if is_start { PromptPopupPlacement::Downward } else { PromptPopupPlacement::Inline },
                 id: "command-bar-results",

@@ -30,7 +30,7 @@ fn begin(
     mut commands: Commands,
 ) {
     for (operation, mut waiting) in &mut requests {
-        waiting.request_id = AgentRequestId::new();
+        waiting.request_id = AgentRequestId::default();
         waiting.directory = sessions
             .get(waiting.session)
             .ok()

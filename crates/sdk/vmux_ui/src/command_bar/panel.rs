@@ -11,7 +11,7 @@ pub fn CommandBarPanel() -> Element {
         let _ = send(&DismissRequest);
     });
 
-    let open = state().snapshot.open_id.is_open();
+    let open = bool::from(state().snapshot.open_id);
     use_dismissal(
         open,
         EventHandler::new(move |()| {

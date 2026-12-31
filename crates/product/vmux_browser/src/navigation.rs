@@ -179,16 +179,20 @@ fn sync_tab_metadata(
             continue;
         }
         let content_is_web = meta.url.starts_with("http://") || meta.url.starts_with("https://");
-        let content_is_agent = VmuxRoute::parse(&meta.url).is_some_and(|route| route.is_agent());
+        let content_is_agent = VmuxRoute::try_from(meta.url.as_str())
+            .ok()
+            .is_some_and(|route| route.as_ref().host_str() == Some("sessions"));
         if parent_meta.as_ref().is_some_and(|metadata| {
-            VmuxRoute::parse(&metadata.url).is_some_and(|route| route.is_agent())
+            VmuxRoute::try_from(metadata.url.as_str())
+                .ok()
+                .is_some_and(|route| route.as_ref().host_str() == Some("sessions"))
         }) && !content_is_web
             && !content_is_agent
         {
             continue;
         }
         if let Some(parent_url) = parent_meta.as_ref().map(|m| m.url.as_str())
-            && VmuxRoute::parse(parent_url).is_some()
+            && VmuxRoute::try_from(parent_url).is_ok()
             && (meta.url.starts_with("data:") || meta.url.is_empty())
         {
             continue;

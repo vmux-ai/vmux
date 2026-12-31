@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::media::MediaKind;
+use vmux_api::media::{MediaKind, MediaPath};
 use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{JobSet, WorkerTaskFailed, WorkerTaskRunning};
 
@@ -271,9 +271,10 @@ fn classify(
                 let _ = catch_unwind(AssertUnwindSafe(|| wake.0.wake_by_ref()));
             }
         } else if metadata.0.as_ref().is_ok_and(|m| m.is_file())
-            && let Some(kind) = MediaKind::from_path(&path.to_string_lossy())
+            && let Ok(kind) = MediaKind::try_from(path.to_string_lossy().as_ref())
         {
-            let mime = MediaKind::mime(&path.to_string_lossy())
+            let path_lossy = path.to_string_lossy();
+            let mime = Option::<&str>::from(MediaPath(path_lossy.as_ref()))
                 .unwrap_or("application/octet-stream")
                 .to_string();
             commands

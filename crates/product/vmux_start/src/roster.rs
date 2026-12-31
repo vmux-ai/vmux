@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarPage, CommandBarTab, CommandBarUiState, OpenId,
 };
-use vmux_api::page::UiStateEmit;
+use vmux_api::page::{UiStateEmit, UiStateSnapshot};
 
 use vmux_api::icon::PageIcon;
 pub use vmux_contract::launcher::{RepublishLauncher, Roster};
@@ -126,7 +126,7 @@ fn emit(
         snapshot: launcher.snapshot.clone(),
         ..Default::default()
     };
-    let Some(emit) = UiStateEmit::from_state(&state) else {
+    let Ok(emit) = UiStateEmit::try_from(UiStateSnapshot(&state)) else {
         return;
     };
     emits.write(emit);
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn a_refresh_does_not_read_as_a_reopen() {
         let started = Started::with(Started::one_roster());
-        assert!(!started.launcher().open_id.is_open());
+        assert!(!bool::from(started.launcher().open_id));
     }
 
     #[test]

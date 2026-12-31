@@ -3,7 +3,7 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::{IntoScheduleConfigs, NonSend, On, Query, Res, ResMut, SystemSet, With};
 use bevy_log::warn;
 use vmux_api::UiEventPermissions;
-use vmux_api::page::UiPermissionQuery;
+use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
 use vmux_ecs::channel::ChannelSender;
 
 use crate::core::prelude::{
@@ -111,7 +111,13 @@ fn bin_host_emit(
     let Some(page_url) = browsers.page_url(&trigger.webview) else {
         return;
     };
-    if !UiPermissionQuery::new(&page_url, trigger.permission).allowed_by(permissions.iter()) {
+    if !bool::from(UiPermissionCheck(
+        UiPermissionQuery {
+            page_url: &page_url,
+            permission: trigger.permission,
+        },
+        permissions.iter(),
+    )) {
         warn!(
             "blocked binary host event {} for unexpected page URL {page_url}",
             trigger.id

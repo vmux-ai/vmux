@@ -4,13 +4,13 @@ pub use bin_event::{
 };
 pub use fs::FileDirEntry;
 pub use icon::{BuiltinIcon, PageIcon};
-pub use json_schema::{JsonSchema, JsonSchemaError, JsonSchemaType};
+pub use json_schema::{JsonSchema, JsonSchemaError, JsonSchemaType, JsonSchemaValueCheck};
 #[cfg(feature = "bevy")]
 pub use page::UiEventPermissions;
 pub use page_metadata::{PageIdentity, PageMetadata};
 pub use process_id::ProcessId;
-pub use project::{ProjectBranch, ProjectRow, ProjectRowKind};
-pub use route::{InvalidVmuxRoute, RoutePattern, VmuxRoute};
+pub use project::{ProjectBranch, ProjectDirectoryMatch, ProjectRow, ProjectRowKind};
+pub use route::{CanonicalRoute, InvalidVmuxRoute, RouteMatch, RoutePattern, VmuxRoute};
 pub use secret::Secret;
 pub use terminal::{
     AnsiPalette, CursorShape, CursorStyle, FLAG_BLINK, FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM,
@@ -24,7 +24,7 @@ pub use ui_state::{
     UiState, UiStateFrame, UiStatePatch, UiStatePatchField, UiStateProjection, UiStateRegistrar,
     UiStateSet,
 };
-pub use url_presentation::UrlPresentation;
+pub use url_presentation::{UrlPresentation, UrlPresentationEdit};
 pub use vmux_macro::{
     agent, bidirectional_event, contract, host_event, service_message, string_id, ui_event,
     ui_event_variants, ui_state, ui_state_patch, variant_names,

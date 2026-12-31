@@ -10,7 +10,10 @@ text(matches);
 text(await tools.exec_command({cmd:"cat /work/skills/caveman/SKILL.md",shell:"/bin/bash",login:false}));"#.into()),
         ..Default::default()
     };
-    assert_eq!(call.file_paths(), ["/work/skills/caveman/SKILL.md"]);
+    assert_eq!(
+        Vec::<String>::from(&call),
+        ["/work/skills/caveman/SKILL.md"]
+    );
 }
 
 #[test]
@@ -48,7 +51,7 @@ fn file_arguments_keep_all_files_and_exclude_the_working_directory() {
         ..Default::default()
     };
     assert_eq!(
-        call.file_paths(),
+        Vec::<String>::from(&call),
         ["/work/project/src/one.rs", "/work/project/src/two.rs"]
     );
 }
@@ -63,7 +66,7 @@ fn shell_reads_resolve_the_directory_and_keep_every_sed_input() {
         ..Default::default()
     };
     assert_eq!(
-        call.file_paths(),
+        Vec::<String>::from(&call),
         ["/work/project/src/one.rs", "/work/project/src/two.rs"]
     );
 }
@@ -80,7 +83,7 @@ text(await tools.exec_command({cmd:"cat src/two.rs",workdir:"/work/two"}));"#
         ..Default::default()
     };
     assert_eq!(
-        call.file_paths(),
+        Vec::<String>::from(&call),
         ["/work/one/src/one.rs", "/work/two/src/two.rs"]
     );
 }
@@ -124,7 +127,7 @@ fn direct_reads_resolve_paths_against_the_supplied_working_directory() {
         ]),
         ..Default::default()
     };
-    assert_eq!(call.file_paths(), ["/work/feature/src/main.rs"]);
+    assert_eq!(Vec::<String>::from(&call), ["/work/feature/src/main.rs"]);
 }
 
 #[test]
@@ -149,15 +152,15 @@ fn nonreading_commands_do_not_turn_path_shaped_arguments_into_file_links() {
             arguments,
             ..Default::default()
         };
-        assert!(call.command().is_some());
-        assert!(call.file_paths().is_empty());
+        assert!(ChatCommand::try_from(&call).is_ok());
+        assert!(Vec::<String>::from(&call).is_empty());
     }
     let read = ChatToolCall {
         kind: ChatToolKind::ReadFile,
         arguments: ChatToolArguments::Value(ChatToolArgumentValue::Path("/work/read.rs".into())),
         ..Default::default()
     };
-    assert_eq!(read.file_paths(), ["/work/read.rs"]);
+    assert_eq!(Vec::<String>::from(&read), ["/work/read.rs"]);
 }
 
 #[test]
@@ -172,23 +175,23 @@ fn command_shell_icons_follow_the_execution_shell_instead_of_file_arguments() {
             "{{\"cmd\":\"tail -10 /tmp/build.log\",\"shell\":\"{shell}\"}}"
         ));
         let command = ChatCommand::try_from((ChatToolKind::Command, &arguments)).unwrap();
-        assert_eq!(command.shell_icon(), expected);
+        assert_eq!(Option::<crate::BuiltinIcon>::from(&command), expected);
     }
     let arguments = ChatToolArguments::Raw(
         r#"text(await tools.exec_command({cmd:"tail -10 /tmp/build.log",shell:"/bin/bash"}));"#
             .into(),
     );
     assert_eq!(
-        ChatCommand::try_from((ChatToolKind::Command, &arguments))
-            .unwrap()
-            .shell_icon(),
+        Option::<crate::BuiltinIcon>::from(
+            &ChatCommand::try_from((ChatToolKind::Command, &arguments)).unwrap()
+        ),
         Some(crate::BuiltinIcon::Bash)
     );
     let arguments = ChatToolArguments::Raw("bash -c 'cargo test'".into());
     assert_eq!(
-        ChatCommand::try_from((ChatToolKind::Command, &arguments))
-            .unwrap()
-            .shell_icon(),
+        Option::<crate::BuiltinIcon>::from(
+            &ChatCommand::try_from((ChatToolKind::Command, &arguments)).unwrap()
+        ),
         Some(crate::BuiltinIcon::Bash)
     );
 }
@@ -203,7 +206,7 @@ fn command_call_accepts_path_arguments() {
         ..Default::default()
     };
 
-    let command = call.command().unwrap();
+    let command = ChatCommand::try_from(&call).unwrap();
     assert_eq!(command.preview, "/usr/bin/git status");
 }
 
@@ -218,7 +221,7 @@ fn command_call_redacts_secrets_and_ignores_later_lines() {
         ..Default::default()
     };
 
-    let command = call.command().unwrap();
+    let command = ChatCommand::try_from(&call).unwrap();
     assert_eq!(
         command.preview,
         "token=••• curl https://example.com/file?… --password •••"
@@ -235,7 +238,7 @@ fn command_call_does_not_expose_authorization_credentials() {
         ..Default::default()
     };
 
-    let command = call.command().unwrap();
+    let command = ChatCommand::try_from(&call).unwrap();
     assert_eq!(command.preview, "curl -H •••");
 }
 
@@ -250,7 +253,7 @@ fn command_call_extracts_the_shell_command_from_a_codex_wrapper() {
         ..Default::default()
     };
 
-    let command = call.command().unwrap();
+    let command = ChatCommand::try_from(&call).unwrap();
     assert_eq!(command.source, "git status && cargo test");
     assert_eq!(command.preview, "git status && cargo test");
     assert_eq!(command.metadata, ChatToolArguments::None);
@@ -266,7 +269,7 @@ fn command_call_keeps_embedded_command_json_in_a_shell_command() {
         ..Default::default()
     };
 
-    let command = call.command().unwrap();
+    let command = ChatCommand::try_from(&call).unwrap();
     assert_eq!(
         command.source,
         r#"curl -d '{"cmd":"status"}' https://example.com"#
@@ -295,10 +298,13 @@ fn command_call_redacts_credentials_in_flags_headers_and_urls() {
         ..Default::default()
     };
 
-    assert_eq!(user.command().unwrap().preview, "curl -u •••");
-    assert_eq!(header.command().unwrap().preview, "curl -H •••");
+    assert_eq!(ChatCommand::try_from(&user).unwrap().preview, "curl -u •••");
     assert_eq!(
-        url.command().unwrap().preview,
+        ChatCommand::try_from(&header).unwrap().preview,
+        "curl -H •••"
+    );
+    assert_eq!(
+        ChatCommand::try_from(&url).unwrap().preview,
         "curl https://•••@example.com/path?…"
     );
 }
@@ -315,12 +321,12 @@ fn child_command_calls_share_command_extraction() {
         ..Default::default()
     };
 
-    assert_eq!(call.command().unwrap().source, "cargo test");
+    assert_eq!(ChatCommand::try_from(&call).unwrap().source, "cargo test");
 }
 
 #[test]
 fn slash_command_entries_translate_descriptions_and_toggle_model() {
-    let base = SlashCommand::entries(false, |key| format!("t:{key}"));
+    let base = SlashCommands::from((false, |key: &str| format!("t:{key}"))).commands;
     assert_eq!(base.len(), 3);
     assert_eq!(base[0].command, SlashCommand::Upload);
     assert_eq!(base[0].description, "t:slash-command-upload-description");
@@ -330,7 +336,7 @@ fn slash_command_entries_translate_descriptions_and_toggle_model() {
     assert_eq!(base[2].command, SlashCommand::Mcp);
     assert!(base[2].delegated);
 
-    let with_model = SlashCommand::entries(true, |key| format!("t:{key}"));
+    let with_model = SlashCommands::from((true, |key: &str| format!("t:{key}"))).commands;
     assert_eq!(with_model.len(), 4);
     assert_eq!(with_model[3].command, SlashCommand::Model);
     assert_eq!(
@@ -348,5 +354,5 @@ fn non_command_call_has_no_command_preview() {
         ..Default::default()
     };
 
-    assert_eq!(call.command(), None);
+    assert_eq!(ChatCommand::try_from(&call).ok(), None);
 }

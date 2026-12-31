@@ -6,7 +6,7 @@ use vmux_api::address::{
     AddressCrumb, AddressEffect, AddressIntent, AddressOption, PageAddress, PageAddressPublish,
     PageAddressUiState, PageAddressUiStatePatch,
 };
-use vmux_api::{RoutePattern, VmuxRoute};
+use vmux_api::{RouteMatch, RoutePattern, VmuxRoute};
 use vmux_ecs::page::{HostsPage, PageManifest};
 use vmux_ecs::ui::{UiEvent, UiIpcEventPlugin};
 use vmux_ecs::{
@@ -56,7 +56,7 @@ pub struct AddressScope(pub RoutePattern<'static>);
 
 impl From<&'static str> for AddressScope {
     fn from(url: &'static str) -> Self {
-        Self(RoutePattern::new(url, true))
+        Self(RoutePattern::from((url, true)))
     }
 }
 
@@ -95,8 +95,8 @@ fn retain(
             && automatic.is_none()
             && current.0.url != metadata.url
             && let Some(scope) = scope
-            && scope.0.matches(&current.0.url)
-            && scope.0.matches(&metadata.url)
+            && bool::from(RouteMatch(scope.0, &current.0.url))
+            && bool::from(RouteMatch(scope.0, &metadata.url))
         {
             let mut address = current.0.clone();
             address.url.clone_from(&metadata.url);
@@ -116,7 +116,7 @@ fn retain(
         if let Some(current) = current
             && automatic.is_none()
             && current.0.url != metadata.url
-            && current.0.document_url() == metadata.url.split('#').next().unwrap_or_default()
+            && <&str>::from(&current.0) == metadata.url.split('#').next().unwrap_or_default()
         {
             let mut address = current.0.clone();
             address.url.clone_from(&metadata.url);
@@ -154,10 +154,10 @@ fn project(
         manifests
             .iter()
             .filter_map(|page| {
-                let pattern = RoutePattern::new(page.route, page.owns_subtree);
-                pattern.matches(url).then(|| {
+                let pattern = RoutePattern::from((page.route, page.owns_subtree));
+                bool::from(RouteMatch(pattern, url)).then(|| {
                     (
-                        pattern.specificity(url),
+                        Option::<(bool, usize)>::from(RouteMatch(pattern, url)),
                         AddressOption {
                             label: page.title.to_string(),
                             label_key: page.title_message_id.unwrap_or_default().to_string(),
@@ -187,8 +187,8 @@ fn project(
             continue;
         };
         let mut fixed = Vec::new();
-        if let Some(route) = VmuxRoute::parse(&metadata.url) {
-            let root = format!("vmux://{}", route.host());
+        if let Ok(route) = VmuxRoute::try_from(metadata.url.as_str()) {
+            let root = format!("vmux://{}", route.as_ref().host_str().unwrap_or_default());
             for (index, _) in route.as_ref().path().match_indices('/') {
                 let path = if index == 0 {
                     "/"
@@ -250,10 +250,10 @@ fn publish(
         manifests
             .iter()
             .filter_map(|page| {
-                let pattern = RoutePattern::new(page.route, page.owns_subtree);
-                pattern.matches(url).then(|| {
+                let pattern = RoutePattern::from((page.route, page.owns_subtree));
+                bool::from(RouteMatch(pattern, url)).then(|| {
                     (
-                        pattern.specificity(url),
+                        Option::<(bool, usize)>::from(RouteMatch(pattern, url)),
                         AddressOption {
                             label: page.title.to_string(),
                             label_key: page.title_message_id.unwrap_or_default().to_string(),
@@ -276,15 +276,18 @@ fn publish(
             base == &metadata.url
                 || manifests.iter().any(|page| {
                     (page.url == base || page.route == base)
-                        && RoutePattern::new(page.route, page.owns_subtree).matches(&metadata.url)
+                        && bool::from(RouteMatch(
+                            RoutePattern::from((page.route, page.owns_subtree)),
+                            &metadata.url,
+                        ))
                 })
         }
         _ => true,
     };
     if !accepted && let Some(current_route) = resolve(&metadata.url) {
         let mut fixed = Vec::new();
-        if let Some(route) = VmuxRoute::parse(&metadata.url) {
-            let root = format!("vmux://{}", route.host());
+        if let Ok(route) = VmuxRoute::try_from(metadata.url.as_str()) {
+            let root = format!("vmux://{}", route.as_ref().host_str().unwrap_or_default());
             for (index, _) in route.as_ref().path().match_indices('/') {
                 let path = if index == 0 {
                     "/"

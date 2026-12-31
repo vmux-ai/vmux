@@ -146,7 +146,7 @@ fn open_history(
 ) {
     for intent in intents.read() {
         let reply = AgentReply {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
         };
         if intent.in_new_stack {
             open_in_new_stack.write(AgentRequestMessage {

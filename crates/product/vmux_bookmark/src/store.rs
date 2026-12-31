@@ -120,7 +120,7 @@ impl TryFrom<&Path> for ApplyBookmarkLoad {
             source = source.replace(legacy, current);
         }
         source = String::from(LegacyBookmarkScene(source));
-        if let Some((normalized, unknown)) = StoredPageIcons(&source).normalize() {
+        if let Some((normalized, unknown)) = Option::from(StoredPageIcons(&source)) {
             warn!(
                 ?unknown,
                 "Replacing unavailable bookmark icons while loading"

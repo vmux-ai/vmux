@@ -128,7 +128,7 @@ impl<'a> IntoFuture for ServiceRpcConnectionCommand<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let request_id = AgentRequestId::new();
+            let request_id = AgentRequestId::default();
             let msg = ClientMessage::AgentRequest {
                 request_id,
                 anchor: self.anchor,
@@ -176,7 +176,7 @@ impl<'a> IntoFuture for ServiceRpcConnectionQuery<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let request_id = AgentRequestId::new();
+            let request_id = AgentRequestId::default();
             let msg = ClientMessage::AgentQuery {
                 request_id,
                 query: self.query,
@@ -254,7 +254,7 @@ mod tests {
                 codec: ServiceCodec::default(),
                 writer: &mut write_half,
                 message: &ServiceMessage::AgentCommandResult {
-                    request_id: AgentRequestId::new(),
+                    request_id: AgentRequestId::default(),
                     result: AgentCommandResult::Text("stale".into()),
                 },
             }

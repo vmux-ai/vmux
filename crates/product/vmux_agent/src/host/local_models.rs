@@ -7,8 +7,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
-use vmux_api::session::ModelOptionEntry;
-use vmux_contract::session::Route as SessionRoute;
+use vmux_api::session::{AgentManagerRoute, ModelOptionEntry};
 use vmux_ecs::time::{
     Clock, DeadlinePlugin, Instant, Throttle, ThrottleDecision, ThrottlePolicy, TrailingThrottle,
 };
@@ -390,7 +389,10 @@ fn publish_providers(
         if current_page.is_some() && !status.is_changed() {
             continue;
         }
-        let url = SessionRoute::manager_for_agent("vmux", &endpoint.id);
+        let url = String::from(AgentManagerRoute {
+            scheme: "vmux",
+            agent: &endpoint.id,
+        });
         let host = endpoint
             .base_url
             .trim_start_matches("http://")

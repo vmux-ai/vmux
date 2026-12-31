@@ -50,7 +50,7 @@ fn active(
     let Ok(mut webview) = commands.get_entity(trigger.event().webview) else {
         return;
     };
-    if opened.open_id.is_open() {
+    if bool::from(opened.open_id) {
         webview.insert(CommandBarPanelActive);
     } else {
         webview.remove::<CommandBarPanelActive>();

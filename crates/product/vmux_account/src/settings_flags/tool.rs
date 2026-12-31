@@ -366,7 +366,7 @@ fn send_query_results(
 ) {
     for (request_id, result) in replies {
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request_id, result),
+            AgentQueryResult::from((request_id, result)),
         )));
     }
 }

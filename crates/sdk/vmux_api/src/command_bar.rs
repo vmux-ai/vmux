@@ -63,16 +63,16 @@ mod tests {
 
     #[test]
     fn command_bar_refocus_only_on_open_id_change() {
-        assert!(OpenId::NONE.should_refocus(OpenId(u64::MAX)));
-        assert!(OpenId(8).should_refocus(OpenId(7)));
-        assert!(!OpenId::NONE.should_refocus(OpenId::NONE));
-        assert!(!OpenId(7).should_refocus(OpenId(7)));
+        assert_ne!(OpenId::NONE, OpenId(u64::MAX));
+        assert_ne!(OpenId(8), OpenId(7));
+        assert_eq!(OpenId::NONE, OpenId::NONE);
+        assert_eq!(OpenId(7), OpenId(7));
     }
 
     #[test]
     fn only_a_real_open_is_acked_and_revealed() {
-        assert!(OpenId(7).is_open());
-        assert!(!OpenId::NONE.is_open());
+        assert!(bool::from(OpenId(7)));
+        assert!(!bool::from(OpenId::NONE));
     }
 
     #[test]

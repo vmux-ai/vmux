@@ -206,7 +206,7 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
     #[vmux_api::agent]
     struct AgentInspectGraph;
 
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     app.world_mut().write_message(QueryRequest {
         request_id,
         query: AgentRequest::try_from(AgentPayload(&AgentInspectGraph)).expect("encode"),

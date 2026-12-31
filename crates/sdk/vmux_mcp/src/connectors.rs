@@ -3,8 +3,8 @@ use link::{ConnectorAuthorization, ConnectorLink};
 use setup::{SETUP_GUIDE_COLOR, SetupComposer, SetupConnect, SetupProgress, SetupTurn};
 use vmux_api::VmuxRoute;
 use vmux_api::mcp::{
-    ConnectorSetupRoute, McpServerCancelRequest, McpServerEntry, McpServerRequest, McpServerStatus,
-    McpServersUiState,
+    ConnectorSetupRoute, ConnectorSetupUrl, McpServerCancelRequest, McpServerEntry,
+    McpServerRequest, McpServerStatus, McpServersUiState,
 };
 use vmux_api::open_target::{OpenRequest, OpenTarget};
 use vmux_ecs::PageMetadata;
@@ -109,7 +109,10 @@ fn Account(server: McpServerEntry, view: ManagerView, pending: bool) -> Element 
                             if connected { let _ = send(&McpServerRequest { id: id.clone() }); }
                             else {
                                 let _ = send(&OpenRequest {
-                                    value: ConnectorSetupRoute(id.clone()).url(&scheme),
+                                    value: String::from(ConnectorSetupUrl(
+                                        &ConnectorSetupRoute(id.clone()),
+                                        &scheme,
+                                    )),
                                     open: Some(OpenTarget::InNewStack),
                                 });
                             }

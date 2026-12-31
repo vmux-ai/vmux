@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
 use std::time::Duration;
+use vmux_api::protocol::AgentPromptComposition;
 
 use agent_client_protocol::schema::v1::{
     ContentBlock, ContentChunk, Implementation, McpCapabilities, McpServer, PermissionOption,
@@ -254,12 +255,15 @@ fn prompt_completion_cancel_wins() {
 
 #[test]
 fn private_context_wraps_wire_prompt_without_changing_display_text() {
-    let wire = AgentPromptEnvelope::compose("continue here", Some("prior conversation"));
+    let wire = String::from(AgentPromptComposition(
+        "continue here",
+        Some("prior conversation"),
+    ));
 
-    assert!(AgentPromptEnvelope::new(&wire).has_private_context());
+    assert!(bool::from(AgentPromptEnvelope(&wire)));
     assert!(wire.contains("prior conversation"));
     assert!(wire.ends_with("continue here"));
-    assert_eq!(AgentPromptEnvelope::compose("plain", None), "plain");
+    assert_eq!(String::from(AgentPromptComposition("plain", None)), "plain");
 }
 
 #[test]

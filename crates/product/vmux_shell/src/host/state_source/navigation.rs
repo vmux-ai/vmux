@@ -77,7 +77,7 @@ impl
     ) -> Self {
         let title = PagePresentation::from((&metadata, identity)).title;
         let address = match vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path()) {
-            None if VmuxRoute::parse(&metadata.url).is_some() => {
+            None if VmuxRoute::try_from(metadata.url.as_str()).is_ok() => {
                 AddressParts::from(metadata.url.as_str())
             }
             None => AddressParts::from((metadata.url.as_str(), title.as_str())),
@@ -202,7 +202,8 @@ fn push_stacks(
             let stack_entry = is_active.then(|| stacks.get(stack).ok()).flatten();
             if is_active {
                 found = true;
-                let route_h = stack_entry.and_then(|(m, h)| VmuxRoute::parse(&m.url).and(h));
+                let route_h =
+                    stack_entry.and_then(|(m, h)| VmuxRoute::try_from(m.url.as_str()).ok().and(h));
                 if let Some(history) = route_h.or(browser.history) {
                     can_go_back = history.cursor > 0;
                     can_go_forward = history.cursor + 1 < history.entries.len();
@@ -222,7 +223,7 @@ fn push_stacks(
             && let Ok((metadata, history)) = stacks.get(active_stack)
             && !metadata.url.is_empty()
         {
-            if let Some(h) = VmuxRoute::parse(&metadata.url).and(history) {
+            if let Some(h) = VmuxRoute::try_from(metadata.url.as_str()).ok().and(history) {
                 (can_go_back, can_go_forward) = (h.cursor > 0, h.cursor + 1 < h.entries.len());
             }
             pending_rows.push((metadata.clone(), None, true));

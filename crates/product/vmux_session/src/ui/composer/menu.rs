@@ -54,9 +54,9 @@ pub(super) fn CommandMenu(chat: Chat) -> Element {
                             key: "sc{index}",
                             index,
                             item: CommandBarResultItem {
-                                key: command.command.name().to_string(),
+                                key: command.command.as_ref().to_string(),
                                 leading: "/".to_string(),
-                                title: command.command.name().to_string(),
+                                title: command.command.as_ref().to_string(),
                                 subtitle: command.description.clone(),
                                 trailing: "\u{21b5}".to_string(),
                                 ..Default::default()

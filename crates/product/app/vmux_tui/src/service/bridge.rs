@@ -38,7 +38,7 @@ impl TryFrom<TuiWindowRequest> for () {
             cwd: Some(request.cwd.to_string_lossy().into_owned()),
             theme: request.theme.map(|preset| preset.as_ref().to_owned()),
         };
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         runtime.handle.block_on(async move {
             let conn = time::timeout(Duration::from_millis(500), ServiceConnect(&socket))
                 .await

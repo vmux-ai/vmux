@@ -25,7 +25,7 @@ pub fn AddressTrail(
 ) -> Element {
     let mut open = use_signal(|| None::<String>);
     let mut observed_dismiss = use_signal(|| dismiss_revision);
-    let identity = (state.owner, state.document_url().to_string());
+    let identity = (state.owner, <&str>::from(&state).to_string());
     let mut previous = use_signal(|| identity.clone());
     use_effect(use_reactive!(|(identity, dismiss_revision)| {
         if *previous.peek() != identity || *observed_dismiss.peek() != dismiss_revision {
@@ -71,7 +71,7 @@ pub fn AddressTrail(
         widths: &widths.read(),
     });
     let requests = AddressSender::from(&state);
-    let current_is_parent = matches!(&state.current.intent, Some(AddressIntent::Navigate { url }) if url.trim_end_matches('/') != state.document_url().trim_end_matches('/'));
+    let current_is_parent = matches!(&state.current.intent, Some(AddressIntent::Navigate { url }) if url.trim_end_matches('/') != <&str>::from(&state).trim_end_matches('/'));
     rsx! {
         nav {
             id: root_id,

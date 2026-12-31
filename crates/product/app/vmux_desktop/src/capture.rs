@@ -18,7 +18,7 @@ use vmux_ecs::Active;
 use vmux_flex::NodeRect;
 use vmux_flex::prelude::ComputedNode;
 use vmux_profile::{ActiveProfileQuery, Product, RecordingDirectory};
-use vmux_shell::protocol::NodeKind;
+use vmux_shell::protocol::NodeId;
 use vmux_shell::window::WindowHost;
 
 #[cfg(feature = "recording")]
@@ -114,8 +114,8 @@ fn forward_screenshot_requests(
             let pane = req.pane.as_deref();
             let (mut pane_window, mut computed) = (None, None);
             if let Some(mut entity) = pane
-                .and_then(|id| NodeKind::parse_id(id).ok())
-                .and_then(|(_, bits)| Entity::try_from_bits(bits))
+                .and_then(|id| NodeId::try_from(id).ok())
+                .and_then(|NodeId(_, bits)| Entity::try_from_bits(bits))
             {
                 let mut depth = 0usize;
                 while let Ok((node, parent, host)) = nodes.get(entity) {
@@ -239,8 +239,8 @@ fn forward_recording_start_requests(
             let pane = request.pane.as_deref();
             let (mut pane_window, mut computed) = (None, None);
             if let Some(mut entity) = pane
-                .and_then(|id| NodeKind::parse_id(id).ok())
-                .and_then(|(_, bits)| Entity::try_from_bits(bits))
+                .and_then(|id| NodeId::try_from(id).ok())
+                .and_then(|NodeId(_, bits)| Entity::try_from_bits(bits))
             {
                 let mut depth = 0usize;
                 while let Ok((node, parent, host)) = nodes.get(entity) {

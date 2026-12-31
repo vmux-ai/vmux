@@ -224,7 +224,7 @@ fn start_rebind(
             continue;
         };
         let directory = checkout.activation.execution_dir.clone();
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         holds.write(HoldCheckout {
             operation: waiting.checkout,
             owner: operation,

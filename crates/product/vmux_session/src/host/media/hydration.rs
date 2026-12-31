@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_api::media::MediaKind;
-use vmux_api::prompt_media::PromptMediaPaths;
+use vmux_api::media::{MediaKind, MediaPath};
+use vmux_api::prompt_media::{PromptMediaPaths, PromptVideoAppend};
 use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_job::{
     JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
@@ -80,9 +80,9 @@ fn spawn_attachment_task(
         .map(|path| path.to_string_lossy().into_owned())
         .collect();
     let needs_video = matches!(delivery, ChatAttachmentDelivery::Hydrated)
-        && paths
-            .iter()
-            .any(|path| MediaKind::from_path(&path.to_string_lossy()) == Some(MediaKind::Video));
+        && paths.iter().any(|path| {
+            MediaKind::try_from(path.to_string_lossy().as_ref()).ok() == Some(MediaKind::Video)
+        });
     let video_server = if needs_video && let Ok(mut video_server) = video_servers.single_mut() {
         if video_server.state.is_none() {
             match VideoServerHandle::try_from(VideoServerStart(runtime.clone())) {
@@ -165,7 +165,8 @@ fn submit_attachments(
                 let mut result = AttachmentResult::default();
                 for path in paths {
                     if matches!(delivery, ChatAttachmentDelivery::Hydrated)
-                        && MediaKind::from_path(&path.to_string_lossy()) == Some(MediaKind::Video)
+                        && MediaKind::try_from(path.to_string_lossy().as_ref()).ok()
+                            == Some(MediaKind::Video)
                     {
                         let raw = path.to_string_lossy();
                         let local = if let Some(relative) = raw.strip_prefix("~/")
@@ -236,7 +237,7 @@ impl From<(&ChatAttachmentProjection, &mut ChatTranscriptState)> for HydratedTra
                 continue;
             };
             let previous = attachments.len();
-            PromptMediaPaths(text).append_videos(attachments);
+            let () = PromptVideoAppend(PromptMediaPaths(text), attachments).into();
             changed |= previous != attachments.len();
             for attachment in attachments {
                 let Some(preview) = projection.previews.get(&attachment.path) else {
@@ -266,7 +267,8 @@ impl From<(&ChatAttachmentProjection, &mut ChatSnapshot)> for HydratedSnapshot {
         let mut changed = false;
         for prompt in &mut snapshot.queued {
             let previous = prompt.attachments.len();
-            PromptMediaPaths(&prompt.text).append_videos(&mut prompt.attachments);
+            let () =
+                PromptVideoAppend(PromptMediaPaths(&prompt.text), &mut prompt.attachments).into();
             changed |= previous != prompt.attachments.len();
             for attachment in &mut prompt.attachments {
                 let Some(preview) = projection.previews.get(&attachment.path) else {
@@ -333,7 +335,7 @@ pub(crate) struct AttachmentMedia<'a>(pub(crate) &'a Path);
 
 impl From<AttachmentMedia<'_>> for String {
     fn from(media: AttachmentMedia<'_>) -> Self {
-        MediaKind::attachment_mime(&media.0.to_string_lossy()).to_string()
+        <&str>::from(MediaPath(&media.0.to_string_lossy())).to_string()
     }
 }
 

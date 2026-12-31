@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::Entity;
+use vmux_api::session::MemberKind;
 use vmux_api::session::{ConversationEvent as SerializedEvent, EventId, MemberId, Message};
 
 use super::MessageDelivery;
@@ -32,9 +33,9 @@ impl EventMaterializer<'_, '_> {
                 event_id: id.clone(),
                 session_id: read.session.clone(),
                 actor_id: if is_user {
-                    MemberId::local(&read.session)
+                    MemberId::from((&read.session, MemberKind::Human))
                 } else {
-                    MemberId::agent(&read.session)
+                    MemberId::from((&read.session, MemberKind::Agent))
                 },
                 client_op_id: None,
                 server_seq: sequence,

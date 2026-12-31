@@ -171,7 +171,7 @@ fn schedule_reveal_tick(
     mut commands: Commands,
 ) {
     for (entity, reveal, has_deadline) in &pending {
-        if reveal.open_id.is_open() {
+        if bool::from(reveal.open_id) {
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
@@ -408,7 +408,7 @@ fn reveal(
         let rendered_open_id = rendered.map(|rendered| rendered.0);
         let has_native_size = native_size.is_some();
         let waiting_native = (native_windowed || native_overlay)
-            && pending.open_id.is_open()
+            && bool::from(pending.open_id)
             && (rendered_open_id != Some(pending.open_id) || (native_windowed && !has_native_size));
         let elapsed = pending
             .started_at
@@ -425,7 +425,7 @@ fn reveal(
         }
         let next = if waiting_native {
             Some(pending.frames.saturating_add(1))
-        } else if !pending.open_id.is_open() {
+        } else if !bool::from(pending.open_id) {
             Some(pending.frames)
         } else if rendered_open_id != Some(pending.open_id) {
             (pending.frames < REVEAL_FALLBACK_FRAMES).then_some(pending.frames + 1)

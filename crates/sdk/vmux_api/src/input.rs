@@ -10,16 +10,23 @@ pub struct KeyClaimsUiState {
     pub keys: Vec<ClaimedKey>,
 }
 
-impl KeyClaimsUiState {
-    pub fn contains(&self, stroke: &KeyStroke) -> bool {
-        self.command(stroke).is_some()
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct KeyClaimLookup<'a>(pub &'a KeyClaimsUiState, pub &'a KeyStroke);
 
-    pub fn command(&self, stroke: &KeyStroke) -> Option<&str> {
-        self.keys
+impl<'a> From<KeyClaimLookup<'a>> for Option<&'a str> {
+    fn from(input: KeyClaimLookup<'a>) -> Self {
+        let KeyClaimLookup(claims, stroke) = input;
+        claims
+            .keys
             .iter()
             .find(|claimed| claimed.code == stroke.code && claimed.mods == stroke.mods)
             .map(|claimed| claimed.command.as_str())
+    }
+}
+
+impl From<KeyClaimLookup<'_>> for bool {
+    fn from(input: KeyClaimLookup<'_>) -> Self {
+        Option::<&str>::from(input).is_some()
     }
 }
 
@@ -41,13 +48,20 @@ pub struct KeyStroke {
     pub repeat: bool,
 }
 
-impl KeyStroke {
-    pub fn is_modifier_key(&self) -> bool {
-        matches!(
-            self.key.as_str(),
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyStrokeKind {
+    Modifier,
+    Text,
+    Other,
+}
+
+impl From<&KeyStroke> for KeyStrokeKind {
+    fn from(stroke: &KeyStroke) -> Self {
+        if matches!(
+            stroke.key.as_str(),
             "Shift" | "Control" | "Alt" | "Meta" | "OS" | "Fn" | "CapsLock"
         ) || matches!(
-            self.code.as_str(),
+            stroke.code.as_str(),
             "ShiftLeft"
                 | "ShiftRight"
                 | "ControlLeft"
@@ -59,14 +73,20 @@ impl KeyStroke {
                 | "OSLeft"
                 | "OSRight"
                 | "CapsLock"
-        )
+        ) {
+            return Self::Modifier;
+        }
+        if !(stroke.mods.ctrl || stroke.mods.alt || stroke.mods.super_key)
+            && stroke.key.chars().count() == 1
+        {
+            return Self::Text;
+        }
+        Self::Other
     }
+}
 
-    pub fn is_text_input(&self) -> bool {
-        !(self.mods.ctrl || self.mods.alt || self.mods.super_key) && self.key.chars().count() == 1
-    }
-
-    pub fn typed_text(&self) -> &str {
+impl AsRef<str> for KeyStroke {
+    fn as_ref(&self) -> &str {
         self.text.as_deref().unwrap_or(self.key.as_str())
     }
 }

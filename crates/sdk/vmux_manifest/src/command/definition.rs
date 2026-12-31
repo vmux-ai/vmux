@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use bevy_ecs::prelude::*;
-use vmux_api::JsonSchema;
+use vmux_api::{JsonSchema, JsonSchemaValueCheck};
 use vmux_ecs::JsonArguments;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -136,12 +136,12 @@ impl CommandInvocation {
                 definition.id.clone(),
             ));
         };
-        mcp.input_schema
-            .validate_value(&arguments)
-            .map_err(|error| CommandInvocationError::InvalidArguments {
+        <()>::try_from(JsonSchemaValueCheck(&mcp.input_schema, &arguments)).map_err(|error| {
+            CommandInvocationError::InvalidArguments {
                 id: definition.id.clone(),
                 message: error.to_string(),
-            })?;
+            }
+        })?;
         Ok(Self::new(caller, &definition.id).with_arguments(arguments))
     }
 
@@ -158,12 +158,12 @@ impl CommandInvocation {
         if !mcp.allow_agent {
             return Err(CommandInvocationError::AgentAccessDisabled);
         }
-        mcp.input_schema
-            .validate_value(&arguments)
-            .map_err(|error| CommandInvocationError::InvalidArguments {
+        <()>::try_from(JsonSchemaValueCheck(&mcp.input_schema, &arguments)).map_err(|error| {
+            CommandInvocationError::InvalidArguments {
                 id: definition.id.clone(),
                 message: error.to_string(),
-            })?;
+            }
+        })?;
         Ok(Self::new(caller, &definition.id).with_arguments(arguments))
     }
 }

@@ -101,9 +101,9 @@ mod tests {
     #[test]
     fn title_uses_the_first_user_prompt() {
         let messages = vec![
-            Message::user("  Show me something fun.\n in terminal  "),
+            Message::from("  Show me something fun.\n in terminal  "),
             Message::Assistant { blocks: Vec::new() },
-            Message::user("later"),
+            Message::from("later"),
         ];
         assert_eq!(
             ConversationTitle::from((messages.as_slice(), "Codex")).as_ref(),
@@ -118,7 +118,7 @@ mod tests {
             "Codex"
         );
         assert_eq!(
-            ConversationTitle::from((&[Message::user("Fix \u{202e}\x1b title")][..], "Codex"))
+            ConversationTitle::from((&[Message::from("Fix \u{202e}\x1b title")][..], "Codex"))
                 .as_ref(),
             "Fix title"
         );

@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use vmux_api::session::{SessionManagerFilter, SessionManagerRoute};
 use vmux_ecs::{
     CascadeRemovePlugin, EntityTarget, FilterQuery, PageMetadata, UiIpcEventPlugin, UiState,
     UiStatePlugin,
@@ -19,7 +20,6 @@ use crate::event::{
     ManagerWithinFilterAdded,
 };
 use crate::manager::{SessionFilter, StageGroup};
-use crate::route::SessionManagerRoute;
 use crate::state::ManagerUiState;
 use crate::{SessionSummary, SessionSummaryProjection, StageSummary};
 
@@ -126,10 +126,18 @@ fn attach(
         .get(entity)
         .map(|page| {
             let mut filters = Vec::new();
-            if let Some(project) = SessionManagerRoute(&page.url).filter("project") {
+            if let Some(project) = Option::<String>::from(SessionManagerFilter(
+                SessionManagerRoute(&page.url),
+                "project",
+            )) {
                 filters.push(SessionFilter::Project(project));
             }
-            let filter = match SessionManagerRoute(&page.url).filter("status").as_deref() {
+            let filter = match Option::<String>::from(SessionManagerFilter(
+                SessionManagerRoute(&page.url),
+                "status",
+            ))
+            .as_deref()
+            {
                 Some("current") => Some(SessionFilter::Current),
                 Some("stale") => Some(SessionFilter::Stage("stale".into())),
                 Some("archived") => Some(SessionFilter::Archived),

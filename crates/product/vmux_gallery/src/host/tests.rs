@@ -1,7 +1,7 @@
 use super::*;
 use crate::{ArgsPatch, Examples, StoryDefinition};
 use bevy_ecs::prelude::{On, ResMut, Resource};
-use vmux_api::RoutePattern;
+use vmux_api::{RouteMatch, RoutePattern};
 use vmux_ecs::page::{HostedPage, HostsPage};
 use vmux_ecs::{
     PageHydration, PageHydrationState, PageMetadata, UiEvent, UiIpcPlugin, UiStateWrite,
@@ -170,14 +170,20 @@ fn every_gallery_link_is_claimed_by_the_registered_host() {
     for story in Story::ALL {
         let url = String::from(story);
         assert!(
-            registered
-                .iter(app.world())
-                .any(|page| RoutePattern::new(page.url, page.owns_subtree).matches(&url)),
+            registered.iter(app.world()).any(|page| {
+                bool::from(RouteMatch(
+                    RoutePattern::from((page.url, page.owns_subtree)),
+                    &url,
+                ))
+            }),
             "unregistered gallery link: {url}",
         );
     }
     assert!(!registered.iter(app.world()).any(|page| {
-        RoutePattern::new(page.url, page.owns_subtree).matches("vmux://uis/favicon")
+        bool::from(RouteMatch(
+            RoutePattern::from((page.url, page.owns_subtree)),
+            "vmux://uis/favicon",
+        ))
     }),);
 }
 

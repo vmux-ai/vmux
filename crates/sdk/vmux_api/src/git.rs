@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 #[vmux_api::contract(Copy, Eq)]
 pub enum GitCatalog {
     LocalBranches,
@@ -25,12 +27,12 @@ pub struct DiffLine {
     pub spans: Vec<StyledSpan>,
 }
 
-impl DiffLine {
-    pub fn file_path(&self) -> Option<&str> {
-        if self.kind != DiffKind::Hunk || self.hunk.is_some() {
+impl<'a> From<&'a DiffLine> for Option<&'a str> {
+    fn from(line: &'a DiffLine) -> Self {
+        if line.kind != DiffKind::Hunk || line.hunk.is_some() {
             return None;
         }
-        let text = self.spans.first()?.text.as_str();
+        let text = line.spans.first()?.text.as_str();
         (!text.starts_with("@@")).then_some(text)
     }
 }
@@ -95,26 +97,35 @@ pub struct GitDiffViewport {
     pub error: String,
 }
 
-impl GitDiffViewport {
-    pub fn can_append(&self, next: &Self) -> bool {
-        let loaded = self
-            .first_line
-            .saturating_add(u32::try_from(self.lines.len()).unwrap_or(u32::MAX));
-        self.generation == next.generation && next.first_line == loaded
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct GitDiffAppendCheck<'a>(pub &'a GitDiffViewport, pub &'a GitDiffViewport);
 
-    pub fn append(&mut self, next: &Self) -> bool {
-        if !self.can_append(next) {
+impl From<GitDiffAppendCheck<'_>> for bool {
+    fn from(input: GitDiffAppendCheck<'_>) -> Self {
+        let GitDiffAppendCheck(current, next) = input;
+        let loaded = current
+            .first_line
+            .saturating_add(u32::try_from(current.lines.len()).unwrap_or(u32::MAX));
+        current.generation == next.generation && next.first_line == loaded
+    }
+}
+
+pub struct GitDiffAppend<'a>(pub &'a mut GitDiffViewport, pub &'a GitDiffViewport);
+
+impl From<GitDiffAppend<'_>> for bool {
+    fn from(input: GitDiffAppend<'_>) -> Self {
+        let GitDiffAppend(current, next) = input;
+        if !Self::from(GitDiffAppendCheck(current, next)) {
             return false;
         }
-        self.revision = next.revision;
-        self.total_lines = next.total_lines;
-        self.has_more = next.has_more;
-        self.lines.extend(next.lines.clone());
-        self.markers.extend(next.markers.clone());
-        self.markers.sort_by_key(|marker| marker.line);
-        self.markers.dedup();
-        self.error.clone_from(&next.error);
+        current.revision = next.revision;
+        current.total_lines = next.total_lines;
+        current.has_more = next.has_more;
+        current.lines.extend(next.lines.clone());
+        current.markers.extend(next.markers.clone());
+        current.markers.sort_by_key(|marker| marker.line);
+        current.markers.dedup();
+        current.error.clone_from(&next.error);
         true
     }
 }
@@ -130,18 +141,11 @@ pub enum GitDiffRow {
     },
 }
 
-impl GitDiffRow {
-    pub fn start(self) -> u32 {
-        match self {
-            Self::Line(index) => index,
-            Self::Gap { start, .. } => start,
-        }
-    }
-
-    pub fn end(self) -> u32 {
-        match self {
-            Self::Line(index) => index.saturating_add(1),
-            Self::Gap { end, .. } => end,
+impl From<GitDiffRow> for Range<u32> {
+    fn from(row: GitDiffRow) -> Self {
+        match row {
+            GitDiffRow::Line(index) => index..index.saturating_add(1),
+            GitDiffRow::Gap { start, end, .. } => start..end,
         }
     }
 }

@@ -80,7 +80,8 @@ fn admit_draft(
     let (generation, mut draft, mut media) = root.into_inner();
     for intent in intents.read() {
         draft.0.clone_from(&intent.text);
-        let query = InlineMediaQuery::parse(&intent.text)
+        let query = InlineMediaQuery::try_from(intent.text.as_str())
+            .ok()
             .map(|parsed| parsed.query.to_string())
             .unwrap_or_default();
         if media.query == query && media.session_generation == generation.0 && media.request_id > 0

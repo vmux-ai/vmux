@@ -1,5 +1,5 @@
 use super::*;
-use vmux_api::protocol::AgentPromptEnvelope;
+use vmux_api::protocol::AgentPromptComposition;
 use vmux_api::session::ToolKind;
 
 #[test]
@@ -20,7 +20,7 @@ fn file_generations_and_decoder_subrecords_have_separate_aliases() {
             cursor: 20,
             positions: vec![(10, 0), (10, 1)],
         };
-        let entries = vec![(None, Message::user("same")), (None, Message::user("same"))];
+        let entries = vec![(None, Message::from("same")), (None, Message::from("same"))];
         assert_eq!(
             fixture.receive_file(operation, entries.clone(), true, None, Some(facts.clone())),
             Ok(true)
@@ -33,12 +33,12 @@ fn file_generations_and_decoder_subrecords_have_separate_aliases() {
         );
         assert_eq!(fixture.messages().len(), count);
     }
-    assert_eq!(fixture.messages(), vec![Message::user("same"); 8]);
+    assert_eq!(fixture.messages(), vec![Message::from("same"); 8]);
     let operation = fixture.operation(false);
     assert_eq!(
         fixture.receive(
             operation,
-            vec![(Some("file".into()), Message::user("external"))],
+            vec![(Some("file".into()), Message::from("external"))],
             true,
             None
         ),
@@ -49,33 +49,33 @@ fn file_generations_and_decoder_subrecords_have_separate_aliases() {
     assert_eq!(
         fixture.receive(
             operation,
-            vec![(Some("file".into()), Message::user("changed"))],
+            vec![(Some("file".into()), Message::from("changed"))],
             true,
             None
         ),
         Ok(true)
     );
-    let mut expected = vec![Message::user("same"); 8];
-    expected.push(Message::user("changed"));
+    let mut expected = vec![Message::from("same"); 8];
+    expected.push(Message::from("changed"));
     assert_eq!(fixture.messages(), expected);
 }
 
 #[test]
 fn mutable_provider_entries_update_the_canonical_event_without_changing_identity() {
     let mut fixture = Fixture::new(Vec::new());
-    let event = fixture.external("native", Message::user("first"));
+    let event = fixture.external("native", Message::from("first"));
     let identity = fixture
         .app
         .world()
         .get::<EventIdentity>(event)
         .unwrap()
         .clone();
-    assert_eq!(fixture.external("native", Message::user("updated")), event);
+    assert_eq!(fixture.external("native", Message::from("updated")), event);
     assert_eq!(
         fixture.app.world().get::<EventIdentity>(event).unwrap(),
         &identity
     );
-    assert_eq!(fixture.messages(), [Message::user("updated")]);
+    assert_eq!(fixture.messages(), [Message::from("updated")]);
     let changed = fixture
         .app
         .world()
@@ -83,7 +83,7 @@ fn mutable_provider_entries_update_the_canonical_event_without_changing_identity
         .get_ref::<MessageContent>()
         .unwrap()
         .last_changed();
-    assert_eq!(fixture.external("native", Message::user("updated")), event);
+    assert_eq!(fixture.external("native", Message::from("updated")), event);
     assert_eq!(
         fixture
             .app
@@ -103,7 +103,7 @@ fn accepted_source_identity_survives_adoption_until_metadata_commit() {
     assert_eq!(
         fixture.receive(
             operation,
-            vec![(Some("native".into()), Message::user("accepted"))],
+            vec![(Some("native".into()), Message::from("accepted"))],
             false,
             None
         ),
@@ -113,14 +113,14 @@ fn accepted_source_identity_survives_adoption_until_metadata_commit() {
     assert!(fixture.app.world().get::<Applied>(operation).is_some());
     fixture.app.world_mut().write_message(Received {
         operation,
-        entries: vec![(Some("native".into()), Message::user("duplicate"))],
+        entries: vec![(Some("native".into()), Message::from("duplicate"))],
         tail: false,
         error: None,
         updated_at: 42,
         file: None,
     });
     fixture.app.update();
-    assert_eq!(fixture.messages(), [Message::user("accepted")]);
+    assert_eq!(fixture.messages(), [Message::from("accepted")]);
     assert!(
         fixture
             .app
@@ -146,7 +146,7 @@ fn accepted_source_identity_survives_adoption_until_metadata_commit() {
 
 #[test]
 fn provider_tail_reconciles_grouping_prompt_metadata_and_equivalent_tool_arguments() {
-    let prompt = AgentPromptEnvelope::compose("first", Some("private context"));
+    let prompt = String::from(AgentPromptComposition("first", Some("private context")));
     let tool = AssistantBlock::ToolUse {
         call_id: "call".into(),
         name: "Bash".into(),
@@ -155,7 +155,7 @@ fn provider_tail_reconciles_grouping_prompt_metadata_and_equivalent_tool_argumen
         parent_call_id: None,
     };
     let mut fixture = Fixture::new(vec![
-        Message::user(prompt),
+        Message::from(prompt),
         Message::Assistant {
             blocks: vec![AssistantBlock::Text("context".into()), tool],
         },
@@ -165,7 +165,7 @@ fn provider_tail_reconciles_grouping_prompt_metadata_and_equivalent_tool_argumen
         fixture.receive(
             operation,
             vec![
-                (None, Message::user("first")),
+                (None, Message::from("first")),
                 (
                     None,
                     Message::Assistant {
@@ -184,7 +184,7 @@ fn provider_tail_reconciles_grouping_prompt_metadata_and_equivalent_tool_argumen
                         }]
                     }
                 ),
-                (None, Message::user("new")),
+                (None, Message::from("new")),
             ],
             true,
             None
@@ -193,13 +193,13 @@ fn provider_tail_reconciles_grouping_prompt_metadata_and_equivalent_tool_argumen
     );
     let messages = fixture.messages();
     assert_eq!(messages.len(), 3);
-    assert_eq!(messages[2], Message::user("new"));
+    assert_eq!(messages[2], Message::from("new"));
 }
 
 #[test]
 fn local_input_or_mutable_event_changes_reject_a_late_provider_read() {
     for mutable in [false, true] {
-        let mut fixture = Fixture::new(vec![Message::user("cached")]);
+        let mut fixture = Fixture::new(vec![Message::from("cached")]);
         let operation = fixture.operation(false);
         if mutable {
             let event = fixture
@@ -212,33 +212,33 @@ fn local_input_or_mutable_event_changes_reject_a_late_provider_read() {
                 .app
                 .world_mut()
                 .entity_mut(event)
-                .insert(MessageContent(Message::user("changed")));
+                .insert(MessageContent(Message::from("changed")));
         } else {
             fixture
                 .app
                 .world_mut()
                 .write_message(ConversationAppendReceived {
                     session: SessionId::new("canonical"),
-                    messages: vec![Message::user("local")],
+                    messages: vec![Message::from("local")],
                 });
         }
         assert_eq!(
             fixture.receive(
                 operation,
-                vec![(None, Message::user("obsolete"))],
+                vec![(None, Message::from("obsolete"))],
                 true,
                 None
             ),
             Ok(false)
         );
-        assert!(!fixture.messages().contains(&Message::user("obsolete")));
+        assert!(!fixture.messages().contains(&Message::from("obsolete")));
     }
 }
 
 #[test]
 fn source_replacement_operation_replacement_and_successful_retry_refuse_old_history() {
     for change in 0..3 {
-        let mut fixture = Fixture::new(vec![Message::user("cached")]);
+        let mut fixture = Fixture::new(vec![Message::from("cached")]);
         let operation = fixture.operation(true);
         match change {
             0 => {
@@ -262,20 +262,20 @@ fn source_replacement_operation_replacement_and_successful_retry_refuse_old_hist
         assert_eq!(
             fixture.receive(
                 operation,
-                vec![(None, Message::user("obsolete"))],
+                vec![(None, Message::from("obsolete"))],
                 true,
                 None
             ),
             Ok(false)
         );
-        assert_eq!(fixture.messages(), [Message::user("cached")]);
+        assert_eq!(fixture.messages(), [Message::from("cached")]);
     }
 }
 
 #[test]
 fn empty_and_failed_provider_results_preserve_cached_history() {
     for error in [None::<String>, Some("provider unavailable".into())] {
-        let mut fixture = Fixture::new(vec![Message::user("cached")]);
+        let mut fixture = Fixture::new(vec![Message::from("cached")]);
         let operation = fixture.operation(false);
         let expected = if let Some(error) = &error {
             Err(error.clone())
@@ -286,7 +286,7 @@ fn empty_and_failed_provider_results_preserve_cached_history() {
             fixture.receive(operation, Vec::new(), true, error),
             expected
         );
-        assert_eq!(fixture.messages(), [Message::user("cached")]);
+        assert_eq!(fixture.messages(), [Message::from("cached")]);
     }
 }
 
@@ -295,7 +295,7 @@ fn replay_replaces_only_compatible_snapshot_events_without_duplicating_provider_
     let mut fixture = Fixture::new(Vec::new());
     let operation = fixture.operation(false);
     let messages = vec![
-        Message::user("history"),
+        Message::from("history"),
         Message::Assistant {
             blocks: vec![AssistantBlock::Text("answer".into())],
         },

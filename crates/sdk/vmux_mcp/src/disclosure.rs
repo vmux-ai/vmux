@@ -7,7 +7,7 @@ use bevy_state::state::States;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::task;
-use vmux_api::JsonSchema;
+use vmux_api::{JsonSchema, JsonSchemaType};
 use vmux_ecs::AsyncRuntime;
 use vmux_ecs::cli::CliWake;
 use vmux_manifest::manifest::ToolDisclosure;
@@ -113,9 +113,11 @@ impl From<DisclosureCatalog<'_>> for MetaTools {
                     if definition.name == ToolDisclosureMode::LIST_TOOLS
                         && let Some(description) = &group_description
                     {
-                        definition
-                            .input_schema
-                            .set_property_description("group", description.clone());
+                        definition.input_schema = JsonSchema::from((
+                            definition.input_schema,
+                            "group",
+                            description.clone(),
+                        ));
                     }
                     definition
                 })
@@ -354,7 +356,7 @@ impl From<ExternalCatalog<'_>> for Vec<Definition> {
         let mut definitions = Vec::with_capacity(catalog.0.tools.len());
         for tool in &catalog.0.tools {
             let schema = JsonSchema::try_from(tool.input_schema.clone())
-                .unwrap_or_else(|_| JsonSchema::object());
+                .unwrap_or_else(|_| JsonSchema::from(JsonSchemaType::Object));
             definitions.push(Definition {
                 name: tool.name.clone(),
                 description: tool.description.clone(),

@@ -4,36 +4,46 @@ use std::str::FromStr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoutePattern<'a> {
-    url: &'a str,
-    owns_subtree: bool,
+    pub url: &'a str,
+    pub owns_subtree: bool,
 }
 
-impl<'a> RoutePattern<'a> {
-    pub const fn new(url: &'a str, owns_subtree: bool) -> Self {
+impl<'a> From<(&'a str, bool)> for RoutePattern<'a> {
+    fn from((url, owns_subtree): (&'a str, bool)) -> Self {
         Self { url, owns_subtree }
     }
+}
 
-    pub fn matches(self, candidate: &str) -> bool {
-        self.specificity(candidate).is_some()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RouteMatch<'a>(pub RoutePattern<'a>, pub &'a str);
+
+impl From<RouteMatch<'_>> for bool {
+    fn from(input: RouteMatch<'_>) -> Self {
+        Option::<(Self, usize)>::from(input).is_some()
     }
+}
 
-    pub fn specificity(self, candidate: &str) -> Option<(bool, usize)> {
-        if let Some(scheme) = self.url.strip_suffix("://") {
+impl From<RouteMatch<'_>> for Option<(bool, usize)> {
+    fn from(input: RouteMatch<'_>) -> Self {
+        let RouteMatch(pattern, candidate) = input;
+        if let Some(scheme) = pattern.url.strip_suffix("://") {
             let matches = candidate
                 .split_once("://")
                 .is_some_and(|(candidate, _)| candidate.eq_ignore_ascii_case(scheme));
-            return matches.then_some((false, self.url.len()));
+            return matches.then_some((false, pattern.url.len()));
         }
-        if let (Some(base), Some(candidate)) =
-            (VmuxRoute::parse(self.url), VmuxRoute::parse(candidate))
-        {
-            let base_canonical = base.canonicalized();
-            let candidate_canonical = candidate.canonicalized();
-            let exact = candidate_canonical.host() == base_canonical.host()
+        if let (Ok(base), Ok(candidate)) = (
+            VmuxRoute::try_from(pattern.url),
+            VmuxRoute::try_from(candidate),
+        ) {
+            let base_canonical = VmuxRoute::from(CanonicalRoute(&base));
+            let candidate_canonical = VmuxRoute::from(CanonicalRoute(&candidate));
+            let exact = candidate_canonical.as_ref().host_str()
+                == base_canonical.as_ref().host_str()
                 && candidate_canonical.as_ref().path().trim_end_matches('/')
                     == base_canonical.as_ref().path().trim_end_matches('/');
             let has_prefix = |value: &VmuxRoute, root: &VmuxRoute| -> bool {
-                if value.host() != root.host() {
+                if value.as_ref().host_str() != root.as_ref().host_str() {
                     return false;
                 }
                 let root_path = root.as_ref().path().trim_end_matches('/');
@@ -45,10 +55,10 @@ impl<'a> RoutePattern<'a> {
             };
             let in_subtree =
                 has_prefix(&candidate, &base) || has_prefix(&candidate_canonical, &base_canonical);
-            let matches = exact || (self.owns_subtree && in_subtree);
-            return matches.then_some((exact, self.url.len()));
+            let matches = exact || (pattern.owns_subtree && in_subtree);
+            return matches.then_some((exact, pattern.url.len()));
         }
-        let (Ok(base), Ok(candidate)) = (url::Url::parse(self.url), url::Url::parse(candidate))
+        let (Ok(base), Ok(candidate)) = (url::Url::parse(pattern.url), url::Url::parse(candidate))
         else {
             return None;
         };
@@ -67,11 +77,11 @@ impl<'a> RoutePattern<'a> {
         let candidate_path = candidate.path().trim_end_matches('/');
         let exact = candidate_path == base_path;
         let matches = exact
-            || (self.owns_subtree
+            || (pattern.owns_subtree
                 && candidate_path
                     .strip_prefix(base_path)
                     .is_some_and(|suffix| suffix.starts_with('/')));
-        matches.then_some((exact, self.url.len()))
+        matches.then_some((exact, pattern.url.len()))
     }
 }
 
@@ -87,62 +97,35 @@ impl AsRef<url::Url> for VmuxRoute {
 impl VmuxRoute {
     pub const SESSIONS_ROOT: &str = "vmux://sessions/";
     pub const TOOLS_ROOT: &str = "vmux://tools/";
+}
 
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::try_from(value).ok()
-    }
-
-    pub fn host(&self) -> &str {
-        self.0.host_str().expect("validated vmux route host")
-    }
-
-    pub fn query(&self) -> Option<&str> {
-        self.0.query()
-    }
-
-    pub fn fragment(&self) -> Option<&str> {
-        self.0.fragment()
-    }
-
-    pub fn is_host(&self, host: &str) -> bool {
-        self.host().eq_ignore_ascii_case(host)
-    }
-
-    pub fn is_root(&self) -> bool {
-        self.0.path() == "/"
-    }
-
-    pub fn is_agent(&self) -> bool {
-        self.is_host("sessions")
-    }
-
-    pub fn path_segments(&self) -> impl Iterator<Item = &str> {
-        self.0
+impl<'a> From<&'a VmuxRoute> for Vec<&'a str> {
+    fn from(route: &'a VmuxRoute) -> Self {
+        route
+            .0
             .path()
             .split('/')
             .filter(|segment| !segment.is_empty())
-    }
-
-    pub fn canonicalized(&self) -> Self {
-        Self::from(CanonicalRoute(&self.0))
+            .collect()
     }
 }
 
-struct CanonicalRoute<'a>(&'a url::Url);
+#[derive(Clone, Copy, Debug)]
+pub struct CanonicalRoute<'a>(pub &'a VmuxRoute);
 
 impl From<CanonicalRoute<'_>> for VmuxRoute {
     fn from(route: CanonicalRoute<'_>) -> Self {
-        let mut url = route.0.clone();
+        let mut url = route.0.0.clone();
         let root = url.path() == "/";
         let host = url.host_str().unwrap_or_default().to_string();
         if host == "extensions" && root {
-            url.set_host(Some("tools")).expect("static vmux route host");
+            let _ = url.set_host(Some("tools"));
             url.set_path("/extensions");
             return Self(url);
         }
         match (host.as_str(), root) {
             ("containers", true) => {
-                url.set_host(Some("vm")).expect("static vmux route host");
+                let _ = url.set_host(Some("vm"));
                 url.set_path("/docker/containers");
             }
             ("docker", _) => {
@@ -151,25 +134,24 @@ impl From<CanonicalRoute<'_>> for VmuxRoute {
                 } else {
                     url.path().to_string()
                 };
-                url.set_host(Some("vm")).expect("static vmux route host");
+                let _ = url.set_host(Some("vm"));
                 url.set_path(&format!("/docker{path}"));
             }
             ("agents", true) => {
-                url.set_host(Some("tools")).expect("static vmux route host");
+                let _ = url.set_host(Some("tools"));
                 url.set_path("/acp");
             }
             ("tools", true) => url.set_path("/acp"),
             ("connectors", true) => {
-                url.set_host(Some("tools")).expect("static vmux route host");
+                let _ = url.set_host(Some("tools"));
                 url.set_path("/connectors");
             }
             ("lsp", true) => {
-                url.set_host(Some("tools")).expect("static vmux route host");
+                let _ = url.set_host(Some("tools"));
                 url.set_path("/lsp");
             }
             ("cheatsheet" | "cheetsheet", true) => {
-                url.set_host(Some("shortcuts"))
-                    .expect("static vmux route host");
+                let _ = url.set_host(Some("shortcuts"));
                 url.set_path("/");
             }
             _ => {}
@@ -270,8 +252,9 @@ mod tests {
         ];
         for (input, expected) in cases {
             assert_eq!(
-                VmuxRoute::parse(input)
-                    .map(|route| route.canonicalized().to_string())
+                VmuxRoute::try_from(input)
+                    .ok()
+                    .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string())
                     .as_deref(),
                 Some(expected)
             );
@@ -281,14 +264,16 @@ mod tests {
     #[test]
     fn canonicalization_preserves_query_and_fragment() {
         assert_eq!(
-            VmuxRoute::parse("vmux://lsp/?source=menu#catalog")
-                .map(|route| route.canonicalized().to_string())
+            VmuxRoute::try_from("vmux://lsp/?source=menu#catalog")
+                .ok()
+                .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string())
                 .as_deref(),
             Some("vmux://tools/lsp?source=menu#catalog")
         );
         assert_eq!(
-            VmuxRoute::parse("vmux://containers/?source=bookmark#logs")
-                .map(|route| route.canonicalized().to_string())
+            VmuxRoute::try_from("vmux://containers/?source=bookmark#logs")
+                .ok()
+                .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string())
                 .as_deref(),
             Some("vmux://vm/docker/containers?source=bookmark#logs")
         );
@@ -321,35 +306,74 @@ mod tests {
 
     #[test]
     fn route_patterns_ignore_query_fragment_and_trailing_slash() {
-        let exact = RoutePattern::new("vmux://projects/", false);
-        assert!(exact.matches("vmux://projects?view=grid#active"));
-        assert!(!exact.matches("vmux://projects/one"));
+        let exact = RoutePattern::from(("vmux://projects/", false));
+        assert!(bool::from(RouteMatch(
+            exact,
+            "vmux://projects?view=grid#active",
+        )));
+        assert!(!bool::from(RouteMatch(exact, "vmux://projects/one")));
 
-        let containers = RoutePattern::new("vmux://vm/docker/containers", true);
-        assert!(containers.matches("vmux://containers/?source=bookmark"));
-        assert!(containers.matches("vmux://docker/"));
-        assert!(!containers.matches("vmux://docker/images"));
-        assert!(!containers.matches("vmux://kubernetes/pods"));
-        assert!(containers.matches("vmux://vm/docker/containers/groups/cloud/info"));
-        assert!(containers.matches("vmux://docker/containers/groups/cloud/info"));
-        let legacy = RoutePattern::new("vmux://docker/containers", true);
-        assert!(legacy.matches("vmux://vm/docker/containers/groups/cloud/info"));
-        assert!(legacy.matches("vmux://docker/containers/groups/cloud/info"));
-        assert!(!containers.matches("vmux://vm/kubernetes/containers"));
+        let containers = RoutePattern::from(("vmux://vm/docker/containers", true));
+        assert!(bool::from(RouteMatch(
+            containers,
+            "vmux://containers/?source=bookmark",
+        )));
+        assert!(bool::from(RouteMatch(containers, "vmux://docker/")));
+        assert!(!bool::from(RouteMatch(containers, "vmux://docker/images")));
+        assert!(!bool::from(RouteMatch(
+            containers,
+            "vmux://kubernetes/pods",
+        )));
+        assert!(bool::from(RouteMatch(
+            containers,
+            "vmux://vm/docker/containers/groups/cloud/info",
+        )));
+        assert!(bool::from(RouteMatch(
+            containers,
+            "vmux://docker/containers/groups/cloud/info",
+        )));
+        let legacy = RoutePattern::from(("vmux://docker/containers", true));
+        assert!(bool::from(RouteMatch(
+            legacy,
+            "vmux://vm/docker/containers/groups/cloud/info",
+        )));
+        assert!(bool::from(RouteMatch(
+            legacy,
+            "vmux://docker/containers/groups/cloud/info",
+        )));
+        assert!(!bool::from(RouteMatch(
+            containers,
+            "vmux://vm/kubernetes/containers",
+        )));
 
-        let subtree = RoutePattern::new("https://example.com/tools/", true);
-        assert!(subtree.matches("https://example.com/tools/git?branch=main"));
-        assert!(!subtree.matches("https://example.com/toolsmith"));
+        let subtree = RoutePattern::from(("https://example.com/tools/", true));
+        assert!(bool::from(RouteMatch(
+            subtree,
+            "https://example.com/tools/git?branch=main",
+        )));
+        assert!(!bool::from(RouteMatch(
+            subtree,
+            "https://example.com/toolsmith",
+        )));
 
-        let local = RoutePattern::new("http://127.0.0.1:8080/app", true);
-        assert!(local.matches("http://127.0.0.1:8080/app/view"));
-        assert!(!local.matches("http://127.0.0.1:9999/app/view"));
+        let local = RoutePattern::from(("http://127.0.0.1:8080/app", true));
+        assert!(bool::from(RouteMatch(
+            local,
+            "http://127.0.0.1:8080/app/view",
+        )));
+        assert!(!bool::from(RouteMatch(
+            local,
+            "http://127.0.0.1:9999/app/view",
+        )));
 
-        let scheme = RoutePattern::new("https://", true);
-        assert!(!scheme.matches("https:javascript:alert(1)"));
+        let scheme = RoutePattern::from(("https://", true));
+        assert!(!bool::from(RouteMatch(scheme, "https:javascript:alert(1)")));
         assert!(
-            subtree.specificity("https://example.com/tools/git")
-                > scheme.specificity("https://example.com/tools/git")
+            Option::<(bool, usize)>::from(RouteMatch(subtree, "https://example.com/tools/git"))
+                > Option::<(bool, usize)>::from(RouteMatch(
+                    scheme,
+                    "https://example.com/tools/git",
+                ))
         );
     }
 }

@@ -46,7 +46,7 @@ impl ChatLists<'_, '_> {
                 Some(ActiveChatList::from((
                     ChatListKind::Command,
                     query,
-                    entries.iter().map(|entry| entry.command.name()).collect(),
+                    entries.iter().map(|e| e.command.as_ref()).collect(),
                 )))
             }
             SelectorMode::None => None,
@@ -83,7 +83,7 @@ impl ChatLists<'_, '_> {
             .0
             .commands
             .iter()
-            .filter(|c| c.command.name().starts_with(&q))
+            .filter(|c| c.command.as_ref().starts_with(&q))
             .cloned()
             .collect()
     }

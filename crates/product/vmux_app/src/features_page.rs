@@ -446,7 +446,7 @@ mod tests {
     use super::*;
     use dioxus::core::{NoOpMutations, ScopeId};
     use vmux_api::BinEvent;
-    use vmux_api::page::UiPermissionQuery;
+    use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
     use vmux_ui::i18n::Locale;
 
     struct Fixture {
@@ -658,11 +658,23 @@ mod tests {
             FeatureAssignmentRetireRequest::PERMISSION,
         ] {
             assert!(
-                UiPermissionQuery::new("vmux://features/", event).allowed_by(permissions.iter()),
+                bool::from(UiPermissionCheck(
+                    UiPermissionQuery {
+                        page_url: "vmux://features/",
+                        permission: event,
+                    },
+                    permissions.iter(),
+                )),
                 "{event}"
             );
             assert!(
-                !UiPermissionQuery::new("vmux://settings/", event).allowed_by(permissions.iter()),
+                !bool::from(UiPermissionCheck(
+                    UiPermissionQuery {
+                        page_url: "vmux://settings/",
+                        permission: event,
+                    },
+                    permissions.iter(),
+                )),
                 "{event}"
             );
         }

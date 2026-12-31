@@ -28,10 +28,10 @@ pub struct TargetSpec {
     pub pane: Option<String>,
 }
 
-impl TargetSpec {
-    pub fn is_standalone_object(&self) -> bool {
-        self.window.is_none()
-            && self.pane.as_deref().is_some_and(|pane| {
+impl From<&TargetSpec> for bool {
+    fn from(spec: &TargetSpec) -> Self {
+        spec.window.is_none()
+            && spec.pane.as_deref().is_some_and(|pane| {
                 pane.starts_with("pane:")
                     || pane.starts_with("stack:")
                     || pane.parse::<ProcessId>().is_ok()
@@ -217,7 +217,7 @@ mod tests {
         let parsed_pid = TargetSpec::try_from(pid.to_string().as_str()).unwrap();
         assert_eq!(parsed_pid.pane, Some(pid.to_string()));
         assert_eq!(Option::<ProcessId>::from(&parsed_pid), Some(pid));
-        assert!(parsed_pid.is_standalone_object());
+        assert!(bool::from(&parsed_pid));
 
         for invalid in [
             "", "   ", ":", "work:.0", "work:0.", "a:b:c", "a.b.c", "a b",

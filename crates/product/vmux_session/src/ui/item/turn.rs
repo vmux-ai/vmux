@@ -48,7 +48,7 @@ pub fn TurnView(
     let active_row_index = if turn.running && !reconnecting {
         turn.rows.last().and_then(|row| match row {
             ChatTurnRow::Text { .. } | ChatTurnRow::Reconnect { .. } => None,
-            _ => Some(row.index()),
+            _ => Some(u32::from(row)),
         })
     } else {
         None
@@ -126,8 +126,8 @@ pub fn TurnView(
                                 key: "{identity}",
                                 identity,
                                 turn_index: key,
-                                streaming: live_text_index == Some(row.index()),
-                                active: active_row_index == Some(row.index()),
+                                streaming: live_text_index == Some(u32::from(&row)),
+                                active: active_row_index == Some(u32::from(&row)),
                                 expanded: false,
                                 row,
                             }
@@ -327,7 +327,7 @@ fn ActivityLog(
                             identity: row_identity,
                             turn_index,
                             streaming: false,
-                            active: active_row_index == Some(row.index()),
+                            active: active_row_index == Some(u32::from(&row)),
                             expanded: false,
                             row,
                         }
@@ -357,7 +357,7 @@ impl<'a> Extend<(&'a [ChatTurnRow], &'a [String])> for RowKeys {
                     ChatTurnRow::FinishedTools { calls, .. } => {
                         calls.iter().map(|call| call.index).collect::<Vec<_>>()
                     }
-                    _ => vec![row.index()],
+                    _ => vec![u32::from(row)],
                 };
                 let mut members = Vec::new();
                 for index in indices {

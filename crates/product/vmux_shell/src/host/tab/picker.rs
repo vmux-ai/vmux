@@ -201,7 +201,7 @@ fn contribute_rename(
     let Some(picker) = request.picker.as_ref() else {
         return;
     };
-    if !picker.is(RENAME_TAB_PICKER) {
+    if picker.as_str() != RENAME_TAB_PICKER {
         return;
     }
     let draft = request.query.trim();
@@ -245,8 +245,8 @@ fn contribute(
     let Some(picker) = request.picker.as_ref() else {
         return;
     };
-    let is_tree = picker.is(CHOOSE_TREE_PICKER);
-    if !is_tree && !picker.is(FIND_WINDOW_PICKER) {
+    let is_tree = picker.as_str() == CHOOSE_TREE_PICKER;
+    if !is_tree && picker.as_str() != FIND_WINDOW_PICKER {
         return;
     }
     commands.trigger(PopulatePicker {

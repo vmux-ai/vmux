@@ -1,5 +1,6 @@
 use std::io::{Cursor, Read};
 use std::path::Path;
+use vmux_api::media::TypedMediaPath;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -31,7 +32,10 @@ impl From<MediaThumbnail> for String {
 
 impl From<MediaThumbnailFile<'_>> for MediaThumbnail {
     fn from(input: MediaThumbnailFile<'_>) -> Self {
-        let Some(mime) = MediaKind::image_mime(&input.path.to_string_lossy()) else {
+        let Some(mime) = Option::<&str>::from(TypedMediaPath(
+            MediaKind::Image,
+            &input.path.to_string_lossy(),
+        )) else {
             return Self::Encoded(String::new());
         };
         if mime == "image/svg+xml" || mime == "image/avif" {

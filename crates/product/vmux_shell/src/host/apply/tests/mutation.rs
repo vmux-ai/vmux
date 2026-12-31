@@ -7,6 +7,7 @@ use crate::pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection};
 use crate::protocol as proto;
 use crate::stack::{Stack, StackBundle};
 use crate::tab::Tab as LayoutTab;
+use vmux_api::layout::NodeId;
 use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::{Direction, Node};
 
@@ -50,7 +51,7 @@ fn malformed_pane_id_skips_subtree_no_orphan_spawn() {
         LayoutSnapshot {
             space_id: None,
             tabs: vec![TabDto {
-                id: Some(NodeKind::Tab.id(tab.to_bits())),
+                id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
                 name: "S".into(),
                 is_active: true,
                 root: bad_node,
@@ -113,7 +114,7 @@ fn malformed_split_id_skips_subtree_no_orphan_spawn() {
         LayoutSnapshot {
             space_id: None,
             tabs: vec![TabDto {
-                id: Some(NodeKind::Tab.id(tab.to_bits())),
+                id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
                 name: "S".into(),
                 is_active: true,
                 root: bad_node,
@@ -171,26 +172,26 @@ fn reordering_split_children_swaps_panes() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
-                id: Some(NodeKind::Split.id(split_e.to_bits())),
+                id: Some(NodeId(NodeKind::Split, split_e.to_bits()).to_string()),
                 direction: proto::SplitDirection::Row,
                 flex_weights: vec![],
                 children: vec![
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(pane_c.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, pane_c.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![],
                     },
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(pane_a.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, pane_a.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![],
                     },
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(pane_b.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, pane_b.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![],
                     },
@@ -235,22 +236,22 @@ fn focus_change_updates_the_canonical_selection_path() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Pane {
-                id: Some(NodeKind::Pane.id(pane_e.to_bits())),
+                id: Some(NodeId(NodeKind::Pane, pane_e.to_bits()).to_string()),
                 is_zoomed: false,
                 stacks: vec![proto::Stack {
-                    id: Some(NodeKind::Stack.id(stack.to_bits())),
+                    id: Some(NodeId(NodeKind::Stack, stack.to_bits()).to_string()),
                     ..Default::default()
                 }],
             },
         }],
         focused: proto::Focus {
-            tab: Some(NodeKind::Tab.id(tab.to_bits())),
-            pane: Some(NodeKind::Pane.id(pane_e.to_bits())),
-            stack: Some(NodeKind::Stack.id(stack.to_bits())),
+            tab: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
+            pane: Some(NodeId(NodeKind::Pane, pane_e.to_bits()).to_string()),
+            stack: Some(NodeId(NodeKind::Stack, stack.to_bits()).to_string()),
         },
     };
 
@@ -324,35 +325,35 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
         ))
         .id();
     let first = proto::Tab {
-        id: Some(NodeKind::Tab.id(first_tab.to_bits())),
+        id: Some(NodeId(NodeKind::Tab, first_tab.to_bits()).to_string()),
         name: String::new(),
         is_active: false,
         root: proto::LayoutNode::Pane {
-            id: Some(NodeKind::Pane.id(first_pane.to_bits())),
+            id: Some(NodeId(NodeKind::Pane, first_pane.to_bits()).to_string()),
             is_zoomed: false,
             stacks: vec![proto::Stack {
-                id: Some(NodeKind::Stack.id(first_stack.to_bits())),
+                id: Some(NodeId(NodeKind::Stack, first_stack.to_bits()).to_string()),
                 ..Default::default()
             }],
         },
     };
     let second = proto::Tab {
-        id: Some(NodeKind::Tab.id(second_tab.to_bits())),
+        id: Some(NodeId(NodeKind::Tab, second_tab.to_bits()).to_string()),
         name: String::new(),
         is_active: true,
         root: proto::LayoutNode::Pane {
-            id: Some(NodeKind::Pane.id(second_pane.to_bits())),
+            id: Some(NodeId(NodeKind::Pane, second_pane.to_bits()).to_string()),
             is_zoomed: false,
             stacks: vec![proto::Stack {
-                id: Some(NodeKind::Stack.id(second_stack.to_bits())),
+                id: Some(NodeId(NodeKind::Stack, second_stack.to_bits()).to_string()),
                 ..Default::default()
             }],
         },
     };
     let requested = proto::Focus {
-        tab: Some(NodeKind::Tab.id(second_tab.to_bits())),
-        pane: Some(NodeKind::Pane.id(second_pane.to_bits())),
-        stack: Some(NodeKind::Stack.id(second_stack.to_bits())),
+        tab: Some(NodeId(NodeKind::Tab, second_tab.to_bits()).to_string()),
+        pane: Some(NodeId(NodeKind::Pane, second_pane.to_bits()).to_string()),
+        stack: Some(NodeId(NodeKind::Stack, second_stack.to_bits()).to_string()),
     };
     let response = ApplyHarness::apply(
         &mut app,
@@ -407,14 +408,14 @@ fn apply_focus_preserves_existing_when_dto_fields_omitted() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Pane {
-                id: Some(NodeKind::Pane.id(pane_e.to_bits())),
+                id: Some(NodeId(NodeKind::Pane, pane_e.to_bits()).to_string()),
                 is_zoomed: false,
                 stacks: vec![proto::Stack {
-                    id: Some(NodeKind::Stack.id(stack.to_bits())),
+                    id: Some(NodeId(NodeKind::Stack, stack.to_bits()).to_string()),
                     ..Default::default()
                 }],
             },
@@ -454,7 +455,7 @@ fn new_split_inserts_node_with_flex_direction() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
@@ -463,7 +464,7 @@ fn new_split_inserts_node_with_flex_direction() {
                 flex_weights: vec![],
                 children: vec![
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(pane_e.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, pane_e.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![],
                     },
@@ -527,7 +528,7 @@ fn new_split_wraps_existing_pane_without_converting_it() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
@@ -536,10 +537,10 @@ fn new_split_wraps_existing_pane_without_converting_it() {
                 flex_weights: vec![],
                 children: vec![
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(existing_pane.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, existing_pane.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![proto::Stack {
-                            id: Some(NodeKind::Stack.id(stack.to_bits())),
+                            id: Some(NodeId(NodeKind::Stack, stack.to_bits()).to_string()),
                             ..Default::default()
                         }],
                     },
@@ -633,7 +634,7 @@ fn new_root_split_id_none_reuses_existing_root_split_of_tab() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
@@ -642,10 +643,10 @@ fn new_root_split_id_none_reuses_existing_root_split_of_tab() {
                 flex_weights: vec![],
                 children: vec![
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(existing_leaf.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, existing_leaf.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![proto::Stack {
-                            id: Some(NodeKind::Stack.id(stack.to_bits())),
+                            id: Some(NodeId(NodeKind::Stack, stack.to_bits()).to_string()),
                             ..Default::default()
                         }],
                     },
@@ -746,11 +747,11 @@ fn apply_layout_requests_emits_response_with_snapshot() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Pane {
-                id: Some(NodeKind::Pane.id(pane.to_bits())),
+                id: Some(NodeId(NodeKind::Pane, pane.to_bits()).to_string()),
                 is_zoomed: false,
                 stacks: vec![],
             },
@@ -792,7 +793,7 @@ fn new_split_preserves_submitted_children_order_with_new_pane_first() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
@@ -811,10 +812,10 @@ fn new_split_preserves_submitted_children_order_with_new_pane_first() {
                         }],
                     },
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(existing_pane.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, existing_pane.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![proto::Stack {
-                            id: Some(NodeKind::Stack.id(stack.to_bits())),
+                            id: Some(NodeId(NodeKind::Stack, stack.to_bits()).to_string()),
                             ..Default::default()
                         }],
                     },

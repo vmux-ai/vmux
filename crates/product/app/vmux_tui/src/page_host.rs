@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, AppExit};
 use bevy_ecs::prelude::{ChildOf, Entity, With};
-use vmux_api::{BinEvent, PageReady, RoutePattern, UiEventPermissions};
+use vmux_api::{BinEvent, PageReady, RouteMatch, RoutePattern, UiEventPermissions};
 use vmux_contract::git_url::{BuiltGitPageUrl, ParsedGitUrl};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::time::TimePlugin;
@@ -294,7 +294,10 @@ impl<'a> TryFrom<(&'a PageCatalog, &str)> for PageInstaller<'a> {
                 registrations
                     .iter()
                     .find(|(entry, _)| {
-                        RoutePattern::new(entry.url, entry.owns_subtree).matches(url)
+                        bool::from(RouteMatch(
+                            RoutePattern::from((entry.url, entry.owns_subtree)),
+                            url,
+                        ))
                     })
                     .copied()
                     .map(|(registration, component)| Self {

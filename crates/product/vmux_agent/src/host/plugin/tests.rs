@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
+use vmux_api::session::SessionRouteUrl;
 
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::Time;
@@ -167,7 +168,10 @@ fn page_open_finishes_only_after_attachment_succeeds() {
             PageOpenTask {
                 id: PageOpenId::new(),
                 stack,
-                url: Route::Session(SessionId("sid-1".into())).url("vmux"),
+                url: String::from(SessionRouteUrl(
+                    &Route::Session(SessionId("sid-1".into())),
+                    "vmux",
+                )),
                 request_id: None,
             },
             PageOpenDeferred,
@@ -401,7 +405,7 @@ impl SetupRouting {
         app.world_mut().spawn(AgentSettings::default());
         let setup_url = pools
             .iter()
-            .find(|pool| pool.url == Route::Setup.url("vmux"))
+            .find(|pool| pool.url == String::from(SessionRouteUrl(&Route::Setup, "vmux")))
             .expect("setup prewarm pool")
             .url;
         for pool in pools {
@@ -438,7 +442,7 @@ impl SetupRouting {
             .spawn(PageOpenTask {
                 id,
                 stack: self.stack,
-                url: Route::Setup.url("vmux"),
+                url: String::from(SessionRouteUrl(&Route::Setup, "vmux")),
                 request_id: None,
             })
             .id();
@@ -453,7 +457,8 @@ impl SetupRouting {
             .query::<(Entity, &ChildOf, &PageMetadata)>()
             .iter(self.app.world())
             .find(|(_, parent, metadata)| {
-                parent.parent() == self.stack && metadata.url == Route::Setup.url("vmux")
+                parent.parent() == self.stack
+                    && metadata.url == String::from(SessionRouteUrl(&Route::Setup, "vmux"))
             })
             .unwrap()
             .0

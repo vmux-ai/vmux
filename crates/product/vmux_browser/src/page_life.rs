@@ -191,9 +191,10 @@ fn apply_fallback_page_icons(
         } else if let Some(icon) = manifests
             .iter()
             .find(|manifest| {
-                vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
-                    .specificity(&meta.url)
-                    .is_some()
+                bool::from(vmux_api::RouteMatch(
+                    vmux_api::RoutePattern::from((manifest.url, manifest.owns_subtree)),
+                    &meta.url,
+                ))
             })
             .and_then(|manifest| manifest.icon)
             && matches!(

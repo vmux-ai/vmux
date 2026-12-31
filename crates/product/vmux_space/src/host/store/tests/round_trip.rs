@@ -555,7 +555,7 @@ fn unavailable_persisted_icons_fall_back_without_resetting_the_store() {
         icon: Builtin(LegacyProject),
         icon: Builtin(LegacyKeyboard),
 "#;
-    let (normalized, unknown) = StoredPageIcons(body).normalize().expect("unknown icons");
+    let (normalized, unknown) = Option::from(StoredPageIcons(body)).expect("unknown icons");
 
     assert_eq!(unknown, ["LegacyProject", "LegacyKeyboard"]);
     assert_eq!(
@@ -571,7 +571,10 @@ fn unavailable_persisted_icons_fall_back_without_resetting_the_store() {
 #[test]
 fn available_persisted_icons_need_no_migration() {
     let body = "        icon: Builtin(GitBranch),\n";
-    assert_eq!(StoredPageIcons(body).normalize(), None);
+    assert_eq!(
+        Option::<(String, Vec<String>)>::from(StoredPageIcons(body)),
+        None
+    );
 }
 
 #[test]
@@ -592,7 +595,7 @@ fn unavailable_persisted_icon_store_loads_after_migration() {
   },
 )
 "#;
-    let (normalized, _) = StoredPageIcons(body).normalize().expect("unknown icon");
+    let (normalized, _) = Option::from(StoredPageIcons(body)).expect("unknown icon");
     let mut app = load_app();
     app.update();
     LoadWorldSnapshot::<With<Save>>::from((PathBuf::from("in-memory.ron"), normalized))

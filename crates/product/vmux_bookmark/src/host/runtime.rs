@@ -103,9 +103,10 @@ fn sync_metadata(
             continue;
         }
         let Some(manifest) = manifests.iter().find(|manifest| {
-            vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree)
-                .specificity(&metadata.url)
-                .is_some()
+            bool::from(vmux_api::RouteMatch(
+                vmux_api::RoutePattern::from((manifest.url, manifest.owns_subtree)),
+                &metadata.url,
+            ))
         }) else {
             if metadata != *bookmark {
                 commands.entity(entity).insert(metadata);

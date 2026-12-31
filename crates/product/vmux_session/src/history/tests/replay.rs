@@ -4,7 +4,7 @@ use vmux_api::session::ConversationEvent as SerializedEvent;
 #[test]
 fn native_history_and_protocol_replay_keep_one_event_identity_in_both_orders() {
     let messages = vec![
-        Message::user("history"),
+        Message::from("history"),
         Message::Assistant {
             blocks: vec![AssistantBlock::Text("answer".into())],
         },
@@ -81,7 +81,7 @@ fn native_history_and_protocol_replay_keep_one_event_identity_in_both_orders() {
 
 #[test]
 fn grouped_protocol_replay_and_native_fragments_keep_the_first_event_shapes() {
-    let user = Message::user("question");
+    let user = Message::from("question");
     let first = Message::Assistant {
         blocks: vec![AssistantBlock::Text("first".into())],
     };
@@ -634,7 +634,7 @@ fn duplicate_equal_blocks_keep_distinct_native_alias_targets_after_growth() {
 
 #[test]
 fn consecutive_snapshots_can_trim_then_restore_the_latest_content() {
-    let user = Message::user("question");
+    let user = Message::from("question");
     let first = Message::Assistant {
         blocks: vec![AssistantBlock::Text("before".into())],
     };
@@ -657,7 +657,7 @@ fn consecutive_snapshots_can_trim_then_restore_the_latest_content() {
 #[test]
 fn source_replacement_replay_cannot_overwrite_an_old_native_event() {
     let mut fixture = Fixture::new(Vec::new());
-    let old = fixture.external("record", Message::user("source A"));
+    let old = fixture.external("record", Message::from("source A"));
     let identity = fixture
         .app
         .world()
@@ -671,7 +671,7 @@ fn source_replacement_replay_cannot_overwrite_an_old_native_event() {
         .insert(ProviderSessionId("source-B".into()));
     fixture.app.world_mut().write_message(SnapshotReceived {
         session: SessionId::new("canonical"),
-        messages: vec![Message::user("source B")],
+        messages: vec![Message::from("source B")],
     });
     fixture.app.update();
     assert_eq!(
@@ -680,18 +680,18 @@ fn source_replacement_replay_cannot_overwrite_an_old_native_event() {
     );
     assert_eq!(
         fixture.app.world().get::<MessageContent>(old).unwrap().0,
-        Message::user("source A")
+        Message::from("source A")
     );
     assert_eq!(
         fixture.messages(),
-        [Message::user("source A"), Message::user("source B")]
+        [Message::from("source A"), Message::from("source B")]
     );
 }
 
 #[test]
 fn exhausted_sequence_refuses_the_whole_read_before_any_existing_entry_changes() {
     let mut fixture = Fixture::new(Vec::new());
-    let event = fixture.external("native", Message::user("original"));
+    let event = fixture.external("native", Message::from("original"));
     let mut identity = fixture
         .app
         .world()
@@ -705,15 +705,15 @@ fn exhausted_sequence_refuses_the_whole_read_before_any_existing_entry_changes()
         fixture.receive(
             operation,
             vec![
-                (Some("native".into()), Message::user("changed")),
-                (None, Message::user("new")),
+                (Some("native".into()), Message::from("changed")),
+                (None, Message::from("new")),
             ],
             false,
             None
         ),
         Err("history sequence exhausted".into())
     );
-    assert_eq!(fixture.messages(), [Message::user("original")]);
+    assert_eq!(fixture.messages(), [Message::from("original")]);
 }
 
 #[test]
@@ -724,7 +724,7 @@ fn removing_the_owner_cannot_materialize_events_from_a_late_completion() {
     assert_eq!(
         fixture.receive(
             operation,
-            vec![(None, Message::user("obsolete"))],
+            vec![(None, Message::from("obsolete"))],
             true,
             None
         ),

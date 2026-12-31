@@ -6,9 +6,10 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentFileSearch, AgentFileTouched, AgentListAgents, AgentNewChat,
     AgentPayload, AgentRequestId, AgentTurnEnded,
 };
-use vmux_api::session::RemoteAgent;
+use vmux_api::session::{
+    AgentManagerRoute, RemoteAgent, SessionManagerFilter, SessionManagerRoute,
+};
 use vmux_contract::agent::{AgentCommandResponse, AgentRequestDispatchSet, AgentRequestReady};
-use vmux_contract::session::Route as SessionRoute;
 use vmux_contract::session::mutation::Rejected;
 use vmux_contract::session::surface::StartRequest;
 use vmux_contract::session::{AgentId, Created, SessionId};
@@ -158,8 +159,10 @@ fn create_session(
             payload.agent_url.as_deref(),
         ))
         .0
-        .and_then(|url| SessionRoute::requested_agent_id(&url).map(|agent| (url, AgentId(agent))))
-        {
+        .and_then(|url| {
+            Option::<String>::from(SessionManagerFilter(SessionManagerRoute(&url), "agent"))
+                .map(|agent| (url, AgentId(agent)))
+        }) {
             Some((_, agent)) => {
                 let create = StartRequest::from((
                     payload.prompt,
@@ -204,7 +207,10 @@ fn list(
             agents.push(RemoteAgent {
                 id: agent.id.clone(),
                 name: agent.name.clone(),
-                url: SessionRoute::manager_for_agent("vmux", &agent.id),
+                url: String::from(AgentManagerRoute {
+                    scheme: "vmux",
+                    agent: &agent.id,
+                }),
                 icon: agent.icon.clone().unwrap_or_default(),
             });
         }

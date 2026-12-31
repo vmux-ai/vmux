@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::PageIcon;
+use vmux_api::session::SessionRouteUrl;
+use vmux_api::{PageIcon, VmuxRoute};
 use vmux_contract::launcher::StartInlineTransition;
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_contract::session::event::ChatRetrySession;
@@ -74,9 +75,9 @@ fn retry(
     opens.write(vmux_ecs::PageOpenRequest {
         target: vmux_ecs::PageOpenTarget::Stack(parent.parent()),
         url: if setup_target || setup_views.contains(trigger.event_target()) {
-            Route::Setup.url("vmux")
+            String::from(SessionRouteUrl(&Route::Setup, "vmux"))
         } else {
-            Route::Session(id.clone()).url("vmux")
+            String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux"))
         },
         request_id: None,
     });
@@ -105,13 +106,13 @@ fn static_pages(
         {
             continue;
         }
-        let Some(route) = Route::parse(&task.url) else {
+        let Some(route) = Route::try_from(task.url.as_str()).ok() else {
             continue;
         };
         let (url, title, pool_task) = match &route {
             Route::Manager => (
                 Option::<String>::from(SessionManagerRoute(&task.url))
-                    .unwrap_or_else(|| Route::Manager.url("vmux")),
+                    .unwrap_or_else(|| String::from(SessionRouteUrl(&Route::Manager, "vmux"))),
                 translate("sessions-title"),
                 Some(entity),
             ),
@@ -128,7 +129,7 @@ fn static_pages(
                     .entity(task.stack)
                     .remove::<(EntityTarget<Session>, SetupTarget)>();
                 (
-                    Route::Setup.url("vmux"),
+                    String::from(SessionRouteUrl(&Route::Setup, "vmux")),
                     translate("onboarding-setup"),
                     Some(entity),
                 )
@@ -140,8 +141,12 @@ fn static_pages(
             .ok()
             .map(|transition| transition.webview)
             .filter(|_| {
-                vmux_api::VmuxRoute::parse(&task.url)
-                    .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
+                VmuxRoute::try_from(task.url.as_str())
+                    .ok()
+                    .is_some_and(|route| {
+                        route.as_ref().host_str() == Some("sessions")
+                            && Vec::<&str>::from(&route).get(1).is_none()
+                    })
             });
         commands.trigger(AcquireStaticSurface {
             stack: task.stack,
@@ -262,19 +267,23 @@ fn active_sessions(
             .get(task.stack)
             .ok()
             .filter(|_| {
-                vmux_api::VmuxRoute::parse(&task.url)
-                    .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
+                VmuxRoute::try_from(task.url.as_str())
+                    .ok()
+                    .is_some_and(|route| {
+                        route.as_ref().host_str() == Some("sessions")
+                            && Vec::<&str>::from(&route).get(1).is_none()
+                    })
             })
             .map(|t| t.webview);
         let (url, title) = if open.setup {
             let args = [("agent", TranslationValue::String(&agent.agent_name))];
             (
-                Route::Setup.url("vmux"),
+                String::from(SessionRouteUrl(&Route::Setup, "vmux")),
                 translate_with("onboarding-setup-agent", &args),
             )
         } else {
             (
-                Route::Session(open.id.clone()).url("vmux"),
+                String::from(SessionRouteUrl(&Route::Session(open.id.clone()), "vmux")),
                 agent.session_name.clone(),
             )
         };
@@ -367,8 +376,12 @@ fn cold_sessions(
             .ok()
             .map(|transition| transition.webview)
             .filter(|_| {
-                vmux_api::VmuxRoute::parse(&task.url)
-                    .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
+                VmuxRoute::try_from(task.url.as_str())
+                    .ok()
+                    .is_some_and(|route| {
+                        route.as_ref().host_str() == Some("sessions")
+                            && Vec::<&str>::from(&route).get(1).is_none()
+                    })
             });
         let target_webview = if open.setup {
             transition_webview.or_else(|| {
@@ -467,7 +480,10 @@ mod tests {
         app.world_mut().spawn(PageOpenTask {
             id: nav,
             stack,
-            url: Route::Session(SessionId("s1".into())).url("vmux"),
+            url: String::from(SessionRouteUrl(
+                &Route::Session(SessionId("s1".into())),
+                "vmux",
+            )),
             request_id: None,
         });
 

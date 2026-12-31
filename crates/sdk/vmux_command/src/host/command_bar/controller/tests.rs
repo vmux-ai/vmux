@@ -737,7 +737,7 @@ fn toggling_an_open_command_bar_asks_the_page_to_close_it() {
     EmittedToPage::send(&mut app, "command_bar_open");
 
     assert_eq!(EmittedToPage::targets(&app), vec![layout]);
-    assert!(!EmittedToPage::open_payload(&app).open_id.is_open());
+    assert!(!bool::from(EmittedToPage::open_payload(&app).open_id));
     assert!(!app.world().get::<OverlayOpen>(bar).unwrap().0);
 }
 
@@ -755,7 +755,7 @@ fn opening_with_a_query_keeps_an_open_command_bar_open_and_updates_query() {
 
     assert_eq!(EmittedToPage::targets(&app), vec![layout]);
     let payload = EmittedToPage::open_payload(&app);
-    assert!(payload.open_id.is_open());
+    assert!(bool::from(payload.open_id));
     assert_eq!(payload.url, "Compare laptops");
 }
 
@@ -776,7 +776,7 @@ fn a_surface_opening_under_the_launcher_closes_the_panel_too() {
     app.update();
 
     assert_eq!(EmittedToPage::targets(&app), vec![layout]);
-    assert!(!EmittedToPage::open_payload(&app).open_id.is_open());
+    assert!(!bool::from(EmittedToPage::open_payload(&app).open_id));
     assert!(!app.world().get::<OverlayOpen>(bar).unwrap().0);
 }
 
@@ -800,7 +800,7 @@ fn page_dismiss_request_closes_the_panel() {
     app.world_mut().flush();
 
     assert_eq!(EmittedToPage::targets(&app), vec![layout]);
-    assert!(!EmittedToPage::open_payload(&app).open_id.is_open());
+    assert!(!bool::from(EmittedToPage::open_payload(&app).open_id));
 }
 
 #[test]
@@ -858,7 +858,7 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
     app.update();
     assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
     assert!(app.world().get::<KeyboardOwner>(modal).is_none());
-    assert!(!EmittedToPage::open_payload(&app).open_id.is_open());
+    assert!(!bool::from(EmittedToPage::open_payload(&app).open_id));
     assert!(
         app.world()
             .resource::<Messages<RestoreKeyboardToStack>>()
@@ -927,8 +927,8 @@ fn pending_reveal_is_active_only_with_real_open_id() {
         started_at: None,
         last_retry: None,
     };
-    assert!(!reveal.open_id.is_open());
+    assert!(!bool::from(reveal.open_id));
     reveal.open_id = OpenId(7);
     reveal.started_at = Some(Instant::now());
-    assert!(reveal.open_id.is_open());
+    assert!(bool::from(reveal.open_id));
 }

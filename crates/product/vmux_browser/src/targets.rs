@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::NodeKind;
+use vmux_api::protocol::{NodeId, NodeKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BrowserTargetKind {
@@ -17,7 +17,7 @@ impl TryFrom<&str> for BrowserTarget {
     type Error = ();
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        if let Ok((kind, bits)) = NodeKind::parse_id(value) {
+        if let Ok(NodeId(kind, bits)) = NodeId::try_from(value) {
             let entity = Entity::try_from_bits(bits).ok_or(())?;
             return match kind {
                 NodeKind::Pane => Ok(Self {

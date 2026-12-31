@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::Cursor;
+use vmux_api::session::SessionRouteUrl;
 
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::channel::ChannelSender;
@@ -583,11 +584,13 @@ fn a_native_provider_click_survives_pending_acp_discovery() {
         PageReady,
         vmux_ecs::KeyboardOwner,
         PageMetadata {
-            url: Route::Provider {
-                kind: "acp:codex".into(),
-                sid: "provider-session".into(),
-            }
-            .url("vmux"),
+            url: String::from(SessionRouteUrl(
+                &Route::Provider {
+                    kind: "acp:codex".into(),
+                    sid: "provider-session".into(),
+                },
+                "vmux",
+            )),
             ..Default::default()
         },
     ));
@@ -635,7 +638,10 @@ fn a_native_provider_click_survives_pending_acp_discovery() {
         .clone();
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
+    assert_eq!(
+        pages[0].url,
+        String::from(SessionRouteUrl(&Route::Session(id), "vmux"))
+    );
 }
 
 #[test]
@@ -674,11 +680,13 @@ fn a_waiting_provider_page_resumes_when_its_catalog_result_arrives() {
         PageReady,
         vmux_ecs::KeyboardOwner,
         PageMetadata {
-            url: Route::Provider {
-                kind: "acp:codex".into(),
-                sid: "provider-session".into(),
-            }
-            .url("vmux"),
+            url: String::from(SessionRouteUrl(
+                &Route::Provider {
+                    kind: "acp:codex".into(),
+                    sid: "provider-session".into(),
+                },
+                "vmux",
+            )),
             ..Default::default()
         },
     ));
@@ -712,7 +720,10 @@ fn a_waiting_provider_page_resumes_when_its_catalog_result_arrives() {
         .clone();
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
+    assert_eq!(
+        pages[0].url,
+        String::from(SessionRouteUrl(&Route::Session(id), "vmux"))
+    );
 }
 
 #[test]
@@ -763,11 +774,13 @@ fn provider_waiting_page_retains_catalog_work_without_a_manager() {
             PageReady,
             vmux_ecs::KeyboardOwner,
             PageMetadata {
-                url: Route::Provider {
-                    kind: "acp:codex".into(),
-                    sid: "pending".into(),
-                }
-                .url("vmux"),
+                url: String::from(SessionRouteUrl(
+                    &Route::Provider {
+                        kind: "acp:codex".into(),
+                        sid: "pending".into(),
+                    },
+                    "vmux",
+                )),
                 ..Default::default()
             },
         ))

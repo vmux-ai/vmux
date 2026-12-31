@@ -2,7 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use bevy_input::keyboard::KeyCode;
-use vmux_api::input::{ClaimedKey, KeyModifiers, KeyStroke};
+use vmux_api::input::{ClaimedKey, KeyModifiers, KeyStroke, KeyStrokeKind};
 #[cfg(not(target_os = "ios"))]
 use vmux_ecs::input::NativeKey;
 
@@ -183,7 +183,7 @@ impl TryFrom<&KeyStroke> for KeyCombo {
     type Error = ();
 
     fn try_from(stroke: &KeyStroke) -> Result<Self, Self::Error> {
-        if stroke.is_modifier_key() {
+        if KeyStrokeKind::from(stroke) == KeyStrokeKind::Modifier {
             return Err(());
         }
         let KeyCodeName(key) = KeyCodeName::try_from(stroke.code.as_str())?;

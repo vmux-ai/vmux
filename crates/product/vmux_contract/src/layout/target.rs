@@ -4,7 +4,7 @@ use std::fmt;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::ProcessId;
-use vmux_api::layout::NodeKind;
+use vmux_api::layout::{NodeId, NodeKind};
 use vmux_api::protocol::ResolvedTarget;
 use vmux_api::target::TargetSpec;
 use vmux_ecs::Active;
@@ -69,12 +69,16 @@ impl From<&ResolvedLayoutTarget> for ResolvedTarget {
     fn from(value: &ResolvedLayoutTarget) -> Self {
         Self {
             space_id: value.space_id.clone(),
-            tab_id: value.tab.map(|entity| NodeKind::Tab.id(entity.to_bits())),
+            tab_id: value
+                .tab
+                .map(|entity| NodeId(NodeKind::Tab, entity.to_bits()).to_string()),
             tab_index: value.tab_index,
-            pane_id: value.pane.map(|entity| NodeKind::Pane.id(entity.to_bits())),
+            pane_id: value
+                .pane
+                .map(|entity| NodeId(NodeKind::Pane, entity.to_bits()).to_string()),
             stack_id: value
                 .stack
-                .map(|entity| NodeKind::Stack.id(entity.to_bits())),
+                .map(|entity| NodeId(NodeKind::Stack, entity.to_bits()).to_string()),
             process_id: value.process_id,
         }
     }
@@ -210,7 +214,7 @@ impl TabTargets<'_, '_> {
         if let Some((idx, (entity, _, _))) = tabs
             .iter()
             .enumerate()
-            .find(|(_, (entity, _, _))| NodeKind::Tab.id(entity.to_bits()) == key)
+            .find(|(_, (entity, _, _))| NodeId(NodeKind::Tab, entity.to_bits()).to_string() == key)
         {
             return Ok((idx, *entity));
         }
@@ -298,7 +302,7 @@ impl StackTargets<'_, '_> {
 
     fn matching_stack(&self, pane: Entity, key: &str, pid: Option<ProcessId>) -> Option<Entity> {
         self.pane_stacks(pane).into_iter().find(|&stack| {
-            NodeKind::Stack.id(stack.to_bits()) == key
+            NodeId(NodeKind::Stack, stack.to_bits()).to_string() == key
                 || (pid.is_some() && self.process_id(stack) == pid)
         })
     }
@@ -365,7 +369,7 @@ impl PaneTargets<'_, '_> {
     fn tab_contains_object(&self, tab: Entity, key: &str, stacks: &StackTargets) -> bool {
         let target_pid = key.parse::<ProcessId>().ok();
         self.tab_leaves(tab).into_iter().any(|leaf| {
-            NodeKind::Pane.id(leaf.to_bits()) == key
+            NodeId(NodeKind::Pane, leaf.to_bits()).to_string() == key
                 || stacks.matching_stack(leaf, key, target_pid).is_some()
         })
     }
@@ -387,7 +391,7 @@ impl PaneTargets<'_, '_> {
         };
         let target_pid = key.parse::<ProcessId>().ok();
         for &leaf in leaves {
-            if NodeKind::Pane.id(leaf.to_bits()) == key {
+            if NodeId(NodeKind::Pane, leaf.to_bits()).to_string() == key {
                 return Ok((leaf, None));
             }
             if let Some(stack) = stacks.matching_stack(leaf, key, target_pid) {
@@ -454,7 +458,7 @@ impl LayoutTargets<'_, '_> {
                 ..Default::default()
             });
         }
-        let (tab_idx, tab_entity) = if spec.is_standalone_object() {
+        let (tab_idx, tab_entity) = if bool::from(spec) {
             let key = spec.pane.as_deref().unwrap_or_default();
             self.tabs.resolve_standalone(
                 &ordered,

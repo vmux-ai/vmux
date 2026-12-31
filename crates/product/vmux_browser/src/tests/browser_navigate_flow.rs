@@ -155,7 +155,7 @@ fn browser_navigate_routes_the_url_through_page_open() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::User,
             request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "https://example.com".to_string(),
@@ -186,7 +186,7 @@ fn browser_navigate_auto_spawns_tab_when_pane_is_empty() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::User,
             request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "https://example.com".to_string(),
@@ -324,7 +324,7 @@ fn browser_navigate_targets_specific_pane_when_id_provided() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::User,
             request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "https://example.com".to_string(),
@@ -356,7 +356,7 @@ fn browser_navigate_with_terminal_url_spawns_terminal_in_focused_pane() {
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
 
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
@@ -546,7 +546,7 @@ fn browser_navigate_with_terminal_url_and_target_pane_uses_target() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::User,
             request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://terminal/".to_string(),
@@ -586,7 +586,7 @@ fn browser_navigate_with_unknown_vmux_url_errors() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::User,
             request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://nonsense/".to_string(),
@@ -702,7 +702,7 @@ fn browser_navigate_with_claude_url_does_not_spawn_standalone_browser() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::User,
             request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://sessions/claude/cli/".into(),
@@ -735,7 +735,7 @@ fn browser_navigate_with_codex_url_does_not_spawn_standalone_browser() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::User,
             request: AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {
                 url: "vmux://sessions/codex/cli/".into(),

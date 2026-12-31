@@ -168,7 +168,9 @@ fn focus_pane(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Ok((kind, bits)) = crate::protocol::NodeKind::parse_id(&request.pane) else {
+        let Ok(crate::protocol::NodeId(kind, bits)) =
+            crate::protocol::NodeId::try_from(request.pane.as_str())
+        else {
             continue;
         };
         if kind != crate::protocol::NodeKind::Pane {
@@ -244,15 +246,18 @@ fn update(
         let mut snapshot = request.payload.layout.clone();
         if matches!(request.origin, CommandOrigin::Agent { .. }) {
             snapshot.focused = Focus {
-                tab: focus
-                    .tab
-                    .map(|entity| crate::protocol::NodeKind::Tab.id(entity.to_bits())),
-                pane: focus
-                    .pane
-                    .map(|entity| crate::protocol::NodeKind::Pane.id(entity.to_bits())),
-                stack: focus
-                    .stack
-                    .map(|entity| crate::protocol::NodeKind::Stack.id(entity.to_bits())),
+                tab: focus.tab.map(|entity| {
+                    crate::protocol::NodeId(crate::protocol::NodeKind::Tab, entity.to_bits())
+                        .to_string()
+                }),
+                pane: focus.pane.map(|entity| {
+                    crate::protocol::NodeId(crate::protocol::NodeKind::Pane, entity.to_bits())
+                        .to_string()
+                }),
+                stack: focus.stack.map(|entity| {
+                    crate::protocol::NodeId(crate::protocol::NodeKind::Stack, entity.to_bits())
+                        .to_string()
+                }),
             };
             if let Some(tab) = snapshot.focused.tab.as_deref() {
                 for item in &mut snapshot.tabs {

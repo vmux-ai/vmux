@@ -1,6 +1,7 @@
 use super::super::*;
 use crate::protocol::{LayoutNode, SplitDirection, Stack as StackDto};
 use bevy_ecs::prelude::{ChildOf, Children, Entity};
+use vmux_api::layout::NodeId;
 use vmux_cef::prelude::HostWindow;
 
 use crate::pane::{PaneBundle, PaneSplitBundle, PaneSplitDirection};
@@ -84,13 +85,13 @@ fn reversing_existing_ancestor_order_detaches_retained_nodes_before_reparenting(
         .insert(ChildOf(inner));
     let mut snapshot = fixture.intent();
     snapshot.tabs[0].root = ApplyHarness::split(
-        Some(&NodeKind::Split.id(inner.to_bits())),
+        Some(&NodeId(NodeKind::Split, inner.to_bits()).to_string()),
         vec![ApplyHarness::split(
-            Some(&NodeKind::Split.id(outer.to_bits())),
+            Some(&NodeId(NodeKind::Split, outer.to_bits()).to_string()),
             vec![ApplyHarness::pane(
-                Some(&NodeKind::Pane.id(fixture.pane.to_bits())),
+                Some(&NodeId(NodeKind::Pane, fixture.pane.to_bits()).to_string()),
                 vec![StackDto {
-                    id: Some(NodeKind::Stack.id(fixture.stack.to_bits())),
+                    id: Some(NodeId(NodeKind::Stack, fixture.stack.to_bits()).to_string()),
                     ..Default::default()
                 }],
             )],
@@ -146,9 +147,9 @@ fn a_new_pane_receives_its_requested_weight_and_zoom_without_losing_existing_con
                 }],
             },
             ApplyHarness::pane(
-                Some(&NodeKind::Pane.id(fixture.pane.to_bits())),
+                Some(&NodeId(NodeKind::Pane, fixture.pane.to_bits()).to_string()),
                 vec![StackDto {
-                    id: Some(NodeKind::Stack.id(fixture.stack.to_bits())),
+                    id: Some(NodeId(NodeKind::Stack, fixture.stack.to_bits()).to_string()),
                     ..Default::default()
                 }],
             ),
@@ -225,18 +226,21 @@ fn response_reports_requested_tab_order_from_canonical_siblings() {
     snapshot.tabs.insert(
         0,
         proto::Tab {
-            id: Some(NodeKind::Tab.id(second.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, second.to_bits()).to_string()),
             name: "Second".into(),
             is_active: false,
-            root: ApplyHarness::pane(Some(&NodeKind::Pane.id(leaf.to_bits())), vec![]),
+            root: ApplyHarness::pane(
+                Some(&NodeId(NodeKind::Pane, leaf.to_bits()).to_string()),
+                vec![],
+            ),
         },
     );
     fixture.submit([1; 16], snapshot);
     fixture.app.update();
     let response = fixture.response([1; 16]).unwrap();
     let expected = vec![
-        Some(NodeKind::Tab.id(second.to_bits())),
-        Some(NodeKind::Tab.id(fixture.tab.to_bits())),
+        Some(NodeId(NodeKind::Tab, second.to_bits()).to_string()),
+        Some(NodeId(NodeKind::Tab, fixture.tab.to_bits()).to_string()),
     ];
     assert_eq!(
         response
@@ -262,8 +266,10 @@ fn an_unsettled_page_without_a_capture_source_refuses_closure() {
         .spawn((UnsavedText("unsaved bytes".into()), ChildOf(surface)))
         .id();
     let mut snapshot = fixture.intent();
-    snapshot.tabs[0].root =
-        ApplyHarness::pane(Some(&NodeKind::Pane.id(fixture.pane.to_bits())), vec![]);
+    snapshot.tabs[0].root = ApplyHarness::pane(
+        Some(&NodeId(NodeKind::Pane, fixture.pane.to_bits()).to_string()),
+        vec![],
+    );
     fixture.submit([1; 16], snapshot);
     fixture.app.update();
     assert!(fixture.response([1; 16]).is_err());
@@ -420,10 +426,13 @@ fn multiple_active_spaces_use_the_canonical_focused_owner() {
     let snapshot = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "Selected".into(),
             is_active: false,
-            root: ApplyHarness::pane(Some(&NodeKind::Pane.id(leaf.to_bits())), vec![]),
+            root: ApplyHarness::pane(
+                Some(&NodeId(NodeKind::Pane, leaf.to_bits()).to_string()),
+                vec![],
+            ),
         }],
         focused: Default::default(),
     };
@@ -473,13 +482,13 @@ fn coupled_split_direction_and_weight_commit_to_the_same_render_node() {
     snapshot.tabs[0].root = ApplyHarness::split(
         None,
         vec![LayoutNode::Split {
-            id: Some(NodeKind::Split.id(nested.to_bits())),
+            id: Some(NodeId(NodeKind::Split, nested.to_bits()).to_string()),
             direction: SplitDirection::Column,
             flex_weights: vec![1.0],
             children: vec![ApplyHarness::pane(
-                Some(&NodeKind::Pane.id(fixture.pane.to_bits())),
+                Some(&NodeId(NodeKind::Pane, fixture.pane.to_bits()).to_string()),
                 vec![StackDto {
-                    id: Some(NodeKind::Stack.id(fixture.stack.to_bits())),
+                    id: Some(NodeId(NodeKind::Stack, fixture.stack.to_bits()).to_string()),
                     ..Default::default()
                 }],
             )],

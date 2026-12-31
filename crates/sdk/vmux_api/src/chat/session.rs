@@ -12,22 +12,22 @@ pub enum ChatItem {
         context: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<ChatAttachment>,
-        #[serde(default, skip_serializing_if = "ChatItem::is_zero")]
+        #[serde(default, skip_serializing_if = "ChatItem::IS_ZERO")]
         created_at_ms: u64,
     },
     Turn(ChatTurn),
 }
 
 impl ChatItem {
-    fn is_zero(value: &u64) -> bool {
-        *value == 0
-    }
+    const IS_ZERO: fn(&u64) -> bool = |value| *value == 0;
+}
 
-    pub fn identity_keys(&self) -> Vec<String> {
-        match self {
-            Self::User { event_id, .. } if !event_id.is_empty() => vec![event_id.clone()],
-            Self::Turn(turn) => {
-                let mut ids = Vec::new();
+impl From<&ChatItem> for Vec<String> {
+    fn from(item: &ChatItem) -> Self {
+        match item {
+            ChatItem::User { event_id, .. } if !event_id.is_empty() => vec![event_id.clone()],
+            ChatItem::Turn(turn) => {
+                let mut ids = Self::new();
                 for id in &turn.block_ids {
                     if !id.is_empty() {
                         ids.push(id.clone());
@@ -35,18 +35,26 @@ impl ChatItem {
                 }
                 ids
             }
-            _ => Vec::new(),
+            _ => Self::new(),
         }
     }
+}
 
-    pub fn user(text: impl Into<String>) -> Self {
+impl From<String> for ChatItem {
+    fn from(text: String) -> Self {
         Self::User {
             event_id: String::new(),
-            text: text.into(),
+            text,
             context: None,
             attachments: Vec::new(),
             created_at_ms: 0,
         }
+    }
+}
+
+impl From<&str> for ChatItem {
+    fn from(text: &str) -> Self {
+        Self::from(text.to_string())
     }
 }
 
@@ -68,7 +76,7 @@ pub struct ChatTurn {
     pub running: bool,
     pub duration_secs: Option<u32>,
     pub step_count: u32,
-    #[serde(default, skip_serializing_if = "ChatItem::is_zero")]
+    #[serde(default, skip_serializing_if = "ChatItem::IS_ZERO")]
     pub created_at_ms: u64,
 }
 
@@ -164,42 +172,53 @@ pub enum SlashCommand {
 
 impl SlashCommand {
     pub const DEFAULTS: &'static [Self] = &[Self::Upload, Self::Resume, Self::Mcp];
+}
 
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Upload => "upload",
-            Self::Resume => "resume",
-            Self::Mcp => "connectors",
-            Self::Model => "model",
+impl From<SlashCommand> for &'static str {
+    fn from(command: SlashCommand) -> Self {
+        match command {
+            SlashCommand::Upload => "upload",
+            SlashCommand::Resume => "resume",
+            SlashCommand::Mcp => "connectors",
+            SlashCommand::Model => "model",
         }
     }
+}
 
-    pub fn entries(
-        include_model: bool,
-        mut translate: impl FnMut(&str) -> String,
-    ) -> Vec<SlashCommandEntry> {
-        let mut entries = Vec::with_capacity(Self::DEFAULTS.len() + usize::from(include_model));
-        for &command in Self::DEFAULTS {
+impl AsRef<str> for SlashCommand {
+    fn as_ref(&self) -> &str {
+        <&'static str>::from(*self)
+    }
+}
+
+impl<F> From<(bool, F)> for SlashCommands
+where
+    F: FnMut(&str) -> String,
+{
+    fn from((include_model, mut translate): (bool, F)) -> Self {
+        let mut commands =
+            Vec::with_capacity(SlashCommand::DEFAULTS.len() + usize::from(include_model));
+        for &command in SlashCommand::DEFAULTS {
             let description_key = match command {
-                Self::Upload => "slash-command-upload-description",
-                Self::Resume => "slash-command-resume-description",
-                Self::Mcp => "connectors-command-description",
-                Self::Model => "slash-command-model-description",
+                SlashCommand::Upload => "slash-command-upload-description",
+                SlashCommand::Resume => "slash-command-resume-description",
+                SlashCommand::Mcp => "connectors-command-description",
+                SlashCommand::Model => "slash-command-model-description",
             };
-            entries.push(SlashCommandEntry {
+            commands.push(SlashCommandEntry {
                 command,
                 description: translate(description_key),
-                delegated: matches!(command, Self::Resume | Self::Mcp),
+                delegated: matches!(command, SlashCommand::Resume | SlashCommand::Mcp),
             });
         }
         if include_model {
-            entries.push(SlashCommandEntry {
-                command: Self::Model,
+            commands.push(SlashCommandEntry {
+                command: SlashCommand::Model,
                 description: translate("slash-command-model-description"),
                 delegated: false,
             });
         }
-        entries
+        Self { commands }
     }
 }
 

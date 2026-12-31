@@ -97,7 +97,7 @@ fn prepare_transitions(
         .collect::<HashMap<_, _>>();
     let mut opened_stacks = HashSet::new();
     for (task_entity, task) in &tasks {
-        let Some(route) = Route::parse(&task.url) else {
+        let Some(route) = Route::try_from(task.url.as_str()).ok() else {
             continue;
         };
         if matches!(route, Route::Setup) {
@@ -172,7 +172,7 @@ fn prepare_workspaces(
             .is_some()
     };
     for (task_entity, task) in &tasks {
-        let Some(Route::Session(_)) = Route::parse(&task.url) else {
+        let Some(Route::Session(_)) = Route::try_from(task.url.as_str()).ok() else {
             continue;
         };
         let mut tab_entity = task.stack;
@@ -278,7 +278,7 @@ fn match_session_route(
         {
             continue;
         }
-        let Some(route) = Route::parse(&task.url) else {
+        let Some(route) = Route::try_from(task.url.as_str()).ok() else {
             continue;
         };
         let waiting = settings_empty

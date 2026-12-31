@@ -1,7 +1,8 @@
-#[cfg(host)]
 use std::iter;
 #[cfg(host)]
 use std::marker::PhantomData;
+#[cfg(host)]
+use vmux_api::session::SessionRouteUrl;
 
 use bevy_app::{App, Plugin};
 #[cfg(host)]
@@ -193,14 +194,14 @@ fn project_views(
         if !target.is_added() && !target.is_changed() && !name.is_changed() {
             continue;
         }
-        let url = crate::Route::Session(id.clone()).url("vmux");
+        let url = String::from(SessionRouteUrl(&crate::Route::Session(id.clone()), "vmux"));
         for entity in
             iter::once(view).chain(children.into_iter().flat_map(|children| children.iter()))
         {
             let Ok(mut page) = metadata.get_mut(entity) else {
                 continue;
             };
-            if crate::Route::parse(&page.url) == Some(crate::Route::Setup) {
+            if crate::Route::try_from(page.url.as_str()).ok() == Some(crate::Route::Setup) {
                 continue;
             }
             page.title = name.as_str().to_string();
@@ -283,7 +284,7 @@ mod tests {
             .spawn((
                 EntityTarget::<Session>::new(session),
                 PageMetadata {
-                    url: crate::Route::Setup.url("vmux"),
+                    url: String::from(SessionRouteUrl(&crate::Route::Setup, "vmux")),
                     title: "Setup Agent".into(),
                     ..Default::default()
                 },
@@ -294,7 +295,7 @@ mod tests {
             .spawn((
                 ChildOf(stack),
                 PageMetadata {
-                    url: crate::Route::Setup.url("vmux"),
+                    url: String::from(SessionRouteUrl(&crate::Route::Setup, "vmux")),
                     title: "Setup Agent".into(),
                     ..Default::default()
                 },

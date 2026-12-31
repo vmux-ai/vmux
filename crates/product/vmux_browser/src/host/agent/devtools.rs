@@ -75,10 +75,10 @@ fn route_network_requests(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser network_requests target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -136,10 +136,10 @@ fn route_evaluate(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser evaluate target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };

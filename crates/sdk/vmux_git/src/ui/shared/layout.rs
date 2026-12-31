@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::event::{DiffLine, GitDiffRow, GitDiffViewport};
 
@@ -33,21 +34,22 @@ impl
             let file_path = match row {
                 GitDiffRow::Line(index) => lines
                     .get(*index as usize)
-                    .and_then(DiffLine::file_path)
+                    .and_then(Option::<&str>::from)
                     .map(str::to_string),
                 GitDiffRow::Gap { .. } => None,
             };
             if let Some(file_path) = file_path {
                 let fingerprint = fingerprints.0.get(&file_path).copied();
                 let mut section = DiffSection::from((Some(file_path), fingerprint));
-                section.source_start = row.start();
-                section.source_end = row.end();
+                let range = Range::from(*row);
+                section.source_start = range.start;
+                section.source_end = range.end;
                 grouped.push(section);
                 continue;
             }
             if grouped.is_empty() {
                 let mut section = DiffSection::from((None, None));
-                section.source_start = row.start();
+                section.source_start = Range::from(*row).start;
                 grouped.push(section);
             }
             if let Some(section) = grouped.last_mut() {
@@ -314,7 +316,7 @@ impl Extend<(GitDiffRow, bool)> for DiffSection {
             self.rows.push(row);
             self.row_offsets
                 .push(base + f64::from(DiffRowHeight(row, hunk_control)));
-            self.source_end = self.source_end.max(row.end());
+            self.source_end = self.source_end.max(Range::from(row).end);
         }
     }
 }

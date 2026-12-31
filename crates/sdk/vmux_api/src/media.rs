@@ -6,19 +6,28 @@ pub enum MediaKind {
     Pdf,
 }
 
-impl MediaKind {
-    pub fn from_path(path: &str) -> Option<Self> {
-        Some(match String::from(PathExtension(path)).as_str() {
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico" | "svg" => Self::Image,
-            "mp4" | "m4v" | "mov" | "webm" | "ogv" => Self::Video,
-            "mp3" | "m4a" | "aac" | "wav" | "flac" | "ogg" | "opus" => Self::Audio,
-            "pdf" => Self::Pdf,
-            _ => return None,
-        })
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MediaPath<'a>(pub &'a str);
 
-    pub fn mime(path: &str) -> Option<&'static str> {
-        Some(match String::from(PathExtension(path)).as_str() {
+impl TryFrom<&str> for MediaKind {
+    type Error = ();
+
+    fn try_from(path: &str) -> Result<Self, Self::Error> {
+        match String::from(PathExtension(path)).as_str() {
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico" | "svg" => {
+                Ok(Self::Image)
+            }
+            "mp4" | "m4v" | "mov" | "webm" | "ogv" => Ok(Self::Video),
+            "mp3" | "m4a" | "aac" | "wav" | "flac" | "ogg" | "opus" => Ok(Self::Audio),
+            "pdf" => Ok(Self::Pdf),
+            _ => Err(()),
+        }
+    }
+}
+
+impl From<MediaPath<'_>> for Option<&'static str> {
+    fn from(path: MediaPath<'_>) -> Self {
+        Some(match String::from(PathExtension(path.0)).as_str() {
             "png" => "image/png",
             "jpg" | "jpeg" => "image/jpeg",
             "gif" => "image/gif",
@@ -39,19 +48,28 @@ impl MediaKind {
             _ => return None,
         })
     }
+}
 
-    pub fn image_mime(path: &str) -> Option<&'static str> {
-        match Self::from_path(path) {
-            Some(Self::Image) => Self::mime(path),
-            _ => None,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TypedMediaPath<'a>(pub MediaKind, pub &'a str);
+
+impl From<TypedMediaPath<'_>> for Option<&'static str> {
+    fn from(input: TypedMediaPath<'_>) -> Self {
+        let TypedMediaPath(kind, path) = input;
+        if MediaKind::try_from(path).ok() == Some(kind) {
+            Self::from(MediaPath(path))
+        } else {
+            None
         }
     }
+}
 
-    pub fn attachment_mime(path: &str) -> &'static str {
-        if let Some(mime) = Self::mime(path) {
+impl From<MediaPath<'_>> for &'static str {
+    fn from(path: MediaPath<'_>) -> Self {
+        if let Some(mime) = Option::<Self>::from(path) {
             return mime;
         }
-        match String::from(PathExtension(path)).as_str() {
+        match String::from(PathExtension(path.0)).as_str() {
             "tif" | "tiff" => "image/tiff",
             "heic" | "heif" => "image/heic",
             "json" => "application/json",
@@ -106,50 +124,65 @@ mod tests {
 
     #[test]
     fn classifies_each_kind() {
-        assert_eq!(MediaKind::from_path("/a/b/c.PNG"), Some(MediaKind::Image));
-        assert_eq!(MediaKind::from_path("x.svg"), Some(MediaKind::Image));
-        assert_eq!(MediaKind::from_path("clip.mp4"), Some(MediaKind::Video));
-        assert_eq!(MediaKind::from_path("v.MOV"), Some(MediaKind::Video));
-        assert_eq!(MediaKind::from_path("song.flac"), Some(MediaKind::Audio));
-        assert_eq!(MediaKind::from_path("doc.pdf"), Some(MediaKind::Pdf));
-        assert_eq!(MediaKind::from_path("main.rs"), None);
-        assert_eq!(MediaKind::from_path("no_ext"), None);
+        assert_eq!(
+            MediaKind::try_from("/a/b/c.PNG").ok(),
+            Some(MediaKind::Image)
+        );
+        assert_eq!(MediaKind::try_from("x.svg").ok(), Some(MediaKind::Image));
+        assert_eq!(MediaKind::try_from("clip.mp4").ok(), Some(MediaKind::Video));
+        assert_eq!(MediaKind::try_from("v.MOV").ok(), Some(MediaKind::Video));
+        assert_eq!(
+            MediaKind::try_from("song.flac").ok(),
+            Some(MediaKind::Audio)
+        );
+        assert_eq!(MediaKind::try_from("doc.pdf").ok(), Some(MediaKind::Pdf));
+        assert_eq!(MediaKind::try_from("main.rs").ok(), None);
+        assert_eq!(MediaKind::try_from("no_ext").ok(), None);
     }
 
     #[test]
     fn mime_matches_kind() {
-        assert_eq!(MediaKind::mime("a.webp"), Some("image/webp"));
-        assert_eq!(MediaKind::mime("a.mp4"), Some("video/mp4"));
-        assert_eq!(MediaKind::mime("a.mp3"), Some("audio/mpeg"));
-        assert_eq!(MediaKind::mime("a.pdf"), Some("application/pdf"));
-        assert_eq!(MediaKind::mime("a.rs"), None);
+        assert_eq!(
+            Option::<&str>::from(MediaPath("a.webp")),
+            Some("image/webp")
+        );
+        assert_eq!(Option::<&str>::from(MediaPath("a.mp4")), Some("video/mp4"));
+        assert_eq!(Option::<&str>::from(MediaPath("a.mp3")), Some("audio/mpeg"));
+        assert_eq!(
+            Option::<&str>::from(MediaPath("a.pdf")),
+            Some("application/pdf")
+        );
+        assert_eq!(Option::<&str>::from(MediaPath("a.rs")), None);
     }
 
     #[test]
     fn image_mime_excludes_non_images() {
-        assert_eq!(MediaKind::image_mime("a.png"), Some("image/png"));
-        assert_eq!(MediaKind::image_mime("a.mp4"), None);
-        assert_eq!(MediaKind::image_mime("a.pdf"), None);
+        assert_eq!(
+            Option::<&str>::from(TypedMediaPath(MediaKind::Image, "a.png")),
+            Some("image/png")
+        );
+        assert_eq!(
+            Option::<&str>::from(TypedMediaPath(MediaKind::Image, "a.mp4")),
+            None
+        );
+        assert_eq!(
+            Option::<&str>::from(TypedMediaPath(MediaKind::Image, "a.pdf")),
+            None
+        );
     }
 
     #[test]
     fn attachment_mime_covers_media_documents_and_source_fallbacks() {
-        assert_eq!(MediaKind::attachment_mime("photo.PNG"), "image/png");
-        assert_eq!(MediaKind::attachment_mime("shot.heic"), "image/heic");
-        assert_eq!(MediaKind::attachment_mime("shot.heif"), "image/heic");
-        assert_eq!(MediaKind::attachment_mime("scan.tiff"), "image/tiff");
+        assert_eq!(<&str>::from(MediaPath("photo.PNG")), "image/png");
+        assert_eq!(<&str>::from(MediaPath("shot.heic")), "image/heic");
+        assert_eq!(<&str>::from(MediaPath("shot.heif")), "image/heic");
+        assert_eq!(<&str>::from(MediaPath("scan.tiff")), "image/tiff");
+        assert_eq!(<&str>::from(MediaPath("README.markdown")), "text/markdown");
+        assert_eq!(<&str>::from(MediaPath("lib.rs")), "text/plain");
+        assert_eq!(<&str>::from(MediaPath("data.json")), "application/json");
+        assert_eq!(<&str>::from(MediaPath("archive.tar")), "application/x-tar");
         assert_eq!(
-            MediaKind::attachment_mime("README.markdown"),
-            "text/markdown"
-        );
-        assert_eq!(MediaKind::attachment_mime("lib.rs"), "text/plain");
-        assert_eq!(MediaKind::attachment_mime("data.json"), "application/json");
-        assert_eq!(
-            MediaKind::attachment_mime("archive.tar"),
-            "application/x-tar"
-        );
-        assert_eq!(
-            MediaKind::attachment_mime("blob.unknown"),
+            <&str>::from(MediaPath("blob.unknown")),
             "application/octet-stream"
         );
     }

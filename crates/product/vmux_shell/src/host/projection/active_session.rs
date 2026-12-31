@@ -5,7 +5,7 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::system::Commands;
 #[cfg(test)]
 use bevy_ecs::system::SystemParam;
-use vmux_api::{RoutePattern, VmuxRoute};
+use vmux_api::{RouteMatch, RoutePattern, VmuxRoute};
 use vmux_contract::event::team::TeamUiState;
 use vmux_contract::page::ActiveTaskProjection;
 use vmux_contract::team::TeamProjection;
@@ -130,10 +130,15 @@ impl TryFrom<(&PaneTreeState, &TabBoundaryState, &TeamUiState)> for ActiveSessio
                 team.members.iter().find(|member| {
                     !member.is_user
                         && member.id == agent_id
-                        && VmuxRoute::parse(&page.url).is_some()
-                        && VmuxRoute::parse(&member.url).is_some()
-                        && (RoutePattern::new(&page.url, true).matches(&member.url)
-                            || RoutePattern::new(&member.url, true).matches(&page.url))
+                        && VmuxRoute::try_from(page.url.as_str()).is_ok()
+                        && VmuxRoute::try_from(member.url.as_str()).is_ok()
+                        && (bool::from(RouteMatch(
+                            RoutePattern::from((page.url.as_str(), true)),
+                            &member.url,
+                        )) || bool::from(RouteMatch(
+                            RoutePattern::from((member.url.as_str(), true)),
+                            &page.url,
+                        )))
                 })
             })
             .or_else(|| {

@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use vmux_api::session::{SessionManagerFilter, SessionManagerRoute};
 use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::composer::ComposerButton;
 use vmux_ui::components::composer_bar::{ComposerChip, ComposerChipVisual};
@@ -22,8 +23,12 @@ pub(super) fn Onboarding() -> Element {
         .state
         .read()
         .clone();
-    let requested = try_consume_context::<vmux_ecs::PageMetadata>()
-        .and_then(|metadata| crate::route::SessionManagerRoute(&metadata.url).filter("agent"));
+    let requested = try_consume_context::<vmux_ecs::PageMetadata>().and_then(|metadata| {
+        Option::<String>::from(SessionManagerFilter(
+            SessionManagerRoute(&metadata.url),
+            "agent",
+        ))
+    });
     let mut entered = use_signal(|| false);
     use_effect(use_reactive!(|state, requested| {
         if entered() || state.starting {

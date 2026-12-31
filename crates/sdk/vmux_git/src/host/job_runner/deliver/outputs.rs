@@ -3,6 +3,7 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_api::git::GitDiffAppendCheck;
 
 use crate::event::{DiffNextRequest, GitDiffViewport};
 use crate::state::{
@@ -204,7 +205,7 @@ fn diff(
                 .snapshot
                 .diff_viewport
                 .as_ref()
-                .is_some_and(|current| current.can_append(&event))
+                .is_some_and(|current| bool::from(GitDiffAppendCheck(current, &event)))
             {
                 let snapshot = &mut view.bypass_change_detection().snapshot;
                 let append = DiffAppend::try_from((&mut *snapshot, event, revealed.0.as_slice()))

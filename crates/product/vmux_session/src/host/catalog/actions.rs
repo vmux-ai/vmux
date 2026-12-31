@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use vmux_api::session::SessionRouteUrl;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -73,7 +74,7 @@ fn open(
     if let Some(session_id) = sessions.iter().find(|session| session.0 == *requested) {
         opens.write(PageOpenRequest {
             target: PageOpenTarget::Stack(parent.parent()),
-            url: Route::Session(session_id.clone()).url("vmux"),
+            url: String::from(SessionRouteUrl(&Route::Session(session_id.clone()), "vmux")),
             request_id: None,
         });
         return;
@@ -211,7 +212,7 @@ fn sync_manager_views(
             .map(ChildOf::parent)
             .filter(|parent| containers.contains(*parent));
         let container = stack.and_then(|stack| containers.get(stack).ok());
-        let route = container.and_then(|(_, meta, _)| Route::parse(&meta.url));
+        let route = container.and_then(|(_, meta, _)| Route::try_from(meta.url.as_str()).ok());
         let target_manager = matches!(route.as_ref(), Some(Route::Manager));
         let transitioning = container
             .and_then(|(_, _, children)| children)
@@ -226,8 +227,11 @@ fn sync_manager_views(
             }
             continue;
         }
-        let manager_route =
-            target_manager && matches!(Route::parse(&page.url), Some(Route::Manager));
+        let manager_route = target_manager
+            && matches!(
+                Route::try_from(page.url.as_str()).ok(),
+                Some(Route::Manager)
+            );
         if let Some(stack) = stack {
             commands.trigger(SyncManagerFallback {
                 stack,
@@ -296,7 +300,7 @@ fn rename(
     let allowed = is_manager
         || (is_chat
             && page.is_some_and(
-                |p| matches!(Route::parse(&p.url), Some(Route::Session(s)) if s == *id),
+                |p| matches!(Route::try_from(p.url.as_str()).ok(), Some(Route::Session(s)) if s == *id),
             ))
         || scope.is_some_and(|s| !cwd.0.as_os_str().is_empty() && cwd.0.starts_with(&s.0));
     if !allowed {
@@ -356,7 +360,7 @@ fn update_description(
     let allowed = is_manager
         || (is_chat
             && page.is_some_and(
-                |p| matches!(Route::parse(&p.url), Some(Route::Session(s)) if s == *id),
+                |p| matches!(Route::try_from(p.url.as_str()).ok(), Some(Route::Session(s)) if s == *id),
             ))
         || scope.is_some_and(|s| !cwd.0.as_os_str().is_empty() && cwd.0.starts_with(&s.0));
     if !allowed {
@@ -419,7 +423,7 @@ fn ready(
             cache: cache.as_mut().map(|c| c.bypass_change_detection()),
         });
         commands.entity(target).insert(SessionDetailView);
-        let plan = match Route::parse(&page.url) {
+        let plan = match Route::try_from(page.url.as_str()).ok() {
             Some(Route::Session(id)) => plans
                 .iter()
                 .find_map(|(sid, plan)| (*sid == id).then(|| plan.0.clone())),

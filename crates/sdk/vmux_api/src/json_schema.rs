@@ -79,24 +79,35 @@ impl Serialize for JsonSchema {
     }
 }
 
-impl JsonSchema {
-    pub fn object() -> Self {
+impl From<JsonSchemaType> for JsonSchema {
+    fn from(schema_type: JsonSchemaType) -> Self {
         Self {
-            schema_type: Present(Some(JsonSchemaType::Object)),
+            schema_type: Present(Some(schema_type)),
             ..Self::default()
         }
     }
+}
 
-    pub fn set_property_description(&mut self, name: &str, description: impl Into<String>) {
-        if let Some(property) = self.properties.get_mut(name) {
-            property.description = Some(description.into());
+impl From<(JsonSchema, &str, String)> for JsonSchema {
+    fn from((mut schema, name, description): (JsonSchema, &str, String)) -> Self {
+        if let Some(property) = schema.properties.get_mut(name) {
+            property.description = Some(description);
         }
+        schema
     }
+}
 
-    pub fn validate_value(&self, value: &Value) -> Result<(), JsonSchemaError> {
-        <()>::try_from(ValueValidation {
-            root: self,
-            schema: self,
+#[derive(Clone, Copy, Debug)]
+pub struct JsonSchemaValueCheck<'a>(pub &'a JsonSchema, pub &'a Value);
+
+impl TryFrom<JsonSchemaValueCheck<'_>> for () {
+    type Error = JsonSchemaError;
+
+    fn try_from(input: JsonSchemaValueCheck<'_>) -> Result<Self, Self::Error> {
+        let JsonSchemaValueCheck(schema, value) = input;
+        Self::try_from(ValueValidation {
+            root: schema,
+            schema,
             value,
             active_refs: &mut Vec::new(),
             depth: 0,
@@ -226,23 +237,29 @@ mod tests {
         }))
         .unwrap();
 
-        assert!(schema.validate_value(&serde_json::json!({})).is_ok());
+        assert!(<()>::try_from(JsonSchemaValueCheck(&schema, &serde_json::json!({}))).is_ok());
         assert!(
-            schema
-                .validate_value(&serde_json::json!({"url": "https://vmux.ai"}))
-                .is_ok()
+            <()>::try_from(JsonSchemaValueCheck(
+                &schema,
+                &serde_json::json!({"url": "https://vmux.ai"}),
+            ))
+            .is_ok()
         );
         assert!(
-            schema
-                .validate_value(&serde_json::json!({"url": 42}))
-                .is_err()
+            <()>::try_from(JsonSchemaValueCheck(
+                &schema,
+                &serde_json::json!({"url": 42})
+            ))
+            .is_err()
         );
         assert!(
-            schema
-                .validate_value(&serde_json::json!({"other": true}))
-                .is_err()
+            <()>::try_from(JsonSchemaValueCheck(
+                &schema,
+                &serde_json::json!({"other": true}),
+            ))
+            .is_err()
         );
-        assert!(schema.validate_value(&Value::Null).is_err());
+        assert!(<()>::try_from(JsonSchemaValueCheck(&schema, &Value::Null)).is_err());
     }
 
     #[test]
@@ -274,7 +291,7 @@ mod tests {
             ]
         }))
         .unwrap();
-        assert!(schema.validate_value(&serde_json::json!("hello")).is_ok());
+        assert!(<()>::try_from(JsonSchemaValueCheck(&schema, &serde_json::json!("hello"))).is_ok());
         let serialized = Value::from(&schema);
         assert!(serialized.get("anyOf").is_some());
         assert!(serialized.get("oneOf").is_none());
