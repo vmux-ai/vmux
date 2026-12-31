@@ -231,7 +231,7 @@ vmux_history = { version = "=0.0.35", path = "../vmux_history", default-features
 vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", optional = true }
 vmux_input = { version = "=0.0.35", path = "../../sdk/vmux_input", optional = true }
 vmux_inspect = { version = "=0.0.35", path = "../../sdk/vmux_inspect", optional = true }
-vmux_inspector = { version = "=0.0.35", path = "../vmux_inspector", default-features = false, optional = true }
+vmux_inspector = { version = "=0.0.35", path = "../../sdk/vmux_inspector", default-features = false, optional = true }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
 vmux_knowledge = { version = "=0.0.35", path = "../vmux_knowledge", default-features = false, optional = true }
 vmux_layout = { version = "=0.0.35", path = "../../sdk/vmux_layout", optional = true }
