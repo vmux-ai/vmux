@@ -16,7 +16,7 @@ use vmux_job::{
 use vmux_test::Driver;
 
 use super::TaskOwner;
-use super::store::{SyncDb, SyncTx};
+use super::store::{PendingRecord, SyncDb, SyncTx};
 use crate::sync::{Checkpoint, Origin};
 
 pub(super) struct SettlementJobsPlugin;
@@ -90,18 +90,20 @@ fn submit_acknowledge(
             Lane::Short,
             move |_| {
                 let result = (|| -> Result<Checkpoint, String> {
-                    let mut db = SyncDb(
+                    let mut db = SyncDb::try_from(
                         Connection::open(job.data.join("accounts.sqlite"))
                             .map_err(|error| error.to_string())?,
-                    );
-                    db.ensure_schema()?;
+                    )?;
                     let transaction =
                         db.0.transaction_with_behavior(TransactionBehavior::Immediate)
                             .map_err(|error| error.to_string())?;
-                    let tx = SyncTx(&transaction);
-                    let pending = tx
-                        .entry(&job.origin, job.receipt.operation_id)?
-                        .ok_or("outbound operation disappeared")?;
+                    let pending = PendingRecord::try_from((
+                        SyncTx(&transaction),
+                        &job.origin,
+                        job.receipt.operation_id,
+                    ))?
+                    .0
+                    .ok_or("outbound operation disappeared")?;
                     if pending.profile_id != job.receipt.entity_id
                         || pending
                             .base_revision
@@ -199,18 +201,20 @@ fn submit_save_conflict(
             Lane::Short,
             move |_| {
                 let result = (|| -> Result<(), String> {
-                    let mut db = SyncDb(
+                    let mut db = SyncDb::try_from(
                         Connection::open(job.data.join("accounts.sqlite"))
                             .map_err(|error| error.to_string())?,
-                    );
-                    db.ensure_schema()?;
+                    )?;
                     let transaction =
                         db.0.transaction_with_behavior(TransactionBehavior::Immediate)
                             .map_err(|error| error.to_string())?;
-                    let tx = SyncTx(&transaction);
-                    let mut pending = tx
-                        .entry(&job.origin, job.operation)?
-                        .ok_or("outbound operation disappeared")?;
+                    let mut pending = PendingRecord::try_from((
+                        SyncTx(&transaction),
+                        &job.origin,
+                        job.operation,
+                    ))?
+                    .0
+                    .ok_or("outbound operation disappeared")?;
                     pending.conflict = job.current;
                     pending.conflicted = true;
                     let value =

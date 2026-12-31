@@ -47,7 +47,7 @@ impl PointerHost {
         let send_host = Rc::clone(self);
         let listen_host = Rc::clone(self);
         let measure_host = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| {
                 send_host.events.borrow_mut().push(id.to_string());
                 if id == DocumentPointerInput::id() {

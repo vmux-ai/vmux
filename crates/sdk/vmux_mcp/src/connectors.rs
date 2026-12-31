@@ -196,7 +196,9 @@ pub(crate) fn Setup(id: String, state: McpServersUiState) -> Element {
                             if connected || server.is_none() {
                                 div { class: "px-3 py-3",
                                     Button { size: ButtonSize::Sm, variant: ButtonVariant::Ghost,
-                                        onclick: move |_| PageNavigation::replace(format!("{}{}", VmuxRoute::TOOLS_ROOT, CONNECTORS_ROUTE)),
+                                        onclick: move |_| {
+                                            let () = PageNavigation::from(format!("{}{}", VmuxRoute::TOOLS_ROOT, CONNECTORS_ROUTE)).into();
+                                        },
                                         {translate("connectors-manage")}
                                     }
                                 }

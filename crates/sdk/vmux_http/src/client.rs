@@ -72,25 +72,31 @@ pub struct Client {
     tls: Arc<rustls::ClientConfig>,
 }
 
-impl Client {
-    pub fn new(config: ClientConfig) -> Result<Self, HttpClientError> {
+impl TryFrom<ClientConfig> for Client {
+    type Error = HttpClientError;
+
+    fn try_from(config: ClientConfig) -> Result<Self, Self::Error> {
         let tls = Arc::try_from(TlsStore(&config.extra_root_certs_der))?;
         Ok(Self { config, tls })
     }
+}
 
-    pub fn send(&self, request: ClientRequest) -> Result<ClientResponse, HttpClientError> {
+impl TryFrom<(&Client, ClientRequest)> for ClientResponse {
+    type Error = HttpClientError;
+
+    fn try_from((client, request): (&Client, ClientRequest)) -> Result<Self, Self::Error> {
         let mut current_method = request.method;
         let mut current_url = request.url;
         let mut current_headers = request.headers;
         let mut current_body = request.body;
         let mut history: Vec<Url> = Vec::new();
         loop {
-            if self.config.https_only && current_url.scheme() != "https" {
+            if client.config.https_only && current_url.scheme() != "https" {
                 return Err(HttpClientError::HttpsRequired);
             }
-            let response = ClientResponse::try_from(ClientWire {
-                config: &self.config,
-                tls: &self.tls,
+            let response = Self::try_from(ClientWire {
+                config: &client.config,
+                tls: &client.tls,
                 method: &current_method,
                 url: &current_url,
                 headers: &current_headers,
@@ -118,7 +124,7 @@ impl Client {
                 .join(location)
                 .map_err(|error| HttpClientError::InvalidRedirectLocation(error.to_string()))?;
             history.push(current_url.clone());
-            let follow = match &self.config.redirect {
+            let follow = match &client.config.redirect {
                 RedirectPolicy::None => false,
                 RedirectPolicy::Limit(max) => {
                     if history.len() > *max {
@@ -163,8 +169,8 @@ pub struct ClientRequest {
     pub body: Vec<u8>,
 }
 
-impl ClientRequest {
-    pub fn new(method: Method, url: Url) -> Self {
+impl From<(Method, Url)> for ClientRequest {
+    fn from((method, url): (Method, Url)) -> Self {
         Self {
             method,
             url,
@@ -172,26 +178,36 @@ impl ClientRequest {
             body: Vec::new(),
         }
     }
+}
 
-    pub fn get(url: Url) -> Self {
-        Self::new(Method::GET, url)
+impl From<Url> for ClientRequest {
+    fn from(url: Url) -> Self {
+        Self::from((Method::GET, url))
     }
+}
 
-    pub fn header(mut self, name: HeaderName, value: HeaderValue) -> Self {
-        self.headers.insert(name, value);
-        self
+impl From<(Self, HeaderName, HeaderValue)> for ClientRequest {
+    fn from((mut request, name, value): (Self, HeaderName, HeaderValue)) -> Self {
+        request.headers.insert(name, value);
+        request
     }
+}
 
-    pub fn bearer_auth(self, token: &str) -> Result<Self, HttpClientError> {
+impl TryFrom<(Self, &str)> for ClientRequest {
+    type Error = HttpClientError;
+
+    fn try_from((request, token): (Self, &str)) -> Result<Self, Self::Error> {
         let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
             .map_err(|_| HttpClientError::InvalidBearerAuth)?;
         value.set_sensitive(true);
-        Ok(self.header(header::AUTHORIZATION, value))
+        Ok(Self::from((request, header::AUTHORIZATION, value)))
     }
+}
 
-    pub fn body(mut self, body: Vec<u8>) -> Self {
-        self.body = body;
-        self
+impl From<(Self, Vec<u8>)> for ClientRequest {
+    fn from((mut request, body): (Self, Vec<u8>)) -> Self {
+        request.body = body;
+        request
     }
 }
 
@@ -205,7 +221,7 @@ impl TryFrom<(ClientRequest, &str, &str)> for ClientRequest {
             HeaderValue::from_str(value).map_err(|_| HttpClientError::InvalidHeaderValue {
                 name: name.to_string(),
             })?;
-        Ok(request.header(header_name, header_value))
+        Ok(Self::from((request, header_name, header_value)))
     }
 }
 
@@ -216,12 +232,12 @@ impl<K: AsRef<str>, V: AsRef<str>> From<(ClientRequest, &[(K, V)])> for ClientRe
             serializer.append_pair(key.as_ref(), value.as_ref());
         }
         let body = serializer.finish().into_bytes();
-        request
-            .header(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/x-www-form-urlencoded"),
-            )
-            .body(body)
+        let request = Self::from((
+            request,
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        ));
+        Self::from((request, body))
     }
 }
 
@@ -233,13 +249,15 @@ pub struct ClientResponse {
     pub(in crate::client) body: HttpBodyReader,
 }
 
-impl ClientResponse {
-    pub fn status(&self) -> StatusCode {
-        self.status
-    }
+pub struct BoundedResponse<'a>(pub ClientResponse, pub usize, pub &'a str);
 
-    pub fn read_bounded(self, max_bytes: usize, subject: &str) -> Result<Vec<u8>, HttpClientError> {
-        if self
+impl TryFrom<BoundedResponse<'_>> for Vec<u8> {
+    type Error = HttpClientError;
+
+    fn try_from(
+        BoundedResponse(response, max_bytes, subject): BoundedResponse<'_>,
+    ) -> Result<Self, Self::Error> {
+        if response
             .content_length
             .is_some_and(|length| length > max_bytes as u64)
         {
@@ -248,8 +266,9 @@ impl ClientResponse {
                 max_bytes,
             });
         }
-        let mut bytes = Vec::new();
-        self.take((max_bytes as u64).saturating_add(1))
+        let mut bytes = Self::new();
+        response
+            .take((max_bytes as u64).saturating_add(1))
             .read_to_end(&mut bytes)
             .map_err(|error| HttpClientError::Io(error.to_string()))?;
         if bytes.len() > max_bytes {

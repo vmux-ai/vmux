@@ -30,7 +30,7 @@ pub fn use_presence(open: bool, exit_ms: u32) -> Presence {
                 mounted.set(false);
             } else {
                 exit_task.set(Some(spawn(async move {
-                    Platform::sleep(exit_ms).await;
+                    Platform::Sleep(exit_ms).await;
                     mounted.set(false);
                 })));
             }

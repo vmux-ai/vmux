@@ -9,11 +9,13 @@ use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{Responser, SchemeResponse};
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
-use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
+use vmux_http::client::{
+    BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy,
+};
 use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::{Paths, SessionEnvironment};
-use vmux_ui::favicon::FaviconSource;
+use vmux_ui::favicon::{FaviconHash, FaviconProxyUrl};
 
 const MAX_FAVICON_BYTES: usize = 128 * 1024;
 const MAX_REDIRECTS: usize = 5;
@@ -28,7 +30,7 @@ pub(crate) struct FaviconProxyPlugin;
 impl Plugin for FaviconProxyPlugin {
     fn build(&self, app: &mut App) {
         let (sender, receiver) = ChannelSender::unbounded();
-        let client = Client::new(ClientConfig {
+        let client = Client::try_from(ClientConfig {
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(5),
             user_agent: Some(concat!("Vmux/", env!("CARGO_PKG_VERSION")).into()),
@@ -144,7 +146,8 @@ impl TryFrom<&str> for FaviconProxyRequest {
         }
         let path = parsed.path().trim_start_matches('/');
         if let Some(encoded) = path.strip_prefix("url/") {
-            let decoded = FaviconSource::parse_proxy_url(encoded)
+            let decoded = String::try_from(FaviconProxyUrl(encoded))
+                .ok()
                 .ok_or(Some("favicon URL payload is invalid"))?;
             let target =
                 url::Url::parse(&decoded).map_err(|_| Some("favicon target URL is invalid"))?;
@@ -161,7 +164,7 @@ impl TryFrom<&str> for FaviconProxyRequest {
             if !is_public_dns_host(&host) {
                 return Err(Some("favicon target host is invalid"));
             }
-            let digest = FaviconSource::url_digest(&decoded);
+            let digest = FaviconHash::from(decoded.as_str()).0;
             return Ok(Self {
                 original_url: Some(decoded),
                 host,
@@ -258,9 +261,11 @@ fn drain(
             let client = client.as_ref()?;
             for candidate in Vec::<String>::from(&request) {
                 if let Ok(parsed) = url::Url::parse(&candidate)
-                    && let Ok(response) = client.send(ClientRequest::get(parsed))
-                    && response.status().is_success()
-                    && let Ok(bytes) = response.read_bounded(MAX_FAVICON_BYTES, "favicon")
+                    && let Ok(response) =
+                        ClientResponse::try_from((client, ClientRequest::from(parsed)))
+                    && response.status.is_success()
+                    && let Ok(bytes) =
+                        Vec::<u8>::try_from(BoundedResponse(response, MAX_FAVICON_BYTES, "favicon"))
                     && let Some(mime) = detect_mime(&bytes)
                 {
                     let _ = AtomicFile::write(&cache, &bytes);
@@ -320,6 +325,8 @@ mod tests {
     use std::fs;
     use std::process;
     use std::thread;
+
+    use vmux_ui::favicon::{FaviconUrl, ResolvedFavicon};
 
     use super::*;
 
@@ -391,11 +398,12 @@ mod tests {
 
     #[test]
     fn parses_original_favicon_url_and_prioritizes_site_icon_before_fallback() {
-        let proxy_url = FaviconSource::resolve(
+        let proxy_url = ResolvedFavicon::from((
+            FaviconUrl("https://en.wikipedia.org/wiki/Kyoto"),
             "https://en.wikipedia.org/static/favicon/wikipedia.ico",
-            "https://en.wikipedia.org/wiki/Kyoto",
             "vmux",
-        )
+        ))
+        .0
         .unwrap();
         let req = FaviconProxyRequest::try_from(proxy_url.as_str()).unwrap();
         assert_eq!(req.host, "en.wikipedia.org");

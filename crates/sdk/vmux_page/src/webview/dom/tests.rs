@@ -127,13 +127,12 @@ fn recording_outbox() -> (Outbox, Rc<RefCell<Vec<SentEvent>>>) {
 
 #[component]
 fn Subscribing() -> Element {
-    let revision = HostBinding::current().unwrap().navigation_revision();
+    let revision = u64::from(&HostBinding::try_from(()).unwrap());
     use_effect(use_reactive!(|revision| {
         let _ = revision;
-        DeferredSend::new(&PageAddressPublish {
+        <()>::try_from(DeferredSend(&PageAddressPublish {
             address: PageAddress::default(),
-        })
-        .send()
+        }))
         .unwrap();
     }));
     rsx! { div { "usable initial layout" } }
@@ -148,20 +147,18 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
     let dom = mount_dom(Subscribing, Instance::default(), &embed, blocked.clone());
     assert!(NextBatch::from(&dom).0.is_some());
     if let Ok(mut page) = dom.page.try_borrow_mut() {
-        page.flushed();
+        page.unflushed = false;
     }
     let _ = NextBatch::from(&dom);
     assert!(recorded.borrow().is_empty());
     assert_eq!(
-        HostBinding::from(SurfaceBridge(dom.host.clone()))
-            .0
-            .send("mutation@1", &[]),
+        (HostBinding::from(SurfaceBridge(dom.host.clone())).0.send)("mutation@1", &[]),
         Err(EventListenerError::Unsupported)
     );
     let _ = DomInstanceUpdated::from((&dom, Instance::default()));
     let _ = NextBatch::from(&dom);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
-        page.flushed();
+        page.unflushed = false;
     }
     let _ = NextBatch::from(&dom);
     blocked.set(false);
@@ -205,7 +202,7 @@ fn frame_poll(dom: &Dom, revision: u64, header: &str, sequence: u64) -> FramePol
 }
 
 fn initial_poll(frame: &InitialFrame) -> FramePoll {
-    let script = frame.script();
+    let script = String::from(frame);
     let json = script
         .strip_prefix("globalThis.__vmuxInitialFrame=")
         .unwrap()
@@ -267,7 +264,7 @@ fn remount_replaces_the_document_without_replacing_the_surface() {
     let first_render = NextBatch::from(&dom).0.unwrap();
     assert!(String::from_utf8_lossy(&first_render).contains("first page"));
     if let Ok(mut page) = dom.page.try_borrow_mut() {
-        page.flushed();
+        page.unflushed = false;
     }
 
     let _ = DomRemounted::from((&dom, Second as crate::PageComponent, Instance::default()));
@@ -388,16 +385,14 @@ fn interaction_epoch_change_preserves_state_listeners_after_an_unacknowledged_fr
     let _ = NextBatch::from(&dom).0.unwrap();
     let delivered = Rc::new(Cell::new(0));
     let observed = delivered.clone();
-    HostBinding::from(SurfaceBridge(dom.host.clone()))
-        .0
-        .listen(
-            "state@1",
-            Box::new(move |_| {
-                observed.set(observed.get() + 1);
-                true
-            }),
-        )
-        .unwrap();
+    (HostBinding::from(SurfaceBridge(dom.host.clone())).0.listen)(
+        "state@1",
+        Box::new(move |_| {
+            observed.set(observed.get() + 1);
+            true
+        }),
+    )
+    .unwrap();
     dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
         sequence: 1,
         revision: 1,
@@ -444,7 +439,7 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
     let _ = NextBatch::from(&dom).0.unwrap();
     for _ in 0..4 {
         if let Ok(mut page) = dom.page.try_borrow_mut() {
-            page.flushed();
+            page.unflushed = false;
         }
         let _ = NextBatch::from(&dom);
     }
@@ -454,7 +449,7 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
     let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
     assert!(DomDelivered::from((&dom, PaintState::id(), bytes.as_slice())).0);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
-        page.flushed();
+        page.unflushed = false;
     }
     let populated = NextBatch::from(&dom).0.unwrap();
     assert!(String::from_utf8_lossy(&populated).contains("already rendered data"));
@@ -474,7 +469,7 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
     assert!(NextBatch::from(&dom).0.is_none());
     let _ = NextFrame::from(&dom);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
-        page.flushed();
+        page.unflushed = false;
     }
 
     let _ = DomRemounted::from((
@@ -497,16 +492,16 @@ fn first_document_load_keeps_an_unacknowledged_initial_frame() {
         Rc::new(Cell::new(false)),
     );
     let _ = NextBatch::from(&dom).0.unwrap();
-    assert!(dom.page.borrow().awaiting_flush());
+    assert!(dom.page.borrow().unflushed);
 
     let _ = DocumentStarted::from(&dom);
 
     assert_eq!(dom.navigation_revision.get(), 1);
     assert!(TakenDomRequests::from(&dom.requests).0.is_empty());
     assert!(dom.mounted.get());
-    assert!(dom.page.borrow().awaiting_flush());
+    assert!(dom.page.borrow().unflushed);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
-        page.flushed();
+        page.unflushed = false;
     }
     assert!(NextBatch::from(&dom).0.is_none());
 }
@@ -538,7 +533,7 @@ fn document_reload_rebuilds_the_current_page() {
     );
     let _ = NextBatch::from(&dom).0.unwrap();
     if let Ok(mut page) = dom.page.try_borrow_mut() {
-        page.flushed();
+        page.unflushed = false;
     }
     let _ = DocumentStarted::from(&dom);
 
@@ -680,7 +675,7 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
     let _ = NextBatch::from(&dom).0.unwrap();
     layout.expanded.borrow_mut().as_mut().unwrap().set(true);
     if let Ok(mut page) = dom.page.try_borrow_mut() {
-        page.flushed();
+        page.unflushed = false;
     }
     let _ = NextBatch::from(&dom).0.unwrap();
     dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
@@ -743,9 +738,7 @@ fn inactive_listener_does_not_leave_a_deliverable_empty_entry() {
         &embedding(),
         Rc::new(Cell::new(false)),
     );
-    HostBinding::from(SurfaceBridge(dom.host.clone()))
-        .0
-        .listen("state", Box::new(|_| false))
+    (HostBinding::from(SurfaceBridge(dom.host.clone())).0.listen)("state", Box::new(|_| false))
         .unwrap();
 
     assert!(DomDelivered::from((&dom, "state", &[][..])).0);
@@ -811,10 +804,10 @@ fn ready_waits_until_the_current_render_has_registered_its_listeners() {
     })));
 
     assert!(matches!(
-        host.0.send("action@1", &[]),
+        (host.0.send)("action@1", &[]),
         Err(EventListenerError::Unsupported)
     ));
-    host.0.send(vmux_api::PageReady::id(), &[]).unwrap();
+    (host.0.send)(vmux_api::PageReady::id(), &[]).unwrap();
 
     assert!(!ready.get());
     assert!(ready_requested.get());

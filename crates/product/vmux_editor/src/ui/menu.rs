@@ -8,9 +8,9 @@ use vmux_contract::event::{
 };
 use vmux_ui::components::context_menu::FloatingContextMenu;
 use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{KeyClaimed, send};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 use vmux_ui::navigation::{ListKeyNav, ListNavIntent};
 
 use super::EditorFocus;
@@ -52,11 +52,11 @@ pub(super) fn CodeActionMenu(titles: Vec<String>, selected: u32, top: f64, left:
                     }
                     ListNavIntent::Confirm => {
                         let _ = send(&FileCodeActionPick { index: chosen as u32 });
-                        FocusClaim::from(EditorFocus::FILE).request();
+                        () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                     }
                     ListNavIntent::Cancel => {
                         let _ = send(&FileCodeActionDismissRequest);
-                        FocusClaim::from(EditorFocus::FILE).request();
+                        () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                     }
                 }
             },
@@ -70,7 +70,7 @@ pub(super) fn CodeActionMenu(titles: Vec<String>, selected: u32, top: f64, left:
                     onmousedown: move |event: Event<MouseData>| {
                         event.prevent_default();
                         let _ = send(&FileCodeActionPick { index: index as u32 });
-                        FocusClaim::from(EditorFocus::FILE).request();
+                        () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                     },
                     "{title}"
                 }
@@ -96,11 +96,15 @@ pub(super) fn RenameInput(rename: FileRenameState, top: f64, left: f64) -> Eleme
                     draft: event.value(),
                 });
             },
-            oncompositionstart: move |_| ime.start(),
-            oncompositionend: move |_| ime.commit(),
+            oncompositionstart: move |_| {
+                let _ = ImeComposition::from((ime, true));
+            },
+            oncompositionend: move |_| {
+                let _ = ImeComposition::from((ime, false));
+            },
             onkeydown: move |event: Event<KeyboardData>| {
                 event.stop_propagation();
-                if ime.swallows(&event) {
+                if ImeKeyHandled::from((ime, &event)).0 {
                     return;
                 }
                 match event.key() {
@@ -115,12 +119,12 @@ pub(super) fn RenameInput(rename: FileRenameState, top: f64, left: f64) -> Eleme
                             });
                         }
                         let _ = send(&FileRenameDismissRequest);
-                        FocusClaim::from(EditorFocus::FILE).request();
+                        () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                     }
                     Key::Escape => {
                         event.prevent_default();
                         let _ = send(&FileRenameDismissRequest);
-                        FocusClaim::from(EditorFocus::FILE).request();
+                        () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                     }
                     _ => {}
                 }
@@ -191,7 +195,7 @@ pub(super) fn ReferencesPanel(open: bool, items: Vec<RefItem>, selected: usize) 
             class: "absolute bottom-1 left-4 right-4 z-40 max-h-64 overflow-auto rounded-xl bg-foreground/[0.05] p-1 text-xs text-foreground/90 outline-none ring-1 ring-inset ring-primary/20 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
             onkeydown: move |event: Event<KeyboardData>| {
                 event.stop_propagation();
-                keys.claim.on_keydown(&event, |_| false);
+                let _ = KeyClaimed::from((&keys.claim, &event, |_| false));
             },
             div {
                 class: "px-2 py-1 text-[10px] uppercase tracking-wide text-foreground/50",

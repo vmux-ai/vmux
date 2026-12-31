@@ -155,28 +155,45 @@ impl Default for PageHost {
     }
 }
 
-impl PageHost {
-    pub fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        (self.send)(id, bytes)
-    }
-
-    pub fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
-        (self.listen)(id, on_bytes)
-    }
-}
-
 #[derive(Clone)]
 pub struct HostBinding(pub Rc<PageHost>);
 
 impl Default for HostBinding {
     fn default() -> Self {
-        Self::new(PageHost::default())
+        Self::from(PageHost::default())
+    }
+}
+
+impl From<PageHost> for HostBinding {
+    fn from(host: PageHost) -> Self {
+        Self(Rc::new(host))
+    }
+}
+
+impl From<&HostBinding> for u64 {
+    fn from(binding: &HostBinding) -> Self {
+        binding
+            .0
+            .navigation_revision
+            .as_ref()
+            .map_or(0, |handler| handler())
+    }
+}
+
+impl TryFrom<()> for HostBinding {
+    type Error = ();
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        if Runtime::try_current().is_some() {
+            return try_consume_context::<Self>().ok_or(());
+        }
+        Err(())
     }
 }
 
 impl From<HostEffect> for bool {
     fn from(effect: HostEffect) -> Self {
-        let Some(binding) = HostBinding::current() else {
+        let Ok(binding) = HostBinding::try_from(()) else {
             return false;
         };
         let Some(handler) = &binding.0.effect else {
@@ -187,32 +204,13 @@ impl From<HostEffect> for bool {
     }
 }
 
-impl HostBinding {
-    pub fn new(host: PageHost) -> Self {
-        Self(Rc::new(host))
-    }
-
-    pub fn navigation_revision(&self) -> u64 {
-        self.0
-            .navigation_revision
-            .as_ref()
-            .map_or(0, |handler| handler())
-    }
-
-    pub fn current() -> Option<Self> {
-        if Runtime::try_current().is_some() {
-            return try_consume_context::<Self>();
-        }
-        None
-    }
-}
-
 impl IntoFuture for DismissWatch {
     type Output = bool;
     type IntoFuture = DismissAnswer;
 
     fn into_future(self) -> Self::IntoFuture {
-        HostBinding::current()
+        HostBinding::try_from(())
+            .ok()
             .and_then(|binding| {
                 binding
                     .0
@@ -320,7 +318,7 @@ mod tests {
             let send_host = Rc::clone(self);
             let listen_host = Rc::clone(self);
             let typed_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| send_host.send(id, bytes)),
                 listen: Box::new(move |id, on_bytes| {
                     listen_host
@@ -347,7 +345,7 @@ mod tests {
         with_host(host.binding(), || {
             let seen = Rc::new(RefCell::new(Vec::<Ping>::new()));
             let sink = seen.clone();
-            let binding = HostBinding::current().unwrap();
+            let binding = HostBinding::try_from(()).ok().unwrap();
             (binding.0.listen)(
                 "ping",
                 Box::new(move |bytes| {
@@ -371,7 +369,7 @@ mod tests {
     fn an_inactive_listener_is_removed_after_delivery() {
         let host = Rc::new(LoopbackHost::default());
         with_host(host.binding(), || {
-            let binding = HostBinding::current().unwrap();
+            let binding = HostBinding::try_from(()).ok().unwrap();
             (binding.0.listen)("once", Box::new(|_| false)).unwrap();
 
             (binding.0.send)("once", &[]).unwrap();
@@ -427,7 +425,7 @@ mod tests {
     impl CountingHost {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |_id, _bytes| {
                     *host.sent.borrow_mut() += 1;
                     Ok(())
@@ -443,18 +441,18 @@ mod tests {
         let second = Rc::new(CountingHost::default());
 
         with_host(first.binding(), || {
-            (HostBinding::current().unwrap().0.send)("a", &[]).unwrap();
+            (HostBinding::try_from(()).ok().unwrap().0.send)("a", &[]).unwrap();
             with_host(second.binding(), || {
-                (HostBinding::current().unwrap().0.send)("b", &[]).unwrap();
-                (HostBinding::current().unwrap().0.send)("c", &[]).unwrap();
+                (HostBinding::try_from(()).ok().unwrap().0.send)("b", &[]).unwrap();
+                (HostBinding::try_from(()).ok().unwrap().0.send)("c", &[]).unwrap();
             });
-            (HostBinding::current().unwrap().0.send)("d", &[]).unwrap();
+            (HostBinding::try_from(()).ok().unwrap().0.send)("d", &[]).unwrap();
         });
 
         assert_eq!(*first.sent.borrow(), 2, "the outer page sent 'a' and 'd'");
         assert_eq!(*second.sent.borrow(), 2, "the inner page sent 'b' and 'c'");
         assert!(
-            HostBinding::current().is_none(),
+            HostBinding::try_from(()).ok().is_none(),
             "outside any runtime context leaves no host installed"
         );
     }

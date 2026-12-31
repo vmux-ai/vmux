@@ -56,7 +56,7 @@ pub(super) fn ChatDock(chat: Chat) -> Element {
                             connectors_url: Some("vmux://tools/connectors".to_string()),
                             on_toggle_session: move |id| {
                                 let _ = send(&ToggleSessionMcpServer { id });
-                                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                                () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
                             },
                             on_select: move |index| {
                                 let _ = send(&ChatListChooseRequest {
@@ -239,7 +239,7 @@ fn ComposerFooter(chat: Chat) -> Element {
             };
             let open = EventHandler::new(move |()| {
                 chat.edit_draft.call("/model ".to_string());
-                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
             });
             Some(ComposerChip {
                 label,
@@ -280,7 +280,7 @@ fn ComposerFooter(chat: Chat) -> Element {
                     menu: Some(ChatComposerMenuKind::Effort),
                     index: 0,
                 });
-                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
             });
             Some(ComposerChip {
                 label,
@@ -324,7 +324,7 @@ fn ComposerFooter(chat: Chat) -> Element {
                     menu: Some(ChatComposerMenuKind::Permission),
                     index: selected as u32,
                 });
-                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
             });
             Some(ComposerChip {
                 label,
@@ -438,7 +438,7 @@ mod tests {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let send_host = Rc::clone(self);
             let listen_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == ChatComposerMenuRequest::id() {
                         let request =

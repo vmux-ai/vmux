@@ -66,7 +66,7 @@ pub fn CopyButton(
                         task.cancel();
                     }
                     reset_task.set(Some(spawn(async move {
-                        Platform::sleep(feedback_ms).await;
+                        Platform::Sleep(feedback_ms).await;
                         copied.set(false);
                     })));
                 }

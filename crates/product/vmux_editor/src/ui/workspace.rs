@@ -8,9 +8,9 @@ use vmux_api::page_location::PageLocationUiState;
 use vmux_contract::event::*;
 use vmux_git::ui::DiffView;
 use vmux_ui::directory::DirectoryKeys;
-use vmux_ui::file_icon::FilePath;
+use vmux_ui::file_icon::{FileIcon, FilePath};
 use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::hooks::{KeyClaimed, send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::media::MediaElement;
 use vmux_ui::transport::HostEffect;
@@ -117,7 +117,7 @@ fn EditorWorkspace() -> Element {
             document::Title { "{ws.doc.doc_title}" }
         }
         if !(ws.doc.git_path)().is_empty() {
-            document::Link { rel: "icon", href: FilePath(&(ws.doc.git_path)()).icon((ws.doc.mode)() == Mode::Dir).favicon() }
+            document::Link { rel: "icon", href: String::from(FileIcon::from((FilePath(&(ws.doc.git_path)()), (ws.doc.mode)() == Mode::Dir))) }
         }
         div {
             id: PAGE_ID,
@@ -160,16 +160,16 @@ fn EditorWorkspace() -> Element {
                                 }
                                 if (ws.doc.file_view_mode)() == FileViewMode::Note && (ws.doc.is_markdown)() {
                                     if (ws.cn.note_cursor.editing)() {
-                                        FocusClaim::from(EditorFocus::FILE).request();
+                                        () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                                     } else {
-                                        FocusClaim::from(EditorFocus::CONTAINER).request();
+                                        () = <()>::from(FocusClaim::from(EditorFocus::CONTAINER));
                                     }
                                 } else {
-                                    FocusClaim::from(EditorFocus::FILE).request();
+                                    () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                                 }
                             }
                             Mode::Dir => {}
-                            Mode::Media(_) => FocusClaim::from(EditorFocus::CONTAINER).request(),
+                            Mode::Media(_) => <()>::from(FocusClaim::from(EditorFocus::CONTAINER)),
                         }
                     },
 
@@ -195,7 +195,7 @@ fn EditorWorkspace() -> Element {
                             }
                         }
                         if current_mode != Mode::Dir && {
-                            ws.keys.claim.on_keydown(&e, |_| false);
+                            let _ = KeyClaimed::from((&ws.keys.claim, &e, |_| false));
                             !e.default_action_enabled()
                         } {
                             return;
@@ -227,7 +227,7 @@ fn EditorWorkspace() -> Element {
                                     }));
                                 }
                                 _ => {
-                                    ws.keys.claim.on_keydown(&e, |_| false);
+                                    let _ = KeyClaimed::from((&ws.keys.claim, &e, |_| false));
                                 }
                             },
                             _ => {

@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
 pub use crate::scheduler::{DeadlineScheduler, DeadlineSchedulerHandle};
-use crate::scheduler::{DeadlineSchedulerIndex, Key, Slot};
+use crate::scheduler::{DeadlineSchedulerIndex, Key, ScheduleUpdate, Slot};
 use crate::{Clock, Instant, Throttle, TimePlugin};
 
 #[cfg(test)]
@@ -278,7 +278,7 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
         let key = Key::from((context.entity, TypeId::of::<T>(), Slot::Deadline));
-        scheduler.schedule(key, at, !is_fake);
+        let _ = ScheduleUpdate::from((&scheduler.0, key, at, !is_fake));
     }
 }
 
@@ -287,11 +287,10 @@ fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookConte
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        scheduler.cancel(Key::from((
-            context.entity,
-            TypeId::of::<T>(),
-            Slot::Deadline,
-        )));
+        let _ = ScheduleUpdate::from((
+            &scheduler.0,
+            Key::from((context.entity, TypeId::of::<T>(), Slot::Deadline)),
+        ));
     }
 }
 
@@ -329,7 +328,7 @@ fn register_debounce<T: Send + Sync + 'static>(mut world: DeferredWorld, context
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
         let key = Key::from((context.entity, TypeId::of::<T>(), Slot::Debounce));
-        scheduler.schedule(key, at, !is_fake);
+        let _ = ScheduleUpdate::from((&scheduler.0, key, at, !is_fake));
     }
 }
 
@@ -338,11 +337,10 @@ fn unregister_debounce<T: Send + Sync + 'static>(world: DeferredWorld, context: 
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        scheduler.cancel(Key::from((
-            context.entity,
-            TypeId::of::<T>(),
-            Slot::Debounce,
-        )));
+        let _ = ScheduleUpdate::from((
+            &scheduler.0,
+            Key::from((context.entity, TypeId::of::<T>(), Slot::Debounce)),
+        ));
     }
 }
 
@@ -360,8 +358,12 @@ fn register_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: HookC
     {
         let key = Key::from((context.entity, TypeId::of::<T>(), Slot::Retry));
         match next {
-            Some(at) => scheduler.schedule(key, at, !is_fake),
-            None => scheduler.cancel(key),
+            Some(at) => {
+                let _ = ScheduleUpdate::from((&scheduler.0, key, at, !is_fake));
+            }
+            None => {
+                let _ = ScheduleUpdate::from((&scheduler.0, key));
+            }
         }
     }
 }
@@ -371,7 +373,10 @@ fn unregister_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: Hoo
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        scheduler.cancel(Key::from((context.entity, TypeId::of::<T>(), Slot::Retry)));
+        let _ = ScheduleUpdate::from((
+            &scheduler.0,
+            Key::from((context.entity, TypeId::of::<T>(), Slot::Retry)),
+        ));
     }
 }
 
@@ -393,7 +398,7 @@ fn fire<T: Send + Sync + 'static>(
         if now < deadline.at {
             continue;
         }
-        scheduler.cancel(Key::from((entity, kind, Slot::Deadline)));
+        let _ = ScheduleUpdate::from((&scheduler.0, Key::from((entity, kind, Slot::Deadline))));
         commands
             .entity(entity)
             .remove::<Deadline<T>>()
@@ -403,7 +408,7 @@ fn fire<T: Send + Sync + 'static>(
         if debounce.due_at.is_none_or(|at| now < at) {
             continue;
         }
-        scheduler.cancel(Key::from((entity, kind, Slot::Debounce)));
+        let _ = ScheduleUpdate::from((&scheduler.0, Key::from((entity, kind, Slot::Debounce))));
         commands
             .entity(entity)
             .remove::<Debounce<T>>()
@@ -414,7 +419,7 @@ fn fire<T: Send + Sync + 'static>(
             continue;
         }
         retry.next_retry = None;
-        scheduler.cancel(Key::from((entity, kind, Slot::Retry)));
+        let _ = ScheduleUpdate::from((&scheduler.0, Key::from((entity, kind, Slot::Retry))));
         commands.entity(entity).trigger(DeadlineReached::<T>::from);
     }
     for (entity, mut throttle) in &mut throttles {
@@ -423,7 +428,7 @@ fn fire<T: Send + Sync + 'static>(
         }
         throttle.trailing_due = None;
         throttle.last_fired = Some(now);
-        scheduler.cancel(Key::from((entity, kind, Slot::Throttle)));
+        let _ = ScheduleUpdate::from((&scheduler.0, Key::from((entity, kind, Slot::Throttle))));
         commands.entity(entity).trigger(DeadlineReached::<T>::from);
     }
 }
@@ -443,11 +448,12 @@ fn sync<T: Send + Sync + 'static>(
     let now = clock.now();
     let kind = TypeId::of::<T>();
     for (entity, deadline) in &deadlines {
-        scheduler.schedule(
+        let _ = ScheduleUpdate::from((
+            &scheduler.0,
             Key::from((entity, kind, Slot::Deadline)),
             deadline.at,
             allow_worker,
-        );
+        ));
     }
     for (entity, mut debounce) in &mut debounces {
         let first = *debounce.first_at.get_or_insert(now);
@@ -469,20 +475,33 @@ fn sync<T: Send + Sync + 'static>(
             None => candidate,
         };
         debounce.due_at = Some(at);
-        scheduler.schedule(Key::from((entity, kind, Slot::Debounce)), at, allow_worker);
+        let _ = ScheduleUpdate::from((
+            &scheduler.0,
+            Key::from((entity, kind, Slot::Debounce)),
+            at,
+            allow_worker,
+        ));
     }
     for (entity, retry) in &retries {
         let key = Key::from((entity, kind, Slot::Retry));
         match retry.next_retry {
-            Some(at) => scheduler.schedule(key, at, allow_worker),
-            None => scheduler.cancel(key),
+            Some(at) => {
+                let _ = ScheduleUpdate::from((&scheduler.0, key, at, allow_worker));
+            }
+            None => {
+                let _ = ScheduleUpdate::from((&scheduler.0, key));
+            }
         }
     }
     for (entity, throttle) in &throttles {
         let key = Key::from((entity, kind, Slot::Throttle));
         match throttle.trailing_due {
-            Some(at) => scheduler.schedule(key, at, allow_worker),
-            None => scheduler.cancel(key),
+            Some(at) => {
+                let _ = ScheduleUpdate::from((&scheduler.0, key, at, allow_worker));
+            }
+            None => {
+                let _ = ScheduleUpdate::from((&scheduler.0, key));
+            }
         }
     }
 }

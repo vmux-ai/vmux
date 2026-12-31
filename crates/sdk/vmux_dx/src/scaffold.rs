@@ -233,7 +233,7 @@ impl Plugin for ServiceAppPlugin {
     fn build(&self, app: &mut App) {
         let addr = self.addr;
         app.add_systems(Startup, move |mut commands: Commands| {
-            commands.spawn(Server::bind(addr));
+            commands.spawn(Server::from(addr));
             println!("__NAME__ service bound on http://{addr}");
         });
     }

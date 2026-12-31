@@ -55,8 +55,8 @@ fn use_focus_effects(ws: WorkspaceState) {
         {
             explorer_search_focus_revision.set(event.search_focus_revision);
             spawn(async move {
-                Platform::sleep(0).await;
-                FocusClaim::new(SEARCH_INPUT_ID).request();
+                Platform::Sleep(0).await;
+                () = <()>::from(FocusClaim::from(SEARCH_INPUT_ID));
             });
         }
     });
@@ -70,8 +70,8 @@ fn use_focus_effects(ws: WorkspaceState) {
             find_revision.set(event.revision);
             if event.open {
                 spawn(async move {
-                    Platform::sleep(0).await;
-                    FocusClaim::from(EditorFocus::FIND).request();
+                    Platform::Sleep(0).await;
+                    () = <()>::from(FocusClaim::from(EditorFocus::FIND));
                 });
             }
         }
@@ -214,9 +214,9 @@ fn use_view_mode_effects(ws: WorkspaceState) {
                         });
                     }
                     if (ws.cn.note_cursor.editing)() {
-                        FocusClaim::from(EditorFocus::FILE).request();
+                        () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                     } else {
-                        FocusClaim::from(EditorFocus::CONTAINER).request();
+                        () = <()>::from(FocusClaim::from(EditorFocus::CONTAINER));
                     }
                 }
                 FileViewMode::Editor => {
@@ -225,10 +225,10 @@ fn use_view_mode_effects(ws: WorkspaceState) {
                         row: (ws.cn.cursor)().row,
                         char_height: (ws.vp.cell_dims)().height,
                     });
-                    FocusClaim::from(EditorFocus::FILE).request();
+                    () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                 }
                 FileViewMode::Note | FileViewMode::Form | FileViewMode::Diff => {
-                    FocusClaim::from(EditorFocus::CONTAINER).request()
+                    <()>::from(FocusClaim::from(EditorFocus::CONTAINER))
                 }
             }
         }
@@ -263,9 +263,9 @@ fn use_note_effects(ws: WorkspaceState) {
                 && (ws.doc.is_markdown)()
                 && !(ws.cn.note_cursor.editing)()
             {
-                FocusClaim::from(EditorFocus::CONTAINER).request();
+                () = <()>::from(FocusClaim::from(EditorFocus::CONTAINER));
             } else {
-                FocusClaim::from(EditorFocus::FILE).request();
+                () = <()>::from(FocusClaim::from(EditorFocus::FILE));
             }
         }
     });
@@ -326,13 +326,13 @@ fn use_surface_effects(ws: WorkspaceState) {
             }
             panel_focus_revision.set(focus.revision);
             spawn(async move {
-                Platform::sleep(0).await;
+                Platform::Sleep(0).await;
                 match focus.target {
                     FilePanelFocusTarget::None => {}
                     FilePanelFocusTarget::References => {
-                        FocusClaim::new("refs-panel").request();
+                        () = <()>::from(FocusClaim::from("refs-panel"));
                     }
-                    FilePanelFocusTarget::Editor => FocusClaim::from(EditorFocus::FILE).request(),
+                    FilePanelFocusTarget::Editor => <()>::from(FocusClaim::from(EditorFocus::FILE)),
                 }
             });
         }
@@ -343,7 +343,7 @@ fn use_surface_effects(ws: WorkspaceState) {
         if let Some(d) = directory_event.next() {
             hover_diag.set(None);
             if (ws.sidebar_view)() != SidebarView::Search {
-                FocusClaim::new(DirectoryKeys::ELEMENT_ID).request();
+                () = <()>::from(FocusClaim::from(DirectoryKeys::ELEMENT_ID));
             }
             let index = usize::try_from(d.selected).unwrap_or_default();
             let _ = bool::from(HostEffect::ScrollIntoView {

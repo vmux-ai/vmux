@@ -87,7 +87,7 @@ impl From<TuiHostBinding> for HostBinding {
         let listen_host = Rc::clone(&host);
         let revision_host = Rc::clone(&host);
         let effect_host = host;
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| {
                 send_host
                     .state

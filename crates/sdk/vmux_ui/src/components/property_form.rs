@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::cn::cn;
 use crate::components::tag::{Tag, TagTone};
-use crate::ime::use_ime_guard;
+use crate::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 
 #[component]
 pub fn PropertySection(
@@ -127,8 +127,12 @@ pub fn TagListEditor(
                 value: "{current_draft}",
                 placeholder: "{placeholder}",
                 class: "h-6 min-w-24 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-control-border focus:bg-control-bg",
-                oncompositionstart: move |_| ime.start(),
-                oncompositionend: move |_| ime.commit(),
+                oncompositionstart: move |_| {
+                    let _ = ImeComposition::from((ime, true));
+                },
+                oncompositionend: move |_| {
+                    let _ = ImeComposition::from((ime, false));
+                },
                 oninput: move |event: FormEvent| {
                     let next = event.value();
                     if !controlled {
@@ -139,7 +143,7 @@ pub fn TagListEditor(
                     }
                 },
                 onkeydown: move |event: KeyboardEvent| {
-                    if ime.swallows(&event) {
+                    if ImeKeyHandled::from((ime, &event)).0 {
                         return;
                     }
                     if event.key() != Key::Enter {

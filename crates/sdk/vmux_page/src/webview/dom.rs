@@ -15,7 +15,7 @@ use crate::webview::embed::{Embedding, LifecycleSink, LifecycleUpdate, Outbox};
 use crate::webview::event_selection::EventSelection;
 use crate::webview::frame::{InitialFrame, PageFrame};
 use crate::webview::measurement::{PendingReads, Slot};
-use crate::{EventOutcome, EventRequest, PageDom};
+use crate::{EventOutcome, EventRequest, PageDom, PageDomRebound};
 
 use protocol::DeliveredFrame;
 pub(crate) use protocol::{EventAdmission, FrameResponse};
@@ -77,7 +77,7 @@ impl From<(&Dom, EventRequest, EventSelection)> for EventOutcome {
             requests: dom.requests.clone(),
             reads: dom.reads.clone(),
         };
-        let outcome = page.handle(event, element);
+        let outcome = Self::from((&mut *page, event, element));
         *dom.selection.borrow_mut() = EventSelection::default();
         drop(page);
         dom.waker.wake_by_ref();
@@ -128,8 +128,7 @@ impl
         (embed.lifecycle.0)(LifecycleUpdate::Mounted);
         let cap = NEXT_FRAME_CAPABILITY.fetch_add(1, Ordering::AcqRel);
 
-        let mut page =
-            PageDom::mount_with_host(component, instance, SurfaceBridge(host.clone()).into());
+        let mut page = PageDom::from((component, instance, SurfaceBridge(host.clone()).into()));
         page.waker = embed.waker.clone();
         Self {
             page: Rc::new(RefCell::new(page)),
@@ -216,7 +215,7 @@ impl From<(&Dom, crate::PageComponent, crate::Instance)> for DomRemounted {
         (dom.lifecycle.0)(LifecycleUpdate::ListenersCleared);
         let _reactor = dom.reactor.enter();
         let mut mounted =
-            PageDom::mount_with_host(component, instance, SurfaceBridge(dom.host.clone()).into());
+            PageDom::from((component, instance, SurfaceBridge(dom.host.clone()).into()));
         mounted.waker = dom.waker.clone();
         *dom.page.borrow_mut() = mounted;
         dom.ready_requested.set(false);
@@ -247,7 +246,7 @@ impl From<(&Dom, crate::Instance)> for DomInstanceUpdated {
         let _reactor = dom.reactor.enter();
         if let Ok(mut page) = dom.page.try_borrow_mut() {
             dom.pending_instance.borrow_mut().take();
-            page.update_instance(instance);
+            let _ = PageDomRebound::from((&mut *page, instance));
         } else {
             dom.pending_instance.borrow_mut().replace(instance);
         }
@@ -309,13 +308,13 @@ impl From<&Dom> for NextBatch {
             return Self(None);
         };
         if let Some(instance) = dom.pending_instance.borrow_mut().take() {
-            page.update_instance(instance);
+            let _ = PageDomRebound::from((&mut *page, instance));
         }
         let batch = if dom.mounted.get() {
-            page.render()
+            Option::<Vec<u8>>::from(&mut *page)
         } else {
             dom.mounted.set(true);
-            Some(page.rebuild())
+            Some(Vec::<u8>::from(&mut *page))
         };
         drop(page);
         if dom.ready_requested.replace(false) {
@@ -383,7 +382,7 @@ impl From<&Dom> for RestartedRendering {
         let abandoned = dom.delivered_frame.borrow_mut().take().is_some();
         dom.delivered_revision.set(0);
         if abandoned && let Ok(mut page) = dom.page.try_borrow_mut() {
-            page.flushed();
+            page.unflushed = false;
         }
         let _ = TakenDomRequests::from(&dom.requests);
         let _ = CancelledReads::from(dom);

@@ -214,7 +214,7 @@ impl Command for StageMutateCommand {
             });
             return;
         }
-        let short_name = TypeName(&req.component_name).short();
+        let short_name = String::from(TypeName(&req.component_name));
         let snap_corr = {
             let mut seq = world.resource_mut::<StagedMutationSeq>();
             seq.next_snapshot_corr = seq.next_snapshot_corr.wrapping_add(1);

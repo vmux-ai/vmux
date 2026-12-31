@@ -5,7 +5,7 @@ use crate::components::motion::use_presence;
 use crate::components::popup::use_dismissal;
 use crate::focus::FocusTrap;
 use crate::i18n::translate;
-use crate::ime::use_ime_guard;
+use crate::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 use crate::primitives::{Attributes, use_controlled_state};
 use crate::transport::HostEffect;
 use dioxus::prelude::*;
@@ -229,11 +229,15 @@ pub fn PromptDialog(
                     value: "{value}",
                     placeholder: "{placeholder}",
                     oninput: move |event: FormEvent| on_input.call(event.value()),
-                    oncompositionstart: move |_| ime.start(),
-                    oncompositionend: move |_| ime.commit(),
+                    oncompositionstart: move |_| {
+                        let _ = ImeComposition::from((ime, true));
+                    },
+                    oncompositionend: move |_| {
+                        let _ = ImeComposition::from((ime, false));
+                    },
                     onkeydown: move |event: KeyboardEvent| {
                         event.stop_propagation();
-                        if ime.swallows(&event) {
+                        if ImeKeyHandled::from((ime, &event)).0 {
                             return;
                         }
                         if event.key() == Key::Enter {

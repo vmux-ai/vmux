@@ -142,7 +142,7 @@ impl From<SnapshotEntityCapture<'_>> for Option<(SnapshotEntityEntry, u64)> {
                 continue;
             };
             let full_name = info.name().to_string();
-            let short = TypeName(&full_name).short();
+            let short = String::from(TypeName(&full_name));
             let value = String::from(SnapshotValueSource {
                 entity_ref,
                 info,

@@ -77,7 +77,7 @@ where
         }
         let owner = map.owner;
         Runtime::current().spawn(owner, async move {
-            Platform::sleep(10_000).await;
+            Platform::Sleep(10_000).await;
             if let Ok(mut pending) = map.pending.try_write() {
                 pending.retain(|k, pending| k != &key || pending.generation != generation);
             }

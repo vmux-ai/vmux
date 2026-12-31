@@ -13,7 +13,7 @@ use vmux_api::extension::{
 };
 use vmux_ui::components::dropdown::{DropdownAlign, DropdownPopup};
 use vmux_ui::components::icon::Icon;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_ui_selector};
 use vmux_ui::i18n::translate;
 
 use crate::event::LayoutOverlayEvent;
@@ -160,9 +160,9 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
             let _ = trigger.set_focus(true).await;
         });
     };
-    let browser = use_context::<LayoutUi>()
-        .binding
-        .use_selector(|state| state.browser_modal.clone())();
+    let browser = use_ui_selector(use_context::<LayoutUi>().binding, |state| {
+        state.browser_modal.clone()
+    })();
     let browser_active = !browser.id.is_empty();
     let browser_id = browser.id.clone();
     let browser_title = if browser.title.is_empty() {

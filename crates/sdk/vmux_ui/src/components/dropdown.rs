@@ -124,7 +124,7 @@ pub fn Dropdown(
             task.cancel();
         }
         leave_task.set(Some(spawn(async move {
-            crate::platform::Platform::sleep(120).await;
+            crate::platform::Platform::Sleep(120).await;
             dismiss.call(());
         })));
     });
@@ -194,7 +194,8 @@ pub fn DropdownPopup(
         }
         registered.set(Some(activation));
         let popup_id = owner.to_string();
-        let watch = HostBinding::current()
+        let watch = HostBinding::try_from(())
+            .ok()
             .and_then(|binding| {
                 binding.0.watch_dismiss.as_ref().map(|handler| {
                     handler(DismissWatch::Dropdown {

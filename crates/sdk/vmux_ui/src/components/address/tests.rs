@@ -19,7 +19,7 @@ impl TrailProbe {
     fn binding(self: &Rc<Self>) -> HostBinding {
         let send_probe = Rc::clone(self);
         let effect_probe = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| {
                 if id == PageAddressRequest::id()
                     && let Ok(HostPayload(request)) =

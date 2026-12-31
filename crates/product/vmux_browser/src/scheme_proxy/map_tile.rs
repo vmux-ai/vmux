@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{Responser, SchemeResponse};
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
-use vmux_http::client::{Client, ClientConfig, ClientRequest};
+use vmux_http::client::{BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse};
 use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::{Paths, SessionEnvironment};
@@ -29,7 +29,7 @@ pub(crate) struct MapTileProxyPlugin;
 impl Plugin for MapTileProxyPlugin {
     fn build(&self, app: &mut App) {
         let (sender, receiver) = ChannelSender::unbounded();
-        let client = Client::new(ClientConfig {
+        let client = Client::try_from(ClientConfig {
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(6),
             user_agent: Some(
@@ -188,13 +188,15 @@ fn drain(
             let Ok(url) = url::Url::parse(&String::from(request)) else {
                 return TRANSPARENT_PNG.to_vec();
             };
-            let Ok(response) = client.send(ClientRequest::get(url)) else {
+            let Ok(response) = ClientResponse::try_from((client, ClientRequest::from(url))) else {
                 return TRANSPARENT_PNG.to_vec();
             };
-            if !response.status().is_success() {
+            if !response.status.is_success() {
                 return TRANSPARENT_PNG.to_vec();
             }
-            let Ok(bytes) = response.read_bounded(MAX_TILE_BYTES, "map tile") else {
+            let Ok(bytes) =
+                Vec::<u8>::try_from(BoundedResponse(response, MAX_TILE_BYTES, "map tile"))
+            else {
                 return TRANSPARENT_PNG.to_vec();
             };
             if !bytes.starts_with(PNG_MAGIC) {

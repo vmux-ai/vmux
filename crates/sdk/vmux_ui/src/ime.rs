@@ -40,46 +40,46 @@ impl From<ImeGuard> for ImeInput {
     }
 }
 
-impl ImeGuard {
-    pub fn active(self) -> bool {
-        self.state.peek().composition.active
+impl From<ImeGuard> for bool {
+    fn from(guard: ImeGuard) -> Self {
+        guard.state.peek().composition.active
     }
+}
 
-    pub fn start(mut self) {
-        let mut state = self.state.write();
+pub struct ImeComposition;
+
+impl From<(ImeGuard, bool)> for ImeComposition {
+    fn from((mut guard, active): (ImeGuard, bool)) -> Self {
+        let mut state = guard.state.write();
         state.composition = Composition {
-            active: true,
-            committed_at: None,
+            active,
+            committed_at: (!active).then(|| i64::from(Platform::Now)),
         };
         state.pending_input = None;
+        Self
     }
+}
 
-    pub fn commit(mut self) {
-        let mut state = self.state.write();
-        state.composition = Composition {
-            active: false,
-            committed_at: Some(i64::from(Platform::Now)),
-        };
-        state.pending_input = None;
-    }
+pub struct ImeKeyHandled(pub bool);
 
-    pub fn swallows(mut self, event: &Event<KeyboardData>) -> bool {
+impl From<(ImeGuard, &Event<KeyboardData>)> for ImeKeyHandled {
+    fn from((mut guard, event): (ImeGuard, &Event<KeyboardData>)) -> Self {
         let data = event.data();
-        let mut state = self.state.write();
+        let mut state = guard.state.write();
         let verdict = ImeVerdict::from((
             &mut state.composition,
             &data.key(),
             data.is_composing(),
             i64::from(Platform::Now),
         ));
-        match verdict {
+        Self(match verdict {
             ImeVerdict::Editor => false,
             ImeVerdict::Composing => true,
             ImeVerdict::Committed => {
                 event.prevent_default();
                 true
             }
-        }
+        })
     }
 }
 
@@ -267,7 +267,7 @@ mod tests {
     #[component]
     fn ImeGuardProbe() -> Element {
         let guard = use_ime_guard();
-        guard.start();
+        let _ = ImeComposition::from((guard, true));
         assert_eq!(ImeInput::from((guard, "あ".to_string())).0, None);
         assert_eq!(ImeInput::from((guard, "あい".to_string())).0, None);
         assert_eq!(ImeInput::from(guard).0, Some("あい".to_string()));

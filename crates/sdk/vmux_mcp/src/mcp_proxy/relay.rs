@@ -115,7 +115,7 @@ impl TryFrom<(HttpResponseParser, Response)> for ParsedHttpResponse {
             .get("mcp-session-id")
             .and_then(|value| value.to_str().ok())
             .map(str::to_string);
-        let status = response.status();
+        let status = response.status;
         let content_type = response
             .headers
             .get("content-type")
@@ -206,7 +206,7 @@ impl TryFrom<HttpRelayPost<'_>> for RelayResponseFrames {
     fn try_from(post: HttpRelayPost<'_>) -> Result<Self, Self::Error> {
         let is_oauth = matches!(post.auth, AuthSpec::OAuth { .. });
         let mut response = RelayHttpResponse::try_from((&post, is_oauth, false))?.0;
-        if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
+        if response.status == StatusCode::UNAUTHORIZED && is_oauth {
             response = RelayHttpResponse::try_from((&post, true, true))?.0;
         }
         let parsed = ParsedHttpResponse::try_from((
@@ -242,7 +242,7 @@ impl TryFrom<(&HttpRelayPost<'_>, bool, bool)> for RelayHttpResponse {
     ) -> Result<Self, Self::Error> {
         let parsed = Url::parse(post.post_url).map_err(|e| e.to_string())?;
         let mut request = ClientRequest::try_from((
-            ClientRequest::new(Method::POST, parsed),
+            ClientRequest::from((Method::POST, parsed)),
             "Content-Type",
             "application/json",
         ))
@@ -273,10 +273,11 @@ impl TryFrom<(&HttpRelayPost<'_>, bool, bool)> for RelayHttpResponse {
             request = ClientRequest::try_from((request, name.as_str(), value.as_str()))
                 .map_err(|e| e.to_string())?;
         }
-        post.relay
-            .client
-            .send(request.body(post.body.as_bytes().to_vec()))
-            .map(Self)
-            .map_err(|e| e.to_string())
+        Response::try_from((
+            &post.relay.client,
+            ClientRequest::from((request, post.body.as_bytes().to_vec())),
+        ))
+        .map(Self)
+        .map_err(|e| e.to_string())
     }
 }

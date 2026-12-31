@@ -21,7 +21,11 @@ use vmux_manifest::command::{ContributedAgentModels, ContributedPage};
 use vmux_os::installer::http::{LoopbackGet, LoopbackGetOutcome};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);
-const PROBE_POLICY: ThrottlePolicy = ThrottlePolicy::new(PROBE_INTERVAL);
+const PROBE_POLICY: ThrottlePolicy = ThrottlePolicy {
+    interval: PROBE_INTERVAL,
+    leading: true,
+    trailing: true,
+};
 const PROBE_LIMIT_BYTES: usize = 256 * 1024;
 
 struct LocalModelProbeDeadline;
@@ -249,7 +253,7 @@ fn schedule_probes(
             (throttle.last_fired, throttle.trailing_due) = (None, None);
         }
         if !ThrottleDecision::from((&mut throttles, &mut commands, entity, PROBE_POLICY, now))
-            .should_fire()
+            .fire_now
         {
             continue;
         }

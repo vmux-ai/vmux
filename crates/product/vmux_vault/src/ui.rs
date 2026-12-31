@@ -4,14 +4,16 @@ use crate::state::{VaultRefreshRequest, VaultUiState};
 use dioxus::prelude::*;
 use files_card::VaultFilesCard;
 use panel::VaultPanel;
-use vmux_api::input::KeyContextRequest;
+use vmux_api::input::{KeyContextRequest, KeyStroke};
 use vmux_ui::components::empty_state::SkeletonRows;
 use vmux_ui::components::error_boundary::PaneErrorBoundary;
 use vmux_ui::components::manager::{ManagerList, ManagerPage};
 use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
-use vmux_ui::dom::DomSelection;
-use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
+use vmux_ui::dom::DocumentSelection;
+use vmux_ui::hooks::{
+    ClaimedCommand, KeyClaimed, Unclaimed, send, use_key_claim, use_theme, use_ui_state,
+};
 use vmux_ui::i18n::translate;
 
 mod files_card;
@@ -57,8 +59,8 @@ pub fn Page() -> Element {
             class: "h-full min-h-0 outline-none",
             tabindex: "-1",
             onkeydown: move |event: KeyboardEvent| {
-                let claimed = keys.command(&event).is_some();
-                keys.on_keydown(&event, |stroke| {
+                let claimed = ClaimedCommand::from((&keys, &event)).0.is_some();
+                let _ = KeyClaimed::from((&keys, &event, |stroke: KeyStroke| {
                     if stroke.repeat {
                         return true;
                     }
@@ -66,18 +68,18 @@ pub fn Page() -> Element {
                         && !stroke.mods.alt
                         && !stroke.mods.super_key
                         && stroke.code == "KeyC"
-                        && DomSelection::in_document()
+                        && bool::from(DocumentSelection)
                     {
                         return true;
                     }
                     (stroke.mods.super_key || stroke.mods.alt) && !claimed
-                });
+                }));
             },
             ManagerPage {
                 PageToolbar {
-                    controls: vec![ToolbarControl::button(translate("common-refresh"), move |_| {
+                    controls: vec![ToolbarControl::from((translate("common-refresh"), move |_| {
                         let _ = send(&VaultRefreshRequest { load_repositories: false });
-                    })],
+                    }))],
                 }
                 PaneErrorBoundary {
                     title: translate("vault-title"),

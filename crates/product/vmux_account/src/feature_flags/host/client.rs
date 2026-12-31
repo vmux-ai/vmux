@@ -10,7 +10,9 @@ use vmux_ecs::{JobWake, Operation, OperationState, Revision};
 pub(crate) use vmux_flag::http::AdminEndpoint as Endpoint;
 use vmux_flag::http::{Credential, CredentialSource};
 use vmux_flag::snapshot::Document;
-use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
+use vmux_http::client::{
+    BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy,
+};
 use vmux_http::{HeaderName, HeaderValue, Method};
 use vmux_job::{JobSet, WorkerTaskPlugin};
 
@@ -219,32 +221,35 @@ impl
     ) -> Self {
         let result = (|| {
             let url = url?;
-            let http = Client::new(ClientConfig {
+            let http = Client::try_from(ClientConfig {
                 redirect: RedirectPolicy::None,
                 connect_timeout: Duration::from_secs(3),
                 timeout: Duration::from_secs(8),
                 ..Default::default()
             })
             .map_err(|error| error.to_string())?;
-            let mut request = ClientRequest::new(method, url);
+            let mut request = ClientRequest::from((method, url));
             if let Some(credential) = &client.bearer {
-                request = request
-                    .bearer_auth(credential)
+                request = ClientRequest::try_from((request, credential.as_str()))
                     .map_err(|error| error.to_string())?;
             }
             if let Some(body) = body {
-                request = request
-                    .header(
-                        HeaderName::from_static("content-type"),
-                        HeaderValue::from_static("application/json"),
-                    )
-                    .body(body);
+                request = ClientRequest::from((
+                    request,
+                    HeaderName::from_static("content-type"),
+                    HeaderValue::from_static("application/json"),
+                ));
+                request = ClientRequest::from((request, body));
             }
-            let response = http.send(request).map_err(|error| error.to_string())?;
-            let status = response.status();
-            let bytes = response
-                .read_bounded(2 * 1024 * 1024, "Feature response")
-                .map_err(|error| error.to_string())?;
+            let response =
+                ClientResponse::try_from((&http, request)).map_err(|error| error.to_string())?;
+            let status = response.status;
+            let bytes = Vec::<u8>::try_from(BoundedResponse(
+                response,
+                2 * 1024 * 1024,
+                "Feature response",
+            ))
+            .map_err(|error| error.to_string())?;
             if !status.is_success() {
                 let detail = match serde_json::from_slice::<administration::Refusal>(&bytes) {
                     Ok(refusal) => refusal.message,

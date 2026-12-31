@@ -305,9 +305,9 @@ impl<'a> From<FilePath<'a>> for &'a str {
     }
 }
 
-impl FilePath<'_> {
-    pub fn extension_label(self) -> String {
-        let Some(extension) = Path::new(self.0).extension() else {
+impl From<FilePath<'_>> for String {
+    fn from(path: FilePath<'_>) -> Self {
+        let Some(extension) = Path::new(path.0).extension() else {
             return "FILE".to_string();
         };
         let Some(extension) = extension.to_str() else {
@@ -318,12 +318,14 @@ impl FilePath<'_> {
         }
         extension.to_ascii_uppercase()
     }
+}
 
-    pub fn icon(self, is_dir: bool) -> FileIcon {
+impl From<(FilePath<'_>, bool)> for FileIcon {
+    fn from((path, is_dir): (FilePath<'_>, bool)) -> Self {
         if is_dir {
-            return FileIcon::Folder;
+            return Self::Folder;
         }
-        let name = <&str>::from(self);
+        let name = <&str>::from(path);
         let ext = name
             .rsplit_once('.')
             .map(|(_, extension)| extension.to_ascii_lowercase())
@@ -332,7 +334,7 @@ impl FilePath<'_> {
             ext.as_str(),
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico"
         ) {
-            return FileIcon::Image;
+            return Self::Image;
         }
         let key = match name {
             "Dockerfile" => "dockerfile",
@@ -340,16 +342,14 @@ impl FilePath<'_> {
             _ => ext.as_str(),
         };
         if let Ok(d) = Logo::try_from(key) {
-            return FileIcon::Logo(d);
+            return Self::Logo(d);
         }
         match ext.as_str() {
-            "ini" | "cfg" | "conf" | "lock" | "env" | "properties" | "editorconfig" => {
-                FileIcon::Config
-            }
-            "txt" | "log" | "csv" | "text" => FileIcon::Text,
-            "java" | "vala" | "d" | "ron" => FileIcon::Code,
-            _ if matches!(name, "Makefile" | "makefile" | "GNUmakefile") => FileIcon::Config,
-            _ => FileIcon::File,
+            "ini" | "cfg" | "conf" | "lock" | "env" | "properties" | "editorconfig" => Self::Config,
+            "txt" | "log" | "csv" | "text" => Self::Text,
+            "java" | "vala" | "d" | "ron" => Self::Code,
+            _ if matches!(name, "Makefile" | "makefile" | "GNUmakefile") => Self::Config,
+            _ => Self::File,
         }
     }
 }
@@ -365,21 +365,21 @@ pub enum FileIcon {
     File,
 }
 
-impl FileIcon {
-    pub fn favicon(self) -> String {
-        if self == Self::Folder {
+impl From<FileIcon> for String {
+    fn from(icon: FileIcon) -> Self {
+        if icon == FileIcon::Folder {
             return format!(
                 "data:image/svg+xml;base64,{}",
                 STANDARD.encode(include_bytes!("../assets/favicons/editor.svg")),
             );
         }
-        let body = match self {
-            Self::Logo(logo) => format!(r#"<g transform="translate(2 2) scale(0.8333333)"><path fill="{}" stroke="none" d="{}"/></g>"#, logo.colour, logo.path),
-            Self::Folder => r#"<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>"#.to_string(),
-            Self::Config => r#"<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>"#.to_string(),
-            Self::Code => r#"<path d="m16 18 6-6-6-6m-8 0-6 6 6 6"/>"#.to_string(),
-            Self::Image => r#"<path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm2 12-5-5L5 21"/>"#.to_string(),
-            Self::Text | Self::File => r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4"/>"#.to_string(),
+        let body = match icon {
+            FileIcon::Logo(logo) => format!(r#"<g transform="translate(2 2) scale(0.8333333)"><path fill="{}" stroke="none" d="{}"/></g>"#, logo.colour, logo.path),
+            FileIcon::Folder => r#"<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>"#.to_string(),
+            FileIcon::Config => r#"<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>"#.to_string(),
+            FileIcon::Code => r#"<path d="m16 18 6-6-6-6m-8 0-6 6 6 6"/>"#.to_string(),
+            FileIcon::Image => r#"<path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm2 12-5-5L5 21"/>"#.to_string(),
+            FileIcon::Text | FileIcon::File => r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4"/>"#.to_string(),
         };
         let svg = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"##
@@ -402,7 +402,7 @@ mod components {
     const LOGO_INSET: f32 = 20.0 / 24.0;
     #[component]
     pub fn TypeIcon(path: String, is_dir: bool, class: String) -> Element {
-        match FilePath(&path).icon(is_dir) {
+        match FileIcon::from((FilePath(&path), is_dir)) {
             FileIcon::Folder => rsx! {
                 Icon { class: "{class}",
                     path { d: "M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" }
@@ -459,12 +459,12 @@ mod tests {
     #[test]
     fn file_icons_ignore_url_locations_without_trimming_local_filename_characters() {
         assert_eq!(
-            FilePath("file:///work/AGENTS.md#L12").icon(false),
-            FilePath("AGENTS.md").icon(false)
+            FileIcon::from((FilePath("file:///work/AGENTS.md#L12"), false)),
+            FileIcon::from((FilePath("AGENTS.md"), false))
         );
         assert_eq!(
-            FilePath("file:///work/Cargo.toml?raw=1#section").icon(false),
-            FilePath("Cargo.toml").icon(false)
+            FileIcon::from((FilePath("file:///work/Cargo.toml?raw=1#section"), false)),
+            FileIcon::from((FilePath("Cargo.toml"), false))
         );
         assert_eq!(
             <&str>::from(FilePath("/work/name#draft.md")),
@@ -475,11 +475,17 @@ mod tests {
     #[test]
     fn uppercase_image_and_extensionless_paths_resolve_cleanly() {
         assert_eq!(
-            FilePath("file:///a/b/main.rs").icon(false),
+            FileIcon::from((FilePath("file:///a/b/main.rs"), false)),
             FileIcon::Logo(Logo::try_from("rs").unwrap())
         );
-        assert_eq!(FilePath("/x/Photo.PNG").icon(false), FileIcon::Image);
-        assert_eq!(FilePath("/x/noext").icon(false), FileIcon::File);
+        assert_eq!(
+            FileIcon::from((FilePath("/x/Photo.PNG"), false)),
+            FileIcon::Image
+        );
+        assert_eq!(
+            FileIcon::from((FilePath("/x/noext"), false)),
+            FileIcon::File
+        );
     }
 
     #[test]
@@ -492,17 +498,17 @@ mod tests {
 
     #[test]
     fn extension_label_uppercases_and_falls_back_to_file() {
-        assert_eq!(FilePath("notes.md").extension_label(), "MD");
-        assert_eq!(FilePath("/a/b/archive.TAR.gz").extension_label(), "GZ");
-        assert_eq!(FilePath("Makefile").extension_label(), "FILE");
-        assert_eq!(FilePath("trailing.").extension_label(), "FILE");
-        assert_eq!(FilePath(".bashrc").extension_label(), "FILE");
+        assert_eq!(String::from(FilePath("notes.md")), "MD");
+        assert_eq!(String::from(FilePath("/a/b/archive.TAR.gz")), "GZ");
+        assert_eq!(String::from(FilePath("Makefile")), "FILE");
+        assert_eq!(String::from(FilePath("trailing.")), "FILE");
+        assert_eq!(String::from(FilePath(".bashrc")), "FILE");
     }
 
     #[test]
     fn rust_file_uses_rust_logo() {
         assert_eq!(
-            FilePath("file:///x/main.rs").icon(false),
+            FileIcon::from((FilePath("file:///x/main.rs"), false)),
             FileIcon::Logo(Logo::try_from("rs").unwrap())
         );
     }
@@ -510,25 +516,37 @@ mod tests {
     #[test]
     fn dockerfile_by_name_uses_docker_logo() {
         assert_eq!(
-            FilePath("/x/Dockerfile").icon(false),
+            FileIcon::from((FilePath("/x/Dockerfile"), false)),
             FileIcon::Logo(Logo::try_from("dockerfile").unwrap())
         );
     }
 
     #[test]
     fn directory_uses_folder() {
-        assert_eq!(FilePath("/x/src").icon(true), FileIcon::Folder);
+        assert_eq!(FileIcon::from((FilePath("/x/src"), true)), FileIcon::Folder);
     }
 
     #[test]
     fn image_uses_image() {
-        assert_eq!(FilePath("/x/a.png").icon(false), FileIcon::Image);
+        assert_eq!(
+            FileIcon::from((FilePath("/x/a.png"), false)),
+            FileIcon::Image
+        );
     }
 
     #[test]
     fn text_and_code_and_unknown_fall_back() {
-        assert_eq!(FilePath("/x/notes.txt").icon(false), FileIcon::Text);
-        assert_eq!(FilePath("/x/space.ron").icon(false), FileIcon::Code);
-        assert_eq!(FilePath("/x/data.bin").icon(false), FileIcon::File);
+        assert_eq!(
+            FileIcon::from((FilePath("/x/notes.txt"), false)),
+            FileIcon::Text
+        );
+        assert_eq!(
+            FileIcon::from((FilePath("/x/space.ron"), false)),
+            FileIcon::Code
+        );
+        assert_eq!(
+            FileIcon::from((FilePath("/x/data.bin"), false)),
+            FileIcon::File
+        );
     }
 }

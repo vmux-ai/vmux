@@ -23,7 +23,7 @@ struct PreviewHost(RefCell<Vec<BytesListener>>);
 impl PreviewHost {
     fn binding(self: &Rc<Self>) -> HostBinding {
         let host = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             listen: Box::new(move |id, listener| {
                 if id == RepositoryUiState::id() {
                     host.0.borrow_mut().push(listener);

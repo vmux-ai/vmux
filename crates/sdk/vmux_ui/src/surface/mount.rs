@@ -202,7 +202,7 @@ mod tests {
         assert!(
             html_dom
                 .runtime()
-                .in_scope(ScopeId::ROOT, HostBinding::current)
+                .in_scope(ScopeId::ROOT, || HostBinding::try_from(()).ok())
                 .is_some()
         );
 
@@ -219,7 +219,7 @@ mod tests {
         assert!(
             tui_dom
                 .runtime()
-                .in_scope(ScopeId::ROOT, HostBinding::current)
+                .in_scope(ScopeId::ROOT, || HostBinding::try_from(()).ok())
                 .is_none()
         );
     }

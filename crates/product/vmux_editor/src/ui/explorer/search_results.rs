@@ -352,7 +352,7 @@ fn SearchHitRow(
                     let _ = bool::from(HostEffect::ScrollIntoView {
                         element: id.clone(),
                     });
-                    FocusClaim::new(id).request();
+                    () = <()>::from(FocusClaim::from(id));
                 }
             },
             onclick: move |_| {

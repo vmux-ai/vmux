@@ -1,5 +1,5 @@
 #[cfg(feature = "release-flags")]
-pub(crate) use identity::InstallationIdentityFile;
+pub(crate) use identity::{InstallationIdentityFile, InstallationIdentityWrite};
 #[cfg(feature = "local")]
 pub(crate) use local::{LocalAccountStorage, PreparedProfileDirectory};
 

@@ -23,7 +23,9 @@ use vmux_cef::prelude::HostWindow;
 use vmux_contract::overlay::PopupDismissRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
-use vmux_input::{PointerButtons, PointerInbox, PointerUpdated, WheelInbox};
+use vmux_input::{
+    PointerButtons, PointerInbox, PointerMailboxUpdate, PointerUpdated, PointerWindow, WheelInbox,
+};
 use vmux_setting::{ResolvedScheme, SystemAppearance};
 use vmux_shell::pane::{Pane, PaneSplit};
 use vmux_shell::window::WindowHierarchy;
@@ -171,7 +173,7 @@ impl TryFrom<Retained<ProtocolObject<dyn NSObjectProtocol>>> for NotificationTok
 impl Drop for NativeInputHandles {
     fn drop(&mut self) {
         if let Some(pointers) = &self.pointers {
-            pointers.0.set_native_enabled(false);
+            let _ = PointerMailboxUpdate::from((&pointers.0, false));
         }
         for token in &self.monitors {
             unsafe {
@@ -206,7 +208,7 @@ fn install_activation_monitor(
     let windows = windows.clone();
     let wheel = WheelHistoryScroll(wheel.clone());
     let block = block2::RcBlock::new(move |_notification: NonNull<NSNotification>| {
-        pointers.0.cancel();
+        let () = (&pointers.0).into();
         let _ = WindowInboxReset::from((&windows, true));
         let _ = WheelRecorded::from((&wheel, None));
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -298,7 +300,8 @@ fn grab_key_window_on_pane_hover(
             continue;
         }
         if panes.iter().any(|(pane, node)| {
-            hierarchy.get(pane) == Some(event.window) && NodeRect::from(node).contains(position)
+            hierarchy.get(pane) == Some(event.window)
+                && bool::from(NodeRectPoint(NodeRect::from(node), position))
         }) {
             requests.write(KeyWindowRequest(event.window));
         }
@@ -418,11 +421,14 @@ fn install_input_wake_monitor(
             let _ = WindowInboxReset::from((&global_window_inputs, false));
         }
         let pressed = NSEvent::pressedMouseButtons();
-        global_pointer.0.release_outside(PointerButtons {
-            left: pressed & 1 != 0,
-            right: pressed & (1 << 1) != 0,
-            middle: pressed & (1 << 2) != 0,
-        });
+        let _ = PointerMailboxUpdate::from((
+            &global_pointer.0,
+            PointerButtons {
+                left: pressed & 1 != 0,
+                right: pressed & (1 << 1) != 0,
+                middle: pressed & (1 << 2) != 0,
+            },
+        ));
         let _ = WakeRequest::from((&global_wake, InputWake::MOUSE_MOVE_WAKE_INTERVAL));
     });
     let mouse_mask = NSEventMask::MouseMoved
@@ -453,7 +459,7 @@ fn install_input_wake_monitor(
     let global_token =
         NSEvent::addGlobalMonitorForEventsMatchingMask_handler(global_mask, &global_block);
     if let Some(token) = local_token {
-        pointer_inbox.0.set_native_enabled(true);
+        let _ = PointerMailboxUpdate::from((&pointer_inbox.0, true));
         handles.pointers = Some(pointer_inbox.clone());
         handles.monitors.push(token);
     }
@@ -484,9 +490,8 @@ fn install_live_resize_monitor(
     let start_inputs = window_inputs.clone();
     let start_block = block2::RcBlock::new(move |notification: NonNull<NSNotification>| {
         if let Some(object) = unsafe { notification.as_ref() }.object()
-            && let Some(window) = start_pointers
-                .0
-                .source((&*object as *const AnyObject) as isize)
+            && let Some(window) =
+                PointerWindow::from((&start_pointers.0, (&*object as *const AnyObject) as isize)).0
         {
             start_inputs.borrow_mut().extend([(window, true)]);
         }
@@ -497,9 +502,8 @@ fn install_live_resize_monitor(
     let end_inputs = window_inputs.clone();
     let end_block = block2::RcBlock::new(move |notification: NonNull<NSNotification>| {
         if let Some(object) = unsafe { notification.as_ref() }.object()
-            && let Some(window) = end_pointers
-                .0
-                .source((&*object as *const AnyObject) as isize)
+            && let Some(window) =
+                PointerWindow::from((&end_pointers.0, (&*object as *const AnyObject) as isize)).0
         {
             end_inputs.borrow_mut().extend([(window, false)]);
         }

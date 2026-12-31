@@ -4,7 +4,8 @@ use vmux_api::editor::EditMode;
 use vmux_contract::event::*;
 use vmux_ecs::scroll::EDGE_TRIGGER_K;
 use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{KeyClaimed, send};
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled};
 
 use super::frame::EditorLoadingSkeleton;
 use super::model::WorkspaceState;
@@ -64,7 +65,7 @@ pub(super) fn WorkspaceTextPane(
     } else {
         160.0
     };
-    let ime_active = ws.ime.active();
+    let ime_active = bool::from(ws.ime);
     let txtcol = match ime_active {
         true => "inherit",
         false => "transparent",
@@ -307,7 +308,7 @@ pub(super) fn WorkspaceTextPane(
                             let mut field = ws.vp.dom.field;
                             field.set(Some(event.data()));
                             if (ws.doc.file_view_mode)() != FileViewMode::Note || !(ws.doc.is_markdown)() {
-                                FocusClaim::from(EditorFocus::FILE).request();
+                                () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                             }
                         },
                         class: "absolute z-10 min-w-[2ch] resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 outline-none {field_caret}",
@@ -315,9 +316,11 @@ pub(super) fn WorkspaceTextPane(
                         autocomplete: "off",
                         autocapitalize: "off",
                         spellcheck: "false",
-                        oncompositionstart: move |_| ws.ime.start(),
+                        oncompositionstart: move |_| {
+                            let _ = ImeComposition::from((ws.ime, true));
+                        },
                         oncompositionend: move |event: Event<CompositionData>| {
-                            ws.ime.commit();
+                            let _ = ImeComposition::from((ws.ime, false));
                             let text = event.data().data();
                             if !text.is_empty()
                                 && send(&DocumentTextInput {
@@ -331,7 +334,7 @@ pub(super) fn WorkspaceTextPane(
                             }
                         },
                         oninput: move |event: Event<FormData>| {
-                            if ws.ime.active() {
+                            if bool::from(ws.ime) {
                                 return;
                             }
                             let text = event.value();
@@ -348,10 +351,10 @@ pub(super) fn WorkspaceTextPane(
                         },
                         onkeydown: move |e: Event<KeyboardData>| {
                             e.stop_propagation();
-                            if ws.ime.swallows(&e) {
+                            if ImeKeyHandled::from((ws.ime, &e)).0 {
                                 return;
                             }
-                            ws.keys.claim.on_keydown(&e, |_| false);
+                            let _ = KeyClaimed::from((&ws.keys.claim, &e, |_| false));
                             if !e.default_action_enabled() {
                                 return;
                             }

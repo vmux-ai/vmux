@@ -248,7 +248,7 @@ impl Command for ArchetypeScan {
                 let matched = components.iter().any(|&id| {
                     world.components().get_info(id).is_some_and(|info| {
                         let full = info.name().to_string();
-                        TypeName(&full).short().eq_ignore_ascii_case(needle)
+                        String::from(TypeName(&full)).eq_ignore_ascii_case(needle)
                             || full.eq_ignore_ascii_case(needle)
                     })
                 });
@@ -335,7 +335,7 @@ impl Command for EntitySummaryRead {
         let mut components = Vec::new();
         for &comp_id in entity_ref.archetype().components() {
             if let Some(info) = world.components().get_info(comp_id) {
-                components.push(TypeName(&info.name()).short());
+                components.push(String::from(TypeName(&info.name())));
             }
         }
         let component_count = components.len() as u32;
@@ -379,7 +379,7 @@ impl Command for TopComponentsRead {
             .to_string();
             rows.push(ComponentCountRow {
                 id: comp_id.index() as u64,
-                short_name: TypeName(&full_name).short(),
+                short_name: String::from(TypeName(&full_name)),
                 name: full_name,
                 entity_count,
                 storage,
@@ -429,7 +429,7 @@ impl Command for ResourcesRead {
                     .is_some_and(|reg| reg.data::<ReflectComponent>().is_some());
             rows.push(ResourceSummaryRow {
                 id: comp_id.index() as u64,
-                short_name: TypeName(&full_name).short(),
+                short_name: String::from(TypeName(&full_name)),
                 name: full_name,
                 reflected,
                 redacted,
@@ -456,7 +456,7 @@ impl Command for SchedulesRead {
             let mut systems = Vec::new();
             if let Ok(iter) = schedule.systems() {
                 for (_, system) in iter {
-                    let name = TypeName(&system.name()).short();
+                    let name = String::from(TypeName(&system.name()));
                     if self.0.is_empty()
                         || label_str.to_ascii_lowercase().contains(&self.0)
                         || name.to_ascii_lowercase().contains(&self.0)
@@ -506,7 +506,7 @@ impl Command for ObserversRead {
                 let Some(observer) = entity_ref.get::<Observer>() else {
                     continue;
                 };
-                let name = TypeName(&observer.system_name()).short();
+                let name = String::from(TypeName(&observer.system_name()));
                 if !self.0.is_empty() && !name.to_ascii_lowercase().contains(&self.0) {
                     continue;
                 }

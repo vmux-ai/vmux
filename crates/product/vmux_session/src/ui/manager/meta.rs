@@ -129,7 +129,7 @@ fn SessionPropertyLink(url: String, children: Element) -> Element {
             onclick: move |event: MouseEvent| {
                 event.prevent_default();
                 event.stop_propagation();
-                if !empty { PageNavigation::click(url.clone(), &event); }
+                if !empty { let () = PageNavigation::from((url.clone(), &event)).into(); }
             },
             {children}
         }

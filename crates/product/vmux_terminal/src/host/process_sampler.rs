@@ -66,7 +66,11 @@ struct DiscoveryGate {
 
 impl DiscoveryGate {
     const POLL_INTERVAL: Duration = Duration::from_secs(300);
-    const REQUEST_POLICY: ThrottlePolicy = ThrottlePolicy::new(Duration::from_secs(2));
+    const REQUEST_POLICY: ThrottlePolicy = ThrottlePolicy {
+        interval: Duration::from_secs(2),
+        leading: true,
+        trailing: true,
+    };
 }
 
 impl From<(&mut DiscoveryGate, Instant, bool, Option<bool>)> for SamplerNeedsDiscovery {
@@ -98,7 +102,7 @@ impl From<(&mut DiscoveryGate, Instant, bool, Option<bool>)> for SamplerNeedsDis
             &mut gate.last_fired,
             &mut gate.trailing_due,
         ));
-        if decision.should_fire() {
+        if decision.fire_now {
             gate.requested = false;
             return Self(true);
         }
@@ -151,12 +155,16 @@ impl TryFrom<(&mut ProcessSampler, Instant, bool, bool, Vec<u32>)> for ProcessSn
             let mut trailing = None;
             let _ = sampler.last_sample.get_or_insert(now);
             let decision = ThrottleDecision::from((
-                ThrottlePolicy::leading_only(sampler.sample_interval),
+                ThrottlePolicy {
+                    interval: sampler.sample_interval,
+                    leading: true,
+                    trailing: false,
+                },
                 now,
                 &mut sampler.last_sample,
                 &mut trailing,
             ));
-            if !decision.should_fire() {
+            if !decision.fire_now {
                 return Err(());
             }
         }

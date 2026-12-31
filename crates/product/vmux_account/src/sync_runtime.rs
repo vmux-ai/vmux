@@ -296,7 +296,7 @@ impl From<RemoteProfilePage<'_>> for bool {
         let mut previous = page.after;
         for record in page.records {
             if previous.is_some_and(|previous| record.id <= previous)
-                || RemoteProfileRecord(record).name(page.scope).is_err()
+                || Option::<String>::try_from(RemoteProfileRecord(record, page.scope)).is_err()
             {
                 return false;
             }
@@ -306,11 +306,14 @@ impl From<RemoteProfilePage<'_>> for bool {
     }
 }
 
-struct RemoteProfileRecord<'a>(&'a Record);
+struct RemoteProfileRecord<'a>(&'a Record, Uuid);
 
-impl RemoteProfileRecord<'_> {
-    fn name(&self, scope: Uuid) -> Result<Option<String>, String> {
-        let record = self.0;
+impl TryFrom<RemoteProfileRecord<'_>> for Option<String> {
+    type Error = String;
+
+    fn try_from(
+        RemoteProfileRecord(record, scope): RemoteProfileRecord<'_>,
+    ) -> Result<Self, Self::Error> {
         if !bool::from(record)
             || record.scope_id != scope
             || record.components.len() > 2
@@ -433,10 +436,12 @@ fn publish(
                             .as_ref()
                             .is_some_and(|record| record.deleted);
                         let remote_name = match &item_conflict.0 {
-                            Some(record) => RemoteProfileRecord(record)
-                                .name(session.origin.account)
-                                .ok()
-                                .flatten(),
+                            Some(record) => Option::<String>::try_from(RemoteProfileRecord(
+                                record,
+                                session.origin.account,
+                            ))
+                            .ok()
+                            .flatten(),
                             None => None,
                         };
                         conflict = Some(ProfileSyncConflict {

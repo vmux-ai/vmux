@@ -25,12 +25,15 @@ impl Default for WheelQueue {
     }
 }
 
-impl WheelQueue {
-    pub fn record(&self, input: NativeWheelInput) {
-        if self.sender.send(input).is_err() {
-            self.lost.store(true, Ordering::SeqCst);
-            let _ = self.receiver.drain();
+pub struct WheelQueued;
+
+impl From<(&WheelQueue, NativeWheelInput)> for WheelQueued {
+    fn from((queue, input): (&WheelQueue, NativeWheelInput)) -> Self {
+        if queue.sender.send(input).is_err() {
+            queue.lost.store(true, Ordering::SeqCst);
+            let _ = queue.receiver.drain();
         }
+        Self
     }
 }
 

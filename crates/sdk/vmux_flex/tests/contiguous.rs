@@ -87,7 +87,7 @@ fn contiguous_slice_iteration_matches_standard_iteration_across_dense_layout_arc
 
     for (index, &child) in children.iter().enumerate() {
         let rect = NodeRect::from(contiguous[&child].1);
-        assert_eq!(rect.min(), Vec2::new(index as f32 * 50.0, 0.0));
+        assert_eq!(rect.min, Vec2::new(index as f32 * 50.0, 0.0));
         assert_eq!(rect.size, Vec2::new(50.0, 20.0 + index as f32 * 5.0));
     }
 }

@@ -8,7 +8,7 @@ use vmux_api::editor::WordWrap;
 use vmux_contract::event::{ConfigFormat, FileDocumentKind};
 use vmux_markdown::Parser as MarkdownParser;
 #[cfg(feature = "ui")]
-use vmux_ui::file_icon::FilePath;
+use vmux_ui::file_icon::{FileIcon, FilePath};
 
 use super::wrap::WrapView;
 use crate::host::config_form::ConfigPath;
@@ -84,7 +84,10 @@ impl From<FileViewPath<'_>> for vmux_api::PageIcon {
         #[cfg(feature = "ui")]
         {
             let value = path.0.to_string_lossy();
-            Self::from(FilePath(&value).icon(path.0.is_dir()).favicon())
+            Self::from(String::from(FileIcon::from((
+                FilePath(&value),
+                path.0.is_dir(),
+            ))))
         }
         #[cfg(not(feature = "ui"))]
         {

@@ -39,7 +39,7 @@ mod tests {
     use vmux_api::mcp::{McpServerEntry, McpServersUiState};
     use vmux_ecs::PageMetadata;
     use vmux_mcp::ui::Page;
-    use vmux_page::{PageCatalog, PageDom, PageRegistration};
+    use vmux_page::{PageCatalog, PageComponent, PageDom, PageRegistration};
     use vmux_tool::state::ToolsUiState;
     use vmux_ui::hooks::use_ui_state;
     use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -92,8 +92,8 @@ mod tests {
             registration.id,
             app.world().entity(entity),
         ));
-        let mut page = PageDom::mount(ReadyTools, instance);
-        let rendered = page.rebuild();
+        let mut page = PageDom::from((ReadyTools as PageComponent, instance));
+        let rendered = Vec::<u8>::from(&mut page);
         let intro = translate_with(
             "connectors-setup-intro",
             &[("service", TranslationValue::String("GitHub"))],

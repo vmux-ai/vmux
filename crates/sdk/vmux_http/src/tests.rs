@@ -106,7 +106,7 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
 
     let server = app
         .world_mut()
-        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))
+        .spawn(Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap()))
         .id();
     app.update();
     let addr = app
@@ -287,7 +287,7 @@ fn graceful_shutdown_drains_in_flight_request_and_closes_port() {
             (publish_bound_addr, hold_then_reply_during_shutdown).in_set(HttpServerSet::Serve),
         );
     app.world_mut()
-        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()));
+        .spawn(Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap()));
 
     let client_handle = runtime.spawn(async move {
         let addr = addr_rx.await.unwrap();
@@ -324,7 +324,7 @@ fn missing_runtime_records_server_error() {
     app.add_plugins(HttpServerPlugin);
     let server = app
         .world_mut()
-        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))
+        .spawn(Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap()))
         .id();
     app.update();
     assert!(app.world().get::<ServerBound>(server).is_none());
@@ -343,7 +343,7 @@ fn oversized_request_body_returns_413_without_spawning_entity() {
         .world_mut()
         .spawn(Server {
             max_body_bytes: 4,
-            ..Server::bind("127.0.0.1:0".parse().unwrap())
+            ..Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap())
         })
         .id();
     app.update();
@@ -426,7 +426,7 @@ async fn max_connections_rejects_excess_and_recovers_after_close() {
         );
     app.world_mut().spawn(Server {
         max_connections: Some(1),
-        ..Server::bind("127.0.0.1:0".parse().unwrap())
+        ..Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap())
     });
 
     let driver_handle = handle.clone();
@@ -500,7 +500,7 @@ async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body(
     let server_spec = Server {
         request_timeout: Some(Duration::from_millis(80)),
         header_read_timeout: Some(Duration::from_millis(80)),
-        ..Server::bind("127.0.0.1:0".parse().unwrap())
+        ..Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap())
     };
     assert_eq!(server_spec.request_timeout, Some(Duration::from_millis(80)));
     assert_eq!(
@@ -621,7 +621,7 @@ async fn run_async_drives_http_server_inside_tokio_test() {
             (publish_bound_addr, serve_async_roundtrip).in_set(HttpServerSet::Serve),
         );
     app.world_mut()
-        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()));
+        .spawn(Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap()));
 
     let client_task = tokio::spawn(async move {
         let addr = addr_rx.await.unwrap();
@@ -649,7 +649,7 @@ fn http_server_binds_without_manual_http_runtime() {
     app.add_plugins((AsyncRuntimePlugin::default(), HttpServerPlugin));
     let server = app
         .world_mut()
-        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))
+        .spawn(Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap()))
         .id();
     app.update();
     assert!(app.world().get::<ServerBound>(server).is_some());

@@ -16,11 +16,11 @@ use vmux_ui::components::dropdown::{DropdownAlign, DropdownOption, DropdownSelec
 use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::switch::{Switch, SwitchThumb};
 
-use vmux_ui::favicon::FaviconSource;
+use vmux_ui::favicon::{FaviconUrl, ResolvedFavicon};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 
 #[cfg(feature = "host")]
 #[vmux_page::page(
@@ -382,10 +382,14 @@ fn ProfileFormView(form: TeamProfileForm, color: String) -> Element {
             oninput: move |event: FormEvent| {
                 let _ = send(&TeamProfileFormInputRequest { draft: event.value() });
             },
-            oncompositionstart: move |_| ime.start(),
-            oncompositionend: move |_| ime.commit(),
+            oncompositionstart: move |_| {
+                let _ = ImeComposition::from((ime, true));
+            },
+            oncompositionend: move |_| {
+                let _ = ImeComposition::from((ime, false));
+            },
             onkeydown: move |event: KeyboardEvent| {
-                if ime.swallows(&event) {
+                if ImeKeyHandled::from((ime, &event)).0 {
                     return;
                 }
                 match event.key() {
@@ -456,7 +460,7 @@ fn AgentRow(presentation: TeamAgentPresentation) -> Element {
 
 #[component]
 fn AgentAvatar(member: TeamMemberRow) -> Element {
-    let src = FaviconSource::resolve(&member.icon, &member.url, "vmux");
+    let src = ResolvedFavicon::from((FaviconUrl(&member.url), member.icon.as_str(), "vmux")).0;
 
     rsx! {
         div { class: "relative shrink-0",

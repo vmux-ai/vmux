@@ -9,7 +9,7 @@ use rustls::crypto::ring;
 use rustls::pki_types::PrivateKeyDer;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use url::Url;
-use vmux_http::client::{Client, ClientConfig, ClientRequest};
+use vmux_http::client::{BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse};
 use zeroize::Zeroizing;
 
 use super::{Authorization, AuthorizedRequest, Get, LoopbackGet};
@@ -142,11 +142,12 @@ fn credential_redirects_preserve_the_accepted_https_origin() {
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
-    let client = Client::new(config).unwrap();
-    let response = client
-        .send(ClientRequest::try_from(&request).unwrap())
-        .unwrap();
-    let text = String::from_utf8(response.read_bounded(1024, "fixture").unwrap()).unwrap();
+    let client = Client::try_from(config).unwrap();
+    let response =
+        ClientResponse::try_from((&client, ClientRequest::try_from(&request).unwrap())).unwrap();
+    let text =
+        String::from_utf8(Vec::<u8>::try_from(BoundedResponse(response, 1024, "fixture")).unwrap())
+            .unwrap();
     assert_eq!(text, "fixture complete");
     let requests = fixture.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
@@ -172,11 +173,9 @@ fn credential_redirects_refuse_a_different_origin_before_connecting() {
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
-    let client = Client::new(config).unwrap();
+    let client = Client::try_from(config).unwrap();
     assert!(
-        client
-            .send(ClientRequest::try_from(&request).unwrap())
-            .is_err()
+        ClientResponse::try_from((&client, ClientRequest::try_from(&request).unwrap())).is_err()
     );
     assert_eq!(fixture.requests.lock().unwrap().len(), 1);
     assert_eq!(rejected.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
@@ -190,11 +189,9 @@ fn credential_redirects_refuse_plain_http_before_connecting() {
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
-    let client = Client::new(config).unwrap();
+    let client = Client::try_from(config).unwrap();
     assert!(
-        client
-            .send(ClientRequest::try_from(&request).unwrap())
-            .is_err()
+        ClientResponse::try_from((&client, ClientRequest::try_from(&request).unwrap())).is_err()
     );
     assert_eq!(fixture.connections.load(Ordering::Acquire), 1);
     assert_eq!(fixture.requests.lock().unwrap().len(), 1);
@@ -240,7 +237,7 @@ fn invalid_credentials_do_not_enter_native_http_requests() {
     ))
     .unwrap();
     assert!(
-        AuthorizedRequest::try_from((&authorization, ClientRequest::get(origin.clone()), &origin))
+        AuthorizedRequest::try_from((&authorization, ClientRequest::from(origin.clone()), &origin))
             .is_err()
     );
     assert!(

@@ -44,7 +44,7 @@ impl Host {
     fn binding(self: &Rc<Self>) -> HostBinding {
         let send_host = Rc::clone(self);
         let listen_host = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| {
                 if id == OpenRequest::id() {
                     send_host

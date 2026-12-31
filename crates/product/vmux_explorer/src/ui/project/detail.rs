@@ -95,10 +95,19 @@ pub(super) fn ProjectDashboard(
                 show_sidebar: false,
                 toolbar: rsx! {
                     PageToolbar { controls: vec![
-                        ToolbarControl::button(translate("project-edit"), move |_| {
-                            let _ = send(&ProjectFormOpenRequest { project: Some(entry.clone()) });
-                        }).icon(LineIcon::Pencil),
-                        ToolbarControl::button(translate("sessions-start"), move |_| PageNavigation::replace(start_url.clone())).icon(LineIcon::MessagesRound).primary(),
+                        ToolbarControl {
+                            icon: Some(LineIcon::Pencil),
+                            ..ToolbarControl::from((translate("project-edit"), move |_| {
+                                let _ = send(&ProjectFormOpenRequest { project: Some(entry.clone()) });
+                            }))
+                        },
+                        ToolbarControl {
+                            icon: Some(LineIcon::MessagesRound),
+                            primary: true,
+                            ..ToolbarControl::from((translate("sessions-start"), move |_| {
+                                let () = PageNavigation::from(start_url.clone()).into();
+                            }))
+                        },
                     ] }
                 },
                 PageContent { content_class: "mx-auto flex w-full max-w-5xl flex-col gap-5".to_string(),
@@ -118,16 +127,19 @@ pub(super) fn ProjectDashboard(
 fn ProjectGitPanel(root: String) -> Element {
     let state = use_ui_state::<RepositorySummaryUiState>().state;
     let query_root = root.clone();
-    let revision = HostBinding::current().map_or(0, |host| host.navigation_revision());
+    let revision = HostBinding::try_from(())
+        .ok()
+        .map_or(0, |host| u64::from(&host));
     use_effect(use_reactive!(|(query_root, revision)| {
         let _ = revision;
-        let _ = DeferredSend::new(&RepositorySummaryRequest {
+        let _ = <()>::try_from(DeferredSend(&RepositorySummaryRequest {
             roots: vec![query_root.clone()],
-        })
-        .send();
+        }));
     }));
     use_drop(move || {
-        let _ = DeferredSend::new(&RepositorySummaryRequest { roots: Vec::new() }).send();
+        let _ = <()>::try_from(DeferredSend(&RepositorySummaryRequest {
+            roots: Vec::new(),
+        }));
     });
     let state = state.read();
     let result = state
@@ -152,7 +164,7 @@ fn ProjectGit(root: String, repository: Option<RepositorySummary>, loading: bool
                     class: "group flex w-full min-w-0 items-center gap-3 rounded-md px-3 py-3 text-left hover:bg-foreground/[0.035]",
                     onclick: move |_| {
                         if let Some(url) = git_url.clone() {
-                            PageNavigation::replace(url);
+                            let () = PageNavigation::from(url).into();
                         }
                     },
                     GitSymbolView { symbol: GitSymbol::Repository, class: "size-4 shrink-0 text-muted-foreground".to_string() }
@@ -210,7 +222,7 @@ fn ProjectCode(root: String, name: String) -> Element {
                 class: "group flex min-h-20 w-full min-w-0 items-center gap-3 rounded-md px-3 py-3 hover:bg-foreground/[0.035]",
                 onclick: move |event: MouseEvent| {
                     event.prevent_default();
-                    PageNavigation::click(url.clone(), &event);
+                    let () = PageNavigation::from((url.clone(), &event)).into();
                 },
                 BuiltinIconView {
                     icon: vmux_api::BuiltinIcon::Code,

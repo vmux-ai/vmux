@@ -195,16 +195,6 @@ impl From<RuntimeKind> for RuntimeIdentity {
     }
 }
 
-impl RuntimeIdentity {
-    pub fn local_service() -> Self {
-        Self::from(RuntimeKind::Service)
-    }
-
-    pub fn local_mobile() -> Self {
-        Self::from(RuntimeKind::Mobile)
-    }
-}
-
 impl From<&RuntimeIdentity> for RuntimeTargetRow {
     fn from(identity: &RuntimeIdentity) -> Self {
         Self {

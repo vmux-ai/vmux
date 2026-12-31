@@ -14,7 +14,7 @@ use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 
 #[component]
 pub fn AnnotationTray(
@@ -174,15 +174,19 @@ pub fn AnnotationTray(
                                 value: "{quick_body}",
                                 placeholder: translate("annotate-quick-placeholder"),
                                 class: "h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-foreground/30",
-                                oncompositionstart: move |_| ime.start(),
-                                oncompositionend: move |_| ime.commit(),
+                                oncompositionstart: move |_| {
+                                    let _ = ImeComposition::from((ime, true));
+                                },
+                                oncompositionend: move |_| {
+                                    let _ = ImeComposition::from((ime, false));
+                                },
                                 oninput: move |event: FormEvent| {
                                     let _ = send(&AnnotationQuickNoteBodyRequest {
                                         body: event.value(),
                                     });
                                 },
                                 onkeydown: move |event: KeyboardEvent| {
-                                    if ime.swallows(&event) {
+                                    if ImeKeyHandled::from((ime, &event)).0 {
                                         return;
                                     }
                                     if event.key() == Key::Enter && can_add_note {
@@ -366,15 +370,19 @@ fn TrayDraftComposer(draft: AnnotationDraft) -> Element {
                     value: "{draft.body}",
                     placeholder: translate("annotate-popover-placeholder"),
                     class: "h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-foreground/30",
-                    oncompositionstart: move |_| ime.start(),
-                    oncompositionend: move |_| ime.commit(),
+                    oncompositionstart: move |_| {
+                        let _ = ImeComposition::from((ime, true));
+                    },
+                    oncompositionend: move |_| {
+                        let _ = ImeComposition::from((ime, false));
+                    },
                     oninput: move |event: FormEvent| {
                         let _ = send(&AnnotationDraftBodyRequest {
                             body: event.value(),
                         });
                     },
                     onkeydown: move |event: KeyboardEvent| {
-                        if ime.swallows(&event) {
+                        if ImeKeyHandled::from((ime, &event)).0 {
                             return;
                         }
                         if event.key() == Key::Enter && can_save {

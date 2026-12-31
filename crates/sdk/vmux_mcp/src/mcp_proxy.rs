@@ -67,7 +67,7 @@ impl TryFrom<(ResolvedServer, Profile, Paths, Option<PathBuf>)> for Proxy {
     fn try_from(
         (server, profile, paths, workspace_root): (ResolvedServer, Profile, Paths, Option<PathBuf>),
     ) -> Result<Self, Self::Error> {
-        let client = Client::new(ClientConfig {
+        let client = Client::try_from(ClientConfig {
             timeout: Duration::from_secs(120),
             redirect: RedirectPolicy::None,
             ..Default::default()
@@ -216,7 +216,7 @@ mod tests {
 
         let relay = HttpRelay::from((
             ProxyHeaderBuilder::from(("linear-vmx".into(), Some(oauth))),
-            Client::new(ClientConfig::default()).unwrap(),
+            Client::try_from(ClientConfig::default()).unwrap(),
         ));
         let mut input = Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n");
         let mut output = Vec::new();
@@ -337,7 +337,7 @@ mod tests {
 
         let relay = HttpRelay::from((
             ProxyHeaderBuilder::from(("sse-srv".into(), Some(oauth))),
-            Client::new(ClientConfig::default()).unwrap(),
+            Client::try_from(ClientConfig::default()).unwrap(),
         ));
         let output = Arc::new(Mutex::new(Vec::<u8>::new()));
         let watcher_out = Arc::clone(&output);

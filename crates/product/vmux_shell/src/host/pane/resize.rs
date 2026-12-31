@@ -67,15 +67,15 @@ impl From<(PaneSplitDirection, ComputedNode, ComputedNode)> for ResizeGrip {
     fn from((direction, previous, next): (PaneSplitDirection, ComputedNode, ComputedNode)) -> Self {
         let prev = NodeRect::from(previous);
         let next_rect = NodeRect::from(next);
-        let scale = prev.scale().max(next_rect.scale());
+        let scale = prev.scale.max(next_rect.scale);
         let (mut min, mut max) = match direction {
             PaneSplitDirection::Row => (
-                Vec2::new(prev.max().x, prev.min().y.min(next_rect.min().y)),
-                Vec2::new(next_rect.min().x, prev.max().y.max(next_rect.max().y)),
+                Vec2::new(prev.max.x, prev.min.y.min(next_rect.min.y)),
+                Vec2::new(next_rect.min.x, prev.max.y.max(next_rect.max.y)),
             ),
             PaneSplitDirection::Column => (
-                Vec2::new(prev.min().x.min(next_rect.min().x), prev.max().y),
-                Vec2::new(prev.max().x.max(next_rect.max().x), next_rect.min().y),
+                Vec2::new(prev.min.x.min(next_rect.min.x), prev.max.y),
+                Vec2::new(prev.max.x.max(next_rect.max.x), next_rect.min.y),
             ),
         };
         match direction {
@@ -176,7 +176,7 @@ fn publish_masks(
                     else {
                         continue;
                     };
-                    if !NodeRect::from(previous).is_empty() && !NodeRect::from(next).is_empty() {
+                    if !NodeRect::from(previous).is_empty && !NodeRect::from(next).is_empty {
                         let grip = ResizeGrip::from((direction.direction, *previous, *next));
                         masks.0.push(grip.bounds);
                     }

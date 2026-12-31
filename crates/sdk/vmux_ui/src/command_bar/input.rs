@@ -5,6 +5,7 @@ use crate::key_stroke::PressedKey;
 use crate::transport::HostEffect;
 use dioxus::prelude::*;
 use vmux_api::command_bar::OpenId;
+use vmux_api::input::KeyStroke;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct PaletteInput {
@@ -82,7 +83,7 @@ impl TryFrom<(Readline, &KeyboardEvent, KeyClaim, &str, &str)> for Edited {
                 caret: query.len(),
             });
         }
-        let stroke = PressedKey::new(&event.data()).stroke().ok_or(())?;
+        let stroke = Option::<KeyStroke>::from(PressedKey(&event.data())).ok_or(())?;
         let command = keys
             .claims
             .read()

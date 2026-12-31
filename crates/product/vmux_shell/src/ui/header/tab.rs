@@ -161,7 +161,7 @@ pub(super) fn Tab(
                         drag.selection.set(Some(pending.clone()));
                         let mut selection = drag.selection;
                         spawn(async move {
-                            Platform::sleep(1000).await;
+                            Platform::Sleep(1000).await;
                             if selection.peek().as_ref() == Some(&pending) {
                                 selection.set(None);
                             }
@@ -202,7 +202,7 @@ pub(super) fn Tab(
                     drag.selection.set(Some(pending.clone()));
                     let mut selection = drag.selection;
                     spawn(async move {
-                        Platform::sleep(1000).await;
+                        Platform::Sleep(1000).await;
                         if selection.peek().as_ref() == Some(&pending) {
                             selection.set(None);
                         }

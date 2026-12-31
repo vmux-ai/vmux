@@ -50,7 +50,7 @@ impl Plugin for DaemonServicePlugin {
             .init_resource::<ServiceMetrics>()
             .add_plugins(AsyncChannelPlugin::message::<SmokeFinished>())
             .add_systems(Startup, move |mut commands: Commands| {
-                commands.spawn(Server::bind(bind_addr));
+                commands.spawn(Server::from(bind_addr));
             })
             .add_systems(
                 Update,

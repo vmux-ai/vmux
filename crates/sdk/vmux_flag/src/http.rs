@@ -11,7 +11,9 @@ use url::Url;
 use vmux_api::control::ControlLease;
 use vmux_ecs::{JobWake, Operation, OperationState, Revision};
 use vmux_http::HeaderValue;
-use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
+use vmux_http::client::{
+    BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy,
+};
 use vmux_job::{
     JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
@@ -294,29 +296,36 @@ fn submit_fetch(
                     let mut url = job.url;
                     url.query_pairs_mut()
                         .append_pair("environment", &job.environment);
-                    let client = Client::new(ClientConfig {
+                    let client = Client::try_from(ClientConfig {
                         redirect: RedirectPolicy::None,
                         connect_timeout: Duration::from_secs(3),
                         timeout: Duration::from_secs(5),
                         ..Default::default()
                     })
                     .map_err(|error| error.to_string())?;
-                    let mut request = ClientRequest::get(url);
+                    let mut request = ClientRequest::from(url);
                     if let Some(credential) = job.credential {
                         let mut header = HeaderValue::from_str(credential.as_str())
                             .map_err(|_| "invalid Control credential header")?;
                         header.set_sensitive(true);
-                        request = request
-                            .header(vmux_http::HeaderName::from_static("authorization"), header);
+                        request = ClientRequest::from((
+                            request,
+                            vmux_http::HeaderName::from_static("authorization"),
+                            header,
+                        ));
                     }
                     if let Some(etag) = job.etag {
                         let header =
                             HeaderValue::from_str(&etag).map_err(|_| "invalid ETag header")?;
-                        request = request
-                            .header(vmux_http::HeaderName::from_static("if-none-match"), header);
+                        request = ClientRequest::from((
+                            request,
+                            vmux_http::HeaderName::from_static("if-none-match"),
+                            header,
+                        ));
                     }
-                    let response = client.send(request).map_err(|error| error.to_string())?;
-                    let status = response.status().as_u16();
+                    let response = ClientResponse::try_from((&client, request))
+                        .map_err(|error| error.to_string())?;
+                    let status = response.status.as_u16();
                     let mut etag = None;
                     if let Some(header) = response.headers.get("etag") {
                         let header = header.to_str().map_err(|error| error.to_string())?;
@@ -325,9 +334,9 @@ fn submit_fetch(
                         }
                         etag = Some(header.to_string());
                     }
-                    let bytes = response
-                        .read_bounded(65536, "feature response")
-                        .map_err(|error| error.to_string())?;
+                    let bytes =
+                        Vec::<u8>::try_from(BoundedResponse(response, 65536, "feature response"))
+                            .map_err(|error| error.to_string())?;
                     Ok(Response {
                         status,
                         etag,

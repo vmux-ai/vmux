@@ -161,7 +161,7 @@ impl From<MobileHost> for HostBinding {
     fn from(host: MobileHost) -> Self {
         let send_host = host.clone();
         let listen_host = host;
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: SendHandler::from(send_host),
             listen: Box::new(move |id, on_bytes: BytesListener| {
                 let register = |slot_id: &str, listener: BytesListener| {

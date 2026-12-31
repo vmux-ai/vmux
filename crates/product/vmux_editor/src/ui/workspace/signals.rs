@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use vmux_ui::hooks::use_ui_selector;
 
 use dioxus::prelude::*;
 use vmux_api::editor::{CursorPos, EditMode, KeymapKind, SelSpan};
@@ -30,9 +31,7 @@ pub(super) struct LanguageGitSignals {
 }
 
 pub(super) fn use_language_git_signals(ui: FileUi, git_path: Memo<String>) -> LanguageGitSignals {
-    let diagnostics_state = ui
-        .binding
-        .use_selector(|state| state.language.diagnostics.clone());
+    let diagnostics_state = use_ui_selector(ui.binding, |state| state.language.diagnostics.clone());
     let diagnostics = use_memo(move || {
         let Some(state) = diagnostics_state.read().as_ref().cloned() else {
             return Vec::new();
@@ -43,9 +42,7 @@ pub(super) fn use_language_git_signals(ui: FileUi, git_path: Memo<String>) -> La
             Vec::new()
         }
     });
-    let lsp_status_state = ui
-        .binding
-        .use_selector(|state| state.language.lsp_status.clone());
+    let lsp_status_state = use_ui_selector(ui.binding, |state| state.language.lsp_status.clone());
     let lsp_status = use_memo(move || {
         let state = lsp_status_state.read().as_ref().cloned()?;
         (state.path == git_path()).then_some(state)
@@ -55,7 +52,7 @@ pub(super) fn use_language_git_signals(ui: FileUi, git_path: Memo<String>) -> La
             .map(|state| state.capabilities)
             .unwrap_or_default()
     });
-    let git_state_event = ui.binding.use_selector(|state| state.git.git_state.clone());
+    let git_state_event = use_ui_selector(ui.binding, |state| state.git.git_state.clone());
     let git_state = use_memo(move || git_state_event.read().clone().unwrap_or_default());
     let git_repo_root = use_memo(move || {
         let state = git_state();
@@ -99,18 +96,12 @@ pub(super) fn use_language_git_signals(ui: FileUi, git_path: Memo<String>) -> La
         hover_diag: use_signal(|| Option::<FileDiagnostic>::None),
         lsp_status,
         lsp_capabilities,
-        lsp_install_notice: ui
-            .binding
-            .use_selector(|state| Some(state.language.lsp_install_notice.clone())),
-        code_actions: ui
-            .binding
-            .use_selector(|state| state.language.code_actions.clone()),
-        rename: ui
-            .binding
-            .use_selector(|state| Some(state.language.rename.clone())),
-        lsp_hover: ui
-            .binding
-            .use_selector(|state| Some(state.language.hover.clone())),
+        lsp_install_notice: use_ui_selector(ui.binding, |state| {
+            Some(state.language.lsp_install_notice.clone())
+        }),
+        code_actions: use_ui_selector(ui.binding, |state| state.language.code_actions.clone()),
+        rename: use_ui_selector(ui.binding, |state| Some(state.language.rename.clone())),
+        lsp_hover: use_ui_selector(ui.binding, |state| Some(state.language.hover.clone())),
         hover_pos: use_signal(|| Option::<(u32, u32)>::None),
         ctx_menu: use_signal(|| Option::<(f64, f64, u32, u32)>::None),
         git_state,
@@ -160,7 +151,7 @@ pub(super) fn use_cursor_note_signals(ui: FileUi) -> CursorNoteSignals {
         note_references,
         note_cursor,
     ) = use_note_memos(ui);
-    let find_state = ui.binding.use_selector(|state| state.viewport.find.clone());
+    let find_state = use_ui_selector(ui.binding, |state| state.viewport.find.clone());
     let find_open = use_memo(move || find_state.read().as_ref().is_some_and(|event| event.open));
     let find_forward =
         use_memo(move || find_state.read().as_ref().is_none_or(|event| event.forward));
@@ -172,7 +163,7 @@ pub(super) fn use_cursor_note_signals(ui: FileUi) -> CursorNoteSignals {
             .unwrap_or_default()
     });
     let find_regex = use_memo(move || find_state.read().as_ref().is_some_and(|event| event.regex));
-    let keymap_state = ui.binding.use_selector(|state| state.viewport.keymap);
+    let keymap_state = use_ui_selector(ui.binding, |state| state.viewport.keymap);
     let keymap = use_memo(move || {
         keymap_state
             .read()
@@ -222,7 +213,7 @@ fn use_note_memos(
     Memo<Vec<KnowledgeReference>>,
     NoteCursor,
 ) {
-    let note_state = ui.binding.use_selector(|state| state.document.note.clone());
+    let note_state = use_ui_selector(ui.binding, |state| state.document.note.clone());
     let note_blocks = use_memo(move || {
         note_state
             .read()
@@ -282,9 +273,7 @@ fn use_cursor_positions(
     Memo<CursorPos>,
     Memo<Vec<SelSpan>>,
 ) {
-    let cursor_state = ui
-        .binding
-        .use_selector(|state| state.viewport.cursor.clone());
+    let cursor_state = use_ui_selector(ui.binding, |state| state.viewport.cursor.clone());
     let cursor = use_memo(move || {
         cursor_state
             .read()
@@ -333,9 +322,7 @@ fn use_cursor_overlays(
     Memo<u32>,
     Memo<u32>,
 ) {
-    let cursor_state = ui
-        .binding
-        .use_selector(|state| state.viewport.cursor.clone());
+    let cursor_state = use_ui_selector(ui.binding, |state| state.viewport.cursor.clone());
     let ed_mode = use_memo(move || {
         cursor_state
             .read()

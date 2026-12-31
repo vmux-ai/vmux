@@ -16,7 +16,11 @@ pub fn use_key_claim(
     context: impl Fn() -> Vec<String> + 'static,
 ) -> KeyClaim {
     let claims = use_ui_state::<KeyClaimsUiState>().state;
-    let resolves = use_hook(|| HostBinding::current().is_some_and(|host| host.0.resolves_keys));
+    let resolves = use_hook(|| {
+        HostBinding::try_from(())
+            .ok()
+            .is_some_and(|host| host.0.resolves_keys)
+    });
 
     use_effect(move || {
         if !resolves {
@@ -39,38 +43,43 @@ pub struct KeyClaim {
     pub resolves: bool,
 }
 
-impl KeyClaim {
-    pub fn command(&self, event: &Event<KeyboardData>) -> Option<String> {
-        let stroke = PressedKey::new(&event.data()).stroke()?;
-        self.claims.read().command(&stroke).map(str::to_string)
-    }
+pub struct ClaimedCommand(pub Option<String>);
 
-    pub fn on_keydown(
-        &self,
-        event: &Event<KeyboardData>,
-        wanted_locally: impl FnOnce(&KeyStroke) -> bool,
-    ) {
+impl From<(&KeyClaim, &Event<KeyboardData>)> for ClaimedCommand {
+    fn from((claim, event): (&KeyClaim, &Event<KeyboardData>)) -> Self {
+        let Some(stroke) = Option::<KeyStroke>::from(PressedKey(&event.data())) else {
+            return Self(None);
+        };
+        Self(claim.claims.read().command(&stroke).map(str::to_string))
+    }
+}
+
+pub struct KeyClaimed;
+
+impl<F: FnOnce(KeyStroke) -> bool> From<(&KeyClaim, &Event<KeyboardData>, F)> for KeyClaimed {
+    fn from((claim, event, wanted_locally): (&KeyClaim, &Event<KeyboardData>, F)) -> Self {
         let data = event.data();
-        let Some(stroke) = PressedKey::new(&data).stroke() else {
-            return;
+        let Some(stroke) = Option::<KeyStroke>::from(PressedKey(&data)) else {
+            return Self;
         };
         if stroke.is_modifier_key() {
-            return;
+            return Self;
         }
-        let should_send = if wanted_locally(&stroke) {
+        let should_send = if wanted_locally(stroke.clone()) {
             false
-        } else if self.claims.read().contains(&stroke) {
+        } else if claim.claims.read().contains(&stroke) {
             true
         } else {
-            match self.unclaimed {
+            match claim.unclaimed {
                 Unclaimed::Types => false,
                 Unclaimed::Forwards => true,
             }
         };
         if !should_send {
-            return;
+            return Self;
         }
         event.prevent_default();
         let _ = send(&stroke);
+        Self
     }
 }

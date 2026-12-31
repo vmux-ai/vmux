@@ -143,7 +143,7 @@ pub fn McpMenu(
                     r#type: "button",
                     class: "block px-3.5 py-2 text-xs text-muted-foreground",
                     onclick: move |event| {
-                        PageNavigation::click(connectors_url.clone(), &event);
+                        let () = PageNavigation::from((connectors_url.clone(), &event)).into();
                         on_dismiss.call(());
                     },
                     {translate("connectors-manage")}

@@ -26,12 +26,8 @@ pub(super) struct PointerOrigin {
     position: Option<Vec2>,
 }
 
-impl PointerOrigin {
-    pub(super) fn from_pointer(
-        window: Entity,
-        native_window: isize,
-        pointer: &PointerState,
-    ) -> Self {
+impl From<(Entity, isize, &PointerState)> for PointerOrigin {
+    fn from((window, native_window, pointer): (Entity, isize, &PointerState)) -> Self {
         Self {
             window,
             native_window,
@@ -43,25 +39,32 @@ impl PointerOrigin {
 
 pub(super) const POINTER_INBOX_CAPACITY: usize = 256;
 
-impl PointerMailbox {
-    pub fn set_native_enabled(&self, enabled: bool) {
-        let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
+pub struct PointerMailboxUpdate;
+
+impl From<(&PointerMailbox, bool)> for PointerMailboxUpdate {
+    fn from((mailbox, enabled): (&PointerMailbox, bool)) -> Self {
+        let mut mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
         mailbox.native_enabled = enabled;
         if !enabled {
             mailbox.origins.clear();
             mailbox.pending.clear();
             mailbox.reset = true;
         }
+        Self
     }
+}
 
-    pub fn cancel(&self) {
-        let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
+impl From<&PointerMailbox> for () {
+    fn from(mailbox: &PointerMailbox) -> Self {
+        let mut mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
         mailbox.pending.clear();
         mailbox.reset = true;
     }
+}
 
-    pub fn send(&self, input: PointerInput) {
-        let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
+impl From<(&PointerMailbox, PointerInput)> for PointerMailboxUpdate {
+    fn from((mailbox, input): (&PointerMailbox, PointerInput)) -> Self {
+        let mut mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
         if mailbox.pending.len() == POINTER_INBOX_CAPACITY {
             if let Some(index) = mailbox.pending.iter().position(|sample| sample.motion) {
                 mailbox.pending.remove(index);
@@ -71,33 +74,48 @@ impl PointerMailbox {
             }
         }
         mailbox.pending.push_back(input);
+        Self
     }
+}
 
-    pub fn source(&self, native_window: isize) -> Option<Entity> {
-        let mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        mailbox
-            .origins
-            .iter()
-            .find(|origin| origin.native_window == native_window)
-            .map(|origin| origin.window)
+pub struct PointerWindow(pub Option<Entity>);
+
+impl From<(&PointerMailbox, isize)> for PointerWindow {
+    fn from((mailbox, native_window): (&PointerMailbox, isize)) -> Self {
+        let mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
+        Self(
+            mailbox
+                .origins
+                .iter()
+                .find(|origin| origin.native_window == native_window)
+                .map(|origin| origin.window),
+        )
     }
+}
 
-    pub fn position(&self, window: Entity) -> Option<Vec2> {
-        let mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
+pub struct PointerPosition(pub Option<Vec2>);
+
+impl From<(&PointerMailbox, Entity)> for PointerPosition {
+    fn from((mailbox, window): (&PointerMailbox, Entity)) -> Self {
+        let mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
         for input in mailbox.pending.iter().rev() {
             if input.window == window && input.position_px.is_some() {
-                return input.position_px;
+                return Self(input.position_px);
             }
         }
-        mailbox
-            .origins
-            .iter()
-            .find(|origin| origin.window == window)
-            .and_then(|origin| origin.position)
+        Self(
+            mailbox
+                .origins
+                .iter()
+                .find(|origin| origin.window == window)
+                .and_then(|origin| origin.position),
+        )
     }
+}
 
-    pub fn release_outside(&self, buttons: PointerButtons) {
-        let mut mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
+impl From<(&PointerMailbox, PointerButtons)> for PointerMailboxUpdate {
+    fn from((mailbox, buttons): (&PointerMailbox, PointerButtons)) -> Self {
+        let mut mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
         let origins = mailbox.origins.clone();
         for origin in origins {
             let pending_held = mailbox
@@ -119,10 +137,15 @@ impl PointerMailbox {
                 .pending
                 .push_back(PointerInput::from((origin.window, buttons)));
         }
+        Self
     }
+}
 
-    pub(super) fn uses_native(&self, window: Entity) -> bool {
-        let mailbox = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        mailbox.native_enabled && mailbox.origins.iter().any(|origin| origin.window == window)
+pub struct PointerWindowTracked(pub bool);
+
+impl From<(&PointerMailbox, Entity)> for PointerWindowTracked {
+    fn from((mailbox, window): (&PointerMailbox, Entity)) -> Self {
+        let mailbox = mailbox.0.lock().unwrap_or_else(|error| error.into_inner());
+        Self(mailbox.native_enabled && mailbox.origins.iter().any(|origin| origin.window == window))
     }
 }

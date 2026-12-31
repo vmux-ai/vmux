@@ -218,7 +218,7 @@ fn plan_windowed_frames(
         let host_window = queries.hierarchy.get(entity);
         let header_frame = queries.header_frame(host_window);
         let visible_pane_count = queries.visible_pane_count(tab);
-        let scale = vmux_flex::NodeRect::from(computed).scale();
+        let scale = vmux_flex::NodeRect::from(computed).scale;
         let Some((frame, logical)) = queries.windowed_frame(computed).and_then(|pane_frame| {
             let frame = WindowedFrameRect::from(WindowedPageRectInput {
                 pane: pane_frame,

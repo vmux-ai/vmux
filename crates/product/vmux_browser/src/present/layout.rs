@@ -110,10 +110,10 @@ impl WindowFrameQueries<'_, '_> {
 
     pub(super) fn windowed_frame(&self, rect: &ComputedNode) -> Option<WindowedFrameRect> {
         let node = vmux_flex::NodeRect::from(rect);
-        if node.is_empty() {
+        if node.is_empty {
             return None;
         }
-        let min = node.min();
+        let min = node.min;
         Some(WindowedFrameRect {
             left: min.x,
             top: min.y,
@@ -402,7 +402,7 @@ fn sync_children_to_ui(
                 .iter()
                 .find(|(_, host, _)| host.0 == host_window)
                 .map(|(entity, _, node)| {
-                    (entity, *node, vmux_flex::NodeRect::from(node).padding_box())
+                    (entity, *node, vmux_flex::NodeRect::from(node).padding_box)
                 })
         });
         let Some((glass_entity, glass_rect, glass_size_px)) =

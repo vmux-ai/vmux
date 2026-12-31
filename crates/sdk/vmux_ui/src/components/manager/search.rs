@@ -3,6 +3,8 @@ use std::collections::VecDeque;
 use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
+use crate::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
+
 use crate::components::dropdown::{Dropdown, DropdownOption, DropdownPopup, DropdownSelector};
 use crate::components::filter::FilterTrigger;
 use crate::components::page::PageToolbarRow;
@@ -45,7 +47,7 @@ pub fn ManagerSearch(
     let mut inflight = use_signal(VecDeque::<String>::new);
     let mut pending = use_signal(|| None::<Task>);
     let generated_id = use_hook(|| format!("vmux-manager-search-input-{}", current_scope_id().0));
-    let ime = crate::ime::use_ime_guard();
+    let ime = use_ime_guard();
     let id = id.unwrap_or(generated_id);
     use_effect(use_reactive!(|value| {
         let mut queue = inflight.write();
@@ -95,8 +97,12 @@ pub fn ManagerSearch(
                     disabled,
                     autocomplete: "off",
                     spellcheck: "false",
-                    oncompositionstart: move |_| ime.start(),
-                    oncompositionend: move |_| ime.commit(),
+                    oncompositionstart: move |_| {
+                        let _ = ImeComposition::from((ime, true));
+                    },
+                    oncompositionend: move |_| {
+                        let _ = ImeComposition::from((ime, false));
+                    },
                     oninput: move |event: FormEvent| {
                         if disabled {
                             return;
@@ -124,13 +130,13 @@ pub fn ManagerSearch(
                             return;
                         }
                         pending.set(Some(spawn(async move {
-                            Platform::sleep(debounce_ms).await;
+                            Platform::Sleep(debounce_ms).await;
                             handler.call(query);
                         })));
                     },
                     onkeydown: move |event| {
                         event.stop_propagation();
-                        if disabled || ime.swallows(&event) {
+                        if disabled || ImeKeyHandled::from((ime, &event)).0 {
                             return;
                         }
                         if let Some(handler) = &onkeydown {

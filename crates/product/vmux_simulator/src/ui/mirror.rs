@@ -65,7 +65,7 @@ pub(super) fn Mirror(
                 button: HardwareButton::Home,
             });
             spawn(async move {
-                Platform::sleep(300).await;
+                Platform::Sleep(300).await;
                 progress.set(0.0);
             });
             return;

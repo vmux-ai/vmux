@@ -283,7 +283,7 @@ impl From<MobileRuntime> for HostBinding {
         let send_runtime = runtime.clone();
         let listen_runtime = runtime.clone();
         let typed_runtime = runtime;
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| {
                 let queued = {
                     let Ok(mut app) = send_runtime.0.app.try_borrow_mut() else {

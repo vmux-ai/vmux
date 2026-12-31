@@ -20,7 +20,7 @@ pub use overlay_slot::{
     LayoutOverlayRenderers, LayoutOverlaySlots, RegisteredLayoutOverlay,
 };
 pub use page::Page;
-pub use page_dom::{PageComponent, PageDom};
+pub use page_dom::{PageComponent, PageDom, PageDomRebound};
 pub use registration::{
     CatalogPage, PageCatalog, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
 };

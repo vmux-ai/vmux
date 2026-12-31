@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use bevy_app::App;
@@ -431,7 +432,7 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
         ))
         .add_observer(on_bump);
     app.world_mut().spawn((
-        Server::bind("127.0.0.1:0".parse().unwrap()),
+        Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap()),
         WebSessionConfig {
             title: String::from("Counter"),
             ..Default::default()

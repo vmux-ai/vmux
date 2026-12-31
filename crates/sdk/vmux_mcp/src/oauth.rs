@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 use vmux_http::client::{
-    Client, ClientConfig, ClientRequest, ClientResponse as Response, RedirectPolicy,
+    BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse as Response,
+    RedirectPolicy,
 };
 use vmux_http::{HeaderName, HeaderValue, Method};
 use vmux_profile::mcp_credentials::{McpOauthCredentials, McpResourceAuthorized, McpTokenExpiry};
@@ -134,7 +135,7 @@ impl TryFrom<()> for OauthClient {
     type Error = String;
 
     fn try_from((): ()) -> Result<Self, Self::Error> {
-        let client = Client::new(ClientConfig {
+        let client = Client::try_from(ClientConfig {
             timeout: Duration::from_secs(30),
             user_agent: Some("Vmux".into()),
             redirect: RedirectPolicy::None,
@@ -218,9 +219,12 @@ impl TryFrom<Response> for OauthResponseBody {
     type Error = String;
 
     fn try_from(response: Response) -> Result<Self, Self::Error> {
-        let bytes = response
-            .read_bounded(MAX_RESPONSE_BYTES, "OAuth response")
-            .map_err(|error| error.to_string())?;
+        let bytes = Vec::<u8>::try_from(BoundedResponse(
+            response,
+            MAX_RESPONSE_BYTES,
+            "OAuth response",
+        ))
+        .map_err(|error| error.to_string())?;
         String::from_utf8(bytes)
             .map(Self)
             .map_err(|error| error.to_string())
@@ -233,11 +237,9 @@ impl<T: for<'de> Deserialize<'de>> TryFrom<(&OauthClient, ClientRequest)> for Oa
     type Error = String;
 
     fn try_from((client, request): (&OauthClient, ClientRequest)) -> Result<Self, Self::Error> {
-        let response = client
-            .client
-            .send(request)
-            .map_err(|error| error.to_string())?;
-        let status = response.status();
+        let response =
+            Response::try_from((&client.client, request)).map_err(|error| error.to_string())?;
+        let status = response.status;
         let body = OauthResponseBody::try_from(response)?.0;
         if !status.is_success() {
             return Err(format!("OAuth request failed ({status}): {body}"));
@@ -259,11 +261,11 @@ impl<T: for<'de> Deserialize<'de>> TryFrom<(&OauthClient, &str, &str, &str)>
         (client, value, label, metadata): (&OauthClient, &str, &str, &str),
     ) -> Result<Self, Self::Error> {
         let suffixed = OauthWellKnownUrl::try_from((client, value, label, metadata, true))?.0;
-        match OauthJsonResponse::<T>::try_from((client, ClientRequest::get(suffixed))) {
+        match OauthJsonResponse::<T>::try_from((client, ClientRequest::from(suffixed))) {
             Ok(parsed) => Ok(Self(parsed.0)),
             Err(first_error) => {
                 let root = OauthWellKnownUrl::try_from((client, value, label, metadata, false))?.0;
-                OauthJsonResponse::<T>::try_from((client, ClientRequest::get(root)))
+                OauthJsonResponse::<T>::try_from((client, ClientRequest::from(root)))
                     .map(|parsed| Self(parsed.0))
                     .map_err(|_| first_error)
             }
@@ -322,12 +324,12 @@ impl TryFrom<(&OauthClient, &AuthorizationServer, &str)> for ClientRegistration 
             token_endpoint_auth_method: "none",
         })
         .map_err(|error| error.to_string())?;
-        let req = ClientRequest::new(Method::POST, endpoint)
-            .header(
-                HeaderName::from_static("content-type"),
-                HeaderValue::from_static("application/json"),
-            )
-            .body(body);
+        let req = ClientRequest::from((
+            ClientRequest::from((Method::POST, endpoint)),
+            HeaderName::from_static("content-type"),
+            HeaderValue::from_static("application/json"),
+        ));
+        let req = ClientRequest::from((req, body));
         Ok(OauthJsonResponse::try_from((client, req))?.0)
     }
 }
@@ -398,8 +400,10 @@ impl TryFrom<TokenExchangeRequest<'_>> for TokenResponse {
         }
         let endpoint =
             OauthEndpointUrl::try_from((req.client, req.endpoint, "OAuth token endpoint"))?.0;
-        let request =
-            ClientRequest::from((ClientRequest::new(Method::POST, endpoint), form.as_slice()));
+        let request = ClientRequest::from((
+            ClientRequest::from((Method::POST, endpoint)),
+            form.as_slice(),
+        ));
         Ok(OauthJsonResponse::try_from((req.client, request))?.0)
     }
 }
@@ -436,8 +440,10 @@ impl TryFrom<(&OauthClient, McpOauthCredentials)> for RefreshedOauthCredentials 
             "OAuth token endpoint",
         ))?
         .0;
-        let request =
-            ClientRequest::from((ClientRequest::new(Method::POST, endpoint), form.as_slice()));
+        let request = ClientRequest::from((
+            ClientRequest::from((Method::POST, endpoint)),
+            form.as_slice(),
+        ));
         let token: TokenResponse = OauthJsonResponse::try_from((client, request))?.0;
         if token.access_token.is_empty() {
             return Err("OAuth refresh response returned an empty access token".to_string());
@@ -464,7 +470,7 @@ impl TryFrom<(&OauthClient, &str, &str, &[String])> for DeviceAuthorization {
             OauthEndpointUrl::try_from((client, endpoint, "device authorization endpoint"))?.0;
         let scope = scopes.join(" ");
         let req = ClientRequest::try_from((
-            ClientRequest::new(Method::POST, endpoint),
+            ClientRequest::from((Method::POST, endpoint)),
             "Accept",
             "application/json",
         ))
@@ -485,7 +491,7 @@ impl TryFrom<(&OauthClient, &str, &str, &str)> for DeviceToken {
     ) -> Result<Self, Self::Error> {
         let endpoint = OauthEndpointUrl::try_from((client, endpoint, "token endpoint"))?.0;
         let req = ClientRequest::try_from((
-            ClientRequest::new(Method::POST, endpoint),
+            ClientRequest::from((Method::POST, endpoint)),
             "Accept",
             "application/json",
         ))
@@ -499,7 +505,8 @@ impl TryFrom<(&OauthClient, &str, &str, &str)> for DeviceToken {
             ]
             .as_slice(),
         ));
-        let response = client.client.send(req).map_err(|error| error.to_string())?;
+        let response =
+            Response::try_from((&client.client, req)).map_err(|error| error.to_string())?;
         let body = OauthResponseBody::try_from(response)?.0;
         serde_json::from_str(&body).map_err(|error| error.to_string())
     }
@@ -514,8 +521,7 @@ impl TryFrom<(&OauthClient, &str, &str)> for OauthAccount {
         (client, endpoint, access_token): (&OauthClient, &str, &str),
     ) -> Result<Self, Self::Error> {
         let endpoint = OauthEndpointUrl::try_from((client, endpoint, "account endpoint"))?.0;
-        let req = ClientRequest::get(endpoint)
-            .bearer_auth(access_token)
+        let req = ClientRequest::try_from((ClientRequest::from(endpoint), access_token))
             .map_err(|error| error.to_string())?;
         let value: Value = OauthJsonResponse::try_from((client, req))?.0;
         Ok(Self(

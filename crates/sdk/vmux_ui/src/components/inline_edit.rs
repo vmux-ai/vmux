@@ -1,6 +1,6 @@
 use crate::{
     focus::{Caret, FocusClaim},
-    ime::use_ime_guard,
+    ime::{ImeComposition, ImeKeyHandled, use_ime_guard},
     platform::Platform,
 };
 use dioxus::prelude::*;
@@ -83,8 +83,8 @@ pub fn EditableText(
                     on_focus_return: move |()| {
                         let id = restore_trigger_id.clone();
                         spawn(async move {
-                            Platform::sleep(0).await;
-                            FocusClaim::new(id).request();
+                            Platform::Sleep(0).await;
+                            () = <()>::from(FocusClaim::from(id));
                         });
                     },
                     on_commit: move |value: String| {
@@ -98,7 +98,7 @@ pub fn EditableText(
                                 generation,
                             }));
                             spawn(async move {
-                                Platform::sleep(1_500).await;
+                                Platform::Sleep(1_500).await;
                                 if optimistic
                                     .peek()
                                     .as_ref()
@@ -131,8 +131,8 @@ pub fn EditableText(
                 on_focus_return: move |()| {
                     let id = restore_trigger_id.clone();
                     spawn(async move {
-                        Platform::sleep(0).await;
-                        FocusClaim::new(id).request();
+                        Platform::Sleep(0).await;
+                        () = <()>::from(FocusClaim::from(id));
                     });
                 },
                 on_commit: move |value: String| {
@@ -146,7 +146,7 @@ pub fn EditableText(
                             generation,
                         }));
                         spawn(async move {
-                            Platform::sleep(1_500).await;
+                            Platform::Sleep(1_500).await;
                             if optimistic
                                 .peek()
                                 .as_ref()
@@ -262,11 +262,15 @@ pub fn InlineEdit(
                 controller.activate.call((event, Some(id.clone()), caret_at_end));
             },
             oninput: move |event| controller.draft.set(event.value()),
-            oncompositionstart: move |_| controller.ime.start(),
-            oncompositionend: move |_| controller.ime.commit(),
+            oncompositionstart: move |_| {
+                let _ = ImeComposition::from((controller.ime, true));
+            },
+            oncompositionend: move |_| {
+                let _ = ImeComposition::from((controller.ime, false));
+            },
             onkeydown: move |event: Event<KeyboardData>| {
                 event.stop_propagation();
-                if controller.ime.swallows(&event) {
+                if ImeKeyHandled::from((controller.ime, &event)).0 {
                     return;
                 }
                 match event.key() {
@@ -332,11 +336,15 @@ pub fn InlineTextarea(
                 controller.activate.call((event, None, false));
             },
             oninput: move |event| controller.draft.set(event.value()),
-            oncompositionstart: move |_| controller.ime.start(),
-            oncompositionend: move |_| controller.ime.commit(),
+            oncompositionstart: move |_| {
+                let _ = ImeComposition::from((controller.ime, true));
+            },
+            oncompositionend: move |_| {
+                let _ = ImeComposition::from((controller.ime, false));
+            },
             onkeydown: move |event: Event<KeyboardData>| {
                 event.stop_propagation();
-                if controller.ime.swallows(&event) || event.key() != Key::Escape {
+                if ImeKeyHandled::from((controller.ime, &event)).0 || event.key() != Key::Escape {
                     return;
                 }
                 event.prevent_default();
@@ -382,11 +390,10 @@ fn use_inline_editing_controller(
             spawn(async move {
                 let _ = event.data().set_focus(true).await;
                 if caret_at_end && let Some(id) = id {
-                    FocusClaim {
+                    () = <()>::from(FocusClaim {
                         caret: Caret::ToEnd,
-                        ..FocusClaim::new(id)
-                    }
-                    .request();
+                        ..FocusClaim::from(id)
+                    });
                 }
             });
         },
@@ -411,8 +418,8 @@ fn use_inline_editing_controller(
                 handler.call(());
             } else if let Some(id) = focus_id.peek().clone() {
                 spawn(async move {
-                    Platform::sleep(0).await;
-                    FocusClaim::new(id).request();
+                    Platform::Sleep(0).await;
+                    () = <()>::from(FocusClaim::from(id));
                 });
             }
         }
@@ -428,8 +435,8 @@ fn use_inline_editing_controller(
                 handler.call(());
             } else if let Some(id) = focus_id.peek().clone() {
                 spawn(async move {
-                    Platform::sleep(0).await;
-                    FocusClaim::new(id).request();
+                    Platform::Sleep(0).await;
+                    () = <()>::from(FocusClaim::from(id));
                 });
             }
         }

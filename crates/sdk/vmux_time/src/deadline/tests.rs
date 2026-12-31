@@ -69,9 +69,9 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
         .id();
 
     let scheduler = deadline_scheduler(&app);
-    assert_eq!(scheduler.pending_count(), 2);
+    assert_eq!(usize::from(&scheduler.0), 2);
     assert_eq!(
-        scheduler.earliest(),
+        Option::<Instant>::from(&scheduler.0),
         Some(clock.now() + Duration::from_secs(3))
     );
 
@@ -83,16 +83,16 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
     app.update();
     assert_eq!(app.world().resource::<Hits>().0, vec![early]);
     assert!(app.world().get::<Deadline<Alpha>>(early).is_none());
-    assert_eq!(deadline_scheduler(&app).pending_count(), 1);
+    assert_eq!(usize::from(&deadline_scheduler(&app).0), 1);
     assert_eq!(
-        deadline_scheduler(&app).earliest(),
+        Option::<Instant>::from(&deadline_scheduler(&app).0),
         Some(clock.now() + Duration::from_secs(7))
     );
 
     clock.advance(Duration::from_secs(7));
     app.update();
     assert_eq!(app.world().resource::<Hits>().0, vec![early, late]);
-    assert_eq!(deadline_scheduler(&app).pending_count(), 0);
+    assert_eq!(usize::from(&deadline_scheduler(&app).0), 0);
 }
 
 #[test]
@@ -113,12 +113,12 @@ fn despawn_and_remove_cancel_pending_deadlines() {
         .spawn(Deadline::<Alpha>::after(&clock, Duration::from_secs(5)))
         .id();
 
-    assert_eq!(deadline_scheduler(&app).pending_count(), 2);
+    assert_eq!(usize::from(&deadline_scheduler(&app).0), 2);
     app.world_mut().despawn(despawned);
     app.world_mut()
         .entity_mut(removed)
         .remove::<Deadline<Alpha>>();
-    assert_eq!(deadline_scheduler(&app).pending_count(), 0);
+    assert_eq!(usize::from(&deadline_scheduler(&app).0), 0);
 
     clock.advance(Duration::from_secs(10));
     app.update();

@@ -111,7 +111,7 @@ mod tests {
     impl Host {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     assert_eq!(id, OpenRequest::id());
                     host.0

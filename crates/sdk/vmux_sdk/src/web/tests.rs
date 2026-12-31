@@ -371,7 +371,7 @@ fn non_web_http_servers_are_not_intercepted_by_web_fallback() {
 
     let manual_server = app
         .world_mut()
-        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))
+        .spawn(Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap()))
         .id();
     app.update();
 

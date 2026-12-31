@@ -1,7 +1,7 @@
 use crate::agent_icon::{AgentIcon, AgentIconVariant, ProviderIconView};
 use crate::agent_logo::Logo;
 use crate::cn::cn;
-use crate::favicon::FaviconSource;
+use crate::favicon::AgentFavicon;
 use dioxus::prelude::*;
 use vmux_api::avatar::{AvatarSpec, IdenticonSpec};
 
@@ -144,7 +144,7 @@ impl From<ProviderThumbnailSource<'_>> for Option<String> {
     fn from(input: ProviderThumbnailSource<'_>) -> Self {
         if let Some(source) = input.src {
             if source.trim().is_empty() {
-                return FaviconSource::agent(input.seed);
+                return AgentFavicon::from(input.seed).0;
             }
             if source.split_once("://").is_some_and(|(scheme, rest)| {
                 !scheme.is_empty()
@@ -154,14 +154,14 @@ impl From<ProviderThumbnailSource<'_>> for Option<String> {
                     )
                     && rest.ends_with("/assets/favicons/acp.svg")
             }) {
-                return FaviconSource::agent(input.seed).or(Some(source));
+                return AgentFavicon::from(input.seed).0.or(Some(source));
             }
             return <&'static Logo>::try_from(source.as_str())
                 .ok()
-                .map(Logo::source)
+                .map(String::from)
                 .or(Some(source));
         }
-        FaviconSource::agent(input.seed)
+        AgentFavicon::from(input.seed).0
     }
 }
 

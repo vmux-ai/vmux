@@ -4,6 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use bevy_input::{keyboard::KeyboardInput, mouse::MouseWheel};
+use bevy_math::Vec2;
 use bevy_transform::prelude::*;
 use bevy_window::Window;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
@@ -168,7 +169,7 @@ fn refresh_active_windowed_hover(
         if overlay_surfaces.iter().collect::<OverlayState>() != OverlayState::Closed
             || capture.claim.owner.is_some_and(|owner| owner != entity)
             || transform.scale.x <= 1.0e-3
-            || rect.is_empty()
+            || rect.is_empty
         {
             hover.position = None;
             continue;
@@ -177,7 +178,7 @@ fn refresh_active_windowed_hover(
             hover.position = None;
             continue;
         };
-        let Some(position) = rect.local_point(cursor) else {
+        let Some(position) = Option::<Vec2>::from(vmux_flex::NodeRectPoint(rect, cursor)) else {
             hover.position = None;
             continue;
         };

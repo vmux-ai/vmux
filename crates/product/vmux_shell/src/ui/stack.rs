@@ -9,7 +9,7 @@ use vmux_ui::components::browser::ExternalBrowserMenuItem;
 use vmux_ui::components::context_menu::{ContextMenuItem, ContextMenuTrigger};
 use vmux_ui::components::progress::LoadingIcon;
 use vmux_ui::favicon::FaviconUrl;
-use vmux_ui::hooks::{OptimisticMap, send};
+use vmux_ui::hooks::{OptimisticMap, send, use_ui_selector};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
 
@@ -23,9 +23,7 @@ use crate::event::StackNode;
 pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
     let mut drag_state: Signal<Option<BookmarkDragState>> = use_context();
     let layout = use_context::<LayoutUi>();
-    let folders = layout
-        .binding
-        .use_selector(|state| state.bookmarks.folders.clone())();
+    let folders = use_ui_selector(layout.binding, |state| state.bookmarks.folders.clone())();
     let is_active = stack.is_active;
     let stack_id = stack.id;
     let mut hovered = use_signal(|| false);

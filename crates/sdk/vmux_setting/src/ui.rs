@@ -12,7 +12,9 @@ use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::video_preview::DemoVideoPreview;
 use vmux_ui::hooks::{use_theme, use_versioned_effect};
 use vmux_ui::i18n::translate;
-use vmux_ui::scroll::{ScrollIntoView, SectionNavigation, use_section_navigation};
+use vmux_ui::scroll::{
+    ScrollIntoView, SectionNavigated, SectionNavigation, SectionSynced, use_section_navigation,
+};
 use vmux_ui::transport::HostEffect;
 
 use crate::state::{SettingsRenderField, SettingsRenderItem, SettingsSection, SettingsUiState};
@@ -137,7 +139,7 @@ pub fn SettingsView(
                 state: address,
                 onintent: move |intent| {
                     if let AddressIntent::Section { id } = intent {
-                        navigation.select(id.clone(), id);
+                        let _ = SectionNavigated::from((navigation, id.clone(), id, true));
                     }
                 },
             }
@@ -167,7 +169,14 @@ pub fn SettingsView(
                                 builtin_icon: Some(*icon),
                                 onclick: {
                                     let id = id.clone();
-                                    move |_| navigation.select(id.clone(), id.clone())
+                                    move |_| {
+                                        let _ = SectionNavigated::from((
+                                            navigation,
+                                            id.clone(),
+                                            id.clone(),
+                                            true,
+                                        ));
+                                    }
                                 },
                             }
                         }
@@ -278,7 +287,7 @@ fn use_settings_section_navigation(
                     && let Some(index) = section
                     && let Some(id) = ids.get(index as usize)
                 {
-                    navigation.follow(id.clone(), id.clone());
+                    let _ = SectionNavigated::from((navigation, id.clone(), id.clone(), false));
                 }
                 if *pending.peek() {
                     pending.set(false);
@@ -292,7 +301,7 @@ fn use_settings_section_navigation(
     use_effect(use_reactive!(|fragment| {
         let ids = section_ids.read();
         if ids.contains(&fragment) {
-            navigation.receive(&fragment, fragment.clone());
+            let _ = SectionSynced::from((navigation, fragment.as_str(), fragment.clone()));
         }
     }));
     use_versioned_effect(
@@ -346,7 +355,7 @@ mod tests {
             let send_host = Rc::clone(self);
             let measure_host = Rc::clone(self);
             let effect_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == PageLocationRequest::id() {
                         let request =

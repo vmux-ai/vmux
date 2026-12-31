@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use search::SearchInput;
-use vmux_ui::hooks::{send, use_versioned_effect};
+use vmux_ui::hooks::{send, use_ui_selector, use_versioned_effect};
 use vmux_ui::i18n::{TranslationValue, translate_with};
 
 use dioxus::prelude::*;
@@ -30,18 +30,18 @@ pub fn ExplorerPanel(
     caret_line: u32,
     view: ReadSignal<SidebarView>,
 ) -> Element {
-    let notice = FileUi::from(())
-        .binding
-        .use_selector(|state: &FileUiState| Some(state.explorer.explorer_notice.clone()));
-    let panel = FileUi::from(())
-        .binding
-        .use_selector(|state| state.explorer.explorer_panel);
-    let prompt = FileUi::from(())
-        .binding
-        .use_selector(|state| Some(state.explorer.explorer_prompt.clone()));
-    let results = FileUi::from(())
-        .binding
-        .use_selector(|state| Some(state.explorer.explorer_search.clone()));
+    let notice = use_ui_selector(FileUi::from(()).binding, |state: &FileUiState| {
+        Some(state.explorer.explorer_notice.clone())
+    });
+    let panel = use_ui_selector(FileUi::from(()).binding, |state| {
+        state.explorer.explorer_panel
+    });
+    let prompt = use_ui_selector(FileUi::from(()).binding, |state| {
+        Some(state.explorer.explorer_prompt.clone())
+    });
+    let results = use_ui_selector(FileUi::from(()).binding, |state| {
+        Some(state.explorer.explorer_search.clone())
+    });
     let search = SearchState {
         results: results.into(),
     };
@@ -82,9 +82,9 @@ pub fn ExplorerPanel(
             let () = From::from(TreeRowsReconcile(tree, e.rows));
         }
     });
-    let focus_event = FileUi::from(())
-        .binding
-        .use_selector(|state| state.explorer.explorer_focus.clone());
+    let focus_event = use_ui_selector(FileUi::from(()).binding, |state| {
+        state.explorer.explorer_focus.clone()
+    });
     use_versioned_effect(
         move || {
             let focus = focus_event()?;

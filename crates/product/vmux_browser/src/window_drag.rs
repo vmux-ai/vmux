@@ -114,7 +114,7 @@ fn publish_region(
                 continue;
             }
             let rect = NodeRect::from(*viewport);
-            if rect.is_empty() {
+            if rect.is_empty {
                 continue;
             }
             for (page, reported) in &reported {
@@ -134,9 +134,9 @@ fn publish_region(
                         top: report.top,
                         width: report.width,
                         height: report.height,
-                        bounds_min: rect.min(),
-                        bounds_max: rect.max(),
-                        scale: rect.scale(),
+                        bounds_min: rect.min,
+                        bounds_max: rect.max,
+                        scale: rect.scale,
                     }) else {
                         continue;
                     };
@@ -163,7 +163,7 @@ mod tests {
         header: ComputedNode,
     ) -> Option<WindowDragRegion> {
         let rect = NodeRect::from(header);
-        if rect.is_empty()
+        if rect.is_empty
             || !reported.left.is_finite()
             || !reported.top.is_finite()
             || !reported.width.is_finite()
@@ -176,9 +176,9 @@ mod tests {
             top: reported.top,
             width: reported.width,
             height: reported.height,
-            bounds_min: rect.min(),
-            bounds_max: rect.max(),
-            scale: rect.scale(),
+            bounds_min: rect.min,
+            bounds_max: rect.max,
+            scale: rect.scale,
         })
     }
 

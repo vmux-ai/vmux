@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use std::collections::BTreeSet;
+use vmux_ui::hooks::use_ui_selector;
 
 use dioxus::prelude::*;
 use vmux_api::workflow::{ActiveWorkflowRunRow, WorkflowRow};
@@ -95,7 +96,7 @@ pub(super) fn WorkflowPopup() -> Element {
     if !(modal.open)() {
         return rsx! {};
     }
-    let state = use_context::<LayoutUi>().binding.use_selector(|ui| {
+    let state = use_ui_selector(use_context::<LayoutUi>().binding, |ui| {
         let active_url = ui
             .stacks
             .as_ref()

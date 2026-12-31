@@ -26,26 +26,26 @@ impl SyncDb {
                 deleted integer not null,
                 primary key (profile_id, server, account_id)
             );";
+}
 
-    pub(crate) fn ensure_schema(&mut self) -> Result<(), String> {
-        self.0
-            .busy_timeout(Duration::from_secs(2))
+impl TryFrom<Connection> for SyncDb {
+    type Error = String;
+
+    fn try_from(connection: Connection) -> Result<Self, Self::Error> {
+        let mut db = Self(connection);
+        db.0.busy_timeout(Duration::from_secs(2))
             .map_err(|error| error.to_string())?;
-        self.0
-            .execute_batch("pragma foreign_keys = on; pragma synchronous = normal;")
+        db.0.execute_batch("pragma foreign_keys = on; pragma synchronous = normal;")
             .map_err(|error| error.to_string())?;
-        let version: u32 = self
-            .0
-            .query_row("pragma user_version", [], |row| row.get(0))
-            .map_err(|error| error.to_string())?;
+        let version: u32 =
+            db.0.query_row("pragma user_version", [], |row| row.get(0))
+                .map_err(|error| error.to_string())?;
         if version & Self::SCHEMA_BIT == 0 {
-            self.0
-                .execute_batch("pragma journal_mode = wal;")
+            db.0.execute_batch("pragma journal_mode = wal;")
                 .map_err(|error| error.to_string())?;
-            let transaction = self
-                .0
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(|error| error.to_string())?;
+            let transaction =
+                db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(|error| error.to_string())?;
             let current: u32 = transaction
                 .query_row("pragma user_version", [], |row| row.get(0))
                 .map_err(|error| error.to_string())?;
@@ -60,7 +60,7 @@ impl SyncDb {
             }
             transaction.commit().map_err(|error| error.to_string())?;
         }
-        Ok(())
+        Ok(db)
     }
 }
 
@@ -75,33 +75,39 @@ impl SyncTx<'_> {
              deleted=case when excluded.remote_revision >= remote_revision then excluded.deleted else deleted end";
 
     pub(crate) const STATE_SQL: &'static str = "select remote_revision,local_revision,deleted from profile_checkpoint where profile_id=?1 and server=?2 and account_id=?3";
+}
 
-    pub(crate) fn enqueue(&self, pending: &Pending) -> Result<(), String> {
+pub(crate) struct PendingEnqueued;
+
+impl TryFrom<(SyncTx<'_>, &Pending)> for PendingEnqueued {
+    type Error = String;
+
+    fn try_from((tx, pending): (SyncTx<'_>, &Pending)) -> Result<Self, Self::Error> {
         let value = serde_json::to_string(pending).map_err(|error| error.to_string())?;
-        self.0
-            .execute(
-                "insert into profile_outbox (id, profile_id, server, account_id, value)
+        tx.0.execute(
+            "insert into profile_outbox (id, profile_id, server, account_id, value)
              values (?1, ?2, ?3, ?4, ?5) on conflict(id) do nothing",
-                params![
-                    pending.operation_id.to_string(),
-                    pending.profile_id.to_string(),
-                    pending.origin.server,
-                    pending.origin.account.to_string(),
-                    value
-                ],
-            )
-            .map_err(|error| error.to_string())?;
-        Ok(())
+            params![
+                pending.operation_id.to_string(),
+                pending.profile_id.to_string(),
+                pending.origin.server,
+                pending.origin.account.to_string(),
+                value
+            ],
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(Self)
     }
+}
 
-    pub(crate) fn entry(
-        &self,
-        origin: &Origin,
-        operation: Uuid,
-    ) -> Result<Option<Pending>, String> {
-        let value: Option<String> = self
-            .0
-            .query_row(
+pub(crate) struct PendingRecord(pub(crate) Option<Pending>);
+
+impl TryFrom<(SyncTx<'_>, &Origin, Uuid)> for PendingRecord {
+    type Error = String;
+
+    fn try_from((tx, origin, operation): (SyncTx<'_>, &Origin, Uuid)) -> Result<Self, Self::Error> {
+        let value: Option<String> =
+            tx.0.query_row(
                 "select value from profile_outbox where id=?1 and server=?2 and account_id=?3",
                 params![
                     operation.to_string(),
@@ -114,9 +120,9 @@ impl SyncTx<'_> {
             .map_err(|error| error.to_string())?;
         match value {
             Some(value) => serde_json::from_str(&value)
-                .map(Some)
+                .map(|pending| Self(Some(pending)))
                 .map_err(|error| error.to_string()),
-            None => Ok(None),
+            None => Ok(Self(None)),
         }
     }
 }
@@ -151,18 +157,20 @@ mod tests {
         }
 
         fn open(&self) -> Connection {
-            let mut db =
-                SyncDb(Connection::open(self.directory.path().join("accounts.sqlite")).unwrap());
-            db.ensure_schema().unwrap();
-            db.0
+            SyncDb::try_from(
+                Connection::open(self.directory.path().join("accounts.sqlite")).unwrap(),
+            )
+            .unwrap()
+            .0
         }
 
         fn enqueue(&self, profile: Uuid, revision: u64, name: &str) -> Uuid {
             let operation = Uuid::new_v4();
             let mut database = self.open();
             let transaction = database.transaction().unwrap();
-            SyncTx(&transaction)
-                .enqueue(&Pending {
+            PendingEnqueued::try_from((
+                SyncTx(&transaction),
+                &Pending {
                     operation_id: operation,
                     profile_id: profile,
                     origin: self.origin.clone(),
@@ -171,8 +179,9 @@ mod tests {
                     base_revision: None,
                     conflict: None,
                     conflicted: false,
-                })
-                .unwrap();
+                },
+            ))
+            .unwrap();
             transaction.commit().unwrap();
             operation
         }

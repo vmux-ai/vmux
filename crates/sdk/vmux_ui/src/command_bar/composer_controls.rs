@@ -59,7 +59,7 @@ impl From<(&CommandPaletteComposer, OpenId)> for ComposerChips {
             },
             on_open: Some(EventHandler::new(move |()| {
                 let _ = send(&CommandPaletteAgentMenuToggleRequest { open_id });
-                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
             })),
             ..ComposerChip::default()
         };
@@ -68,7 +68,7 @@ impl From<(&CommandPaletteComposer, OpenId)> for ComposerChips {
             title: translate("agent-change-model"),
             on_open: Some(EventHandler::new(move |()| {
                 let _ = send(&CommandPaletteModelMenuToggleRequest { open_id });
-                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
             })),
             ..ComposerChip::default()
         });
@@ -77,7 +77,7 @@ impl From<(&CommandPaletteComposer, OpenId)> for ComposerChips {
             title: composer.permission_title.clone(),
             on_open: Some(EventHandler::new(move |()| {
                 let _ = send(&CommandPalettePermissionMenuToggleRequest { open_id });
-                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
             })),
             ..ComposerChip::default()
         });

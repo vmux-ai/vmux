@@ -10,7 +10,7 @@ use super::inventory::OutboxLoading;
 use super::settlement::{PendingSaveConflict, SaveConflict};
 use super::{
     Busy, Conflict, DiscoveryDelayed, DiscoveryPause, Enumerated, Outbound, ProfileContext,
-    Refresh, RemoteProfile, Seed, SentOn, SyncPhase, SyncSession,
+    Refresh, RemoteProfile, RemoteProfileRecord, Seed, SentOn, SyncPhase, SyncSession,
 };
 use crate::cloud::transport::Reply;
 use crate::mutations::{Proposal, RemoteRenameRequest, Target};
@@ -218,7 +218,8 @@ fn receive_list(
             continue;
         }
         for record in entities {
-            let Ok(name) = super::RemoteProfileRecord(&record).name(origin.account) else {
+            let Ok(name) = Option::<String>::try_from(RemoteProfileRecord(&record, origin.account))
+            else {
                 continue;
             };
             let existing = remote
@@ -298,17 +299,14 @@ fn reconcile(
         let deselected = mutations
             .iter()
             .any(|(p, t, e)| p.parent() == root && t.0 == record.0.id && e.is_some_and(|e| !e.0));
-        let Some(profile) = (!deselected)
-            .then(|| {
-                profiles.iter().find(|p| {
-                    p.id.0 == target_id
-                        && p.owner.0 == account
-                        && p.enabled.is_some_and(|e| e.0)
-                        && (p.origin != Some(origin) || !p.deleted)
-                })
+        let Some(profile) = (!deselected).then_some(()).and_then(|()| {
+            profiles.iter().find(|p| {
+                p.id.0 == target_id
+                    && p.owner.0 == account
+                    && p.enabled.is_some_and(|e| e.0)
+                    && (p.origin != Some(origin) || !p.deleted)
             })
-            .flatten()
-        else {
+        }) else {
             commands.entity(entity).remove::<Incoming>();
             continue;
         };
@@ -355,7 +353,9 @@ fn reconcile(
                 PendingSaveConflict,
             ));
         } else {
-            let Ok(name) = super::RemoteProfileRecord(&record.0).name(origin.account) else {
+            let Ok(name) =
+                Option::<String>::try_from(RemoteProfileRecord(&record.0, origin.account))
+            else {
                 commands.entity(entity).remove::<Incoming>();
                 continue;
             };

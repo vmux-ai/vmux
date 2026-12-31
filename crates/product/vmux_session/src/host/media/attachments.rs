@@ -445,7 +445,7 @@ fn project(
                 name: entry.name.clone(),
                 display_path: entry.display_path(),
                 preview_data_url: entry.preview_data_url.clone(),
-                label: FilePath(&entry.name).extension_label(),
+                label: String::from(FilePath(&entry.name)),
                 is_dir: entry.is_dir,
             });
         }
@@ -457,7 +457,7 @@ fn project(
             rendered.push(PromptComposerAttachment {
                 key: format!("attachment-{}", attachment.path),
                 name: attachment.name.clone(),
-                label: FilePath(&attachment.name).extension_label(),
+                label: String::from(FilePath(&attachment.name)),
                 preview_data_url: attachment.preview_data_url.clone(),
                 remove_index: Some(index as u32),
             });

@@ -11,7 +11,7 @@ use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 
 #[component]
 pub(super) fn ProjectEditor() -> Element {
@@ -85,10 +85,14 @@ fn ProjectForm() -> Element {
                     autofocus: true,
                     value: state.name.clone(),
                     disabled: pending,
-                    oncompositionstart: move |_| ime.start(),
-                    oncompositionend: move |_| ime.commit(),
+                    oncompositionstart: move |_| {
+                        let _ = ImeComposition::from((ime, true));
+                    },
+                    oncompositionend: move |_| {
+                        let _ = ImeComposition::from((ime, false));
+                    },
                     onkeydown: move |event: KeyboardEvent| {
-                        if ime.swallows(&event) {
+                        if ImeKeyHandled::from((ime, &event)).0 {
                             event.prevent_default();
                             event.stop_propagation();
                         }
@@ -225,7 +229,7 @@ mod tests {
         let listen_ref = Rc::clone(&listeners);
         let emit_listeners = Rc::clone(&listeners);
         let emit_state = Rc::clone(&current);
-        let binding = HostBinding::new(PageHost {
+        let binding = HostBinding::from(PageHost {
             listen: Box::new(move |id, listener| {
                 if id == ProjectFormUiState::id() {
                     listen_ref.borrow_mut().push(listener);

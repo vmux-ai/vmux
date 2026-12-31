@@ -6,7 +6,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
-use crate::scheduler::{DeadlineSchedulerIndex, Key, Slot};
+use crate::scheduler::{DeadlineSchedulerIndex, Key, ScheduleUpdate, Slot};
 use crate::{Clock, DeadlineScheduler, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,34 +16,10 @@ pub struct ThrottlePolicy {
     pub trailing: bool,
 }
 
-impl ThrottlePolicy {
-    pub const fn new(interval: Duration) -> Self {
-        Self {
-            interval,
-            leading: true,
-            trailing: true,
-        }
-    }
-
-    pub const fn leading_only(interval: Duration) -> Self {
-        Self {
-            interval,
-            leading: true,
-            trailing: false,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThrottleDecision {
     pub fire_now: bool,
     pub trailing_at: Option<Instant>,
-}
-
-impl ThrottleDecision {
-    pub const fn should_fire(self) -> bool {
-        self.fire_now
-    }
 }
 
 impl
@@ -251,8 +227,12 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
             slot: Slot::Throttle,
         };
         match trailing {
-            Some(at) => scheduler.schedule(key, at, !is_fake),
-            None => scheduler.cancel(key),
+            Some(at) => {
+                let _ = ScheduleUpdate::from((&scheduler.0, key, at, !is_fake));
+            }
+            None => {
+                let _ = ScheduleUpdate::from((&scheduler.0, key));
+            }
         }
     }
 }
@@ -262,11 +242,14 @@ fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookConte
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        scheduler.cancel(Key {
-            entity: context.entity,
-            kind: TypeId::of::<T>(),
-            slot: Slot::Throttle,
-        });
+        let _ = ScheduleUpdate::from((
+            &scheduler.0,
+            Key {
+                entity: context.entity,
+                kind: TypeId::of::<T>(),
+                slot: Slot::Throttle,
+            },
+        ));
     }
 }
 
@@ -327,10 +310,14 @@ mod tests {
     fn throttle_leading_and_trailing_fires_immediately_then_coalesces_burst() {
         let origin = Instant::now();
         let (mut app, clock, entity) = setup_app(origin);
-        let policy = ThrottlePolicy::new(Duration::from_millis(100));
+        let policy = ThrottlePolicy {
+            interval: Duration::from_millis(100),
+            leading: true,
+            trailing: true,
+        };
 
         let d1 = run_throttle(&mut app, entity, policy);
-        assert!(d1.should_fire());
+        assert!(d1.fire_now);
         assert_eq!(d1.trailing_at, None);
         app.update();
 
@@ -345,11 +332,13 @@ mod tests {
         app.update();
         assert!(app.world().resource::<Fired>().0.is_empty());
         assert_eq!(
-            app.world()
-                .iter_entities()
-                .find_map(|entity| entity.get::<DeadlineScheduler>())
-                .unwrap()
-                .pending_count(),
+            usize::from(
+                &app.world()
+                    .iter_entities()
+                    .find_map(|entity| entity.get::<DeadlineScheduler>())
+                    .unwrap()
+                    .0
+            ),
             1
         );
 
@@ -391,27 +380,33 @@ mod tests {
     fn throttle_leading_only_suppresses_cooldown_without_scheduling() {
         let origin = Instant::now();
         let (mut app, clock, entity) = setup_app(origin);
-        let policy = ThrottlePolicy::leading_only(Duration::from_millis(100));
+        let policy = ThrottlePolicy {
+            interval: Duration::from_millis(100),
+            leading: true,
+            trailing: false,
+        };
 
         let d1 = run_throttle(&mut app, entity, policy);
-        assert!(d1.should_fire());
+        assert!(d1.fire_now);
         app.update();
 
         clock.advance(Duration::from_millis(50));
         let d2 = run_throttle(&mut app, entity, policy);
         assert!(!d2.fire_now && d2.trailing_at.is_none());
         assert_eq!(
-            app.world()
-                .iter_entities()
-                .find_map(|entity| entity.get::<DeadlineScheduler>())
-                .unwrap()
-                .pending_count(),
+            usize::from(
+                &app.world()
+                    .iter_entities()
+                    .find_map(|entity| entity.get::<DeadlineScheduler>())
+                    .unwrap()
+                    .0
+            ),
             0
         );
 
         clock.advance(Duration::from_millis(50));
         let d3 = run_throttle(&mut app, entity, policy);
-        assert!(d3.should_fire());
+        assert!(d3.fire_now);
         app.update();
         assert!(app.world().resource::<Fired>().0.is_empty());
     }

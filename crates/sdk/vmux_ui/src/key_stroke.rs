@@ -3,25 +3,21 @@ use dioxus::prelude::ModifiersInteraction;
 use dioxus::prelude::keyboard_types::Modifiers;
 use vmux_api::input::{KeyModifiers, KeyStroke};
 
-pub struct PressedKey<'a>(&'a KeyboardData);
+pub struct PressedKey<'a>(pub &'a KeyboardData);
 
-impl<'a> PressedKey<'a> {
-    pub fn new(data: &'a KeyboardData) -> Self {
-        Self(data)
-    }
-
-    pub fn stroke(&self) -> Option<KeyStroke> {
-        if self.0.is_composing() {
+impl From<PressedKey<'_>> for Option<KeyStroke> {
+    fn from(pressed: PressedKey<'_>) -> Self {
+        if pressed.0.is_composing() {
             return None;
         }
 
-        let key = self.0.key().to_string();
+        let key = pressed.0.key().to_string();
         let text = (key.chars().count() == 1).then(|| key.clone());
-        let modifiers = self.0.modifiers();
+        let modifiers = pressed.0.modifiers();
 
         Some(KeyStroke {
             key,
-            code: self.0.code().to_string(),
+            code: pressed.0.code().to_string(),
             mods: KeyModifiers {
                 ctrl: modifiers.contains(Modifiers::CONTROL),
                 shift: modifiers.contains(Modifiers::SHIFT),
@@ -29,7 +25,7 @@ impl<'a> PressedKey<'a> {
                 super_key: modifiers.contains(Modifiers::META),
             },
             text,
-            repeat: self.0.is_auto_repeating(),
+            repeat: pressed.0.is_auto_repeating(),
         })
     }
 }

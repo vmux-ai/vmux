@@ -48,7 +48,7 @@ pub fn HoverCard(
                 }
                 if !open() {
                     timer.set(Some(spawn(async move {
-                        Platform::sleep(open_delay_ms).await;
+                        Platform::Sleep(open_delay_ms).await;
                         open.set(true);
                     })));
                 }
@@ -59,7 +59,7 @@ pub fn HoverCard(
                 }
                 if open() {
                     timer.set(Some(spawn(async move {
-                        Platform::sleep(close_delay_ms).await;
+                        Platform::Sleep(close_delay_ms).await;
                         open.set(false);
                     })));
                 }

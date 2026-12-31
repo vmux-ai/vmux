@@ -328,7 +328,7 @@ pub(super) fn UserAttachment(attachment: ChatAttachment, onload: EventHandler<()
         div {
             key: "message-attachment-{attachment.path}",
             class: "flex min-w-32 max-w-64 items-center gap-2 rounded-xl bg-card px-3 py-2 shadow-xs ring-1 ring-inset ring-border",
-            span { class: "font-mono text-[10px] font-semibold tracking-wide text-muted-foreground", "{FilePath(&attachment.name).extension_label()}" }
+            span { class: "font-mono text-[10px] font-semibold tracking-wide text-muted-foreground", "{String::from(FilePath(&attachment.name))}" }
             span { class: "truncate text-xs text-muted-foreground", ToolFileLink { path: attachment.path.clone() } }
         }
     }

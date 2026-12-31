@@ -150,7 +150,7 @@ impl From<PageShell<'_>> for Response<Vec<u8>> {
         shell.html_attributes = html_attributes;
         shell.body_class = page.body_class.to_string();
         shell.root_class = page.root_class.to_string();
-        shell.initial_frame = initial_frame.map(|f| f.script()).unwrap_or_default();
+        shell.initial_frame = initial_frame.as_ref().map(String::from).unwrap_or_default();
         shell.into()
     }
 }

@@ -5,7 +5,9 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
-use vmux_http::client::{Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy};
+use vmux_http::client::{
+    BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy,
+};
 use vmux_http::{HeaderName, HeaderValue, Method};
 use vmux_profile::mcp_credentials::{
     McpCredentialRead, McpCredentialRefresh, McpCredentialWrite, McpCredentialsLoaded,
@@ -212,22 +214,23 @@ impl TryFrom<(&ConnectorOauthRefresh, McpOauthCredentials)> for RefreshedConnect
             form.push(("client_secret", secret));
         }
         let req = ClientRequest::try_from((
-            ClientRequest::new(Method::POST, endpoint),
+            ClientRequest::from((Method::POST, endpoint)),
             "Accept",
             "application/json",
         ))
         .map_err(|error| error.to_string())?;
         let req = ClientRequest::from((req, form.as_slice()));
-        let response = refresher
-            .client
-            .send(req)
+        let response = ClientResponse::try_from((&refresher.client, req))
             .map_err(|error| error.to_string())?;
-        if !response.status().is_success() {
+        if !response.status.is_success() {
             return Err(format!("Sign in to {} again in Connectors", refresher.id));
         }
-        let body = response
-            .read_bounded(1024 * 1024, "OAuth refresh response")
-            .map_err(|error| error.to_string())?;
+        let body = Vec::<u8>::try_from(BoundedResponse(
+            response,
+            1024 * 1024,
+            "OAuth refresh response",
+        ))
+        .map_err(|error| error.to_string())?;
         let token: RefreshToken =
             serde_json::from_slice(&body).map_err(|error| error.to_string())?;
         if token.access_token.is_empty() {
@@ -254,7 +257,7 @@ impl TryFrom<&ConnectorRemote> for ConnectorRpcSession {
     type Error = String;
 
     fn try_from(remote: &ConnectorRemote) -> Result<Self, Self::Error> {
-        let client = Client::new(ClientConfig {
+        let client = Client::try_from(ClientConfig {
             timeout: Duration::from_secs(30),
             redirect: RedirectPolicy::None,
             user_agent: Some("Vmux".into()),
@@ -288,10 +291,10 @@ impl TryFrom<&ConnectorRemote> for ConnectorRpcSession {
             &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         ))?
         .0;
-        if !response.status().is_success() {
+        if !response.status.is_success() {
             return Err(format!(
                 "Connector initialization failed ({})",
-                response.status()
+                response.status
             ));
         }
         Ok(rpc)
@@ -306,25 +309,27 @@ impl TryFrom<(&ConnectorRpcSession, &Value)> for ConnectorHttpResponse {
     fn try_from((rpc, body): (&ConnectorRpcSession, &Value)) -> Result<Self, Self::Error> {
         let parsed = Url::parse(&rpc.url).map_err(|error| error.to_string())?;
         let payload = serde_json::to_vec(body).map_err(|error| error.to_string())?;
-        let request = ClientRequest::new(Method::POST, parsed)
-            .bearer_auth(&rpc.token)
-            .map_err(|error| error.to_string())?;
+        let request = ClientRequest::try_from((
+            ClientRequest::from((Method::POST, parsed)),
+            rpc.token.as_str(),
+        ))
+        .map_err(|error| error.to_string())?;
         let request =
             ClientRequest::try_from((request, "Accept", "application/json, text/event-stream"))
                 .map_err(|error| error.to_string())?;
-        let mut request = ClientRequest::try_from((request, "MCP-Protocol-Version", "2025-03-26"))
-            .map_err(|error| error.to_string())?
-            .header(
-                HeaderName::from_static("content-type"),
-                HeaderValue::from_static("application/json"),
-            )
-            .body(payload);
+        let request = ClientRequest::try_from((request, "MCP-Protocol-Version", "2025-03-26"))
+            .map_err(|error| error.to_string())?;
+        let request = ClientRequest::from((
+            request,
+            HeaderName::from_static("content-type"),
+            HeaderValue::from_static("application/json"),
+        ));
+        let mut request = ClientRequest::from((request, payload));
         if let Some(session) = rpc.session.as_deref() {
             request = ClientRequest::try_from((request, "Mcp-Session-Id", session))
                 .map_err(|error| error.to_string())?;
         }
-        rpc.client
-            .send(request)
+        ClientResponse::try_from((&rpc.client, request))
             .map(Self)
             .map_err(|error| error.to_string())
     }
@@ -345,8 +350,8 @@ impl TryFrom<(&mut ConnectorRpcSession, &str, Value)> for ConnectorRpcReply {
             &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
         ))?
         .0;
-        if !response.status().is_success() {
-            return Err(format!("Connector request failed ({})", response.status()));
+        if !response.status.is_success() {
+            return Err(format!("Connector request failed ({})", response.status));
         }
         if let Some(header) = response.headers.get("Mcp-Session-Id") {
             rpc.session = Some(
@@ -511,7 +516,7 @@ mod tests {
             stream.flush().unwrap();
             wait.recv_timeout(Duration::from_secs(2)).unwrap();
         });
-        let client = Client::new(ClientConfig {
+        let client = Client::try_from(ClientConfig {
             timeout: Duration::from_secs(3),
             ..Default::default()
         })

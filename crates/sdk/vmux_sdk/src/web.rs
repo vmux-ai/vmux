@@ -282,7 +282,7 @@ struct Dispatched;
 fn bind_server(config: Single<&WebConfig>, mut commands: Commands) {
     commands.spawn((
         Name::new(config.title.clone()),
-        Server::bind(config.addr),
+        Server::from(config.addr),
         WebServer,
         WebSessionConfig {
             title: config.title.clone(),

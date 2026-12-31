@@ -49,7 +49,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
             && Option::<String>::from(&observed_failure).is_none()
         {
             dismiss_task.set(Some(spawn(async move {
-                Platform::sleep(5000).await;
+                Platform::Sleep(5000).await;
                 visible.set(false);
                 dismiss_task.set(None);
             })));
@@ -78,7 +78,9 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
                 actions: rsx! {
                     Button { size: ButtonSize::Xs, variant: ButtonVariant::Ghost,
                         aria_label: translate("sessions-start"),
-                        onclick: move |_| PageNavigation::replace("vmux://start/"),
+                        onclick: move |_| {
+                            let () = PageNavigation::from("vmux://start/").into();
+                        },
                         {translate("sessions-start")}
                     }
                 },
@@ -114,7 +116,9 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
                         }
                         Button { size: ButtonSize::Xs, variant: ButtonVariant::Ghost,
                             aria_label: translate("agent-error-open-agents"),
-                            onclick: move |_| PageNavigation::replace(url.clone()),
+                            onclick: move |_| {
+                                let () = PageNavigation::from(url.clone()).into();
+                            },
                             {translate("agent-error-open-agents")}
                         }
                     }
@@ -182,7 +186,7 @@ mod tests {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let send_host = Rc::clone(self);
             let listen_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == ChatRetrySession::id() {
                         send_host.requests.borrow_mut().push("retry".into());

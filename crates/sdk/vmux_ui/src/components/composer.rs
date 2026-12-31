@@ -9,7 +9,7 @@ use crate::components::prompt_box::{PromptBox, PromptMenuRow, PromptPopup, Promp
 use crate::focus::{Caret, FocusClaim};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
-use crate::ime::{ImeInput, use_ime_guard};
+use crate::ime::{ImeComposition, ImeInput, ImeKeyHandled, use_ime_guard};
 
 pub const PROMPT_INPUT_ID: &str = "vmux-prompt-input";
 
@@ -183,10 +183,9 @@ pub fn PromptComposer(
                                                     return;
                                                 }
                                                 on_remove_attachment.call(remove_index as usize);
-                                                FocusClaim::from(PromptFocus(
+                                                () = <()>::from(FocusClaim::from(PromptFocus(
                                                     input_id.clone().into(),
-                                                ))
-                                                .request();
+                                                )));
                                             }
                                         },
                                         LineIconView { icon: LineIcon::X, class: "h-3 w-3".to_string() }
@@ -249,7 +248,9 @@ pub fn PromptComposer(
                                 }
                                 on_paste.call(());
                             },
-                            oncompositionstart: move |_| ime.start(),
+                            oncompositionstart: move |_| {
+                                let _ = ImeComposition::from((ime, true));
+                            },
                             oncompositionend: move |_| {
                                 if field_disabled {
                                     return;
@@ -259,7 +260,7 @@ pub fn PromptComposer(
                                 }
                             },
                             onkeydown: move |event| {
-                                if field_disabled || ime.swallows(&event) {
+                                if field_disabled || ImeKeyHandled::from((ime, &event)).0 {
                                     return;
                                 }
                                 on_keydown.call(event);
@@ -415,7 +416,7 @@ impl From<PromptFocus> for FocusClaim {
     fn from(target: PromptFocus) -> Self {
         Self {
             caret: Caret::ToEnd,
-            ..Self::new(target.0)
+            ..Self::from(target.0)
         }
     }
 }

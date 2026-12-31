@@ -18,14 +18,14 @@ pub struct BreadcrumbOption {
     pub icon: Option<BuiltinIcon>,
 }
 
-impl BreadcrumbOption {
-    pub fn address(self) -> AddressOption {
-        AddressOption {
-            label: self.label,
-            identity: self.identity_seed,
-            icon: self.icon,
-            icon_url: self.icon_url,
-            intent: Some(AddressIntent::Navigate { url: self.value }),
+impl From<BreadcrumbOption> for AddressOption {
+    fn from(option: BreadcrumbOption) -> Self {
+        Self {
+            label: option.label,
+            identity: option.identity_seed,
+            icon: option.icon,
+            icon_url: option.icon_url,
+            intent: Some(AddressIntent::Navigate { url: option.value }),
             ..Default::default()
         }
     }

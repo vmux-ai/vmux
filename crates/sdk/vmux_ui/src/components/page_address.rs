@@ -9,14 +9,14 @@ pub fn PageBreadcrumbs(
     state: PageAddress,
     #[props(default)] onintent: Option<EventHandler<AddressIntent>>,
 ) -> Element {
-    let revision =
-        crate::transport::HostBinding::current().map_or(0, |host| host.navigation_revision());
+    let revision = crate::transport::HostBinding::try_from(())
+        .ok()
+        .map_or(0, |host| u64::from(&host));
     use_effect(use_reactive!(|(state, revision)| {
         let _ = revision;
-        let _ = crate::hooks::DeferredSend::new(&PageAddressPublish {
+        let _ = <()>::try_from(crate::hooks::DeferredSend(&PageAddressPublish {
             address: state.clone(),
-        })
-        .send();
+        }));
     }));
     let source = use_ui_state::<PageAddressUiState>().state;
     let initial = {
@@ -52,53 +52,40 @@ pub fn PageBreadcrumbs(
 pub fn PageToolbar(controls: Vec<ToolbarControl>) -> Element {
     rsx! { PageToolbarRow { class: "[justify-content:safe_flex-end] gap-2 overflow-x-auto px-3".to_string(),
         for (index, control) in controls.into_iter().enumerate() {
-            PageToolbarControl { key: "{index}:{control.description.label}", control }
+            PageToolbarControl { key: "{index}:{control.label}", control }
         }
     } }
 }
 
 #[component]
 fn PageToolbarControl(control: ToolbarControl) -> Element {
-    let description = control.description;
-    match description.kind {
+    match control.kind {
         ControlKind::Badge => {
-            rsx! { span { class: "px-1 text-ui-xxs tabular-nums text-muted-foreground", "{description.label}" } }
+            rsx! { span { class: "px-1 text-ui-xxs tabular-nums text-muted-foreground", "{control.label}" } }
         }
         ControlKind::Search => rsx! {
             crate::components::manager::ManagerSearchAction {
-                value: description.value, placeholder: description.label,
+                value: control.value, placeholder: control.label,
                 onsearch: move |value| { if let Some(callback) = control.callback { callback.call(value); } },
                 onkeydown: None,
             }
         },
         ControlKind::Button => {
-            let icon = description.icon.parse::<crate::icon::LineIcon>().ok();
+            let icon = control.icon;
             rsx! {
                 crate::components::button::Button {
-                    variant: if control.danger { crate::components::button::ButtonVariant::Destructive } else if description.primary { crate::components::button::ButtonVariant::Primary } else { crate::components::button::ButtonVariant::Ghost },
+                    variant: if control.danger { crate::components::button::ButtonVariant::Destructive } else if control.primary { crate::components::button::ButtonVariant::Primary } else { crate::components::button::ButtonVariant::Ghost },
                     size: crate::components::button::ButtonSize::Xs,
-                    r#type: "button", disabled: description.disabled,
-                    class: if description.active { "h-7 whitespace-nowrap bg-surface-active" } else { "h-7 whitespace-nowrap" },
-                    title: description.label.clone(), aria_label: description.label.clone(),
+                    r#type: "button", disabled: control.disabled,
+                    class: if control.active { "h-7 whitespace-nowrap bg-surface-active" } else { "h-7 whitespace-nowrap" },
+                    title: control.label.clone(), aria_label: control.label.clone(),
                     onclick: move |_| { if let Some(callback) = control.callback { callback.call(String::new()); } },
                     if let Some(icon) = icon { crate::icon::LineIconView { icon, class: "size-3.5" } }
-                    if icon.is_none() || description.primary || control.danger || description.show_label { span { "{description.label}" } }
+                    if icon.is_none() || control.primary || control.danger || control.show_label { span { "{control.label}" } }
                 }
             }
         }
     }
-}
-
-#[derive(Clone, PartialEq, Default)]
-struct ControlDescription {
-    label: String,
-    icon: String,
-    value: String,
-    disabled: bool,
-    active: bool,
-    primary: bool,
-    show_label: bool,
-    kind: ControlKind,
 }
 
 #[derive(Clone, PartialEq)]
@@ -109,94 +96,90 @@ pub struct ToolbarChoice {
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
-enum ControlKind {
+pub enum ControlKind {
     #[default]
     Button,
     Search,
     Badge,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Default)]
 pub struct ToolbarControl {
-    description: ControlDescription,
-    callback: Option<EventHandler<String>>,
+    pub label: String,
+    pub icon: Option<crate::icon::LineIcon>,
+    pub value: String,
+    pub disabled: bool,
+    pub active: bool,
+    pub primary: bool,
+    pub show_label: bool,
     pub danger: bool,
+    pub kind: ControlKind,
+    pub callback: Option<EventHandler<String>>,
 }
 
 impl<F: FnMut(String) + 'static> From<(String, String, F)> for ToolbarControl {
     fn from((value, placeholder, callback): (String, String, F)) -> Self {
         Self {
-            description: ControlDescription {
-                kind: ControlKind::Search,
-                value,
-                label: placeholder,
-                ..Default::default()
-            },
+            kind: ControlKind::Search,
+            value,
+            label: placeholder,
             callback: Some(EventHandler::new(callback)),
-            danger: false,
+            ..Default::default()
         }
     }
 }
 
-impl ToolbarControl {
-    pub fn button(label: impl Into<String>, callback: impl FnMut(()) + 'static) -> Self {
+impl<F: FnMut(()) + 'static> From<(String, F)> for ToolbarControl {
+    fn from((label, callback): (String, F)) -> Self {
         let callback = EventHandler::new(callback);
         Self {
-            description: ControlDescription {
-                label: label.into(),
-                ..Default::default()
-            },
+            label,
             callback: Some(EventHandler::new(move |_| callback.call(()))),
-            danger: false,
+            ..Default::default()
         }
     }
+}
 
-    pub fn badge(label: impl Into<String>) -> Self {
+impl<F: FnMut(()) + 'static> From<(&str, F)> for ToolbarControl {
+    fn from((label, callback): (&str, F)) -> Self {
+        Self::from((label.to_string(), callback))
+    }
+}
+
+impl From<String> for ToolbarControl {
+    fn from(label: String) -> Self {
         Self {
-            description: ControlDescription {
-                kind: ControlKind::Badge,
-                label: label.into(),
-                ..Default::default()
-            },
-            callback: None,
-            danger: false,
+            kind: ControlKind::Badge,
+            label,
+            ..Default::default()
         }
     }
+}
 
-    pub fn view(
-        view: ManagerView,
-        list_label: String,
-        grid_label: String,
-        callback: impl FnMut(ManagerView) + 'static,
-    ) -> Vec<Self> {
+impl From<&str> for ToolbarControl {
+    fn from(label: &str) -> Self {
+        Self::from(label.to_string())
+    }
+}
+
+pub struct ToolbarViewControls(pub Vec<ToolbarControl>);
+
+impl<F: FnMut(ManagerView) + 'static> From<(ManagerView, String, String, F)>
+    for ToolbarViewControls
+{
+    fn from((view, list_label, grid_label, callback): (ManagerView, String, String, F)) -> Self {
         let callback = EventHandler::new(callback);
-        let mut list = Self::button(list_label, move |_| callback.call(ManagerView::List))
-            .icon(crate::icon::LineIcon::List);
-        list.description.active = view == ManagerView::List;
-        let mut grid = Self::button(grid_label, move |_| callback.call(ManagerView::Grid))
-            .icon(crate::icon::LineIcon::Grid2X2);
-        grid.description.active = view == ManagerView::Grid;
-        vec![list, grid]
-    }
-
-    pub fn icon(mut self, icon: crate::icon::LineIcon) -> Self {
-        self.description.icon = format!("{icon:?}");
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.description.disabled = disabled;
-        self
-    }
-
-    pub fn primary(mut self) -> Self {
-        self.description.primary = true;
-        self
-    }
-
-    pub fn text(mut self) -> Self {
-        self.description.show_label = true;
-        self
+        let list = ToolbarControl {
+            icon: Some(crate::icon::LineIcon::List),
+            active: view == ManagerView::List,
+            ..ToolbarControl::from((list_label, move |_| callback.call(ManagerView::List)))
+        };
+        let grid = ToolbarControl {
+            icon: Some(crate::icon::LineIcon::Grid2X2),
+            active: view == ManagerView::Grid,
+            ..ToolbarControl::from((grid_label, move |_| callback.call(ManagerView::Grid)))
+        };
+        Self(vec![list, grid])
     }
 }
 
@@ -381,7 +364,7 @@ mod tests {
     fn ToolbarPage() -> Element {
         let mut count = use_signal(|| 0);
         rsx! {
-            PageToolbar { controls: vec![ToolbarControl::button("Run", move |_| count.set(count() + 1))] }
+            PageToolbar { controls: vec![ToolbarControl::from(("Run", move |_| count.set(count() + 1)))] }
             div { "count={count}" }
         }
     }

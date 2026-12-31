@@ -112,7 +112,7 @@ pub fn DropdownTrigger(
                         task.cancel();
                     }
                     hover_task.set(Some(spawn(async move {
-                        crate::platform::Platform::sleep(hover_delay_ms).await;
+                        crate::platform::Platform::Sleep(hover_delay_ms).await;
                         if let Some(context) = context {
                             context.activate.call(());
                         }

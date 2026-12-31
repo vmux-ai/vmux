@@ -103,7 +103,7 @@ pub(super) fn use_chat_effects(chat: Chat) {
         },
         move |focus| {
             if focus {
-                FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
             }
         },
     );
@@ -112,7 +112,7 @@ pub(super) fn use_chat_effects(chat: Chat) {
             let effect = root.read().prompt_focus?;
             Some((effect.revision, ()))
         },
-        move |()| FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request(),
+        move |()| <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into()))),
     );
     use_effect(move || {
         let native_authentication_pending = chat.snapshot.value.read().authentication_pending
@@ -124,7 +124,7 @@ pub(super) fn use_chat_effects(chat: Chat) {
             requested.set(false);
         }
     });
-    use_effect(move || FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request());
+    use_effect(move || <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into()))));
     use_effect(move || {
         let _ = chat.root.read().transcript_revision;
         let _ = (chat.status)();

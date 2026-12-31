@@ -16,7 +16,7 @@ use vmux_page::{
 };
 use vmux_ui::command_bar::CommandBarPanel;
 use vmux_ui::components::dropdown::Dropdown;
-use vmux_ui::hooks::{send, use_theme, use_versioned_effect_from_current};
+use vmux_ui::hooks::{send, use_theme, use_ui_selector, use_versioned_effect_from_current};
 
 use crate::event::{LayoutOverlayEvent, LayoutOverlayKind};
 
@@ -57,10 +57,8 @@ pub fn Page() -> Element {
     use_workflow_modal_handle();
     let layout_ui = LayoutUi::from(());
     use_context_provider(|| layout_ui);
-    let layout = layout_ui
-        .binding
-        .use_selector(|state| state.layout.unwrap_or_default());
-    let active_page = layout_ui.binding.use_selector(|state| {
+    let layout = use_ui_selector(layout_ui.binding, |state| state.layout.unwrap_or_default());
+    let active_page = use_ui_selector(layout_ui.binding, |state| {
         state
             .side_sheet
             .as_ref()
@@ -157,9 +155,9 @@ fn LayoutOverlayHost(
 
 #[component]
 fn AuthenticationPopup() -> Element {
-    let popup = use_context::<LayoutUi>()
-        .binding
-        .use_selector(|state| state.browser_modal.clone())();
+    let popup = use_ui_selector(use_context::<LayoutUi>().binding, |state| {
+        state.browser_modal.clone()
+    })();
     if popup.id.is_empty() {
         return rsx! {};
     }
@@ -168,7 +166,7 @@ fn AuthenticationPopup() -> Element {
 
 #[component]
 fn ExtensionPopup() -> Element {
-    let popup = use_context::<LayoutUi>().binding.use_selector(|state| {
+    let popup = use_ui_selector(use_context::<LayoutUi>().binding, |state| {
         (
             state.extension_popup.clone(),
             state.extension_popup_size.clone(),
@@ -197,9 +195,9 @@ pub(super) fn LayoutDropdown(
     on_dismiss: EventHandler<()>,
     children: Element,
 ) -> Element {
-    let dismiss_revision = use_context::<LayoutUi>()
-        .binding
-        .use_selector(|state| state.overlay_dismiss_revision);
+    let dismiss_revision = use_ui_selector(use_context::<LayoutUi>().binding, |state| {
+        state.overlay_dismiss_revision
+    });
     let mut is_open = use_signal(|| open);
     if *is_open.peek() != open {
         is_open.set(open);

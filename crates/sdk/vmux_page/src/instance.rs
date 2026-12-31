@@ -65,7 +65,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::PageDom;
+    use crate::{PageComponent, PageDom};
 
     #[derive(Clone, Default)]
     struct Seen(Rc<RefCell<Option<String>>>);
@@ -83,14 +83,14 @@ mod tests {
         let capture = Seen::default();
         let provided = capture.clone();
 
-        let mut page = PageDom::mount(
-            Reader,
+        let mut page = PageDom::from((
+            Reader as PageComponent,
             Instance::from(move |scope: PageScope<'_>| {
                 (&scope).extend([provided]);
                 (&scope).extend(["the failure".to_string()]);
             }),
-        );
-        page.rebuild();
+        ));
+        let _ = Vec::<u8>::from(&mut page);
 
         assert_eq!(capture.0.borrow().clone(), Some("the failure".to_string()));
     }

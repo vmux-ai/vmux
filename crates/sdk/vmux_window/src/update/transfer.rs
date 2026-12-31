@@ -10,7 +10,9 @@ use bevy_ecs::prelude::*;
 use semver::Version;
 use serde::Deserialize;
 use vmux_ecs::{AsyncIoTask, JobWake, TaskError};
-use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
+use vmux_http::client::{
+    BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy,
+};
 
 use super::minisign::VerifiedSignature;
 use super::storage::UpdateBundleInstaller;
@@ -116,17 +118,19 @@ fn start_manifest(
                 if pubkey.trim().is_empty() {
                     return Err("update public key is not configured".to_string());
                 }
-                let client = Client::new(ClientConfig::from(UpdateHttpConfig))
+                let client = Client::try_from(ClientConfig::from(UpdateHttpConfig))
                     .map_err(|error| error.to_string())?;
-                let response = client
-                    .send(ClientRequest::get(url))
+                let response = ClientResponse::try_from((&client, ClientRequest::from(url)))
                     .map_err(|error| error.to_string())?;
                 if response.status.is_client_error() || response.status.is_server_error() {
                     return Err(format!("HTTP {} for {}", response.status, response.url));
                 }
-                let manifest_bytes = response
-                    .read_bounded(MAX_MANIFEST_BYTES, "update manifest")
-                    .map_err(|error| error.to_string())?;
+                let manifest_bytes = Vec::<u8>::try_from(BoundedResponse(
+                    response,
+                    MAX_MANIFEST_BYTES,
+                    "update manifest",
+                ))
+                .map_err(|error| error.to_string())?;
                 let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes)
                     .map_err(|error| format!("bad update manifest: {error}"))?;
                 let remote: Version = manifest
@@ -234,10 +238,9 @@ fn start_download(
         commands
             .entity(entity)
             .insert(AsyncIoTask::spawn(async move {
-                let client = Client::new(ClientConfig::from(UpdateHttpConfig))
+                let client = Client::try_from(ClientConfig::from(UpdateHttpConfig))
                     .map_err(|error| error.to_string())?;
-                let mut response = client
-                    .send(ClientRequest::get(url))
+                let mut response = ClientResponse::try_from((&client, ClientRequest::from(url)))
                     .map_err(|error| error.to_string())?;
                 if response.status.is_client_error() || response.status.is_server_error() {
                     return Err(format!("HTTP {} for {}", response.status, response.url));

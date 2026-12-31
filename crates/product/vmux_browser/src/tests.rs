@@ -223,7 +223,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
 
 #[test]
 fn a_pointer_hits_only_interactive_regions() {
-    let rect = ComputedNode::from_origin(Vec2::new(100.0, 40.0));
+    let rect = ComputedNode::from(Vec2::new(100.0, 40.0));
 
     assert!(
         CefPointerHitRect {
