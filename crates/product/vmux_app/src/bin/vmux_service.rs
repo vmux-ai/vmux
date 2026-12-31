@@ -11,8 +11,7 @@ use vmux_path::{AtomicFile, SecurePath};
 use vmux_profile::driver::logging::{PanicHook, RollingLog, SubscriberInstalled};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_profile::{DaemonLease, DataLease, ServicePaths};
-use vmux_service::server::{Daemon, ExitSignal, SocketListener};
-use vmux_service::{DaemonBinary, DaemonIdentity};
+use vmux_service::{Daemon, DaemonBinary, DaemonIdentity, ExitSignal, SocketListener};
 use vmux_transport::{Executor, Wake};
 
 fn main() {
@@ -50,8 +49,9 @@ fn main() {
         let pid = process::id();
         AtomicFile::write(paths.pid(), pid.to_string().as_bytes())
             .map_err(|error| format!("failed to write PID file: {error}"))?;
-        DaemonBinary::current()
-            .and_then(|daemon| DaemonIdentity::record(&daemon))
+        DaemonBinary::try_from(())
+            .and_then(|daemon| DaemonIdentity::try_from(daemon.0.as_path()))
+            .and_then(|identity| <()>::try_from(&identity))
             .map_err(|error| format!("failed to write service identity file: {error}"))?;
 
         let listener = UnixListener::bind(&socket)

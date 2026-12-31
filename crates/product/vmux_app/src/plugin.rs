@@ -88,7 +88,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(crate::shortcut_page::ShortcutPagePlugin)
             .add(vmux_team::TeamPlugin)
             .add(vmux_space::SpacePlugin)
-            .add(vmux_service::ServicePlugin)
+            .add(vmux_service::ServicePlugin::default())
             .add(vmux_remote::RemotePlugin)
             .add(vmux_start::StartPlugin)
             .add(vmux_browser::BrowserPlugin)

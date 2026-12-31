@@ -239,7 +239,7 @@ vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../../sdk/vmux_mcp", default-features = false, optional = true }
 vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro" }
 vmux_remote = { version = "=0.0.35", path = "../vmux_remote", optional = true, default-features = false }
-vmux_service = { version = "=0.0.35", path = "../vmux_service", optional = true }
+vmux_service = { version = "=0.0.35", path = "../../sdk/vmux_service", optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", default-features = false, optional = true }
 vmux_setting = { version = "=0.0.35", path = "../../sdk/vmux_setting", default-features = false, optional = true }
 vmux_shell = { version = "=0.0.35", path = "../vmux_shell", optional = true }

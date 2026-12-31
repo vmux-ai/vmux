@@ -25,7 +25,10 @@ headless-host = [
     "store",
     "dep:vmux_manifest",
     "dep:vmux_profile",
+    "dep:vmux_service",
+    "vmux_service/ecs",
     "dep:vmux_transport",
+    "vmux_transport/ecs",
     "vmux_transport/service",
     "dep:vmux_git",
     "vmux_ecs/headless-host",
@@ -62,6 +65,7 @@ vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features 
 vmux_layout = { version = "=0.0.35", path = "../../sdk/vmux_layout" }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", default-features = false, features = ["webview"], optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
+vmux_service = { version = "=0.0.35", path = "../../sdk/vmux_service", default-features = false, optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", default-features = false, optional = true }
 vmux_workflow = { version = "=0.0.35", path = "../../sdk/vmux_workflow", default-features = false, optional = true }

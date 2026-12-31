@@ -70,7 +70,7 @@ pub struct WebPageHost;
 
 impl From<WebPageHost> for HostBinding {
     fn from(_: WebPageHost) -> Self {
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             effect: Some(Box::new(apply_effect)),
             watch_dismiss: Some(Box::new(watch_dismiss)),
             ..PageHost::default()

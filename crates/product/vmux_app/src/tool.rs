@@ -8,7 +8,11 @@ impl Plugin for VmuxToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             vmux_container::ContainerCliPlugin,
-            vmux_service::ServiceCliPlugin,
+            vmux_service::ServicePlugin {
+                client: false,
+                cli: true,
+                ..Default::default()
+            },
             vmux_mcp::ToolCliPlugin,
             vmux_mcp::ConnectorToolPlugin,
             vmux_mcp::McpCliPlugin,

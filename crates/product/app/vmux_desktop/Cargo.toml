@@ -68,7 +68,7 @@ vmux_shell = { version = "=0.0.35", path = "../../vmux_shell", features = ["host
 vmux_os = { version = "=0.0.35", path = "../../../sdk/vmux_os", default-features = false, features = ["acl", "autostart", "crash", "notify", "power", "shell", "update"] }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", features = ["ecs"] }
-vmux_service = { version = "=0.0.35", path = "../../vmux_service" }
+vmux_service = { version = "=0.0.35", path = "../../../sdk/vmux_service" }
 vmux_setting = { version = "=0.0.35", path = "../../../sdk/vmux_setting" }
 vmux_simulator = { version = "=0.0.35", path = "../../vmux_simulator" }
 vmux_store = { version = "=0.0.35", path = "../../../sdk/vmux_store" }

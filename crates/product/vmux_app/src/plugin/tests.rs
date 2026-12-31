@@ -85,7 +85,7 @@ mod core_tests {
             vmux_mcp::McpPlugin,
             vmux_history::HistoryPlugin,
             vmux_knowledge::KnowledgePlugin,
-            vmux_service::ServicePlugin,
+            vmux_service::ServicePlugin::default(),
             vmux_space::SpacePlugin,
             vmux_terminal::TerminalPlugin,
             vmux_editor::EditorPlugin,
