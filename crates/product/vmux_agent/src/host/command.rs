@@ -2,9 +2,7 @@ use crate::host::event::CommandOrigin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentNotify, AgentPayload};
-use vmux_contract::agent::{
-    AgentCommandResponse, AgentReply, AgentRequestDispatchSet, AgentRequestReady,
-};
+use vmux_contract::agent::{AgentCommandResponse, AgentRequestDispatchSet, AgentRequestReady};
 use vmux_contract::notify::AgentAttention;
 use vmux_contract::team::{Agent, User};
 use vmux_ecs::{DomainSet, PipelinePlugin, ProcessId};
@@ -83,6 +81,9 @@ fn notify(
             }
             None => AgentCommandResult::Error("notify: caller not found".to_string()),
         };
-        responses.write(AgentReply::new(request.request_id).response(result));
+        responses.write(AgentCommandResponse {
+            request_id: request.request_id,
+            result,
+        });
     }
 }

@@ -86,12 +86,8 @@ pub struct ArchiveWrite {
 pub struct NativeContext(Option<(Entity, String, PathBuf)>);
 
 #[cfg(feature = "headless-host")]
-impl NativeContext {
-    pub fn capture(
-        entity: Option<Entity>,
-        profile: Option<&Profile>,
-        paths: Option<&Paths>,
-    ) -> Self {
+impl From<(Option<Entity>, Option<&Profile>, Option<&Paths>)> for NativeContext {
+    fn from((entity, profile, paths): (Option<Entity>, Option<&Profile>, Option<&Paths>)) -> Self {
         let context = match (entity, profile, paths) {
             (Some(entity), Some(profile), Some(paths)) => {
                 Some((entity, profile.id().to_string(), paths.profile()))
@@ -192,10 +188,13 @@ pub struct Record<'a> {
     pub agent_name: Option<&'a Name>,
 }
 
-impl Record<'_> {
-    pub fn source_updated_at(&self) -> i64 {
-        self.updated_at
-            .0
-            .max(self.archive_observed_at.map_or(0, |at| at.0))
+impl From<&Record<'_>> for SourceUpdatedAt {
+    fn from(record: &Record<'_>) -> Self {
+        Self(
+            record
+                .updated_at
+                .0
+                .max(record.archive_observed_at.map_or(0, |at| at.0)),
+        )
     }
 }

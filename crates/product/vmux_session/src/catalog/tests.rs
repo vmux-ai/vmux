@@ -90,7 +90,12 @@ fn imported_provider_aliases_remain_hidden_without_deleting_entries() {
             ..Default::default()
         },
     );
-    let create = CreateRequest::new("Managed", "", "/work".into(), Some(AgentId("codex".into())));
+    let create = CreateRequest {
+        name: "Managed".into(),
+        cwd: "/work".into(),
+        agent: Some(AgentId("codex".into())),
+        ..Default::default()
+    };
     let id = create.id.clone();
     app.world_mut().write_message(create);
     app.update();
@@ -122,7 +127,12 @@ fn imported_provider_aliases_remain_hidden_without_deleting_entries() {
 fn catalog_tracks_session_metadata() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::OperationPlugin, DomainPlugin));
-    let request = CreateRequest::new("Task", "Description", "/tmp/project".into(), None);
+    let request = CreateRequest {
+        name: "Task".into(),
+        description: "Description".into(),
+        cwd: "/tmp/project".into(),
+        ..Default::default()
+    };
     let id = request.id.clone();
     app.world_mut()
         .resource_mut::<Messages<CreateRequest>>()
@@ -248,10 +258,10 @@ fn provider_removal_hides_the_session_across_source_updates() {
         .resource_mut::<Messages<crate::CleanupRequest>>()
         .write(crate::CleanupRequest {
             sessions: Vec::new(),
-            providers: vec![ProviderSessionKey::new(
-                ProviderKind("acp:codex".into()),
-                ProviderSessionId("provider-session".into()),
-            )],
+            providers: vec![ProviderSessionKey {
+                kind: ProviderKind("acp:codex".into()),
+                id: ProviderSessionId("provider-session".into()),
+            }],
         });
     app.update();
     assert!(snapshot(&mut app).sessions.is_empty());

@@ -239,12 +239,12 @@ fn acp_history_loading_waits_for_protocol_replay() {
 fn provider_resume_reuses_the_canonical_session_after_resume_identity_changes() {
     let cwd = tempfile::tempdir().unwrap();
     let mut fixture = ImportFixture::new(cwd.path().to_path_buf());
-    let create = CreateRequest::new(
-        "Existing",
-        "",
-        cwd.path().to_path_buf(),
-        Some(AgentId("codex".into())),
-    );
+    let create = CreateRequest {
+        name: "Existing".into(),
+        cwd: cwd.path().to_path_buf(),
+        agent: Some(AgentId("codex".into())),
+        ..Default::default()
+    };
     let id = create.id.clone();
     fixture.app.world_mut().write_message(create);
     fixture.app.update();
@@ -371,10 +371,10 @@ fn rollout_activity_refreshes_an_imported_session_without_a_catalog_entry() {
     app.world_mut()
         .resource_mut::<Messages<ProviderConversationChanged>>()
         .write(ProviderConversationChanged {
-            session: ProviderSessionKey::new(
-                ProviderKind("acp:codex".into()),
-                ProviderSessionId("provider-session".into()),
-            ),
+            session: ProviderSessionKey {
+                kind: ProviderKind("acp:codex".into()),
+                id: ProviderSessionId("provider-session".into()),
+            },
             updated_at: 300,
         });
 

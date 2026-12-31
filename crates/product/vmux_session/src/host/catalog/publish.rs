@@ -111,7 +111,8 @@ impl From<NavigationProjection<'_>> for SessionDetailUiState {
             if session.archived_at > 0 {
                 continue;
             }
-            let presentation = SessionSummaryProjection::new(session, &cat.stages, now);
+            let presentation =
+                SessionSummaryProjection::from((session, cat.stages.as_slice(), now));
             let project_url = input
                 .repos
                 .sessions
@@ -301,7 +302,7 @@ fn sync_project_activity(
     let now = vmux_ecs::UnixMillis::now().0;
     let mut active = HashMap::new();
     for session in &snapshot.sessions {
-        let projection = SessionSummaryProjection::new(session, &snapshot.stages, now);
+        let projection = SessionSummaryProjection::from((session, snapshot.stages.as_slice(), now));
         if projection.archived {
             continue;
         }

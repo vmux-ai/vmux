@@ -107,8 +107,10 @@ pub struct SessionSummaryProjection {
 
 impl SessionSummaryProjection {
     pub const STALE_AFTER: u64 = 3 * SessionAge::DAY;
+}
 
-    pub fn new(session: &SessionSummary, stages: &[StageSummary], now: i64) -> Self {
+impl From<(&SessionSummary, &[StageSummary], i64)> for SessionSummaryProjection {
+    fn from((session, stages, now): (&SessionSummary, &[StageSummary], i64)) -> Self {
         let mut title = String::new();
         for candidate in [
             &session.conversation_title,
@@ -151,34 +153,6 @@ impl SessionSummaryProjection {
             archived,
             stale,
         }
-    }
-
-    pub fn is_stale(session: &SessionSummary, stages: &[StageSummary], now: i64) -> bool {
-        let terminal = stages
-            .iter()
-            .find(|stage| stage.id == session.stage)
-            .is_some_and(|stage| stage.terminal);
-        let age = SessionAge::from((session.last_activated_at, now));
-        let active = matches!(
-            session.runtime.as_str(),
-            "streaming" | "awaiting" | "installing" | "errored"
-        );
-        !terminal && !active && age.0 >= Self::STALE_AFTER
-    }
-
-    pub fn matches(session: &SessionSummary, query: &str) -> bool {
-        query.is_empty()
-            || session.name.to_ascii_lowercase().contains(query)
-            || session.description.to_ascii_lowercase().contains(query)
-            || session.cwd.to_ascii_lowercase().contains(query)
-            || session.agent.to_ascii_lowercase().contains(query)
-            || session.agent_name.to_ascii_lowercase().contains(query)
-            || session
-                .conversation_title
-                .to_ascii_lowercase()
-                .contains(query)
-            || session.last_prompt.to_ascii_lowercase().contains(query)
-            || session.last_message.to_ascii_lowercase().contains(query)
     }
 }
 
@@ -276,17 +250,4 @@ pub struct UpdatedFilter {
 pub struct StageGroup {
     pub stage: StageSummary,
     pub sessions: Vec<SessionSummary>,
-}
-
-impl StageGroup {
-    pub fn dot(id: &str) -> &'static str {
-        match id {
-            "in_progress" => "bg-warning",
-            "stale" => "bg-muted-foreground/55",
-            "in_review" => "bg-violet-400",
-            "done" => "bg-success",
-            "canceled" => "bg-muted-foreground/45",
-            _ => "bg-primary/75",
-        }
-    }
 }

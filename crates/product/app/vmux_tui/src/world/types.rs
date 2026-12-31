@@ -138,7 +138,7 @@ impl DesktopConfig {
             let _ =
                 Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(vmux_space::SpaceProjectRecord {
                     space_id: BOOTSTRAP_SPACE_ID.to_string(),
-                    project: vmux_space::SpaceProject::at(cwd_text.into_owned()),
+                    project: vmux_space::SpaceProject::from(cwd_text.into_owned()),
                 })(&mut spaces);
         }
         Self {

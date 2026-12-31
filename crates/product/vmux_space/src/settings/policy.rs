@@ -164,10 +164,11 @@ fn activate_project(
     let mut changed = false;
     let inner = config.bypass_change_detection();
     for request in requests.read() {
-        let Some(key) = SpaceKey(request.space_id.clone()).find_key(&inner.spaces) else {
+        let Ok(key) = SpaceKey::try_from((&SpaceKey(request.space_id.clone()), &inner.spaces))
+        else {
             continue;
         };
-        let Some(overrides) = inner.spaces.get_mut(&key) else {
+        let Some(overrides) = inner.spaces.get_mut(&key.0) else {
             continue;
         };
         let Some(in_use) = overrides
@@ -201,9 +202,9 @@ fn forget_project(
     let mut changed = false;
     let inner = config.bypass_change_detection();
     for request in requests.read() {
-        let forgot = SpaceKey(request.space_id.clone())
-            .find_key(&inner.spaces)
-            .and_then(|key| inner.spaces.get_mut(&key))
+        let forgot = SpaceKey::try_from((&SpaceKey(request.space_id.clone()), &inner.spaces))
+            .ok()
+            .and_then(|key| inner.spaces.get_mut(&key.0))
             .is_some_and(|overrides| {
                 let Some(at) = overrides
                     .projects
@@ -596,11 +597,11 @@ mod tests {
         let mut fixture = PolicyFixture::new();
         fixture.app.world_mut().write_message(RememberSpaceProject {
             space_id: "dev".to_string(),
-            project: SpaceProject::at("/repo/alpha"),
+            project: SpaceProject::from("/repo/alpha"),
         });
         fixture.app.world_mut().write_message(RememberSpaceProject {
             space_id: "dev".to_string(),
-            project: SpaceProject::at("/repo/beta"),
+            project: SpaceProject::from("/repo/beta"),
         });
         fixture.app.update();
         let _ = fixture.save_count();

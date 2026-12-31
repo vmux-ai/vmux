@@ -49,66 +49,6 @@ impl From<MutationKind> for Mutation {
     }
 }
 
-impl Mutation {
-    pub fn create(creation: Creation) -> Self {
-        Self {
-            creation: Some(creation),
-            ..Self::from(MutationKind::Create)
-        }
-    }
-
-    pub fn rename(name: String) -> Self {
-        Self {
-            name: Some(name),
-            ..Self::from(MutationKind::Rename)
-        }
-    }
-
-    pub fn describe(description: String) -> Self {
-        Self {
-            description: Some(description),
-            ..Self::from(MutationKind::Describe)
-        }
-    }
-
-    pub fn summarize(title: String, description: String) -> Self {
-        Self {
-            name: Some(title),
-            description: Some(description),
-            ..Self::from(MutationKind::Summarize)
-        }
-    }
-
-    pub fn change_workspace(cwd: PathBuf) -> Self {
-        Self {
-            cwd: Some(cwd),
-            ..Self::from(MutationKind::ChangeWorkspace)
-        }
-    }
-
-    pub fn bind_agent(agent: AgentId, cwd: PathBuf) -> Self {
-        Self {
-            agent: Some(agent),
-            cwd: Some(cwd),
-            ..Self::from(MutationKind::BindAgent)
-        }
-    }
-
-    pub fn change_stage(stage: StageId) -> Self {
-        Self {
-            stage: Some(stage),
-            ..Self::from(MutationKind::ChangeStage)
-        }
-    }
-
-    pub fn archive(archived_at: Option<i64>) -> Self {
-        Self {
-            archived_at,
-            ..Self::from(MutationKind::Archive)
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Reflect)]
 #[type_path = "vmux_session"]
 pub struct Creation {
@@ -131,8 +71,8 @@ pub struct Request {
     pub lease: Option<Entity>,
 }
 
-impl Request {
-    pub fn local(session: SessionId, mutation: Mutation) -> Self {
+impl From<(SessionId, Mutation)> for Request {
+    fn from((session, mutation): (SessionId, Mutation)) -> Self {
         Self {
             operation: uuid::Uuid::new_v4().to_string(),
             session,
@@ -140,12 +80,6 @@ impl Request {
             mutation,
             lease: None,
         }
-    }
-
-    pub fn leased(mut self, operation: Entity, uuid: String) -> Self {
-        self.lease = Some(operation);
-        self.operation = uuid;
-        self
     }
 }
 

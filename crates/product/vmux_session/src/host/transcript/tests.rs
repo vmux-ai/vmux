@@ -122,7 +122,7 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
     assert!(state.choice_options.is_empty());
     assert!(state.agent_icon.is_empty());
     app.world_mut().entity_mut(session).insert((
-        Profile::registry("Canonical agent", "codex"),
+        Profile::from(("Canonical agent", "codex")),
         AgentConversationTitle("Stored title".into()),
     ));
     app.world_mut()
@@ -774,7 +774,7 @@ fn snapshot_uses_session_name_until_model_writes_title() {
 #[test]
 fn snapshot_uses_the_active_user_profile_avatar() {
     let agent = AgentId("codex".into());
-    let profile = Profile::user_named("Personal".into());
+    let profile = Profile::from("Personal".to_string());
     let queue = PromptQueue::default();
     let snapshot = ChatProjection::from(ChatProjectionInput {
         agent_id: &agent,

@@ -29,16 +29,6 @@ pub enum CommandOrigin {
     },
 }
 
-impl CommandOrigin {
-    pub fn is_agent(&self) -> bool {
-        matches!(self, Self::Agent { .. })
-    }
-
-    pub fn allows_focus(&self, requested: bool) -> bool {
-        requested && !self.is_agent()
-    }
-}
-
 #[derive(Clone, Message)]
 pub struct AgentCommandResponse {
     pub request_id: AgentRequestId,
@@ -50,20 +40,27 @@ pub struct AgentReply {
     pub request_id: AgentRequestId,
 }
 
-impl AgentReply {
-    pub fn new(request_id: AgentRequestId) -> Self {
+impl From<AgentRequestId> for AgentReply {
+    fn from(request_id: AgentRequestId) -> Self {
         Self { request_id }
     }
+}
 
-    pub fn response(self, result: AgentCommandResult) -> AgentCommandResponse {
-        AgentCommandResponse {
-            request_id: self.request_id,
-            result,
+impl From<AgentReply> for AgentCommandResponse {
+    fn from(reply: AgentReply) -> Self {
+        Self {
+            request_id: reply.request_id,
+            result: AgentCommandResult::Ok,
         }
     }
+}
 
-    pub fn ok(self) -> AgentCommandResponse {
-        self.response(AgentCommandResult::Ok)
+impl From<(AgentReply, AgentCommandResult)> for AgentCommandResponse {
+    fn from((reply, result): (AgentReply, AgentCommandResult)) -> Self {
+        Self {
+            request_id: reply.request_id,
+            result,
+        }
     }
 }
 

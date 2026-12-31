@@ -624,7 +624,9 @@ fn capture_run_cwd(
             continue;
         }
         for (tab, mut captured) in &mut tabs {
-            captured.0 = WorkspaceCwd::resolve(tab.startup_dir.as_deref(), None).ok();
+            captured.0 = WorkspaceCwd::try_from((tab.startup_dir.as_deref(), None))
+                .and_then(PathBuf::try_from)
+                .ok();
         }
     }
 }

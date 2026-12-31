@@ -192,13 +192,13 @@ fn offline_mode_request_updates_space_component_and_persists_settings() {
         .map(|(_, mode)| mode.0)
         .expect("vault space entity");
     assert!(offline);
+    let spaces = &<SpaceConfig as SettingsSection>::get_in(fixture.app.world_mut())
+        .unwrap()
+        .spaces;
     assert!(
-        SpaceKey("vault".to_string())
-            .find_in(
-                &<SpaceConfig as SettingsSection>::get_in(fixture.app.world_mut())
-                    .unwrap()
-                    .spaces
-            )
+        SpaceKey::try_from((&SpaceKey("vault".to_string()), spaces))
+            .ok()
+            .and_then(|key| spaces.get(&key.0))
             .is_some_and(|overrides| overrides.offline_only)
     );
 }

@@ -40,13 +40,13 @@ impl StartFixture {
     }
 
     fn request(&mut self, prompt: &str, stack: Entity) -> (Entity, SessionId) {
-        let request = StartRequest::from_prompt(
-            prompt,
+        let request = StartRequest::from((
+            prompt.to_string(),
             PathBuf::new(),
             AgentId("mock".into()),
             PageOpenTarget::Stack(stack),
             Vec::new(),
-        );
+        ));
         let id = request.create.id.clone();
         self.0.world_mut().write_message(request);
         self.0.update();
@@ -169,14 +169,15 @@ fn replaying_reserved_start_request_never_duplicates_session_or_initial_prompt()
     let mut fixture = StartFixture::new();
     let stack = fixture.0.world_mut().spawn_empty().id();
     let reserved = SessionId::new("reserved-session-1");
-    let first_request = StartRequest::from_prompt_with_id(
-        reserved.clone(),
-        "hello world",
+    let mut first_request = StartRequest::from((
+        "hello world".into(),
         PathBuf::from("/tmp"),
         AgentId("codex".into()),
         PageOpenTarget::Stack(stack),
         Vec::new(),
-    );
+    ));
+    first_request.create.operation_id = Some(format!("session.create:{}", reserved.0));
+    first_request.create.id = reserved.clone();
     fixture.0.world_mut().write_message(first_request.clone());
     fixture.0.update();
     let created = fixture.created(&reserved);
@@ -229,19 +230,22 @@ fn only_the_matching_creation_rejection_marks_the_start_failed() {
     let mut fixture = StartFixture::new();
     let stack = fixture.0.world_mut().spawn_empty().id();
     let (operation, id) = fixture.request("retained", stack);
-    let mut request = crate::mutation::Request::local(
+    let mut request = crate::mutation::Request::from((
         id.clone(),
-        crate::mutation::Mutation::create(crate::mutation::Creation {
-            name: "start".into(),
-            description: String::new(),
-            cwd: PathBuf::new(),
-            agent: None,
-            stage: crate::StageId("active".into()),
-            created_at: 1,
-            activated_at: 1,
-            local: true,
-        }),
-    );
+        crate::mutation::Mutation {
+            creation: Some(crate::mutation::Creation {
+                name: "start".into(),
+                description: String::new(),
+                cwd: PathBuf::new(),
+                agent: None,
+                stage: crate::StageId("active".into()),
+                created_at: 1,
+                activated_at: 1,
+                local: true,
+            }),
+            ..crate::mutation::Mutation::from(crate::mutation::MutationKind::Create)
+        },
+    ));
     request.operation = "accepted-create".into();
     fixture.0.world_mut().write_message(request);
     fixture.0.update();
@@ -434,8 +438,8 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut()
         .resource_mut::<Messages<StartRequest>>()
-        .write(StartRequest::from_prompt(
-            "Fix session startup",
+        .write(StartRequest::from((
+            "Fix session startup".into(),
             PathBuf::new(),
             AgentId("mock".into()),
             PageOpenTarget::Stack(stack),
@@ -445,7 +449,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
                 mime_type: "image/png".into(),
                 size: 42,
             }],
-        ));
+        )));
     app.update();
     let create = app
         .world_mut()
@@ -818,11 +822,16 @@ fn setup_opens_a_session_without_creating_user_content() {
     let mut app = StartFixture::new().0;
     app.add_message::<StartRequest>();
     let stack = app.world_mut().spawn_empty().id();
-    app.world_mut().write_message(StartRequest::for_setup(
-        PathBuf::new(),
-        AgentId("mock".into()),
-        PageOpenTarget::Stack(stack),
-    ));
+    app.world_mut().write_message(StartRequest {
+        create: CreateRequest {
+            cwd: PathBuf::new(),
+            agent: Some(AgentId("mock".into())),
+            ..Default::default()
+        },
+        target: PageOpenTarget::Stack(stack),
+        setup: true,
+        ..Default::default()
+    });
     app.update();
     let create = app
         .world_mut()

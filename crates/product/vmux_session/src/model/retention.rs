@@ -65,10 +65,13 @@ fn archive(
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
     for request in requests.read() {
-        mutations.write(crate::mutation::Request::local(
+        mutations.write(crate::mutation::Request::from((
             request.id.clone(),
-            crate::mutation::Mutation::archive(request.archived_at),
-        ));
+            crate::mutation::Mutation {
+                archived_at: request.archived_at,
+                ..crate::mutation::Mutation::from(crate::mutation::MutationKind::Archive)
+            },
+        )));
     }
 }
 
@@ -91,7 +94,7 @@ fn archive_provider(
     let mut latest = HashMap::<ProviderSessionKey, ProviderArchiveRequest>::new();
     for request in requests.read().cloned() {
         latest.insert(
-            ProviderSessionKey::from_components(&request.kind, &request.id),
+            ProviderSessionKey::from((&request.kind, &request.id)),
             request,
         );
     }
@@ -228,7 +231,7 @@ fn restore_tombstones(
         return;
     }
     for (entity, kind, id) in &tombstones {
-        if targets.contains(&ProviderSessionKey::from_components(kind, id)) {
+        if targets.contains(&ProviderSessionKey::from((kind, id))) {
             commands.entity(entity).despawn();
         }
     }
@@ -268,7 +271,7 @@ fn cleanup(
                 entity,
                 id.clone(),
                 kind.zip(provider_id)
-                    .map(|(kind, id)| ProviderSessionKey::from_components(kind, id)),
+                    .map(|(kind, id)| ProviderSessionKey::from((kind, id))),
             )
         })
         .collect::<Vec<_>>();

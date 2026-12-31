@@ -90,14 +90,14 @@ fn import(
     let Ok((Some(generation), origin, _, _)) = sources.get(source) else {
         return;
     };
-    let family = AgentFamily::of(&found.0);
+    let family = AgentFamily::from(found.0.as_str());
     let fallback = !sources.iter().any(|(_, o, agent, capability)| {
         o == Some(&Origin::Acp)
-            && agent.is_some_and(|a| AgentFamily::of(&a.0) == family)
+            && agent.is_some_and(|a| AgentFamily::from(a.0.as_str()) == family)
             && capability.is_some_and(|c| *c != Capability::Unsupported)
     });
     if origin == Some(&Origin::Native) && !fallback
-        || AgentFamily::of(&request.agent.0) != family
+        || AgentFamily::from(request.agent.0.as_str()) != family
         || tombstones.contains_family(&family, &id.0)
     {
         return;
@@ -117,7 +117,7 @@ fn import(
             .iter()
             .find_map(|(entity, found_id, agent, state, destination, opened)| {
                 (found_id == id
-                    && AgentFamily::of(&agent.0) == family
+                    && AgentFamily::from(agent.0.as_str()) == family
                     && matches!(state, OperationState::Pending | OperationState::Running))
                 .then_some((entity, destination.copied(), opened))
             })
@@ -174,17 +174,17 @@ fn begin(
                         Some(name) if !name.as_str().trim().is_empty() => name.as_str().to_string(),
                         _ => id.0.clone(),
                     };
-                    Ok(Some(
-                        CreateRequest::imported(
-                            name,
-                            description.map_or_else(String::new, |d| d.0.clone()),
-                            cwd,
-                            event.agent.clone(),
-                            created_at.map_or(0, |at| at.0),
-                            updated_at.map_or(0, |at| at.0),
-                        )
-                        .leased(operation),
-                    ))
+                    Ok(Some(CreateRequest {
+                        operation: Some(operation),
+                        name,
+                        description: description.map_or_else(String::new, |d| d.0.clone()),
+                        cwd,
+                        agent: Some(event.agent.clone()),
+                        created_at: Some(created_at.map_or(0, |at| at.0)),
+                        activated_at: Some(updated_at.map_or(0, |at| at.0)),
+                        local: false,
+                        ..Default::default()
+                    }))
                 }
                 _ => Err("provider working directory is unavailable".into()),
             }
@@ -242,7 +242,7 @@ fn maintain(
                     ep.parent() == source
                         && kind == ek
                         && id == eid
-                        && !tombstones.contains_family(&AgentFamily::of(&agent.0), &id.0)
+                        && !tombstones.contains_family(&AgentFamily::from(agent.0.as_str()), &id.0)
                 })
             && nodes.contains(dest.stack)
             && (opened.is_some()
@@ -318,7 +318,7 @@ fn finish(
         if ep.parent() != source
             || kind != ek
             || sid != eid
-            || tombstones.contains_family(&AgentFamily::of(&agent.0), &sid.0)
+            || tombstones.contains_family(&AgentFamily::from(agent.0.as_str()), &sid.0)
             || !nodes.contains(dest.stack)
             || (opened.is_none()
                 && !nodes

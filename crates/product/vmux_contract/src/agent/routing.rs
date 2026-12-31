@@ -87,17 +87,19 @@ fn route_requests<T>(
         match AgentPayload::<Option<T>>::try_from(&request.0.request) {
             Ok(AgentPayload(Some(payload))) => {
                 routed.write(AgentRequestMessage {
-                    reply: AgentReply::new(request.request_id),
+                    reply: AgentReply {
+                        request_id: request.request_id,
+                    },
                     origin: request.origin.clone(),
                     payload,
                 });
             }
             Ok(AgentPayload(None)) => {}
             Err(message) => {
-                responses.write(
-                    AgentReply::new(request.request_id)
-                        .response(AgentCommandResult::Error(message)),
-                );
+                responses.write(AgentCommandResponse {
+                    request_id: request.request_id,
+                    result: AgentCommandResult::Error(message),
+                });
             }
         }
     }

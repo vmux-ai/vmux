@@ -90,7 +90,7 @@ fn create(
         create.write(crate::SpaceCreateRequest {
             name: request.payload.name.clone().unwrap_or_default(),
         });
-        responses.write(request.reply.ok());
+        responses.write(AgentCommandResponse::from(request.reply));
     }
 }
 
@@ -164,7 +164,7 @@ fn rename(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -235,7 +235,7 @@ fn delete(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -261,7 +261,9 @@ mod tests {
         let delete_id = AgentRequestId::new();
 
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(rename_id),
+            reply: AgentReply {
+                request_id: rename_id,
+            },
             origin: CommandOrigin::User,
             payload: AgentSpaceRename {
                 space_id: None,
@@ -270,7 +272,9 @@ mod tests {
             },
         });
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(delete_id),
+            reply: AgentReply {
+                request_id: delete_id,
+            },
             origin: CommandOrigin::User,
             payload: AgentSpaceDelete {
                 space_id: None,

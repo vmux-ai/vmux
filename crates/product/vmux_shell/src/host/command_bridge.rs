@@ -105,7 +105,10 @@ fn invoke(
         {
             Ok(args) => args.0,
             Err(message) => {
-                emitted_responses.push(request.reply.response(AgentCommandResult::Error(message)));
+                emitted_responses.push(AgentCommandResponse::from((
+                    request.reply,
+                    AgentCommandResult::Error(message),
+                )));
                 continue;
             }
         };
@@ -131,13 +134,13 @@ fn invoke(
                     .iter()
                     .any(|alias| alias == &request.payload.id)
         }) else {
-            emitted_responses.push(request.reply.response(AgentCommandResult::Error(format!(
-                "unknown app command: {}",
-                request.payload.id
-            ))));
+            emitted_responses.push(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error(format!("unknown app command: {}", request.payload.id)),
+            )));
             continue;
         };
-        let result = if request.origin.is_agent() {
+        let result = if matches!(request.origin, CommandOrigin::Agent { .. }) {
             CommandInvocation::for_agent(definition, caller, args)
         } else {
             CommandInvocation::for_user(definition, caller, args)
@@ -145,14 +148,13 @@ fn invoke(
         match result {
             Ok(invocation) => {
                 emitted_invocations.push(invocation);
-                emitted_responses.push(request.reply.ok());
+                emitted_responses.push(AgentCommandResponse::from(request.reply));
             }
             Err(error) => {
-                emitted_responses.push(
-                    request
-                        .reply
-                        .response(AgentCommandResult::Error(error.to_string())),
-                );
+                emitted_responses.push(AgentCommandResponse::from((
+                    request.reply,
+                    AgentCommandResult::Error(error.to_string()),
+                )));
             }
         }
     }

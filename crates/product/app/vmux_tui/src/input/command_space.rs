@@ -33,17 +33,16 @@ impl TuiModals<'_, '_> {
         match cmd {
             TuiPromptCommand::NewSpace { name, dir } => {
                 if let Some(raw_dir) = dir {
-                    let active_dir = projection.active_project_dir(&boot.cwd);
-                    let resolved = PathBuf::from(PromptPathResolver(&active_dir, &raw_dir));
+                    let dir = projection.active_project_dir(&boot.cwd);
+                    let resolved = PathBuf::from(PromptPathResolver(&dir, &raw_dir));
                     if !resolved.is_dir() {
                         return Err(format!("Directory not found: {}", resolved.display()));
                     }
                     let space_id = SpaceId::from(name.as_str()).0;
                     if !space_id.is_empty() {
-                        let project = SpaceProject::at(resolved.to_string_lossy().into_owned());
-                        let remember: Box<dyn FnOnce(&mut SpaceConfig) -> bool> =
-                            SpaceProjectRecord { space_id, project }.into();
-                        remember(space_config);
+                        let project = SpaceProject::from(resolved.to_string_lossy().into_owned());
+                        let r = SpaceProjectRecord { space_id, project };
+                        Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(r)(space_config);
                         settings_saves.write(SettingsSaveRequest);
                     }
                 }
@@ -72,9 +71,8 @@ impl TuiModals<'_, '_> {
                     return Err("Cannot delete the last space".into());
                 }
                 if let Some(page) = webview {
-                    let payload = SpaceDeleteRequest {
-                        space_id: space.id.clone(),
-                    };
+                    let space_id = space.id.clone();
+                    let payload = SpaceDeleteRequest { space_id };
                     self.commands.trigger(vmux_ecs::UiEvent { page, payload });
                 }
             }
@@ -82,9 +80,8 @@ impl TuiModals<'_, '_> {
                 let space =
                     find_space(&target).ok_or_else(|| format!("Space not found: {target}"))?;
                 if let Some(page) = webview {
-                    let payload = SpaceAttachRequest {
-                        space_id: space.id.clone(),
-                    };
+                    let space_id = space.id.clone();
+                    let payload = SpaceAttachRequest { space_id };
                     self.commands.trigger(vmux_ecs::UiEvent { page, payload });
                 }
             }

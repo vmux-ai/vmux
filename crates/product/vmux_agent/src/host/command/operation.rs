@@ -7,9 +7,7 @@ use vmux_api::protocol::{
     AgentPayload, AgentRequestId, AgentTurnEnded,
 };
 use vmux_api::session::RemoteAgent;
-use vmux_contract::agent::{
-    AgentCommandResponse, AgentReply, AgentRequestDispatchSet, AgentRequestReady,
-};
+use vmux_contract::agent::{AgentCommandResponse, AgentRequestDispatchSet, AgentRequestReady};
 use vmux_contract::session::Route as SessionRoute;
 use vmux_contract::session::mutation::Rejected;
 use vmux_contract::session::surface::StartRequest;
@@ -60,7 +58,10 @@ fn open_created_session(
         if session_id != created_id {
             continue;
         }
-        responses.write(AgentReply::new(creation.request_id).ok());
+        responses.write(AgentCommandResponse {
+            request_id: creation.request_id,
+            result: AgentCommandResult::Ok,
+        });
         commands.entity(entity).despawn();
     }
 }
@@ -76,12 +77,13 @@ fn reject_created_session(
             if session_id != &rejection.session {
                 continue;
             }
-            responses.write(AgentReply::new(creation.request_id).response(
-                AgentCommandResult::Error(format!(
+            responses.write(AgentCommandResponse {
+                request_id: creation.request_id,
+                result: AgentCommandResult::Error(format!(
                     "create session rejected: {:?}",
                     rejection.reason
                 )),
-            ));
+            });
             commands.entity(entity).despawn();
         }
     }
@@ -96,7 +98,10 @@ fn acknowledge_file_touched(
             AgentPayload::<Option<AgentFileTouched>>::try_from(&request.request),
             Ok(AgentPayload(Some(_)))
         ) {
-            responses.write(AgentReply::new(request.request_id).ok());
+            responses.write(AgentCommandResponse {
+                request_id: request.request_id,
+                result: AgentCommandResult::Ok,
+            });
         }
     }
 }
@@ -110,7 +115,10 @@ fn acknowledge_file_search(
             AgentPayload::<Option<AgentFileSearch>>::try_from(&request.request),
             Ok(AgentPayload(Some(_)))
         ) {
-            responses.write(AgentReply::new(request.request_id).ok());
+            responses.write(AgentCommandResponse {
+                request_id: request.request_id,
+                result: AgentCommandResult::Ok,
+            });
         }
     }
 }
@@ -124,7 +132,10 @@ fn acknowledge_turn_ended(
             AgentPayload::<Option<AgentTurnEnded>>::try_from(&request.request),
             Ok(AgentPayload(Some(_)))
         ) {
-            responses.write(AgentReply::new(request.request_id).ok());
+            responses.write(AgentCommandResponse {
+                request_id: request.request_id,
+                result: AgentCommandResult::Ok,
+            });
         }
     }
 }
@@ -150,13 +161,13 @@ fn create_session(
         .and_then(|url| SessionRoute::requested_agent_id(&url).map(|agent| (url, AgentId(agent))))
         {
             Some((_, agent)) => {
-                let create = StartRequest::from_prompt(
+                let create = StartRequest::from((
                     payload.prompt,
                     PathBuf::new(),
                     agent,
                     PageOpenTarget::NewStack,
                     Vec::new(),
-                );
+                ));
                 let id = create.create.id.clone();
                 session_requests.write(create);
                 commands.spawn((
@@ -170,7 +181,10 @@ fn create_session(
             }
             None => AgentCommandResult::Error("no agent is installed".to_string()),
         };
-        responses.write(AgentReply::new(request.request_id).response(result));
+        responses.write(AgentCommandResponse {
+            request_id: request.request_id,
+            result,
+        });
     }
 }
 
@@ -198,6 +212,9 @@ fn list(
             Ok(json) => AgentCommandResult::Text(json),
             Err(error) => AgentCommandResult::Error(format!("list_agents: {error}")),
         };
-        responses.write(AgentReply::new(request.request_id).response(result));
+        responses.write(AgentCommandResponse {
+            request_id: request.request_id,
+            result,
+        });
     }
 }

@@ -154,7 +154,7 @@ fn submit(
         return;
     }
     if title.is_none()
-        && let Some(title) = AgentConversationTitle::from_prompt(&text)
+        && let Ok(title) = AgentConversationTitle::try_from(text.as_str())
     {
         commands
             .entity(session)

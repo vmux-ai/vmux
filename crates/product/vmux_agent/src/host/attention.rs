@@ -268,7 +268,7 @@ mod tests {
             let agent = self
                 .0
                 .world_mut()
-                .spawn((Profile::registry("Agent", "test-agent"), ChildOf(stack)))
+                .spawn((Profile::from(("Agent", "test-agent")), ChildOf(stack)))
                 .id();
             (agent, stack)
         }
@@ -410,7 +410,7 @@ mod tests {
         let stack = fixture
             .0
             .world_mut()
-            .spawn((Stack::default(), Profile::registry("Agent", "test-agent")))
+            .spawn((Stack::default(), Profile::from(("Agent", "test-agent"))))
             .id();
         fixture.set_window(true);
         fixture.focus_stack(stack);

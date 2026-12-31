@@ -20,16 +20,19 @@ impl Cleaned {
 #[test]
 fn agent_clients_share_their_provider_family() {
     for id in ["codex", "codex-cli", "Codex ACP"] {
-        assert_eq!(AgentFamily::of(id), AgentFamily::of("codex"));
-        assert_eq!(AgentFamily::of(id).name(id), "Codex");
+        let family = AgentFamily::from(id);
+        assert_eq!(family, AgentFamily::from("codex"));
+        assert_eq!(Option::<&str>::from(&family), Some("Codex"));
     }
     for id in ["claude", "claude-code", "Claude Desktop"] {
-        assert_eq!(AgentFamily::of(id), AgentFamily::of("claude"));
-        assert_eq!(AgentFamily::of(id).name(id), "Claude");
+        let family = AgentFamily::from(id);
+        assert_eq!(family, AgentFamily::from("claude"));
+        assert_eq!(Option::<&str>::from(&family), Some("Claude"));
     }
     for id in ["vibe", "mistral-vibe", "Vibe Desktop"] {
-        assert_eq!(AgentFamily::of(id), AgentFamily::of("vibe"));
-        assert_eq!(AgentFamily::of(id).name(id), "Mistral Vibe");
+        let family = AgentFamily::from(id);
+        assert_eq!(family, AgentFamily::from("vibe"));
+        assert_eq!(Option::<&str>::from(&family), Some("Mistral Vibe"));
     }
 }
 
@@ -42,12 +45,13 @@ fn creation_uses_configured_default_stage_and_common_components() {
         MetadataPlugin,
         StagePlugin,
     ));
-    let request = CreateRequest::new(
-        "Task",
-        "Description",
-        PathBuf::from("/tmp/project"),
-        Some(AgentId("codex".into())),
-    );
+    let request = CreateRequest {
+        name: "Task".into(),
+        description: "Description".into(),
+        cwd: PathBuf::from("/tmp/project"),
+        agent: Some(AgentId("codex".into())),
+        ..Default::default()
+    };
     let expected_id = request.id.clone();
     app.world_mut()
         .resource_mut::<Messages<CreateRequest>>()
@@ -72,14 +76,16 @@ fn creation_uses_configured_default_stage_and_common_components() {
 fn provider_import_preserves_time_without_marking_a_local_task() {
     let mut app = App::new();
     app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
-    let request = CreateRequest::imported(
-        "Imported",
-        "Provider session",
-        PathBuf::from("/tmp/project"),
-        AgentId("codex".into()),
-        100,
-        200,
-    );
+    let request = CreateRequest {
+        name: "Imported".into(),
+        description: "Provider session".into(),
+        cwd: PathBuf::from("/tmp/project"),
+        agent: Some(AgentId("codex".into())),
+        created_at: Some(100),
+        activated_at: Some(200),
+        local: false,
+        ..Default::default()
+    };
     app.world_mut()
         .resource_mut::<Messages<CreateRequest>>()
         .write(request);
@@ -475,7 +481,10 @@ fn removing_an_archive_owner_discards_its_late_write_completion() {
 fn duplicate_creation_requests_create_one_session() {
     let mut app = App::new();
     app.add_plugins((crate::mutation::MutationPlugin, EntityPlugin, StagePlugin));
-    let request = CreateRequest::new("Task", "", PathBuf::new(), None);
+    let request = CreateRequest {
+        name: "Task".into(),
+        ..Default::default()
+    };
     app.world_mut()
         .resource_mut::<Messages<CreateRequest>>()
         .write_batch([request.clone(), request]);
@@ -525,10 +534,10 @@ fn cleanup_removes_linked_provider_copies_and_can_restore_visibility() {
             ProviderSessionId("provider-session".into()),
         ));
     }
-    let key = ProviderSessionKey::new(
-        ProviderKind("acp:codex".into()),
-        ProviderSessionId("provider-session".into()),
-    );
+    let key = ProviderSessionKey {
+        kind: ProviderKind("acp:codex".into()),
+        id: ProviderSessionId("provider-session".into()),
+    };
     app.world_mut()
         .resource_mut::<Messages<CleanupRequest>>()
         .write(CleanupRequest {
@@ -576,14 +585,15 @@ fn reserved_id_creation_is_idempotent_with_matching_operation_id() {
     let mut app = App::new();
     app.add_plugins(crate::SessionDomainPlugin);
     let reserved = SessionId::new("reserved-id-1");
-    let request = CreateRequest::with_id(
-        reserved.clone(),
-        "Reserved",
-        "desc",
-        PathBuf::from("/tmp"),
-        Some(AgentId("codex".into())),
-    )
-    .with_operation_id("op-reserved-1");
+    let request = CreateRequest {
+        id: reserved.clone(),
+        operation_id: Some("op-reserved-1".into()),
+        name: "Reserved".into(),
+        description: "desc".into(),
+        cwd: PathBuf::from("/tmp"),
+        agent: Some(AgentId("codex".into())),
+        ..Default::default()
+    };
     app.world_mut().write_message(request.clone());
     app.update();
     app.world_mut().write_message(request);

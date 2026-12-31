@@ -134,7 +134,10 @@ fn project_model_state(
         }
     }
     if let Some(webview) = trigger.event().webview {
-        commands.trigger(ChatModelStateChanged::new(webview, model));
+        commands.trigger(ChatModelStateChanged {
+            webview,
+            state: model,
+        });
         return;
     }
     for (target, children) in &stacks {
@@ -145,7 +148,10 @@ fn project_model_state(
             .iter()
             .filter(|entity| chat_views.contains(*entity))
         {
-            commands.trigger(ChatModelStateChanged::new(webview, model.clone()));
+            commands.trigger(ChatModelStateChanged {
+                webview,
+                state: model.clone(),
+            });
         }
     }
 }
@@ -188,7 +194,10 @@ fn project_mode_state(
         None => ModeState::default(),
     };
     if let Some(webview) = trigger.event().webview {
-        commands.trigger(ChatModeStateChanged::new(webview, mode));
+        commands.trigger(ChatModeStateChanged {
+            webview,
+            state: mode,
+        });
         return;
     }
     for (target, children) in &stacks {
@@ -199,7 +208,10 @@ fn project_mode_state(
             .iter()
             .filter(|entity| chat_views.contains(*entity))
         {
-            commands.trigger(ChatModeStateChanged::new(webview, mode.clone()));
+            commands.trigger(ChatModeStateChanged {
+                webview,
+                state: mode.clone(),
+            });
         }
     }
 }

@@ -103,11 +103,11 @@ fn stage(
         current.entity,
         vmux_contract::ProfileId(current.profile.0.id().to_string()),
     );
-    let context = NativeContext::capture(
+    let context = NativeContext::from((
         Some(current.entity),
         Some(&current.profile.0),
         Some(&current.directories.0),
-    );
+    ));
     if !definitions.iter().any(|s| s.0 == event.payload.stage) {
         return;
     }
@@ -138,7 +138,7 @@ fn stage(
         source: provider.source,
         kind: provider.kind.clone(),
         provider_id: provider.id.clone(),
-        source_updated_at: provider.source_updated_at(),
+        source_updated_at: crate::SourceUpdatedAt::from(&provider).0,
         profile_entity,
         profile_id,
         context,
@@ -218,11 +218,11 @@ fn archive(
         current.entity,
         vmux_contract::ProfileId(current.profile.0.id().to_string()),
     );
-    let context = NativeContext::capture(
+    let context = NativeContext::from((
         Some(current.entity),
         Some(&current.profile.0),
         Some(&current.directories.0),
-    );
+    ));
     let Ok((vctx, binding, is_mgr, scope)) = views.get(event.page) else {
         return;
     };
@@ -371,11 +371,11 @@ fn cleanup(
         current.entity,
         vmux_contract::ProfileId(current.profile.0.id().to_string()),
     );
-    let context = NativeContext::capture(
+    let context = NativeContext::from((
         Some(current.entity),
         Some(&current.profile.0),
         Some(&current.directories.0),
-    );
+    ));
     let Ok((vctx, binding, is_mgr, scope)) = views.get(event.page) else {
         return;
     };

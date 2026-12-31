@@ -9,8 +9,8 @@ use vmux_ecs::Order;
 use super::FileHistory;
 use super::index::{EventIndex, SessionHistory};
 use super::types::{Reconciliation, RecordedSequence};
+use crate::SessionId;
 use crate::history::{Committed, Page};
-use crate::{ProviderSessionKey, SessionId};
 
 impl SessionHistory<'_, '_> {
     pub(super) fn include_sessions(
@@ -26,8 +26,7 @@ impl SessionHistory<'_, '_> {
             }
             index.sessions.insert(id.clone(), session);
             if let (Some(kind), Some(provider)) = (kind, provider) {
-                let key = ProviderSessionKey::from_components(kind, provider);
-                index.sources.insert(session, key);
+                index.sources.insert(session, (kind, provider).into());
             }
             for child in children.into_iter().flat_map(|c| c.iter()) {
                 let Ok((entity, identity, message, ts, from_snap, order, kind, provider)) =
@@ -47,8 +46,7 @@ impl SessionHistory<'_, '_> {
                 index.identities.insert(entity, identity.clone());
                 index.event_owners.insert(entity, session);
                 if let (Some(kind), Some(provider)) = (kind, provider) {
-                    let key = ProviderSessionKey::from_components(kind, provider);
-                    index.origins.insert(entity, key);
+                    index.origins.insert(entity, (kind, provider).into());
                 }
                 if reconcile {
                     let slots = index.units.entry(session).or_default();

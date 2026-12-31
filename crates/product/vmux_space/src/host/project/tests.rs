@@ -157,15 +157,15 @@ impl Fixture {
     }
 
     fn remembered(&self, space_id: &str) -> Option<String> {
-        self.app
+        let space = self
+            .app
             .world()
             .iter_entities()
             .find_map(|entity| entity.get::<SpaceConfig>())
             .unwrap()
             .spaces
-            .get(space_id)?
-            .active_dir()
-            .map(str::to_string)
+            .get(space_id)?;
+        Option::<&str>::from(space).map(str::to_string)
     }
 
     fn listed(&self, space_id: &str) -> Vec<String> {
@@ -545,7 +545,7 @@ fn active_project_tree_is_visible_without_a_persisted_toggle() {
     settings.spaces.insert(
         "work".to_string(),
         SpaceOverrides {
-            projects: vec![SpaceProject::at(path.clone())],
+            projects: vec![SpaceProject::from(path.clone())],
             active_project: Some(path.clone()),
             ..Default::default()
         },
@@ -842,8 +842,8 @@ fn configured_space_projects_filter_visible_projects_per_space() {
         "vmux".into(),
         SpaceOverrides {
             projects: vec![
-                SpaceProject::at(alpha_path.clone()),
-                SpaceProject::at(beta_path.clone()),
+                SpaceProject::from(alpha_path.clone()),
+                SpaceProject::from(beta_path.clone()),
             ],
             active_project: Some(alpha_path.clone()),
             ..Default::default()
@@ -852,7 +852,7 @@ fn configured_space_projects_filter_visible_projects_per_space() {
     settings.spaces.insert(
         "mistral".into(),
         SpaceOverrides {
-            projects: vec![SpaceProject::at(gamma_path.clone())],
+            projects: vec![SpaceProject::from(gamma_path.clone())],
             active_project: Some(gamma_path.clone()),
             ..Default::default()
         },

@@ -210,7 +210,7 @@ fn plan_placement(
         commands.trigger(CommitPlacement { operation });
         return;
     };
-    responses.write(reply.response(result));
+    responses.write(AgentCommandResponse::from((reply, result)));
     commands.entity(operation).despawn();
 }
 
@@ -320,10 +320,10 @@ fn placed(
     if matches!(result, AgentCommandResult::Error(_)) && is_orphan_stack {
         commands.entity(pending.stack).try_despawn();
     }
-    responses.write(pending.reply.response(result.clone()));
+    responses.write(AgentCommandResponse::from((pending.reply, result.clone())));
     for (entity, reply) in &replies {
         if reply.placement == event.operation {
-            responses.write(reply.reply.response(result.clone()));
+            responses.write(AgentCommandResponse::from((reply.reply, result.clone())));
             commands.entity(entity).despawn();
         }
     }

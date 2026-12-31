@@ -4,7 +4,7 @@ use vmux_api::PageIcon;
 use vmux_contract::launcher::StartInlineTransition;
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_contract::session::event::ChatRetrySession;
-use vmux_contract::session::mutation::{Mutation, Request as SessionMutationRequest};
+use vmux_contract::session::mutation::{Mutation, MutationKind, Request as SessionMutationRequest};
 use vmux_contract::session::preferences;
 use vmux_contract::session::surface::{SessionView, SetupTarget, SetupView};
 use vmux_contract::session::{
@@ -189,10 +189,13 @@ fn prepare_active_sessions(
         }
         let cwd = if agent.stored_cwd.as_os_str().is_empty() {
             let cwd = default_cwd.0.clone();
-            commands.queue(SessionMutationRequest::local(
+            commands.queue(SessionMutationRequest::from((
                 open.id.clone(),
-                Mutation::change_workspace(cwd.clone()),
-            ));
+                Mutation {
+                    cwd: Some(cwd.clone()),
+                    ..Mutation::from(MutationKind::ChangeWorkspace)
+                },
+            )));
             cwd
         } else {
             agent.stored_cwd.clone()
@@ -226,7 +229,7 @@ fn prepare_active_sessions(
         if let Ok((prompt, attachments)) = pending.get(task.stack) {
             let files = attachments.map(|a| a.0.clone()).unwrap_or_default();
             if !prompt.0.trim().is_empty() || !files.is_empty() {
-                if let Some(title) = AgentConversationTitle::from_prompt(&prompt.0) {
+                if let Ok(title) = AgentConversationTitle::try_from(prompt.0.as_str()) {
                     commands.entity(open.session).insert((title, TitlePending));
                 }
                 queues.enqueue(open.session, prompt.0.clone(), files, false);

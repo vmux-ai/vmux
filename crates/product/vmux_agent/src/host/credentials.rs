@@ -167,7 +167,7 @@ fn replace(
         return;
     };
     let needs_credentials = matches!(state, RunState::Errored)
-        && error.is_some_and(|error| Failure(&error.0).needs_credentials());
+        && error.is_some_and(|error| bool::from(&Failure(&error.0)));
     if !needs_credentials && !authentication.is_some_and(|authentication| authentication.active) {
         return;
     }
@@ -268,7 +268,7 @@ fn recover_session(
             continue;
         }
         let needs_credentials = matches!(state, RunState::Errored)
-            && error.is_some_and(|error| Failure(&error.0).needs_credentials());
+            && error.is_some_and(|error| bool::from(&Failure(&error.0)));
         if !needs_credentials && !authentication.is_some_and(|authentication| authentication.active)
         {
             continue;

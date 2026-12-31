@@ -145,7 +145,10 @@ impl From<SourceKind> for SourceBundle {
             capability: CatalogCapability::Unprobed,
             generation: CatalogGeneration(0),
             agent_id: AgentId(id.into()),
-            name: Name::new(AgentFamily::from(kind).name(id)),
+            name: Name::new({
+                let family = AgentFamily::from(kind);
+                Option::<&str>::from(&family).unwrap_or(id).to_string()
+            }),
             kind,
         }
     }
@@ -164,9 +167,9 @@ impl From<SourceKind> for &'static str {
 impl From<SourceKind> for AgentFamily {
     fn from(kind: SourceKind) -> Self {
         match kind {
-            SourceKind::Codex => AgentFamily::of("codex"),
-            SourceKind::Claude => AgentFamily::of("claude"),
-            SourceKind::Vibe => AgentFamily::of("vibe"),
+            SourceKind::Codex => AgentFamily::from("codex"),
+            SourceKind::Claude => AgentFamily::from("claude"),
+            SourceKind::Vibe => AgentFamily::from("vibe"),
         }
     }
 }

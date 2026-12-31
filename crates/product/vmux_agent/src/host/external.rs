@@ -155,7 +155,7 @@ impl TryFrom<(&ProviderKind, &ProviderSessionId, i64)> for ConversationSource {
         (kind, sid, created_at): (&ProviderKind, &ProviderSessionId, i64),
     ) -> Result<Self, Self::Error> {
         let agent = kind.0.strip_prefix("acp:").ok_or(())?;
-        let family = AgentFamily::of(agent);
+        let family = AgentFamily::from(agent);
         let source = SourceKind::try_from(&family).map_err(|_| ())?;
         if !bool::from(conversation::SessionFileId(&sid.0)) {
             return Err(());
@@ -397,16 +397,16 @@ fn request_changed_conversations(
 ) {
     for changed in changed.read() {
         for (session, kind, sid, mut activated_at, revision, requested) in &mut sessions {
-            let matches = changed.session.matches(&kind.0, &sid.0)
+            let matches = (changed.session.kind.0 == kind.0 && changed.session.id.0 == sid.0)
                 || (changed.session.id.0 == sid.0
-                    && AgentFamily::of(
+                    && AgentFamily::from(
                         changed
                             .session
                             .kind
                             .0
                             .strip_prefix("acp:")
                             .unwrap_or_default(),
-                    ) == AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or_default())
+                    ) == AgentFamily::from(kind.0.strip_prefix("acp:").unwrap_or_default())
                     && ConversationSource::try_from((kind, sid, 0)).is_ok());
             if !matches {
                 continue;

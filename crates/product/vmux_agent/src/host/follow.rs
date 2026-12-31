@@ -187,7 +187,7 @@ fn resolve_file_touch(
             anchor,
             agent_pane,
             url: FileUrl::from_path(Path::new(path), command.line, command.col, command.end_col),
-            user_origin: !request.origin.is_agent(),
+            user_origin: matches!(request.origin, CommandOrigin::User),
             kind,
         });
     }

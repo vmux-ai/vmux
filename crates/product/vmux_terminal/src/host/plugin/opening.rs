@@ -68,12 +68,13 @@ fn spawn_layout_requested_content(
             .or_else(|| active_space.id().map(str::to_string))
             .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
         let tab_dir = tabs.startup_dir(request.stack);
-        let Ok(cwd) = WorkspaceCwd::workspace_dir(
+        let Ok(cwd) = WorkspaceCwd::try_from((
             space_workspaces.iter().next(),
             global_startup_dir.iter().next(),
-            &space_id,
+            space_id.as_str(),
             tab_dir.as_deref(),
-        ) else {
+        ))
+        .map(Option::<PathBuf>::from) else {
             continue;
         };
         let terminal = commands
@@ -190,12 +191,13 @@ fn resolve_page_open(
                 .map_err(|e| e.to_string())
         } else {
             let tab_dir = tabs.startup_dir(task.stack);
-            WorkspaceCwd::workspace_dir(
+            WorkspaceCwd::try_from((
                 space_workspaces,
                 global_startup_dir,
-                &space_id,
+                space_id.as_str(),
                 tab_dir.as_deref(),
-            )
+            ))
+            .map(Option::<PathBuf>::from)
             .map_err(|e| e.to_string())
         };
         let cwd = match cwd_result {

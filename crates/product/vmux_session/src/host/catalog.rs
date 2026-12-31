@@ -246,12 +246,13 @@ fn create(
     }
     let agent =
         metadata.and_then(|metadata| Route::requested_agent_id(&metadata.url).map(crate::AgentId));
-    let request = CreateRequest::new(
-        request.name.clone(),
-        request.description.clone(),
+    let request = CreateRequest {
+        name: request.name.clone(),
+        description: request.description.clone(),
         cwd,
         agent,
-    );
+        ..Default::default()
+    };
     pending.0.insert(request.id.clone(), parent.parent());
     requests.write(request);
 }

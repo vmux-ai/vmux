@@ -156,12 +156,6 @@ pub enum ChatListKind {
     Command,
 }
 
-impl ChatListKind {
-    pub const fn is_selector(self) -> bool {
-        !matches!(self, Self::Approval | Self::Choice | Self::Composer)
-    }
-}
-
 #[vmux_api::contract(Default, Eq)]
 pub struct ChatSelectorState {
     pub active: Option<ChatListKind>,

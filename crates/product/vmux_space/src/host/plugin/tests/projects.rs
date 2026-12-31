@@ -153,8 +153,8 @@ fn activating_a_project_moves_only_the_space_default() {
     let mut fixture = IdentityFixture::with_projects(
         "/repo/alpha",
         vec![
-            SpaceProject::at("/repo/alpha"),
-            SpaceProject::at("/repo/beta"),
+            SpaceProject::from("/repo/alpha"),
+            SpaceProject::from("/repo/beta"),
         ],
     );
     let tabs: Vec<Entity> = ["/repo/alpha", "/repo/beta"]
@@ -211,7 +211,7 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
     settings.spaces.insert(
         "work".into(),
         SpaceOverrides {
-            projects: vec![SpaceProject::at("/repo/work")],
+            projects: vec![SpaceProject::from("/repo/work")],
             active_project: Some("/repo/work".into()),
             ..Default::default()
         },
@@ -220,8 +220,8 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
         "other".into(),
         SpaceOverrides {
             projects: vec![
-                SpaceProject::at("/repo/other-a"),
-                SpaceProject::at("/repo/other-b"),
+                SpaceProject::from("/repo/other-a"),
+                SpaceProject::from("/repo/other-b"),
             ],
             active_project: Some("/repo/other-a".into()),
             ..Default::default()
@@ -254,16 +254,18 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
 
     let settings = <SpaceConfig as SettingsSection>::get_in(fixture.app.world_mut()).unwrap();
     assert_eq!(
-        SpaceKey("work".to_string())
-            .find_in(&settings.spaces)
+        SpaceKey::try_from((&SpaceKey("work".to_string()), &settings.spaces))
+            .ok()
+            .and_then(|key| settings.spaces.get(&key.0))
             .unwrap()
             .active_project
             .as_deref(),
         Some("/repo/work")
     );
     assert_eq!(
-        SpaceKey("other".to_string())
-            .find_in(&settings.spaces)
+        SpaceKey::try_from((&SpaceKey("other".to_string()), &settings.spaces))
+            .ok()
+            .and_then(|key| settings.spaces.get(&key.0))
             .unwrap()
             .active_project
             .as_deref(),
@@ -276,8 +278,8 @@ fn forgetting_the_active_project_falls_back_to_one_that_remains() {
     let mut fixture = IdentityFixture::with_projects(
         "/repo/beta",
         vec![
-            SpaceProject::at("/repo/alpha"),
-            SpaceProject::at("/repo/beta"),
+            SpaceProject::from("/repo/alpha"),
+            SpaceProject::from("/repo/beta"),
         ],
     );
 
@@ -294,7 +296,7 @@ fn forgetting_the_active_project_falls_back_to_one_that_remains() {
 #[test]
 fn activating_a_project_the_space_does_not_hold_is_ignored() {
     let mut fixture =
-        IdentityFixture::with_projects("/repo/alpha", vec![SpaceProject::at("/repo/alpha")]);
+        IdentityFixture::with_projects("/repo/alpha", vec![SpaceProject::from("/repo/alpha")]);
 
     fixture.request(ProjectActivateRequest {
         path: "/repo/elsewhere".into(),

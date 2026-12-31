@@ -31,10 +31,13 @@ fn sync_conversation_title(
     };
     let title = title.0.trim();
     if !title.is_empty() && name.as_str() != title {
-        mutations.write(crate::mutation::Request::local(
+        mutations.write(crate::mutation::Request::from((
             id.clone(),
-            crate::mutation::Mutation::rename(title.to_string()),
-        ));
+            crate::mutation::Mutation {
+                name: Some(title.to_string()),
+                ..crate::mutation::Mutation::from(crate::mutation::MutationKind::Rename)
+            },
+        )));
     }
 }
 
@@ -43,10 +46,13 @@ fn rename(
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
     for request in requests.read() {
-        mutations.write(crate::mutation::Request::local(
+        mutations.write(crate::mutation::Request::from((
             request.id.clone(),
-            crate::mutation::Mutation::rename(request.name.clone()),
-        ));
+            crate::mutation::Mutation {
+                name: Some(request.name.clone()),
+                ..crate::mutation::Mutation::from(crate::mutation::MutationKind::Rename)
+            },
+        )));
     }
 }
 
@@ -55,9 +61,12 @@ fn update_description(
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
     for request in requests.read() {
-        mutations.write(crate::mutation::Request::local(
+        mutations.write(crate::mutation::Request::from((
             request.id.clone(),
-            crate::mutation::Mutation::describe(request.description.clone()),
-        ));
+            crate::mutation::Mutation {
+                description: Some(request.description.clone()),
+                ..crate::mutation::Mutation::from(crate::mutation::MutationKind::Describe)
+            },
+        )));
     }
 }

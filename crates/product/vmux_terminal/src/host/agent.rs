@@ -93,7 +93,7 @@ fn open_tab(
     let space_workspaces = startup_dirs.iter().find_map(|(ws, _)| ws);
     let global_startup_dir = startup_dirs.iter().find_map(|(_, dir)| dir);
     for request in requests.read() {
-        let activate = !request.origin.is_agent();
+        let activate = matches!(request.origin, CommandOrigin::User);
         let result = match focus.pane.filter(|pane| panes.contains(*pane)) {
             None => AgentCommandResult::Error("no active pane".to_string()),
             Some(pane) => match WorkspaceCwd::try_from(request.payload.cwd.as_str()) {
@@ -101,11 +101,11 @@ fn open_tab(
                 Ok(cwd) => {
                     let cwd = Option::from(cwd).or_else(|| {
                         active_space.id().and_then(|space_id| {
-                            WorkspaceCwd::startup_dir(
+                            Option::from(WorkspaceCwd::from((
                                 space_workspaces,
                                 global_startup_dir,
                                 space_id,
-                            )
+                            )))
                         })
                     });
                     if request.payload.command.trim().is_empty() {
@@ -137,7 +137,7 @@ fn open_tab(
                 }
             },
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -152,7 +152,7 @@ fn run_shell(
             cwd: request.payload.cwd.clone(),
             mode: request.payload.mode,
         });
-        responses.write(request.reply.ok());
+        responses.write(AgentCommandResponse::from(request.reply));
     }
 }
 
@@ -167,6 +167,7 @@ fn send_to(
 ) {
     let index = process_index.iter().next();
     for request in requests.read() {
+        let reply = |msg: String| (request.reply, AgentCommandResult::Error(msg)).into();
         let explicit_terminal = request
             .payload
             .terminal
@@ -180,18 +181,18 @@ fn send_to(
             .map(str::trim)
             .filter(|value| !value.is_empty());
         if explicit_terminal.is_some() && explicit_target.is_some() {
-            responses.write(request.reply.response(AgentCommandResult::Error(
-                "terminal_send accepts either terminal or target, not both".to_string(),
-            )));
+            responses.write(reply(
+                "terminal_send accepts either terminal or target, not both".into(),
+            ));
             continue;
         }
         if matches!(request.origin, CommandOrigin::Agent { .. })
             && explicit_terminal.is_none()
             && explicit_target.is_none()
         {
-            responses.write(request.reply.response(AgentCommandResult::Error(
-                "terminal_send requires an explicit terminal target".to_string(),
-            )));
+            responses.write(reply(
+                "terminal_send requires an explicit terminal target".into(),
+            ));
             continue;
         }
         let resolved_pid = if let Some(raw_target) = explicit_target {
@@ -205,15 +206,15 @@ fn send_to(
                 }) {
                 Ok(pid) => Some((pid, raw_target)),
                 Err(error) => {
-                    responses.write(request.reply.response(AgentCommandResult::Error(error)));
+                    responses.write(reply(error));
                     continue;
                 }
             }
         } else if let Some(target) = explicit_terminal {
             let Ok(process_id) = target.parse::<vmux_ecs::ProcessId>() else {
-                responses.write(request.reply.response(AgentCommandResult::Error(format!(
+                responses.write(reply(format!(
                     "terminal_send: invalid terminal id: {target}"
-                ))));
+                )));
                 continue;
             };
             Some((process_id, target))
@@ -230,9 +231,7 @@ fn send_to(
                         .find_map(|(entity, pid, _)| (*pid == process_id).then_some(entity))
                 });
             if found.is_none() {
-                responses.write(request.reply.response(AgentCommandResult::Error(format!(
-                    "terminal_send: terminal not found: {label}"
-                ))));
+                responses.write(reply(format!("terminal_send: terminal not found: {label}")));
                 continue;
             }
             Some(process_id.to_string())
@@ -243,9 +242,7 @@ fn send_to(
                 })
             });
             if active.is_none() {
-                responses.write(request.reply.response(AgentCommandResult::Error(
-                    "terminal_send: no active terminal".to_string(),
-                )));
+                responses.write(reply("terminal_send: no active terminal".into()));
                 continue;
             }
             None
@@ -255,7 +252,7 @@ fn send_to(
             terminal: resolved_terminal,
             raw_bytes: request.payload.raw_bytes.clone(),
         });
-        responses.write(request.reply.ok());
+        responses.write(AgentCommandResponse::from(request.reply));
     }
 }
 
@@ -324,7 +321,7 @@ mod tests {
         let missing = vmux_ecs::ProcessId::default();
         let req_id = AgentRequestId::new();
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(req_id),
+            reply: AgentReply { request_id: req_id },
             origin: CommandOrigin::User,
             payload: AgentTerminalSend {
                 text: "echo hi\r".into(),
@@ -391,7 +388,9 @@ mod tests {
         app.world_mut().spawn((Terminal, pid, ChildOf(stack)));
 
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(AgentRequestId::new()),
+            reply: AgentReply {
+                request_id: AgentRequestId::new(),
+            },
             origin: CommandOrigin::User,
             payload: AgentTerminalSend {
                 text: "ls\r".into(),
@@ -401,7 +400,9 @@ mod tests {
             },
         });
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(AgentRequestId::new()),
+            reply: AgentReply {
+                request_id: AgentRequestId::new(),
+            },
             origin: CommandOrigin::User,
             payload: AgentTerminalSend {
                 text: "ls\r".into(),

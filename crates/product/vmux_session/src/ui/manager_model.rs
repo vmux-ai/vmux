@@ -17,13 +17,13 @@ impl From<&SessionSummary> for RowIdentity {
     fn from(session: &SessionSummary) -> Self {
         if !session.provider_kind.is_empty() && !session.provider_sid.is_empty() {
             return Self::Provider(
-                AgentFamily::of(session.provider_kind.trim_start_matches("acp:")),
+                AgentFamily::from(session.provider_kind.trim_start_matches("acp:")),
                 session.provider_sid.clone(),
             );
         }
         if !session.managed && !session.kind.is_empty() && !session.sid.is_empty() {
             return Self::Provider(
-                AgentFamily::of(session.kind.trim_start_matches("acp:")),
+                AgentFamily::from(session.kind.trim_start_matches("acp:")),
                 session.sid.clone(),
             );
         }
@@ -221,7 +221,8 @@ impl
             &str,
         ),
     ) -> Self {
-        let summary = SessionSummaryProjection::new(session, stages, vmux_ecs::UnixMillis::now().0);
+        let summary =
+            SessionSummaryProjection::from((session, stages, vmux_ecs::UnixMillis::now().0));
         let age = summary.age;
         let (id, count) = if age.0 < SessionAge::MINUTE {
             ("resume-age-now", 0)

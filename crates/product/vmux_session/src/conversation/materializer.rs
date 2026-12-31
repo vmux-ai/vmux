@@ -56,7 +56,7 @@ impl EventMaterializer<'_, '_> {
                     .as_ref()
                     .and_then(|id| index.operations.get(&(session, id.clone())).copied())
             });
-        let identity = EventIdentity::from_event(&event);
+        let identity = EventIdentity::from(&event);
         let (entity, timestamp) = self.upsert_event_entity(
             index, session, existing, &event, &identity, delivery, source,
         );

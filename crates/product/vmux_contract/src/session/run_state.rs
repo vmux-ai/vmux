@@ -135,9 +135,9 @@ impl From<&Failure<'_>> for FailureKind {
     }
 }
 
-impl Failure<'_> {
-    pub fn needs_credentials(&self) -> bool {
-        let message = self.0.to_ascii_lowercase();
+impl From<&Failure<'_>> for bool {
+    fn from(failure: &Failure<'_>) -> Self {
+        let message = failure.0.to_ascii_lowercase();
         let model_error = message.contains("invalid_model")
             || message.contains("invalid model")
             || message.contains("team_model_access_denied")

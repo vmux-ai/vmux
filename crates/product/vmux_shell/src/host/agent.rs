@@ -9,7 +9,7 @@ use vmux_api::target::TargetSpec;
 use vmux_contract::AgentOpenBeside;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestApplySet, AgentRequestBlocked, AgentRequestMessage,
-    AgentRequestRoutePlugin, AgentRequestRouteSet,
+    AgentRequestRoutePlugin, AgentRequestRouteSet, CommandOrigin,
 };
 
 use crate::stack::FocusedStack;
@@ -128,13 +128,14 @@ fn open_beside(
                         direction: request.payload.direction.map(Into::into),
                         url: request.payload.url.clone(),
                         request_id: None,
-                        focus: request.origin.allows_focus(request.payload.focus),
+                        focus: request.payload.focus
+                            && matches!(request.origin, CommandOrigin::User),
                     });
                     AgentCommandResult::Ok
                 }
             }
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -149,7 +150,7 @@ fn request_focus(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let result = if !request.origin.is_agent() {
+        let result = if matches!(request.origin, CommandOrigin::User) {
             focus.write(FocusPaneRequest {
                 pane: request.payload.pane.clone(),
             });
@@ -157,7 +158,7 @@ fn request_focus(
         } else {
             AgentCommandResult::Error("focus_pane is disabled for agents".to_string())
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -230,7 +231,7 @@ fn select_tab(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -241,7 +242,7 @@ fn update(
 ) {
     for request in requests.read() {
         let mut snapshot = request.payload.layout.clone();
-        if request.origin.is_agent() {
+        if matches!(request.origin, CommandOrigin::Agent { .. }) {
             snapshot.focused = Focus {
                 tab: focus
                     .tab

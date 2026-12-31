@@ -268,12 +268,12 @@ fn ComposerFooter(chat: Chat) -> Element {
                 ),
             };
             let open = EventHandler::new(move |()| {
-                if chat
-                    .selector
-                    .read()
-                    .active
-                    .is_some_and(ChatListKind::is_selector)
-                {
+                if !matches!(
+                    chat.selector.read().active,
+                    None | Some(
+                        ChatListKind::Approval | ChatListKind::Choice | ChatListKind::Composer
+                    )
+                ) {
                     let _ = send(&ChatDismissSelectorRequest);
                 }
                 let _ = send(&ChatComposerMenuRequest {
@@ -312,12 +312,12 @@ fn ComposerFooter(chat: Chat) -> Element {
                 .position(|mode| mode.id == state.current_mode_id)
                 .unwrap_or(0);
             let open = EventHandler::new(move |()| {
-                if chat
-                    .selector
-                    .read()
-                    .active
-                    .is_some_and(ChatListKind::is_selector)
-                {
+                if !matches!(
+                    chat.selector.read().active,
+                    None | Some(
+                        ChatListKind::Approval | ChatListKind::Choice | ChatListKind::Composer
+                    )
+                ) {
                     let _ = send(&ChatDismissSelectorRequest);
                 }
                 let _ = send(&ChatComposerMenuRequest {

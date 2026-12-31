@@ -169,15 +169,9 @@ impl Command for AttachSession {
         ) else {
             return;
         };
-        let (anchor, profile_icon) = (prep.anchor, prep.profile_icon.clone());
-        let (session_name, agent_name, agent_id, sid, cwd, resume) = (
-            sn.0.clone(),
-            an.0.clone(),
-            aid.0.clone(),
-            sid.0.clone(),
-            cwd.0.clone(),
-            res.0.clone(),
-        );
+        let (anchor, icon) = (prep.anchor, prep.profile_icon.clone());
+        let (session_name, agent_name, agent_id) = (sn.0.clone(), an.0.clone(), aid.0.clone());
+        let (sid, cwd, resume) = (sid.0.clone(), cwd.0.clone(), res.0.clone());
         let prompt = op
             .get::<DeferredAttachmentPrompt>()
             .map(|p| (p.text.clone().unwrap_or_default(), p.attachments.clone()));
@@ -185,7 +179,7 @@ impl Command for AttachSession {
         if let Some((text, attachments)) = prompt
             && (!text.trim().is_empty() || !attachments.is_empty())
         {
-            if let Some(title) = AgentConversationTitle::from_prompt(&text)
+            if let Ok(title) = AgentConversationTitle::try_from(text.as_str())
                 && let Ok(mut ent) = world.get_entity_mut(session)
             {
                 ent.insert((title, TitlePending));
@@ -201,26 +195,32 @@ impl Command for AttachSession {
                 stack_ent.remove::<(PendingPrompt, PendingPromptAttachments)>();
             }
         }
+        let profile = team::Profile {
+            icon,
+            ..team::Profile::from((agent_name.as_str(), agent_id.as_str()))
+        };
         if let Ok(mut ent) = world.get_entity_mut(session) {
+            let prep = Preparation {
+                phase: PreparationPhase::Preparing,
+                ..Default::default()
+            };
             ent.remove::<RetryRequested>().insert((
                 AgentSessionRoot,
                 ProcessAnchor(anchor),
                 RunState::Idle,
-                Preparation {
-                    phase: PreparationPhase::Preparing,
-                    ..Default::default()
-                },
+                prep,
                 Authentication::default(),
-                team::Profile::registry(&agent_name, &agent_id).with_icon(profile_icon),
+                profile,
                 team::Agent { sid: sid.clone() },
             ));
             ent.entry::<PromptQueue>().or_default();
         }
-        mutation::Request::local(
-            SessionId(sid),
-            mutation::Mutation::bind_agent(AgentId(agent_id), cwd),
-        )
-        .apply(world);
+        let bind = mutation::Mutation {
+            agent: Some(AgentId(agent_id)),
+            cwd: Some(cwd),
+            ..mutation::Mutation::from(mutation::MutationKind::BindAgent)
+        };
+        mutation::Request::from((SessionId(sid), bind)).apply(world);
         if let Some(resume) = resume {
             let empty = world
                 .run_system_once(move |transcripts: Transcripts| {

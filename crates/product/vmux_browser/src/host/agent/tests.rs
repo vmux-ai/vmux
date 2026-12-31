@@ -111,7 +111,7 @@ impl ModalFixture {
         let request_id = AgentRequestId::new();
         self.request_id = request_id.to_string();
         self.app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(request_id),
+            reply: AgentReply { request_id },
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: None,
@@ -148,7 +148,9 @@ fn a_replaced_launch_cannot_open_a_popup_for_the_same_setup_session() {
         .insert(vmux_ecs::ProcessAnchor(current));
     for (anchor, allowed) in [(old, false), (current, true)] {
         fixture.app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(AgentRequestId::new()),
+            reply: AgentReply {
+                request_id: AgentRequestId::new(),
+            },
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(anchor),
@@ -499,7 +501,9 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
             }));
         let url = "https://example.test/auth?state=%2B%2F&challenge=a+b";
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(AgentRequestId::new()),
+            reply: AgentReply {
+                request_id: AgentRequestId::new(),
+            },
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: None,

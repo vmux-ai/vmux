@@ -394,12 +394,12 @@ fn commit(
         } else {
             None
         };
-        commands.entity(session).insert(Window::observe(
+        commands.entity(session).insert(Window::from((
             previous,
             state.generation,
             batch.before,
             batch.page,
-        ));
+        )));
         if let Some(entity) = entity {
             commands.entity(entity).insert(state);
         } else {

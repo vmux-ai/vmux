@@ -45,7 +45,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
         let observed_failure = Failure(&observed_message);
         if observed_status == "errored"
             && FailureKind::from(&observed_failure) == FailureKind::Other
-            && !observed_failure.needs_credentials()
+            && !bool::from(&observed_failure)
             && Option::<String>::from(&observed_failure).is_none()
         {
             dismiss_task.set(Some(spawn(async move {
@@ -134,7 +134,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
     let notice = (shown && kind != FailureKind::Other).then(|| feedback.clone());
     rsx! {
         ComposerFrame { notice,
-            if shown && Failure(&message).needs_credentials() && !key_state.key_variable.is_empty() {
+            if shown && bool::from(&Failure(&message)) && !key_state.key_variable.is_empty() {
                 ApiKeyEntry {
                     pending: key_state.pending,
                     failed: key_state.failed,

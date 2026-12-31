@@ -75,14 +75,18 @@ pub struct AgentConversationTitle(pub String);
 
 impl AgentConversationTitle {
     const MAX_CHARS: usize = 44;
+}
 
-    pub fn from_prompt(text: &str) -> Option<Self> {
+impl TryFrom<&str> for AgentConversationTitle {
+    type Error = ();
+
+    fn try_from(text: &str) -> Result<Self, Self::Error> {
         let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if normalized.is_empty() {
-            return None;
+            return Err(());
         }
         if normalized.chars().count() <= Self::MAX_CHARS {
-            return Some(Self(normalized));
+            return Ok(Self(normalized));
         }
         let mut title = normalized
             .chars()
@@ -96,7 +100,7 @@ impl AgentConversationTitle {
         let trimmed_len = title.trim_end().len();
         title.truncate(trimmed_len);
         title.push('…');
-        Some(Self(title))
+        Ok(Self(title))
     }
 }
 
@@ -152,14 +156,12 @@ pub struct RecordBundle {
 }
 
 #[cfg(feature = "store")]
-impl RecordBundle {
-    pub fn try_new(
-        owner: Entity,
-        id: Uuid,
-        base: Revision,
-        committed: Revision,
-        at: CreatedAt,
-    ) -> Result<Self, RevisionRecordError> {
+impl TryFrom<(Entity, Uuid, Revision, Revision, CreatedAt)> for RecordBundle {
+    type Error = RevisionRecordError;
+
+    fn try_from(
+        (owner, id, base, committed, at): (Entity, Uuid, Revision, Revision, CreatedAt),
+    ) -> Result<Self, Self::Error> {
         if committed <= base {
             return Err(RevisionRecordError::NonAdvancingRevision);
         }

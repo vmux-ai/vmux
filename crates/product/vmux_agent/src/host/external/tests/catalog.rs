@@ -137,7 +137,7 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
     let fallback = app
         .world_mut()
         .run_system_once(|entries: ProviderEntries| {
-            entries.allows_fallback(&AgentFamily::of("codex"))
+            entries.allows_fallback(&AgentFamily::from("codex"))
         })
         .unwrap();
     assert!(!fallback);
@@ -155,7 +155,7 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
     let fallback = app
         .world_mut()
         .run_system_once(|entries: ProviderEntries| {
-            entries.allows_fallback(&AgentFamily::of("codex"))
+            entries.allows_fallback(&AgentFamily::from("codex"))
         })
         .unwrap();
     assert!(!fallback);
@@ -175,7 +175,7 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
     let fallback = app
         .world_mut()
         .run_system_once(|entries: ProviderEntries| {
-            entries.allows_fallback(&AgentFamily::of("codex"))
+            entries.allows_fallback(&AgentFamily::from("codex"))
         })
         .unwrap();
     assert!(fallback);

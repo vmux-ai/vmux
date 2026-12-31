@@ -96,13 +96,13 @@ fn open_existing(
         window: windows.get(origin),
         open: request.open.unwrap_or_default(),
     };
-    let family = AgentFamily::of(request.kind.trim_start_matches("acp:"));
+    let family = AgentFamily::from(request.kind.trim_start_matches("acp:"));
     let Some((id, _, _, _, _)) = existing
         .iter()
         .find(|(_, agent, resume, kind, provider_sid)| {
-            (AgentFamily::of(&agent.0) == family
+            (AgentFamily::from(agent.0.as_str()) == family
                 || kind.is_some_and(|kind| {
-                    AgentFamily::of(kind.0.trim_start_matches("acp:")) == family
+                    AgentFamily::from(kind.0.trim_start_matches("acp:")) == family
                 }))
                 && (provider_sid.is_some_and(|sid| sid.0 == request.sid)
                     || resume.is_some_and(|resume| resume.0 == request.sid))
@@ -187,11 +187,11 @@ fn request_resume(
         window: windows.get(origin),
         open: request.open.unwrap_or_default(),
     };
-    let family = AgentFamily::of(request.kind.trim_start_matches("acp:"));
+    let family = AgentFamily::from(request.kind.trim_start_matches("acp:"));
     let already_open = existing.iter().any(|(agent, resume, kind, provider_sid)| {
-        (AgentFamily::of(&agent.0) == family
+        (AgentFamily::from(agent.0.as_str()) == family
             || kind
-                .is_some_and(|kind| AgentFamily::of(kind.0.trim_start_matches("acp:")) == family))
+                .is_some_and(|kind| AgentFamily::from(kind.0.trim_start_matches("acp:")) == family))
             && (provider_sid.is_some_and(|sid| sid.0 == request.sid)
                 || resume.is_some_and(|resume| resume.0 == request.sid))
     });
@@ -217,7 +217,7 @@ fn queue_resume(
 ) {
     let event = trigger.event();
     let source = event.source_agent.as_str();
-    let family = AgentFamily::of(source);
+    let family = AgentFamily::from(source);
     let settings = settings.iter().next();
     let agent = if let Some(agent) = installed.iter().find(|agent| agent.id == source) {
         AgentId(agent.id.clone())
@@ -227,18 +227,18 @@ fn queue_resume(
         AgentId(config.id.clone())
     } else if let Some(agent) = installed
         .iter()
-        .find(|agent| AgentFamily::of(&agent.id) == family)
+        .find(|agent| AgentFamily::from(agent.id.as_str()) == family)
     {
         AgentId(agent.id.clone())
     } else if let Some(config) = settings.and_then(|s| {
         s.acp
             .iter()
-            .find(|config| AgentFamily::of(&config.id) == family)
+            .find(|config| AgentFamily::from(config.id.as_str()) == family)
     }) {
         AgentId(config.id.clone())
     } else if let Some(agent) = registry
         .iter()
-        .find(|agent| AgentFamily::of(&agent.id) == family)
+        .find(|agent| AgentFamily::from(agent.id.as_str()) == family)
     {
         AgentId(agent.id.clone())
     } else {
@@ -308,13 +308,13 @@ fn resume_sources(
         if pending && current {
             continue;
         }
-        let family = AgentFamily::of(kind.trim_start_matches("acp:"));
+        let family = AgentFamily::from(kind.trim_start_matches("acp:"));
         let existing = sessions
             .iter()
             .any(|(agent, resume, source_kind, source_sid)| {
-                (AgentFamily::of(&agent.0) == family
+                (AgentFamily::from(agent.0.as_str()) == family
                     || source_kind.is_some_and(|source| {
-                        AgentFamily::of(source.0.trim_start_matches("acp:")) == family
+                        AgentFamily::from(source.0.trim_start_matches("acp:")) == family
                     }))
                     && (resume.is_some_and(|resume| resume.0 == sid)
                         || source_sid.is_some_and(|source| source.0 == sid))

@@ -200,7 +200,7 @@ fn register(
     let mut installed_families = HashSet::new();
     for agent in &agents {
         present.insert(agent.id.as_str());
-        installed_families.insert(AgentFamily::of(&agent.id));
+        installed_families.insert(AgentFamily::from(agent.id.as_str()));
         if let Some((source, name)) = registered.get(agent.id.as_str()) {
             if name.is_none_or(|name| name.as_str() != agent.name) {
                 commands
@@ -228,7 +228,7 @@ fn register(
     for config in &settings.acp {
         if config.command.trim().is_empty()
             || present.contains(config.id.as_str())
-            || installed_families.contains(&AgentFamily::of(&config.id))
+            || installed_families.contains(&AgentFamily::from(config.id.as_str()))
         {
             continue;
         }

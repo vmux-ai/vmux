@@ -621,7 +621,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
         spaces.spaces.clear();
         let _ = Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(SpaceProjectRecord {
             space_id: "mistral".to_string(),
-            project: SpaceProject::at(dir.path().to_string_lossy().into_owned()),
+            project: SpaceProject::from(dir.path().to_string_lossy().into_owned()),
         })(spaces);
         spaces
             .spaces
@@ -714,7 +714,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     shared.spaces.clear();
     let _ = Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(SpaceProjectRecord {
         space_id: "mistral".to_string(),
-        project: SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
+        project: SpaceProject::from(proj_dir.to_string_lossy().into_owned()),
     })(&mut shared);
     if let Some(entry) = shared.spaces.get_mut("mistral") {
         entry.name = Some("Mistral".into());
@@ -724,7 +724,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     }
     let _ = Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(SpaceProjectRecord {
         space_id: "vmux".to_string(),
-        project: SpaceProject::at(dir.path().to_string_lossy().into_owned()),
+        project: SpaceProject::from(dir.path().to_string_lossy().into_owned()),
     })(&mut shared);
     if let Some(entry) = shared.spaces.get_mut("vmux") {
         entry.name = Some("vmux".into());

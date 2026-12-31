@@ -58,9 +58,9 @@ impl From<SpaceProjectRecord> for Box<dyn FnOnce(&mut SpaceConfig) -> bool> {
                     true
                 }
             };
-            let key = SpaceKey(record.space_id.clone())
-                .find_key(&config.spaces)
-                .unwrap_or_else(|| record.space_id.clone());
+            let key = SpaceKey::try_from((&SpaceKey(record.space_id.clone()), &config.spaces))
+                .map(|key| key.0)
+                .unwrap_or_else(|()| record.space_id.clone());
             let overrides = config.spaces.entry(key).or_default();
             let in_use = record.project.as_ref().to_string();
             let mut folded = false;

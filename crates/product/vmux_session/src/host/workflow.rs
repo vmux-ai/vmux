@@ -205,11 +205,12 @@ fn run(
     .find(|path| path.is_absolute())
     .unwrap_or_else(env::temp_dir);
     let request = match execution {
-        WorkflowExecution::BackgroundOneShot => {
-            StartRequest::from_prompt_background(prompt, cwd, agent)
-        }
+        WorkflowExecution::BackgroundOneShot => StartRequest {
+            background: true,
+            ..StartRequest::from((prompt, cwd, agent, PageOpenTarget::NewStack, Vec::new()))
+        },
         WorkflowExecution::ForegroundSession => {
-            StartRequest::from_prompt(prompt, cwd, agent, PageOpenTarget::NewStack, Vec::new())
+            StartRequest::from((prompt, cwd, agent, PageOpenTarget::NewStack, Vec::new()))
         }
     };
     let session_id = request.create.id.clone();

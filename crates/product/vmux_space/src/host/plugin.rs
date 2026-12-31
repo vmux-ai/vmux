@@ -358,16 +358,19 @@ fn update_effective_startup(
     let global_url_str = global_startup_url.as_ref().map_or("", |url| url.0.as_str());
     let default_startup = startup_pages.single().ok().map_or("", |page| page.url);
     for (id, mut effective_url, mut effective_dir, mut offline_mode) in &mut spaces {
-        let next_url = SpaceKey(id.0.clone()).resolve_startup_url(
+        let next_url = GlobalStartupUrl::from((
+            &SpaceKey(id.0.clone()),
             configured_spaces,
             global_url_str,
             default_startup,
-        );
+        ))
+        .0;
         if effective_url.0 != next_url {
             effective_url.0 = next_url;
         }
-        let next_offline = SpaceKey(id.0.clone())
-            .find_in(configured_spaces)
+        let next_offline = SpaceKey::try_from((&SpaceKey(id.0.clone()), configured_spaces))
+            .ok()
+            .and_then(|key| configured_spaces.get(&key.0))
             .is_some_and(|overrides| overrides.offline_only);
         if (settings_changed || id.is_changed() || offline_mode.is_added())
             && offline_mode.0 != next_offline

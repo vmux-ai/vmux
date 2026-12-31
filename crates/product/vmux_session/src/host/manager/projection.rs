@@ -103,7 +103,7 @@ fn reconcile(
         let identity = if let (Some(kind), Some(provider)) = (kind, provider) {
             format!(
                 "{:?}:{}",
-                AgentFamily::of(kind.0.trim_start_matches("acp:")),
+                AgentFamily::from(kind.0.trim_start_matches("acp:")),
                 provider.0
             )
         } else {
@@ -121,7 +121,7 @@ fn reconcile(
         let identity = if let (Some(kind), Some(provider)) = (&kind, &provider) {
             format!(
                 "{:?}:{}",
-                AgentFamily::of(kind.0.trim_start_matches("acp:")),
+                AgentFamily::from(kind.0.trim_start_matches("acp:")),
                 provider.0
             )
         } else {
@@ -173,11 +173,11 @@ fn prepare(
     };
     let current = profiles.single().ok();
     if *context
-        != NativeContext::capture(
+        != NativeContext::from((
             current.as_ref().map(|p| p.entity),
             current.as_ref().map(|p| &p.profile.0),
             current.as_ref().map(|p| &p.directories.0),
-        )
+        ))
     {
         commands.trigger(UiStateWrite::<ManagerUiState>::from_event(
             event.entity,

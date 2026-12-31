@@ -4,9 +4,9 @@ use std::fmt;
 use std::mem;
 use std::path::PathBuf;
 
-use crate::GlobalStartupDir;
 #[cfg(feature = "contracts")]
 use crate::event::ProjectRow;
+use crate::{GlobalStartupDir, GlobalStartupUrl};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -43,15 +43,18 @@ pub struct SpaceProject {
     pub label: Option<String>,
 }
 
-impl SpaceProject {
-    pub fn at(path: impl Into<String>) -> Self {
+impl From<String> for SpaceProject {
+    fn from(path: String) -> Self {
         Self {
-            id: String::new(),
-            path: path.into(),
-            checkout: None,
-            parent: None,
-            label: None,
+            path,
+            ..Default::default()
         }
+    }
+}
+
+impl From<&str> for SpaceProject {
+    fn from(path: &str) -> Self {
+        Self::from(path.to_string())
     }
 }
 
@@ -110,20 +113,20 @@ pub struct SpaceOverrides {
     pub offline_only: bool,
 }
 
-impl SpaceOverrides {
-    pub fn normalize(&mut self) {
-        if let Some(legacy) = self.startup_dir.take()
+impl From<&mut SpaceOverrides> for () {
+    fn from(overrides: &mut SpaceOverrides) -> Self {
+        if let Some(legacy) = overrides.startup_dir.take()
             && !legacy.trim().is_empty()
-            && !self.projects.iter().any(|p| p.path == legacy)
+            && !overrides.projects.iter().any(|p| p.path == legacy)
         {
-            self.projects.push(SpaceProject::at(legacy.clone()));
-            if self.active_project.is_none() {
-                self.active_project = Some(legacy);
+            overrides.projects.push(SpaceProject::from(legacy.clone()));
+            if overrides.active_project.is_none() {
+                overrides.active_project = Some(legacy);
             }
         }
         let mut roots = Vec::new();
         let mut nested = Vec::new();
-        for project in mem::take(&mut self.projects) {
+        for project in mem::take(&mut overrides.projects) {
             match project.parent.is_some() {
                 true => nested.push(project),
                 false => roots.push(project),
@@ -142,19 +145,25 @@ impl SpaceOverrides {
                 None => roots.push(SpaceProject::from((root, project.path))),
             }
         }
-        self.projects = roots;
+        overrides.projects = roots;
     }
+}
 
-    pub fn active_dir(&self) -> Option<&str> {
-        if let Some(active) = self.active_project.as_deref()
-            && self.projects.iter().any(|held| held.as_ref() == active)
+impl<'a> From<&'a SpaceOverrides> for Option<&'a str> {
+    fn from(overrides: &'a SpaceOverrides) -> Self {
+        if let Some(active) = overrides.active_project.as_deref()
+            && overrides
+                .projects
+                .iter()
+                .any(|held| held.as_ref() == active)
         {
             return Some(active);
         }
-        self.projects
+        overrides
+            .projects
             .first()
             .map(AsRef::as_ref)
-            .or(self.startup_dir.as_deref())
+            .or(overrides.startup_dir.as_deref())
     }
 }
 
@@ -171,44 +180,45 @@ impl From<&SpaceKey> for String {
     }
 }
 
-impl SpaceKey {
-    pub fn find_in<'a>(
-        &self,
-        spaces: &'a BTreeMap<String, SpaceOverrides>,
-    ) -> Option<&'a SpaceOverrides> {
-        spaces.get(&self.0).or_else(|| {
-            let target = String::from(self);
-            spaces
-                .iter()
-                .find(|(k, _)| String::from(&Self((*k).clone())) == target)
-                .map(|(_, v)| v)
-        })
-    }
+impl TryFrom<(&SpaceKey, &BTreeMap<String, SpaceOverrides>)> for SpaceKey {
+    type Error = ();
 
-    pub fn find_key(&self, spaces: &BTreeMap<String, SpaceOverrides>) -> Option<String> {
-        let target = String::from(self);
+    fn try_from(
+        (key, spaces): (&SpaceKey, &BTreeMap<String, SpaceOverrides>),
+    ) -> Result<Self, Self::Error> {
+        if spaces.contains_key(&key.0) {
+            return Ok(key.clone());
+        }
+        let target = String::from(key);
         spaces
             .keys()
-            .find(|k| String::from(&Self((*k).clone())) == target)
+            .find(|k| String::from(&SpaceKey((*k).clone())) == target)
             .cloned()
+            .map(Self)
+            .ok_or(())
     }
+}
 
-    pub fn resolve_startup_url(
-        &self,
-        spaces: &BTreeMap<String, SpaceOverrides>,
-        global_url: &str,
-        default_url: &str,
-    ) -> String {
-        let per_space = self
-            .find_in(spaces)
+impl From<(&SpaceKey, &BTreeMap<String, SpaceOverrides>, &str, &str)> for GlobalStartupUrl {
+    fn from(
+        (key, spaces, global_url, default_url): (
+            &SpaceKey,
+            &BTreeMap<String, SpaceOverrides>,
+            &str,
+            &str,
+        ),
+    ) -> Self {
+        let per_space = SpaceKey::try_from((key, spaces))
+            .ok()
+            .and_then(|matched| spaces.get(&matched.0))
             .and_then(|o| o.startup_url.as_deref())
             .map(str::trim)
             .filter(|s| !s.is_empty());
         let chosen = per_space.unwrap_or_else(|| global_url.trim());
         if chosen.is_empty() || ["vmux://sessions/", "vmux://sessions"].contains(&chosen) {
-            default_url.to_string()
+            Self(default_url.to_string())
         } else {
-            chosen.to_string()
+            Self(chosen.to_string())
         }
     }
 }
@@ -299,8 +309,11 @@ impl<S: AsRef<str>>
                 source: DirSource::Tab,
             });
         }
-        if let Some(space) = SpaceKey(space_id.to_string()).find_in(spaces) {
-            if let Some(active) = space.active_dir() {
+        if let Some(space) = SpaceKey::try_from((&SpaceKey(space_id.to_string()), spaces))
+            .ok()
+            .and_then(|matched| spaces.get(&matched.0))
+        {
+            if let Some(active) = Option::<&str>::from(space) {
                 if let Some(path) = existing(Some(active)) {
                     return Ok(Self {
                         path,
@@ -373,45 +386,69 @@ impl TryFrom<Option<&str>> for WorkspaceCwd {
     }
 }
 
-impl WorkspaceCwd {
-    pub fn startup_dir(
-        workspaces: Option<&SpaceWorkspaces>,
-        global: Option<&GlobalStartupDir>,
-        space_id: &str,
-    ) -> Option<PathBuf> {
+impl From<(Option<&SpaceWorkspaces>, Option<&GlobalStartupDir>, &str)> for WorkspaceCwd {
+    fn from(
+        (workspaces, global, space_id): (Option<&SpaceWorkspaces>, Option<&GlobalStartupDir>, &str),
+    ) -> Self {
         let empty = BTreeMap::new();
         let spaces = workspaces.map_or(&empty, |config| &config.spaces);
         let global = global.and_then(|dir| dir.0.as_deref());
-        StartupDir::try_from((spaces, global, space_id, None))
-            .ok()
-            .map(|dir| dir.path)
+        Self(
+            StartupDir::try_from((spaces, global, space_id, None))
+                .ok()
+                .map(|dir| dir.path),
+        )
     }
+}
 
-    pub fn workspace_dir(
-        workspaces: Option<&SpaceWorkspaces>,
-        global: Option<&GlobalStartupDir>,
-        space_id: &str,
-        tab_dir: Option<&str>,
-    ) -> Result<Option<PathBuf>, WorkspaceDirError> {
+impl
+    TryFrom<(
+        Option<&SpaceWorkspaces>,
+        Option<&GlobalStartupDir>,
+        &str,
+        Option<&str>,
+    )> for WorkspaceCwd
+{
+    type Error = WorkspaceDirError;
+
+    fn try_from(
+        (workspaces, global, space_id, tab_dir): (
+            Option<&SpaceWorkspaces>,
+            Option<&GlobalStartupDir>,
+            &str,
+            Option<&str>,
+        ),
+    ) -> Result<Self, Self::Error> {
         match tab_dir {
-            Some(tab_dir) => Self::try_from(Some(tab_dir)).map(Option::<PathBuf>::from),
-            None => Ok(Self::startup_dir(workspaces, global, space_id)),
+            Some(tab_dir) => Self::try_from(Some(tab_dir)),
+            None => Ok(Self::from((workspaces, global, space_id))),
         }
     }
+}
 
-    pub fn resolve(
-        tab_cwd: Option<&str>,
-        launch_cwd: Option<&str>,
-    ) -> Result<PathBuf, WorkspaceDirError> {
+impl TryFrom<(Option<&str>, Option<&str>)> for WorkspaceCwd {
+    type Error = WorkspaceDirError;
+
+    fn try_from((tab_cwd, launch_cwd): (Option<&str>, Option<&str>)) -> Result<Self, Self::Error> {
         if let Some(path) = Option::<PathBuf>::from(Self::try_from(tab_cwd)?) {
-            return Ok(path);
+            return Ok(Self(Some(path)));
         }
         if let Some(cwd) = launch_cwd
             && let Ok(cwd) = Self::try_from(cwd)
         {
-            return Option::from(cwd).ok_or(WorkspaceDirError::MissingAgentProjectDir);
+            let path =
+                Option::<PathBuf>::from(cwd).ok_or(WorkspaceDirError::MissingAgentProjectDir)?;
+            return Ok(Self(Some(path)));
         }
         Err(WorkspaceDirError::MissingWorkspaceDir)
+    }
+}
+
+impl TryFrom<WorkspaceCwd> for PathBuf {
+    type Error = WorkspaceDirError;
+
+    fn try_from(cwd: WorkspaceCwd) -> Result<Self, Self::Error> {
+        cwd.0.ok_or(WorkspaceDirError::MissingWorkspaceDir)
     }
 }
 

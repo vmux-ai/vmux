@@ -236,10 +236,11 @@ fn start(
     let persisted_offline = focused_space
         .id()
         .and_then(|id| {
-            space_workspaces
-                .iter()
-                .next()
-                .and_then(|config| SpaceKey(id.to_string()).find_in(&config.spaces))
+            space_workspaces.iter().next().and_then(|config| {
+                SpaceKey::try_from((&SpaceKey(id.to_string()), &config.spaces))
+                    .ok()
+                    .and_then(|key| config.spaces.get(&key.0))
+            })
         })
         .is_some_and(|overrides| overrides.offline_only);
     let offline_only = focused_space.offline_only() || persisted_offline;

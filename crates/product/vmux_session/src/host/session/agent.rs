@@ -20,6 +20,7 @@ use vmux_transport::ServiceRequest;
 
 use super::projections::{ChatSynced, SessionView};
 use super::start::StartRequest;
+use crate::mutation::{Mutation, MutationKind, Request as MutationRequest};
 
 #[vmux_api::agent]
 pub(crate) struct AgentRequestUserChoice {
@@ -106,8 +107,9 @@ fn start(
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from);
             if explicit_cwd.as_ref().is_some_and(|cwd| !cwd.is_absolute()) {
-                responses.write(request.reply.response(AgentCommandResult::Error(
-                    "start_session.cwd must be an absolute path".to_string(),
+                responses.write(AgentCommandResponse::from((
+                    request.reply,
+                    AgentCommandResult::Error("start_session.cwd must be an absolute path".into()),
                 )));
                 continue;
             }
@@ -119,13 +121,13 @@ fn start(
                 })
                 .or_else(|| env::current_dir().ok().filter(|p| p.is_absolute()))
                 .unwrap_or_else(env::temp_dir);
-            let start = StartRequest::from_prompt(
-                prompt,
+            let start = StartRequest::from((
+                prompt.to_string(),
                 cwd,
                 AgentId(agent.to_string()),
                 PageOpenTarget::NewStack,
                 Vec::new(),
-            );
+            ));
             let id = start.create.id.clone();
             let url = Route::Session(id.clone()).url("vmux");
             starts.write(start);
@@ -138,7 +140,7 @@ fn start(
                 .to_string(),
             )
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -200,7 +202,7 @@ fn approve(
                 }
             }
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -245,7 +247,7 @@ fn request_user_choice(
                     .to_string(),
             ),
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 
@@ -262,32 +264,29 @@ fn set_title(
             .iter()
             .find_map(|(pid, parent)| (*pid == request.payload.anchor).then_some(parent))
             .and_then(|parent| Some(Entity::from(*targets.get(parent.parent()).ok()?)));
-        let result = match session {
-            Some(session) => match sessions.get(session) {
-                Ok(session_id) => {
-                    let Some(title) =
-                        vmux_session::AgentConversationTitle::from_prompt(&request.payload.title)
-                    else {
-                        responses.write(request.reply.response(AgentCommandResult::Error(
-                            "set_session_title.title is empty".to_string(),
-                        )));
-                        continue;
-                    };
-                    commands.queue(crate::mutation::Request::local(
-                        session_id.clone(),
-                        crate::mutation::Mutation::rename(title.0),
-                    ));
-                    AgentCommandResult::Ok
-                }
-                Err(_) => AgentCommandResult::Error(
-                    "set_session_title requires an active agent conversation".to_string(),
-                ),
-            },
+        let result = match session.and_then(|session| sessions.get(session).ok()) {
+            Some(session_id) => {
+                let Ok(title) =
+                    vmux_session::AgentConversationTitle::try_from(request.payload.title.as_str())
+                else {
+                    let err = AgentCommandResult::Error("set_session_title.title is empty".into());
+                    responses.write((request.reply, err).into());
+                    continue;
+                };
+                commands.queue(MutationRequest::from((
+                    session_id.clone(),
+                    Mutation {
+                        name: Some(title.0),
+                        ..Mutation::from(MutationKind::Rename)
+                    },
+                )));
+                AgentCommandResult::Ok
+            }
             None => AgentCommandResult::Error(
                 "set_session_title requires an active agent conversation".to_string(),
             ),
         };
-        responses.write(request.reply.response(result));
+        responses.write((request.reply, result).into());
     }
 }
 
@@ -465,10 +464,13 @@ fn apply_conversation_title(trigger: On<FinalizeConversationTitle>, mut commands
         return;
     }
     if !event.title_pending {
-        commands.queue(crate::mutation::Request::local(
+        commands.queue(MutationRequest::from((
             event.session_id.clone(),
-            crate::mutation::Mutation::describe(summary),
-        ));
+            Mutation {
+                description: Some(summary),
+                ..Mutation::from(MutationKind::Describe)
+            },
+        )));
         return;
     }
     let mut chars = truncated_title.chars();
@@ -476,10 +478,14 @@ fn apply_conversation_title(trigger: On<FinalizeConversationTitle>, mut commands
         return;
     };
     let title = format!("{}{}", first.to_uppercase(), chars.as_str());
-    commands.queue(crate::mutation::Request::local(
+    commands.queue(MutationRequest::from((
         event.session_id.clone(),
-        crate::mutation::Mutation::summarize(title, summary),
-    ));
+        Mutation {
+            name: Some(title),
+            description: Some(summary),
+            ..Mutation::from(MutationKind::Summarize)
+        },
+    )));
 }
 
 fn resume_choice(

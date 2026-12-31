@@ -396,17 +396,17 @@ fn workflow_run_despawns_when_started_session_disappears_or_creation_fails() {
     );
 
     let failed_id = SessionId("wf-failed".into());
-    app.world_mut().spawn((
-        PendingStart(StartRequest::from_prompt_with_id(
-            failed_id.clone(),
-            "prompt",
-            PathBuf::from("."),
-            AgentId("claude".into()),
-            PageOpenTarget::NewStack,
-            Vec::new(),
-        )),
-        OperationState::Failed,
+    let mut failed_start = StartRequest::from((
+        "prompt".into(),
+        PathBuf::from("."),
+        AgentId("claude".into()),
+        PageOpenTarget::NewStack,
+        Vec::new(),
     ));
+    failed_start.create.operation_id = Some(format!("session.create:{}", failed_id.0));
+    failed_start.create.id = failed_id.clone();
+    app.world_mut()
+        .spawn((PendingStart(failed_start), OperationState::Failed));
     app.world_mut().spawn(WorkflowRun {
         run_id: failed_id.0.clone(),
         workflow_id: "wf".into(),

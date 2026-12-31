@@ -108,8 +108,9 @@ impl IdentityFixture {
             .iter_entities()
             .find_map(|entity| entity.get::<SpaceConfig>())
             .unwrap();
-        let space = SpaceKey("work".to_string())
-            .find_in(&config.spaces)
+        let space = SpaceKey::try_from((&SpaceKey("work".to_string()), &config.spaces))
+            .ok()
+            .and_then(|key| config.spaces.get(&key.0))
             .expect("space");
         (
             space

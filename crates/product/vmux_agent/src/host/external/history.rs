@@ -87,10 +87,10 @@ fn reset_source(
         }
         commands
             .entity(session)
-            .insert(ConversationSourceScope(ProviderSessionKey::new(
-                kind.clone(),
-                provider.clone(),
-            )))
+            .insert(ConversationSourceScope(ProviderSessionKey {
+                kind: kind.clone(),
+                id: provider.clone(),
+            }))
             .remove::<(
                 ConversationCursor,
                 ConversationFile,

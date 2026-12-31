@@ -46,7 +46,7 @@ pub(super) struct ProfileFormState(pub(super) TeamProfileForm);
 
 fn spawn_user_profile(mut commands: Commands) {
     let mut identity = commands.spawn((
-        Profile::user(),
+        Profile::default(),
         User,
         CommandCaller,
         Name::new("Profile: User"),

@@ -133,10 +133,13 @@ fn change(
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
     for request in requests.read() {
-        mutations.write(crate::mutation::Request::local(
+        mutations.write(crate::mutation::Request::from((
             request.id.clone(),
-            crate::mutation::Mutation::change_stage(request.stage.clone()),
-        ));
+            crate::mutation::Mutation {
+                stage: Some(request.stage.clone()),
+                ..crate::mutation::Mutation::from(crate::mutation::MutationKind::ChangeStage)
+            },
+        )));
     }
 }
 
@@ -150,7 +153,7 @@ fn change_provider(
     let mut latest = HashMap::<ProviderSessionKey, ProviderStageChangeRequest>::new();
     for request in requests.read() {
         latest.insert(
-            ProviderSessionKey::from_components(&request.kind, &request.id),
+            ProviderSessionKey::from((&request.kind, &request.id)),
             request.clone(),
         );
     }

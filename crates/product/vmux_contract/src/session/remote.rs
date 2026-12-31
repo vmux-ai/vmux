@@ -77,23 +77,11 @@ pub struct ChatModelStateChanged {
     pub state: ModelState,
 }
 
-impl ChatModelStateChanged {
-    pub fn new(webview: Entity, state: ModelState) -> Self {
-        Self { webview, state }
-    }
-}
-
 #[derive(EntityEvent)]
 pub struct ChatModeStateChanged {
     #[event_target]
     pub webview: Entity,
     pub state: ModeState,
-}
-
-impl ChatModeStateChanged {
-    pub fn new(webview: Entity, state: ModeState) -> Self {
-        Self { webview, state }
-    }
 }
 
 #[derive(Message)]
