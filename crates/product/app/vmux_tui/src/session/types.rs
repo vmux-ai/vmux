@@ -214,8 +214,10 @@ impl TuiModals<'_, '_> {
         if let Some((entity, _)) = self.settings_entities.iter().next() {
             return entity;
         }
-        let mut page = PageMetadata::default();
-        page.url = "vmux://settings/".to_string();
+        let page = PageMetadata {
+            url: "vmux://settings/".to_string(),
+            ..Default::default()
+        };
         self.commands
             .spawn((Name::new("TUI settings"), Settings, page))
             .id()
