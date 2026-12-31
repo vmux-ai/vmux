@@ -5,10 +5,10 @@ use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use bevy_window::prelude::*;
 use vmux_flex::Node;
-use vmux_layout::PaneSize;
-use vmux_layout::pane::Pane;
-use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
+use vmux_shell::PaneSize;
+use vmux_shell::pane::Pane;
+use vmux_shell::settings::LayoutSettings;
 use vmux_terminal::{TerminalSettings, TerminalTheme};
 
 use crate::input::TuiCopyModeState;
@@ -130,7 +130,7 @@ impl Plugin for TuiSessionPlugin {
                     init_display,
                 )
                     .chain()
-                    .after(vmux_layout::LayoutStartupSet::DefaultTab),
+                    .after(vmux_shell::LayoutStartupSet::DefaultTab),
             )
             .add_systems(
                 PreUpdate,

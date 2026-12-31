@@ -75,7 +75,7 @@ fn overlay_focus_restoration_and_layering_invariants_across_randomized_traces() 
     for seed in 10_001_u64..=10_300 {
         let mut rng = SplitMix64::new(seed);
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, LayoutPlugin { runtime: false }));
+        app.add_plugins((TestCorePlugins, LayoutPlugin));
         let root = app
             .world_mut()
             .spawn(OverlayViewport {
@@ -251,7 +251,7 @@ fn side_panel_and_workspace_selection_invariants_across_randomized_traces() {
     for seed in 20_001_u64..=20_250 {
         let mut rng = SplitMix64::new(seed);
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, LayoutPlugin { runtime: false }));
+        app.add_plugins((TestCorePlugins, LayoutPlugin));
         let mut roots = Vec::new();
         let mut panels = Vec::new();
         let mut tabs_by_root: HashMap<Entity, Vec<Entity>> = HashMap::new();

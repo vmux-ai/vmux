@@ -8,14 +8,14 @@ use toml::map::Map;
 
 use super::Workspace;
 
-const UI_GATED_DEPS: &[&str] = &["dioxus", "vmux_layout", "vmux_page", "vmux_ui"];
+const UI_GATED_DEPS: &[&str] = &["dioxus", "vmux_page", "vmux_shell", "vmux_ui"];
 
 const ALLOWED_UNCONDITIONAL_FEATURE_UI_DEPS: &[(&str, &str)] = &[];
 
 const ALLOWED_HOST_UI_CFG_BUILD_SCRIPTS: &[&str] = &[
     "crates/product/app/vmux_desktop/build.rs",
-    "crates/product/vmux_layout/build.rs",
     "crates/product/vmux_session/build.rs",
+    "crates/product/vmux_shell/build.rs",
     "crates/sdk/vmux_ecs/build.rs",
     "crates/sdk/vmux_ui/build.rs",
 ];
@@ -66,7 +66,7 @@ name = "vmux_sample"
 vmux_ui = { path = "../../../sdk/vmux_ui" }
 vmux_page = { path = "../../../sdk/vmux_page", optional = false }
 dioxus = "0.7"
-renamed_layout = { package = "vmux_layout", path = "../vmux_layout" }
+renamed_shell = { package = "vmux_shell", path = "../vmux_shell" }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true }
@@ -76,8 +76,8 @@ dioxus = { workspace = true }
         found,
         BTreeSet::from([
             ("vmux_sample".to_string(), "dioxus".to_string()),
-            ("vmux_sample".to_string(), "vmux_layout".to_string()),
             ("vmux_sample".to_string(), "vmux_page".to_string()),
+            ("vmux_sample".to_string(), "vmux_shell".to_string()),
             ("vmux_sample".to_string(), "vmux_ui".to_string()),
         ])
     );
@@ -88,8 +88,8 @@ dioxus = { workspace = true }
     ]);
     let err = evaluate_unconditional_feature_ui_deps(&found, &allowed).unwrap_err();
     assert!(err.contains("vmux_sample: dioxus"), "{err}");
-    assert!(err.contains("vmux_sample: vmux_layout"), "{err}");
     assert!(err.contains("vmux_sample: vmux_page"), "{err}");
+    assert!(err.contains("vmux_sample: vmux_shell"), "{err}");
     assert!(err.contains("vmux_sample: vmux_ui"), "{err}");
 
     let optional_manifest = r#"
@@ -100,7 +100,7 @@ name = "vmux_clean"
 dioxus = { workspace = true, optional = true }
 vmux_ui = { path = "../../../sdk/vmux_ui", optional = true }
 vmux_page = { path = "../../../sdk/vmux_page", optional = true }
-vmux_layout = { path = "../vmux_layout", optional = true }
+vmux_shell = { path = "../vmux_shell", optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true, optional = true }
@@ -200,7 +200,7 @@ fn evaluate_unconditional_feature_ui_deps(
         return Ok(());
     }
     Err(format!(
-        "feature crates must declare dioxus, vmux_ui, vmux_page, and vmux_layout dependencies as `optional = true` (gated behind explicit Cargo features):\n{}",
+        "feature crates must declare dioxus, vmux_ui, vmux_page, and vmux_shell dependencies as `optional = true` (gated behind explicit Cargo features):\n{}",
         unexpected.join("\n")
     ))
 }

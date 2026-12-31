@@ -2,25 +2,15 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::types::TypesPlugin;
 
-pub use vmux_contract::pane::{
-    LeafPane, Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection, SpawnSeq,
-};
+pub use crate::pane::{LeafPane, Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection, SpawnSeq};
 
 use crate::Hierarchy;
 
 #[vmux_ecs::types(Pane, PaneId, PaneSplit, PaneSplitDirection, PaneSize, SpawnSeq)]
 struct TopologyTypes;
 
-#[derive(Clone, Copy, Debug)]
-pub struct LayoutPlugin {
-    pub runtime: bool,
-}
-
-impl Default for LayoutPlugin {
-    fn default() -> Self {
-        Self { runtime: true }
-    }
-}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LayoutPlugin;
 
 impl Plugin for LayoutPlugin {
     fn build(&self, app: &mut App) {
@@ -35,10 +25,6 @@ impl Plugin for LayoutPlugin {
         .add_message::<SelectionChanged>()
         .configure_sets(Update, (PaneSet::Select, PaneSet::AfterSelect).chain())
         .add_systems(Update, select.in_set(PaneSet::Select));
-        #[cfg(feature = "host")]
-        if self.runtime {
-            app.add_plugins(crate::LayoutRuntimePlugin);
-        }
     }
 }
 
@@ -100,11 +86,7 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((
-                TimePlugin,
-                vmux_ecs::PrimitivesPlugin,
-                LayoutPlugin { runtime: false },
-            ));
+            app.add_plugins((TimePlugin, vmux_ecs::PrimitivesPlugin, LayoutPlugin));
             let root = app.world_mut().spawn(Name::new("First root")).id();
             let other = app.world_mut().spawn(Name::new("Second root")).id();
             let split = app

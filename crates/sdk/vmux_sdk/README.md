@@ -41,7 +41,7 @@ vmux_sdk = { version = "0.0.35", features = ["desktop", "db", "secret"] }
 | `store` / `jobs` / `query` / `db` | No | Schema persistence, blocking job pools, SWR query cache, and async SQLite |
 | `os` / `secret` / `deeplink` / `test` | No | OS runtime primitives, OS keychain secrets, URL/file deep links, and `vmux_test` harness |
 
-Standalone ecosystem crates (`vmux_git`, `vmux_lsp`, `vmux_markdown`, `vmux_syntax`, `vmux_diff`, `vmux_flag`, `vmux_capture`, `vmux_inspect`, `vmux_workflow`, `vmux_flex`, `vmux_path`, `vmux_profile`, `vmux_project`, `vmux_manifest`, `vmux_api`, `vmux_dx`) are published independently on crates.io and can be added directly alongside `vmux_sdk`.
+Standalone ecosystem crates (`vmux_git`, `vmux_lsp`, `vmux_markdown`, `vmux_syntax`, `vmux_diff`, `vmux_flag`, `vmux_capture`, `vmux_inspect`, `vmux_workflow`, `vmux_flex`, `vmux_layout`, `vmux_input`, `vmux_shortcut`, `vmux_setting`, `vmux_path`, `vmux_profile`, `vmux_project`, `vmux_manifest`, `vmux_api`, `vmux_dx`) are published independently on crates.io and can be added directly alongside `vmux_sdk`.
 
 ## Core ECS Surface
 

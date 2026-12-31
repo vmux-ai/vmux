@@ -378,6 +378,7 @@ fn lookup_base_count_with_promotion(
     for (new_prefix, old_prefix) in [
         ("crates/product/vmux_board/", "crates/product/vmux_tasks/"),
         ("crates/product/vmux_agent/", "crates/product/vmux_acp/"),
+        ("crates/product/vmux_shell/", "crates/product/vmux_layout/"),
     ] {
         if let Some(rest) = rel.strip_prefix(new_prefix) {
             let old_key = format!("{old_prefix}{rest}");
@@ -468,6 +469,7 @@ fn entry_exists_in_base_with_promotion(
     for (new_prefix, old_prefix) in [
         ("crates/product/vmux_board/", "crates/product/vmux_tasks/"),
         ("crates/product/vmux_agent/", "crates/product/vmux_acp/"),
+        ("crates/product/vmux_shell/", "crates/product/vmux_layout/"),
     ] {
         if let Some(rest) = entry.strip_prefix(new_prefix) {
             let old_entry = format!("{old_prefix}{rest}");

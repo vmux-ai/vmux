@@ -42,7 +42,7 @@ impl Plugin for DirtyPlugin {
             (
                 detect_window_changes,
                 detect_state_changes,
-                detect_window_shell_removals,
+                detect_window_removals,
                 detect_geometry_toggle_removals,
                 detect_page_removals,
                 detect_page_activity_removals,
@@ -163,7 +163,7 @@ struct BookmarkProjectionChanged {
     )>,
 }
 
-fn detect_window_shell_removals(
+fn detect_window_removals(
     mut header: RemovedComponents<Header>,
     mut open: RemovedComponents<Open>,
     mut side_sheet: RemovedComponents<SideSheet>,

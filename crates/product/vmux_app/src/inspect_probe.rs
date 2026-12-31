@@ -174,7 +174,7 @@ const PLUGIN_GRAPH: &[(&str, &str, bool, &[&str], &[&str], &[&str])] = &[
         "layout_runtime",
         "layout-runtime",
         cfg!(feature = "layout-runtime"),
-        &["vmux_layout::LayoutPlugin"],
+        &["vmux_shell::LayoutRuntimePlugin"],
         &["desktop"],
         &["layout", "command", "setting"],
     ),

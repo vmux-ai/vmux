@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use bevy_ecs::prelude::Entity;
-use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
+use vmux_shell::state::LayoutUiState;
 
 use crate::input::TuiCopyModePrompt;
 use crate::navigator::{FileNavigator, NavigatorCanvas};

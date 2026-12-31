@@ -214,7 +214,7 @@ mod tests {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
-            crate::LayoutPlugin { runtime: false },
+            crate::LayoutPlugin,
             DisplayPanesPlugin,
         ));
         let space = app.world_mut().spawn((Space, Active)).id();

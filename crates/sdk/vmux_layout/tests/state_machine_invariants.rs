@@ -2,9 +2,6 @@ use std::fmt::Display;
 
 #[path = "state_machine_invariants/core_layout.rs"]
 mod core_layout;
-#[cfg(feature = "host")]
-#[path = "state_machine_invariants/host.rs"]
-mod host;
 #[path = "state_machine_invariants/invariants.rs"]
 mod invariants;
 #[path = "state_machine_invariants/overlays_and_panels.rs"]

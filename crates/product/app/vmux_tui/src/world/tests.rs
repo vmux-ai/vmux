@@ -13,10 +13,10 @@ use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{
     BevyError, EcsResult, ErrorHandlerPlugin, FallbackErrorHandler, PageMetadata, UiEvent, UiState,
 };
-use vmux_layout::event::TabCreateRequest;
 use vmux_manifest::settings::SettingsSection;
 use vmux_setting::SettingsDocument;
 use vmux_setting::event::ApplyValueRequest;
+use vmux_shell::event::TabCreateRequest;
 use vmux_shortcut::PendingPrefix;
 use vmux_space::StartupDir;
 use vmux_terminal::{SavedTerminalProcess, TerminalTheme};

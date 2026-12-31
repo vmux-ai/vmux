@@ -10,7 +10,7 @@ use objc2_app_kit::{
 use objc2_foundation::NSRect;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_input::{PointerCapture, PointerSet};
-use vmux_layout::pane::{PaneDrag, ResizeGripMasks};
+use vmux_shell::pane::{PaneDrag, ResizeGripMasks};
 
 use super::super::window_interaction::{WindowFrame, WindowTitlebarGesture};
 use super::WindowInputInbox;

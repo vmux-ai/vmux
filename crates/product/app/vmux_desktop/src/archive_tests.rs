@@ -18,7 +18,8 @@ use vmux_contract::page_open::PageOpenTask;
 use vmux_contract::store::PageRestore;
 use vmux_ecs::page::{PageManifestPlugin, PagePlugin, PageReady};
 use vmux_ecs::{PageMetadata, UiState};
-use vmux_layout::{
+use vmux_manifest::settings::SettingsSection;
+use vmux_shell::{
     archive::ArchivePlugin,
     hosted_page::{HostedPagePlugin, SurfacePaintReady, SurfacePresentationReady},
     pane::PaneBundle,
@@ -28,7 +29,6 @@ use vmux_layout::{
     tab::Tab,
     tool::LayoutToolPlugin,
 };
-use vmux_manifest::settings::SettingsSection;
 use vmux_tool::io::ObservationIoPlugin;
 
 struct ArchiveEditorFixture {
@@ -51,7 +51,7 @@ impl ArchiveEditorFixture {
                 vmux_job::WorkerPool::new("archive-process", 0, 0),
             ))
             .add_plugins(PageManifestPlugin::new(
-                vmux_layout::LayoutRuntimePlugin::manifest(),
+                vmux_shell::LayoutRuntimePlugin::manifest(),
             ))
             .add_plugins(LayoutToolPlugin)
             .add_plugins((
@@ -270,9 +270,9 @@ impl ArchiveEditorFixture {
     fn close(&mut self) -> Entity {
         self.app
             .world_mut()
-            .write_message(vmux_layout::CloseStackRequest {
+            .write_message(vmux_shell::CloseStackRequest {
                 stack: self.stack,
-                reason: vmux_layout::CloseStackReason::ByUser,
+                reason: vmux_shell::CloseStackReason::ByUser,
             });
         self.app.update();
         self.app

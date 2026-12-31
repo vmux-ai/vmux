@@ -6,9 +6,9 @@ use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliArgValues, CliFlag, CliInvocation, CliOutcome};
-use vmux_layout::space::Space;
 use vmux_path::DirectoryTreeCreated;
 use vmux_profile::{Paths, Profile};
+use vmux_shell::space::Space;
 use vmux_store::{AutoSave, StorePath};
 
 use vmux_ui::tui::theme::BarPosition;

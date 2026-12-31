@@ -2,7 +2,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::MessageWriter;
 use vmux_contract::event::TermScrollEvent;
 use vmux_ecs::UiEvent;
-use vmux_layout::SelectRequest;
+use vmux_shell::SelectRequest;
 
 use crate::session::TuiModals;
 use crate::world::{LayoutProjection, TerminalScrollTop};

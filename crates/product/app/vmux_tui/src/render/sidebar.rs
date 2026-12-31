@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use vmux_layout::state::LayoutUiState;
+use vmux_shell::state::LayoutUiState;
 
 use crate::theme::Theme;
 use crate::world::Rect;
@@ -130,8 +130,8 @@ mod sanitize_tests {
 
     use bevy_ecs::prelude::Entity;
     use vmux_api::space::{SpaceRow, SpacesListEvent};
-    use vmux_layout::event::{SideSheetPane, SideSheetState, StackNode};
-    use vmux_layout::state::LayoutUiState;
+    use vmux_shell::event::{SideSheetPane, SideSheetState, StackNode};
+    use vmux_shell::state::LayoutUiState;
 
     use crate::session::{SpacePickerModal, SpacePickerMode};
     use crate::theme::{Theme, ThemePreset};

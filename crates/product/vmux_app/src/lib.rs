@@ -80,6 +80,8 @@ pub use vmux_service as service;
 pub use vmux_session as session;
 #[cfg(any(feature = "setting", feature = "setting-core"))]
 pub use vmux_setting as setting;
+#[cfg(feature = "layout-runtime")]
+pub use vmux_shell as shell;
 #[cfg(feature = "simulator")]
 pub use vmux_simulator as simulator;
 #[cfg(feature = "space")]

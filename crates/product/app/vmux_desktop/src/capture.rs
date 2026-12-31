@@ -17,9 +17,9 @@ use vmux_contract::capture::{ScreenshotImage, ScreenshotRequest, ScreenshotRespo
 use vmux_ecs::Active;
 use vmux_flex::NodeRect;
 use vmux_flex::prelude::ComputedNode;
-use vmux_layout::protocol::NodeKind;
-use vmux_layout::window::WindowHost;
 use vmux_profile::{ActiveProfileQuery, Product, RecordingDirectory};
+use vmux_shell::protocol::NodeKind;
+use vmux_shell::window::WindowHost;
 
 #[cfg(feature = "recording")]
 use vmux_capture::recording::{

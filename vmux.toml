@@ -177,21 +177,21 @@ framework_dirs = [
     "crates/sdk/vmux_manifest",
     "crates/sdk/vmux_project",
     "crates/product/vmux_extension",
-    "crates/product/vmux_layout",
+    "crates/sdk/vmux_layout",
 ]
 sdk_core_packages = ["vmux_ecs", "vmux_project", "vmux_extension", "vmux_flex", "vmux_layout"]
 
 [ci.consumer_graphs.core]
 required = ["vmux_app", "vmux_ecs", "vmux_project", "vmux_extension", "vmux_flex", "vmux_layout", "vmux_lsp"]
-forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_profile", "vmux_editor", "vmux_ui", "vmux_pane", "wry"]
+forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_profile", "vmux_editor", "vmux_ui", "vmux_pane", "vmux_shell", "wry"]
 
 [ci.consumer_graphs.host]
 required = ["vmux_app", "vmux_profile"]
-forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_editor", "vmux_ui", "vmux_layout", "vmux_service", "vmux_browser", "wry"]
+forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_editor", "vmux_ui", "vmux_layout", "vmux_shell", "vmux_service", "vmux_browser", "wry"]
 
 [ci.consumer_graphs.pure]
 required = ["vmux_sdk", "vmux_ecs", "vmux_api", "vmux_os"]
-forbidden = ["bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "vmux_app", "vmux_browser", "vmux_layout", "vmux_editor", "vmux_service", "vmux_terminal", "vmux_session", "vmux_account", "vmux_command", "vmux_agent"]
+forbidden = ["bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "vmux_app", "vmux_browser", "vmux_layout", "vmux_shell", "vmux_editor", "vmux_service", "vmux_terminal", "vmux_session", "vmux_account", "vmux_command", "vmux_agent"]
 
 [[publish.crates]]
 name = "vmux_macro"
@@ -394,6 +394,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_layout"
+dir = "crates/sdk/vmux_layout"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_process"
 dir = "crates/sdk/vmux_process"
 tier = "sdk"
@@ -496,8 +502,8 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
-name = "vmux_layout"
-dir = "crates/product/vmux_layout"
+name = "vmux_shell"
+dir = "crates/product/vmux_shell"
 tier = "product"
 in_sdk_closure = false
 

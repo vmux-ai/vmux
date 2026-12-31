@@ -11,10 +11,10 @@ use vmux_contract::event::TermResizeEvent;
 #[cfg(test)]
 use vmux_contract::event::TerminalViewportState;
 use vmux_ecs::UiEvent;
-use vmux_layout::pane::SynchronizePanes;
-use vmux_layout::settings::LayoutSettings;
+use vmux_shell::pane::SynchronizePanes;
+use vmux_shell::settings::LayoutSettings;
 #[cfg(test)]
-use vmux_layout::state::LayoutUiState;
+use vmux_shell::state::LayoutUiState;
 use vmux_shortcut::PendingPrefix;
 
 use crate::input::TuiCopyModeState;

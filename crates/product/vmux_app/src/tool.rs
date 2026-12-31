@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
-use vmux_layout::tool::LayoutToolPlugin;
 use vmux_session::host::ChatToolPlugin;
+use vmux_shell::tool::LayoutToolPlugin;
 
 pub struct VmuxToolPlugin;
 

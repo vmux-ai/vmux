@@ -6,7 +6,7 @@ use bevy_window::{MonitorSelection, PrimaryWindow, Window, WindowMode};
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
 use vmux_ecs::{WindowFullscreen, WindowFullscreenSet};
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-use vmux_layout::window::ToggleFullscreenRequest;
+use vmux_shell::window::ToggleFullscreenRequest;
 
 #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
 use crate::window::{ExitFullscreenRequest, PendingFullscreenRestore, WindowRestoreComplete};

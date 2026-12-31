@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_layout::cef::LayoutCef;
-use vmux_layout::space::Space;
-use vmux_layout::stack::Stack;
+use vmux_shell::cef::LayoutCef;
+use vmux_shell::space::Space;
+use vmux_shell::stack::Stack;
 
 pub struct BootStatusPlugin;
 

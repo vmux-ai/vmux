@@ -20,7 +20,7 @@ use vmux_flex::NodeRect;
 use vmux_input::{
     NativeWheelInput, PointerButtons, PointerInbox, PointerInput, WheelInbox, WheelPhase,
 };
-use vmux_layout::pane::RESIZE_GRIP_MINIMUM_WIDTH;
+use vmux_shell::pane::RESIZE_GRIP_MINIMUM_WIDTH;
 
 use super::window_input::{PhysicalPosition, QueuedToken, SuppressedInput, WindowInputInbox};
 use super::window_interaction::InputShouldWake;

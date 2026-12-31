@@ -3,13 +3,13 @@ use std::mem;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_command::{CommandBarOpenRequest, CommandInvocation};
-use vmux_layout::pane::{CloseRequest as PaneCloseRequest, Pane};
-use vmux_layout::presentation::Retiring;
-use vmux_layout::space::FocusedSpace;
-use vmux_layout::stack::{
+use vmux_shell::pane::{CloseRequest as PaneCloseRequest, Pane};
+use vmux_shell::presentation::Retiring;
+use vmux_shell::space::FocusedSpace;
+use vmux_shell::stack::{
     CloseRequest as StackCloseRequest, CloseStackReason, CloseStackRequest, LayoutFocus, Stack,
 };
-use vmux_layout::tab::{
+use vmux_shell::tab::{
     ChooseTreeRequest, CloseRequest as TabCloseRequest, FindWindowRequest, RenameTabPromptRequest,
     Tab,
 };

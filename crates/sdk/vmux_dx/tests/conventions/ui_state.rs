@@ -33,6 +33,8 @@ fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
             candidate_paths.insert(format!("crates/product/vmux_tasks/{rest}"));
         } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_agent/") {
             candidate_paths.insert(format!("crates/product/vmux_acp/{rest}"));
+        } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_shell/") {
+            candidate_paths.insert(format!("crates/product/vmux_layout/{rest}"));
         }
         if let Some(rest) = rel.strip_prefix("crates/product/app/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
@@ -57,6 +59,10 @@ fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
             .or_else(|| {
                 rel.strip_prefix("crates/product/vmux_agent/")
                     .and_then(|rest| base_blobs.get(&format!("crates/product/vmux_acp/{rest}")))
+            })
+            .or_else(|| {
+                rel.strip_prefix("crates/product/vmux_shell/")
+                    .and_then(|rest| base_blobs.get(&format!("crates/product/vmux_layout/{rest}")))
             })
             .or_else(|| {
                 rel.strip_prefix("crates/product/app/")

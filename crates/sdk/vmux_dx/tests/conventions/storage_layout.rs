@@ -466,6 +466,8 @@ fn load_base_adhoc_json_join_counts(items: &[(String, Vec<String>)]) -> BTreeMap
             candidate_paths.insert(format!("crates/product/vmux_tasks/{rest}"));
         } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_agent/") {
             candidate_paths.insert(format!("crates/product/vmux_acp/{rest}"));
+        } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_shell/") {
+            candidate_paths.insert(format!("crates/product/vmux_layout/{rest}"));
         }
         if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_manifest/") {
             candidate_paths.insert(format!("crates/sdk/vmux_feature/{rest}"));
@@ -489,6 +491,8 @@ fn load_base_adhoc_json_join_counts(items: &[(String, Vec<String>)]) -> BTreeMap
                 source = blobs.get(&format!("crates/product/vmux_tasks/{rest}"));
             } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_agent/") {
                 source = blobs.get(&format!("crates/product/vmux_acp/{rest}"));
+            } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_shell/") {
+                source = blobs.get(&format!("crates/product/vmux_layout/{rest}"));
             } else if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_manifest/") {
                 source = blobs.get(&format!("crates/sdk/vmux_feature/{rest}"));
             }

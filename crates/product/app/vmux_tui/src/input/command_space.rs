@@ -4,8 +4,8 @@ use bevy_ecs::prelude::MessageWriter;
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
 };
-use vmux_layout::space::SpaceId;
 use vmux_setting::SettingsSaveRequest;
+use vmux_shell::space::SpaceId;
 use vmux_space::{SpaceConfig, SpaceProject, SpaceProjectRecord};
 
 use crate::session::TuiModals;

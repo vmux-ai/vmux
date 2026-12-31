@@ -6,11 +6,11 @@ use vmux_api::protocol::ProcessId;
 use vmux_contract::event::TerminalUiState;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, Order, PageIdentity, PageMetadata, UiState};
-use vmux_layout::pane::{DisplayPanesOverlay, Pane, PaneSplit, SynchronizePanes};
-use vmux_layout::presentation::Retiring;
-use vmux_layout::space::{Space, SpaceId};
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
+use vmux_shell::pane::{DisplayPanesOverlay, Pane, PaneSplit, SynchronizePanes};
+use vmux_shell::presentation::Retiring;
+use vmux_shell::space::{Space, SpaceId};
+use vmux_shell::stack::Stack;
+use vmux_shell::tab::Tab;
 use vmux_terminal::{ProcessExited, Terminal};
 
 use super::types::{FindWindowEntry, TreeEntry, TreeEntryKind};

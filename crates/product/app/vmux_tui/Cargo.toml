@@ -38,7 +38,7 @@ runtime = [
     "dep:vmux_flex",
     "dep:vmux_git",
     "dep:vmux_job",
-    "dep:vmux_layout",
+    "dep:vmux_shell",
     "dep:vmux_process",
     "dep:vmux_profile",
     "dep:vmux_project",
@@ -88,7 +88,7 @@ vmux_manifest = { version = "=0.0.35", path = "../../../sdk/vmux_manifest", defa
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", features = ["window"], optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", default-features = false, features = ["ui"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
-vmux_layout = { version = "=0.0.35", path = "../../vmux_layout", features = ["host"], optional = true }
+vmux_shell = { version = "=0.0.35", path = "../../vmux_shell", features = ["host"], optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_process = { version = "=0.0.35", path = "../../../sdk/vmux_process", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", features = ["ecs"], optional = true }

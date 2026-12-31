@@ -32,7 +32,7 @@ struct CoreModel {
 impl CoreModel {
     fn new(rng: &mut SplitMix64) -> Self {
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, LayoutPlugin { runtime: false }));
+        app.add_plugins((TestCorePlugins, LayoutPlugin));
         let mut model = Self {
             app,
             roots: Vec::new(),

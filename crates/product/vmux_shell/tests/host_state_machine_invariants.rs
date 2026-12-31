@@ -1,7 +1,12 @@
+#![cfg(feature = "host")]
+
+use std::collections::{HashMap, HashSet};
+use std::fmt::Display;
 use std::time::Duration;
 
 use bevy_app::TaskPoolPlugin;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemState;
 use bevy_input::ButtonInput;
 use bevy_input::keyboard::KeyCode;
 use bevy_time::TimePlugin;
@@ -11,28 +16,216 @@ use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::input::PointerUpdated;
 use vmux_ecs::{Active, LastActivatedAt, PageOpenRequest};
 use vmux_flex::FlexPlugin;
-use vmux_layout::pane::{
+use vmux_layout::{Hierarchy, LayoutPlugin, Pane, PaneBundle, PaneSplit, PaneSplitDirection};
+use vmux_manifest::RegistryPlugin;
+use vmux_manifest::command::CommandRuntimePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
+use vmux_shell::pane::{
     ApplyLayoutPresetRequest, ArrangeRequest, BreakPaneRequest, CloseRequest, DisplayPanesRequest,
     FocusRequest, JoinPaneRequest, MovePaneRequest, NextLayoutPresetRequest, OpenRequest,
     PaneArrangement, PaneLayoutPreset, PanePlugin, ResizeRequest, ToggleSynchronizePanesRequest,
     ToggleZoomRequest, Zoomed,
 };
-use vmux_layout::settings::LayoutSettings;
-use vmux_layout::space::Space;
-use vmux_layout::stack::{CloseStackRequest, StackBundle};
-use vmux_layout::tab::{Tab, TabBundle};
-use vmux_layout::{
-    Feature, LauncherDismissRequest, LayoutPlugin, OpenBesideRequest, Pane, PaneBundle, PaneSplit,
-};
-use vmux_manifest::RegistryPlugin;
-use vmux_manifest::command::CommandRuntimePlugin;
-use vmux_manifest::manifest::ManifestPlugin;
+use vmux_shell::settings::LayoutSettings;
+use vmux_shell::space::Space;
+use vmux_shell::stack::{CloseStackRequest, StackBundle};
+use vmux_shell::tab::{Tab, TabBundle};
+use vmux_shell::{Feature, LauncherDismissRequest, OpenBesideRequest};
 use vmux_test::{App, ScheduleAmbiguityPlugin};
 
-use super::invariants::{
-    assert_pane_topology_invariants, assert_tree_symmetry_and_acyclicity, collect_subtree,
-};
-use super::{SplitMix64, TraceCtx};
+struct SplitMix64(u64);
+
+impl SplitMix64 {
+    fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    fn next_usize(&mut self, bound: usize) -> usize {
+        (self.next_u64() as usize) % bound
+    }
+
+    fn next_bool(&mut self) -> bool {
+        (self.next_u64() & 1) == 1
+    }
+}
+
+struct TraceCtx {
+    seed: u64,
+    step: usize,
+    trace: Vec<String>,
+}
+
+impl TraceCtx {
+    fn new(seed: u64) -> Self {
+        Self {
+            seed,
+            step: 0,
+            trace: Vec::new(),
+        }
+    }
+
+    fn record(&mut self, step: usize, entry: String) {
+        self.step = step;
+        self.trace.push(format!("[{step}] {entry}"));
+    }
+
+    fn check(&self, condition: bool, message: impl Display) {
+        assert!(
+            condition,
+            "invariant failed (seed={}, step={}): {message}\ntrace:\n{}",
+            self.seed,
+            self.step,
+            self.trace.join("\n")
+        );
+    }
+}
+
+fn collect_subtree(world: &World, root: Entity) -> Vec<Entity> {
+    let mut visited = Vec::new();
+    let mut seen = HashSet::new();
+    let mut stack = vec![root];
+    while let Some(entity) = stack.pop() {
+        if !seen.insert(entity) || world.get_entity(entity).is_err() {
+            continue;
+        }
+        visited.push(entity);
+        if let Some(children) = world.get::<Children>(entity) {
+            for child in children.iter() {
+                stack.push(child);
+            }
+        }
+    }
+    visited
+}
+
+fn assert_tree_symmetry_and_acyclicity(world: &mut World, ctx: &TraceCtx) {
+    let child_of_pairs: Vec<(Entity, Entity)> = {
+        let mut query = world.query::<(Entity, &ChildOf)>();
+        query
+            .iter(world)
+            .map(|(entity, parent)| (entity, parent.parent()))
+            .collect()
+    };
+    let parent_map: HashMap<Entity, Entity> = child_of_pairs.iter().copied().collect();
+
+    for &(entity, parent) in &child_of_pairs {
+        ctx.check(
+            world.get_entity(parent).is_ok(),
+            format!("dangling ChildOf parent {parent:?} for {entity:?}"),
+        );
+        let has_backlink = world
+            .get::<Children>(parent)
+            .is_some_and(|children| children.contains(&entity));
+        ctx.check(
+            has_backlink,
+            format!("asymmetric hierarchy: {entity:?} ChildOf({parent:?}) missing from Children"),
+        );
+        let mut cursor = entity;
+        let mut seen = HashSet::new();
+        while let Some(&next) = parent_map.get(&cursor) {
+            ctx.check(
+                seen.insert(cursor),
+                format!("cycle detected in ChildOf graph at {cursor:?}"),
+            );
+            cursor = next;
+        }
+    }
+
+    let children_lists: Vec<(Entity, Vec<Entity>)> = {
+        let mut query = world.query::<(Entity, &Children)>();
+        query
+            .iter(world)
+            .map(|(entity, children)| (entity, children.iter().collect()))
+            .collect()
+    };
+    for (parent, children) in children_lists {
+        let mut unique = HashSet::new();
+        for child in children {
+            ctx.check(
+                unique.insert(child),
+                format!("duplicate child {child:?} under parent {parent:?}"),
+            );
+            ctx.check(
+                world.get_entity(child).is_ok(),
+                format!("dangling child {child:?} in Children of {parent:?}"),
+            );
+            ctx.check(
+                world.get::<ChildOf>(child).map(ChildOf::parent) == Some(parent),
+                format!("asymmetric Children: {parent:?} lists {child:?} with different ChildOf"),
+            );
+        }
+    }
+}
+
+fn assert_pane_topology_invariants(world: &mut World, roots: &[Entity], ctx: &TraceCtx) {
+    let splits: Vec<Entity> = {
+        let mut query = world.query_filtered::<Entity, With<PaneSplit>>();
+        query.iter(world).collect()
+    };
+    for split in splits {
+        ctx.check(
+            world.get::<Pane>(split).is_some(),
+            format!("PaneSplit {split:?} missing Pane marker"),
+        );
+        let pane_children = world
+            .get::<Children>(split)
+            .map(|children| {
+                children
+                    .iter()
+                    .filter(|&child| world.get::<Pane>(child).is_some())
+                    .count()
+            })
+            .unwrap_or(0);
+        ctx.check(
+            pane_children >= 2,
+            format!("orphaned/degenerate PaneSplit {split:?} with {pane_children} pane child(ren)"),
+        );
+    }
+
+    let panes: Vec<Entity> = {
+        let mut query = world.query_filtered::<Entity, With<Pane>>();
+        query.iter(world).collect()
+    };
+    let mut hierarchy_state = SystemState::<Hierarchy>::new(world);
+    let hierarchy = hierarchy_state.get(world).unwrap();
+    for &root in roots {
+        if world.get_entity(root).is_err() {
+            continue;
+        }
+        for &pane in &panes {
+            if !hierarchy.contains(root, pane) {
+                continue;
+            }
+            let first = hierarchy.first_leaf_in(root, pane);
+            ctx.check(
+                first.is_some_and(|leaf| hierarchy.is_leaf(leaf) && hierarchy.contains(root, leaf)),
+                format!("first_leaf_in({root:?}, {pane:?}) returned invalid leaf {first:?}"),
+            );
+            if hierarchy.is_leaf(pane) {
+                for axis in [PaneSplitDirection::Row, PaneSplitDirection::Column] {
+                    for after in [false, true] {
+                        if let Some(neighbor) = hierarchy.neighbor_in(root, pane, axis, after) {
+                            ctx.check(
+                                neighbor != pane
+                                    && hierarchy.is_leaf(neighbor)
+                                    && hierarchy.contains(root, neighbor),
+                                format!("neighbor_in returned invalid {neighbor:?} for {pane:?}"),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 fn build_host_app() -> (App, Entity) {
     let mut harness = App::new(1_700_000_000_000)
@@ -45,7 +238,7 @@ fn build_host_app() -> (App, Entity) {
             RegistryPlugin,
             ManifestPlugin::new(Feature::MANIFEST),
             CommandRuntimePlugin,
-            LayoutPlugin { runtime: false },
+            LayoutPlugin,
             PanePlugin,
         ));
     harness

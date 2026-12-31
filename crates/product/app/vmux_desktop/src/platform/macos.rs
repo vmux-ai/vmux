@@ -24,9 +24,9 @@ use vmux_contract::overlay::PopupDismissRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
 use vmux_input::{PointerButtons, PointerInbox, PointerUpdated, WheelInbox};
-use vmux_layout::pane::{Pane, PaneSplit};
-use vmux_layout::window::WindowHierarchy;
 use vmux_setting::{ResolvedScheme, SystemAppearance};
+use vmux_shell::pane::{Pane, PaneSplit};
+use vmux_shell::window::WindowHierarchy;
 
 use crate::boot_status::SplashStatus;
 use crate::platform::{

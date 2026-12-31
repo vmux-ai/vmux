@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use vmux_layout::state::LayoutUiState;
+use vmux_shell::state::LayoutUiState;
 
 use crate::session::{SpacePickerModal, SpacePickerMode};
 use crate::theme::Theme;

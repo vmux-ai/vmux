@@ -12,11 +12,11 @@ categories = ["gui", "asynchronous"]
 [features]
 default = []
 records = ["bevy_ecs/serialize", "bevy_ecs/reflect_auto_register", "vmux_ecs/records"]
-contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:url", "dep:vmux_api", "dep:vmux_path", "vmux_ecs/contracts"]
+contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:url", "dep:vmux_api", "dep:vmux_path", "vmux_ecs/contracts", "vmux_layout/contracts"]
 product = ["contracts", "vmux_api/product"]
 ui = ["contracts", "vmux_ecs/ui"]
 store = ["dep:vmux_store"]
-flex = ["dep:vmux_flex"]
+flex = ["dep:vmux_flex", "vmux_layout/geometry"]
 settings = ["dep:vmux_manifest"]
 setting = ["ui", "settings"]
 workflow = ["ui", "settings", "dep:vmux_workflow", "vmux_workflow/host"]
@@ -59,6 +59,7 @@ vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
 vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, optional = true }
+vmux_layout = { version = "=0.0.35", path = "../../sdk/vmux_layout" }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", default-features = false, features = ["webview"], optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
