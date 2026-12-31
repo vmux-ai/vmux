@@ -5,14 +5,14 @@ use vmux_manifest::settings::{SettingsError, SettingsSection};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
-pub struct ShortcutSettings {
+pub struct Settings {
     pub leader: KeyComboDef,
     pub chord_timeout_ms: u64,
     pub repeat_timeout_ms: u64,
-    pub bindings: Vec<ShortcutBindingConfig>,
+    pub bindings: Vec<BindingConfig>,
 }
 
-impl Default for ShortcutSettings {
+impl Default for Settings {
     fn default() -> Self {
         Self {
             leader: KeyComboDef {
@@ -29,7 +29,7 @@ impl Default for ShortcutSettings {
     }
 }
 
-impl SettingsSection for ShortcutSettings {
+impl SettingsSection for Settings {
     const KEY: Option<&'static str> = Some("shortcuts");
 
     fn validate_update(&mut self, _path: &str) -> Result<(), SettingsError> {
@@ -37,7 +37,7 @@ impl SettingsSection for ShortcutSettings {
             .map_err(SettingsError::ValidationFailed)?
             .0;
         for entry in &self.bindings {
-            if matches!(entry.binding, ShortcutDef::Unbind) {
+            if matches!(entry.binding, BindingDef::Unbind) {
                 continue;
             }
             if ResolvedShortcut::try_from((&entry.binding, Some(&leader))).is_err() {
@@ -52,9 +52,9 @@ impl SettingsSection for ShortcutSettings {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub struct ShortcutBindingConfig {
+pub struct BindingConfig {
     pub command: String,
-    pub binding: ShortcutDef,
+    pub binding: BindingDef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
     #[serde(default)]
@@ -62,7 +62,7 @@ pub struct ShortcutBindingConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub enum ShortcutDef {
+pub enum BindingDef {
     Direct(KeyComboDef),
     Chord(KeyComboDef, KeyComboDef),
     Leader(KeyComboDef),
@@ -104,26 +104,26 @@ impl TryFrom<&KeyComboDef> for ResolvedKeyCombo {
 
 pub(crate) struct ResolvedShortcut(pub(crate) Shortcut);
 
-impl TryFrom<(&ShortcutDef, Option<&KeyCombo>)> for ResolvedShortcut {
+impl TryFrom<(&BindingDef, Option<&KeyCombo>)> for ResolvedShortcut {
     type Error = ();
 
-    fn try_from((def, leader): (&ShortcutDef, Option<&KeyCombo>)) -> Result<Self, Self::Error> {
+    fn try_from((def, leader): (&BindingDef, Option<&KeyCombo>)) -> Result<Self, Self::Error> {
         match def {
-            ShortcutDef::Direct(combo) => Ok(Self(Shortcut::Direct(
+            BindingDef::Direct(combo) => Ok(Self(Shortcut::Direct(
                 ResolvedKeyCombo::try_from(combo).map_err(|_| ())?.0,
             ))),
-            ShortcutDef::Chord(prefix, second) => Ok(Self(Shortcut::Chord(
+            BindingDef::Chord(prefix, second) => Ok(Self(Shortcut::Chord(
                 ResolvedKeyCombo::try_from(prefix).map_err(|_| ())?.0,
                 ResolvedKeyCombo::try_from(second).map_err(|_| ())?.0,
             ))),
-            ShortcutDef::Leader(second) => {
+            BindingDef::Leader(second) => {
                 let leader = leader.ok_or(())?;
                 Ok(Self(Shortcut::Chord(
                     *leader,
                     ResolvedKeyCombo::try_from(second).map_err(|_| ())?.0,
                 )))
             }
-            ShortcutDef::Unbind => Err(()),
+            BindingDef::Unbind => Err(()),
         }
     }
 }

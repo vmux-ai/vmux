@@ -79,8 +79,6 @@ crates/product/vmux_service/src/host/daemon.rs|DaemonBinary|1
 crates/product/vmux_service/src/host/daemon.rs|DaemonIdentity|1
 crates/product/vmux_service/src/storage/handoff.rs|RuntimeHandoff|1
 crates/product/vmux_setting/src/runtime.rs|SettingsPatch|1
-crates/product/vmux_shortcut/src/host/inspector.rs|ProbeEval|10
-crates/product/vmux_shortcut/src/host/projection.rs|GroupResolver|1
 crates/product/vmux_simulator/src/host.rs|ViewSelector|1
 crates/product/vmux_simulator/src/host/core_simulator.rs|CoreSimulatorKeyboardHelper|1
 crates/product/vmux_simulator/src/host/device.rs|Axe|1

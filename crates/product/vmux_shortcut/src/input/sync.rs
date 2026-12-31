@@ -11,8 +11,8 @@ use vmux_manifest::command::{
 use vmux_store::DocumentStoreSet;
 
 use super::ShortcutSyncSet;
-use crate::overrides::{ShortcutOverrideEntry, ShortcutOverridesDocument};
-use crate::settings::{ResolvedKeyCombo, ResolvedShortcut, ShortcutDef, ShortcutSettings};
+use crate::overrides::{OverrideEntry, OverridesDocument};
+use crate::settings::{BindingDef, ResolvedKeyCombo, ResolvedShortcut, Settings};
 
 pub const GLOBAL_HOTKEY_SCOPE: &str = "global";
 
@@ -133,8 +133,8 @@ impl Plugin for ShortcutSyncPlugin {
 }
 
 fn rebuild_defaults(
-    settings: Query<Ref<ShortcutSettings>>,
-    overrides: Query<Ref<ShortcutOverridesDocument>>,
+    settings: Query<Ref<Settings>>,
+    overrides: Query<Ref<OverridesDocument>>,
     definitions: Query<Ref<CommandDefinition>>,
     mut keymap: Single<&mut Keymap>,
 ) {
@@ -188,7 +188,7 @@ fn rebuild_defaults(
                 }
                 None => None,
             };
-            if matches!(entry.binding, ShortcutDef::Unbind) {
+            if matches!(entry.binding, BindingDef::Unbind) {
                 next.bindings.retain(|(source, binding)| {
                     if *source != Source::Default || binding.command != entry.command {
                         return true;
@@ -218,7 +218,7 @@ fn rebuild_defaults(
 }
 
 fn apply_overrides(
-    If(overrides): If<Single<Ref<ShortcutOverridesDocument>>>,
+    If(overrides): If<Single<Ref<OverridesDocument>>>,
     mut keymap: Single<&mut Keymap>,
 ) {
     if overrides.overrides.is_empty() {
@@ -266,7 +266,7 @@ fn apply_overrides(
             }
             true
         });
-        if let ShortcutOverrideEntry::Bound(def) = &record.entry {
+        if let OverrideEntry::Bound(def) = &record.entry {
             let Ok(ResolvedShortcut(shortcut)) = ResolvedShortcut::try_from((def, leader.as_ref()))
             else {
                 tracing::warn!(

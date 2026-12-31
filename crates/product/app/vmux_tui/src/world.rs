@@ -29,9 +29,11 @@ use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, StackBundle
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::{LayoutRestoreRequest, LayoutStartupSet};
 use vmux_profile::{Paths, ProfileBootstrapSpec, ProjectsRoot};
+use vmux_project::ProjectPlugin;
 use vmux_project::filesystem::FilesystemPlugin;
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{Settings, SettingsLoadSet, SystemAppearance};
+use vmux_shortcut::ShortcutPlugin;
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
 use vmux_space::{
     GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord, Spaces,
@@ -123,7 +125,7 @@ impl Plugin for TuiRuntimePlugin {
                 vmux_layout::LayoutPlugin::default(),
                 vmux_space::SpacePlugin,
             ),
-            (vmux_shortcut::ShortcutPlugin, vmux_project::ProjectPlugin),
+            (ShortcutPlugin::default(), ProjectPlugin),
             ServiceBridgePlugin {
                 prefer_daemon: self.prefer_daemon,
             },

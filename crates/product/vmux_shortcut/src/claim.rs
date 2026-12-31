@@ -1,20 +1,28 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
-use vmux_cef::prelude::WebviewSource;
 use vmux_ecs::page::HostsPage;
-use vmux_ecs::{UiEvent, UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{PageMetadata, UiEvent, UiState, UiStatePlugin, UiStateWrite};
 use vmux_manifest::command::{KeyContext, Keymap};
+
+use crate::ShortcutSyncSet;
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct KeyContextUpdate {
+    pub target: Entity,
+    pub keys: Vec<String>,
+}
 
 pub(crate) struct ClaimPlugin;
 
 impl Plugin for ClaimPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiStatePlugin::<KeyClaimsUiState>::default())
+            .add_message::<KeyContextUpdate>()
             .add_observer(receive)
             .add_systems(
                 Update,
-                (spawn, publish.after(crate::ShortcutSyncSet)).chain(),
+                (spawn, apply_updates, publish.after(ShortcutSyncSet)).chain(),
             );
     }
 }
@@ -23,7 +31,7 @@ fn spawn(
     pages: Populated<
         Entity,
         (
-            Or<(With<WebviewSource>, With<HostsPage>)>,
+            Or<(With<PageMetadata>, With<HostsPage>)>,
             Without<KeyContext>,
         ),
     >,
@@ -37,28 +45,36 @@ fn spawn(
     }
 }
 
-fn receive(
-    trigger: On<UiEvent<KeyContextRequest>>,
+fn receive(trigger: On<UiEvent<KeyContextRequest>>, mut updates: MessageWriter<KeyContextUpdate>) {
+    updates.write(KeyContextUpdate {
+        target: trigger.event_target(),
+        keys: trigger.payload.keys.clone(),
+    });
+}
+
+fn apply_updates(
+    mut updates: PopulatedMessageReader<KeyContextUpdate>,
     mut contexts: Query<&mut KeyContext>,
     mut commands: Commands,
 ) {
-    let target = trigger.event_target();
-    let next = trigger.payload.keys.iter().cloned().collect::<KeyContext>();
-    match contexts.get_mut(target) {
-        Ok(mut current) => {
-            current.set_if_neq(next);
-        }
-        Err(_) => {
-            commands
-                .entity(target)
-                .insert((next, UiState::<KeyClaimsUiState>::default()));
+    for update in updates.read() {
+        let next = update.keys.iter().cloned().collect::<KeyContext>();
+        match contexts.get_mut(update.target) {
+            Ok(mut current) => {
+                current.set_if_neq(next);
+            }
+            Err(_) => {
+                commands
+                    .entity(update.target)
+                    .insert((next, UiState::<KeyClaimsUiState>::default()));
+            }
         }
     }
 }
 
 fn publish(
     If(keymap): If<Single<Ref<Keymap>>>,
-    contexts: Populated<(Entity, Ref<KeyContext>), Or<(With<WebviewSource>, With<HostsPage>)>>,
+    contexts: Populated<(Entity, Ref<KeyContext>), With<UiState<KeyClaimsUiState>>>,
     mut commands: Commands,
 ) {
     for (entity, context) in contexts.iter() {
@@ -75,10 +91,13 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_app::TaskPoolPlugin;
     use bevy_input::keyboard::KeyCode;
     use rkyv::rancor;
-    use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
-    use vmux_cef::prelude::Browsers;
+    use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
+    use vmux_ecs::{
+        UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady, UiPageReady,
+    };
     use vmux_manifest::command::{Binding, KeyCombo, Modifiers, Shortcut, Source, When};
 
     #[derive(Resource, Default)]
@@ -100,7 +119,7 @@ mod tests {
         }
 
         fn record(
-            trigger: On<vmux_ecs::UiEmitEvent>,
+            trigger: On<UiEmitEvent>,
             mut pushed: ResMut<Self>,
             mut rejected: ResMut<Rejected>,
         ) {
@@ -169,53 +188,43 @@ mod tests {
             );
 
             let mut app = App::new();
-            app.add_plugins(bevy_app::TaskPoolPlugin::default())
+            app.add_plugins(TaskPoolPlugin::default())
                 .add_plugins(ClaimPlugin)
                 .init_resource::<Pushed>()
                 .init_resource::<Rejected>()
                 .add_observer(Pushed::record);
             app.world_mut().spawn((
                 keymap,
-                vmux_api::UiEventPermissions {
+                UiEventPermissions {
                     url: "about:blank",
                     owns_subtree: false,
                     permissions: &[KeyClaimsUiState::PERMISSION],
                 },
             ));
-            app.insert_non_send(Browsers::default());
             app
         }
 
         fn identity() -> impl Bundle {
             (
-                vmux_ecs::PageMetadata {
+                PageMetadata {
                     url: "about:blank".to_string(),
                     ..Default::default()
                 },
-                vmux_ecs::UiIpcGeneration(1),
-                vmux_ecs::UiIpcNavigationRevision(1),
-                vmux_ecs::UiIpcEpoch(1),
-                vmux_ecs::UiIpcReady,
+                UiIpcGeneration(1),
+                UiIpcNavigationRevision(1),
+                UiIpcEpoch(1),
+                UiIpcReady,
             )
         }
 
         fn page(app: &mut App) -> Entity {
-            let entity = app
-                .world_mut()
-                .spawn((WebviewSource::from("about:blank"), Self::identity()))
-                .id();
-            app.world_mut()
-                .non_send_mut::<Browsers>()
-                .set_externally_hosted(entity);
+            let entity = app.world_mut().spawn(Self::identity()).id();
             app.update();
             entity
         }
 
         fn hosted_page(app: &mut App) -> Entity {
             let entity = app.world_mut().spawn((HostsPage, Self::identity())).id();
-            app.world_mut()
-                .non_send_mut::<Browsers>()
-                .set_externally_hosted(entity);
             app.update();
             entity
         }
@@ -252,12 +261,16 @@ mod tests {
     }
 
     #[test]
-    fn a_page_with_no_webview_is_claimed_for_like_any_other() {
+    fn headless_context_update_message_pushes_claims() {
         let mut app = Seam::app();
         let page = Seam::hosted_page(&mut app);
         let before = Pushed::codes(app.world(), page).len();
 
-        Seam::publish(&mut app, page, &["chat", "chat.selector"]);
+        app.world_mut().write_message(KeyContextUpdate {
+            target: page,
+            keys: vec!["chat".to_string(), "chat.selector".to_string()],
+        });
+        app.update();
 
         assert_eq!(
             Pushed::codes(app.world(), page).split_off(before),
@@ -272,7 +285,7 @@ mod tests {
         Seam::publish(&mut app, page, &["chat", "chat.selector"]);
         let before = Pushed::codes(app.world(), page).len();
 
-        app.world_mut().trigger(vmux_ecs::UiPageReady { page });
+        app.world_mut().trigger(UiPageReady { page });
         app.update();
 
         assert_eq!(

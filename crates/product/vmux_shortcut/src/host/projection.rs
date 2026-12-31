@@ -10,35 +10,32 @@ use vmux_manifest::command::{
 };
 
 use super::RebindCapture;
-use super::inspector::{ProbeEval, ProbeMatch, ProbeSequence};
-use crate::overrides::ShortcutOverridesDocument;
-use crate::{
-    ShortcutBinding, ShortcutConflict, ShortcutEntry, ShortcutGroup, ShortcutProbeStatus,
-    ShortcutStroke, ShortcutUiState,
-};
+use super::inspector::{ProbeAccepts, ProbeMatch, ProbeSequence, SequenceMatches};
+use crate::overrides::OverridesDocument;
+use crate::{BindingView, CatalogSnapshot, Conflict, Entry, Group, ProbeStatus, Stroke};
 
 pub(super) struct ProjectedCatalog {
-    pub(super) groups: Vec<ShortcutGroup>,
-    pub(super) conflicts: Vec<ShortcutConflict>,
+    pub(super) groups: Vec<Group>,
+    pub(super) conflicts: Vec<Conflict>,
     pub(super) customized_count: u32,
 }
 
 struct CatalogConflicts {
-    all: Vec<ShortcutConflict>,
-    by_command: HashMap<String, Vec<ShortcutConflict>>,
+    all: Vec<Conflict>,
+    by_command: HashMap<String, Vec<Conflict>>,
 }
 
 impl From<&Keymap> for CatalogConflicts {
     fn from(keymap: &Keymap) -> Self {
         let mut unique_all = BTreeSet::new();
-        let mut by_command: HashMap<String, Vec<ShortcutConflict>> = HashMap::new();
+        let mut by_command: HashMap<String, Vec<Conflict>> = HashMap::new();
         for conflict in keymap.conflicts() {
             unique_all.insert((
                 conflict.command_id.clone(),
                 conflict.chord.clone(),
                 conflict.scope.clone(),
             ));
-            let entry = ShortcutConflict {
+            let entry = Conflict {
                 command_id: conflict.conflicting_command_id,
                 chord: conflict.chord,
                 scope: conflict.scope,
@@ -50,7 +47,7 @@ impl From<&Keymap> for CatalogConflicts {
         }
         let all = unique_all
             .into_iter()
-            .map(|(command_id, chord, scope)| ShortcutConflict {
+            .map(|(command_id, chord, scope)| Conflict {
                 command_id,
                 chord,
                 scope,
@@ -65,7 +62,7 @@ impl
         &Keymap,
         &[Ref<'_, CommandDefinition>],
         &Locale,
-        Option<&ShortcutOverridesDocument>,
+        Option<&OverridesDocument>,
         &KeyContext,
     )> for ProjectedCatalog
 {
@@ -74,7 +71,7 @@ impl
             &Keymap,
             &[Ref<'_, CommandDefinition>],
             &Locale,
-            Option<&ShortcutOverridesDocument>,
+            Option<&OverridesDocument>,
             &KeyContext,
         ),
     ) -> Self {
@@ -99,7 +96,7 @@ impl
             .flat_map(|doc| doc.overrides.iter().map(|r| r.command_id.clone()))
             .collect();
         let mut catalog_conflicts = CatalogConflicts::from(keymap);
-        let mut grouped: BTreeMap<String, BTreeMap<(String, String), Vec<ShortcutBinding>>> =
+        let mut grouped: BTreeMap<String, BTreeMap<(String, String), Vec<BindingView>>> =
             BTreeMap::new();
         let view = keymap.in_context(context);
         let general = locale.translate("shortcuts-general");
@@ -116,7 +113,7 @@ impl
                 .or_default()
                 .entry((name, binding.command.clone()))
                 .or_default();
-            let mut shortcut = ShortcutBinding::from(&binding.shortcut);
+            let mut shortcut = BindingView::from(&binding.shortcut);
             shortcut.resolves = view.resolves(&binding.shortcut, &binding.command);
             if let Some(when) = binding.when.as_ref() {
                 shortcut.contexts.push(when.to_string());
@@ -156,7 +153,7 @@ impl
                 let is_customized = customized.contains(&id);
                 let default_chord = default_chords.get(&id).cloned();
                 let conflicts = catalog_conflicts.by_command.remove(&id).unwrap_or_default();
-                entries.push(ShortcutEntry {
+                entries.push(Entry {
                     id,
                     name: entry_name,
                     shortcuts,
@@ -165,7 +162,7 @@ impl
                     conflicts,
                 });
             }
-            groups.push(ShortcutGroup { name, entries });
+            groups.push(Group { name, entries });
         }
         Self {
             groups,
@@ -175,83 +172,28 @@ impl
     }
 }
 
-pub(super) struct GroupResolver<'a>(pub(super) &'a [ShortcutGroup]);
+struct ResolvedProbeStatus(ProbeStatus);
 
-impl GroupResolver<'_> {
-    pub(super) fn resolve(
-        &self,
-        sequence: &[ShortcutStroke],
-    ) -> Option<(Vec<ShortcutStroke>, ProbeMatch)> {
-        for group in self.0 {
-            for entry in &group.entries {
-                for shortcut in &entry.shortcuts {
-                    if shortcut.resolves
-                        && shortcut.strokes.len() > sequence.len()
-                        && ProbeEval(&shortcut.strokes).starts_with(sequence)
-                    {
-                        return Some((
-                            shortcut.strokes[..sequence.len()].to_vec(),
-                            ProbeMatch::Pending,
-                        ));
-                    }
-                }
-            }
-        }
-        for group in self.0 {
-            for entry in &group.entries {
-                for shortcut in &entry.shortcuts {
-                    if shortcut.resolves && ProbeEval(&shortcut.strokes).matches(sequence) {
-                        return Some((shortcut.strokes.clone(), ProbeMatch::Direct));
-                    }
-                }
-            }
-        }
-        for group in self.0 {
-            for entry in &group.entries {
-                for shortcut in &entry.shortcuts {
-                    if shortcut.strokes.len() > sequence.len()
-                        && ProbeEval(&shortcut.strokes).starts_with(sequence)
-                    {
-                        return Some((
-                            shortcut.strokes[..sequence.len()].to_vec(),
-                            ProbeMatch::PendingContextual,
-                        ));
-                    }
-                }
-            }
-        }
-        for group in self.0 {
-            for entry in &group.entries {
-                for shortcut in &entry.shortcuts {
-                    if ProbeEval(&shortcut.strokes).matches(sequence) {
-                        return Some((shortcut.strokes.clone(), ProbeMatch::Contextual));
-                    }
-                }
-            }
-        }
-        None
-    }
-}
-
-struct ResolvedProbeStatus(ShortcutProbeStatus);
-
-impl From<(&[ShortcutGroup], &ProbeSequence, ProbeMatch)> for ResolvedProbeStatus {
-    fn from((groups, sequence, phase): (&[ShortcutGroup], &ProbeSequence, ProbeMatch)) -> Self {
+impl From<(&[Group], &ProbeSequence, ProbeMatch)> for ResolvedProbeStatus {
+    fn from((groups, sequence, phase): (&[Group], &ProbeSequence, ProbeMatch)) -> Self {
         if sequence.0.is_empty() {
-            return Self(ShortcutProbeStatus::Idle);
+            return Self(ProbeStatus::Idle);
         }
         if phase == ProbeMatch::Missed {
-            return Self(ShortcutProbeStatus::Miss);
+            return Self(ProbeStatus::Miss);
         }
-        if ProbeEval::is_pending(phase) {
-            return Self(ShortcutProbeStatus::Pending);
+        if matches!(phase, ProbeMatch::Pending | ProbeMatch::PendingContextual) {
+            return Self(ProbeStatus::Pending);
         }
-        if ProbeEval::is_contextual(phase) {
+        if matches!(
+            phase,
+            ProbeMatch::PendingContextual | ProbeMatch::Contextual
+        ) {
             let mut labels = Vec::new();
             for group in groups {
                 for entry in &group.entries {
                     for shortcut in &entry.shortcuts {
-                        if !ProbeEval(&shortcut.strokes).matches(&sequence.0) {
+                        if !bool::from(SequenceMatches(&shortcut.strokes, &sequence.0)) {
                             continue;
                         }
                         let contexts = shortcut.contexts.join(" / ");
@@ -266,14 +208,14 @@ impl From<(&[ShortcutGroup], &ProbeSequence, ProbeMatch)> for ResolvedProbeStatu
                     }
                 }
             }
-            return Self(ShortcutProbeStatus::Contextual(labels));
+            return Self(ProbeStatus::Contextual(labels));
         }
         let mut names = Vec::new();
         for group in groups {
             for entry in &group.entries {
                 for shortcut in &entry.shortcuts {
                     if shortcut.resolves
-                        && ProbeEval(&shortcut.strokes).matches(&sequence.0)
+                        && bool::from(SequenceMatches(&shortcut.strokes, &sequence.0))
                         && !names.contains(&entry.name)
                     {
                         names.push(entry.name.clone());
@@ -281,7 +223,7 @@ impl From<(&[ShortcutGroup], &ProbeSequence, ProbeMatch)> for ResolvedProbeStatu
                 }
             }
         }
-        Self(ShortcutProbeStatus::Match(names))
+        Self(ProbeStatus::Match(names))
     }
 }
 
@@ -292,7 +234,7 @@ impl
         ProbeMatch,
         CollectionView,
         &RebindCapture,
-    )> for ShortcutUiState
+    )> for CatalogSnapshot
 {
     fn from(
         (catalog, sequence, phase, collection_view, recording): (
@@ -304,7 +246,6 @@ impl
         ),
     ) -> Self {
         let active = !sequence.0.is_empty();
-        let eval = ProbeEval(&sequence.0);
         let mut shortcut_count = 0u32;
         let mut groups = Vec::new();
         for group in &catalog.groups {
@@ -315,25 +256,26 @@ impl
                     && !entry
                         .shortcuts
                         .iter()
-                        .any(|shortcut| eval.accepts(phase, shortcut))
+                        .any(|shortcut| bool::from(ProbeAccepts(&sequence.0, phase, shortcut)))
                 {
                     continue;
                 }
                 let mut entry = entry.clone();
                 for shortcut in &mut entry.shortcuts {
-                    shortcut.emphasized = active && eval.accepts(phase, shortcut);
+                    shortcut.emphasized =
+                        active && bool::from(ProbeAccepts(&sequence.0, phase, shortcut));
                 }
                 entries.push(entry);
             }
             if !entries.is_empty() {
-                groups.push(ShortcutGroup {
+                groups.push(Group {
                     name: group.name.clone(),
                     entries,
                 });
             }
         }
         let status = ResolvedProbeStatus::from((catalog.groups.as_slice(), sequence, phase)).0;
-        ShortcutUiState {
+        CatalogSnapshot {
             groups,
             probe_sequence: sequence.0.clone(),
             probe_status: status,
@@ -346,12 +288,12 @@ impl
     }
 }
 
-impl From<&Shortcut> for ShortcutBinding {
+impl From<&Shortcut> for BindingView {
     fn from(shortcut: &Shortcut) -> Self {
         let strokes = match shortcut {
-            Shortcut::Direct(combo) => vec![ShortcutStroke::from(combo)],
+            Shortcut::Direct(combo) => vec![Stroke::from(combo)],
             Shortcut::Chord(prefix, second) => {
-                vec![ShortcutStroke::from(prefix), ShortcutStroke::from(second)]
+                vec![Stroke::from(prefix), Stroke::from(second)]
             }
         };
         Self {
@@ -364,7 +306,7 @@ impl From<&Shortcut> for ShortcutBinding {
     }
 }
 
-impl From<&KeyCombo> for ShortcutStroke {
+impl From<&KeyCombo> for Stroke {
     fn from(combo: &KeyCombo) -> Self {
         Self {
             code: format!("{:?}", combo.key),
@@ -377,7 +319,7 @@ impl From<&KeyCombo> for ShortcutStroke {
     }
 }
 
-impl From<&NativeKeyInput> for ShortcutStroke {
+impl From<&NativeKeyInput> for Stroke {
     fn from(input: &NativeKeyInput) -> Self {
         let modifiers = Modifiers {
             ctrl: input.modifiers.ctrl,

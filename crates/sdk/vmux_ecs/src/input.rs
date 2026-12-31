@@ -1,5 +1,6 @@
 use crate::channel::wire::KeyModifiers;
-use bevy_ecs::prelude::{Component, Entity, Message};
+pub use crate::component::{BypassKeymap, CommandCaller};
+use bevy_ecs::prelude::{Component, Entity, Message, SystemSet};
 use bevy_input::keyboard::KeyCode;
 use bevy_input::mouse::MouseButton;
 use bevy_math::Vec2;
@@ -26,11 +27,19 @@ pub struct PassesNativeKey;
 #[derive(Component)]
 pub struct NativeKeyCapture;
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BypassKeymap;
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct KeyCaptureSet;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CommandCaller;
+pub struct CaptureFocus {
+    pub focused: bool,
+    pub released: bool,
+}
+
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CloseViewRequest {
+    pub target: Entity,
+}
 
 #[derive(Message, Clone, Debug)]
 pub struct NativeKeyInput {

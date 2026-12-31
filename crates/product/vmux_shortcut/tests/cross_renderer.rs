@@ -1,25 +1,21 @@
-#![cfg(feature = "host")]
+#![cfg(all(feature = "host", feature = "ui"))]
+#![allow(non_snake_case)]
 
 use std::cell::RefCell;
 use std::future::Future;
 use std::pin::pin;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Waker};
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use dioxus::core::VirtualDom;
-use rkyv::rancor::Error as RkyvError;
-use vmux_api::{BinEvent, UiState, UiStateFrame};
-use vmux_ecs::{
-    CollectionView, PagePresented, UiEvent, UiIpcEventPlugin, UiStatePlugin, UiStateWrite,
-    UiSurface,
-};
+use dioxus::prelude::*;
+use vmux_ecs::{CollectionView, PagePresented, UiSurface};
 use vmux_shortcut::ui::Page;
 use vmux_shortcut::{
-    ResetAllShortcutsRequest, ShortcutBinding, ShortcutEntry, ShortcutGroup,
-    ShortcutProbePressRequest, ShortcutProbeStatus, ShortcutRebindTargetRequest, ShortcutStroke,
-    ShortcutUiState,
+    BindingView, CatalogSnapshot, Entry, Group, ProbeStatus, RebindTarget, Stroke,
 };
 use vmux_ui::hooks::UiStateSnapshots;
 use vmux_ui::i18n::{Locale, translate};
@@ -29,16 +25,16 @@ use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 use vmux_ui::tui::prelude::*;
 use vmux_ui::tui::{CellGrid, EncodedAnsiFrame, Palette, TuiSession, TuiTerminalInput};
 
-fn sample_shortcut_state() -> ShortcutUiState {
-    ShortcutUiState {
-        groups: vec![ShortcutGroup {
+fn sample_shortcut_state() -> CatalogSnapshot {
+    CatalogSnapshot {
+        groups: vec![Group {
             name: "Navigation".to_string(),
-            entries: vec![ShortcutEntry {
+            entries: vec![Entry {
                 id: "nav.command_palette".to_string(),
                 name: "Open Command Palette".to_string(),
-                shortcuts: vec![ShortcutBinding {
+                shortcuts: vec![BindingView {
                     label: "⌘K".to_string(),
-                    strokes: vec![ShortcutStroke {
+                    strokes: vec![Stroke {
                         label: "K".to_string(),
                         code: "KeyK".to_string(),
                         ctrl: false,
@@ -59,13 +55,61 @@ fn sample_shortcut_state() -> ShortcutUiState {
         customized_count: 1,
         conflicts: Vec::new(),
         probe_sequence: Vec::new(),
-        probe_status: ShortcutProbeStatus::Idle,
+        probe_status: ProbeStatus::Idle,
         collection_view: CollectionView::List,
         recording_target: None,
     }
 }
 
-fn render_html_with_state(state: ShortcutUiState) -> String {
+#[derive(Default)]
+struct RecordedShortcutCallbacks {
+    reset_all: usize,
+    rebind_targets: Vec<Option<String>>,
+    probed_codes: Vec<String>,
+}
+
+static CALLBACK_LOG: Mutex<Option<Arc<Mutex<RecordedShortcutCallbacks>>>> = Mutex::new(None);
+
+#[component]
+fn TestShortcutPage() -> Element {
+    let log = CALLBACK_LOG
+        .lock()
+        .expect("lock callback log")
+        .clone()
+        .expect("callback log initialized");
+    let reset_log = Arc::clone(&log);
+    let target_log = Arc::clone(&log);
+    let probe_log = Arc::clone(&log);
+    rsx! {
+        Page {
+            state: sample_shortcut_state(),
+            on_probe_press: move |stroke: Stroke| {
+                probe_log
+                    .lock()
+                    .expect("lock log")
+                    .probed_codes
+                    .push(stroke.code);
+            },
+            on_probe_clear: move |()| {},
+            on_collection_view: move |_view: CollectionView| {},
+            on_rebind: move |_payload: (String, Vec<Stroke>, Option<String>)| {},
+            on_clear: move |_payload: (String, Option<String>)| {},
+            on_reset: move |_payload: (String, Option<String>)| {},
+            on_reset_all: move |()| {
+                reset_log.lock().expect("lock log").reset_all += 1;
+            },
+            on_rebind_target: move |target: Option<RebindTarget>| {
+                target_log
+                    .lock()
+                    .expect("lock log")
+                    .rebind_targets
+                    .push(target.map(|item| item.command_id));
+            },
+        }
+    }
+}
+
+fn render_html() -> String {
     let listeners: Rc<RefCell<Vec<(String, BytesListener)>>> = Rc::new(RefCell::new(Vec::new()));
     let listen_store = Rc::clone(&listeners);
     let host = HostBinding::new(PageHost {
@@ -76,24 +120,12 @@ fn render_html_with_state(state: ShortcutUiState) -> String {
         ..PageHost::default()
     });
     let mut dom = VirtualDom::from(PageMountConfig {
-        component: Page,
+        component: TestShortcutPage,
         renderer: Renderer::Html,
         snapshots: UiStateSnapshots::default(),
         host: Some(host),
     });
     dom.rebuild_to_vec();
-    let mut context = Context::from_waker(Waker::noop());
-    let _ = pin!(dom.wait_for_work()).poll(&mut context);
-    dom.render_immediate_to_vec();
-
-    let frame =
-        UiStateFrame::<ShortcutUiState, <ShortcutUiState as UiState>::Update>::Snapshot(state);
-    let bytes = rkyv::to_bytes::<RkyvError>(&frame).expect("serialize shortcut state");
-    for (id, listener) in listeners.borrow_mut().iter_mut() {
-        if id == ShortcutUiState::id() {
-            listener(&bytes);
-        }
-    }
     for _ in 0..4 {
         let mut ctx = Context::from_waker(Waker::noop());
         let _ = pin!(dom.wait_for_work()).poll(&mut ctx);
@@ -121,18 +153,13 @@ fn find_text_cell(app: &mut App, needle: &str) -> (u16, u16) {
     panic!("failed to locate {needle:?} in grid:\n{text}");
 }
 
-#[derive(Resource, Default)]
-struct RecordedShortcutEvents {
-    reset_all: usize,
-    rebind_targets: Vec<Option<String>>,
-    probed_codes: Vec<String>,
-}
-
 #[test]
 fn single_shortcut_page_renders_html_dom_and_interactive_ansi_tui_grid() {
     Locale::from("en-US").make_current();
+    let log = Arc::new(Mutex::new(RecordedShortcutCallbacks::default()));
+    *CALLBACK_LOG.lock().expect("lock callback log") = Some(Arc::clone(&log));
 
-    let html = render_html_with_state(sample_shortcut_state());
+    let html = render_html();
     assert!(html.contains("Navigation"), "{html}");
     assert!(html.contains("Open Command Palette"), "{html}");
     assert!(html.contains("<kbd"), "{html}");
@@ -140,74 +167,18 @@ fn single_shortcut_page_renders_html_dom_and_interactive_ansi_tui_grid() {
     assert!(html.contains(&translate("shortcuts-reset-all")), "{html}");
 
     let mut app = App::new();
-    app.init_resource::<RecordedShortcutEvents>();
-    app.add_plugins((
-        TuiPlugin::headless(110, 28).with_palette(Palette::default()),
-        UiStatePlugin::<ShortcutUiState>::default(),
-        UiIpcEventPlugin::<(
-            ResetAllShortcutsRequest,
-            ShortcutRebindTargetRequest,
-            ShortcutProbePressRequest,
-        )>::default(),
+    app.add_plugins(TuiPlugin::headless(110, 28).with_palette(Palette::default()));
+
+    app.world_mut().spawn((
+        UiSurface::new("about:shortcuts", "Shortcuts", &[]),
+        PageMount {
+            renderer: Renderer::Tui,
+            mounted: false,
+        },
+        PageMountTarget(TestShortcutPage as PageComponent),
+        PagePresented,
     ));
-    app.add_observer(
-        |_trigger: On<UiEvent<ResetAllShortcutsRequest>>,
-         mut log: ResMut<RecordedShortcutEvents>| {
-            log.reset_all += 1;
-        },
-    )
-    .add_observer(
-        |trigger: On<UiEvent<ShortcutRebindTargetRequest>>,
-         mut log: ResMut<RecordedShortcutEvents>| {
-            log.rebind_targets.push(
-                trigger
-                    .event()
-                    .payload
-                    .target
-                    .as_ref()
-                    .map(|target| target.command_id.clone()),
-            );
-        },
-    )
-    .add_observer(
-        |trigger: On<UiEvent<ShortcutProbePressRequest>>,
-         mut log: ResMut<RecordedShortcutEvents>| {
-            log.probed_codes
-                .push(trigger.event().payload.stroke.code.clone());
-        },
-    );
 
-    let page = app
-        .world_mut()
-        .spawn((
-            UiSurface::new(
-                "vmux://shortcuts/",
-                "Shortcuts",
-                &[
-                    ShortcutUiState::PERMISSION,
-                    ResetAllShortcutsRequest::PERMISSION,
-                    ShortcutRebindTargetRequest::PERMISSION,
-                    ShortcutProbePressRequest::PERMISSION,
-                ],
-            ),
-            PageMount {
-                renderer: Renderer::Tui,
-                mounted: false,
-            },
-            PageMountTarget(Page as PageComponent),
-            PagePresented,
-            vmux_ecs::UiState::<ShortcutUiState>::default(),
-        ))
-        .id();
-
-    app.update();
-    app.update();
-
-    app.world_mut()
-        .trigger(UiStateWrite::<ShortcutUiState>::from_event(
-            page,
-            &sample_shortcut_state(),
-        ));
     app.update();
     app.update();
 
@@ -243,10 +214,7 @@ fn single_shortcut_page_renders_html_dom_and_interactive_ansi_tui_grid() {
         }));
     app.update();
     app.update();
-    assert_eq!(
-        app.world().resource::<RecordedShortcutEvents>().reset_all,
-        1
-    );
+    assert_eq!(log.lock().expect("lock log").reset_all, 1);
 
     let (rebind_col, rebind_row) = find_text_cell(&mut app, &translate("shortcuts-rebind"));
     app.world_mut()
@@ -259,9 +227,7 @@ fn single_shortcut_page_renders_html_dom_and_interactive_ansi_tui_grid() {
     app.update();
     app.update();
     assert_eq!(
-        app.world()
-            .resource::<RecordedShortcutEvents>()
-            .rebind_targets,
+        log.lock().expect("lock log").rebind_targets,
         vec![Some("nav.command_palette".to_string())]
     );
 
@@ -272,9 +238,7 @@ fn single_shortcut_page_renders_html_dom_and_interactive_ansi_tui_grid() {
     app.update();
     app.update();
     assert_eq!(
-        app.world()
-            .resource::<RecordedShortcutEvents>()
-            .probed_codes,
+        log.lock().expect("lock log").probed_codes,
         vec!["KeyG".to_string()]
     );
 }

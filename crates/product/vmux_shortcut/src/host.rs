@@ -1,33 +1,22 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use inspector::{ProbeExpireSet, ProbeMatch, ProbePendingAt, ProbeSequence, ShortcutProbePlugin};
-use intercept::{CloseArm, ShortcutCapture, ShortcutInterceptPlugin};
+use intercept::{CloseArm, ShortcutInterceptPlugin};
 use projection::ProjectedCatalog;
-use vmux_contract::PageOpenTask;
-use vmux_contract::layout::space::{Space, SpaceHierarchy};
-use vmux_contract::layout::stack::CloseStackRequest;
-use vmux_contract::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::input::NativeKeyInput;
-use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::{
-    CollectionView, PageOpenSet, UiEvent, UiIpcEventPlugin, UiPageReady, UiState, UiStatePlugin,
-    UiStateWrite,
-};
+use vmux_ecs::{CollectionView, UiIpcSet};
 use vmux_i18n::Locale;
-use vmux_manifest::command::{
-    CommandBindingPlugin, CommandDefinition, CommandDispatch, KeyContext, Keymap, ResolvedLocale,
-};
+use vmux_manifest::command::{CommandDefinition, KeyContext, Keymap, ResolvedLocale};
 use vmux_manifest::manifest::ManifestPlugin;
 
-use crate::overrides::ShortcutOverridesDocument;
-use crate::{
-    RebindShortcutRequest, ResetAllShortcutsRequest, ShortcutCollectionViewRequest,
-    ShortcutProbeClearRequest, ShortcutProbePressRequest, ShortcutRebindTarget,
-    ShortcutRebindTargetRequest, ShortcutUiState,
-};
+use crate::claim::ClaimPlugin;
+use crate::input::ShortcutInputPlugin;
+use crate::overrides::{OverridesDocument, RebindRequest, ResetAllRequest};
+use crate::{CatalogSnapshot, Feature, RebindTarget, ShortcutSyncSet};
 
+pub use inspector::{ProbeClearRequest, ProbePressRequest};
 pub use intercept::ShortcutCaptureSet;
-use projection::GroupResolver;
+pub use vmux_ecs::input::{CaptureFocus, CloseViewRequest};
 
 mod inspector;
 mod intercept;
@@ -35,62 +24,81 @@ mod projection;
 #[cfg(test)]
 mod tests;
 
-#[vmux_page::page]
-pub struct ShortcutPlugin;
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ShortcutProjectSet;
+
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CollectionViewRequest {
+    pub target: Entity,
+    pub view: CollectionView,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct RebindTargetRequest {
+    pub view: Entity,
+    pub target: Option<RebindTarget>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShortcutPlugin {
+    pub claims: bool,
+    pub persist_overrides: bool,
+}
+
+impl Default for ShortcutPlugin {
+    fn default() -> Self {
+        Self {
+            claims: true,
+            persist_overrides: true,
+        }
+    }
+}
 
 impl Plugin for ShortcutPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
-        #[cfg(feature = "ui")]
-        app.add_plugins(crate::ui::ShortcutPage::plugin());
+        app.add_plugins(ManifestPlugin::new(Feature::MANIFEST));
+        if self.claims {
+            app.add_plugins(ClaimPlugin);
+        }
         app.add_plugins((
-            crate::claim::ClaimPlugin,
-            crate::input::ShortcutInputPlugin,
+            ShortcutInputPlugin {
+                persist_overrides: self.persist_overrides,
+            },
             ShortcutProbePlugin,
             ShortcutInterceptPlugin,
-            CommandBindingPlugin {
-                registrations: &[OpenShortcutsBinding::COMMAND_BINDING],
-            },
-            HostedUiPlugin::<Shortcuts>::new(Self::manifest()),
-            UiIpcEventPlugin::<(
-                ShortcutProbePressRequest,
-                ShortcutProbeClearRequest,
-                ShortcutCollectionViewRequest,
-                ShortcutRebindTargetRequest,
-            )>::default(),
-            UiStatePlugin::<ShortcutUiState>::default(),
         ))
-        .add_message::<OpenRequest>()
         .add_message::<NativeKeyInput>()
-        .add_message::<CloseStackRequest>()
-        .add_observer(issue_open_shortcuts)
-        .add_observer(sync_ready)
-        .add_observer(collection_view)
-        .add_observer(set_rebind_target)
-        .add_observer(clear_rebind_on_commit)
-        .add_observer(clear_rebind_on_reset_all)
+        .add_message::<CollectionViewRequest>()
+        .add_message::<RebindTargetRequest>()
         .add_systems(
             Update,
-            normalize_alias
-                .after(PageOpenSet::ResolveTarget)
-                .before(PageOpenSet::HandleKnownPages),
+            (
+                apply_collection_view,
+                apply_rebind_target,
+                clear_rebind_on_commit,
+                clear_rebind_on_reset_all,
+            )
+                .chain()
+                .after(UiIpcSet::Dispatch)
+                .before(ShortcutProjectSet),
         )
         .add_systems(
             Update,
-            publish_state
-                .after(crate::ShortcutSyncSet)
+            project_catalog
+                .in_set(ShortcutProjectSet)
+                .after(ShortcutSyncSet)
                 .after(ProbeExpireSet),
         );
     }
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct RebindCapture(pub(super) Option<ShortcutRebindTarget>);
+pub(super) struct RebindCapture(pub(super) Option<RebindTarget>);
 
 #[derive(Component, Default)]
-#[require(UiState<ShortcutUiState>)]
 #[require(
-    ShortcutCapture,
+    CatalogSnapshot,
+    CaptureFocus,
     ProbeSequence,
     ProbeMatch,
     ProbePendingAt,
@@ -98,89 +106,65 @@ pub(super) struct RebindCapture(pub(super) Option<ShortcutRebindTarget>);
     CollectionView,
     RebindCapture
 )]
-struct Shortcuts;
+pub struct CatalogView;
 
-#[vmux_manifest::command::command]
-struct OpenShortcutsBinding;
-
-fn issue_open_shortcuts(
-    trigger: On<CommandDispatch>,
-    registered: Query<(), With<OpenShortcutsBinding>>,
-    mut requests: MessageWriter<OpenRequest>,
+fn apply_collection_view(
+    mut requests: PopulatedMessageReader<CollectionViewRequest>,
+    mut views: Query<&mut CollectionView, With<CatalogView>>,
 ) {
-    if registered.contains(trigger.event().command) {
-        requests.write(OpenRequest {
-            url: Some(ShortcutPlugin::url().to_string()),
-            policy: OpenPolicy::FocusReusable,
-        });
+    for request in requests.read() {
+        if let Ok(mut current) = views.get_mut(request.target) {
+            current.set_if_neq(request.view);
+        }
     }
 }
 
-fn sync_ready(
-    trigger: On<UiPageReady>,
-    mut views: Query<(&mut Shortcuts, &mut CollectionView)>,
-    hierarchy: SpaceHierarchy,
-    spaces: Query<&CollectionView, (With<Space>, Without<Shortcuts>)>,
+fn apply_rebind_target(
+    mut requests: PopulatedMessageReader<RebindTargetRequest>,
+    mut views: Query<&mut RebindCapture, With<CatalogView>>,
 ) {
-    let webview = trigger.event().page;
-    let Ok((mut marker, mut view)) = views.get_mut(webview) else {
-        return;
-    };
-    *view = hierarchy
-        .get(webview)
-        .and_then(|space| spaces.get(space).ok())
-        .copied()
-        .unwrap_or_default();
-    marker.set_changed();
-}
-
-fn collection_view(
-    trigger: On<UiEvent<ShortcutCollectionViewRequest>>,
-    hierarchy: SpaceHierarchy,
-    mut spaces: Query<&mut CollectionView, (With<Space>, Without<Shortcuts>)>,
-    mut views: Query<&mut CollectionView, With<Shortcuts>>,
-) {
-    let webview = trigger.event_target();
-    let Ok(mut current_view) = views.get_mut(webview) else {
-        return;
-    };
-    let view = trigger.event().payload.view;
-    *current_view = view;
-    let Some(space) = hierarchy.get(webview) else {
-        return;
-    };
-    if let Ok(mut current) = spaces.get_mut(space) {
-        *current = view;
+    for request in requests.read() {
+        if let Ok(mut capture) = views.get_mut(request.view) {
+            capture.set_if_neq(RebindCapture(request.target.clone()));
+        }
     }
-}
-
-fn set_rebind_target(
-    trigger: On<UiEvent<ShortcutRebindTargetRequest>>,
-    mut views: Query<&mut RebindCapture, With<Shortcuts>>,
-) {
-    let webview = trigger.event_target();
-    let Ok(mut capture) = views.get_mut(webview) else {
-        return;
-    };
-    capture.set_if_neq(RebindCapture(trigger.event().payload.target.clone()));
 }
 
 fn clear_rebind_on_commit(
-    trigger: On<UiEvent<RebindShortcutRequest>>,
-    mut views: Query<&mut RebindCapture, With<Shortcuts>>,
+    mut requests: PopulatedMessageReader<RebindRequest>,
+    mut views: Query<&mut RebindCapture, With<CatalogView>>,
 ) {
-    let webview = trigger.event_target();
-    if let Ok(mut capture) = views.get_mut(webview)
-        && capture.0.is_some()
-    {
-        capture.0 = None;
+    for request in requests.read() {
+        match request.target {
+            Some(target) => {
+                if let Ok(mut capture) = views.get_mut(target)
+                    && capture.0.is_some()
+                {
+                    capture.0 = None;
+                }
+            }
+            None => {
+                for mut capture in &mut views {
+                    if capture.0.is_some() {
+                        capture.0 = None;
+                    }
+                }
+            }
+        }
     }
 }
 
 fn clear_rebind_on_reset_all(
-    _trigger: On<UiEvent<ResetAllShortcutsRequest>>,
-    mut views: Query<&mut RebindCapture, With<Shortcuts>>,
+    mut requests: PopulatedMessageReader<ResetAllRequest>,
+    mut views: Query<&mut RebindCapture, With<CatalogView>>,
 ) {
+    let mut triggered = false;
+    for _ in requests.read() {
+        triggered = true;
+    }
+    if !triggered {
+        return;
+    }
     for mut capture in &mut views {
         if capture.0.is_some() {
             capture.0 = None;
@@ -188,21 +172,20 @@ fn clear_rebind_on_reset_all(
     }
 }
 
-fn publish_state(
-    views: Populated<(
-        Entity,
-        Ref<Shortcuts>,
+fn project_catalog(
+    mut views: Populated<(
+        Ref<CatalogView>,
         Ref<ProbeSequence>,
         Ref<ProbeMatch>,
         Ref<CollectionView>,
         Ref<RebindCapture>,
         Option<Ref<KeyContext>>,
+        &mut CatalogSnapshot,
     )>,
     keymaps: Query<Ref<Keymap>>,
     definitions: Query<Ref<CommandDefinition>>,
     locales: Query<Ref<ResolvedLocale>>,
-    overrides: Query<Ref<ShortcutOverridesDocument>>,
-    mut commands: Commands,
+    overrides: Query<Ref<OverridesDocument>>,
 ) {
     let canonical_changed = keymaps
         .single()
@@ -224,7 +207,7 @@ fn publish_state(
         .unwrap_or_else(Locale::preferred);
     let definition_refs = definitions.iter().collect::<Vec<_>>();
     let override_doc = overrides.single().ok();
-    for (entity, marker, sequence, phase, collection_view, recording, context) in &views {
+    for (marker, sequence, phase, collection_view, recording, context, mut snapshot) in &mut views {
         let context_changed = context.as_ref().is_some_and(Ref::is_changed);
         if !canonical_changed
             && !marker.is_changed()
@@ -251,19 +234,8 @@ fn publish_state(
                 customized_count: 0,
             },
         };
-        let state =
-            ShortcutUiState::from((&catalog, &*sequence, *phase, *collection_view, &*recording));
-        commands.trigger(UiStateWrite::<ShortcutUiState>::from_event(entity, &state));
-    }
-}
-
-fn normalize_alias(mut tasks: Populated<&mut PageOpenTask, Changed<PageOpenTask>>) {
-    let canonical = ShortcutPlugin::url();
-    let canonical_trimmed = canonical.trim_end_matches('/');
-    for mut task in &mut tasks {
-        let url = task.url.trim().trim_end_matches('/');
-        if url == canonical_trimmed || matches!(url, "vmux://cheatsheet" | "vmux://cheetsheet") {
-            task.url = canonical.to_string();
-        }
+        let next =
+            CatalogSnapshot::from((&catalog, &*sequence, *phase, *collection_view, &*recording));
+        snapshot.set_if_neq(next);
     }
 }

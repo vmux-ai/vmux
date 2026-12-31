@@ -1,73 +1,56 @@
-use super::*;
-use crate::{ShortcutProbePress, ShortcutProbeStatus, ShortcutStroke};
+use bevy_app::TaskPoolPlugin;
+use bevy_ecs::message::Messages;
 use bevy_input::keyboard::KeyCode;
-use bevy_window::Window;
-use rkyv::rancor;
 use vmux_api::input::KeyModifiers;
-use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
-use vmux_cef::prelude::Browsers;
-use vmux_contract::PageNavigation;
-use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
-use vmux_contract::layout::window::WindowHost;
-use vmux_ecs::UnixMillis;
 use vmux_ecs::input::NativeKeyCapture;
-use vmux_ecs::page::{HostedPage, HostsPage, PagePlugin};
 use vmux_ecs::time::TimePlugin;
-use vmux_ecs::{PageMetadata, PageOpenId};
+use vmux_ecs::{UiIpcPlugin, UnixMillis};
 use vmux_i18n::Locale;
+use vmux_manifest::RegistryPlugin;
 use vmux_manifest::command::{
-    Binding, CommandDefinition, CommandInvocation, KeyCombo, Keymap, Modifiers, ResolvedLocale,
-    Shortcut, Source, When,
+    Binding, CommandDefinition, CommandInvocation, CommandShortcut, KeyCombo, Keymap, Modifiers,
+    ResolvedLocale, Shortcut, Source, When,
 };
-use vmux_manifest::manifest::FeatureManifest;
 
-#[derive(Resource, Default)]
-struct PublishedStates(Vec<(Entity, ShortcutUiState)>);
+use super::*;
+use crate::{ProbePress, ProbeStatus, Stroke};
 
-impl PublishedStates {
-    fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut published: ResMut<Self>) {
-        if trigger.id != ShortcutUiState::id() {
-            return;
-        }
-        let Ok(frame) = rkyv::from_bytes::<
-            UiStateFrame<ShortcutUiState, <ShortcutUiState as UiStateContract>::Update>,
-            rancor::Error,
-        >(trigger.event().payload.as_ref()) else {
-            return;
-        };
-        let previous = published
-            .0
-            .iter()
-            .rev()
-            .find(|(page, _)| *page == trigger.target)
-            .map(|(_, state)| state.clone());
-        let state = match frame {
-            UiStateFrame::Snapshot(state) => state,
-            UiStateFrame::Updates(updates) => ShortcutUiState::from_updates(previous, updates),
-        };
-        published.0.push((trigger.target, state));
-        trigger.receipt.mark_delivered();
-    }
-}
+struct CatalogFixture;
 
-struct LayoutCommandFixture;
-
-impl LayoutCommandFixture {
+impl CatalogFixture {
     fn definitions(panes: bool, tabs: bool) -> Vec<CommandDefinition> {
-        FeatureManifest::parse(include_str!("../../../vmux_layout/src/vmux.ron"))
-            .commands
-            .iter()
-            .cloned()
-            .map(CommandDefinition::from)
-            .filter(|definition| {
-                panes && matches!(definition.id.as_str(), "close_pane" | "rotate_forward")
-                    || tabs && definition.id == "open_in_new_tab"
-            })
-            .collect()
+        let mut defs = Vec::new();
+        if panes {
+            let mut close = CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane");
+            close.shortcuts.push(CommandShortcut {
+                chord: true,
+                key: "Ctrl+b, x".to_string(),
+                when: None,
+                repeatable: false,
+            });
+            let mut rotate =
+                CommandDefinition::new("rotate_forward", "Rotate Panes Forward", "Layout > Pane");
+            rotate.hidden = true;
+            rotate.shortcuts.push(CommandShortcut {
+                chord: true,
+                key: "Ctrl+b, r".to_string(),
+                when: None,
+                repeatable: false,
+            });
+            defs.push(close);
+            defs.push(rotate);
+        }
+        if tabs {
+            defs.push(
+                CommandDefinition::new("open_in_new_tab", "Open in New Tab", "Layout > Tab")
+                    .direct("Super+t"),
+            );
+        }
+        defs
     }
 
-    fn stroke(code: &str, ctrl: bool) -> ShortcutStroke {
-        ShortcutStroke {
+    fn stroke(code: &str, ctrl: bool) -> Stroke {
+        Stroke {
             code: code.to_string(),
             label: code.to_string(),
             ctrl,
@@ -78,51 +61,25 @@ impl LayoutCommandFixture {
     fn probe_app(keymap: Keymap, definitions: Vec<CommandDefinition>) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
+            TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             TimePlugin,
-            vmux_ecs::UiIpcPlugin,
-            vmux_manifest::RegistryPlugin,
+            UiIpcPlugin,
+            RegistryPlugin,
         ))
         .add_message::<CommandInvocation>()
-        .init_resource::<PublishedStates>()
-        .add_plugins(ShortcutPlugin)
-        .add_observer(PublishedStates::record);
+        .add_plugins(ShortcutPlugin::default());
         app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
-        app.insert_non_send(Browsers::default());
-        app.world_mut().spawn((
-            Keymap::default(),
-            UiEventPermissions {
-                url: ShortcutPlugin::url(),
-                owns_subtree: false,
-                permissions: &[ShortcutUiState::PERMISSION],
-            },
-        ));
+        app.world_mut().spawn(Keymap::default());
         for definition in definitions {
             app.world_mut().spawn(definition);
         }
-        let page = app
-            .world_mut()
-            .spawn((
-                Shortcuts,
-                PageMetadata {
-                    url: ShortcutPlugin::url().to_string(),
-                    ..Default::default()
-                },
-                vmux_ecs::UiIpcGeneration(1),
-                vmux_ecs::UiIpcNavigationRevision(1),
-                vmux_ecs::UiIpcEpoch(1),
-                vmux_ecs::UiIpcReady,
-            ))
-            .id();
-        app.world_mut()
-            .non_send_mut::<Browsers>()
-            .set_externally_hosted(page);
+        let view = app.world_mut().spawn(CatalogView).id();
         app.update();
         let mut keymaps = app.world_mut().query::<&mut Keymap>();
         *keymaps.single_mut(app.world_mut()).unwrap() = keymap;
         app.update();
-        (app, page)
+        (app, view)
     }
 
     fn chord_app() -> (App, Entity) {
@@ -157,51 +114,55 @@ impl LayoutCommandFixture {
         Self::probe_app(keymap, definitions)
     }
 
-    fn latest_state(app: &App, page: Entity) -> ShortcutUiState {
+    fn snapshot(app: &App, view: Entity) -> CatalogSnapshot {
         app.world()
-            .resource::<PublishedStates>()
-            .0
-            .iter()
-            .rev()
-            .find(|(entity, _)| *entity == page)
-            .map(|(_, state)| state.clone())
-            .expect("published ShortcutUiState")
+            .get::<CatalogSnapshot>(view)
+            .cloned()
+            .expect("CatalogSnapshot on view")
     }
 }
 
 #[test]
 fn probe_waits_for_and_resolves_a_chord() {
-    let (mut app, page) = LayoutCommandFixture::chord_app();
+    let (mut app, view) = CatalogFixture::chord_app();
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyG", true),
-        now,
-    )));
+    app.world_mut().write_message(ProbePressRequest {
+        target: view,
+        stroke: CatalogFixture::stroke("KeyG", true),
+        pressed_at_ms: Some(now),
+    });
     app.update();
     assert_eq!(
-        *app.world().get::<ProbeMatch>(page).unwrap(),
+        *app.world().get::<ProbeMatch>(view).unwrap(),
         ProbeMatch::Pending
     );
     assert_eq!(
-        LayoutCommandFixture::latest_state(&app, page).probe_status,
-        ShortcutProbeStatus::Pending
+        CatalogFixture::snapshot(&app, view).probe_status,
+        ProbeStatus::Pending
     );
 
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyX", true),
-        now + 500,
-    )));
+    app.world_mut().write_message(ProbePressRequest {
+        target: view,
+        stroke: CatalogFixture::stroke("KeyX", true),
+        pressed_at_ms: Some(now + 500),
+    });
     app.update();
     assert_eq!(
-        *app.world().get::<ProbeMatch>(page).unwrap(),
+        *app.world().get::<ProbeMatch>(view).unwrap(),
         ProbeMatch::Direct
     );
     assert_eq!(
-        LayoutCommandFixture::latest_state(&app, page).probe_status,
-        ShortcutProbeStatus::Match(vec!["Stack > Close Stack".to_string()])
+        CatalogFixture::snapshot(&app, view).probe_status,
+        ProbeStatus::Match(vec!["Stack > Close Stack".to_string()])
+    );
+
+    app.world_mut()
+        .write_message(ProbeClearRequest { target: view });
+    app.update();
+    assert_eq!(
+        CatalogFixture::snapshot(&app, view).probe_status,
+        ProbeStatus::Idle
     );
 }
 
@@ -246,31 +207,31 @@ fn probe_restarts_from_a_failed_chord_second_key() {
         CommandDefinition::new("stack_close", "Close Stack", "Stack"),
         CommandDefinition::new("new", "New", "Stack"),
     ];
-    let (mut app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
+    let (mut app, view) = CatalogFixture::probe_app(keymap, definitions);
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyG", true),
+    app.world_mut().trigger(ProbePress::from((
+        view,
+        CatalogFixture::stroke("KeyG", true),
         now,
     )));
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyN", false),
+    app.world_mut().trigger(ProbePress::from((
+        view,
+        CatalogFixture::stroke("KeyN", false),
         now + 500,
     )));
     app.update();
 
     assert_eq!(
-        app.world().get::<ProbeSequence>(page).unwrap().0,
-        vec![ShortcutStroke {
+        app.world().get::<ProbeSequence>(view).unwrap().0,
+        vec![Stroke {
             code: "KeyN".to_string(),
             label: "N".to_string(),
             ..Default::default()
         }]
     );
     assert_eq!(
-        *app.world().get::<ProbeMatch>(page).unwrap(),
+        *app.world().get::<ProbeMatch>(view).unwrap(),
         ProbeMatch::Direct
     );
 }
@@ -314,122 +275,122 @@ fn chord_prefix_wins_over_a_direct_binding() {
         CommandDefinition::new("stack_close", "Close Stack", "Stack"),
         CommandDefinition::new("leader", "Leader", "Stack"),
     ];
-    let (mut app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
+    let (mut app, view) = CatalogFixture::probe_app(keymap, definitions);
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyB", true),
+    app.world_mut().trigger(ProbePress::from((
+        view,
+        CatalogFixture::stroke("KeyB", true),
         now,
     )));
     app.update();
     assert_eq!(
-        *app.world().get::<ProbeMatch>(page).unwrap(),
+        *app.world().get::<ProbeMatch>(view).unwrap(),
         ProbeMatch::Pending
     );
 
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyX", false),
+    app.world_mut().trigger(ProbePress::from((
+        view,
+        CatalogFixture::stroke("KeyX", false),
         now + 500,
     )));
     app.update();
     assert_eq!(
-        *app.world().get::<ProbeMatch>(page).unwrap(),
+        *app.world().get::<ProbeMatch>(view).unwrap(),
         ProbeMatch::Direct
     );
     assert_eq!(
-        LayoutCommandFixture::latest_state(&app, page).probe_status,
-        ShortcutProbeStatus::Match(vec!["Stack > Close Stack".to_string()])
+        CatalogFixture::snapshot(&app, view).probe_status,
+        ProbeStatus::Match(vec!["Stack > Close Stack".to_string()])
     );
 }
 
 #[test]
 fn capture_escape_clears_the_current_shortcut() {
-    let (mut app, page) = LayoutCommandFixture::chord_app();
+    let (mut app, view) = CatalogFixture::chord_app();
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyG", true),
+    app.world_mut().trigger(ProbePress::from((
+        view,
+        CatalogFixture::stroke("KeyG", true),
         now,
     )));
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("Escape", false),
+    app.world_mut().trigger(ProbePress::from((
+        view,
+        CatalogFixture::stroke("Escape", false),
         now + 100,
     )));
     app.update();
 
-    assert!(app.world().get::<ProbeSequence>(page).unwrap().0.is_empty());
+    assert!(app.world().get::<ProbeSequence>(view).unwrap().0.is_empty());
     assert_eq!(
-        *app.world().get::<ProbeMatch>(page).unwrap(),
+        *app.world().get::<ProbeMatch>(view).unwrap(),
         ProbeMatch::Idle
     );
 }
 
 #[test]
 fn pending_probe_expires_in_host_state() {
-    let (mut app, page) = LayoutCommandFixture::chord_app();
+    let (mut app, view) = CatalogFixture::chord_app();
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyG", true),
+    app.world_mut().trigger(ProbePress::from((
+        view,
+        CatalogFixture::stroke("KeyG", true),
         now,
     )));
     app.update();
     assert_eq!(
-        *app.world().get::<ProbeMatch>(page).unwrap(),
+        *app.world().get::<ProbeMatch>(view).unwrap(),
         ProbeMatch::Pending
     );
 
-    app.world_mut().get_mut::<ProbePendingAt>(page).unwrap().0 = Some(now - 2_000);
+    app.world_mut().get_mut::<ProbePendingAt>(view).unwrap().0 = Some(now - 2_000);
     app.update();
 
-    assert!(app.world().get::<ProbeSequence>(page).unwrap().0.is_empty());
+    assert!(app.world().get::<ProbeSequence>(view).unwrap().0.is_empty());
     assert_eq!(
-        *app.world().get::<ProbeMatch>(page).unwrap(),
+        *app.world().get::<ProbeMatch>(view).unwrap(),
         ProbeMatch::Idle
     );
     assert_eq!(
-        LayoutCommandFixture::latest_state(&app, page).probe_status,
-        ShortcutProbeStatus::Idle
+        CatalogFixture::snapshot(&app, view).probe_status,
+        ProbeStatus::Idle
     );
 }
 
 #[test]
 fn projected_groups_include_only_matching_shortcuts() {
-    let (mut app, page) = LayoutCommandFixture::chord_app();
+    let (mut app, view) = CatalogFixture::chord_app();
     let now = UnixMillis::now().0;
 
-    app.world_mut().trigger(ShortcutProbePress::from((
-        page,
-        LayoutCommandFixture::stroke("KeyG", true),
+    app.world_mut().trigger(ProbePress::from((
+        view,
+        CatalogFixture::stroke("KeyG", true),
         now,
     )));
     app.update();
-    let state = LayoutCommandFixture::latest_state(&app, page);
+    let state = CatalogFixture::snapshot(&app, view);
 
     assert_eq!(state.groups.len(), 1);
     assert_eq!(state.groups[0].entries.len(), 1);
     assert!(state.groups[0].entries[0].shortcuts[0].emphasized);
-    assert_eq!(state.probe_status, ShortcutProbeStatus::Pending);
+    assert_eq!(state.probe_status, ProbeStatus::Pending);
 }
 
 #[test]
 fn canonical_keymap_updates_reproject_without_retained_catalog() {
-    let definitions = LayoutCommandFixture::definitions(true, false);
+    let definitions = CatalogFixture::definitions(true, false);
     let keymap = Keymap::defaults_with(&definitions);
-    let (mut app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
-    let initial_count = LayoutCommandFixture::latest_state(&app, page).shortcut_count;
+    let (mut app, view) = CatalogFixture::probe_app(keymap, definitions);
+    let initial_count = CatalogFixture::snapshot(&app, view).shortcut_count;
 
-    for definition in LayoutCommandFixture::definitions(false, true) {
+    for definition in CatalogFixture::definitions(false, true) {
         app.world_mut().spawn(definition);
     }
     app.update();
 
-    let state = LayoutCommandFixture::latest_state(&app, page);
+    let state = CatalogFixture::snapshot(&app, view);
     assert!(state.shortcut_count > initial_count);
     assert!(
         state
@@ -441,11 +402,11 @@ fn canonical_keymap_updates_reproject_without_retained_catalog() {
 }
 
 #[test]
-fn projection_lists_hidden_and_visible_shortcuts() {
-    let definitions = LayoutCommandFixture::definitions(true, true);
+fn projection_lists_hidden_and_visible_shortcuts_and_chords() {
+    let definitions = CatalogFixture::definitions(true, true);
     let keymap = Keymap::defaults_with(&definitions);
-    let (app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
-    let state = LayoutCommandFixture::latest_state(&app, page);
+    let (app, view) = CatalogFixture::probe_app(keymap, definitions);
+    let state = CatalogFixture::snapshot(&app, view);
     let names = state
         .groups
         .iter()
@@ -459,14 +420,7 @@ fn projection_lists_hidden_and_visible_shortcuts() {
             .any(|name| name.contains("Rotate Panes Forward"))
     );
     assert!(names.iter().any(|name| name.contains("Open in New Tab")));
-}
 
-#[test]
-fn projection_exposes_chords_as_individual_strokes() {
-    let definitions = LayoutCommandFixture::definitions(true, false);
-    let keymap = Keymap::defaults_with(&definitions);
-    let (app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
-    let state = LayoutCommandFixture::latest_state(&app, page);
     let shortcut = state
         .groups
         .iter()
@@ -513,8 +467,8 @@ fn projection_marks_the_binding_selected_by_runtime_context() {
     ];
     keymap.register(definitions.iter().map(|definition| definition.id.as_str()));
 
-    let (app, page) = LayoutCommandFixture::probe_app(keymap, definitions);
-    let state = LayoutCommandFixture::latest_state(&app, page);
+    let (app, view) = CatalogFixture::probe_app(keymap, definitions);
+    let state = CatalogFixture::snapshot(&app, view);
     let resolving = state
         .groups
         .iter()
@@ -527,119 +481,30 @@ fn projection_marks_the_binding_selected_by_runtime_context() {
 }
 
 #[test]
-fn page_open_spawns_shortcuts_view() {
+fn focused_catalog_view_owns_capture_handles_double_close_and_tab_release() {
     let mut app = App::new();
     app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
+        TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         TimePlugin,
-        vmux_ecs::UiIpcPlugin,
-        PagePlugin,
-        vmux_manifest::RegistryPlugin,
+        UiIpcPlugin,
+        RegistryPlugin,
     ))
-    .add_plugins(ShortcutPlugin);
-
-    let hosted = app
+    .add_plugins(ShortcutPlugin::default());
+    let view = app
         .world_mut()
-        .query::<&HostedPage>()
-        .iter(app.world())
-        .find(|page| page.url == ShortcutPlugin::url())
-        .expect("shortcuts hosted page registered");
-    assert_eq!(hosted.title, "Keyboard Shortcuts");
-
-    let stack = app.world_mut().spawn_empty().id();
-    app.world_mut().spawn((
-        HostsPage,
-        PageMetadata {
-            url: ShortcutPlugin::url().to_string(),
-            title: "Keyboard Shortcuts".to_string(),
-            ..Default::default()
-        },
-        ChildOf(stack),
-    ));
-    app.update();
-
-    let title = app
-        .world_mut()
-        .query_filtered::<&PageMetadata, With<Shortcuts>>()
-        .single(app.world())
-        .expect("shortcuts webview tagged")
-        .title
-        .clone();
-    assert_eq!(title, "Keyboard Shortcuts");
-}
-
-#[test]
-fn old_cheatsheet_urls_open_the_shortcuts_page() {
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_time::TimePlugin,
-        TimePlugin,
-        vmux_ecs::UiIpcPlugin,
-        PagePlugin,
-        vmux_manifest::RegistryPlugin,
-    ))
-    .add_plugins(ShortcutPlugin);
-    let navigation = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
-    let mut spawned = false;
-    app.add_systems(
-        Update,
-        (move |mut commands: Commands| {
-            if !spawned {
-                spawned = true;
-                commands.spawn(PageOpenTask {
-                    id: navigation,
-                    stack,
-                    url: "vmux://cheatsheet/".to_string(),
-                    request_id: None,
-                });
-            }
-        })
-        .in_set(PageOpenSet::ResolveTarget),
-    );
-
-    app.update();
-
-    let task = app
-        .world_mut()
-        .query::<&PageOpenTask>()
-        .single(app.world())
-        .expect("normalized PageOpenTask");
-    assert_eq!(task.url, ShortcutPlugin::url());
-}
-
-#[test]
-fn focused_live_shortcuts_view_automatically_owns_capture() {
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_time::TimePlugin,
-        TimePlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_manifest::RegistryPlugin,
-    ))
-    .add_plugins(ShortcutPlugin);
-    let window = app
-        .world_mut()
-        .spawn(Window {
-            focused: true,
-            visible: true,
-            ..Default::default()
-        })
+        .spawn((
+            CatalogView,
+            CaptureFocus {
+                focused: true,
+                released: false,
+            },
+        ))
         .id();
-    let root = app.world_mut().spawn(WindowHost(window)).id();
-    let stack = app.world_mut().spawn(ChildOf(root)).id();
-    let page = app.world_mut().spawn((Shortcuts, ChildOf(stack))).id();
-    app.world_mut()
-        .spawn(LocalActiveStackBundle::from(ActiveStack {
-            stack: Some(stack),
-            ..Default::default()
-        }));
 
     app.update();
-    assert!(app.world().entity(page).contains::<NativeKeyCapture>());
+    assert!(app.world().entity(view).contains::<NativeKeyCapture>());
+
     app.world_mut()
         .resource_mut::<Messages<NativeKeyInput>>()
         .write(NativeKeyInput {
@@ -654,13 +519,14 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
         });
     app.update();
     assert_eq!(
-        app.world().get::<ProbeSequence>(page).unwrap().0,
-        vec![ShortcutStroke {
+        app.world().get::<ProbeSequence>(view).unwrap().0,
+        vec![Stroke {
             code: "KeyH".to_string(),
             label: "H".to_string(),
             ..Default::default()
         }]
     );
+
     for pressed_at_ms in [2, 3] {
         app.world_mut()
             .resource_mut::<Messages<NativeKeyInput>>()
@@ -681,58 +547,10 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
     app.update();
     let closes = app
         .world_mut()
-        .resource_mut::<Messages<CloseStackRequest>>()
+        .resource_mut::<Messages<CloseViewRequest>>()
         .drain()
         .collect::<Vec<_>>();
-    assert_eq!(closes.len(), 1);
-    assert_eq!(closes[0].stack, stack);
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
-    app.update();
-    assert!(!app.world().entity(page).contains::<NativeKeyCapture>());
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
-    app.update();
-    assert!(app.world().entity(page).contains::<NativeKeyCapture>());
-    app.world_mut().despawn(page);
-    app.update();
-    assert!(
-        app.world_mut()
-            .query_filtered::<Entity, With<NativeKeyCapture>>()
-            .iter(app.world())
-            .next()
-            .is_none()
-    );
-}
-
-#[test]
-fn tab_capture_release_persists_until_focus_leaves_and_returns() {
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_time::TimePlugin,
-        TimePlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_manifest::RegistryPlugin,
-    ))
-    .add_plugins(ShortcutPlugin);
-    let window = app
-        .world_mut()
-        .spawn(Window {
-            focused: true,
-            visible: true,
-            ..Default::default()
-        })
-        .id();
-    let root = app.world_mut().spawn(WindowHost(window)).id();
-    let stack = app.world_mut().spawn(ChildOf(root)).id();
-    let page = app.world_mut().spawn((Shortcuts, ChildOf(stack))).id();
-    app.world_mut()
-        .spawn(LocalActiveStackBundle::from(ActiveStack {
-            stack: Some(stack),
-            ..Default::default()
-        }));
-
-    app.update();
-    assert!(app.world().entity(page).contains::<NativeKeyCapture>());
+    assert_eq!(closes, vec![CloseViewRequest { target: view }]);
 
     app.world_mut()
         .resource_mut::<Messages<NativeKeyInput>>()
@@ -744,20 +562,22 @@ fn tab_capture_release_persists_until_focus_leaves_and_returns() {
             repeat: false,
             captured: true,
             claim: None,
-            pressed_at_ms: 1,
+            pressed_at_ms: 4,
         });
     app.update();
-    assert!(!app.world().entity(page).contains::<NativeKeyCapture>());
+    assert!(!app.world().entity(view).contains::<NativeKeyCapture>());
 
+    app.world_mut()
+        .get_mut::<CaptureFocus>(view)
+        .unwrap()
+        .focused = false;
     app.update();
-    app.update();
-    assert!(!app.world().entity(page).contains::<NativeKeyCapture>());
+    assert!(!app.world().entity(view).contains::<NativeKeyCapture>());
 
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    app.world_mut()
+        .get_mut::<CaptureFocus>(view)
+        .unwrap()
+        .focused = true;
     app.update();
-    assert!(!app.world().entity(page).contains::<NativeKeyCapture>());
-
-    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
-    app.update();
-    assert!(app.world().entity(page).contains::<NativeKeyCapture>());
+    assert!(app.world().entity(view).contains::<NativeKeyCapture>());
 }
