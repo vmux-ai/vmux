@@ -5,6 +5,7 @@
 @source "../../vmux_git/src";
 @source "../../vmux_workflow/src";
 @source "../../vmux_shortcut/src";
+@source "../../vmux_setting/src";
 
 /* Scan the product bucket automatically so newly added UI pages are never silently missed,
  * while excluding developer tooling, app binaries, and non-UI host/driver/test directories. */
