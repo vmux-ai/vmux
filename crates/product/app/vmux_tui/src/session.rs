@@ -171,7 +171,7 @@ fn init_display(
             display.color = false;
         }
         if !display.explicit_theme {
-            let resolved = TerminalTheme::resolve_from(terminal, &terminal.default_theme);
+            let resolved = TerminalTheme::from((terminal, terminal.default_theme.as_str()));
             let base = resolved
                 .color_scheme
                 .parse::<ThemePreset>()

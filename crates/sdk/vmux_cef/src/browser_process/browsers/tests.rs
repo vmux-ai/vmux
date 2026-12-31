@@ -174,15 +174,18 @@ fn registered_extension_free_scheme_route_selects_extension_free_context() {
     let default_cfg = EmbeddedPageEnvConfig::default();
     assert!(!ExtensionFreeContext::from((&default_cfg, "file:///Users/x/Projects/readme.md")).0);
 
-    let cfg = default_cfg.with_scheme_routes(vec![SchemeRoute {
-        scheme: "file".to_string(),
-        host: "files".to_string(),
-        default_document: "files/index.html".to_string(),
-        trusted_ipc: true,
-        extension_free: true,
-        register_handler: true,
-        strip_self_host: false,
-    }]);
+    let cfg = EmbeddedPageEnvConfig {
+        scheme_routes: vec![SchemeRoute {
+            scheme: "file".to_string(),
+            host: "files".to_string(),
+            default_document: "files/index.html".to_string(),
+            trusted_ipc: true,
+            extension_free: true,
+            register_handler: true,
+            strip_self_host: false,
+        }],
+        ..default_cfg
+    };
     assert!(ExtensionFreeContext::from((&cfg, "file:///Users/x/Projects/readme.md")).0);
     assert!(ExtensionFreeContext::from((&cfg, "file://")).0);
     assert!(!ExtensionFreeContext::from((&cfg, "vmux://layout/")).0);

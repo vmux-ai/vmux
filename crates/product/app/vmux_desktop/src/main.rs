@@ -32,8 +32,8 @@ fn main() {
         }
     );
 
-    let _lease = match vmux_service::RuntimeHandoff::acquire() {
-        Ok(lease) => lease,
+    let _lease = match vmux_service::RuntimeHandoff::try_from(()) {
+        Ok(handoff) => handoff.0,
         Err(error) => {
             eprintln!("Cannot open Vmux: {error}");
             process::exit(1);

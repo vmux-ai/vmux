@@ -196,7 +196,7 @@ impl AgentRunShell<'_> {
         command: &str,
         token: Option<&str>,
     ) -> (String, Vec<u8>) {
-        let shell = TerminalTheme::resolve_from(settings, &settings.default_theme).shell;
+        let shell = TerminalTheme::from((settings, settings.default_theme.as_str())).shell;
         let input = AgentRunShell(&shell).format_input(command, token, true);
         (shell, input)
     }

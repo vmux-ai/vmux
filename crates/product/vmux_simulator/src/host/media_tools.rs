@@ -154,10 +154,8 @@ fn capture_screenshot(
 ) {
     let active = active.iter().next();
     for request in requests.read() {
-        let Some((_, device, axe)) = ViewSelector(active)
-            .select(attachments.iter().map(|(entity, _, _)| entity))
-            .and_then(|entity| attachments.get(entity).ok())
-        else {
+        let picked = ViewSelector::from((active, attachments.iter().map(|(e, _, _)| e))).0;
+        let Some((_, device, axe)) = picked.and_then(|e| attachments.get(e).ok()) else {
             responses.write(SimulatorScreenshotResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
@@ -207,8 +205,8 @@ fn control_recording(
     let mut responses = Vec::new();
     for request in requests.read() {
         let request_id = request.request_id;
-        let selected = ViewSelector(active).select(attachments.iter().map(|(e, _, _)| e));
-        let Some((entity, device, mut rec)) = selected.and_then(|e| attachments.get_mut(e).ok())
+        let picked = ViewSelector::from((active, attachments.iter().map(|(e, _, _)| e))).0;
+        let Some((entity, device, mut rec)) = picked.and_then(|e| attachments.get_mut(e).ok())
         else {
             responses.push(SimulatorControlResponse {
                 request_id,
@@ -297,9 +295,10 @@ fn request_visual_diff(
     for request in requests.read() {
         let capture = if request.current.is_some() {
             None
-        } else if let Some((_, device, axe)) = ViewSelector(active)
-            .select(attachments.iter().map(|(e, _, _)| e))
-            .and_then(|entity| attachments.get(entity).ok())
+        } else if let Some((_, device, axe)) =
+            ViewSelector::from((active, attachments.iter().map(|(e, _, _)| e)))
+                .0
+                .and_then(|e| attachments.get(e).ok())
         {
             Some((axe.path.clone(), device.udid.clone()))
         } else {
@@ -383,10 +382,8 @@ fn read_console_logs(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let Some((_, device)) = ViewSelector(active)
-            .select(attachments.iter().map(|(e, _)| e))
-            .and_then(|entity| attachments.get(entity).ok())
-        else {
+        let picked = ViewSelector::from((active, attachments.iter().map(|(e, _)| e))).0;
+        let Some((_, device)) = picked.and_then(|e| attachments.get(e).ok()) else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),
@@ -435,10 +432,8 @@ fn apply_ui_config(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let Some((_, device)) = ViewSelector(active)
-            .select(attachments.iter().map(|(e, _)| e))
-            .and_then(|entity| attachments.get(entity).ok())
-        else {
+        let picked = ViewSelector::from((active, attachments.iter().map(|(e, _)| e))).0;
+        let Some((_, device)) = picked.and_then(|e| attachments.get(e).ok()) else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
                 result: Err("no iOS Simulator is attached".to_string()),

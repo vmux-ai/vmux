@@ -47,7 +47,7 @@ pub(super) fn open_scan(
 ) {
     let permitted = Product::CAMERA;
     for event in opened.read() {
-        let ticket_id = event.ticket.pack();
+        let ticket_id = u64::from(event.ticket);
         let copy = QrScannerCopy::default();
         if !permitted {
             completed.write(ScanCompleted {
@@ -163,7 +163,7 @@ pub(super) fn present_denied_scanner(
         .flatten();
     let Some(root) = root.filter(|root| root.presentedViewController().is_none()) else {
         completed.write(ScanCompleted {
-            ticket: ScanTicket::unpack(event.ticket_id),
+            ticket: ScanTicket::from(event.ticket_id),
             result: Err(event.copy.unavailable.clone()),
         });
         return;
@@ -253,7 +253,7 @@ pub(super) fn present_scanner(
     mut completed: MessageWriter<ScanCompleted>,
 ) {
     let event = trigger.event();
-    let ticket = ScanTicket::unpack(event.ticket_id);
+    let ticket = ScanTicket::from(event.ticket_id);
     let Some(marker) = MainThreadMarker::new() else {
         return;
     };

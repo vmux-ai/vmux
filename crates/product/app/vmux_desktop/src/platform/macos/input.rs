@@ -416,7 +416,7 @@ impl From<(&InputMonitor, NonNull<NSEvent>)> for HandledNativeEvent {
             false
         })();
         if !scroll || !native_webview {
-            monitor.cef_wake_policy.begin_interaction();
+            let () = (&monitor.cef_wake_policy).into();
         }
         let location = PhysicalPosition::from(native).0;
         let position = location.map(|(x, y)| Vec2::new(x, y));

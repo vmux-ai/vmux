@@ -83,7 +83,7 @@ impl ProjectPage {
             let resolved_root = vmux_path::PathIdentity::resolve(root);
             match vmux_project::RootReady::try_from((&current, resolved_root.as_path()))
                 .map(|ready| ready.0)
-                .map_err(ProjectRegistrations::localize_error)
+                .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))
             {
                 Ok(true) => break,
                 Ok(false) => {}

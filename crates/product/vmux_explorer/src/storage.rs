@@ -6,37 +6,55 @@ use vmux_contract::event::FileDirEntry;
 
 pub(crate) struct ExplorerStorage<'a>(pub(crate) &'a Path);
 
-impl ExplorerStorage<'_> {
-    pub(crate) fn create_dir(self) -> io::Result<()> {
-        fs::create_dir(self.0)
-    }
+pub(crate) type ExplorerCreateFn<'a> = Box<dyn Fn(bool) -> io::Result<()> + 'a>;
+pub(crate) type ExplorerRenameFn<'a> = Box<dyn FnOnce(&Path) -> io::Result<()> + 'a>;
+pub(crate) type ExplorerRemoveFn<'a> = Box<dyn FnOnce(bool) -> io::Result<()> + 'a>;
 
-    pub(crate) fn create_new(self) -> io::Result<()> {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(self.0)
-            .map(|_| ())
+impl<'a> From<ExplorerStorage<'a>> for ExplorerCreateFn<'a> {
+    fn from(storage: ExplorerStorage<'a>) -> Self {
+        Box::new(move |is_dir| {
+            if is_dir {
+                fs::create_dir(storage.0)
+            } else {
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(storage.0)
+                    .map(|_| ())
+            }
+        })
     }
+}
 
-    pub(crate) fn rename_to(self, to: &Path) -> io::Result<()> {
-        fs::rename(self.0, to)
+impl<'a> From<ExplorerStorage<'a>> for ExplorerRenameFn<'a> {
+    fn from(storage: ExplorerStorage<'a>) -> Self {
+        Box::new(move |to| fs::rename(storage.0, to))
     }
+}
 
-    pub(crate) fn remove_file(self) -> io::Result<()> {
-        fs::remove_file(self.0)
+impl<'a> From<ExplorerStorage<'a>> for ExplorerRemoveFn<'a> {
+    fn from(storage: ExplorerStorage<'a>) -> Self {
+        Box::new(move |is_dir| {
+            if is_dir {
+                fs::remove_dir_all(storage.0)
+            } else {
+                fs::remove_file(storage.0)
+            }
+        })
     }
+}
 
-    pub(crate) fn remove_dir_all(self) -> io::Result<()> {
-        fs::remove_dir_all(self.0)
+impl TryFrom<ExplorerStorage<'_>> for Metadata {
+    type Error = io::Error;
+
+    fn try_from(storage: ExplorerStorage<'_>) -> io::Result<Self> {
+        fs::symlink_metadata(storage.0)
     }
+}
 
-    pub(crate) fn symlink_metadata(self) -> io::Result<Metadata> {
-        fs::symlink_metadata(self.0)
-    }
-
-    pub(crate) fn read_entries(self) -> Vec<FileDirEntry> {
-        let Ok(read) = fs::read_dir(self.0) else {
+impl From<ExplorerStorage<'_>> for Vec<FileDirEntry> {
+    fn from(storage: ExplorerStorage<'_>) -> Self {
+        let Ok(read) = fs::read_dir(storage.0) else {
             return Vec::new();
         };
         let mut entries: Vec<FileDirEntry> = read
@@ -68,13 +86,15 @@ impl ExplorerStorage<'_> {
         });
         entries
     }
+}
 
-    pub(crate) fn project_root(self) -> PathBuf {
+impl From<ExplorerStorage<'_>> for PathBuf {
+    fn from(storage: ExplorerStorage<'_>) -> Self {
         let knowledge = vmux_profile::Paths::current().config().join("knowledge");
-        let base = if self.0.is_dir() {
-            self.0
+        let base = if storage.0.is_dir() {
+            storage.0
         } else {
-            self.0.parent().unwrap_or(self.0)
+            storage.0.parent().unwrap_or(storage.0)
         };
         if base.starts_with(&knowledge) {
             return knowledge;

@@ -109,7 +109,11 @@ fn apply_tap_requests(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector::from((
+            ViewSelector(active),
+            attachments.iter().map(|(entity, ..)| entity),
+        ))
+        .0;
         let Some(target) = target else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -162,7 +166,11 @@ fn apply_swipe_requests(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector::from((
+            ViewSelector(active),
+            attachments.iter().map(|(entity, ..)| entity),
+        ))
+        .0;
         let Some(target) = target else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -216,7 +224,11 @@ fn apply_type_text_requests(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector::from((
+            ViewSelector(active),
+            attachments.iter().map(|(entity, ..)| entity),
+        ))
+        .0;
         let Some(target) = target else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -236,7 +248,7 @@ fn apply_type_text_requests(
         }
         inputs.write(SimulatorInputRequest {
             view: Some(target),
-            input: AxeKeyboardStep::text(request.text.clone()),
+            input: AxeKeyboardStep::from(request.text.clone()),
         });
         responses.push(SimulatorControlResponse {
             request_id: request.request_id,
@@ -258,7 +270,11 @@ fn apply_key_press_requests(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector::from((
+            ViewSelector(active),
+            attachments.iter().map(|(entity, ..)| entity),
+        ))
+        .0;
         let Some(target) = target else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -278,7 +294,7 @@ fn apply_key_press_requests(
         }
         inputs.write(SimulatorInputRequest {
             view: Some(target),
-            input: AxeKeyboardStep::key(u16::from(request.keycode)),
+            input: AxeKeyboardStep::from(u16::from(request.keycode)),
         });
         responses.push(SimulatorControlResponse {
             request_id: request.request_id,
@@ -300,7 +316,11 @@ fn apply_button_press_requests(
     let active = active.iter().next();
     let mut responses = Vec::new();
     for request in requests.read() {
-        let target = ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity));
+        let target = ViewSelector::from((
+            ViewSelector(active),
+            attachments.iter().map(|(entity, ..)| entity),
+        ))
+        .0;
         let Some(target) = target else {
             responses.push(SimulatorControlResponse {
                 request_id: request.request_id,
@@ -325,7 +345,7 @@ fn apply_button_press_requests(
         };
         inputs.write(SimulatorInputRequest {
             view: Some(target),
-            input: AxeKeyboardStep::hardware_button(button),
+            input: AxeKeyboardStep::from(button),
         });
         responses.push(SimulatorControlResponse {
             request_id: request.request_id,
@@ -379,7 +399,9 @@ mod tests {
                 name: "Phone".into(),
                 version: None,
             },
-            Axe::at(PathBuf::from("/usr/bin/true")),
+            Axe {
+                path: PathBuf::from("/usr/bin/true"),
+            },
         ));
 
         app.world_mut().write_message(SimulatorTypeTextRequest {

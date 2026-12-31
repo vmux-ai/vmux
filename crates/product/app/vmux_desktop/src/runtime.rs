@@ -227,7 +227,7 @@ fn sync_winit_power_mode(
         } else {
             display.max(policy.min_foreground_cef_wake_interval)
         };
-        cef_policy.set_min_wake_interval(interval);
+        let _ = MessageLoopWake::from((&*cef_policy, interval));
     }
 }
 
@@ -264,7 +264,7 @@ fn keep_awake_while_revealing(
         return;
     }
     if let Some(wake_policy) = wake_policy {
-        wake_policy.begin_interaction();
+        let () = (&*wake_policy).into();
     }
     let now = clock
         .as_deref()
@@ -556,7 +556,7 @@ mod tests {
         let world = app.world();
         (
             world.resource::<WinitSettings>().clone(),
-            world.resource::<MessageLoopWake>().min_wake_interval(),
+            Duration::from(world.resource::<MessageLoopWake>()),
         )
     }
 

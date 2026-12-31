@@ -122,7 +122,7 @@ fn wait_for_wake_deadline(
 ) -> Option<MessageLoopTimer> {
     loop {
         timer = drain_earliest_timer(rx, timer);
-        let deadline = wake_deadline(timer, last_fire, wake_policy.min_wake_interval(), clock);
+        let deadline = wake_deadline(timer, last_fire, Duration::from(wake_policy), clock);
         let remaining = deadline.saturating_duration_since(clock.now());
         if remaining.is_zero() {
             return Some(drain_earliest_timer(rx, timer));

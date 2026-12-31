@@ -29,12 +29,6 @@ pub struct EmbeddedHost {
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EmbeddedHosts(pub Vec<EmbeddedHost>);
 
-impl EmbeddedHosts {
-    pub fn entry_for_host(&self, host: &str) -> Option<&EmbeddedHost> {
-        self.0.iter().find(|e| e.host == host)
-    }
-}
-
 impl From<Vec<EmbeddedHost>> for EmbeddedHosts {
     fn from(entries: Vec<EmbeddedHost>) -> Self {
         Self(entries)
@@ -68,9 +62,9 @@ pub struct EmbeddedPageEnvConfig {
     pub bridge_origins: Vec<String>,
 }
 
-impl EmbeddedPageEnvConfig {
-    pub fn new(scheme: impl Into<String>, hosts: EmbeddedHosts) -> Self {
-        let scheme = scheme.into().trim().to_string();
+impl From<(String, EmbeddedHosts)> for EmbeddedPageEnvConfig {
+    fn from((scheme, hosts): (String, EmbeddedHosts)) -> Self {
+        let scheme = scheme.trim().to_string();
         let scheme_prefix = format!("{scheme}://");
         Self {
             scheme,
@@ -80,27 +74,11 @@ impl EmbeddedPageEnvConfig {
             bridge_origins: Vec::new(),
         }
     }
+}
 
-    pub fn with_scheme_routes(mut self, scheme_routes: Vec<SchemeRoute>) -> Self {
-        self.scheme_routes = scheme_routes;
-        self
-    }
-
-    pub fn with_bridge_origins(mut self, bridge_origins: Vec<String>) -> Self {
-        self.bridge_origins = bridge_origins;
-        self
-    }
-
-    pub fn is_bridge_allowed_origin(&self, url: &str) -> bool {
-        let Some(rest) = url.strip_prefix("https://") else {
-            return false;
-        };
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-        !authority.is_empty()
-            && self
-                .bridge_origins
-                .iter()
-                .any(|allowed| allowed == authority)
+impl From<(&str, EmbeddedHosts)> for EmbeddedPageEnvConfig {
+    fn from((scheme, hosts): (&str, EmbeddedHosts)) -> Self {
+        Self::from((scheme.to_string(), hosts))
     }
 }
 
@@ -125,7 +103,7 @@ impl From<(&EmbeddedPageEnvConfig, &str)> for ExtensionFreeContext {
 
 impl Default for EmbeddedPageEnvConfig {
     fn default() -> Self {
-        Self::new(compile_time_cef_embedded_scheme(), EmbeddedHosts::default())
+        Self::from((compile_time_cef_embedded_scheme(), EmbeddedHosts::default()))
     }
 }
 
@@ -148,7 +126,7 @@ pub fn embedded_page_host(url: &str, scheme_prefix: &str) -> Option<String> {
 
 pub fn url_is_trusted_embedded_page(url: &str, scheme_prefix: &str, hosts: &EmbeddedHosts) -> bool {
     match embedded_page_host(url, scheme_prefix) {
-        Some(host) => hosts.entry_for_host(&host).is_some(),
+        Some(host) => hosts.0.iter().any(|entry| entry.host == host),
         None => false,
     }
 }
@@ -191,7 +169,15 @@ pub fn is_trusted_embedded_page_with(url: &str, config: &EmbeddedPageEnvConfig) 
 }
 
 pub fn is_bridge_allowed_origin_with(url: &str, config: &EmbeddedPageEnvConfig) -> bool {
-    config.is_bridge_allowed_origin(url)
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !authority.is_empty()
+        && config
+            .bridge_origins
+            .iter()
+            .any(|allowed| allowed == authority)
 }
 
 pub fn ipc_allowed_browser_with(url: &str, config: &EmbeddedPageEnvConfig) -> bool {
@@ -318,8 +304,14 @@ mod tests {
     #[test]
     fn default_config_authorizes_no_hardcoded_bridge_origins_or_product_schemes() {
         let config = EmbeddedPageEnvConfig::default();
-        assert!(!config.is_bridge_allowed_origin("https://chat.mistral.ai/"));
-        assert!(!config.is_bridge_allowed_origin("https://chromewebstore.google.com/"));
+        assert!(!is_bridge_allowed_origin_with(
+            "https://chat.mistral.ai/",
+            &config
+        ));
+        assert!(!is_bridge_allowed_origin_with(
+            "https://chromewebstore.google.com/",
+            &config
+        ));
         assert_eq!(
             embedded_page_host_of_with("file:///tmp/a.rs", &config),
             None
@@ -329,9 +321,9 @@ mod tests {
 
     #[test]
     fn configured_bridge_origins_and_scheme_routes_govern_authorization() {
-        let config = EmbeddedPageEnvConfig::new("vmux", allowlisted_hosts())
-            .with_bridge_origins(vec!["chat.mistral.ai".to_string()])
-            .with_scheme_routes(vec![SchemeRoute {
+        let config = EmbeddedPageEnvConfig {
+            bridge_origins: vec!["chat.mistral.ai".to_string()],
+            scheme_routes: vec![SchemeRoute {
                 scheme: "file".to_string(),
                 host: "files".to_string(),
                 default_document: "files/index.html".to_string(),
@@ -339,10 +331,21 @@ mod tests {
                 extension_free: true,
                 register_handler: true,
                 strip_self_host: false,
-            }]);
-        assert!(config.is_bridge_allowed_origin("https://chat.mistral.ai/chat"));
-        assert!(!config.is_bridge_allowed_origin("http://chat.mistral.ai/chat"));
-        assert!(!config.is_bridge_allowed_origin("https://evil.example/"));
+            }],
+            ..EmbeddedPageEnvConfig::from(("vmux", allowlisted_hosts()))
+        };
+        assert!(is_bridge_allowed_origin_with(
+            "https://chat.mistral.ai/chat",
+            &config
+        ));
+        assert!(!is_bridge_allowed_origin_with(
+            "http://chat.mistral.ai/chat",
+            &config
+        ));
+        assert!(!is_bridge_allowed_origin_with(
+            "https://evil.example/",
+            &config
+        ));
         assert!(ExtensionFreeContext::from((&config, "file:///tmp/demo.rs")).0);
         assert!(!ExtensionFreeContext::from((&config, "https://example.com/")).0);
         assert_eq!(

@@ -98,7 +98,7 @@ fn init_state(
     mut commands: Commands,
 ) {
     for (entity, view, mut state, tree_of) in &mut query {
-        let root = ExplorerStorage(&view.path).project_root();
+        let root = PathBuf::from(ExplorerStorage(&view.path));
         if let Some(tree_of) = tree_of
             && let Ok((_, tree)) = trees.get(tree_of.0)
             && tree.root == root
@@ -191,7 +191,7 @@ fn start_dir_loads(
         let path = request.path.clone();
         let wake = wake.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let entries = ExplorerStorage(&path).read_entries();
+            let entries = Vec::from(ExplorerStorage(&path));
             if let Some(wake) = wake {
                 wake.wake();
             }

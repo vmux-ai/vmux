@@ -174,8 +174,8 @@ fn collect_ui_state(
     }
 }
 
-impl RuntimeHandle {
-    pub fn from_app(mut app: App) -> Self {
+impl From<App> for RuntimeHandle {
+    fn from(mut app: App) -> Self {
         while app.plugins_state() == PluginsState::Adding {
             bevy_tasks::tick_global_task_pools_on_main_thread();
         }
@@ -193,41 +193,62 @@ impl RuntimeHandle {
             next_mount: Cell::new(0),
         }))
     }
+}
 
-    pub fn send<M: Message>(&self, message: M) {
-        if let Ok(mut runtime) = self.0.state.try_borrow_mut() {
-            runtime.app.world_mut().write_message(message);
-            return;
+impl<M: Message> From<(&RuntimeHandle, M)> for RuntimeHandle {
+    fn from((runtime, message): (&RuntimeHandle, M)) -> Self {
+        if let Ok(mut state) = runtime.0.state.try_borrow_mut() {
+            state.app.world_mut().write_message(message);
+            return runtime.clone();
         }
-        self.0.deferred.borrow_mut().push(Box::new(move |runtime| {
-            runtime.app.world_mut().write_message(message);
+        runtime.0.deferred.borrow_mut().push(Box::new(move |state| {
+            state.app.world_mut().write_message(message);
         }));
+        runtime.clone()
     }
+}
 
-    pub fn report_lifecycle(&self, lifecycle: AppLifecycle) {
-        if let Ok(mut runtime) = self.0.state.try_borrow_mut() {
-            runtime.lifecycle = lifecycle;
-            runtime.lifecycle_generation = runtime.lifecycle_generation.wrapping_add(1);
-            runtime.app.world_mut().write_message(lifecycle);
-            return;
+impl From<(AppLifecycle, &RuntimeHandle)> for RuntimeHandle {
+    fn from((lifecycle, runtime): (AppLifecycle, &RuntimeHandle)) -> Self {
+        if let Ok(mut state) = runtime.0.state.try_borrow_mut() {
+            state.lifecycle = lifecycle;
+            state.lifecycle_generation = state.lifecycle_generation.wrapping_add(1);
+            state.app.world_mut().write_message(lifecycle);
+            return runtime.clone();
         }
-        self.0.deferred.borrow_mut().push(Box::new(move |runtime| {
-            runtime.lifecycle = lifecycle;
-            runtime.lifecycle_generation = runtime.lifecycle_generation.wrapping_add(1);
-            runtime.app.world_mut().write_message(lifecycle);
+        runtime.0.deferred.borrow_mut().push(Box::new(move |state| {
+            state.lifecycle = lifecycle;
+            state.lifecycle_generation = state.lifecycle_generation.wrapping_add(1);
+            state.app.world_mut().write_message(lifecycle);
         }));
+        runtime.clone()
+    }
+}
+
+impl From<&RuntimeHandle> for () {
+    fn from(runtime: &RuntimeHandle) {
+        let () = (&*runtime.0).into();
+    }
+}
+
+#[cfg(test)]
+impl RuntimeHandle {
+    pub(crate) fn send<M: Message>(&self, message: M) {
+        let _ = Self::from((self, message));
     }
 
-    pub fn update(&self) {
-        let () = (&*self.0).into();
+    pub(crate) fn report_lifecycle(&self, lifecycle: AppLifecycle) {
+        let _ = Self::from((lifecycle, self));
     }
 
-    #[cfg(test)]
+    pub(crate) fn update(&self) {
+        let () = self.into();
+    }
+
     pub(crate) fn allocate_mount(&self) -> MountId {
         MountId::from(self)
     }
 
-    #[cfg(test)]
     fn listen<M: Message>(&self, mount: MountId, id: &str, listener: BytesListener, refresh: M) {
         {
             let mut registry = self.0.listeners.borrow_mut();
@@ -245,7 +266,6 @@ impl RuntimeHandle {
         self.send(refresh);
     }
 
-    #[cfg(test)]
     fn unmount(&self, mount: MountId) {
         {
             let mut registry = self.0.listeners.borrow_mut();
@@ -258,19 +278,16 @@ impl RuntimeHandle {
         self.send(MountRetired(mount));
     }
 
-    #[cfg(test)]
     pub(crate) fn with_world<R>(&self, read: impl FnOnce(&World) -> R) -> R {
         let runtime = self.0.state.borrow();
         read(runtime.app.world())
     }
 
-    #[cfg(test)]
     pub(crate) fn with_world_mut<R>(&self, mutate: impl FnOnce(&mut World) -> R) -> R {
         let mut runtime = self.0.state.borrow_mut();
         mutate(runtime.app.world_mut())
     }
 
-    #[cfg(test)]
     pub(crate) fn listener_count(&self, id: &str) -> usize {
         self.0.listeners.borrow().slots.get(id).map_or(0, Vec::len)
     }
@@ -314,7 +331,7 @@ mod tests {
                         },
                     ),
                 );
-            RuntimeHandle::from_app(app)
+            RuntimeHandle::from(app)
         }
 
         fn turns(runtime: &RuntimeHandle) -> usize {
@@ -465,7 +482,7 @@ mod tests {
                     }
                 },
             );
-        let runtime = RuntimeHandle::from_app(app);
+        let runtime = RuntimeHandle::from(app);
         *handle_slot.borrow_mut() = Some(runtime.clone());
         runtime.report_lifecycle(AppLifecycle::Running);
         runtime.update();
@@ -499,7 +516,7 @@ mod tests {
                     }
                 },
             );
-        let runtime = RuntimeHandle::from_app(app);
+        let runtime = RuntimeHandle::from(app);
         *handle_slot.borrow_mut() = Some(runtime.clone());
         runtime.report_lifecycle(AppLifecycle::Running);
         runtime.update();

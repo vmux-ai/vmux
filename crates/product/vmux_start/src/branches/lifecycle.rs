@@ -14,9 +14,8 @@ use vmux_git::{RepositorySource, Runtime};
 use super::BranchPhase;
 use super::bridge::{
     ActiveBranchQuery, BranchQuery, BranchRead, BranchSubscriber, BranchTask, BranchTaskError,
-    CurrentRequestCheck, Discovered, DiscoveryOutput, LookupFailure, Observation, ReadRetired,
-    RefsComplete, RefsOutput, RegistrationsComplete, RegistrationsOutput, RequestRefused,
-    RequestRetired,
+    Discovered, DiscoveryOutput, LookupFailure, Observation, ReadRetired, RefsComplete, RefsOutput,
+    RegistrationsComplete, RegistrationsOutput, RequestRefused, RequestRetired,
 };
 
 pub(super) struct BranchLifecyclePlugin;
@@ -149,9 +148,13 @@ fn retire(
     subscribers: Query<(&BranchSubscriber, Has<RequestRetired>, Has<RequestRefused>)>,
     mut commands: Commands,
 ) {
-    let check = CurrentRequestCheck(&current);
     for (entity, request) in &requests {
-        if !check.is_current(request) {
+        let is_current = current.get(request.owner).is_ok_and(|(active, page)| {
+            request.request_id == active.request_id
+                && request.project == active.project
+                && active.page_url.as_deref() == page.map(|page| page.url.as_str())
+        });
+        if !is_current {
             commands
                 .entity(entity)
                 .insert((RequestRetired, OperationState::Canceled));

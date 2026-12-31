@@ -37,14 +37,19 @@ pub struct MobileHost {
     mount: MountId,
 }
 
-impl MobileHost {
-    pub fn mount(runtime: RuntimeHandle) -> (HostBinding, MountLease) {
+impl From<RuntimeHandle> for MobileHost {
+    fn from(runtime: RuntimeHandle) -> Self {
         let mount = MountId::from(&runtime);
-        let host = Self {
-            runtime: runtime.clone(),
-            mount,
-        };
-        (HostBinding::from(host), MountLease { runtime, mount })
+        Self { runtime, mount }
+    }
+}
+
+impl From<MobileHost> for MountLease {
+    fn from(host: MobileHost) -> Self {
+        Self {
+            runtime: host.runtime,
+            mount: host.mount,
+        }
     }
 }
 
@@ -63,100 +68,91 @@ impl Drop for MountLease {
                 !entries.is_empty()
             });
         }
-        self.runtime.send(MountRetired(self.mount));
+        let _ = RuntimeHandle::from((&self.runtime, MountRetired(self.mount)));
     }
 }
 
 impl From<MobileHost> for SendHandler {
     fn from(host: MobileHost) -> Self {
         Box::new(move |id, bytes| {
-            let decode_err = |_| EventListenerError::SerializePayload;
+            let err = |_| EventListenerError::SerializePayload;
+            let rt = &host.runtime;
             match id {
                 ChatSubmit::ID => {
-                    let HostPayload(payload) =
-                        HostPayload::<ChatSubmit>::try_from(bytes).map_err(decode_err)?;
-                    host.runtime.send(SubmitPromptIntent { text: payload.text });
-                    Ok(())
+                    let p = HostPayload::<ChatSubmit>::try_from(bytes).map_err(err)?.0;
+                    let _ = RuntimeHandle::from((rt, SubmitPromptIntent { text: p.text }));
                 }
                 ChatDraftChanged::ID => {
-                    let HostPayload(payload) =
-                        HostPayload::<ChatDraftChanged>::try_from(bytes).map_err(decode_err)?;
-                    host.runtime.send(ChangeDraftIntent { text: payload.text });
-                    Ok(())
+                    let p = HostPayload::<ChatDraftChanged>::try_from(bytes)
+                        .map_err(err)?
+                        .0;
+                    let _ = RuntimeHandle::from((rt, ChangeDraftIntent { text: p.text }));
                 }
                 ChatRemoveAttachment::ID => {
-                    let HostPayload(payload) =
-                        HostPayload::<ChatRemoveAttachment>::try_from(bytes).map_err(decode_err)?;
-                    host.runtime
-                        .send(RemoveAttachmentIntent { path: payload.path });
-                    Ok(())
+                    let p = HostPayload::<ChatRemoveAttachment>::try_from(bytes)
+                        .map_err(err)?
+                        .0;
+                    let _ = RuntimeHandle::from((rt, RemoveAttachmentIntent { path: p.path }));
                 }
                 ChatCancel::ID | ChatStop::ID => {
-                    host.runtime.send(CancelChatIntent);
-                    Ok(())
+                    let _ = RuntimeHandle::from((rt, CancelChatIntent));
                 }
                 ChatEscape::ID => {
-                    host.runtime.send(EscapeChatIntent);
-                    Ok(())
+                    let _ = RuntimeHandle::from((rt, EscapeChatIntent));
                 }
                 ChatApproval::ID => {
-                    let HostPayload(payload) =
-                        HostPayload::<ChatApproval>::try_from(bytes).map_err(decode_err)?;
-                    host.runtime.send(ApproveCallIntent {
-                        call_id: payload.call_id,
-                        decision: payload.decision,
-                    });
-                    Ok(())
+                    let p = HostPayload::<ChatApproval>::try_from(bytes).map_err(err)?.0;
+                    let msg = ApproveCallIntent {
+                        call_id: p.call_id,
+                        decision: p.decision,
+                    };
+                    let _ = RuntimeHandle::from((rt, msg));
                 }
                 SelectModel::ID => {
-                    let HostPayload(payload) =
-                        HostPayload::<SelectModel>::try_from(bytes).map_err(decode_err)?;
-                    host.runtime.send(SelectModelIntent {
-                        model_id: payload.model_id,
-                    });
-                    Ok(())
+                    let p = HostPayload::<SelectModel>::try_from(bytes).map_err(err)?.0;
+                    let _ = RuntimeHandle::from((
+                        rt,
+                        SelectModelIntent {
+                            model_id: p.model_id,
+                        },
+                    ));
                 }
                 SetAgentEffort::ID => {
-                    let HostPayload(payload) =
-                        HostPayload::<SetAgentEffort>::try_from(bytes).map_err(decode_err)?;
-                    host.runtime.send(SetEffortIntent {
-                        level: payload.level,
-                    });
-                    Ok(())
+                    let p = HostPayload::<SetAgentEffort>::try_from(bytes)
+                        .map_err(err)?
+                        .0;
+                    let _ = RuntimeHandle::from((rt, SetEffortIntent { level: p.level }));
                 }
                 ChatAttachPaths::ID => {
-                    let HostPayload(payload) =
-                        HostPayload::<ChatAttachPaths>::try_from(bytes).map_err(decode_err)?;
-                    host.runtime.send(AttachPathsIntent {
-                        paths: payload.paths,
-                    });
-                    Ok(())
+                    let p = HostPayload::<ChatAttachPaths>::try_from(bytes)
+                        .map_err(err)?
+                        .0;
+                    let _ = RuntimeHandle::from((rt, AttachPathsIntent { paths: p.paths }));
                 }
                 CommandBarPromptRequest::ID => {
-                    let HostPayload(request) =
-                        HostPayload::<CommandBarPromptRequest>::try_from(bytes)
-                            .map_err(decode_err)?;
-                    host.runtime.send(StartChatRequest {
-                        text: request.text,
-                        agent_url: request.target_url,
-                    });
-                    Ok(())
+                    let r = HostPayload::<CommandBarPromptRequest>::try_from(bytes)
+                        .map_err(err)?
+                        .0;
+                    let msg = StartChatRequest {
+                        text: r.text,
+                        agent_url: r.target_url,
+                    };
+                    let _ = RuntimeHandle::from((rt, msg));
                 }
                 SwitchTabRequest::ID => {
-                    let HostPayload(request) =
-                        HostPayload::<SwitchTabRequest>::try_from(bytes).map_err(decode_err)?;
-                    host.runtime.send(SwitchTabIntent {
-                        index: request.index,
-                    });
-                    Ok(())
+                    let r = HostPayload::<SwitchTabRequest>::try_from(bytes)
+                        .map_err(err)?
+                        .0;
+                    let _ = RuntimeHandle::from((rt, SwitchTabIntent { index: r.index }));
                 }
-                CommandBarDismissRequest::ID => Ok(()),
+                CommandBarDismissRequest::ID => {}
                 CommandBarOpenRequest::ID
                 | CommandBarInvokeRequest::ID
                 | CommandBarExRequest::ID
-                | CommandBarPickRequest::ID => Err(EventListenerError::Unsupported),
-                _ => Err(EventListenerError::Unsupported),
+                | CommandBarPickRequest::ID => return Err(EventListenerError::Unsupported),
+                _ => return Err(EventListenerError::Unsupported),
             }
+            Ok(())
         })
     }
 }
@@ -183,31 +179,38 @@ impl From<MobileHost> for HostBinding {
                 match id {
                     MobileConnectionUiState::ID => {
                         register(MobileConnectionUiState::ID, on_bytes);
-                        listen_host.runtime.send(RepublishMobileConnection);
+                        let _ =
+                            RuntimeHandle::from((&listen_host.runtime, RepublishMobileConnection));
                     }
                     MobileSessionUiState::ID => {
                         register(MobileSessionUiState::ID, on_bytes);
-                        listen_host.runtime.send(RepublishMobileSession);
+                        let _ = RuntimeHandle::from((&listen_host.runtime, RepublishMobileSession));
                     }
                     ChatUiState::ID => {
-                        listen_host.runtime.send(MountInterestAdded {
-                            mount: listen_host.mount,
-                            kind: MountInterestKind::Chat,
-                        });
+                        let _ = RuntimeHandle::from((
+                            &listen_host.runtime,
+                            MountInterestAdded {
+                                mount: listen_host.mount,
+                                kind: MountInterestKind::Chat,
+                            },
+                        ));
                         register(ChatUiState::ID, on_bytes);
-                        listen_host.runtime.send(RepublishChatUiState);
+                        let _ = RuntimeHandle::from((&listen_host.runtime, RepublishChatUiState));
                     }
                     CommandBarUiState::ID => {
                         register(CommandBarUiState::ID, on_bytes);
-                        listen_host.runtime.send(RepublishLauncher);
+                        let _ = RuntimeHandle::from((&listen_host.runtime, RepublishLauncher));
                     }
                     TeamUiState::ID => {
-                        listen_host.runtime.send(MountInterestAdded {
-                            mount: listen_host.mount,
-                            kind: MountInterestKind::Team,
-                        });
+                        let _ = RuntimeHandle::from((
+                            &listen_host.runtime,
+                            MountInterestAdded {
+                                mount: listen_host.mount,
+                                kind: MountInterestKind::Team,
+                            },
+                        ));
                         register(TeamUiState::ID, on_bytes);
-                        listen_host.runtime.send(RepublishTeam);
+                        let _ = RuntimeHandle::from((&listen_host.runtime, RepublishTeam));
                     }
                     _ => return Err(EventListenerError::Unsupported),
                 }

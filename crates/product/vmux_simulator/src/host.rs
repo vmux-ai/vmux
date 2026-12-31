@@ -433,10 +433,12 @@ fn announce(
             },
         };
         if let Ok((_, device)) = attachments.get(entity)
-            && let Some(canonical_url) = device
-                .version
-                .as_ref()
-                .map(|version| SimulatorRoute::url(version, Some(&device.name)))
+            && let Some(canonical_url) = device.version.as_ref().map(|version| {
+                String::from(&SimulatorRoute {
+                    version: Some(version.clone()),
+                    device_name: Some(device.name.clone()),
+                })
+            })
             && meta.url != canonical_url
         {
             let mut canonical = meta.clone();
@@ -481,17 +483,23 @@ fn sync_stream_activity(
 
 pub(super) struct ViewSelector(pub(super) Option<Entity>);
 
-impl ViewSelector {
-    pub(super) fn select(&self, candidates: impl Iterator<Item = Entity>) -> Option<Entity> {
+impl<I: Iterator<Item = Entity>> From<(Option<Entity>, I)> for ViewSelector {
+    fn from((active, candidates): (Option<Entity>, I)) -> Self {
         let mut first = None;
         for entity in candidates {
-            if self.0 == Some(entity) {
-                return Some(entity);
+            if active == Some(entity) {
+                return Self(Some(entity));
             }
             if first.is_none() {
                 first = Some(entity);
             }
         }
-        first
+        Self(first)
+    }
+}
+
+impl<I: Iterator<Item = Entity>> From<(ViewSelector, I)> for ViewSelector {
+    fn from((selector, candidates): (ViewSelector, I)) -> Self {
+        Self::from((selector.0, candidates))
     }
 }

@@ -113,25 +113,25 @@ fn forward_emit(
         return;
     }
     let bin_event = match &event.payload.typed {
-        Some((typed, encode)) => BinHostEmitEvent::from_typed(
+        Some((typed, encode)) => BinHostEmitEvent::from((
             target,
             event.id,
             event.permission,
             Arc::clone(typed),
             *encode,
             (event.generation, event.navigation_revision, event.ipc_epoch),
-        ),
-        None => BinHostEmitEvent::from_raw(
+        )),
+        None => BinHostEmitEvent::from((
             target,
             event.id,
             event.permission,
             Arc::from(&event.payload),
             (event.generation, event.navigation_revision, event.ipc_epoch),
-        ),
+        )),
     };
     let receipt = event.receipt.clone();
     commands.queue(move |world: &mut World| {
-        let bin_receipt = bin_event.receipt();
+        let bin_receipt = bin_event.receipt.clone();
         world.trigger(bin_event);
         if bool::from(&bin_receipt) {
             receipt.mark_delivered();
@@ -229,12 +229,12 @@ mod tests {
     }
 
     fn capture_emit(trigger: On<BinHostEmitEvent>, mut emitted: ResMut<Emitted>) {
-        if trigger.event().id() != SampleState::id() {
+        if trigger.event().id != SampleState::id() {
             return;
         }
-        trigger.event().mark_delivered();
+        let () = trigger.event().into();
         let frame = rkyv::from_bytes::<UiStateFrame<SampleState, SampleState>, rancor::Error>(
-            trigger.event().payload(),
+            trigger.event().as_ref(),
         )
         .unwrap();
         if let UiStateFrame::Snapshot(state) = frame {

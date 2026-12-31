@@ -67,8 +67,10 @@ pub struct SimulatorRoute {
 
 impl SimulatorRoute {
     pub const PLATFORM: &'static str = "ios";
+}
 
-    pub fn url(version: &IosVersion, device_name: Option<&str>) -> String {
+impl From<&SimulatorRoute> for String {
+    fn from(route: &SimulatorRoute) -> Self {
         let binding = PageBinding {
             declaration: crate::Feature::MANIFEST,
             selector: None,
@@ -77,12 +79,12 @@ impl SimulatorRoute {
             .ok()
             .map(|page| page.url.as_str())
             .unwrap_or("vmux://simulator");
-        let mut url = format!(
-            "{}/{}/{version}",
-            root.trim_end_matches('/'),
-            Self::PLATFORM
-        );
-        if let Some(device_name) = device_name {
+        let root = root.trim_end_matches('/');
+        let Some(version) = &route.version else {
+            return root.to_string();
+        };
+        let mut url = format!("{root}/{}/{version}", SimulatorRoute::PLATFORM);
+        if let Some(device_name) = &route.device_name {
             url.push('/');
             url.push_str(&utf8_percent_encode(device_name, NON_ALPHANUMERIC).to_string());
         }
@@ -237,7 +239,10 @@ mod tests {
     #[test]
     fn a_parsed_version_round_trips_through_its_url() {
         let version = IosVersion::try_from("27.0").expect("version");
-        let url = SimulatorRoute::url(&version, None);
+        let url = String::from(&SimulatorRoute {
+            version: Some(version.clone()),
+            device_name: None,
+        });
         let route = SimulatorRoute::try_from(url.as_str()).expect("route");
 
         assert_eq!(
@@ -253,7 +258,10 @@ mod tests {
     #[test]
     fn a_device_name_round_trips_through_its_url() {
         let version = IosVersion::try_from("27.0").expect("version");
-        let url = SimulatorRoute::url(&version, Some("iPhone 17 Pro"));
+        let url = String::from(&SimulatorRoute {
+            version: Some(version.clone()),
+            device_name: Some("iPhone 17 Pro".to_string()),
+        });
 
         let route = SimulatorRoute::try_from(url.as_str()).expect("route");
 

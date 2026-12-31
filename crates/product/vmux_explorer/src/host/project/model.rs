@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::task::Waker;
 
@@ -126,8 +127,7 @@ impl TryFrom<(&Path, &str)> for ProjectDeletion {
             .0
             .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))?;
         let imported = path.parent() == Some(root.join("imported").as_path())
-            && ExplorerStorage(&path)
-                .symlink_metadata()
+            && Metadata::try_from(ExplorerStorage(&path))
                 .is_ok_and(|metadata| metadata.is_symlink());
         if !imported && !path.starts_with(&root) {
             return Err(vmux_i18n::translate("error-page-not-found"));

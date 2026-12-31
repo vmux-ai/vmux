@@ -54,14 +54,13 @@ fn startup_dir_resolves_tab_then_space_then_global_with_worktree_fallback() {
 
     let mut config = SpaceConfig::default();
     let missing_wt = tmp.path().join("missing-worktree");
-    SpaceProjectRecord {
+    let _ = Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(SpaceProjectRecord {
         space_id: "my/space".to_string(),
         project: SpaceProject::from((
             space_dir.to_string_lossy().into_owned(),
             missing_wt.to_string_lossy().into_owned(),
         )),
-    }
-    .remember_into(&mut config);
+    })(&mut config);
 
     let from_tab = StartupDir::try_from((
         &config.spaces,

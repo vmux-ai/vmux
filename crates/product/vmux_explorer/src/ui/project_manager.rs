@@ -12,8 +12,8 @@ pub(super) struct ProjectPresentation {
     pub filter_needle: String,
 }
 
-impl ProjectPresentation {
-    pub(super) fn new(entries: &[ProjectEntry], query: &str, filters: &[ProjectFilter]) -> Self {
+impl From<(&[ProjectEntry], &str, &[ProjectFilter])> for ProjectPresentation {
+    fn from((entries, query, filters): (&[ProjectEntry], &str, &[ProjectFilter])) -> Self {
         let filter_requested = query.starts_with('#');
         let filter_needle = query
             .strip_prefix('#')
@@ -62,38 +62,28 @@ pub(super) enum ProjectFilter {
     Archived,
 }
 
-impl ProjectFilter {
-    pub(super) fn selected(filters: &[Self]) -> Option<Self> {
-        filters.first().copied()
-    }
-
-    pub(super) fn select(filters: &mut Vec<Self>, filter: Option<Self>) {
-        filters.clear();
-        if let Some(filter) = filter {
-            filters.push(filter);
-        }
-    }
-
-    pub(super) fn label(self) -> String {
-        translate(match self {
-            Self::Archived => "project-archived",
+impl From<ProjectFilter> for String {
+    fn from(filter: ProjectFilter) -> Self {
+        translate(match filter {
+            ProjectFilter::Archived => "project-archived",
         })
     }
+}
 
-    pub(super) fn count(self, entries: &[ProjectEntry]) -> usize {
-        entries
-            .iter()
-            .filter(|entry| match self {
-                Self::Archived => entry.archived,
-            })
-            .count()
+pub(super) type ProjectFilterCountFn = fn(&[ProjectEntry]) -> usize;
+
+impl From<ProjectFilter> for ProjectFilterCountFn {
+    fn from(filter: ProjectFilter) -> Self {
+        match filter {
+            ProjectFilter::Archived => |entries| entries.iter().filter(|e| e.archived).count(),
+        }
     }
 }
 
 impl From<ProjectFilter> for ProjectFilterPresentation {
     fn from(filter: ProjectFilter) -> Self {
         Self {
-            label: filter.label(),
+            label: String::from(filter),
             dot: match filter {
                 ProjectFilter::Archived => "bg-muted-foreground".to_string(),
             },
@@ -144,12 +134,14 @@ pub(super) fn ProjectFilterMenu(
     rsx! {
         FilterMenu { title: translate("common-filter"),
             for filter in options {
-                if needle.is_empty() || filter.label().to_ascii_lowercase().contains(&needle) {
+                if needle.is_empty()
+                    || String::from(filter).to_ascii_lowercase().contains(&needle)
+                {
                     FilterOption {
                         key: "project-filter-{filter:?}",
                         label: ProjectFilterPresentation::from(filter).label,
                         dot: ProjectFilterPresentation::from(filter).dot,
-                        trailing: filter.count(&entries).to_string(),
+                        trailing: ProjectFilterCountFn::from(filter)(&entries).to_string(),
                         onclick: move |_| onselect.call(filter),
                     }
                 }

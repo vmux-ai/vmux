@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
-use vmux_ecs::PageMetadata;
 use vmux_git::worktree::{CheckoutInfo, WorktreeRegistration};
 use vmux_git::{GitTask, RepositorySource};
 
@@ -21,20 +20,6 @@ pub(super) struct BranchQuery {
     pub(super) project: String,
     pub(super) source: RepositorySource,
     pub(super) accepted: Instant,
-}
-
-pub(super) struct CurrentRequestCheck<'a, 'w, 's, 'r, 'p>(
-    pub(super) &'a Query<'w, 's, (&'r ActiveBranchQuery, Option<&'p PageMetadata>)>,
-);
-
-impl CurrentRequestCheck<'_, '_, '_, '_, '_> {
-    pub(super) fn is_current(&self, request: &BranchQuery) -> bool {
-        self.0.get(request.owner).is_ok_and(|(current, page)| {
-            request.request_id == current.request_id
-                && request.project == current.project
-                && current.page_url.as_deref() == page.map(|page| page.url.as_str())
-        })
-    }
 }
 
 #[derive(Component)]

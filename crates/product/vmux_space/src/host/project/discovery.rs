@@ -286,7 +286,9 @@ fn remember(
             }
         };
         let record = SpaceProjectRecord { space_id, project };
-        if record.remember_into(config.bypass_change_detection()) {
+        if Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(record)(
+            config.bypass_change_detection(),
+        ) {
             config.set_changed();
             saves.write(SettingsSaveRequest);
         }
@@ -355,7 +357,9 @@ fn finish_repo_root_resolutions(
                 None => SpaceProject::at(&pending.dir),
             };
             let record = SpaceProjectRecord { space_id, project };
-            if record.remember_into(config.bypass_change_detection()) {
+            if Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(record)(
+                config.bypass_change_detection(),
+            ) {
                 config.set_changed();
                 saves.write(SettingsSaveRequest);
             }

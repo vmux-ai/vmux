@@ -10,7 +10,9 @@ use vmux_project::{
 };
 
 use super::{Choices, ProjectCatalogTask, ProjectPageCatalog, ProjectPageRevision, ProjectPostSet};
-use crate::host::project_store::{ProjectRegistrations, ProjectSaved};
+use crate::host::project_store::{
+    ProjectCanonicalIdFn, ProjectRegistrations, ProjectResolveFn, ProjectSaved, ProjectSnapshotFn,
+};
 
 pub(super) struct RefreshPlugin;
 
@@ -92,7 +94,7 @@ fn saved(
         return;
     };
     let registrations = ProjectRegistrations(&registrations);
-    let archived = registrations.snapshot(root).archived;
+    let archived = ProjectSnapshotFn::from(registrations)(root).archived;
     for event in events.read() {
         if vmux_path::PathIdentity::resolve(root) != vmux_path::PathIdentity::resolve(&event.root) {
             continue;
@@ -102,7 +104,7 @@ fn saved(
                 || <&str>::try_from(ProjectRoute(&page.url))
                     .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                 || *id != event.id
-                || registrations.canonical_id(root, &page.url).as_ref() != Some(id)
+                || ProjectCanonicalIdFn::from(registrations)(root, &page.url).as_ref() != Some(id)
             {
                 continue;
             }
@@ -116,7 +118,7 @@ fn saved(
                 RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str())).0;
             let path = match &registered {
                 Some(record) => record.directory.clone(),
-                None => match registrations.resolve(&id.0, root) {
+                None => match ProjectResolveFn::from(registrations)(&id.0, root) {
                     Some(Ok(path)) => path,
                     _ => continue,
                 },
@@ -168,14 +170,14 @@ fn reload(
         return;
     }
     let registrations = ProjectRegistrations(&registrations);
-    let snapshot = registrations.snapshot(root);
+    let snapshot = ProjectSnapshotFn::from(registrations)(root);
     for (entity, page, revision) in &pages {
         if <&str>::try_from(ProjectRoute(&page.url)).is_err() {
             continue;
         }
         if !<&str>::try_from(ProjectRoute(&page.url))
             .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-            && registrations.canonical_id(root, &page.url).is_none()
+            && ProjectCanonicalIdFn::from(registrations)(root, &page.url).is_none()
         {
             commands.entity(entity).remove::<ProjectCatalogTask>();
             commands.trigger(UiStateWrite::<ProjectUiState>::from_event(

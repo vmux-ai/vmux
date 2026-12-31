@@ -12,22 +12,26 @@ pub(super) struct AxeKeyboardStep {
     command: Option<String>,
 }
 
-impl AxeKeyboardStep {
-    pub(super) fn text(value: String) -> Self {
+impl From<String> for AxeKeyboardStep {
+    fn from(value: String) -> Self {
         Self {
             text: Some(value),
             command: None,
         }
     }
+}
 
-    pub(super) fn key(code: u16) -> Self {
+impl From<u16> for AxeKeyboardStep {
+    fn from(code: u16) -> Self {
         Self {
             text: None,
             command: Some(format!("key {code}")),
         }
     }
+}
 
-    pub(super) fn modified_key(code: u16, modifiers: SimulatorKeyModifiers) -> Self {
+impl From<(u16, SimulatorKeyModifiers)> for AxeKeyboardStep {
+    fn from((code, modifiers): (u16, SimulatorKeyModifiers)) -> Self {
         let modifiers = Vec::<u8>::from(modifiers)
             .iter()
             .map(u8::to_string)
@@ -38,8 +42,10 @@ impl AxeKeyboardStep {
             command: Some(format!("key-combo --modifiers {modifiers} --key {code}")),
         }
     }
+}
 
-    pub(super) fn hardware_button(button: HardwareButton) -> Self {
+impl From<HardwareButton> for AxeKeyboardStep {
+    fn from(button: HardwareButton) -> Self {
         Self {
             text: None,
             command: Some(format!("button {}", <&str>::from(button))),
@@ -153,10 +159,10 @@ mod tests {
     fn keyboard_batch_preserves_order_and_quotes_text() {
         let batch = SimulatorKeyboardBatch {
             inputs: vec![
-                AxeKeyboardStep::text("a".into()),
-                AxeKeyboardStep::text("\"".into()),
-                AxeKeyboardStep::key(42),
-                AxeKeyboardStep::text("\\".into()),
+                AxeKeyboardStep::from("a".to_string()),
+                AxeKeyboardStep::from("\"".to_string()),
+                AxeKeyboardStep::from(42u16),
+                AxeKeyboardStep::from("\\".to_string()),
             ],
         };
 
@@ -173,7 +179,7 @@ mod tests {
     #[test]
     fn keyboard_batch_splits_newlines_to_return_and_strips_nul() {
         let batch = SimulatorKeyboardBatch {
-            inputs: vec![AxeKeyboardStep::text("line1\nline2\r\nli\0ne3".into())],
+            inputs: vec![AxeKeyboardStep::from("line1\nline2\r\nli\0ne3".to_string())],
         };
         assert_eq!(
             Vec::<String>::from(batch),

@@ -145,7 +145,7 @@ fn plan_placement(
         else {
             break 'run AgentCommandResult::Error("agent terminal placement source changed".into());
         };
-        let shell = TerminalTheme::resolve_from(settings, &settings.default_theme).shell;
+        let shell = TerminalTheme::from((settings, settings.default_theme.as_str())).shell;
         let data = TerminalReinputRequest::from((
             ProcessId::default(),
             shell.as_str(),

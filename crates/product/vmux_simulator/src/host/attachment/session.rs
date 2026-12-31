@@ -220,7 +220,9 @@ fn connect_clipboard(
             commands.entity(entity).insert(Phase::Keyboard);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
+        let axe = Axe {
+            path: axe.path.clone(),
+        };
         let device = SimulatorDevice::from(device);
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::from((
@@ -259,7 +261,9 @@ fn connect_keyboard(
             commands.entity(entity).insert(Phase::Stream);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
+        let axe = Axe {
+            path: axe.path.clone(),
+        };
         let device = SimulatorDevice::from(device);
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::from((
@@ -299,7 +303,9 @@ fn start_stream(
             commands.entity(entity).insert(Phase::Complete);
             continue;
         }
-        let axe = Axe::at(axe.path.clone());
+        let axe = Axe {
+            path: axe.path.clone(),
+        };
         let device = SimulatorDevice::from(device);
         let pixels = pixels.0;
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
@@ -381,7 +387,9 @@ fn finish(
         tracing::info!("mirroring {} on loopback port {}", device.name, stream.port);
         let mut view = commands.entity(view);
         view.remove::<EntityTarget<Attempt>>().insert((
-            Axe::at(axe.path.clone()),
+            Axe {
+                path: axe.path.clone(),
+            },
             SimulatorDevice::from(device),
             DeviceTouchSession::default(),
         ));

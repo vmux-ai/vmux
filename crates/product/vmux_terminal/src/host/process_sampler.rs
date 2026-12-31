@@ -27,8 +27,10 @@ pub(crate) struct LocalProcess {
     pub(crate) uptime_secs: u64,
 }
 
-impl LocalProcess {
-    pub(crate) fn matches(name: &str, executable: &str) -> bool {
+impl TryFrom<(&str, &str)> for LocalProcess {
+    type Error = ();
+
+    fn try_from((name, executable): (&str, &str)) -> Result<Self, Self::Error> {
         let matches_name = |candidate: &str| {
             let lower = candidate.to_ascii_lowercase();
             let stem = lower.strip_suffix(".exe").unwrap_or(lower.as_str());
@@ -38,7 +40,19 @@ impl LocalProcess {
             ) || stem.starts_with("vmux_desktop helper")
         };
         let executable_name = executable.rsplit(['/', '\\']).next().unwrap_or(executable);
-        matches_name(name) || matches_name(executable_name)
+        if matches_name(name) || matches_name(executable_name) {
+            Ok(Self {
+                shell: if executable.is_empty() {
+                    name.to_string()
+                } else {
+                    executable.to_string()
+                },
+                cwd: String::new(),
+                uptime_secs: 0,
+            })
+        } else {
+            Err(())
+        }
     }
 }
 
@@ -227,25 +241,25 @@ mod tests {
 
     #[test]
     fn vmux_process_match_uses_process_or_executable_name() {
-        assert!(LocalProcess::matches("vmux_desktop Helper", ""));
-        assert!(LocalProcess::matches(
-            "helper",
-            "/Applications/Vmux.app/Contents/MacOS/vmux_service"
-        ));
-        assert!(LocalProcess::matches("vmux_desktop.exe", ""));
-        assert!(LocalProcess::matches(
-            "service",
-            r"C:\Program Files\Vmux\Vmux Service.exe"
-        ));
-        assert!(LocalProcess::matches(
-            "helper",
-            r"C:\Program Files\Vmux\vmux_service.exe"
-        ));
-        assert!(!LocalProcess::matches(
-            "codex",
-            "/Users/test/.vmux/projects/repo/codex"
-        ));
-        assert!(!LocalProcess::matches("vmux-lookalike", ""));
-        assert!(!LocalProcess::matches("helper", "/tmp/not-vmux"));
+        assert!(LocalProcess::try_from(("vmux_desktop Helper", "")).is_ok());
+        assert!(
+            LocalProcess::try_from((
+                "helper",
+                "/Applications/Vmux.app/Contents/MacOS/vmux_service"
+            ))
+            .is_ok()
+        );
+        assert!(LocalProcess::try_from(("vmux_desktop.exe", "")).is_ok());
+        assert!(
+            LocalProcess::try_from(("service", r"C:\Program Files\Vmux\Vmux Service.exe")).is_ok()
+        );
+        assert!(
+            LocalProcess::try_from(("helper", r"C:\Program Files\Vmux\vmux_service.exe")).is_ok()
+        );
+        assert!(
+            LocalProcess::try_from(("codex", "/Users/test/.vmux/projects/repo/codex")).is_err()
+        );
+        assert!(LocalProcess::try_from(("vmux-lookalike", "")).is_err());
+        assert!(LocalProcess::try_from(("helper", "/tmp/not-vmux")).is_err());
     }
 }

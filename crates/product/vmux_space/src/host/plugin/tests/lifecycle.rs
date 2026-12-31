@@ -73,7 +73,7 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
             .collect(),
     );
 
-    let entry = hosts.entry_for_host("spaces").unwrap();
+    let entry = hosts.0.iter().find(|entry| entry.host == "spaces").unwrap();
     assert_eq!(entry.default_document, "spaces/index.html");
 }
 

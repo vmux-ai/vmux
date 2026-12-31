@@ -106,11 +106,14 @@ impl From<(&RuntimeHandle, &DesktopContext)> for MobileSheetInstall {
         let webview = window.webview.webview();
         let web: &UIView = &webview;
         let web_view = ptr::from_ref(web).cast_mut().cast();
-        runtime.send(SheetRootInstalled {
-            root_controller: RawHandle(root_controller),
-            root_view: RawHandle(root_view),
-            web_view: RawHandle(web_view),
-        });
+        let _ = RuntimeHandle::from((
+            runtime,
+            SheetRootInstalled {
+                root_controller: RawHandle(root_controller),
+                root_view: RawHandle(root_view),
+                web_view: RawHandle(web_view),
+            },
+        ));
         Self
     }
 }

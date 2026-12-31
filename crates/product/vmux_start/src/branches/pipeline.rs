@@ -10,9 +10,9 @@ use vmux_ecs::{OperationRetained, OperationState, PageMetadata};
 use super::BranchPhase;
 use super::bridge::{
     ActiveBranchQuery, BranchQuery, BranchRead, BranchRef, BranchSubscriber, BranchTask,
-    BranchTaskError, CurrentRequestCheck, Discovered, DiscoveryOutput, LookupFailure, Observation,
-    ReadRetired, RefsComplete, RefsOutput, Registration, RegistrationsComplete,
-    RegistrationsOutput, RequestRefused, RequestRetired,
+    BranchTaskError, Discovered, DiscoveryOutput, LookupFailure, Observation, ReadRetired,
+    RefsComplete, RefsOutput, Registration, RegistrationsComplete, RegistrationsOutput,
+    RequestRefused, RequestRetired,
 };
 
 pub(super) struct BranchPipelinePlugin;
@@ -183,7 +183,6 @@ fn publish(
     registrations: Query<(&Observation, &Registration, &vmux_ecs::Order)>,
     mut commands: Commands,
 ) {
-    let check = CurrentRequestCheck(&current);
     for (read, state, discovered, failure, retired) in &reads {
         let mut ordered = Vec::new();
         for (owner, name, order) in &refs {
@@ -231,14 +230,17 @@ fn publish(
             if subscriber.0 != read {
                 continue;
             }
-            let current = check.is_current(request);
+            let current = current.get(request.owner).is_ok_and(|(a, p)| {
+                request.request_id == a.request_id
+                    && request.project == a.project
+                    && a.page_url.as_deref() == p.map(|p| p.url.as_str())
+            });
             let accepted = !refused
                 && !retired
                 && failure.is_none()
                 && request.source == *Path::new(&request.project)
                 && state.source == *state.source.as_ref()
-                && discovered
-                    .is_some_and(|discovered| discovered.source == *discovered.source.as_ref());
+                && discovered.is_some_and(|d| d.source == *d.source.as_ref());
             if current {
                 let result = if accepted {
                     branches.clone()

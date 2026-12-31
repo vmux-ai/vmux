@@ -41,7 +41,7 @@ impl From<&mut MacProcessSamplerBackend> for SamplerDiscovered {
             };
             let name = MacProcessName::from(&process).0;
             let executable = MacExecutable::from((&process, executable_buffer.as_mut_slice())).0;
-            if LocalProcess::matches(&name, executable) {
+            if LocalProcess::try_from((name.as_str(), executable)).is_ok() {
                 backend
                     .local
                     .insert(pid, MacLocalProcess::from((&process, executable)));

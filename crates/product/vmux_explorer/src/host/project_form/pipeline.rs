@@ -11,7 +11,8 @@ use super::{
     ProjectFormSession, SaveDraft, SavePlan, SelectedFolder, ValidationTask,
 };
 use crate::host::project_store::{
-    PendingProjectSave, ProjectRegistrations, ProjectSaved, StoreSet, WriteCompleted,
+    PendingProjectSave, ProjectErrorFormatter, ProjectRegistrations, ProjectResolveFn,
+    ProjectSaved, ProjectStorePlugin, StoreSet, WriteCompleted,
 };
 
 pub(super) struct PipelinePlugin;
@@ -58,7 +59,7 @@ fn prepare(
         let resolved_root = vmux_path::PathIdentity::resolve(&draft.root);
         match RootReady::try_from((registrations.0, resolved_root.as_path()))
             .map(|ready| ready.0)
-            .map_err(ProjectRegistrations::localize_error)
+            .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))
         {
             Ok(false) => continue,
             Ok(true) => {}
@@ -97,7 +98,7 @@ fn prepare(
                 });
                 continue;
             }
-            match registrations.resolve(&id.0, &draft.root) {
+            match ProjectResolveFn::from(registrations)(&id.0, &draft.root) {
                 Some(Ok(directory)) => Some(directory),
                 result => {
                     let error = result
@@ -388,7 +389,7 @@ fn finish_commits(
                 .result
                 .clone()
                 .map(|_| None)
-                .map_err(ProjectRegistrations::localize_error),
+                .map_err(ProjectErrorFormatter::from(ProjectStorePlugin)),
             saved,
         });
         commands
@@ -400,7 +401,7 @@ fn finish_commits(
                 .result
                 .clone()
                 .map(|_| ())
-                .map_err(ProjectRegistrations::localize_error),
+                .map_err(ProjectErrorFormatter::from(ProjectStorePlugin)),
         });
     }
 }

@@ -93,7 +93,7 @@ impl From<&mut CefPlugin> for ConfiguredCefPlugin {
     fn from(plugin: &mut CefPlugin) -> Self {
         plugin.os_crypt_key_provider = Some(|| {
             let key = BrowserKey::try_from(()).map_err(|error| error.to_string())?;
-            Ok(vmux_cef::OsCryptKey::new(*key.as_ref()))
+            Ok(vmux_cef::OsCryptKey::from(*key.as_ref()))
         });
         Self(())
     }

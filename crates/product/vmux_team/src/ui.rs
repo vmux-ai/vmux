@@ -335,9 +335,25 @@ fn ProfileSection(
 
 #[component]
 fn ProfileFormView(form: TeamProfileForm, color: String) -> Element {
-    let submission = ProfileFormSubmission(form.clone());
-    let enter = submission.clone();
-    let click = submission.clone();
+    let enter = form.clone();
+    let click = form.clone();
+    let submit = |form: &TeamProfileForm| {
+        let name = form.draft.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        match &form.profile_id {
+            Some(profile_id) => {
+                let _ = send(&TeamProfileUpdateRequest {
+                    profile_id: profile_id.clone(),
+                    name,
+                });
+            }
+            None => {
+                let _ = send(&TeamProfileCreateRequest { name });
+            }
+        }
+    };
     let seed = if form.draft.trim().is_empty() {
         "profile".to_string()
     } else {
@@ -375,7 +391,7 @@ fn ProfileFormView(form: TeamProfileForm, color: String) -> Element {
                 match event.key() {
                     Key::Enter if !pending => {
                         event.prevent_default();
-                        enter.submit();
+                        submit(&enter);
                     }
                     Key::Escape => {
                         event.prevent_default();
@@ -392,32 +408,9 @@ fn ProfileFormView(form: TeamProfileForm, color: String) -> Element {
             aria_label: translate("common-save"),
             disabled,
             onclick: move |_| {
-                if !pending { click.submit(); }
+                if !pending { submit(&click); }
             },
             LineIconView { icon: LineIcon::Check, class: "size-4" }
-        }
-    }
-}
-
-#[derive(Clone)]
-struct ProfileFormSubmission(TeamProfileForm);
-
-impl ProfileFormSubmission {
-    fn submit(&self) {
-        let name = self.0.draft.trim().to_string();
-        if name.is_empty() {
-            return;
-        }
-        match &self.0.profile_id {
-            Some(profile_id) => {
-                let _ = send(&TeamProfileUpdateRequest {
-                    profile_id: profile_id.clone(),
-                    name,
-                });
-            }
-            None => {
-                let _ = send(&TeamProfileCreateRequest { name });
-            }
         }
     }
 }

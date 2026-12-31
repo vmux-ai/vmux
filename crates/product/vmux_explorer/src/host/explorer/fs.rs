@@ -1,6 +1,7 @@
+use std::fs::Metadata;
 use std::path::{Component, Path, PathBuf};
 
-use crate::storage::ExplorerStorage;
+use crate::storage::{ExplorerCreateFn, ExplorerRemoveFn, ExplorerRenameFn, ExplorerStorage};
 
 pub(super) struct ExplorerFs {
     pub(super) path: PathBuf,
@@ -25,12 +26,8 @@ impl TryFrom<(&Path, &Path, &str, bool)> for ExplorerFs {
         if target.exists() {
             return Err(format!("{} already exists", target.display()));
         }
-        if is_dir {
-            ExplorerStorage(&target).create_dir()
-        } else {
-            ExplorerStorage(&target).create_new()
-        }
-        .map_err(|error| format!("Cannot create {}: {error}", target.display()))?;
+        ExplorerCreateFn::from(ExplorerStorage(&target))(is_dir)
+            .map_err(|error| format!("Cannot create {}: {error}", target.display()))?;
         let path = target
             .strip_prefix(&canonical_root)
             .map(|rel| root.join(rel))
@@ -60,8 +57,7 @@ impl TryFrom<(&Path, &Path, &str)> for ExplorerFs {
             .file_name()
             .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
         let source = parent.join(file_name);
-        let metadata = ExplorerStorage(&source)
-            .symlink_metadata()
+        let metadata = Metadata::try_from(ExplorerStorage(&source))
             .map_err(|error| format!("Cannot access {}: {error}", source.display()))?;
         let target = source
             .parent()
@@ -77,7 +73,7 @@ impl TryFrom<(&Path, &Path, &str)> for ExplorerFs {
                 is_dir: metadata.is_dir(),
             });
         }
-        if let Ok(target_meta) = ExplorerStorage(&target).symlink_metadata() {
+        if let Ok(target_meta) = Metadata::try_from(ExplorerStorage(&target)) {
             let same_name = source
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -95,8 +91,7 @@ impl TryFrom<(&Path, &Path, &str)> for ExplorerFs {
                 return Err(format!("{} already exists", target.display()));
             }
         }
-        ExplorerStorage(&source)
-            .rename_to(&target)
+        ExplorerRenameFn::from(ExplorerStorage(&source))(target.as_path())
             .map_err(|error| format!("Cannot rename {}: {error}", source.display()))?;
         let path = target
             .strip_prefix(&canonical_root)
@@ -129,16 +124,11 @@ impl TryFrom<(&Path, &Path)> for ExplorerFs {
             .file_name()
             .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
         let source = parent.join(file_name);
-        let metadata = ExplorerStorage(&source)
-            .symlink_metadata()
+        let metadata = Metadata::try_from(ExplorerStorage(&source))
             .map_err(|error| format!("Cannot access {}: {error}", source.display()))?;
         let is_dir = metadata.is_dir() && !metadata.file_type().is_symlink();
-        if is_dir {
-            ExplorerStorage(&source).remove_dir_all()
-        } else {
-            ExplorerStorage(&source).remove_file()
-        }
-        .map_err(|error| format!("Cannot delete {}: {error}", source.display()))?;
+        ExplorerRemoveFn::from(ExplorerStorage(&source))(is_dir)
+            .map_err(|error| format!("Cannot delete {}: {error}", source.display()))?;
         let parent = source
             .parent()
             .ok_or_else(|| "Explorer root cannot be changed".to_string())?

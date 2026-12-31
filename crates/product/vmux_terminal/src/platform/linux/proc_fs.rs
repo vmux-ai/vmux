@@ -259,8 +259,8 @@ impl TryFrom<(&ProcDir, u32, Option<u32>)> for LinuxLocalProcess {
             .map(String::as_str)
             .unwrap_or("");
         let executable = if exe.is_empty() { argv0 } else { exe.as_str() };
-        if !LocalProcess::matches(&stat.comm, executable)
-            && !LocalProcess::matches(&stat.comm, argv0)
+        if LocalProcess::try_from((stat.comm.as_str(), executable)).is_err()
+            && LocalProcess::try_from((stat.comm.as_str(), argv0)).is_err()
         {
             return Err(());
         }

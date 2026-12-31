@@ -16,7 +16,7 @@ use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
 use super::project_form::ProjectFormPlugin;
 use super::project_store::{
-    ProjectRegistrations, ProjectSaved, ProjectStorePlugin, Snapshot, StoreSet,
+    ProjectErrorFormatter, ProjectSaved, ProjectStorePlugin, Snapshot, StoreSet,
 };
 pub(super) use model::{GitHubRepository, ProjectName};
 use model::{PendingSource, ProjectCatalogTask, ProjectDeletion, ProjectPageRevision};
@@ -194,21 +194,29 @@ struct Deletion;
 #[derive(Component)]
 struct DeletionOutcome(Result<(), String>);
 
-pub(super) struct ProjectImport<'a>(pub(super) &'a Path);
+pub(super) struct ProjectImport<'a> {
+    pub(super) root: &'a Path,
+    pub(super) selected: &'a Path,
+}
 
-impl ProjectImport<'_> {
-    fn save_selected(&self, selected: &Path) -> Result<ProjectSaved, String> {
-        let selected = selected.canonicalize().map_err(|error| error.to_string())?;
+impl TryFrom<ProjectImport<'_>> for ProjectSaved {
+    type Error = String;
+
+    fn try_from(import: ProjectImport<'_>) -> Result<Self, Self::Error> {
+        let selected = import
+            .selected
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
         if !selected.join(".git").exists() {
             return Err(vmux_i18n::translate("project-import-not-repository"));
         }
-        let url = AttachedProjectRoute::try_from(("vmux", self.0, selected.as_path()))
+        let url = AttachedProjectRoute::try_from(("vmux", import.root, selected.as_path()))
             .map(|route| route.0)
-            .map_err(ProjectRegistrations::localize_error)?;
-        RoutePath::from((ProjectRoute(&url), self.0))
+            .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))?;
+        RoutePath::from((ProjectRoute(&url), import.root))
             .0
             .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))??;
-        Ok(PendingSource::from((self.0, selected.as_path(), None)).0)
+        Ok(PendingSource::from((import.root, selected.as_path(), None)).0)
     }
 }
 

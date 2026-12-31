@@ -369,7 +369,7 @@ mod tests {
             Models::default(),
             Browsed::default(),
         ));
-        let runtime = RuntimeHandle::from_app(app);
+        let runtime = RuntimeHandle::from(app);
         runtime.report_lifecycle(AppLifecycle::Running);
         runtime.update();
         runtime.with_world_mut(|world| {

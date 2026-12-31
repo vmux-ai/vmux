@@ -374,7 +374,7 @@ fn restart_pty(
             l.env.clone(),
         ),
         None => {
-            let shell = TerminalTheme::resolve_from(settings, &settings.default_theme).shell;
+            let shell = TerminalTheme::from((settings, settings.default_theme.as_str())).shell;
             (shell, vec![], String::new(), Vec::new())
         }
     };

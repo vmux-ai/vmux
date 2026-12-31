@@ -12,8 +12,10 @@ pub(in crate::host) struct ExistingWorktreeCandidate {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(in crate::host) struct ExistingWorktreeCandidates(pub(super) Vec<ExistingWorktreeCandidate>);
 
-impl ExistingWorktreeCandidates {
-    pub(in crate::host) fn for_project(project_dir: &Path) -> Result<Self, String> {
+impl TryFrom<&Path> for ExistingWorktreeCandidates {
+    type Error = String;
+
+    fn try_from(project_dir: &Path) -> Result<Self, Self::Error> {
         let project_dir = project_dir
             .canonicalize()
             .map_err(|error| format!("invalid project directory: {error}"))?;
@@ -49,15 +51,16 @@ impl ExistingWorktreeCandidates {
         candidates.dedup_by(|left, right| left.execution_dir == right.execution_dir);
         Ok(Self(candidates))
     }
+}
 
-    pub(in crate::host) fn resolve(
-        project_dir: &Path,
-        requested: &Path,
-    ) -> Result<ExistingWorktreeCandidate, String> {
+impl TryFrom<(&Path, &Path)> for ExistingWorktreeCandidate {
+    type Error = String;
+
+    fn try_from((project_dir, requested): (&Path, &Path)) -> Result<Self, Self::Error> {
         let requested = requested
             .canonicalize()
             .map_err(|error| format!("invalid worktree path: {error}"))?;
-        Self::for_project(project_dir)?
+        ExistingWorktreeCandidates::try_from(project_dir)?
             .0
             .into_iter()
             .find(|candidate| {
@@ -73,15 +76,17 @@ impl ExistingWorktreeCandidates {
                 )
             })
     }
+}
 
-    pub(in crate::host) fn automatic(
-        mut self,
-    ) -> Result<Option<ExistingWorktreeCandidate>, String> {
-        match self.0.len() {
+impl TryFrom<ExistingWorktreeCandidates> for Option<ExistingWorktreeCandidate> {
+    type Error = String;
+
+    fn try_from(mut candidates: ExistingWorktreeCandidates) -> Result<Self, Self::Error> {
+        match candidates.0.len() {
             0 => Ok(None),
-            1 => Ok(self.0.pop()),
+            1 => Ok(candidates.0.pop()),
             _ => {
-                let existing = self
+                let existing = candidates
                     .0
                     .iter()
                     .enumerate()

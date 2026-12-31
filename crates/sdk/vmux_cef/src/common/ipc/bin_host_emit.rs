@@ -27,18 +27,18 @@ type BinTypedPayload = (Arc<dyn Any + Send + Sync>, BinPayloadEncoder);
 #[reflect(opaque)]
 pub struct BinHostEmitEvent {
     #[event_target]
-    webview: Entity,
-    id: &'static str,
-    permission: &'static str,
+    pub webview: Entity,
+    pub id: &'static str,
+    pub permission: &'static str,
     #[reflect(ignore)]
     payload: Arc<OnceLock<Arc<[u8]>>>,
     #[reflect(ignore)]
     typed: Option<BinTypedPayload>,
-    surface_generation: u64,
-    navigation_revision: u64,
-    ipc_epoch: u64,
+    pub surface_generation: u64,
+    pub navigation_revision: u64,
+    pub ipc_epoch: u64,
     #[reflect(ignore)]
-    receipt: BinHostEmitReceipt,
+    pub receipt: BinHostEmitReceipt,
 }
 
 impl fmt::Debug for BinHostEmitEvent {
@@ -74,13 +74,13 @@ where
             )
         })
         .into_vec();
-    BinHostEmitEvent::from_raw(
+    BinHostEmitEvent::from((
         webview,
         C::id(),
         C::PERMISSION,
-        payload.into(),
+        Arc::<[u8]>::from(payload),
         authority.unwrap_or_default(),
-    )
+    ))
 }
 
 fn build_bin_host_emit(
@@ -104,26 +104,49 @@ fn build_bin_host_emit(
     }
 }
 
-impl BinHostEmitEvent {
-    pub fn from_raw(
-        webview: Entity,
-        id: &'static str,
-        permission: &'static str,
-        payload: Arc<[u8]>,
-        authority: (u64, u64, u64),
+impl
+    From<(
+        Entity,
+        &'static str,
+        &'static str,
+        Arc<[u8]>,
+        (u64, u64, u64),
+    )> for BinHostEmitEvent
+{
+    fn from(
+        (webview, id, permission, payload, authority): (
+            Entity,
+            &'static str,
+            &'static str,
+            Arc<[u8]>,
+            (u64, u64, u64),
+        ),
     ) -> Self {
         let cached = OnceLock::new();
         let _ = cached.set(payload);
         build_bin_host_emit(webview, id, permission, cached, None, authority)
     }
+}
 
-    pub fn from_typed(
-        webview: Entity,
-        id: &'static str,
-        permission: &'static str,
-        value: Arc<dyn Any + Send + Sync>,
-        encode: BinPayloadEncoder,
-        authority: (u64, u64, u64),
+impl
+    From<(
+        Entity,
+        &'static str,
+        &'static str,
+        Arc<dyn Any + Send + Sync>,
+        BinPayloadEncoder,
+        (u64, u64, u64),
+    )> for BinHostEmitEvent
+{
+    fn from(
+        (webview, id, permission, value, encode, authority): (
+            Entity,
+            &'static str,
+            &'static str,
+            Arc<dyn Any + Send + Sync>,
+            BinPayloadEncoder,
+            (u64, u64, u64),
+        ),
     ) -> Self {
         build_bin_host_emit(
             webview,
@@ -134,52 +157,40 @@ impl BinHostEmitEvent {
             authority,
         )
     }
+}
 
-    pub fn from_event<T: HostEvent + for<'a> rkyv::Serialize<BinSerializer<'a>>>(
-        webview: Entity,
-        value: &T,
-    ) -> Self {
+impl<T: HostEvent + for<'a> rkyv::Serialize<BinSerializer<'a>>> From<(Entity, &T)>
+    for BinHostEmitEvent
+{
+    fn from((webview, value): (Entity, &T)) -> Self {
         serialize_host_event::<T, T>(webview, None, value)
     }
+}
 
-    pub const fn webview(&self) -> Entity {
-        self.webview
-    }
-
-    pub const fn id(&self) -> &'static str {
-        self.id
-    }
-
-    pub const fn permission(&self) -> &'static str {
-        self.permission
-    }
-
-    pub fn payload(&self) -> &[u8] {
+impl AsRef<[u8]> for BinHostEmitEvent {
+    fn as_ref(&self) -> &[u8] {
         self.payload.get_or_init(|| {
             self.typed
                 .as_ref()
                 .map_or_else(|| Arc::from([]), |(value, encode)| encode(value.as_ref()))
         })
     }
+}
 
-    pub fn typed_payload(&self) -> Option<&(dyn Any + Send + Sync)> {
-        self.typed.as_ref().map(|(value, _)| value.as_ref())
+impl<'a> From<&'a BinHostEmitEvent> for Option<&'a (dyn Any + Send + Sync)> {
+    fn from(event: &'a BinHostEmitEvent) -> Self {
+        event.typed.as_ref().map(|(value, _)| value.as_ref())
     }
+}
 
-    pub fn receipt(&self) -> BinHostEmitReceipt {
-        self.receipt.clone()
+impl From<&BinHostEmitEvent> for () {
+    fn from(event: &BinHostEmitEvent) {
+        event.receipt.0.store(true, Ordering::Release);
     }
+}
 
-    pub fn mark_delivered(&self) {
-        self.receipt.0.store(true, Ordering::Release);
-    }
-
-    pub const fn matches_authority(
-        &self,
-        surface_generation: u64,
-        navigation_revision: u64,
-        ipc_epoch: u64,
-    ) -> bool {
+impl PartialEq<(u64, u64, u64)> for BinHostEmitEvent {
+    fn eq(&self, &(surface_generation, navigation_revision, ipc_epoch): &(u64, u64, u64)) -> bool {
         self.surface_generation == surface_generation
             && self.navigation_revision == navigation_revision
             && self.ipc_epoch == ipc_epoch
@@ -219,13 +230,13 @@ mod tests {
             Some((3, 5, 7)),
             &original,
         );
-        assert_eq!(event.id(), "test_payload@1");
-        assert_eq!(event.permission(), "TestPayload");
+        assert_eq!(event.id, "test_payload@1");
+        assert_eq!(event.permission, "TestPayload");
         assert_eq!(<(u64, u64, u64)>::from(&event), (3, 5, 7));
-        assert!(event.matches_authority(3, 5, 7));
-        assert!(!event.matches_authority(3, 6, 7));
+        assert!(event == (3, 5, 7));
+        assert!(event != (3, 6, 7));
         let recovered =
-            rkyv::from_bytes::<TestPayload, rancor::Error>(event.payload()).expect("decode");
+            rkyv::from_bytes::<TestPayload, rancor::Error>(event.as_ref()).expect("decode");
         assert_eq!(original, recovered);
     }
 }

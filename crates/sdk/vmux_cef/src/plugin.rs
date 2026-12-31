@@ -75,10 +75,12 @@ impl Default for CefPlugin {
 
 impl Plugin for CefPlugin {
     fn build(&self, app: &mut App) {
-        let embedded_config =
-            EmbeddedPageEnvConfig::new(self.embedded_scheme.clone(), self.embedded_hosts.clone())
-                .with_scheme_routes(self.scheme_routes.clone())
-                .with_bridge_origins(self.bridge_origins.clone());
+        let mut embedded_config = EmbeddedPageEnvConfig::from((
+            self.embedded_scheme.clone(),
+            self.embedded_hosts.clone(),
+        ));
+        embedded_config.scheme_routes = self.scheme_routes.clone();
+        embedded_config.bridge_origins = self.bridge_origins.clone();
         let (embedded_config_tx, embedded_config_sync) = <(
             ChannelSender<EmbeddedPageEnvConfig>,
             EmbeddedConfigSync,

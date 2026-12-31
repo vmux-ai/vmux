@@ -52,9 +52,12 @@ pub(crate) struct MobileQrInstall;
 impl From<(&RuntimeHandle, &DesktopContext)> for MobileQrInstall {
     fn from((runtime, window): (&RuntimeHandle, &DesktopContext)) -> Self {
         let raw = window.window.ui_view_controller().cast();
-        runtime.send(QrRootInstalled {
-            controller: RawRootController(raw),
-        });
+        let _ = RuntimeHandle::from((
+            runtime,
+            QrRootInstalled {
+                controller: RawRootController(raw),
+            },
+        ));
         Self
     }
 }
@@ -120,48 +123,57 @@ mod tests {
             .insert_resource(completed.clone())
             .insert_resource(cancels.clone())
             .add_systems(Update, (record_completed, record_cancels));
-        let runtime = RuntimeHandle::from_app(app);
-        runtime.report_lifecycle(AppLifecycle::Running);
+        let runtime = RuntimeHandle::from(app);
+        let _ = RuntimeHandle::from((AppLifecycle::Running, &runtime));
 
         let ticket = ScanTicket {
             source_epoch: 2,
             scan_generation: 5,
         };
-        runtime.send(QrSessionClosed {
-            ticket_id: ticket.pack(),
-            root_generation: 0,
-            dismiss: false,
-            result: QrScanResult {
-                ticket_id: ticket.pack(),
-                ..Default::default()
+        let _ = RuntimeHandle::from((
+            &runtime,
+            QrSessionClosed {
+                ticket_id: u64::from(ticket),
+                root_generation: 0,
+                dismiss: false,
+                result: QrScanResult {
+                    ticket_id: u64::from(ticket),
+                    ..Default::default()
+                },
             },
-        });
-        runtime.update();
+        ));
+        let () = (&runtime).into();
 
         assert_eq!(*cancels.0.lock().unwrap(), 1);
         assert!(completed.0.lock().unwrap().is_empty());
 
-        runtime.send(QrSessionClosed {
-            ticket_id: ticket.pack(),
-            root_generation: 0,
-            dismiss: false,
-            result: QrScanResult {
-                ticket_id: ticket.pack(),
-                payload: Some("vmux://pair?token=ok".to_string()),
-                error: None,
+        let _ = RuntimeHandle::from((
+            &runtime,
+            QrSessionClosed {
+                ticket_id: u64::from(ticket),
+                root_generation: 0,
+                dismiss: false,
+                result: QrScanResult {
+                    ticket_id: u64::from(ticket),
+                    payload: Some("vmux://pair?token=ok".to_string()),
+                    error: None,
+                },
             },
-        });
-        runtime.send(QrSessionClosed {
-            ticket_id: ticket.pack(),
-            root_generation: 0,
-            dismiss: false,
-            result: QrScanResult {
-                ticket_id: ticket.pack(),
-                payload: None,
-                error: Some("denied".to_string()),
+        ));
+        let _ = RuntimeHandle::from((
+            &runtime,
+            QrSessionClosed {
+                ticket_id: u64::from(ticket),
+                root_generation: 0,
+                dismiss: false,
+                result: QrScanResult {
+                    ticket_id: u64::from(ticket),
+                    payload: None,
+                    error: Some("denied".to_string()),
+                },
             },
-        });
-        runtime.update();
+        ));
+        let () = (&runtime).into();
 
         assert_eq!(*cancels.0.lock().unwrap(), 1);
         assert_eq!(

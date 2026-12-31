@@ -16,9 +16,10 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 
 use super::LoadStoreSet;
-use super::hydration::{DecodeSnapshot, WorkspaceLoaded};
+use super::hydration::{DecodeSnapshot, StoreFiles, WorkspaceLoaded};
 use super::schema::{STORE_SCHEMA_VERSION, WorkspaceStoreSource};
-use crate::platform::{BackupCopied, StoreText, WrittenStoreFile};
+use crate::platform::{BackupCopied, MAX_STORE_BYTES, ResetBackupPath, WrittenStoreFile};
+use vmux_path::BoundedFile;
 
 pub(super) struct WorkspaceRecoveryPlugin;
 
@@ -217,7 +218,7 @@ fn load_on_startup(
         return;
     }
     let path = &path.0;
-    let version = super::hydration::StoreFiles(path).schema_version();
+    let version = Option::<u32>::from(StoreFiles(path));
     if path.exists() && version.is_some_and(|version| version > STORE_SCHEMA_VERSION) {
         tracing::error!(
             "Refusing newer workspace {:?}; the original store is unchanged.",
@@ -232,7 +233,9 @@ fn load_on_startup(
         });
         return;
     }
-    if let Ok(StoreText(body)) = StoreText::try_from(path.as_path()) {
+    if let Ok(body) =
+        BoundedFile::read_following_symlinks_to_string(path.as_path(), MAX_STORE_BYTES)
+    {
         let normalized_body = Option::<String>::from(WorkspaceStoreSource(&body, None));
         let inspect = normalized_body.as_deref().unwrap_or(&body);
         let registry = registry.read();
@@ -242,7 +245,7 @@ fn load_on_startup(
                 .is_some()
             || bool::from(WorkspaceStoreSource(inspect, Some(&*registry)))
         {
-            match super::hydration::StoreFiles(path).backup_for_reset() {
+            match ResetBackupPath::try_from(StoreFiles(path)).map(|backup| backup.0) {
                 Ok(backup) => {
                     tracing::warn!(
                         ?backup,
@@ -266,7 +269,8 @@ fn load_on_startup(
             }
         }
     }
-    if let Ok(StoreText(body)) = StoreText::try_from(path.as_path())
+    if let Ok(body) =
+        BoundedFile::read_following_symlinks_to_string(path.as_path(), MAX_STORE_BYTES)
         && let Some(normalized) = Option::<String>::from(WorkspaceStoreSource(&body, None))
     {
         if let Err(error) = WrittenStoreFile::try_from((path.as_path(), normalized.as_str())) {
@@ -282,13 +286,14 @@ fn load_on_startup(
     restore.store_present = exists;
     if exists {
         tracing::info!("Loading space from {:?}", path);
-        let source = StoreText::try_from(path.as_path())
-            .ok()
-            .and_then(|body| StoredPageIcons(&body.0).normalize())
-            .map(|(body, unknown)| {
-                tracing::warn!(?unknown, "Replacing unavailable persisted page icons");
-                body
-            });
+        let source =
+            BoundedFile::read_following_symlinks_to_string(path.as_path(), MAX_STORE_BYTES)
+                .ok()
+                .and_then(|body| StoredPageIcons(&body).normalize())
+                .map(|(body, unknown)| {
+                    tracing::warn!(?unknown, "Replacing unavailable persisted page icons");
+                    body
+                });
         commands.queue(WorkspaceLoad {
             source,
             store: *owner,

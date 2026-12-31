@@ -25,12 +25,14 @@ use vmux_profile::RemoteAppPaths;
 use vmux_profile::driver::logging::{PanicHook, PanicLogResolver, RollingLog, SubscriberInstalled};
 use vmux_remote::client::{
     CloseTeam, DisconnectRequest, LeaveScreen, MobileAuthStage, MobileConnectionUiState,
-    MobileHost, MobileScreenRoute, MobileSessionUiState, OpenTeam, PairLinkChanged, PairRequest,
-    RemoteClientDomainPlugin, RemoteClientIoPlugin, RestartSession, RuntimeHandle, ScanRequest,
+    MobileHost, MobileScreenRoute, MobileSessionUiState, MountLease, OpenTeam, PairLinkChanged,
+    PairRequest, RemoteClientDomainPlugin, RemoteClientIoPlugin, RestartSession, RuntimeHandle,
+    ScanRequest,
 };
 use vmux_ui::back::{BackButton, PageBack};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::start_hero::{START_BACKDROP_CLASS, StartBackdrop, StartHero};
+use vmux_ui::hooks::transport::HostBinding;
 use vmux_ui::hooks::use_ui_state;
 use vmux_ui::i18n::translate;
 
@@ -100,7 +102,7 @@ impl Plugin for MobilePlugin {
                 };
                 #[cfg(not(target_os = "ios"))]
                 let background = LIGHT_BACKGROUND;
-                let runtime = RuntimeHandle::from_app(app);
+                let runtime = RuntimeHandle::from(app);
                 let _lifecycle = LifecycleGuard::from(&runtime);
                 let event_runtime = runtime.clone();
                 let config = Config::new()
@@ -109,14 +111,19 @@ impl Plugin for MobilePlugin {
                         Event::Opened { urls } => {
                             for url in urls {
                                 if url.scheme() == "vmux" && url.host_str() == Some("pair") {
-                                    event_runtime.send(PairRequest(url.to_string()));
+                                    let _ = RuntimeHandle::from((
+                                        &event_runtime,
+                                        PairRequest(url.to_string()),
+                                    ));
                                 }
                             }
                         }
                         Event::Resumed => {
-                            event_runtime.send(RestartSession);
+                            let _ = RuntimeHandle::from((&event_runtime, RestartSession));
                         }
-                        Event::MainEventsCleared => event_runtime.update(),
+                        Event::MainEventsCleared => {
+                            let () = (&event_runtime).into();
+                        }
                         _ => {}
                     });
                 let mut virtual_dom = VirtualDom::new(AppBody);
@@ -160,7 +167,7 @@ fn AppBody() -> Element {
         move || {
             let window = mobile::window();
             let waker = Waker::from(Arc::new(MobileWindowWake(window.window.clone())));
-            runtime.send(InstallWindowWake(waker));
+            let _ = RuntimeHandle::from((&runtime, InstallWindowWake(waker)));
             let _ = MobileSheetInstall::from((&runtime, &window));
             let _ = MobileQrInstall::from((&runtime, &window));
         }
@@ -168,7 +175,9 @@ fn AppBody() -> Element {
     let lease = use_hook({
         let runtime = runtime.clone();
         move || {
-            let (binding, lease) = MobileHost::mount(runtime);
+            let host = MobileHost::from(runtime);
+            let binding = HostBinding::from(host.clone());
+            let lease = MountLease::from(host);
             provide_context(binding);
             Rc::new(RefCell::new(Some(lease)))
         }
@@ -181,7 +190,7 @@ fn AppBody() -> Element {
     let page_back_runtime = runtime.clone();
     use_context_provider(|| {
         PageBack(EventHandler::new(move |()| {
-            page_back_runtime.send(LeaveScreen);
+            let _ = RuntimeHandle::from((&page_back_runtime, LeaveScreen));
         }))
     });
 
@@ -205,13 +214,13 @@ fn AppBody() -> Element {
                     error: connection_view.error,
                     pairing: connection_view.pairing,
                     on_value: move |value| {
-                        value_runtime.send(PairLinkChanged(value));
+                        let _ = RuntimeHandle::from((&value_runtime, PairLinkChanged(value)));
                     },
                     on_pair: move |_| {
-                        pair_runtime.send(PairRequest(pair_url.clone()));
+                        let _ = RuntimeHandle::from((&pair_runtime, PairRequest(pair_url.clone())));
                     },
                     on_scan: move |_| {
-                        scan_runtime.send(ScanRequest);
+                        let _ = RuntimeHandle::from((&scan_runtime, ScanRequest));
                     },
                 }
             }
@@ -221,7 +230,9 @@ fn AppBody() -> Element {
                 let back_runtime = runtime.clone();
                 rsx! {
                     TeamScreen {
-                        on_back: move |_| back_runtime.send(CloseTeam),
+                        on_back: move |_| {
+                            let _ = RuntimeHandle::from((&back_runtime, CloseTeam));
+                        },
                     }
                 }
             }
@@ -234,8 +245,12 @@ fn AppBody() -> Element {
                 rsx! {
                     StartScreen {
                         reachable: connection_view.reachable,
-                        on_team: move |_| team_runtime.send(OpenTeam),
-                        on_disconnect: move |_| disconnect_runtime.send(DisconnectRequest),
+                        on_team: move |_| {
+                            let _ = RuntimeHandle::from((&team_runtime, OpenTeam));
+                        },
+                        on_disconnect: move |_| {
+                            let _ = RuntimeHandle::from((&disconnect_runtime, DisconnectRequest));
+                        },
                     }
                 }
             }
