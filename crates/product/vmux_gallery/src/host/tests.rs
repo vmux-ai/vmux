@@ -1,8 +1,11 @@
 use super::*;
 use crate::{ArgsPatch, Examples, StoryDefinition};
+use bevy_ecs::prelude::{On, ResMut, Resource};
 use vmux_api::RoutePattern;
-use vmux_ecs::page::HostedPage;
-use vmux_ecs::{PageMetadata, UiEvent, UiIpcPlugin};
+use vmux_ecs::page::{HostedPage, HostsPage};
+use vmux_ecs::{
+    PageHydration, PageHydrationState, PageMetadata, UiEvent, UiIpcPlugin, UiStateWrite,
+};
 use vmux_manifest::RegistryPlugin;
 
 #[test]
@@ -357,4 +360,76 @@ fn component_urls_parse_root_queries_and_reject_foreign_or_unknown_paths() {
     ] {
         assert_eq!(Story::try_from(url).ok(), expected, "{url}");
     }
+}
+
+#[test]
+fn dormant_startup_skips_preview_until_first_gallery_page_open() {
+    #[derive(Resource, Default)]
+    struct GalleryWrites(usize);
+
+    let mut app = App::new();
+    app.add_plugins((UiIpcPlugin, RegistryPlugin, GalleryPlugin))
+        .init_resource::<GalleryWrites>()
+        .add_observer(
+            |_: On<UiStateWrite<GalleryUiState>>, mut writes: ResMut<GalleryWrites>| {
+                writes.0 += 1;
+            },
+        );
+
+    app.world_mut().spawn((
+        HostsPage,
+        PageMetadata {
+            url: "vmux://start/".into(),
+            title: "Start".into(),
+            ..Default::default()
+        },
+    ));
+    for _ in 0..5 {
+        app.update();
+    }
+
+    assert_eq!(
+        app.world_mut()
+            .query::<&PageHydration<GalleryPlugin>>()
+            .single(app.world())
+            .unwrap()
+            .state,
+        PageHydrationState::Dormant
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&Preview>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+    assert_eq!(app.world().resource::<GalleryWrites>().0, 0);
+
+    app.world_mut().spawn((
+        HostsPage,
+        PageMetadata {
+            url: "vmux://ui/button".into(),
+            title: "Gallery".into(),
+            ..Default::default()
+        },
+    ));
+    app.update();
+    app.update();
+
+    assert_eq!(
+        app.world_mut()
+            .query::<&PageHydration<GalleryPlugin>>()
+            .single(app.world())
+            .unwrap()
+            .state,
+        PageHydrationState::Active
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&Preview>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    assert!(app.world().resource::<GalleryWrites>().0 >= 1);
 }

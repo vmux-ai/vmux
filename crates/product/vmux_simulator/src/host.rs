@@ -1,10 +1,11 @@
+use std::marker::PhantomData;
 use std::sync::atomic::Ordering;
 
 use crate::SimulatorPlugin;
 use crate::event::{HardwareButton, SimulatorClipboardOperation, SimulatorUiState};
 use crate::platform::{PlatformSimulatorUiPlugin, SUPPORTS_CORE_SIMULATOR};
 use crate::url::SimulatorRoute;
-use attachment::{AttachmentFailed, AttachmentSet, Attempt, Phase};
+use attachment::{AttachmentFailed, AttachmentSet, Attempt, NativePaths, Phase};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Query};
@@ -15,9 +16,11 @@ use stream::StreamServer;
 pub use tool::SimulatorToolPlugin;
 use vmux_contract::ComputeFocusSet;
 use vmux_contract::layout::stack::FocusedStack;
-use vmux_ecs::page::{HostedPage, PageManifestPlugin, PageReady};
-use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin, Selected};
-use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::page::{HostedPage, PageHydrationPlugin, PageManifestPlugin, PageReady};
+use vmux_ecs::{
+    EntityTarget, PageHydration, PageHydrationCompleted, PageHydrationSet, PageHydrationState,
+    PageMetadata, PipelinePlugin, Selected, UiState, UiStatePlugin, UiStateWrite,
+};
 use vmux_tool::ToolQueryPlugin;
 use vmux_transport::ServiceRequest;
 
@@ -31,6 +34,8 @@ mod media_jobs;
 mod media_logs;
 mod media_tools;
 mod stream;
+#[cfg(test)]
+mod tests;
 mod tool;
 
 #[vmux_api::contract(Copy, Eq)]
@@ -106,10 +111,21 @@ impl Plugin for SimulatorPlugin {
                 PageManifestPlugin::new(Self::manifest())
                     .hosted(HostedPage::subtree(Self::url(), Self::manifest().title)),
             )
+            .add_plugins(PageHydrationPlugin::<SimulatorPlugin>::from((
+                Self::url(),
+                true,
+            )))
             .add_plugins(PipelinePlugin)
             .add_plugins(UiStatePlugin::<SimulatorUiState>::default())
             .add_plugins(SimulatorToolPlugin)
             .add_plugins(attachment::AttachmentPlugin)
+            .configure_sets(Update, PageHydrationSet::Complete.before(AttachmentSet))
+            .add_systems(
+                Update,
+                complete_hydration
+                    .in_set(PageHydrationSet::Hydrate)
+                    .after(attachment::NativePathsInitSet),
+            )
             .configure_sets(
                 PostUpdate,
                 (
@@ -147,7 +163,11 @@ impl Plugin for SimulatorPlugin {
                 PreUpdate,
                 (sync_active_view, ApplyDeferred)
                     .chain()
-                    .in_set(SimulatorFocusSet),
+                    .in_set(SimulatorFocusSet)
+                    .run_if(
+                        any_with_component::<PageReady>
+                            .or_else(any_with_component::<Selected<SimulatorPlugin>>),
+                    ),
             )
             .add_message::<ServiceRequest>()
             .add_systems(
@@ -160,7 +180,11 @@ impl Plugin for SimulatorPlugin {
                 Update,
                 (sync_active_view, ApplyDeferred)
                     .chain()
-                    .after(ComputeFocusSet),
+                    .after(ComputeFocusSet)
+                    .run_if(
+                        any_with_component::<PageReady>
+                            .or_else(any_with_component::<Selected<SimulatorPlugin>>),
+                    ),
             )
             .add_systems(
                 Update,
@@ -276,6 +300,18 @@ pub(super) struct DevicePoints(pub(super) f32, pub(super) f32);
 
 #[derive(Component)]
 struct DevicePixels(u32, u32);
+
+fn complete_hydration(
+    hydration: Single<&PageHydration<SimulatorPlugin>>,
+    paths: Query<(), With<NativePaths>>,
+    mut completed: MessageWriter<PageHydrationCompleted<SimulatorPlugin>>,
+) {
+    if hydration.state == PageHydrationState::Hydrating && !paths.is_empty() {
+        completed.write(PageHydrationCompleted {
+            marker: PhantomData,
+        });
+    }
+}
 
 fn sync_active_view(
     focus: FocusedStack,

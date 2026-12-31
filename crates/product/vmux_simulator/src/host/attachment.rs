@@ -2,6 +2,7 @@ use super::device::{Axe, SimulatorDevice};
 use super::input::{DeviceTouchSession, HidBroker, SimulatorClipboard, SimulatorKeyboard};
 use super::stream::StreamServer;
 use super::{DevicePixels, DevicePoints};
+use crate::SimulatorPlugin;
 use crate::event::SimulatorUiState;
 use crate::url::{IosVersion, SimulatorRoute};
 use bevy_app::prelude::*;
@@ -19,7 +20,8 @@ use std::task::Waker;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     EntityTarget, JobWake, OperationBundle, OperationCompleted, OperationRetained, OperationState,
-    OperationTarget, PageMetadata, TaskPoll, UiState,
+    OperationTarget, PageHydration, PageHydrationSet, PageHydrationState, PageMetadata, TaskPoll,
+    UiState,
 };
 
 mod provision;
@@ -40,8 +42,13 @@ impl Plugin for AttachmentPlugin {
             )
             .add_plugins((AttachmentProvisionPlugin, AttachmentSessionPlugin))
             .add_systems(
-                Startup,
-                initialize.run_if(not(any_with_component::<NativePaths>)),
+                Update,
+                (initialize, ApplyDeferred)
+                    .chain()
+                    .in_set(NativePathsInitSet)
+                    .in_set(PageHydrationSet::Hydrate)
+                    .before(AttachmentSet)
+                    .run_if(not(any_with_component::<NativePaths>)),
             )
             .add_systems(
                 Update,
@@ -150,6 +157,9 @@ fn retire(
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct AttachmentSet;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct NativePathsInitSet;
+
 #[derive(Component)]
 #[require(Phase)]
 pub(super) struct Attempt;
@@ -191,13 +201,26 @@ impl From<Phase> for &'static str {
 }
 
 #[derive(Component)]
-struct NativePaths {
+pub(super) struct NativePaths {
     executable: Option<PathBuf>,
     xcrun: PathBuf,
     axe: Option<PathBuf>,
 }
 
-fn initialize(mut commands: Commands) {
+fn initialize(
+    hydration: Query<&PageHydration<SimulatorPlugin>>,
+    ready_pages: Query<&PageMetadata, With<PageReady>>,
+    mut commands: Commands,
+) {
+    let dormant = hydration
+        .single()
+        .is_ok_and(|state| state.state == PageHydrationState::Dormant);
+    let has_ready_simulator = ready_pages
+        .iter()
+        .any(|metadata| SimulatorRoute::try_from(metadata.url.as_str()).is_ok());
+    if dormant && !has_ready_simulator {
+        return;
+    }
     commands.spawn((
         Name::new("Simulator native paths"),
         NativePaths {

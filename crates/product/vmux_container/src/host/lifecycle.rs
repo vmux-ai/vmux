@@ -29,7 +29,7 @@ impl Plugin for EngineLifecyclePlugin {
 }
 
 fn inspect(
-    mut engines: Query<
+    mut engines: Populated<
         (
             Entity,
             &Settings,

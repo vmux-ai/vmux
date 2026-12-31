@@ -1,9 +1,14 @@
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Component;
-use preview::PreviewPlugin;
+use std::marker::PhantomData;
 use std::mem;
-use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::{UiIpcEventPlugin, UiState};
+
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{Component, IntoScheduleConfigs, MessageWriter, Query, Single, With};
+use preview::PreviewPlugin;
+use vmux_ecs::page::{HostedUiPlugin, PageHydrationPlugin};
+use vmux_ecs::{
+    PageHydration, PageHydrationCompleted, PageHydrationSet, PageHydrationState, UiIpcEventPlugin,
+    UiState,
+};
 use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::{
@@ -32,6 +37,10 @@ impl Plugin for GalleryPlugin {
         app.add_plugins((
             ManifestPlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<Preview>::new(Self::manifest()),
+            PageHydrationPlugin::<GalleryPlugin>::from((
+                Self::manifest().url,
+                Self::manifest().owns_subtree,
+            )),
             UiIpcEventPlugin::<(
                 GalleryDisabledRequest,
                 GalleryTextRequest,
@@ -71,6 +80,25 @@ impl Plugin for GalleryPlugin {
         ));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::GalleryPage::plugin());
+        app.add_systems(Update, hydrate.in_set(PageHydrationSet::Hydrate));
+    }
+}
+
+fn hydrate(
+    previews: Query<(), With<Preview>>,
+    mut hydration: Single<&mut PageHydration<GalleryPlugin>>,
+    mut completed: MessageWriter<PageHydrationCompleted<GalleryPlugin>>,
+) {
+    match hydration.state {
+        PageHydrationState::Dormant if !previews.is_empty() => {
+            hydration.state = PageHydrationState::Active;
+        }
+        PageHydrationState::Hydrating => {
+            completed.write(PageHydrationCompleted {
+                marker: PhantomData,
+            });
+        }
+        _ => {}
     }
 }
 

@@ -1,11 +1,18 @@
 use std::env;
+use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use bevy_app::prelude::{App, Last, Plugin, Update};
-use bevy_ecs::prelude::{Add, Component, Entity, EntityEvent, On, Populated, Query, Remove, Res};
-use vmux_ecs::JobWake;
+use bevy_ecs::prelude::{
+    Add, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageWriter, On,
+    Populated, Query, Remove, Res, Single, With,
+};
+use vmux_ecs::{
+    FeatureHydrationPlugin, JobWake, PageHydration, PageHydrationCompleted, PageHydrationSet,
+    PageHydrationState,
+};
 
 use crate::plan::{DiscoveredWorkflows, PlannedDag};
 use crate::runner::{RunSignal, StageDispatch, StageRun};
@@ -17,13 +24,15 @@ pub struct WorkflowPlugin;
 
 impl Plugin for WorkflowPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_add)
+        app.add_plugins(FeatureHydrationPlugin::<WorkflowPlugin>::default())
+            .add_observer(on_add)
             .add_observer(on_remove)
             .add_observer(on_refresh)
             .add_observer(on_select)
             .add_observer(on_select_job)
             .add_observer(on_run)
             .add_observer(on_cancel)
+            .add_systems(Update, hydrate_sessions.in_set(PageHydrationSet::Hydrate))
             .add_systems(Update, drain_runs)
             .add_systems(Last, sync_snapshot);
     }
@@ -118,48 +127,50 @@ impl Default for Session {
     }
 }
 
-fn on_add(add: On<Add<Session>>, mut sessions: Query<&mut Session>) {
-    let Ok(mut session) = sessions.get_mut(add.event_target()) else {
+fn on_add(
+    add: On<Add<Session>>,
+    mut sessions: Query<(&mut Session, Option<&PageHydrationState>)>,
+    mut commands: Commands,
+) {
+    let entity = add.event_target();
+    let Ok((mut session, page_state)) = sessions.get_mut(entity) else {
         return;
     };
-    session.workflows = DiscoveredWorkflows::from(session.root.as_path()).0;
-    let canonical = session.selected_workflow.as_deref().and_then(|id| {
-        session
-            .workflows
-            .iter()
-            .find(|w| w.id.eq_ignore_ascii_case(id))
-            .map(|w| w.id.clone())
-    });
-    if let Some(id) = canonical {
-        session.selected_workflow = Some(id);
-    } else {
-        session.selected_workflow = session.workflows.first().map(|w| w.id.clone());
-        session.selected_job = None;
+    if page_state.is_some_and(|state| *state == PageHydrationState::Dormant) {
+        session.dirty = false;
+        return;
     }
-    if session.active_run_workflow != session.selected_workflow || session.rx.is_none() {
-        if session.active_run_workflow != session.selected_workflow {
-            session.logs.clear();
-            session.active_run_status = RunStatus::Idle;
+    commands.trigger(RefreshRequest { entity, root: None });
+}
+
+fn hydrate_sessions(
+    mut feature: Single<&mut PageHydration<WorkflowPlugin>>,
+    sessions: Query<(Entity, &PageHydrationState), With<Session>>,
+    mut completed: MessageWriter<PageHydrationCompleted<WorkflowPlugin>>,
+    mut commands: Commands,
+) {
+    let feature_hydrating = feature.state == PageHydrationState::Hydrating;
+    let mut hydrated_any = false;
+    for (entity, state) in &sessions {
+        if *state == PageHydrationState::Active {
+            continue;
         }
-        session.status_error = None;
-        if let Some(id) = session.selected_workflow.as_deref() {
-            match PlannedDag::try_from((session.root.as_path(), id, None)) {
-                Ok(dag) => session.jobs = dag.jobs,
-                Err(err) => {
-                    session.jobs.clear();
-                    session.status_error = Some(err.to_string());
-                }
-            }
-        } else {
-            session.jobs.clear();
+        if *state == PageHydrationState::Dormant && !feature_hydrating {
+            continue;
         }
-    } else if session.active_run_workflow.is_some() {
-        session.jobs = session.active_run_jobs.clone();
-        session.logs = session.active_run_logs.clone();
-        session.active_run_status = session.active_run_live_status;
-        session.status_error = None;
+        commands.trigger(RefreshRequest { entity, root: None });
+        if feature.first_page.is_none() {
+            feature.first_page = Some(entity);
+        }
+        hydrated_any = true;
     }
-    session.dirty = true;
+    if feature_hydrating {
+        completed.write(PageHydrationCompleted {
+            marker: PhantomData,
+        });
+    } else if hydrated_any && feature.state == PageHydrationState::Dormant {
+        feature.state = PageHydrationState::Active;
+    }
 }
 
 fn on_remove(remove: On<Remove<Session>>, mut sessions: Query<&mut Session>) {
@@ -172,10 +183,23 @@ fn on_remove(remove: On<Remove<Session>>, mut sessions: Query<&mut Session>) {
     }
 }
 
-fn on_refresh(event: On<RefreshRequest>, mut sessions: Query<&mut Session>) {
-    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
+fn on_refresh(
+    event: On<RefreshRequest>,
+    mut sessions: Query<(&mut Session, Option<&mut PageHydrationState>)>,
+    mut hydration: Query<&mut PageHydration<WorkflowPlugin>>,
+) {
+    let Ok((mut session, page_state)) = sessions.get_mut(event.event_target()) else {
         return;
     };
+    if let Some(mut state) = page_state {
+        *state = PageHydrationState::Active;
+    }
+    if let Ok(mut feature) = hydration.single_mut() {
+        feature.state = PageHydrationState::Active;
+        if feature.first_page.is_none() {
+            feature.first_page = Some(event.event_target());
+        }
+    }
     if let Some(root) = event.root.as_deref().filter(|s| !s.trim().is_empty()) {
         let next_root = PathBuf::from(root.trim());
         if session.root != next_root {
@@ -229,10 +253,26 @@ fn on_refresh(event: On<RefreshRequest>, mut sessions: Query<&mut Session>) {
     session.dirty = true;
 }
 
-fn on_select(event: On<SelectRequest>, mut sessions: Query<&mut Session>) {
-    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
+fn on_select(
+    event: On<SelectRequest>,
+    mut sessions: Query<(&mut Session, Option<&mut PageHydrationState>)>,
+    mut hydration: Query<&mut PageHydration<WorkflowPlugin>>,
+) {
+    let Ok((mut session, page_state)) = sessions.get_mut(event.event_target()) else {
         return;
     };
+    if let Some(mut state) = page_state
+        && *state != PageHydrationState::Active
+    {
+        session.workflows = DiscoveredWorkflows::from(session.root.as_path()).0;
+        *state = PageHydrationState::Active;
+    }
+    if let Ok(mut feature) = hydration.single_mut() {
+        feature.state = PageHydrationState::Active;
+        if feature.first_page.is_none() {
+            feature.first_page = Some(event.event_target());
+        }
+    }
     let canonical = session
         .workflows
         .iter()
@@ -278,10 +318,27 @@ fn on_select_job(event: On<SelectJobRequest>, mut sessions: Query<&mut Session>)
     session.dirty = true;
 }
 
-fn on_run(event: On<RunRequest>, wake: Option<Res<JobWake>>, mut sessions: Query<&mut Session>) {
-    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
+fn on_run(
+    event: On<RunRequest>,
+    wake: Option<Res<JobWake>>,
+    mut sessions: Query<(&mut Session, Option<&mut PageHydrationState>)>,
+    mut hydration: Query<&mut PageHydration<WorkflowPlugin>>,
+) {
+    let Ok((mut session, page_state)) = sessions.get_mut(event.event_target()) else {
         return;
     };
+    if let Some(mut state) = page_state
+        && *state != PageHydrationState::Active
+    {
+        session.workflows = DiscoveredWorkflows::from(session.root.as_path()).0;
+        *state = PageHydrationState::Active;
+    }
+    if let Ok(mut feature) = hydration.single_mut() {
+        feature.state = PageHydrationState::Active;
+        if feature.first_page.is_none() {
+            feature.first_page = Some(event.event_target());
+        }
+    }
     if let Some(flag) = session.cancel_flag.take() {
         flag.store(true, Ordering::Release);
     }

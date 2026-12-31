@@ -20,6 +20,8 @@ use hid::HidKind;
 pub(crate) use hid::{HidBroker, HidPrimitive, HidRequest};
 use keyboard::AxeKeyboardStep;
 pub(super) use keyboard::SimulatorKeyboard;
+#[cfg(test)]
+pub(super) use shortcut::SimulatorNativeKey;
 use shortcut::SimulatorNativeKeyPlugin;
 use vmux_ecs::{Selected, UiEvent, UiIpcEventPlugin};
 
