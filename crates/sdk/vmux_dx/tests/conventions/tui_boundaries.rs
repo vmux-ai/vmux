@@ -12,7 +12,6 @@ const FORBIDDEN_TUI_SOURCE_TOKENS: &[&str] = &["bevy_cef", "vmux_cef", "LayoutCe
 
 const ALLOWED_TUI_PRODUCT_DEPS: &[&str] = &[
     "vmux_agent",
-    "vmux_command",
     "vmux_contract",
     "vmux_shell",
     "vmux_space",

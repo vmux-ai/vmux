@@ -436,6 +436,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_command"
+dir = "crates/sdk/vmux_command"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_dx"
 dir = "crates/sdk/vmux_dx"
 tier = "sdk"
@@ -480,12 +486,6 @@ in_sdk_closure = false
 [[publish.crates]]
 name = "vmux_service"
 dir = "crates/product/vmux_service"
-tier = "product"
-in_sdk_closure = false
-
-[[publish.crates]]
-name = "vmux_command"
-dir = "crates/product/vmux_command"
 tier = "product"
 in_sdk_closure = false
 
