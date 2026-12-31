@@ -20,6 +20,7 @@ impl Bundle {
         "../vmux_workflow/src",
         "../vmux_shortcut/src",
         "../vmux_setting/src",
+        "../vmux_inspector/src",
         "src",
     ];
 
