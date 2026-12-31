@@ -1,16 +1,18 @@
-use vmux_api::address::PageAddress;
 use vmux_api::inspect::RuntimeTargetRow;
 use vmux_inspect::MUTATION_BUILD_ENABLED;
 
-use super::InspectorSession;
-use crate::{DebugRoute, InspectorUiState};
+use super::Session;
+use crate::Snapshot;
 
-impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>, bool)> for InspectorUiState {
+impl From<(&Session, Option<&str>, Vec<RuntimeTargetRow>, bool)> for Snapshot {
     fn from(
-        (session, url, runtimes, non_local): (&InspectorSession, &str, Vec<RuntimeTargetRow>, bool),
+        (session, route_url, runtimes, non_local): (
+            &Session,
+            Option<&str>,
+            Vec<RuntimeTargetRow>,
+            bool,
+        ),
     ) -> Self {
-        let mut address = PageAddress::from(DebugRoute { view: session.view });
-        address.url = url.to_string();
         let active_runtime = if session.active_runtime.is_empty() {
             runtimes
                 .first()
@@ -20,7 +22,7 @@ impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>, bool)> for InspectorU
             session.active_runtime.clone()
         };
         Self {
-            address,
+            route_url: route_url.map(str::to_string),
             runtimes,
             active_runtime,
             view: session.view,

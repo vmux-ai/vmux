@@ -56,7 +56,7 @@ pub struct ClearFlagOverrideUiEvent {
     pub key: String,
 }
 
-#[cfg(any(feature = "host", feature = "tool"))]
+#[cfg(any(feature = "settings-flags", feature = "tool"))]
 impl From<vmux_flag::Source> for FlagRowSource {
     fn from(source: vmux_flag::Source) -> Self {
         match source {
@@ -68,7 +68,7 @@ impl From<vmux_flag::Source> for FlagRowSource {
     }
 }
 
-#[cfg(any(feature = "host", feature = "tool"))]
+#[cfg(any(feature = "settings-flags", feature = "tool"))]
 impl From<&vmux_flag::Value> for FlagRowValue {
     fn from(value: &vmux_flag::Value) -> Self {
         match value {
@@ -79,7 +79,7 @@ impl From<&vmux_flag::Value> for FlagRowValue {
     }
 }
 
-#[cfg(any(feature = "host", feature = "tool"))]
+#[cfg(any(feature = "settings-flags", feature = "tool"))]
 impl From<&FlagRowValue> for vmux_flag::Value {
     fn from(value: &FlagRowValue) -> Self {
         match value {
@@ -90,7 +90,7 @@ impl From<&FlagRowValue> for vmux_flag::Value {
     }
 }
 
-#[cfg(any(feature = "host", feature = "tool"))]
+#[cfg(any(feature = "settings-flags", feature = "tool"))]
 impl From<(&vmux_flag::Spec, &vmux_flag::State, bool)> for FlagRowSnapshot {
     fn from(
         (definition, state, locked_by_env): (&vmux_flag::Spec, &vmux_flag::State, bool),

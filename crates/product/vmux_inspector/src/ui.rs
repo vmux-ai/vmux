@@ -1,3 +1,4 @@
+pub use callbacks::Callbacks;
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::{ConnectionStatus, EcsSection, InspectorView};
@@ -8,23 +9,18 @@ use vmux_ui::components::manager::{
 };
 use vmux_ui::components::master_detail_shell::MasterDetailShell;
 use vmux_ui::components::page::PageContent;
-use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
-use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::hooks::use_theme;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::{
-    InspectorFilterRequest, InspectorMutationUnlockRequest, InspectorRefreshRequest,
-    InspectorSelectPluginRequest, InspectorSelectRuntimeRequest, InspectorSelectSectionRequest,
-    InspectorSelectViewRequest, InspectorSnapshotCaptureRequest, InspectorToggleSidebarRequest,
-    InspectorUiState,
-};
+use crate::{RouteView, Snapshot};
 use plugins::PluginsView;
 use snapshots::SnapshotsView;
 use timeline::TimelineView;
 use world::WorldView;
 
+mod callbacks;
 mod entity_matrix;
 mod mutation_modal;
 mod plugin_graph;
@@ -35,28 +31,22 @@ mod timeline;
 mod trace_stream;
 mod world;
 
-#[cfg(feature = "host")]
-#[vmux_page::page(
-    component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::InspectorUiState],
-    subtree
-)]
-pub(crate) struct InspectorPage;
-
 #[component]
-pub fn Page() -> Element {
+pub fn Page(
+    state: Snapshot,
+    #[props(default)] header_prefix: Option<Element>,
+    #[props(default)] callbacks: Callbacks,
+) -> Element {
     use_theme();
-    let binding = use_ui_state::<InspectorUiState>();
-    let current = (binding.state)();
-    let search_value = current.search.clone();
-    let comp_filter = current.component_filter.clone();
-    let owner_filter = current.plugin_owner.clone();
+    let search_value = state.search.clone();
+    let comp_filter = state.component_filter.clone();
+    let owner_filter = state.plugin_owner.clone();
 
-    let active_rt = current
+    let active_rt = state
         .runtimes
         .iter()
-        .find(|rt| rt.id == current.active_runtime)
-        .or_else(|| current.runtimes.first());
+        .find(|rt| rt.id == state.active_runtime)
+        .or_else(|| state.runtimes.first());
     let runtime_label = active_rt
         .map(|rt| format!("{} ({})", rt.label, rt.target_profile))
         .unwrap_or_else(|| translate("inspector-runtime-local"));
@@ -69,13 +59,7 @@ pub fn Page() -> Element {
     });
     let runtime_rev = active_rt.map(|rt| format!("v{}", rt.sdk_revision));
 
-    let active_tab = match current.view {
-        InspectorView::Plugins => "plugins",
-        InspectorView::Ecs => "ecs",
-        InspectorView::Timeline => "timeline",
-        InspectorView::Snapshots => "snapshots",
-    }
-    .to_string();
+    let active_tab = <&'static str>::from(RouteView(state.view)).to_string();
 
     let tabs = vec![
         SegmentedControlItem {
@@ -100,13 +84,22 @@ pub fn Page() -> Element {
         },
     ];
 
+    let on_select_runtime = callbacks.on_select_runtime;
+    let on_mutation_unlock_header = callbacks.on_mutation_unlock;
+    let on_select_view_header = callbacks.on_select_view;
+    let on_refresh = callbacks.on_refresh;
+    let on_snapshot_capture = callbacks.on_snapshot_capture;
+    let on_toggle_sidebar = callbacks.on_toggle_sidebar;
+    let on_filter = callbacks.on_filter;
+    let on_mutation_unlock_banner = callbacks.on_mutation_unlock;
+
     let header_bar = rsx! {
         div { class: "flex flex-wrap items-center justify-between gap-1.5 px-3 py-2",
             div { class: "flex flex-wrap items-center gap-1.5",
-                if current.runtimes.len() > 1 {
+                if state.runtimes.len() > 1 {
                     SegmentedControl {
-                        active: current.active_runtime.clone(),
-                        items: current
+                        active: state.active_runtime.clone(),
+                        items: state
                             .runtimes
                             .iter()
                             .map(|rt| {
@@ -123,7 +116,7 @@ pub fn Page() -> Element {
                             })
                             .collect(),
                         onselect: move |runtime_id: String| {
-                            let _ = send(&InspectorSelectRuntimeRequest { runtime_id });
+                            on_select_runtime.call(runtime_id);
                         },
                     }
                 } else {
@@ -143,17 +136,15 @@ pub fn Page() -> Element {
                         "{rev}"
                     }
                 }
-                if current.mutation_build_enabled {
+                if state.mutation_build_enabled {
                     {
-                        let unlocked = current.mutation_unlocked;
+                        let unlocked = state.mutation_unlocked;
                         rsx! {
                             Button {
                                 variant: if unlocked { ButtonVariant::Destructive } else { ButtonVariant::Secondary },
                                 size: ButtonSize::Xs,
                                 onclick: move |_| {
-                                    let _ = send(&InspectorMutationUnlockRequest {
-                                        unlocked: !unlocked,
-                                    });
+                                    on_mutation_unlock_header.call(!unlocked);
                                 },
                                 {translate(if unlocked {
                                     "inspector-mutation-lock"
@@ -178,7 +169,7 @@ pub fn Page() -> Element {
                             "snapshots" => InspectorView::Snapshots,
                             _ => InspectorView::Plugins,
                         };
-                        let _ = send(&InspectorSelectViewRequest { view });
+                        on_select_view_header.call(view);
                     },
                 }
             }
@@ -189,7 +180,7 @@ pub fn Page() -> Element {
                     aria_label: translate("common-refresh"),
                     class: "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
                     onclick: move |_| {
-                        let _ = send(&InspectorRefreshRequest { force: true });
+                        on_refresh.call(true);
                     },
                     LineIconView { icon: LineIcon::RefreshCw, class: "size-3".to_string() }
                 }
@@ -197,9 +188,7 @@ pub fn Page() -> Element {
                     variant: ButtonVariant::Secondary,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
-                        let _ = send(&InspectorSnapshotCaptureRequest {
-                            label: String::new(),
-                        });
+                        on_snapshot_capture.call(String::new());
                     },
                     {translate("inspector-capture-snapshot")}
                 }
@@ -210,16 +199,18 @@ pub fn Page() -> Element {
     rsx! {
         document::Title { {translate("inspector-title")} }
         ManagerPage {
-            PageBreadcrumbs { state: current.address.clone() }
+            if let Some(prefix) = header_prefix {
+                {prefix}
+            }
             MasterDetailShell {
                 sidebar_width: 248,
                 min_sidebar_width: 180,
                 max_sidebar_width: 420,
-                sidebar_open: !current.sidebar_collapsed,
+                sidebar_open: !state.sidebar_collapsed,
                 sidebar_label: translate("inspector-title"),
                 detail_label: translate("inspector-title"),
                 on_toggle_sidebar: move |open| {
-                    let _ = send(&InspectorToggleSidebarRequest { open });
+                    on_toggle_sidebar.call(open);
                 },
                 header: Some(header_bar),
                 sidebar: rsx! {
@@ -229,21 +220,24 @@ pub fn Page() -> Element {
                                 value: search_value,
                                 placeholder: translate("inspector-search"),
                                 onsearch: move |query| {
-                                    let _ = send(&InspectorFilterRequest {
-                                        search: query,
-                                        component_filter: comp_filter.clone(),
-                                        plugin_owner: owner_filter.clone(),
-                                        offset: 0,
-                                    });
+                                    on_filter.call((
+                                        query,
+                                        comp_filter.clone(),
+                                        owner_filter.clone(),
+                                        0,
+                                    ));
                                 },
                             }
                         }
-                        InspectorSidebar { state: current.clone() }
+                        InspectorSidebar {
+                            state: state.clone(),
+                            callbacks: callbacks.clone(),
+                        }
                     }
                 },
                 detail: rsx! {
                     PageContent { content_class: "@container/inspector mx-auto w-full max-w-7xl space-y-4",
-                        if current.mutation_build_enabled && current.mutation_unlocked {
+                        if state.mutation_build_enabled && state.mutation_unlocked {
                             div {
                                 role: "status",
                                 class: "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning/12 px-3 py-2 text-xs text-warning",
@@ -252,14 +246,14 @@ pub fn Page() -> Element {
                                     variant: ButtonVariant::Secondary,
                                     size: ButtonSize::Xs,
                                     onclick: move |_| {
-                                        let _ = send(&InspectorMutationUnlockRequest { unlocked: false });
+                                        on_mutation_unlock_banner.call(false);
                                     },
                                     {translate("inspector-mutation-lock")}
                                 }
                             }
                         }
 
-                        if let Some(error) = &current.status_error {
+                        if let Some(error) = &state.status_error {
                             div {
                                 role: "alert",
                                 class: "rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive",
@@ -267,18 +261,18 @@ pub fn Page() -> Element {
                             }
                         }
 
-                        match current.view {
+                        match state.view {
                             InspectorView::Plugins => rsx! {
-                                PluginsView { state: current.clone() }
+                                PluginsView { state: state.clone(), callbacks: callbacks.clone() }
                             },
                             InspectorView::Ecs => rsx! {
-                                WorldView { state: current.clone() }
+                                WorldView { state: state.clone(), callbacks: callbacks.clone() }
                             },
                             InspectorView::Snapshots => rsx! {
-                                SnapshotsView { state: current.clone() }
+                                SnapshotsView { state: state.clone(), callbacks: callbacks.clone() }
                             },
                             InspectorView::Timeline => rsx! {
-                                TimelineView { state: current.clone() }
+                                TimelineView { state: state.clone(), callbacks: callbacks.clone() }
                             },
                         }
                     }
@@ -289,7 +283,7 @@ pub fn Page() -> Element {
 }
 
 #[component]
-fn InspectorSidebar(state: InspectorUiState) -> Element {
+fn InspectorSidebar(state: Snapshot, callbacks: Callbacks) -> Element {
     let query = state.search.to_ascii_lowercase();
     match state.view {
         InspectorView::Plugins => {
@@ -305,6 +299,7 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                 })
                 .cloned()
                 .collect();
+            let on_select_plugin = callbacks.on_select_plugin;
             rsx! {
                 nav { class: "flex flex-col gap-1 pb-3",
                     p { class: "px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70",
@@ -335,9 +330,7 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                                             show_count: count > 0,
                                             selected,
                                             onclick: move |_| {
-                                                let _ = send(&InspectorSelectPluginRequest {
-                                                    plugin_id: Some(id.clone()),
-                                                });
+                                                on_select_plugin.call(Some(id.clone()));
                                             },
                                         }
                                     }
@@ -374,6 +367,8 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
             let current_search = state.search.clone();
             let current_owner = state.plugin_owner.clone();
             let active_comp = state.component_filter.clone();
+            let on_select_section = callbacks.on_select_section;
+            let on_filter = callbacks.on_filter;
             rsx! {
                 nav { class: "flex flex-col gap-3 pb-3",
                     div { class: "flex flex-col gap-0.5",
@@ -385,7 +380,7 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                                 show_count: true,
                                 selected: state.section == section,
                                 onclick: move |_| {
-                                    let _ = send(&InspectorSelectSectionRequest { section });
+                                    on_select_section.call(section);
                                 },
                             }
                         }
@@ -416,12 +411,12 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                                             show_count: true,
                                             selected: true,
                                             onclick: move |_| {
-                                                let _ = send(&InspectorFilterRequest {
-                                                    search: search.clone(),
-                                                    component_filter: String::new(),
-                                                    plugin_owner: owner.clone(),
-                                                    offset: 0,
-                                                });
+                                                on_filter.call((
+                                                    search.clone(),
+                                                    String::new(),
+                                                    owner.clone(),
+                                                    0,
+                                                ));
                                             },
                                         }
                                     }
@@ -446,12 +441,12 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                                                 } else {
                                                     comp_name.clone()
                                                 };
-                                                let _ = send(&InspectorFilterRequest {
-                                                    search: search.clone(),
-                                                    component_filter: next,
-                                                    plugin_owner: owner.clone(),
-                                                    offset: 0,
-                                                });
+                                                on_filter.call((
+                                                    search.clone(),
+                                                    next,
+                                                    owner.clone(),
+                                                    0,
+                                                ));
                                             },
                                         }
                                     }
@@ -462,26 +457,27 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                 }
             }
         }
-        InspectorView::Snapshots | InspectorView::Timeline => rsx! {
-            nav { class: "flex flex-col gap-1 pb-3",
-                p { class: "px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70",
-                    {translate("inspector-snapshots-retained")}
-                }
-                for snap in state.snapshots.iter().cloned() {
-                    ManagerSidebarItem {
-                        key: "{snap.id}",
-                        label: snap.label.clone(),
-                        count: snap.entity_count as usize,
-                        show_count: true,
-                        selected: state.compare_before.as_deref() == Some(snap.id.as_str()),
-                        onclick: move |_| {
-                            let _ = send(&InspectorSelectViewRequest {
-                                view: InspectorView::Snapshots,
-                            });
-                        },
+        InspectorView::Snapshots | InspectorView::Timeline => {
+            let on_select_view = callbacks.on_select_view;
+            rsx! {
+                nav { class: "flex flex-col gap-1 pb-3",
+                    p { class: "px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70",
+                        {translate("inspector-snapshots-retained")}
+                    }
+                    for snap in state.snapshots.iter().cloned() {
+                        ManagerSidebarItem {
+                            key: "{snap.id}",
+                            label: snap.label.clone(),
+                            count: snap.entity_count as usize,
+                            show_count: true,
+                            selected: state.compare_before.as_deref() == Some(snap.id.as_str()),
+                            onclick: move |_| {
+                                on_select_view.call(InspectorView::Snapshots);
+                            },
+                        }
                     }
                 }
             }
-        },
+        }
     }
 }

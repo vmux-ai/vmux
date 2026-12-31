@@ -1,59 +1,61 @@
 use bevy_app::prelude::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{
-    Add, Changed, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs, On,
-    Populated, Query, Remove,
+    Add, Changed, Component, EntityEvent, Has, IntoScheduleConfigs, On, Populated,
+    PopulatedMessageReader, Query, Remove,
 };
 use vmux_api::inspect::{
     EcsSection, EntityDetail, InspectorEffect, InspectorView, MutationRecord, PluginGraphSnapshot,
     ResourceDetail, SnapshotDiff, SnapshotSummary, TraceBoundary, TracePage, TraceQuery,
     WorldInspectQuery, WorldPage,
 };
-use vmux_ecs::{
-    PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,
-    UnixMillis,
-};
+use vmux_ecs::{FrameSet, PageMetadata, UnixMillis};
 use vmux_inspect::{InspectProbeSet, Projection, Subscription, Watchers};
 
+use super::InspectorStage;
 use super::service_bridge::{ServiceProbeState, ServiceRuntime};
 use super::socket_bridge::{RuntimeTarget, SocketDiscoveryConfig};
 use crate::{
-    DebugRoute, InspectorEntitiesLoadMoreRequest, InspectorFilterRequest, InspectorRefreshRequest,
-    InspectorSelectEntityRequest, InspectorSelectPluginRequest, InspectorSelectResourceRequest,
-    InspectorSelectRuntimeRequest, InspectorSelectSectionRequest, InspectorSelectViewRequest,
-    InspectorToggleSidebarRequest, InspectorUiState,
+    EntitiesLoadMoreRequest, FilterRequest, RefreshRequest, RouteView, SelectEntityRequest,
+    SelectPluginRequest, SelectResourceRequest, SelectRuntimeRequest, SelectSectionRequest,
+    SelectViewRequest, Snapshot, ToggleSidebarRequest,
 };
 
 pub(super) struct SessionPlugin;
 
 impl Plugin for SessionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiStatePlugin::<InspectorUiState>::default())
-            .add_observer(on_add)
+        app.add_observer(on_add)
             .add_observer(on_remove)
-            .add_observer(on_select_view)
-            .add_observer(on_select_section)
-            .add_observer(on_select_runtime)
-            .add_observer(on_filter)
-            .add_observer(on_entities_load_more)
-            .add_observer(on_select_node)
-            .add_observer(on_select_entity)
-            .add_observer(on_select_resource)
-            .add_observer(on_refresh)
-            .add_observer(on_toggle_sidebar)
-            .add_systems(Update, sync_url.after(UiIpcSet::Dispatch))
+            .add_systems(
+                Update,
+                (
+                    select_view,
+                    select_section,
+                    select_runtime,
+                    filter,
+                    load_more_entities,
+                    select_node,
+                    select_entity,
+                    select_resource,
+                    refresh,
+                    toggle_sidebar,
+                )
+                    .in_set(InspectorStage::Handle),
+            )
+            .add_systems(Update, sync_url.in_set(InspectorStage::Sync))
             .add_systems(Last, sync_subscriptions.before(InspectProbeSet::Collect))
             .add_systems(
                 Last,
                 publish_projections
                     .after(InspectProbeSet::Finish)
-                    .before(UiStateEmitSet),
+                    .before(FrameSet::Project),
             );
     }
 }
 
 #[derive(Component, Default)]
-#[require(UiState<InspectorUiState>, Subscription, Projection)]
-pub(crate) struct InspectorSession {
+#[require(Snapshot, Subscription, Projection)]
+pub struct Session {
     pub(crate) active_runtime: String,
     pub(crate) runtime_generation: u64,
     pub(crate) remote_refresh_needed: bool,
@@ -102,216 +104,235 @@ pub(crate) struct InspectorSession {
 }
 
 fn on_add(
-    event: On<Add<InspectorSession>>,
+    event: On<Add<Session>>,
     mut watchers: Query<&mut Watchers>,
-    mut sessions: Query<(&mut InspectorSession, Option<&PageMetadata>)>,
+    mut sessions: Query<(&mut Session, Option<&PageMetadata>)>,
 ) {
     if let Ok(mut watchers) = watchers.single_mut() {
         watchers.count = watchers.count.saturating_add(1);
     }
     if let Ok((mut session, metadata)) = sessions.get_mut(event.event_target()) {
         if let Some(metadata) = metadata {
-            session.view = DebugRoute::from_url(&metadata.url).view;
+            session.view = RouteView::from(metadata.url.as_str()).0;
         }
         session.dirty = true;
     }
 }
 
-fn on_remove(_event: On<Remove<InspectorSession>>, mut watchers: Query<&mut Watchers>) {
+fn on_remove(_event: On<Remove<Session>>, mut watchers: Query<&mut Watchers>) {
     if let Ok(mut watchers) = watchers.single_mut() {
         watchers.count = watchers.count.saturating_sub(1);
     }
 }
 
-fn on_select_view(
-    event: On<UiEvent<InspectorSelectViewRequest>>,
-    mut sessions: Query<&mut InspectorSession>,
+fn select_view(
+    mut requests: PopulatedMessageReader<SelectViewRequest>,
+    mut sessions: Query<&mut Session>,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        session.view = event.payload.view;
-        session.dirty = true;
-    }
-}
-
-fn on_select_section(
-    event: On<UiEvent<InspectorSelectSectionRequest>>,
-    mut sessions: Query<&mut InspectorSession>,
-) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        session.section = event.payload.section;
-        session.dirty = true;
-    }
-}
-
-fn on_select_runtime(
-    event: On<UiEvent<InspectorSelectRuntimeRequest>>,
-    targets: Query<&RuntimeTarget>,
-    mut sessions: Query<&mut InspectorSession>,
-) {
-    let is_external = targets
-        .iter()
-        .any(|target| target.0.id == event.payload.runtime_id);
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        session.active_runtime = event.payload.runtime_id.clone();
-        session.runtime_generation = session.runtime_generation.wrapping_add(1);
-        session.offset = 0;
-        session.entity_limit = 100;
-        session.entities_loading_more = false;
-        session.trace_limit = 200;
-        session.trace_loading_more = false;
-        session.selected_plugin = None;
-        session.selected_entity = None;
-        session.selected_resource = None;
-        session.entity_detail = None;
-        session.resource_detail = None;
-        session.selected_trace_seq = None;
-        session.graph = Default::default();
-        session.world = Default::default();
-        session.trace = Default::default();
-        session.snapshots.clear();
-        session.mutations.clear();
-        session.diff = None;
-        session.diff_pending = false;
-        session.compare_before = None;
-        session.compare_after = None;
-        session.compare_live = false;
-        session.status_error = None;
-        session.remote_refresh_needed = is_external;
-        session.dirty = true;
-    }
-}
-
-fn on_filter(
-    event: On<UiEvent<InspectorFilterRequest>>,
-    targets: Query<&RuntimeTarget>,
-    mut sessions: Query<&mut InspectorSession>,
-) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        let is_external = !session.active_runtime.is_empty()
-            && targets
-                .iter()
-                .any(|target| target.0.id == session.active_runtime);
-        session.search = event.payload.search.clone();
-        session.component_filter = event.payload.component_filter.clone();
-        session.plugin_owner = event.payload.plugin_owner.clone();
-        session.offset = event.payload.offset;
-        session.entity_limit = 100;
-        session.entities_loading_more = false;
-        session.remote_refresh_needed = is_external;
-        session.dirty = true;
-    }
-}
-
-fn on_entities_load_more(
-    event: On<UiEvent<InspectorEntitiesLoadMoreRequest>>,
-    targets: Query<&RuntimeTarget>,
-    mut sessions: Query<&mut InspectorSession>,
-) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        let is_external = !session.active_runtime.is_empty()
-            && targets
-                .iter()
-                .any(|target| target.0.id == session.active_runtime);
-        let current_limit = session.entity_limit.clamp(100, 250);
-        let loaded = u64::from(session.offset).saturating_add(session.world.entities.len() as u64);
-        if session.entities_loading_more
-            || current_limit >= 250
-            || loaded >= session.world.total_matching
-        {
-            return;
+    for request in requests.read() {
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            session.view = request.view;
+            session.dirty = true;
         }
-        session.entity_limit = current_limit.saturating_add(100).min(250);
-        session.entities_loading_more = true;
-        session.remote_refresh_needed = is_external;
-        session.dirty = true;
     }
 }
 
-fn on_select_node(
-    event: On<UiEvent<InspectorSelectPluginRequest>>,
-    mut sessions: Query<&mut InspectorSession>,
+fn select_section(
+    mut requests: PopulatedMessageReader<SelectSectionRequest>,
+    mut sessions: Query<&mut Session>,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        session.selected_plugin = event.payload.plugin_id.clone();
-        session.dirty = true;
+    for request in requests.read() {
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            session.section = request.section;
+            session.dirty = true;
+        }
     }
 }
 
-fn on_select_entity(
-    event: On<UiEvent<InspectorSelectEntityRequest>>,
+fn select_runtime(
+    mut requests: PopulatedMessageReader<SelectRuntimeRequest>,
     targets: Query<&RuntimeTarget>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        let is_external = !session.active_runtime.is_empty()
-            && targets
-                .iter()
-                .any(|target| target.0.id == session.active_runtime);
-        session.selected_entity = event.payload.entity;
-        session.selected_resource = None;
-        session.resource_detail = None;
-        session.remote_refresh_needed = is_external;
-        session.dirty = true;
+    for request in requests.read() {
+        let is_external = targets
+            .iter()
+            .any(|target| target.0.id == request.runtime_id);
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            session.active_runtime = request.runtime_id.clone();
+            session.runtime_generation = session.runtime_generation.wrapping_add(1);
+            session.offset = 0;
+            session.entity_limit = 100;
+            session.entities_loading_more = false;
+            session.trace_limit = 200;
+            session.trace_loading_more = false;
+            session.selected_plugin = None;
+            session.selected_entity = None;
+            session.selected_resource = None;
+            session.entity_detail = None;
+            session.resource_detail = None;
+            session.selected_trace_seq = None;
+            session.graph = Default::default();
+            session.world = Default::default();
+            session.trace = Default::default();
+            session.snapshots.clear();
+            session.mutations.clear();
+            session.diff = None;
+            session.diff_pending = false;
+            session.compare_before = None;
+            session.compare_after = None;
+            session.compare_live = false;
+            session.status_error = None;
+            session.remote_refresh_needed = is_external;
+            session.dirty = true;
+        }
     }
 }
 
-fn on_select_resource(
-    event: On<UiEvent<InspectorSelectResourceRequest>>,
+fn filter(
+    mut requests: PopulatedMessageReader<FilterRequest>,
     targets: Query<&RuntimeTarget>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        let is_external = !session.active_runtime.is_empty()
-            && targets
-                .iter()
-                .any(|target| target.0.id == session.active_runtime);
-        session.selected_resource = event.payload.resource_name.clone();
-        session.selected_entity = None;
-        session.entity_detail = None;
-        session.remote_refresh_needed = is_external;
-        session.dirty = true;
+    for request in requests.read() {
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            let is_external = !session.active_runtime.is_empty()
+                && targets
+                    .iter()
+                    .any(|target| target.0.id == session.active_runtime);
+            session.search = request.search.clone();
+            session.component_filter = request.component_filter.clone();
+            session.plugin_owner = request.plugin_owner.clone();
+            session.offset = request.offset;
+            session.entity_limit = 100;
+            session.entities_loading_more = false;
+            session.remote_refresh_needed = is_external;
+            session.dirty = true;
+        }
     }
 }
 
-fn on_refresh(
-    event: On<UiEvent<InspectorRefreshRequest>>,
+fn load_more_entities(
+    mut requests: PopulatedMessageReader<EntitiesLoadMoreRequest>,
+    targets: Query<&RuntimeTarget>,
+    mut sessions: Query<&mut Session>,
+) {
+    for request in requests.read() {
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            let is_external = !session.active_runtime.is_empty()
+                && targets
+                    .iter()
+                    .any(|target| target.0.id == session.active_runtime);
+            let current_limit = session.entity_limit.clamp(100, 250);
+            let loaded =
+                u64::from(session.offset).saturating_add(session.world.entities.len() as u64);
+            if session.entities_loading_more
+                || current_limit >= 250
+                || loaded >= session.world.total_matching
+            {
+                continue;
+            }
+            session.entity_limit = current_limit.saturating_add(100).min(250);
+            session.entities_loading_more = true;
+            session.remote_refresh_needed = is_external;
+            session.dirty = true;
+        }
+    }
+}
+
+fn select_node(
+    mut requests: PopulatedMessageReader<SelectPluginRequest>,
+    mut sessions: Query<&mut Session>,
+) {
+    for request in requests.read() {
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            session.selected_plugin = request.plugin_id.clone();
+            session.dirty = true;
+        }
+    }
+}
+
+fn select_entity(
+    mut requests: PopulatedMessageReader<SelectEntityRequest>,
+    targets: Query<&RuntimeTarget>,
+    mut sessions: Query<&mut Session>,
+) {
+    for request in requests.read() {
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            let is_external = !session.active_runtime.is_empty()
+                && targets
+                    .iter()
+                    .any(|target| target.0.id == session.active_runtime);
+            session.selected_entity = request.entity;
+            session.selected_resource = None;
+            session.resource_detail = None;
+            session.remote_refresh_needed = is_external;
+            session.dirty = true;
+        }
+    }
+}
+
+fn select_resource(
+    mut requests: PopulatedMessageReader<SelectResourceRequest>,
+    targets: Query<&RuntimeTarget>,
+    mut sessions: Query<&mut Session>,
+) {
+    for request in requests.read() {
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            let is_external = !session.active_runtime.is_empty()
+                && targets
+                    .iter()
+                    .any(|target| target.0.id == session.active_runtime);
+            session.selected_resource = request.resource_name.clone();
+            session.selected_entity = None;
+            session.entity_detail = None;
+            session.remote_refresh_needed = is_external;
+            session.dirty = true;
+        }
+    }
+}
+
+fn refresh(
+    mut requests: PopulatedMessageReader<RefreshRequest>,
     mut service_probe: Query<&mut ServiceProbeState>,
     mut socket_config: Query<&mut SocketDiscoveryConfig>,
     targets: Query<&RuntimeTarget>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
 ) {
-    if let Ok(mut probe) = service_probe.single_mut() {
-        probe.probed = false;
-    }
-    if let Ok(mut config) = socket_config.single_mut() {
-        config.probed = false;
-    }
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        let is_external = !session.active_runtime.is_empty()
-            && targets
-                .iter()
-                .any(|target| target.0.id == session.active_runtime);
-        session.status_error = None;
-        session.remote_refresh_needed = is_external;
-        session.dirty = true;
+    for request in requests.read() {
+        if let Ok(mut probe) = service_probe.single_mut() {
+            probe.probed = false;
+        }
+        if let Ok(mut config) = socket_config.single_mut() {
+            config.probed = false;
+        }
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            let is_external = !session.active_runtime.is_empty()
+                && targets
+                    .iter()
+                    .any(|target| target.0.id == session.active_runtime);
+            session.status_error = None;
+            session.remote_refresh_needed = is_external;
+            session.dirty = true;
+        }
     }
 }
 
-fn on_toggle_sidebar(
-    event: On<UiEvent<InspectorToggleSidebarRequest>>,
-    mut sessions: Query<&mut InspectorSession>,
+fn toggle_sidebar(
+    mut requests: PopulatedMessageReader<ToggleSidebarRequest>,
+    mut sessions: Query<&mut Session>,
 ) {
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        session.sidebar_collapsed = !event.payload.open;
-        session.dirty = true;
+    for request in requests.read() {
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            session.sidebar_collapsed = !request.open;
+            session.dirty = true;
+        }
     }
 }
 
-fn sync_url(
-    mut sessions: Populated<(&PageMetadata, &mut InspectorSession), Changed<PageMetadata>>,
-) {
+fn sync_url(mut sessions: Populated<(&PageMetadata, &mut Session), Changed<PageMetadata>>) {
     for (metadata, mut session) in &mut sessions {
-        let view = DebugRoute::from_url(&metadata.url).view;
+        let view = RouteView::from(metadata.url.as_str()).0;
         let query_component = metadata
             .url
             .split_once('?')
@@ -343,7 +364,7 @@ fn sync_url(
 fn sync_subscriptions(
     targets: Query<&RuntimeTarget>,
     local: Query<&vmux_inspect::RuntimeIdentity>,
-    mut query: Populated<(&InspectorSession, &mut Subscription)>,
+    mut query: Populated<(&Session, &mut Subscription)>,
 ) {
     for (session, mut sub) in &mut query {
         let is_external = !session.active_runtime.is_empty()
@@ -378,15 +399,14 @@ fn publish_projections(
     targets: Query<(&RuntimeTarget, Has<ServiceRuntime>)>,
     local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Populated<(
-        Entity,
-        &mut InspectorSession,
+        &mut Session,
+        &mut Snapshot,
         &Projection,
         Option<&PageMetadata>,
     )>,
-    mut commands: Commands,
 ) {
     let now_ms = UnixMillis::now().0;
-    for (page, mut session, projection, metadata) in &mut sessions {
+    for (mut session, mut snapshot, projection, metadata) in &mut sessions {
         let non_local = !session.active_runtime.is_empty()
             && (targets
                 .iter()
@@ -450,10 +470,10 @@ fn publish_projections(
                 runtimes.push(row);
             }
         }
-        let url = metadata
-            .map(|meta| meta.url.clone())
-            .unwrap_or_else(|| DebugRoute { view: session.view }.url().to_string());
-        let state = InspectorUiState::from((&*session, url.as_str(), runtimes, non_local));
-        commands.trigger(UiStateWrite::<InspectorUiState>::from_event(page, &state));
+        let route_url = metadata.map(|meta| meta.url.as_str());
+        let next = Snapshot::from((&*session, route_url, runtimes, non_local));
+        if *snapshot != next {
+            *snapshot = next;
+        }
     }
 }

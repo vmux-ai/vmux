@@ -1,25 +1,22 @@
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::{
-    AgentPromptKind, ComponentValueRow, ConnectionStatus, EcsSection, EntityDetail, ResourceDetail,
-    RuntimeKind,
+    AgentPromptKind, ComponentValueRow, ConnectionStatus, EcsSection, EntityDetail, MutationActor,
+    ResourceDetail, RuntimeKind,
 };
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
+use super::callbacks::Callbacks;
 use super::entity_matrix::EntityMatrixTable;
 use super::mutation_modal::{ComponentMutationControls, MutationHistoryPanel};
 use super::structured_payload::StructuredPayloadView;
-use crate::{
-    InspectorAgentActionRequest, InspectorFilterRequest, InspectorOpenSourceRequest,
-    InspectorSelectEntityRequest, InspectorSelectResourceRequest, InspectorUiState,
-};
+use crate::Snapshot;
 
 #[component]
-pub(super) fn WorldView(state: InspectorUiState) -> Element {
+pub(super) fn WorldView(state: Snapshot, callbacks: Callbacks) -> Element {
     let summary = &state.world.summary;
     let active_is_local = state
         .runtimes
@@ -41,10 +38,10 @@ pub(super) fn WorldView(state: InspectorUiState) -> Element {
             div { class: "grid items-start gap-4 @3xl/inspector:grid-cols-[minmax(0,1fr)_24rem]",
                 section { class: "min-w-0 space-y-2",
                     match state.section {
-                        EcsSection::Entities => rsx! { EntitiesList { state: state.clone() } },
-                        EcsSection::Resources => rsx! { ResourcesList { state: state.clone() } },
+                        EcsSection::Entities => rsx! { EntitiesList { state: state.clone(), callbacks: callbacks.clone() } },
+                        EcsSection::Resources => rsx! { ResourcesList { state: state.clone(), callbacks: callbacks.clone() } },
                         EcsSection::Schedules => rsx! { SchedulesList { state: state.clone() } },
-                        EcsSection::Observers => rsx! { ObserversList { state: state.clone() } },
+                        EcsSection::Observers => rsx! { ObserversList { state: state.clone(), callbacks: callbacks.clone() } },
                     }
                 }
                 aside { class: "min-w-0 space-y-3 @3xl/inspector:sticky @3xl/inspector:top-0",
@@ -55,16 +52,23 @@ pub(super) fn WorldView(state: InspectorUiState) -> Element {
                             mutation_unlocked: state.mutation_build_enabled
                                 && state.mutation_unlocked
                                 && active_is_local,
+                            callbacks: callbacks.clone(),
                         }
                     } else if let Some(detail) = &state.resource_detail {
-                        ResourceDetailPanel { detail: detail.clone() }
+                        ResourceDetailPanel {
+                            detail: detail.clone(),
+                            callbacks: callbacks.clone(),
+                        }
                     } else {
                         div { class: "rounded-xl bg-foreground/[0.025] p-5 text-xs text-muted-foreground",
                             {translate("inspector-select-prompt")}
                         }
                     }
                     if state.mutation_build_enabled && active_is_local && !state.mutations.is_empty() {
-                        MutationHistoryPanel { mutations: state.mutations.clone() }
+                        MutationHistoryPanel {
+                            mutations: state.mutations.clone(),
+                            on_rollback_mutation: callbacks.on_rollback_mutation,
+                        }
                     }
                 }
             }
@@ -83,7 +87,7 @@ fn StatTile(label: String, value: String) -> Element {
 }
 
 #[component]
-fn EntitiesList(state: InspectorUiState) -> Element {
+fn EntitiesList(state: Snapshot, callbacks: Callbacks) -> Element {
     let total = state.world.total_matching;
     let offset = state.world.offset;
     let limit = state.world.limit.max(1);
@@ -95,6 +99,8 @@ fn EntitiesList(state: InspectorUiState) -> Element {
     let search_next = state.search.clone();
     let comp_next = state.component_filter.clone();
     let owner_next = state.plugin_owner.clone();
+    let on_filter_prev = callbacks.on_filter;
+    let on_filter_next = callbacks.on_filter;
 
     rsx! {
         div { class: "space-y-2",
@@ -111,6 +117,9 @@ fn EntitiesList(state: InspectorUiState) -> Element {
                     plugin_owner: state.plugin_owner.clone(),
                     has_more: has_next && limit < 250,
                     loading_more: state.entities_loading_more,
+                    on_filter: Some(callbacks.on_filter),
+                    on_select_entity: Some(callbacks.on_select_entity),
+                    on_load_more: Some(callbacks.on_entities_load_more),
                 }
             }
             if has_prev || has_next {
@@ -128,12 +137,12 @@ fn EntitiesList(state: InspectorUiState) -> Element {
                             size: ButtonSize::Xs,
                             disabled: !has_prev,
                             onclick: move |_| {
-                                let _ = send(&InspectorFilterRequest {
-                                    search: search_prev.clone(),
-                                    component_filter: comp_prev.clone(),
-                                    plugin_owner: owner_prev.clone(),
-                                    offset: offset.saturating_sub(limit),
-                                });
+                                on_filter_prev.call((
+                                    search_prev.clone(),
+                                    comp_prev.clone(),
+                                    owner_prev.clone(),
+                                    offset.saturating_sub(limit),
+                                ));
                             },
                             {translate("inspector-prev-page")}
                         }
@@ -142,12 +151,12 @@ fn EntitiesList(state: InspectorUiState) -> Element {
                             size: ButtonSize::Xs,
                             disabled: !has_next,
                             onclick: move |_| {
-                                let _ = send(&InspectorFilterRequest {
-                                    search: search_next.clone(),
-                                    component_filter: comp_next.clone(),
-                                    plugin_owner: owner_next.clone(),
-                                    offset: offset.saturating_add(limit),
-                                });
+                                on_filter_next.call((
+                                    search_next.clone(),
+                                    comp_next.clone(),
+                                    owner_next.clone(),
+                                    offset.saturating_add(limit),
+                                ));
                             },
                             {translate("inspector-next-page")}
                         }
@@ -159,7 +168,7 @@ fn EntitiesList(state: InspectorUiState) -> Element {
 }
 
 #[component]
-fn ResourcesList(state: InspectorUiState) -> Element {
+fn ResourcesList(state: Snapshot, callbacks: Callbacks) -> Element {
     let resources = state.world.resources;
     let selected_resource = state.selected_resource;
     let item_count = resources.len();
@@ -168,6 +177,7 @@ fn ResourcesList(state: InspectorUiState) -> Element {
         .and_then(|name| resources.iter().position(|res| res.name == name))
         .into_iter()
         .collect::<Vec<_>>();
+    let on_select_resource = callbacks.on_select_resource;
     let empty = rsx! {
         div { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
             {translate("common-no-results")}
@@ -202,9 +212,7 @@ fn ResourcesList(state: InspectorUiState) -> Element {
                         r#type: "button",
                         class: "{class}",
                         onclick: move |_| {
-                            let _ = send(&InspectorSelectResourceRequest {
-                                resource_name: Some(name.clone()),
-                            });
+                            on_select_resource.call(Some(name.clone()));
                         },
                         span { class: "truncate text-xs font-medium text-foreground", "{res.short_name}" }
                         div { class: "flex shrink-0 items-center gap-1.5",
@@ -229,7 +237,7 @@ fn ResourcesList(state: InspectorUiState) -> Element {
 }
 
 #[component]
-fn SchedulesList(state: InspectorUiState) -> Element {
+fn SchedulesList(state: Snapshot) -> Element {
     rsx! {
         div { class: "space-y-2",
             for schedule in state.world.schedules.iter().cloned() {
@@ -254,9 +262,10 @@ fn SchedulesList(state: InspectorUiState) -> Element {
 }
 
 #[component]
-fn ObserversList(state: InspectorUiState) -> Element {
+fn ObserversList(state: Snapshot, callbacks: Callbacks) -> Element {
     let observers = state.world.observers;
     let item_count = observers.len();
+    let on_select_entity = callbacks.on_select_entity;
     let empty = rsx! {
         div { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
             {translate("common-no-results")}
@@ -286,9 +295,7 @@ fn ObserversList(state: InspectorUiState) -> Element {
                                 variant: ButtonVariant::Ghost,
                                 size: ButtonSize::Xs,
                                 onclick: move |_| {
-                                    let _ = send(&InspectorSelectEntityRequest {
-                                        entity: Some(target),
-                                    });
+                                    on_select_entity.call(Some(target));
                                 },
                                 "#{target}"
                             }
@@ -305,12 +312,17 @@ fn EntityDetailPanel(
     detail: EntityDetail,
     runtime_label: String,
     mutation_unlocked: bool,
+    callbacks: Callbacks,
 ) -> Element {
     let source = detail.source_file.clone();
     let explain_name = detail.name.clone();
     let diagnose_name = detail.name.clone();
     let entity_bits = detail.entity;
     let entity_name = detail.name.clone();
+    let on_open_source = callbacks.on_open_source;
+    let on_prompt_explain = callbacks.on_prompt;
+    let on_prompt_diagnose = callbacks.on_prompt;
+    let on_select_entity = callbacks.on_select_entity;
     let mut components = detail.components;
     components.sort_by(|a, b| {
         b.reflected
@@ -329,10 +341,7 @@ fn EntityDetailPanel(
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorOpenSourceRequest {
-                                file: file.clone(),
-                                line: Some(1),
-                            });
+                            on_open_source.call((file.clone(), Some(1)));
                         },
                         {translate("inspector-open-source")}
                     }
@@ -341,10 +350,7 @@ fn EntityDetailPanel(
                     variant: ButtonVariant::Secondary,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
-                        let _ = send(&InspectorAgentActionRequest {
-                            kind: AgentPromptKind::Explain,
-                            target_label: explain_name.clone(),
-                        });
+                        on_prompt_explain.call((AgentPromptKind::Explain, explain_name.clone()));
                     },
                     {translate("inspector-agent-explain")}
                 }
@@ -352,10 +358,10 @@ fn EntityDetailPanel(
                     variant: ButtonVariant::Secondary,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
-                        let _ = send(&InspectorAgentActionRequest {
-                            kind: AgentPromptKind::Diagnose,
-                            target_label: diagnose_name.clone(),
-                        });
+                        on_prompt_diagnose.call((
+                            AgentPromptKind::Diagnose,
+                            diagnose_name.clone(),
+                        ));
                     },
                     {translate("inspector-agent-diagnose")}
                 }
@@ -369,6 +375,7 @@ fn EntityDetailPanel(
                         entity_bits,
                         entity_name: entity_name.clone(),
                         mutation_unlocked,
+                        on_mutate_component: callbacks.on_mutate_component,
                     }
                 }
             }
@@ -384,9 +391,7 @@ fn EntityDetailPanel(
                                 variant: ButtonVariant::Secondary,
                                 size: ButtonSize::Xs,
                                 onclick: move |_| {
-                                    let _ = send(&InspectorSelectEntityRequest {
-                                        entity: Some(link.target),
-                                    });
+                                    on_select_entity.call(Some(link.target));
                                 },
                                 "{link.relation}: {link.target_name}"
                             }
@@ -405,6 +410,7 @@ fn ComponentCard(
     entity_bits: u64,
     entity_name: String,
     mutation_unlocked: bool,
+    on_mutate_component: EventHandler<(u64, String, String, String, MutationActor)>,
 ) -> Element {
     rsx! {
         details { class: "rounded-lg bg-foreground/[0.03] px-3 py-2", open: comp.reflected,
@@ -443,6 +449,7 @@ fn ComponentCard(
                     entity_bits,
                     entity_name,
                     comp: comp.clone(),
+                    on_mutate_component,
                 }
             }
         }
@@ -450,9 +457,11 @@ fn ComponentCard(
 }
 
 #[component]
-fn ResourceDetailPanel(detail: ResourceDetail) -> Element {
+fn ResourceDetailPanel(detail: ResourceDetail, callbacks: Callbacks) -> Element {
     let source = detail.source_file.clone();
     let explain_name = detail.short_name.clone();
+    let on_open_source = callbacks.on_open_source;
+    let on_prompt = callbacks.on_prompt;
     rsx! {
         div { class: "space-y-3 rounded-xl bg-foreground/[0.025] p-4 text-xs",
             header { class: "space-y-1",
@@ -465,10 +474,7 @@ fn ResourceDetailPanel(detail: ResourceDetail) -> Element {
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorOpenSourceRequest {
-                                file: file.clone(),
-                                line: Some(1),
-                            });
+                            on_open_source.call((file.clone(), Some(1)));
                         },
                         {translate("inspector-open-source")}
                     }
@@ -477,10 +483,7 @@ fn ResourceDetailPanel(detail: ResourceDetail) -> Element {
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
-                        let _ = send(&InspectorAgentActionRequest {
-                            kind: AgentPromptKind::Explain,
-                            target_label: explain_name.clone(),
-                        });
+                        on_prompt.call((AgentPromptKind::Explain, explain_name.clone()));
                     },
                     {translate("inspector-agent-explain")}
                 }

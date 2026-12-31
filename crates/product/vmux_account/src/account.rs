@@ -85,9 +85,17 @@ impl bevy_app::Plugin for AccountPlugin {
         if self.profile_binding {
             app.add_plugins(crate::ProfileBindingPlugin);
         }
+        #[cfg(feature = "tool")]
+        app.add_plugins(crate::FlagToolPlugin);
+        #[cfg(feature = "settings-flags")]
+        app.add_plugins(crate::SettingsFlagsPlugin);
         #[cfg(feature = "feature-flags")]
         if self.feature_flags {
             app.add_plugins(crate::flags::FeatureFlagsPlugin);
+            #[cfg(not(target_os = "ios"))]
+            if app.is_plugin_added::<vmux_flag::RuntimePlugin>() {
+                app.add_plugins(crate::feature_flags::FeatureHostPlugin);
+            }
         }
     }
 }

@@ -8,7 +8,9 @@ use std::thread;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
+#[cfg(feature = "tool")]
 use bevy_ecs::prelude::*;
+#[cfg(feature = "tool")]
 use vmux_api::BinEvent;
 use vmux_api::inspect::{
     AgentPromptKind, ConnectionStatus, EntitySummaryRow, InspectorView, MutationActor,
@@ -19,26 +21,26 @@ use vmux_api::inspect::{
 use vmux_api::inspect::{
     EntityDetail, InspectRemoteRequest, InspectRemoteResponse, WorldPage, WorldSummary,
 };
+#[cfg(feature = "tool")]
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ClientMessage};
-use vmux_contract::NewTabRequest;
-use vmux_ecs::{
-    PageMetadata, PageOpenRequest, UiEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
-    UiState,
-};
+use vmux_ecs::{PageMetadata, PageOpenRequest};
 use vmux_inspect::{InspectProbePlugin, PostMortemArchive, SnapshotRecord, TraceSession, Watchers};
 use vmux_job::JobsPlugin;
 use vmux_test::{Driver, TempDir, TestCorePlugins};
+#[cfg(feature = "tool")]
 use vmux_tool::QueryRequest;
+#[cfg(feature = "tool")]
 use vmux_transport::ServiceRequest;
 
 use crate::{
-    DebugRoute, InspectorAgentActionRequest, InspectorMutateComponentRequest,
-    InspectorMutationUnlockRequest, InspectorOpenSourceRequest, InspectorPlugin,
-    InspectorRollbackMutationRequest, InspectorSnapshotCaptureRequest,
-    InspectorSnapshotDiffRequest, InspectorUiState,
+    EntitiesLoadMoreRequest, FilterRequest, InspectorPlugin, LoadSnapshotFileRequest,
+    MutateComponentRequest, MutationUnlockRequest, OpenSourceRequest, PromptDispatchRequest,
+    PromptRequest, RollbackMutationRequest, RouteView, SelectEntityRequest, SelectResourceRequest,
+    SelectRuntimeRequest, Session, Snapshot, SnapshotCaptureRequest, SnapshotDiffRequest,
+    TraceFilterRequest, TraceLoadMoreRequest, TraceToggleRequest,
 };
 
-use super::InspectorSession;
+#[cfg(feature = "tool")]
 use super::tool::dispatch::AgentInspectSnapshot;
 
 fn build_inspector_app() -> App {
@@ -53,37 +55,26 @@ fn build_inspector_app() -> App {
     ));
     app.finish();
     app.cleanup();
-    #[cfg(not(feature = "ui"))]
-    app.world_mut().spawn(vmux_api::UiEventPermissions {
-        url: "vmux://debug/",
-        owns_subtree: true,
-        permissions: &["InspectorUiState"],
-    });
     app
 }
 
 #[test]
-fn debug_route_parses_unified_hub_paths() {
+fn route_view_parses_paths_and_urls() {
+    assert_eq!(RouteView::from("app://inspect/").0, InspectorView::Plugins);
     assert_eq!(
-        DebugRoute::from_url("vmux://debug/").view,
+        RouteView::from("app://inspect/plugins").0,
         InspectorView::Plugins
     );
+    assert_eq!(RouteView::from("app://inspect/ecs").0, InspectorView::Ecs);
     assert_eq!(
-        DebugRoute::from_url("vmux://debug/plugins").view,
-        InspectorView::Plugins
-    );
-    assert_eq!(
-        DebugRoute::from_url("vmux://debug/ecs").view,
-        InspectorView::Ecs
-    );
-    assert_eq!(
-        DebugRoute::from_url("vmux://debug/snapshots").view,
+        RouteView::from("app://inspect/snapshots").0,
         InspectorView::Snapshots
     );
     assert_eq!(
-        DebugRoute::from_url("vmux://debug/timeline").view,
+        RouteView::from("app://inspect/timeline").0,
         InspectorView::Timeline
     );
+    assert_eq!(RouteView::from("/ecs?component=Name").0, InspectorView::Ecs);
 }
 
 #[test]
@@ -103,14 +94,11 @@ fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
         .world_mut()
         .spawn((
             PageMetadata {
-                url: "vmux://debug/ecs".to_string(),
+                url: "app://inspect/ecs".to_string(),
                 title: "Debug".to_string(),
                 ..Default::default()
             },
-            UiIpcGeneration(1),
-            UiIpcNavigationRevision(1),
-            UiIpcEpoch(1),
-            InspectorSession::default(),
+            Session::default(),
         ))
         .id();
     app.update();
@@ -125,10 +113,9 @@ fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
     );
     let state = app
         .world()
-        .get::<UiState<InspectorUiState>>(page)
-        .and_then(|state| state.retained.as_ref())
+        .get::<Snapshot>(page)
         .cloned()
-        .expect("inspector state should project when page is open");
+        .expect("inspector snapshot should project when session is open");
     assert_eq!(state.view, InspectorView::Ecs);
     assert!(!state.runtimes.is_empty());
 
@@ -152,28 +139,24 @@ fn open_source_and_agent_actions_emit_expected_requests() {
         .world_mut()
         .spawn((
             PageMetadata {
-                url: "vmux://debug/plugins".to_string(),
+                url: "app://inspect/plugins".to_string(),
                 title: "Debug".to_string(),
                 ..Default::default()
             },
-            InspectorSession::default(),
+            Session::default(),
         ))
         .id();
     app.update();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorOpenSourceRequest {
-            file: "crates/sdk/vmux_inspect/src/lib.rs".to_string(),
-            line: Some(12),
-        },
+    app.world_mut().write_message(OpenSourceRequest {
+        target: page,
+        file: "crates/sdk/vmux_inspect/src/lib.rs".to_string(),
+        line: Some(12),
     });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorAgentActionRequest {
-            kind: AgentPromptKind::Explain,
-            target_label: "Layout".to_string(),
-        },
+    app.world_mut().write_message(PromptRequest {
+        target: page,
+        kind: AgentPromptKind::Explain,
+        target_label: "Layout".to_string(),
     });
     app.update();
 
@@ -182,35 +165,29 @@ fn open_source_and_agent_actions_emit_expected_requests() {
     assert!(opens[0].url.starts_with("file://"));
     assert!(opens[0].url.ends_with("#L12"));
 
-    let tabs = Driver(&mut app).drain_messages::<NewTabRequest>();
-    assert_eq!(tabs.len(), 1);
-    assert_eq!(tabs[0].url, "vmux://sessions/");
-    assert!(
-        tabs[0]
-            .pending_prompt
-            .as_deref()
-            .unwrap_or_default()
-            .contains("Layout")
-    );
+    let prompts = Driver(&mut app).drain_messages::<PromptDispatchRequest>();
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0].target, page);
+    assert_eq!(prompts[0].kind, AgentPromptKind::Explain);
+    assert!(prompts[0].prompt.contains("Layout"));
 }
 
+#[cfg(feature = "tool")]
 #[test]
 fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
     let mut app = build_inspector_app();
-    let page = app.world_mut().spawn(InspectorSession::default()).id();
+    let page = app.world_mut().spawn(Session::default()).id();
     app.update();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorSnapshotCaptureRequest {
-            label: "baseline".to_string(),
-        },
+    app.world_mut().write_message(SnapshotCaptureRequest {
+        target: page,
+        label: "baseline".to_string(),
     });
     app.update();
 
     let snap_id = app
         .world()
-        .get::<InspectorSession>(page)
+        .get::<Session>(page)
         .unwrap()
         .snapshots
         .first()
@@ -218,13 +195,11 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
         .id
         .clone();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorSnapshotDiffRequest {
-            before_id: snap_id.clone(),
-            after_id: None,
-            live: true,
-        },
+    app.world_mut().write_message(SnapshotDiffRequest {
+        target: page,
+        before_id: snap_id.clone(),
+        after_id: None,
+        live: true,
     });
     app.update();
 
@@ -250,58 +225,47 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
 #[test]
 fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
     let mut app = build_inspector_app();
-    let page = app.world_mut().spawn(InspectorSession::default()).id();
+    let page = app.world_mut().spawn(Session::default()).id();
     app.update();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorAgentActionRequest {
-            kind: AgentPromptKind::ModifyPlugin,
-            target_label: "InspectorPlugin".to_string(),
-        },
+    app.world_mut().write_message(PromptRequest {
+        target: page,
+        kind: AgentPromptKind::ModifyPlugin,
+        target_label: "InspectorPlugin".to_string(),
     });
     app.update();
-    let tabs = Driver(&mut app).drain_messages::<NewTabRequest>();
-    assert_eq!(tabs.len(), 1);
-    let prompt = tabs[0].pending_prompt.as_deref().unwrap_or_default();
+    let prompts = Driver(&mut app).drain_messages::<PromptDispatchRequest>();
+    assert_eq!(prompts.len(), 1);
+    let prompt = prompts[0].prompt.as_str();
     assert!(prompt.contains("VMX-222"));
     assert!(prompt.contains("worktree"));
     assert!(prompt.contains("approval"));
     assert!(prompt.contains("rollback"));
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorMutationUnlockRequest { unlocked: true },
+    app.world_mut().write_message(MutationUnlockRequest {
+        target: page,
+        unlocked: true,
     });
     app.update();
-    assert!(
-        app.world()
-            .get::<InspectorSession>(page)
-            .unwrap()
-            .mutation_unlocked
-    );
+    assert!(app.world().get::<Session>(page).unwrap().mutation_unlocked);
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorMutateComponentRequest {
-            entity: page.to_bits(),
-            component_name: "NonExistent".to_string(),
-            field_path: String::new(),
-            new_value_json: "{}".to_string(),
-            actor: MutationActor::Human,
-        },
+    app.world_mut().write_message(MutateComponentRequest {
+        target: page,
+        entity: page.to_bits(),
+        component_name: "NonExistent".to_string(),
+        field_path: String::new(),
+        new_value_json: "{}".to_string(),
+        actor: MutationActor::Human,
     });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorRollbackMutationRequest {
-            mutation_id: "mut-missing".to_string(),
-            actor: MutationActor::Human,
-        },
+    app.world_mut().write_message(RollbackMutationRequest {
+        target: page,
+        mutation_id: "mut-missing".to_string(),
+        actor: MutationActor::Human,
     });
     app.update();
     assert!(
         app.world()
-            .get::<InspectorSession>(page)
+            .get::<Session>(page)
             .unwrap()
             .status_error
             .is_some()
@@ -315,25 +279,22 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
         .world_mut()
         .spawn((
             PageMetadata {
-                url: "vmux://debug/ecs".to_string(),
+                url: "app://inspect/ecs".to_string(),
                 title: "Debug".to_string(),
                 ..Default::default()
             },
-            UiIpcGeneration(1),
-            UiIpcNavigationRevision(1),
-            UiIpcEpoch(1),
-            InspectorSession::default(),
+            Session::default(),
         ))
         .id();
     app.update();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorMutationUnlockRequest { unlocked: true },
+    app.world_mut().write_message(MutationUnlockRequest {
+        target: page,
+        unlocked: true,
     });
     app.update();
     {
-        let mut session = app.world_mut().get_mut::<InspectorSession>(page).unwrap();
+        let mut session = app.world_mut().get_mut::<Session>(page).unwrap();
         session.selected_entity = Some(999);
         session.selected_resource = Some("StaleRes".into());
         session.compare_before = Some("snap-a".into());
@@ -385,22 +346,20 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     });
     super::socket_bridge::save_post_mortem_for_test(&path, &archive).unwrap();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorLoadSnapshotFileRequest {
-            path: path.to_string_lossy().into_owned(),
-        },
+    app.world_mut().write_message(LoadSnapshotFileRequest {
+        target: page,
+        path: path.to_string_lossy().into_owned(),
     });
     Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
             world
-                .get::<InspectorSession>(page)
+                .get::<Session>(page)
                 .is_some_and(|session| session.active_runtime == "offline-1:cli-42")
         })
         .expect("offline snapshot should load");
     app.update();
 
-    let session = app.world().get::<InspectorSession>(page).unwrap();
+    let session = app.world().get::<Session>(page).unwrap();
     assert_eq!(session.active_runtime, "offline-1:cli-42");
     assert!(session.selected_entity.is_none());
     assert!(session.selected_resource.is_none());
@@ -412,19 +371,18 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     assert_eq!(session.world.resources.len(), 1);
     let projected = app
         .world()
-        .get::<UiState<InspectorUiState>>(page)
-        .and_then(|state| state.retained.as_ref())
-        .expect("projected ui state");
+        .get::<Snapshot>(page)
+        .expect("projected snapshot");
     assert!(!projected.mutation_unlocked);
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorSelectEntityRequest { entity: Some(77) },
+    app.world_mut().write_message(SelectEntityRequest {
+        target: page,
+        entity: Some(77),
     });
     app.update();
     let entity_detail = app
         .world()
-        .get::<InspectorSession>(page)
+        .get::<Session>(page)
         .unwrap()
         .entity_detail
         .clone()
@@ -432,48 +390,40 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     assert_eq!(entity_detail.name, "OfflineEntity");
     assert_eq!(entity_detail.components[0].short_name, "Counter");
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorSelectResourceRequest {
-            resource_name: Some("my_crate::Settings".into()),
-        },
+    app.world_mut().write_message(SelectResourceRequest {
+        target: page,
+        resource_name: Some("my_crate::Settings".into()),
     });
     app.update();
     let resource_detail = app
         .world()
-        .get::<InspectorSession>(page)
+        .get::<Session>(page)
         .unwrap()
         .resource_detail
         .clone()
         .expect("offline resource detail should populate");
     assert_eq!(resource_detail.short_name, "Settings");
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorMutateComponentRequest {
-            entity: page.to_bits(),
-            component_name: "Name".into(),
-            field_path: String::new(),
-            new_value_json: "\"hijack\"".into(),
-            actor: MutationActor::Human,
-        },
+    app.world_mut().write_message(MutateComponentRequest {
+        target: page,
+        entity: page.to_bits(),
+        component_name: "Name".into(),
+        field_path: String::new(),
+        new_value_json: "\"hijack\"".into(),
+        actor: MutationActor::Human,
     });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorRollbackMutationRequest {
-            mutation_id: "mut-1".into(),
-            actor: MutationActor::Human,
-        },
+    app.world_mut().write_message(RollbackMutationRequest {
+        target: page,
+        mutation_id: "mut-1".into(),
+        actor: MutationActor::Human,
     });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorTraceToggleRequest { recording: true },
+    app.world_mut().write_message(TraceToggleRequest {
+        target: page,
+        recording: true,
     });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorSnapshotCaptureRequest {
-            label: "should-not-capture".into(),
-        },
+    app.world_mut().write_message(SnapshotCaptureRequest {
+        target: page,
+        label: "should-not-capture".into(),
     });
     app.update();
 
@@ -491,7 +441,7 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     assert_eq!(local_snapshots, 0);
     assert!(
         app.world()
-            .get::<InspectorSession>(page)
+            .get::<Session>(page)
             .unwrap()
             .status_error
             .is_some()
@@ -564,7 +514,7 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         .single_mut(app.world_mut())
         .unwrap()
         .sockets_dir = Some(dir.path().to_path_buf());
-    let page = app.world_mut().spawn(InspectorSession::default()).id();
+    let page = app.world_mut().spawn(Session::default()).id();
     Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
             world.iter_entities().any(|entity| {
@@ -576,26 +526,24 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         })
         .expect("async socket discovery job did not complete");
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorSelectRuntimeRequest {
-            runtime_id: "cli-live".into(),
-        },
+    app.world_mut().write_message(SelectRuntimeRequest {
+        target: page,
+        runtime_id: "cli-live".into(),
     });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorSelectEntityRequest { entity: Some(88) },
+    app.world_mut().write_message(SelectEntityRequest {
+        target: page,
+        entity: Some(88),
     });
 
     Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
-            world.get::<InspectorSession>(page).is_some_and(|session| {
+            world.get::<Session>(page).is_some_and(|session| {
                 session.world.summary.entity_count == 12 && session.entity_detail.is_some()
             })
         })
         .expect("async socket query job did not complete");
 
-    let session = app.world().get::<InspectorSession>(page).unwrap();
+    let session = app.world().get::<Session>(page).unwrap();
     assert_eq!(session.graph.runtime_id, "cli-live");
     assert_eq!(session.trace.total_recorded, 5);
     assert_eq!(
@@ -603,20 +551,18 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         "RemoteCliEntity"
     );
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorMutateComponentRequest {
-            entity: 88,
-            component_name: "Name".into(),
-            field_path: String::new(),
-            new_value_json: "\"nope\"".into(),
-            actor: MutationActor::Human,
-        },
+    app.world_mut().write_message(MutateComponentRequest {
+        target: page,
+        entity: 88,
+        component_name: "Name".into(),
+        field_path: String::new(),
+        new_value_json: "\"nope\"".into(),
+        actor: MutationActor::Human,
     });
     app.update();
     assert!(
         app.world()
-            .get::<InspectorSession>(page)
+            .get::<Session>(page)
             .unwrap()
             .status_error
             .as_deref()
@@ -625,9 +571,11 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
     let _ = server_thread.join();
 }
 
+#[cfg(feature = "tool")]
 #[derive(Resource, Default)]
 struct SeenCaptureIds(Vec<u64>);
 
+#[cfg(feature = "tool")]
 fn record_capture_ids(
     mut requests: MessageReader<vmux_inspect::SnapshotCaptureRequest>,
     mut seen: ResMut<SeenCaptureIds>,
@@ -637,6 +585,7 @@ fn record_capture_ids(
     }
 }
 
+#[cfg(feature = "tool")]
 #[test]
 fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_distinct() {
     let mut app = App::new();
@@ -647,23 +596,18 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
             JobsPlugin,
             vmux_manifest::RegistryPlugin,
             InspectProbePlugin,
-            super::service_bridge::ServiceInspectPlugin,
-            super::socket_bridge::SocketInspectPlugin,
-            super::snapshot::SnapshotPlugin,
-            super::tool::InspectToolPlugin,
+            InspectorPlugin,
         ))
         .add_systems(
             Update,
             record_capture_ids.before(vmux_inspect::InspectProbeUpdateSet),
         );
-    let page = app.world_mut().spawn(InspectorSession::default()).id();
+    let page = app.world_mut().spawn(Session::default()).id();
     app.update();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorSnapshotCaptureRequest {
-            label: "ui-capture".into(),
-        },
+    app.world_mut().write_message(SnapshotCaptureRequest {
+        target: page,
+        label: "ui-capture".into(),
     });
     app.world_mut().write_message(QueryRequest {
         request_id: AgentRequestId([7; 16]),
@@ -679,6 +623,47 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     assert_eq!(capture_ids.len(), 2);
     assert_ne!(capture_ids[0], capture_ids[1]);
 
+    let mut diff_app = App::new();
+    diff_app
+        .add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            TestCorePlugins,
+            JobsPlugin,
+            InspectorPlugin,
+        ))
+        .add_message::<vmux_inspect::SnapshotCaptureRequest>()
+        .add_message::<vmux_inspect::SnapshotCaptured>()
+        .add_message::<vmux_inspect::SnapshotDeleteRequest>()
+        .add_message::<vmux_inspect::SnapshotDeleted>()
+        .add_message::<vmux_inspect::SnapshotPinRequest>()
+        .add_message::<vmux_inspect::SnapshotPinned>()
+        .add_message::<vmux_inspect::DiffPrepareRequest>()
+        .add_message::<vmux_inspect::DiffPrepared>()
+        .add_message::<vmux_inspect::TraceControlRequest>()
+        .add_message::<vmux_inspect::TraceRecordRequest>()
+        .add_message::<vmux_inspect::MutationUnlockRequest>()
+        .add_message::<vmux_inspect::MutationUnlockResponse>()
+        .add_message::<vmux_inspect::MutateComponentRequest>()
+        .add_message::<vmux_inspect::MutateComponentReply>()
+        .add_message::<vmux_inspect::RollbackMutationRequest>()
+        .add_message::<vmux_inspect::RollbackMutationReply>()
+        .add_message::<vmux_inspect::RuntimesRequest>()
+        .add_message::<vmux_inspect::RuntimesResponse>()
+        .add_message::<vmux_inspect::GraphRequest>()
+        .add_message::<vmux_inspect::GraphResponse>()
+        .add_message::<vmux_inspect::WorldRequest>()
+        .add_message::<vmux_inspect::WorldResponse>()
+        .add_message::<vmux_inspect::EntityRequest>()
+        .add_message::<vmux_inspect::EntityResponse>()
+        .add_message::<vmux_inspect::ResourceRequest>()
+        .add_message::<vmux_inspect::ResourceResponse>()
+        .add_message::<vmux_inspect::SnapshotsListRequest>()
+        .add_message::<vmux_inspect::SnapshotsListed>()
+        .add_message::<vmux_inspect::TraceQueryRequest>()
+        .add_message::<vmux_inspect::TraceQueryResponse>();
+    let diff_page = diff_app.world_mut().spawn(Session::default()).id();
+    diff_app.update();
+
     let before = Arc::new(SnapshotData {
         id: "snap-before".into(),
         ..Default::default()
@@ -688,32 +673,33 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         ..Default::default()
     });
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorSnapshotDiffRequest {
-            before_id: "snap-before".into(),
-            after_id: Some("snap-after".into()),
-            live: false,
-        },
+    diff_app.world_mut().write_message(SnapshotDiffRequest {
+        target: diff_page,
+        before_id: "snap-before".into(),
+        after_id: Some("snap-after".into()),
+        live: false,
     });
-    app.world_mut().flush();
-    let diff_corr = Driver(&mut app)
+    diff_app.update();
+    let diff_corr = Driver(&mut diff_app)
         .drain_messages::<vmux_inspect::DiffPrepareRequest>()
         .pop()
         .unwrap()
         .correlation_id;
-    app.world_mut().write_message(vmux_inspect::DiffPrepared {
-        correlation_id: diff_corr,
-        result: Ok((before, after)),
-    });
-    app.update();
+    diff_app
+        .world_mut()
+        .write_message(vmux_inspect::DiffPrepared {
+            correlation_id: diff_corr,
+            result: Ok((before, after)),
+        });
+    diff_app.update();
 
-    app.world_mut()
-        .get_mut::<InspectorSession>(page)
+    diff_app
+        .world_mut()
+        .get_mut::<Session>(diff_page)
         .unwrap()
         .runtime_generation += 1;
 
-    Driver(&mut app)
+    Driver(&mut diff_app)
         .drive_until(Duration::from_secs(5), |world| {
             world
                 .iter_entities()
@@ -722,8 +708,9 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         .expect("diff job leaked");
 
     assert!(
-        app.world()
-            .get::<InspectorSession>(page)
+        diff_app
+            .world()
+            .get::<Session>(diff_page)
             .unwrap()
             .diff
             .is_none()
@@ -737,10 +724,10 @@ fn offline_snapshot_projects_when_remote_refresh_needed_even_if_dirty_was_cleare
         .world_mut()
         .spawn((
             PageMetadata {
-                url: InspectorPlugin::url().into(),
+                url: "app://inspect/".into(),
                 ..Default::default()
             },
-            InspectorSession::default(),
+            Session::default(),
         ))
         .id();
     let offline_id = "offline-1:demo".to_string();
@@ -783,7 +770,7 @@ fn offline_snapshot_projects_when_remote_refresh_needed_even_if_dirty_was_cleare
         super::socket_bridge::OfflinePostMortem(snap),
     ));
     {
-        let mut session = app.world_mut().get_mut::<InspectorSession>(page).unwrap();
+        let mut session = app.world_mut().get_mut::<Session>(page).unwrap();
         session.active_runtime = offline_id;
         session.selected_entity = Some(42);
         session.remote_refresh_needed = true;
@@ -792,7 +779,7 @@ fn offline_snapshot_projects_when_remote_refresh_needed_even_if_dirty_was_cleare
 
     app.update();
 
-    let session = app.world().get::<InspectorSession>(page).unwrap();
+    let session = app.world().get::<Session>(page).unwrap();
     assert!(!session.remote_refresh_needed);
     assert_eq!(
         session
@@ -805,36 +792,69 @@ fn offline_snapshot_projects_when_remote_refresh_needed_even_if_dirty_was_cleare
 
 #[test]
 fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_pending() {
-    let mut app = build_inspector_app();
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        TestCorePlugins,
+        JobsPlugin,
+        InspectorPlugin,
+    ))
+    .add_message::<vmux_inspect::SnapshotCaptureRequest>()
+    .add_message::<vmux_inspect::SnapshotCaptured>()
+    .add_message::<vmux_inspect::SnapshotDeleteRequest>()
+    .add_message::<vmux_inspect::SnapshotDeleted>()
+    .add_message::<vmux_inspect::SnapshotPinRequest>()
+    .add_message::<vmux_inspect::SnapshotPinned>()
+    .add_message::<vmux_inspect::DiffPrepareRequest>()
+    .add_message::<vmux_inspect::DiffPrepared>()
+    .add_message::<vmux_inspect::TraceControlRequest>()
+    .add_message::<vmux_inspect::TraceRecordRequest>()
+    .add_message::<vmux_inspect::MutationUnlockRequest>()
+    .add_message::<vmux_inspect::MutationUnlockResponse>()
+    .add_message::<vmux_inspect::MutateComponentRequest>()
+    .add_message::<vmux_inspect::MutateComponentReply>()
+    .add_message::<vmux_inspect::RollbackMutationRequest>()
+    .add_message::<vmux_inspect::RollbackMutationReply>();
+    #[cfg(feature = "tool")]
+    app.add_message::<vmux_inspect::RuntimesRequest>()
+        .add_message::<vmux_inspect::RuntimesResponse>()
+        .add_message::<vmux_inspect::GraphRequest>()
+        .add_message::<vmux_inspect::GraphResponse>()
+        .add_message::<vmux_inspect::WorldRequest>()
+        .add_message::<vmux_inspect::WorldResponse>()
+        .add_message::<vmux_inspect::EntityRequest>()
+        .add_message::<vmux_inspect::EntityResponse>()
+        .add_message::<vmux_inspect::ResourceRequest>()
+        .add_message::<vmux_inspect::ResourceResponse>()
+        .add_message::<vmux_inspect::SnapshotsListRequest>()
+        .add_message::<vmux_inspect::SnapshotsListed>()
+        .add_message::<vmux_inspect::TraceQueryRequest>()
+        .add_message::<vmux_inspect::TraceQueryResponse>();
     let page = app
         .world_mut()
         .spawn((
             PageMetadata {
-                url: InspectorPlugin::url().into(),
+                url: "app://inspect/".into(),
                 ..Default::default()
             },
-            InspectorSession::default(),
+            Session::default(),
         ))
         .id();
     app.update();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorSnapshotDiffRequest {
-            before_id: "snap-1".into(),
-            after_id: Some("snap-2".into()),
-            live: false,
-        },
+    app.world_mut().write_message(SnapshotDiffRequest {
+        target: page,
+        before_id: "snap-1".into(),
+        after_id: Some("snap-2".into()),
+        live: false,
     });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: InspectorSnapshotDiffRequest {
-            before_id: "snap-2".into(),
-            after_id: Some("snap-3".into()),
-            live: false,
-        },
+    app.world_mut().write_message(SnapshotDiffRequest {
+        target: page,
+        before_id: "snap-2".into(),
+        after_id: Some("snap-3".into()),
+        live: false,
     });
-    app.world_mut().flush();
+    app.update();
     let corrs: Vec<u64> = Driver(&mut app)
         .drain_messages::<vmux_inspect::DiffPrepareRequest>()
         .into_iter()
@@ -851,7 +871,7 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
         ..Default::default()
     });
     app.world_mut()
-        .get_mut::<InspectorSession>(page)
+        .get_mut::<Session>(page)
         .unwrap()
         .diff_pending = true;
     app.world_mut().write_message(vmux_inspect::DiffPrepared {
@@ -864,7 +884,7 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
     });
     app.update();
 
-    let session = app.world().get::<InspectorSession>(page).unwrap();
+    let session = app.world().get::<Session>(page).unwrap();
     assert!(!session.diff_pending);
     assert!(session.diff.is_none());
     assert_eq!(session.status_error.as_deref(), Some("snapshot missing"));
@@ -877,86 +897,61 @@ fn trace_and_entity_load_more_deduplicate_and_reset_on_filter_change() {
         .world_mut()
         .spawn((
             PageMetadata {
-                url: "vmux://debug/timeline".to_string(),
+                url: "app://inspect/timeline".to_string(),
                 title: "Debug".to_string(),
                 ..Default::default()
             },
-            InspectorSession::default(),
+            Session::default(),
         ))
         .id();
     app.update();
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorTraceLoadMoreRequest,
-    });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorTraceLoadMoreRequest,
-    });
-    app.world_mut().flush();
-    {
-        let session = app.world().get::<InspectorSession>(page).unwrap();
-        assert_eq!(session.trace_limit, 300);
-        assert!(session.trace_loading_more);
-    }
+    app.world_mut()
+        .write_message(TraceLoadMoreRequest { target: page });
+    app.world_mut()
+        .write_message(TraceLoadMoreRequest { target: page });
     app.update();
-    assert!(
-        !app.world()
-            .get::<InspectorSession>(page)
-            .unwrap()
-            .trace_loading_more
-    );
+    {
+        let session = app.world().get::<Session>(page).unwrap();
+        assert_eq!(session.trace_limit, 300);
+        assert!(!session.trace_loading_more);
+    }
 
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorTraceFilterRequest {
-            boundary: None,
-            search: "foo".into(),
-            entity: None,
-            from_seq: None,
-            to_seq: None,
-        },
+    app.world_mut().write_message(TraceFilterRequest {
+        target: page,
+        boundary: None,
+        search: "foo".into(),
+        entity: None,
+        from_seq: None,
+        to_seq: None,
     });
-    app.world_mut().flush();
-    assert_eq!(
-        app.world()
-            .get::<InspectorSession>(page)
-            .unwrap()
-            .trace_limit,
-        200
-    );
+    app.update();
+    assert_eq!(app.world().get::<Session>(page).unwrap().trace_limit, 200);
 
     app.world_mut()
-        .get_mut::<InspectorSession>(page)
+        .get_mut::<Session>(page)
         .unwrap()
         .world
         .total_matching = 500;
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorEntitiesLoadMoreRequest,
-    });
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorEntitiesLoadMoreRequest,
-    });
-    app.world_mut().flush();
+    app.world_mut()
+        .write_message(EntitiesLoadMoreRequest { target: page });
+    app.world_mut()
+        .write_message(EntitiesLoadMoreRequest { target: page });
+    app.update();
     {
-        let session = app.world().get::<InspectorSession>(page).unwrap();
+        let session = app.world().get::<Session>(page).unwrap();
         assert_eq!(session.entity_limit, 200);
-        assert!(session.entities_loading_more);
+        assert!(!session.entities_loading_more);
     }
-    app.world_mut().trigger(UiEvent {
-        page,
-        payload: crate::InspectorFilterRequest {
-            search: "bar".into(),
-            component_filter: String::new(),
-            plugin_owner: String::new(),
-            offset: 0,
-        },
+    app.world_mut().write_message(FilterRequest {
+        target: page,
+        search: "bar".into(),
+        component_filter: String::new(),
+        plugin_owner: String::new(),
+        offset: 0,
     });
-    app.world_mut().flush();
-    let session = app.world().get::<InspectorSession>(page).unwrap();
+    app.update();
+    let session = app.world().get::<Session>(page).unwrap();
     assert_eq!(session.entity_limit, 100);
     assert!(!session.entities_loading_more);
 }

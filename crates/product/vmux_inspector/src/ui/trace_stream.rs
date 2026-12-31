@@ -2,13 +2,7 @@ use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::{TraceBoundary, TraceEntry};
 use vmux_ui::components::stream_log_viewer::{LogLevel, StreamLogLine, StreamLogViewer};
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-
-use crate::{
-    InspectorTraceFilterRequest, InspectorTraceStreamFollowRequest,
-    InspectorTraceStreamLevelRequest,
-};
 
 const LEVEL_BITS: [(LogLevel, u8); 5] = [
     (LogLevel::Trace, 1 << 0),
@@ -30,6 +24,17 @@ pub(super) fn TraceStreamLog(
     follow_tail: bool,
     streaming: bool,
     viewport_height: f64,
+    #[props(default)] on_trace_filter: Option<
+        EventHandler<(
+            Option<TraceBoundary>,
+            String,
+            Option<u64>,
+            Option<u64>,
+            Option<u64>,
+        )>,
+    >,
+    #[props(default)] on_trace_stream_level: Option<EventHandler<u8>>,
+    #[props(default)] on_trace_stream_follow: Option<EventHandler<bool>>,
 ) -> Element {
     let mut lines = Vec::with_capacity(entries.len());
     for entry in &entries {
@@ -69,13 +74,9 @@ pub(super) fn TraceStreamLog(
             search_query,
             search_placeholder: translate("inspector-search"),
             on_search_change: move |next| {
-                let _ = send(&InspectorTraceFilterRequest {
-                    boundary,
-                    search: next,
-                    entity: entity_filter,
-                    from_seq,
-                    to_seq,
-                });
+                if let Some(handler) = on_trace_filter {
+                    handler.call((boundary, next, entity_filter, from_seq, to_seq));
+                }
             },
             enabled_levels,
             on_toggle_level: move |level| {
@@ -86,14 +87,20 @@ pub(super) fn TraceStreamLog(
                     LogLevel::Warn => 1 << 3,
                     LogLevel::Error => 1 << 4,
                 };
-                let _ = send(&InspectorTraceStreamLevelRequest { level_bit: bit });
+                if let Some(handler) = on_trace_stream_level {
+                    handler.call(bit);
+                }
             },
             follow_tail,
             on_toggle_follow: move |next| {
-                let _ = send(&InspectorTraceStreamFollowRequest { follow_tail: next });
+                if let Some(handler) = on_trace_stream_follow {
+                    handler.call(next);
+                }
             },
             on_jump_to_bottom: move |_| {
-                let _ = send(&InspectorTraceStreamFollowRequest { follow_tail: true });
+                if let Some(handler) = on_trace_stream_follow {
+                    handler.call(true);
+                }
             },
             streaming,
             viewport_height,
@@ -136,6 +143,9 @@ mod tests {
                 follow_tail: true,
                 streaming: true,
                 viewport_height: 260.0,
+                on_trace_filter: None,
+                on_trace_stream_level: None,
+                on_trace_stream_follow: None,
             },
         );
         dom.rebuild_in_place();

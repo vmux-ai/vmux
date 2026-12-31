@@ -4,36 +4,26 @@ use vmux_api::inspect::{
 };
 use vmux_inspect::TypeName;
 
-use super::session::InspectorSession;
+use super::session::Session;
 
-pub(super) struct OfflineSnapshotProjector<'a>(pub(super) &'a PostMortemSnapshot);
+pub(super) struct OfflineSummaryView<'a>(pub(super) &'a PostMortemSnapshot);
 
-impl OfflineSnapshotProjector<'_> {
-    pub(super) fn apply(&self, session: &mut InspectorSession) {
-        session.graph = self.0.graph.clone();
-        session.trace = self.0.trace.clone();
-        session.world = WorldPage::from(WorldPageView(self.0, session));
-        session.entity_detail = Option::from(EntityDetailView(self.0, session.selected_entity));
-        session.resource_detail = Option::from(ResourceDetailView(
-            self.0,
-            session.selected_resource.as_deref(),
-        ));
-        session.snapshots = vec![SnapshotSummary {
-            id: self.0.snapshot.id.clone(),
-            label: self.0.runtime.label.clone(),
+impl From<OfflineSummaryView<'_>> for SnapshotSummary {
+    fn from(OfflineSummaryView(snapshot): OfflineSummaryView<'_>) -> Self {
+        Self {
+            id: snapshot.snapshot.id.clone(),
+            label: snapshot.runtime.label.clone(),
             created_at_ms: 0,
-            entity_count: self.0.snapshot.entities.len() as u64,
-            resource_count: self.0.snapshot.resources.len() as u64,
-            byte_size: self.0.snapshot.byte_size,
+            entity_count: snapshot.snapshot.entities.len() as u64,
+            resource_count: snapshot.snapshot.resources.len() as u64,
+            byte_size: snapshot.snapshot.byte_size,
             pinned: true,
-            trace_sequence: self.0.snapshot.trace_sequence,
-        }];
-        session.remote_refresh_needed = false;
-        session.dirty = true;
+            trace_sequence: snapshot.snapshot.trace_sequence,
+        }
     }
 }
 
-struct WorldPageView<'a>(&'a PostMortemSnapshot, &'a InspectorSession);
+pub(super) struct WorldPageView<'a>(pub(super) &'a PostMortemSnapshot, pub(super) &'a Session);
 
 impl From<WorldPageView<'_>> for WorldPage {
     fn from(WorldPageView(snapshot, session): WorldPageView<'_>) -> Self {
@@ -99,7 +89,7 @@ impl From<WorldPageView<'_>> for WorldPage {
     }
 }
 
-struct EntityDetailView<'a>(&'a PostMortemSnapshot, Option<u64>);
+pub(super) struct EntityDetailView<'a>(pub(super) &'a PostMortemSnapshot, pub(super) Option<u64>);
 
 impl From<EntityDetailView<'_>> for Option<EntityDetail> {
     fn from(EntityDetailView(snapshot, selected): EntityDetailView<'_>) -> Self {
@@ -142,7 +132,10 @@ impl From<EntityDetailView<'_>> for Option<EntityDetail> {
     }
 }
 
-struct ResourceDetailView<'a>(&'a PostMortemSnapshot, Option<&'a str>);
+pub(super) struct ResourceDetailView<'a>(
+    pub(super) &'a PostMortemSnapshot,
+    pub(super) Option<&'a str>,
+);
 
 impl From<ResourceDetailView<'_>> for Option<ResourceDetail> {
     fn from(ResourceDetailView(snapshot, selected): ResourceDetailView<'_>) -> Self {

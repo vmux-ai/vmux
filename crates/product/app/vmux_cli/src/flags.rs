@@ -212,10 +212,12 @@ impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDec
         (manifests, root_override): (&Query<'_, '_, &FeatureManifest>, Option<&str>),
     ) -> Result<Self, String> {
         let mut flags = BTreeMap::new();
-        for manifest in manifests {
-            for declaration in &manifest.flags {
-                let definition = ManifestFlagDefinition::from(declaration).0;
-                flags.insert(definition.key.0.clone(), definition);
+        if root_override.is_none() {
+            for manifest in manifests {
+                for declaration in &manifest.flags {
+                    let definition = ManifestFlagDefinition::from(declaration).0;
+                    flags.insert(definition.key.0.clone(), definition);
+                }
             }
         }
         let workspace = root_override.map(PathBuf::from).or_else(|| {

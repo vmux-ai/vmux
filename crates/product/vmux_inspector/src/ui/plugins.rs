@@ -3,17 +3,14 @@ use dioxus::prelude::*;
 use vmux_api::inspect::{AgentPromptKind, InspectorView, PluginDescriptorRow};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
+use super::callbacks::Callbacks;
 use super::plugin_graph::PluginNodeGraph;
-use crate::{
-    InspectorAgentActionRequest, InspectorFilterRequest, InspectorOpenSourceRequest,
-    InspectorSelectPluginRequest, InspectorSelectViewRequest, InspectorUiState,
-};
+use crate::Snapshot;
 
 #[component]
-pub(super) fn PluginsView(state: InspectorUiState) -> Element {
+pub(super) fn PluginsView(state: Snapshot, callbacks: Callbacks) -> Element {
     let query = state.search.to_ascii_lowercase();
     let plugins: Vec<PluginDescriptorRow> = state
         .graph
@@ -58,6 +55,7 @@ pub(super) fn PluginsView(state: InspectorUiState) -> Element {
                     PluginNodeGraph {
                         plugins,
                         selected_id: selected.as_ref().map(|cur| cur.id.clone()),
+                        on_select_plugin: Some(callbacks.on_select_plugin),
                     }
                 }
             }
@@ -76,7 +74,7 @@ pub(super) fn PluginsView(state: InspectorUiState) -> Element {
                     dependents.sort();
                     rsx! {
                         aside { class: "min-w-0 @3xl/inspector:sticky @3xl/inspector:top-0",
-                            PluginDetailPanel { plugin, dependents }
+                            PluginDetailPanel { plugin, dependents, callbacks }
                         }
                     }
                 }
@@ -86,13 +84,23 @@ pub(super) fn PluginsView(state: InspectorUiState) -> Element {
 }
 
 #[component]
-fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> Element {
+fn PluginDetailPanel(
+    plugin: PluginDescriptorRow,
+    dependents: Vec<String>,
+    callbacks: Callbacks,
+) -> Element {
     let source_file = plugin.source_file.clone();
     let source_line = plugin.source_line;
     let crate_name = plugin.crate_name.clone();
     let explain_label = plugin.name.clone();
     let diagnose_label = plugin.name.clone();
     let modify_label = plugin.name.clone();
+    let on_open_source = callbacks.on_open_source;
+    let on_filter = callbacks.on_filter;
+    let on_select_view = callbacks.on_select_view;
+    let on_prompt_explain = callbacks.on_prompt;
+    let on_prompt_diagnose = callbacks.on_prompt;
+    let on_prompt_modify = callbacks.on_prompt;
 
     rsx! {
         div { class: "space-y-4 rounded-xl bg-foreground/[0.025] p-4 text-xs",
@@ -109,10 +117,7 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> El
                             variant: ButtonVariant::Secondary,
                             size: ButtonSize::Xs,
                             onclick: move |_| {
-                                let _ = send(&InspectorOpenSourceRequest {
-                                    file: source_file.clone(),
-                                    line: Some(source_line),
-                                });
+                                on_open_source.call((source_file.clone(), Some(source_line)));
                             },
                             {translate("inspector-open-source")}
                         }
@@ -121,15 +126,13 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> El
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorFilterRequest {
-                                search: String::new(),
-                                component_filter: String::new(),
-                                plugin_owner: crate_name.clone(),
-                                offset: 0,
-                            });
-                            let _ = send(&InspectorSelectViewRequest {
-                                view: InspectorView::Ecs,
-                            });
+                            on_filter.call((
+                                String::new(),
+                                String::new(),
+                                crate_name.clone(),
+                                0,
+                            ));
+                            on_select_view.call(InspectorView::Ecs);
                         },
                         {translate("inspector-view-in-ecs")}
                     }
@@ -139,10 +142,10 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> El
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorAgentActionRequest {
-                                kind: AgentPromptKind::Explain,
-                                target_label: explain_label.clone(),
-                            });
+                            on_prompt_explain.call((
+                                AgentPromptKind::Explain,
+                                explain_label.clone(),
+                            ));
                         },
                         {translate("inspector-agent-explain")}
                     }
@@ -150,10 +153,10 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> El
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorAgentActionRequest {
-                                kind: AgentPromptKind::Diagnose,
-                                target_label: diagnose_label.clone(),
-                            });
+                            on_prompt_diagnose.call((
+                                AgentPromptKind::Diagnose,
+                                diagnose_label.clone(),
+                            ));
                         },
                         {translate("inspector-agent-diagnose")}
                     }
@@ -161,10 +164,10 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> El
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorAgentActionRequest {
-                                kind: AgentPromptKind::ModifyPlugin,
-                                target_label: modify_label.clone(),
-                            });
+                            on_prompt_modify.call((
+                                AgentPromptKind::ModifyPlugin,
+                                modify_label.clone(),
+                            ));
                         },
                         {translate("inspector-agent-modify-plugin")}
                     }
@@ -173,10 +176,12 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> El
             PluginDependencyList {
                 title: translate("inspector-dependencies"),
                 items: plugin.dependencies.clone(),
+                on_select_plugin: callbacks.on_select_plugin,
             }
             PluginDependencyList {
                 title: translate("inspector-dependents"),
                 items: dependents,
+                on_select_plugin: callbacks.on_select_plugin,
             }
             PluginMetaList {
                 title: translate("inspector-pages"),
@@ -205,7 +210,11 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> El
 }
 
 #[component]
-fn PluginDependencyList(title: String, items: Vec<String>) -> Element {
+fn PluginDependencyList(
+    title: String,
+    items: Vec<String>,
+    on_select_plugin: EventHandler<Option<String>>,
+) -> Element {
     if items.is_empty() {
         return rsx! {};
     }
@@ -224,9 +233,7 @@ fn PluginDependencyList(title: String, items: Vec<String>) -> Element {
                                 r#type: "button",
                                 class: "rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-foreground transition-colors hover:bg-foreground/[0.12]",
                                 onclick: move |_| {
-                                    let _ = send(&InspectorSelectPluginRequest {
-                                        plugin_id: Some(target.clone()),
-                                    });
+                                    on_select_plugin.call(Some(target.clone()));
                                 },
                                 "{item}"
                             }

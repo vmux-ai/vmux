@@ -30,7 +30,12 @@ where
             app.insert_resource(RegisteredUiStateMap::<C, S>(PhantomData))
                 .add_observer(attach_state::<C, S>)
                 .add_observer(replay_ready::<C, S>)
-                .add_systems(Last, write_changed::<C, S>.before(UiStateEmitSet));
+                .add_systems(
+                    Last,
+                    write_changed::<C, S>
+                        .in_set(crate::FrameSet::Project)
+                        .before(UiStateEmitSet),
+                );
         }
     }
 

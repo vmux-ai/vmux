@@ -5,10 +5,11 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::inspect::{PostMortemSnapshot, RuntimeTargetRow, TraceQuery, WorldInspectQuery};
+use vmux_api::inspect::{
+    PostMortemSnapshot, RuntimeTargetRow, SnapshotSummary, TraceQuery, WorldInspectQuery, WorldPage,
+};
 use vmux_ecs::{
-    OperationBundle, OperationTarget, PageHydration, PageHydrationSet, PageHydrationState, UiEvent,
-    UiIpcSet,
+    OperationBundle, OperationTarget, PageHydration, PageHydrationSet, PageHydrationState,
 };
 #[cfg(test)]
 use vmux_inspect::PostMortemArchive;
@@ -16,25 +17,28 @@ use vmux_inspect::Watchers;
 use vmux_job::{JobSet, WorkerTaskFailed};
 use vmux_profile::ServicePaths;
 
-use super::offline_snapshot::OfflineSnapshotProjector;
-use super::session::InspectorSession;
+use super::InspectorStage;
+use super::offline_snapshot::{
+    EntityDetailView, OfflineSummaryView, ResourceDetailView, WorldPageView,
+};
+use super::session::Session;
 use super::socket_jobs::{
     LoadSnapshotFileOutcome, PendingLoadSnapshotFile, PendingSocketDiscovery, PendingSocketQuery,
     SocketDiscoveryOutcome, SocketJobsPlugin, SocketQueryOutcome,
 };
-use crate::{InspectorLoadSnapshotFileRequest, InspectorPlugin};
+use crate::{InspectorPlugin, LoadSnapshotFileRequest};
 
 pub(super) struct SocketInspectPlugin;
 
 impl Plugin for SocketInspectPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(SocketJobsPlugin)
-            .add_observer(on_load_snapshot_file)
+            .add_systems(Update, load_snapshot_file.in_set(InspectorStage::Handle))
             .add_systems(
                 Update,
                 (discover_local_sockets, sync_external_sessions)
                     .chain()
-                    .after(UiIpcSet::Dispatch)
+                    .in_set(InspectorStage::Sync)
                     .after(PageHydrationSet::Complete)
                     .before(JobSet::Submit),
             )
@@ -126,7 +130,7 @@ fn apply_socket_discovery(
         )>,
     >,
     mut existing: Query<(Entity, &mut RuntimeTarget, &mut OnlineSocket)>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     mut commands: Commands,
 ) {
     for (entity, outcome, _failed) in &jobs {
@@ -169,25 +173,27 @@ fn apply_socket_discovery(
     }
 }
 
-fn on_load_snapshot_file(
-    event: On<UiEvent<InspectorLoadSnapshotFileRequest>>,
-    sessions: Query<&InspectorSession>,
+fn load_snapshot_file(
+    mut requests: PopulatedMessageReader<LoadSnapshotFileRequest>,
+    sessions: Query<&Session>,
     mut commands: Commands,
 ) {
-    let page = event.event_target();
-    let Ok(session) = sessions.get(page) else {
-        return;
-    };
-    let path = PathBuf::from(event.payload.path.trim());
-    if let Ok(bundle) = OperationBundle::try_new("inspector.snapshot.load_file") {
-        commands.spawn((
-            bundle,
-            OperationTarget::new(page),
-            PendingSocketGeneration {
-                generation: session.runtime_generation,
-            },
-            PendingLoadSnapshotFile { path },
-        ));
+    for request in requests.read() {
+        let page = request.target;
+        let Ok(session) = sessions.get(page) else {
+            continue;
+        };
+        let path = PathBuf::from(request.path.trim());
+        if let Ok(bundle) = OperationBundle::try_new("inspector.snapshot.load_file") {
+            commands.spawn((
+                bundle,
+                OperationTarget::new(page),
+                PendingSocketGeneration {
+                    generation: session.runtime_generation,
+                },
+                PendingLoadSnapshotFile { path },
+            ));
+        }
     }
 }
 
@@ -206,7 +212,7 @@ fn apply_load_snapshot_file(
         )>,
     >,
     If(mut config): If<Single<&mut SocketDiscoveryConfig>>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     mut commands: Commands,
 ) {
     for (entity, target, pending, outcome, failed) in &jobs {
@@ -234,7 +240,16 @@ fn apply_load_snapshot_file(
                     session.compare_live = false;
                     session.remote_refresh_needed = false;
                     session.status_error = None;
-                    OfflineSnapshotProjector(&loaded).apply(&mut session);
+                    session.graph = loaded.graph.clone();
+                    session.trace = loaded.trace.clone();
+                    session.world = WorldPage::from(WorldPageView(&loaded, &session));
+                    session.entity_detail =
+                        Option::from(EntityDetailView(&loaded, session.selected_entity));
+                    session.resource_detail = Option::from(ResourceDetailView(
+                        &loaded,
+                        session.selected_resource.as_deref(),
+                    ));
+                    session.snapshots = vec![SnapshotSummary::from(OfflineSummaryView(&loaded))];
                     commands.spawn((
                         RuntimeTarget(loaded.runtime.clone()),
                         OfflinePostMortem(loaded),
@@ -259,7 +274,7 @@ fn apply_load_snapshot_file(
 fn sync_external_sessions(
     offline_targets: Query<(&RuntimeTarget, &OfflinePostMortem)>,
     socket_targets: Query<(&RuntimeTarget, &OnlineSocket)>,
-    mut sessions: Populated<(Entity, &mut InspectorSession)>,
+    mut sessions: Populated<(Entity, &mut Session)>,
     mut commands: Commands,
 ) {
     for (page, mut session) in &mut sessions {
@@ -270,7 +285,18 @@ fn sync_external_sessions(
             if !session.remote_refresh_needed && !session.dirty {
                 continue;
             }
-            OfflineSnapshotProjector(&offline.0).apply(&mut session);
+            session.graph = offline.0.graph.clone();
+            session.trace = offline.0.trace.clone();
+            session.world = WorldPage::from(WorldPageView(&offline.0, &session));
+            session.entity_detail =
+                Option::from(EntityDetailView(&offline.0, session.selected_entity));
+            session.resource_detail = Option::from(ResourceDetailView(
+                &offline.0,
+                session.selected_resource.as_deref(),
+            ));
+            session.snapshots = vec![SnapshotSummary::from(OfflineSummaryView(&offline.0))];
+            session.remote_refresh_needed = false;
+            session.dirty = true;
             continue;
         }
         if !session.remote_refresh_needed {
@@ -332,7 +358,7 @@ fn apply_socket_query(
             With<WorkerTaskFailed<SocketQueryOutcome>>,
         )>,
     >,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     mut commands: Commands,
 ) {
     for (entity, target, pending, outcome, failed) in &jobs {

@@ -5,11 +5,12 @@ use vmux_api::inspect::{
     WorldInspectQuery,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_ecs::{PageHydration, PageHydrationSet, PageHydrationState, UiIpcSet};
+use vmux_ecs::{PageHydration, PageHydrationSet, PageHydrationState};
 use vmux_inspect::{TraceRecordRequest, TraceSession, Watchers};
 use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
-use super::session::InspectorSession;
+use super::InspectorStage;
+use super::session::Session;
 use super::socket_bridge::RuntimeTarget;
 use crate::InspectorPlugin;
 
@@ -29,14 +30,18 @@ impl Plugin for ServiceInspectPlugin {
             .add_message::<ServiceInspectControlRequest>()
             .configure_sets(
                 Update,
-                (ServiceInspectStage::Request, ServiceInspectStage::Receive).chain(),
+                (
+                    ServiceInspectStage::Request.in_set(InspectorStage::Sync),
+                    ServiceInspectStage::Receive,
+                )
+                    .chain(),
             )
             .add_systems(
                 Update,
                 (
                     discover_service_runtime.after(PageHydrationSet::Complete),
-                    send_remote_queries.after(UiIpcSet::Dispatch),
-                    send_remote_trace_control.after(UiIpcSet::Dispatch),
+                    send_remote_queries,
+                    send_remote_trace_control,
                 )
                     .chain()
                     .in_set(ServiceInspectStage::Request),
@@ -134,7 +139,7 @@ fn discover_service_runtime(
 
 fn send_remote_queries(
     service_targets: Populated<&RuntimeTarget, With<ServiceRuntime>>,
-    mut sessions: Populated<(Entity, &mut InspectorSession)>,
+    mut sessions: Populated<(Entity, &mut Session)>,
     mut seq: ResMut<RemoteInspectSeq>,
     mut outbound: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -224,7 +229,7 @@ fn receive_remote_responses(
     mut inbound: PopulatedMessageReader<ServiceInbound>,
     pending: Query<(Entity, &RemoteInspectOperation)>,
     mut service_targets: Query<&mut RuntimeTarget, With<ServiceRuntime>>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -321,7 +326,7 @@ fn receive_remote_responses(
 
 fn reap_orphaned_operations(
     pending: Populated<(Entity, &RemoteInspectOperation)>,
-    sessions: Query<&InspectorSession>,
+    sessions: Query<&Session>,
     watchers: Query<&Watchers>,
     probes: Query<&ServiceProbeState>,
     mut commands: Commands,

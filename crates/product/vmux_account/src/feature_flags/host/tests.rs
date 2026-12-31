@@ -1,13 +1,10 @@
 use super::*;
 use crate::feature_flags::administration;
-use crate::feature_flags::ui::FeaturesPage;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{OnceLock, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use vmux_api::BinEvent;
-use vmux_api::page::UiPermissionQuery;
 use vmux_ecs::{OperationBundle, UiEvent};
 use vmux_flag::flag::{Context as FlagContext, Value};
 use vmux_flag::http::{AdminEndpointSchema, AdminEndpointSpec};
@@ -827,44 +824,4 @@ fn the_assignments_navigation_intent_selects_its_page_surface() {
         app.world().get::<Selection>(page).unwrap().tab,
         "assignments"
     );
-}
-
-#[test]
-fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
-    let mut app = App::new();
-    app.add_plugins(FeaturesPage::plugin());
-    app.update();
-    let mut query = app.world_mut().query::<&vmux_api::UiEventPermissions>();
-    let permissions = query.iter(app.world()).copied().collect::<Vec<_>>();
-    assert!(
-        !permissions.is_empty(),
-        "the production page plugin must register IPC permissions"
-    );
-    for event in [
-        FeaturesOpenRequest::PERMISSION,
-        FeaturesFilterRequest::PERMISSION,
-        FeatureSelectRequest::PERMISSION,
-        DraftEditRequest::PERMISSION,
-        DraftSaveRequest::PERMISSION,
-        DraftReviewRequest::PERMISSION,
-        DraftPublishRequest::PERMISSION,
-        DraftDiscardRequest::PERMISSION,
-        DraftConfigurationEditRequest::PERMISSION,
-        DraftConfigurationInputRequest::PERMISSION,
-        FlagRollbackRequest::PERMISSION,
-        FlagAuditRequest::PERMISSION,
-        FeatureOverrideRequest::PERMISSION,
-        FeatureOverrideInputRequest::PERMISSION,
-        FeatureOverrideClearRequest::PERMISSION,
-        FeatureAssignmentRetireRequest::PERMISSION,
-    ] {
-        assert!(
-            UiPermissionQuery::new("vmux://features/", event).allowed_by(permissions.iter()),
-            "{event}"
-        );
-        assert!(
-            !UiPermissionQuery::new("vmux://settings/", event).allowed_by(permissions.iter()),
-            "{event}"
-        );
-    }
 }

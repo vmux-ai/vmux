@@ -7,7 +7,7 @@ use vmux_ui::components::tag::{Tag, TagTone};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
-use super::state::{
+use vmux_account::settings_flags::{
     ClearFlagOverrideUiEvent, FlagRowSnapshot, FlagRowSource, FlagRowValue, SetFlagOverrideUiEvent,
     SettingsFlagsFilterUiEvent, SettingsFlagsUiState,
 };
@@ -203,5 +203,114 @@ fn FlagControl(key_name: String, value: FlagRowValue, disabled: bool) -> Element
                 },
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Waker};
+
+    use dioxus::core::VirtualDom;
+    use vmux_ui::transport::HostBinding;
+
+    use super::*;
+
+    #[component]
+    fn FlagsHarness(state: SettingsFlagsUiState) -> Element {
+        rsx! { FlagsSection { index: 0, state } }
+    }
+
+    fn render_html(state: SettingsFlagsUiState) -> String {
+        let mut dom = VirtualDom::new_with_props(FlagsHarness, FlagsHarnessProps { state });
+        dom.provide_root_context(HostBinding::default());
+        dom.rebuild_to_vec();
+        for _ in 0..8 {
+            let mut context = Context::from_waker(Waker::noop());
+            let _ = pin!(dom.wait_for_work()).poll(&mut context);
+            dom.render_immediate_to_vec();
+        }
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn flags_section_renders_default_local_and_env_locked_rows() {
+        let default_html = render_html(SettingsFlagsUiState {
+            query: String::new(),
+            total_count: 1,
+            rows: vec![FlagRowSnapshot {
+                key: "labs.alpha".into(),
+                value: FlagRowValue::Bool(false),
+                default: FlagRowValue::Bool(false),
+                source: FlagRowSource::Default,
+                owner: "runtime".into(),
+                description: "Enable experimental alpha pipeline".into(),
+                locked_by_env: false,
+                requires: Vec::new(),
+            }],
+        });
+        assert!(default_html.contains("labs.alpha"));
+        assert!(default_html.contains("Enable experimental alpha pipeline"));
+        assert!(default_html.contains("runtime"));
+        assert!(default_html.contains("Default"));
+        assert!(!default_html.contains(">Reset<"));
+
+        let overridden_html = render_html(SettingsFlagsUiState {
+            query: String::new(),
+            total_count: 2,
+            rows: vec![
+                FlagRowSnapshot {
+                    key: "labs.batch_size".into(),
+                    value: FlagRowValue::Int(64),
+                    default: FlagRowValue::Int(16),
+                    source: FlagRowSource::Local,
+                    owner: "runtime".into(),
+                    description: "Batch size".into(),
+                    locked_by_env: false,
+                    requires: Vec::new(),
+                },
+                FlagRowSnapshot {
+                    key: "labs.channel".into(),
+                    value: FlagRowValue::String("canary".into()),
+                    default: FlagRowValue::String("stable".into()),
+                    source: FlagRowSource::Local,
+                    owner: "release".into(),
+                    description: "Channel".into(),
+                    locked_by_env: false,
+                    requires: Vec::new(),
+                },
+            ],
+        });
+        assert!(overridden_html.contains("Local"));
+        assert!(overridden_html.contains("Reset"));
+        assert!(overridden_html.contains("value=\"64\""));
+        assert!(overridden_html.contains("value=\"canary\""));
+
+        let locked_html = render_html(SettingsFlagsUiState {
+            query: String::new(),
+            total_count: 1,
+            rows: vec![FlagRowSnapshot {
+                key: "labs.env_locked".into(),
+                value: FlagRowValue::Bool(true),
+                default: FlagRowValue::Bool(false),
+                source: FlagRowSource::Env,
+                owner: "security".into(),
+                description: "Controlled by VMUX_FLAG".into(),
+                locked_by_env: true,
+                requires: Vec::new(),
+            }],
+        });
+        assert!(
+            locked_html.contains("data-flag-locked=\"true\""),
+            "{locked_html}"
+        );
+        assert!(locked_html.contains("data-disabled=true"), "{locked_html}");
+        assert!(locked_html.contains("disabled=true"), "{locked_html}");
+        assert!(
+            locked_html.contains("Locked by VMUX_FLAG environment variable"),
+            "{locked_html}"
+        );
+        assert!(!locked_html.contains(">Reset<"), "{locked_html}");
     }
 }

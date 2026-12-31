@@ -69,6 +69,7 @@ pub use interaction::{
 };
 pub use job_wake::{JobWake, TaskPoll, WakeOnAddPlugin};
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseSet, PendingLease};
+pub use message_map::MessageMapPlugin;
 #[cfg(feature = "contracts")]
 pub use notify::OsNotify;
 pub use operation::{
@@ -155,6 +156,7 @@ pub mod input;
 pub mod interaction;
 mod job_wake;
 mod lease;
+mod message_map;
 #[cfg(feature = "contracts")]
 pub mod notify;
 mod operation;

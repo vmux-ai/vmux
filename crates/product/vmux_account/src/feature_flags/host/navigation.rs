@@ -14,7 +14,7 @@ use super::{
     Context, Draft, FlagEntry, FlagStatus, History, Pending, PublicationAttempt, ReadRequested,
     Selection,
 };
-use crate::feature_flags::FeaturePagePlugin;
+use crate::feature_flags::FEATURES_PAGE_URL;
 use crate::feature_flags::administration::{Capabilities, ListAudit};
 use crate::feature_flags::state::{
     FeatureSelectRequest, FeaturesFilterRequest, FeaturesOpenRequest, FlagAuditRequest,
@@ -116,7 +116,7 @@ fn page_ready(
     let Ok((metadata, has_context)) = pages.get(page) else {
         return;
     };
-    if !metadata.url.starts_with(FeaturePagePlugin::url()) || has_context {
+    if !metadata.url.starts_with(FEATURES_PAGE_URL) || has_context {
         return;
     }
     let endpoint = endpoints
