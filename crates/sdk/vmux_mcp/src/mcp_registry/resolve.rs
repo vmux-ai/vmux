@@ -6,6 +6,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
+use vmux_api::protocol::ManagedMcpServer;
 use vmux_ecs::{
     JobWake, Operation, OperationBundle, OperationPolicy, OperationRetained, OperationState,
 };
@@ -19,7 +20,7 @@ use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
 use super::{LayerKind, MCP_FILE_LIMIT, ResolvedServers, Stage};
 use crate::mcp_config::{
-    ConfigFile, LayerInput, ManagedServers, ResolvedServer, ResolvedWorkspaceRoot, TrustStore,
+    ConfigFile, LayerInput, ManagedServersQuery, ResolvedServer, ResolvedWorkspaceRoot, TrustStore,
     WorkspaceRoot,
 };
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
@@ -309,18 +310,15 @@ fn collect(
             ..Default::default()
         };
         for (child, read, outcome, failed) in children {
+            let path = read.path.display();
             let bytes = match (outcome, failed) {
                 (Some(ReadFileOutcome(Ok(file))), _) => file.0.as_deref(),
                 (Some(ReadFileOutcome(Err(error))), _) => {
-                    input
-                        .diagnostics
-                        .push(format!("{}: {error}", read.path.display()));
+                    input.diagnostics.push(format!("{path}: {error}"));
                     None
                 }
                 (None, Some(failed)) => {
-                    input
-                        .diagnostics
-                        .push(format!("{}: {}", read.path.display(), failed.error));
+                    input.diagnostics.push(format!("{path}: {}", failed.error));
                     None
                 }
                 (None, None) => None,
@@ -328,13 +326,11 @@ fn collect(
             if let Some(bytes) = bytes {
                 match str::from_utf8(bytes) {
                     Ok(text) => match read.kind {
-                        LayerKind::Trust => match TrustStore::parse(text) {
+                        LayerKind::Trust => match TrustStore::try_from(text) {
                             Ok(store) => input.trust = store,
-                            Err(error) => input
-                                .diagnostics
-                                .push(format!("{}: {error}", read.path.display())),
+                            Err(error) => input.diagnostics.push(format!("{path}: {error}")),
                         },
-                        other => match ConfigFile::parse(text) {
+                        other => match ConfigFile::try_from(text) {
                             Ok(config) => match other {
                                 LayerKind::Global => input.global = config,
                                 LayerKind::Profile => input.profile = config,
@@ -343,33 +339,31 @@ fn collect(
                                 LayerKind::WorktreeLocal => input.worktree_local = config,
                                 LayerKind::Trust => {}
                             },
-                            Err(error) => input
-                                .diagnostics
-                                .push(format!("{}: {error}", read.path.display())),
+                            Err(error) => input.diagnostics.push(format!("{path}: {error}")),
                         },
                     },
-                    Err(error) => input
-                        .diagnostics
-                        .push(format!("{}: {error}", read.path.display())),
+                    Err(error) => input.diagnostics.push(format!("{path}: {error}")),
                 }
             }
             commands.entity(child).insert(LayerReadDone).despawn();
         }
-        let (servers, managed) = if let Some(agent_id) = &request.agent_id {
-            let env_map: BTreeMap<&str, &str> = request
-                .env
-                .iter()
-                .map(|(key, value)| (key.as_str(), value.as_str()))
-                .collect();
-            let resolved = ManagedServers::from((&input, agent_id.as_str(), |variable: &str| {
-                env_map
-                    .get(variable)
-                    .map(|value| (*value).to_string())
-                    .or_else(|| env.vars.get(variable).cloned())
-            }));
-            (resolved.servers, resolved.managed)
-        } else {
-            (Vec::<ResolvedServer>::from(&input), Vec::new())
+        let servers = Vec::<ResolvedServer>::from(&input);
+        let managed = match &request.agent_id {
+            Some(agent_id) => {
+                let env_map: BTreeMap<&str, &str> = request
+                    .env
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                let lookup = |var: &str| {
+                    env_map
+                        .get(var)
+                        .map(|v| (*v).to_string())
+                        .or_else(|| env.vars.get(var).cloned())
+                };
+                Vec::<ManagedMcpServer>::from(ManagedServersQuery(&servers, agent_id, lookup))
+            }
+            None => Vec::new(),
         };
         commands
             .entity(entity)

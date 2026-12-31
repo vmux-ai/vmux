@@ -36,20 +36,22 @@ pub(crate) struct StdioRelay {
     pub(crate) runtime: Handle,
 }
 
-impl StdioRelay {
-    pub(crate) fn run(self) -> Result<(), String> {
-        let mut cmd = crate::storage::LocalCommand::from(&self.command).0;
-        cmd.args(&self.args)
-            .envs(&self.env)
+impl TryFrom<StdioRelay> for () {
+    type Error = String;
+
+    fn try_from(relay: StdioRelay) -> Result<Self, Self::Error> {
+        let mut cmd = crate::storage::LocalCommand::from(&relay.command).0;
+        cmd.args(&relay.args)
+            .envs(&relay.env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        if let Some(dir) = self.cwd {
+        if let Some(dir) = relay.cwd {
             cmd.current_dir(dir);
         }
         let mut child =
             RelayChild(OwnedProcessGroup::try_from(&mut cmd).map_err(|error| {
-                format!("failed to spawn MCP server {}: {error}", self.command)
+                format!("failed to spawn MCP server {}: {error}", relay.command)
             })?);
         let mut child_stdin = child
             .0
@@ -63,7 +65,7 @@ impl StdioRelay {
             .stdout
             .take()
             .ok_or("child stdout unavailable")?;
-        let input_task = self.runtime.spawn_blocking(move || {
+        let input_task = relay.runtime.spawn_blocking(move || {
             let mut stdin = io::stdin().lock();
             let _ = io::copy(&mut stdin, &mut child_stdin);
             let _ = child_stdin.flush();
@@ -358,8 +360,12 @@ impl
     }
 }
 
-impl SseFramePump {
-    pub(crate) fn parse_frames(&self, body: &str) -> Result<Vec<Value>, String> {
+pub(crate) struct SseFrames(pub(crate) Vec<Value>);
+
+impl TryFrom<(&SseFramePump, &str)> for SseFrames {
+    type Error = String;
+
+    fn try_from((_pump, body): (&SseFramePump, &str)) -> Result<Self, Self::Error> {
         let mut frames = Vec::new();
         let mut data = String::new();
         for raw_line in body.lines() {
@@ -385,7 +391,7 @@ impl SseFramePump {
                 .map_err(|error| format!("invalid SSE JSON frame: {error}"))?;
             frames.push(value);
         }
-        Ok(frames)
+        Ok(Self(frames))
     }
 }
 
@@ -395,64 +401,59 @@ pub(crate) struct McpConfigLoader {
     pub(crate) cwd: Option<PathBuf>,
 }
 
-impl McpConfigLoader {
-    pub(crate) fn resolve_servers(&self) -> Result<(Vec<ResolvedServer>, Option<PathBuf>), String> {
-        LegacyToolsMigration(&self.config_dir)
+pub(crate) struct ResolvedConfigServers(pub(crate) Vec<ResolvedServer>, pub(crate) Option<PathBuf>);
+
+impl TryFrom<&McpConfigLoader> for ResolvedConfigServers {
+    type Error = String;
+
+    fn try_from(loader: &McpConfigLoader) -> Result<Self, Self::Error> {
+        LegacyToolsMigration(&loader.config_dir)
             .migrate()
             .map_err(|error| error.to_string())?;
-        let workspace = self
+        let workspace = loader
             .cwd
             .as_deref()
             .and_then(|cwd| ResolvedWorkspaceRoot::from(cwd).0);
         let mut input = crate::LayerInput::default();
-        if let Ok(text) = LocalFs(&self.config_dir.join("mcp.ron")).read_to_string() {
-            input.global = crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
+        if let Ok(text) = LocalFs(&loader.config_dir.join("mcp.ron")).read_to_string() {
+            input.global =
+                crate::ConfigFile::try_from(text.as_str()).map_err(|error| error.to_string())?;
         }
-        if self.profile_dir != self.config_dir
-            && let Ok(text) = LocalFs(&self.profile_dir.join("mcp.ron")).read_to_string()
+        if loader.profile_dir != loader.config_dir
+            && let Ok(text) = LocalFs(&loader.profile_dir.join("mcp.ron")).read_to_string()
         {
-            input.profile = crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
+            input.profile =
+                crate::ConfigFile::try_from(text.as_str()).map_err(|error| error.to_string())?;
         }
-        if let Ok(text) = LocalFs(&self.profile_dir.join("mcp-trust.ron")).read_to_string() {
-            input.trust = crate::TrustStore::parse(&text).map_err(|error| error.to_string())?;
+        if let Ok(text) = LocalFs(&loader.profile_dir.join("mcp-trust.ron")).read_to_string() {
+            input.trust =
+                crate::TrustStore::try_from(text.as_str()).map_err(|error| error.to_string())?;
         }
         let checkout_root = if let Some(workspace) = &workspace {
             input.repo_root = Some(workspace.primary_root.to_string_lossy().into_owned());
             if let Ok(text) =
                 LocalFs(&workspace.checkout_root.join(".vmux/mcp.ron")).read_to_string()
             {
-                input.project =
-                    crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
+                input.project = crate::ConfigFile::try_from(text.as_str())
+                    .map_err(|error| error.to_string())?;
             }
             if let Ok(text) =
                 LocalFs(&workspace.primary_root.join(".vmux/mcp.local.ron")).read_to_string()
             {
-                input.primary_local =
-                    crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
+                input.primary_local = crate::ConfigFile::try_from(text.as_str())
+                    .map_err(|error| error.to_string())?;
             }
             if workspace.checkout_root != workspace.primary_root
                 && let Ok(text) =
                     LocalFs(&workspace.checkout_root.join(".vmux/mcp.local.ron")).read_to_string()
             {
-                input.worktree_local =
-                    crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
+                input.worktree_local = crate::ConfigFile::try_from(text.as_str())
+                    .map_err(|error| error.to_string())?;
             }
             Some(workspace.checkout_root.clone())
         } else {
             None
         };
-        Ok((Vec::<ResolvedServer>::from(&input), checkout_root))
-    }
-
-    pub(crate) fn resolve_server(
-        &self,
-        server_id: &str,
-    ) -> Result<(ResolvedServer, Option<PathBuf>), String> {
-        let (servers, checkout_root) = self.resolve_servers()?;
-        let server = servers
-            .into_iter()
-            .find(|candidate| candidate.id == server_id)
-            .ok_or_else(|| format!("MCP server not found: {server_id}"))?;
-        Ok((server, checkout_root))
+        Ok(Self(Vec::<ResolvedServer>::from(&input), checkout_root))
     }
 }

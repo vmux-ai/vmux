@@ -18,7 +18,7 @@ impl TryFrom<(&RemoteAuthorizationStore, Duration)> for PreparedPairing {
         let _credential = WaitedAccountRelayCredential::try_from(timeout)?.0;
         let pairing_token = String::try_from(&crate::RemoteAuthorizationStoreIo(authorizations))?;
         let relay = Relay::from(RelayEnv::default().0.as_deref());
-        let path = RemotePaths::current().relay_url();
+        let path = RemotePaths::default().relay_url;
         let persisted = PersistedRelay::from(&relay).to_string();
         let _ = PrivateFileWritten::try_from((path.as_path(), persisted.as_bytes()))?;
         Ok(Self {
@@ -72,7 +72,7 @@ pub(crate) struct RelayStorage(pub(crate) Relay);
 
 impl Default for RelayStorage {
     fn default() -> Self {
-        let path = RemotePaths::current().relay_url();
+        let path = RemotePaths::default().relay_url;
         let persisted = RemoteFileText::try_from(path.as_path())
             .ok()
             .map(|text| text.0);
@@ -99,13 +99,12 @@ pub(crate) type RelayPairingFn<'a> =
 impl<'a> From<&'a RelayStorage> for RelayPairingFn<'a> {
     fn from(storage: &'a RelayStorage) -> Self {
         Box::new(move |relay_token, pairing_token| {
-            let paths = RemotePaths::current();
-            let Some(device) =
-                Option::<String>::from(RemoteRegistration(paths.relay_registration()))
+            let paths = RemotePaths::default();
+            let Some(device) = Option::<String>::from(RemoteRegistration(paths.relay_registration))
             else {
                 return Ok(None);
             };
-            let Some(fingerprint) = Option::<String>::from(RemoteRegistration(paths.fingerprint()))
+            let Some(fingerprint) = Option::<String>::from(RemoteRegistration(paths.fingerprint))
             else {
                 return Ok(None);
             };

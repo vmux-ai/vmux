@@ -205,8 +205,11 @@ fn aliases(
             }) {
                 continue;
             }
-            let Some(url) = crate::ProjectRoute::from_path(scheme, &root.0, &root.0.join(path))
-            else {
+            let Ok(crate::FormattedRoute(url)) = crate::FormattedRoute::try_from((
+                scheme,
+                root.0.as_path(),
+                root.0.join(path).as_path(),
+            )) else {
                 continue;
             };
             if registered.contains(url.as_str()) || !selected.insert(url.clone()) {

@@ -288,7 +288,7 @@ impl From<BrowserCommandLine<'_>> for CommandLineConfig {
     fn from(input: BrowserCommandLine<'_>) -> Self {
         let switches = <&[&str]>::from(&Profile::current()).to_vec();
         let mut browser_process_switch_values = Vec::new();
-        let profile_env = Environment::current();
+        let profile_env = Environment::from(());
         if cfg!(debug_assertions) {
             if let Some(port) = profile_env.remote_debug_port.as_deref()
                 && !port.is_empty()

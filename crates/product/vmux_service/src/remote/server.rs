@@ -208,9 +208,9 @@ fn start(
         if remote.0.is_none() {
             continue;
         }
-        let legacy = crate::RemotePaths::current();
-        let _ = RemoteFileRemoved::try_from(legacy.relay_token().as_path());
-        let requested = RemoteExposure::from(legacy.state().as_path());
+        let legacy = crate::RemotePaths::default();
+        let _ = RemoteFileRemoved::try_from(legacy.relay_token.as_path());
+        let requested = RemoteExposure::from(legacy.state.as_path());
         let exposure = RemoteExposure(false);
         let (liveness, _) = watch::channel(false);
         let (session_senders, session_channels) =
@@ -253,7 +253,7 @@ fn read(
     )>,
     mut commands: Commands,
 ) {
-    let exposed = RemoteExposure::from(crate::RemotePaths::current().state().as_path()).0;
+    let exposed = RemoteExposure::from(crate::RemotePaths::default().state.as_path()).0;
     let current = CurrentAccountRelayCredential::from(()).0;
     for (entity, mut requested, previous, publisher) in &mut requested {
         requested.0 = exposed;

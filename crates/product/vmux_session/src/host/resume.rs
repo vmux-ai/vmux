@@ -15,8 +15,7 @@ use vmux_contract::team::Profile;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::time::{CivilDate, CivilDateTime, EpochMillis, Local};
 use vmux_ecs::{Cwd, Description, LastActivatedAt, PageOpenRequest, PageOpenTarget, UiStateWrite};
-use vmux_git::RepoInfoCache;
-use vmux_git::worktree::RepoInfo;
+use vmux_git::{RepoInfoCache, RepoInfoCached};
 use vmux_session::{
     AgentFamily, AgentId, ProviderSessionTombstones, Route, Session, SessionDuplicate, SessionId,
     Transcripts,
@@ -105,7 +104,9 @@ fn collect_native(
     let now = vmux_ecs::UnixMillis::now().0;
     let mut rows = Vec::new();
     for (id, name, description, cwd, activated, agent, profile) in &sessions {
-        let info = cache.as_mut().and_then(|c| c.store.cached(&cwd.0));
+        let info = cache
+            .as_mut()
+            .and_then(|c| RepoInfoCached::from((&mut c.store, cwd.0.as_path())).0);
         let subtitle = cwd
             .0
             .file_name()
@@ -114,7 +115,7 @@ fn collect_native(
             .into_owned();
         let project = info
             .as_ref()
-            .map(RepoInfo::main_worktree_name)
+            .map(String::from)
             .filter(|p| !p.is_empty())
             .unwrap_or_else(|| subtitle.clone());
         let branch = info.map_or_else(String::new, |i| i.branch);

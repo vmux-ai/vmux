@@ -176,7 +176,10 @@ fn lsp_edits_commit_with_the_file_watch_and_document_pipeline_installed() {
     sender
         .apply_edits
         .send(ApplyEditInput {
-            reply: ReplyHandle::new(RequestId::Number(1000), outgoing),
+            reply: ReplyHandle {
+                id: RequestId::Number(1000),
+                outgoing,
+            },
             root: directory.path().to_path_buf(),
             server: None,
             transport: None,

@@ -1,23 +1,27 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-pub(crate) struct LocalFs(PathBuf);
+pub(crate) struct LocalFs<'a>(pub(crate) &'a Path);
 
-impl LocalFs {
-    pub(crate) fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::create_dir_all(&target.0)
+impl TryFrom<LocalFs<'_>> for () {
+    type Error = io::Error;
+
+    fn try_from(target: LocalFs<'_>) -> Result<Self, Self::Error> {
+        fs::create_dir_all(target.0)
     }
+}
 
-    pub(crate) fn create_new_file(path: impl AsRef<Path>) -> io::Result<File> {
-        let target = Self(path.as_ref().to_path_buf());
+impl TryFrom<LocalFs<'_>> for File {
+    type Error = io::Error;
+
+    fn try_from(target: LocalFs<'_>) -> Result<Self, Self::Error> {
         OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&target.0)
+            .open(target.0)
     }
 }
 

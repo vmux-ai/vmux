@@ -10,7 +10,8 @@ use super::{
     WaitingMcpSync, WaitingMcpTrust,
 };
 use crate::mcp_config::ResolvedWorkspaceRoot;
-use crate::mcp_proxy::{ProxyServerTarget, ProxyStdioOutcome};
+use crate::mcp_proxy::{McpProxyError, ProxyStdioOutcome};
+use crate::proxy::{McpConfigLoader, ResolvedConfigServers};
 use vmux_tool::Store;
 
 pub(super) struct McpDispatchPlugin;
@@ -273,7 +274,7 @@ fn route_auth(
                     target.insert(CliOutcome(Err("MCP server ID is required".into())));
                     continue;
                 };
-                let result = crate::OauthFlow::for_profile(profile, paths)
+                let result = crate::OauthFlow::try_from((profile, paths))
                     .and_then(|flow| crate::mcp_oauth::OauthLoggedOut::try_from((&flow, id)))
                     .map(|_| {
                         println!("logged out MCP server {id}");
@@ -382,19 +383,21 @@ fn route_proxy(
         let cwd = CliArgOsValue::from((invocation, "cwd"))
             .0
             .map(PathBuf::from);
-        let result = ProxyServerTarget::try_from((
-            active_paths.config().as_path(),
-            active_paths.profile().as_path(),
-            cwd.as_deref(),
-            server_id,
-        ))
-        .and_then(|target| {
-            crate::Proxy::try_from((
-                target.server,
-                active_profile,
-                active_paths,
-                target.workspace_root,
-            ))
+        let result = ResolvedConfigServers::try_from(&McpConfigLoader {
+            config_dir: active_paths.config(),
+            profile_dir: active_paths.profile(),
+            cwd,
+        })
+        .and_then(|ResolvedConfigServers(servers, workspace_root)| {
+            servers
+                .into_iter()
+                .find(|candidate| candidate.id == server_id)
+                .map(|server| (server, workspace_root))
+                .ok_or_else(|| format!("MCP server not found: {server_id}"))
+        })
+        .map_err(McpProxyError::Resolve)
+        .and_then(|(server, workspace_root)| {
+            crate::Proxy::try_from((server, active_profile, active_paths, workspace_root))
         })
         .and_then(ProxyStdioOutcome::try_from)
         .map(|ProxyStdioOutcome| 0)

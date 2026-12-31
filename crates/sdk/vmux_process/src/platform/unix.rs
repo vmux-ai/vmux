@@ -308,8 +308,13 @@ impl TryFrom<&PtyCommandRequest<'_>> for PtyCommandBase {
             .map(|(_, value)| value.clone())
             .or_else(|| {
                 let paths = Paths::current();
-                if paths.isolated() {
-                    Some(paths.tool_home().to_string_lossy().into_owned())
+                if vmux_profile::PathsIsolated::from(&paths).0 {
+                    Some(
+                        vmux_profile::ToolHome::from(&paths)
+                            .0
+                            .to_string_lossy()
+                            .into_owned(),
+                    )
                 } else {
                     UserHome::current().map(|home| home.as_path().to_string_lossy().into_owned())
                 }

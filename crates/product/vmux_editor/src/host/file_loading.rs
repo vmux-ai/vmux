@@ -116,7 +116,7 @@ fn accept(
                         keymap: EditorKeymap(keymap.kind),
                     });
                     commands.entity(entity).remove::<MissingFileView>();
-                    if vmux_markdown::Parser::supports_path(path) {
+                    if vmux_markdown::Parser::try_from(path).is_ok() {
                         commands
                             .entity(entity)
                             .remove::<NoteSent>()
@@ -460,7 +460,7 @@ fn loaded(
                 },
             ))
             .remove::<(FileLoadTask, MissingFileView)>();
-        if vmux_markdown::Parser::supports_path(path) {
+        if vmux_markdown::Parser::try_from(path).is_ok() {
             commands
                 .entity(view)
                 .remove::<NoteSent>()

@@ -15,7 +15,9 @@ pub use repository_provision::{
 #[cfg(feature = "ui")]
 pub use review_plugin::GitReviewPlugin;
 pub use runtime::{GitTask, Runtime};
-pub use watch::RepoInfoCache;
+pub use watch::{
+    RepoInfoCache, RepoInfoCached, RepoInfoLeaseReleased, RepoInfoPathsObserved, RepoInfoSnapshot,
+};
 
 #[cfg(feature = "ui")]
 mod catalog;

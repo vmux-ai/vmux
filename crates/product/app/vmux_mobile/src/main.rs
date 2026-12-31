@@ -242,7 +242,7 @@ fn AppBody() -> Element {
         },
     };
     rsx! {
-        document::Title { {Product::name()} }
+        document::Title { {Product::NAME} }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" }
         document::Meta { name: "color-scheme", content: "light dark" }
         document::Stylesheet { href: TAILWIND_CSS }
@@ -288,7 +288,7 @@ fn StartScreen(
                 vmux_start::ui::Page {}
             }
             header { class: "pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6",
-                span { class: "text-sm font-semibold tracking-tight text-foreground", {Product::name()} }
+                span { class: "text-sm font-semibold tracking-tight text-foreground", {Product::NAME} }
                 Badge { class: "pointer-events-auto ml-auto {pill}",
                     span { class: "{dot}" }
                     {label}

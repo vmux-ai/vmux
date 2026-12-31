@@ -45,14 +45,14 @@ impl Probe {
     }
 
     pub(super) fn handle(&self) -> TransportHandle {
-        TransportHandle::new(
+        TransportHandle::from((
             self.outgoing_tx.clone(),
             self.pending.clone(),
             self.next_id.clone(),
             self.capabilities.clone(),
             self.exited.clone(),
             None,
-        )
+        ))
     }
 
     pub(super) fn transport(&self) -> Transport {
@@ -96,16 +96,19 @@ impl Probe {
 
 impl DiagnosticsSender {
     pub(super) fn publish_fixture(&self, version: Option<i32>, message: &str) {
-        self.send(ReceivedDiagnostics {
-            path: "/shared.rs".into(),
-            diagnostics: vec![lsp_types::Diagnostic {
-                message: message.into(),
-                ..Default::default()
-            }],
-            version,
-            server: None,
-            transport: None,
-        });
+        let _ = DiagnosticsSent::from((
+            self,
+            ReceivedDiagnostics {
+                path: "/shared.rs".into(),
+                diagnostics: vec![lsp_types::Diagnostic {
+                    message: message.into(),
+                    ..Default::default()
+                }],
+                version,
+                server: None,
+                transport: None,
+            },
+        ));
     }
 }
 
@@ -119,17 +122,21 @@ pub(super) struct Harness {
 
 impl Harness {
     pub(super) fn diagnostics(&mut self, root: usize) -> DiagnosticsSender {
-        let (sender, inbox) = DiagnosticsSender::channel();
+        let DiagnosticsChannel { sender, inbox } = DiagnosticsChannel::default();
         self.app
             .world_mut()
             .spawn((Name::new("Diagnostics fixture"), inbox));
-        sender.scoped(self.servers[root]).with_transport(
-            self.app
-                .world()
-                .get::<Transport>(self.servers[root])
-                .unwrap()
-                .identity,
-        )
+        DiagnosticsSender {
+            server: Some(self.servers[root]),
+            transport: Some(
+                self.app
+                    .world()
+                    .get::<Transport>(self.servers[root])
+                    .unwrap()
+                    .identity,
+            ),
+            ..sender
+        }
     }
 
     pub(super) fn reopen(&mut self, root: usize, text: &str) {
@@ -144,7 +151,7 @@ impl Harness {
             .get::<Transport>(self.servers[root])
             .unwrap()
             .clone();
-        transport.did_open("file:///shared.rs", "rust", 1, text);
+        let _ = WireNotificationSent::from((&*transport, "file:///shared.rs", "rust", 1, text));
         let document = self
             .app
             .world_mut()
@@ -157,7 +164,7 @@ impl Harness {
         self.app
             .world_mut()
             .entity_mut(owner)
-            .insert(DocumentBinding::new(document));
+            .insert(DocumentBinding(document));
     }
 
     pub(super) fn new() -> Self {
@@ -180,7 +187,11 @@ impl Harness {
                 .world_mut()
                 .spawn((
                     Server,
-                    ServerKey::new(directory, "server"),
+                    ServerKey {
+                        root: directory.into(),
+                        command: "server".into(),
+                        ..Default::default()
+                    },
                     probe.transport(),
                     ChildOf(root),
                 ))
@@ -193,7 +204,7 @@ impl Harness {
                     ChildOf(server),
                 ))
                 .id();
-            let owner = app.world_mut().spawn(DocumentBinding::new(document)).id();
+            let owner = app.world_mut().spawn(DocumentBinding(document)).id();
             roots.push(root);
             servers.push(server);
             owners.push(owner);
@@ -224,6 +235,9 @@ impl Harness {
                 serde_json::json!({}),
             )
             .unwrap();
-        self.app.world_mut().spawn(request.bundle()).id()
+        self.app
+            .world_mut()
+            .spawn(PendingCallBundle::from(request))
+            .id()
     }
 }

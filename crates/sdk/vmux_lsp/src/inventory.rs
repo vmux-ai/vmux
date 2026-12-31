@@ -288,8 +288,8 @@ fn candidates(
                     },
                 ));
             }
-            if let Some(source) = Purl::parse(&package.source_id)
-                && let Some(command) = source.toolchain()
+            if let Ok(source) = Purl::try_from(package.source_id.as_str())
+                && let Ok(command) = <&'static str>::try_from(&source)
             {
                 commands.spawn((
                     Name::new("LSP toolchain lookup"),
@@ -371,7 +371,7 @@ fn publish_receipts(
             }
             let package = packages.iter().find(|package| package.name == receipt.name);
             let latest = package
-                .and_then(|package| Purl::parse(&package.source_id))
+                .and_then(|package| Purl::try_from(package.source_id.as_str()).ok())
                 .and_then(|source| source.version);
             let status =
                 if receipt.version.is_some() && latest.is_some() && receipt.version != latest {
@@ -436,7 +436,7 @@ fn publish(
             }) else {
                 continue;
             };
-            let source = Purl::parse(&package.source_id);
+            let source = Purl::try_from(package.source_id.as_str()).ok();
             let mut on_path = false;
             let mut toolchain = false;
             for (owner, found, is_toolchain) in &lookups {

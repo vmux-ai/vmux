@@ -32,10 +32,19 @@ pub(super) fn expand_menu(
     }
     if let Some(title) = standard_edit {
         stmts.push(quote! {
-            commands.spawn((
-                #crate_path::Submenu::standard_edit(#title),
-                #crate_path::macro_support::ChildOf(bar),
-            ));
+            let standard_edit = commands
+                .spawn((
+                    #crate_path::Submenu::from(#title),
+                    #crate_path::macro_support::ChildOf(bar),
+                ))
+                .id();
+            commands.spawn((#crate_path::Predefined::Undo, #crate_path::macro_support::ChildOf(standard_edit)));
+            commands.spawn((#crate_path::Predefined::Redo, #crate_path::macro_support::ChildOf(standard_edit)));
+            commands.spawn((#crate_path::Separator, #crate_path::macro_support::ChildOf(standard_edit)));
+            commands.spawn((#crate_path::Predefined::Cut, #crate_path::macro_support::ChildOf(standard_edit)));
+            commands.spawn((#crate_path::Predefined::Copy, #crate_path::macro_support::ChildOf(standard_edit)));
+            commands.spawn((#crate_path::Predefined::Paste, #crate_path::macro_support::ChildOf(standard_edit)));
+            commands.spawn((#crate_path::Predefined::SelectAll, #crate_path::macro_support::ChildOf(standard_edit)));
         });
     }
 
@@ -79,11 +88,22 @@ fn emit_submenu(
 ) {
     match node {
         SubmenuNode::StandardEdit(title) => {
+            let ident = format_ident!("standard_edit_{}", *counter);
+            *counter += 1;
             stmts.push(quote! {
-                commands.spawn((
-                    #crate_path::Submenu::standard_edit(#title),
-                    #crate_path::macro_support::ChildOf(#parent),
-                ));
+                let #ident = commands
+                    .spawn((
+                        #crate_path::Submenu::from(#title),
+                        #crate_path::macro_support::ChildOf(#parent),
+                    ))
+                    .id();
+                commands.spawn((#crate_path::Predefined::Undo, #crate_path::macro_support::ChildOf(#ident)));
+                commands.spawn((#crate_path::Predefined::Redo, #crate_path::macro_support::ChildOf(#ident)));
+                commands.spawn((#crate_path::Separator, #crate_path::macro_support::ChildOf(#ident)));
+                commands.spawn((#crate_path::Predefined::Cut, #crate_path::macro_support::ChildOf(#ident)));
+                commands.spawn((#crate_path::Predefined::Copy, #crate_path::macro_support::ChildOf(#ident)));
+                commands.spawn((#crate_path::Predefined::Paste, #crate_path::macro_support::ChildOf(#ident)));
+                commands.spawn((#crate_path::Predefined::SelectAll, #crate_path::macro_support::ChildOf(#ident)));
             });
         }
         SubmenuNode::Group { title, children } => {
@@ -92,7 +112,7 @@ fn emit_submenu(
             stmts.push(quote! {
                 let #ident = commands
                     .spawn((
-                        #crate_path::Submenu::new(#title),
+                        #crate_path::Submenu::from(#title),
                         #crate_path::macro_support::ChildOf(#parent),
                     ))
                     .id();
@@ -139,14 +159,19 @@ fn emit_submenu(
                         let enabled = spec.enabled;
                         let id = &spec.id;
                         let accel = match &spec.accelerator {
-                            Some(value) => quote!(.with_accelerator(#value)),
-                            None => quote!(),
+                            Some(value) => {
+                                quote!(::core::option::Option::Some(::std::string::String::from(#value)))
+                            }
+                            None => quote!(::core::option::Option::None),
                         };
                         stmts.push(quote! {
                             commands.spawn((
-                                #crate_path::Entry::new(#label, #enabled)
-                                    .with_id(#id)
-                                    #accel,
+                                #crate_path::Entry {
+                                    id: ::core::option::Option::Some(::std::string::String::from(#id)),
+                                    label: ::std::string::String::from(#label),
+                                    enabled: #enabled,
+                                    accelerator: #accel,
+                                },
                                 #enum_name::#variant,
                                 #crate_path::macro_support::ChildOf(#ident),
                             ));

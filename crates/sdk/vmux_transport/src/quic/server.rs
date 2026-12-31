@@ -293,7 +293,7 @@ fn start_servers(
         if existing_limiter.is_none()
             && let Some(policy) = server.rate_limit
         {
-            target.insert(RateLimiter::<IpAddr>::new(policy));
+            target.insert(RateLimiter::<IpAddr>::from(policy));
         }
     }
 }
@@ -327,7 +327,7 @@ fn accept_incoming(
         };
         let remote_ip = incoming.remote_address().ip();
         if let Ok(mut limiter) = rate_limiters.get_mut(attempt.server)
-            && RateLimitDecision::from((&mut *limiter, clock.now(), remote_ip)).is_limited()
+            && !RateLimitDecision::from((&mut *limiter, clock.now(), remote_ip)).allowed
         {
             tracing::debug!(%remote_ip, "QUIC connection refused: rate limit exceeded");
             incoming.refuse();

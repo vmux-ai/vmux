@@ -20,7 +20,7 @@ fn replacing_one_owner_binding_does_not_resurrect_pending_or_retained_requests()
         let shared_owner = harness
             .app
             .world_mut()
-            .spawn(DocumentBinding::new(document))
+            .spawn(DocumentBinding(document))
             .id();
         let previous = harness.request(0);
         let shared = harness.request_from(shared_owner);
@@ -39,7 +39,7 @@ fn replacing_one_owner_binding_does_not_resurrect_pending_or_retained_requests()
             .app
             .world_mut()
             .entity_mut(owner)
-            .insert(DocumentBinding::new(document));
+            .insert(DocumentBinding(document));
         harness.app.update();
         assert!(harness.app.world().get::<Response>(previous).is_none());
         if !retained {
@@ -101,7 +101,11 @@ fn server_start_completion_and_stop_use_current_launch_identity() {
         .world_mut()
         .spawn((
             Server,
-            ServerKey::new("/one", "server"),
+            ServerKey {
+                root: "/one".into(),
+                command: "server".into(),
+                ..Default::default()
+            },
             StartServer,
             ChildOf(root),
         ))
@@ -188,7 +192,11 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
             .world_mut()
             .spawn((
                 Server,
-                ServerKey::new("/one", "server"),
+                ServerKey {
+                    root: "/one".into(),
+                    command: "server".into(),
+                    ..Default::default()
+                },
                 StartServer,
                 ChildOf(root),
             ))
@@ -326,7 +334,10 @@ fn navigation_capabilities_honor_disabled_providers() {
             values.insert(provider.into(), value);
             let capabilities: ServerCapabilities =
                 serde_json::from_value(Value::Object(values)).unwrap();
-            assert_eq!(Capabilities::new(&capabilities).provides(method), enabled);
+            assert_eq!(
+                MethodProvided::from((Capabilities(&capabilities), method)).0,
+                enabled
+            );
         }
     }
 }
@@ -417,7 +428,7 @@ fn completed_responses_are_invalidated_when_the_requesting_owner_rebinds() {
         .app
         .world_mut()
         .entity_mut(harness.owners[0])
-        .insert(DocumentBinding::new(replacement));
+        .insert(DocumentBinding(replacement));
     harness.app.update();
     assert!(harness.app.world().get::<Response>(request).is_none());
     Driver(&mut harness.app).assert_operation(request, OperationState::Succeeded);
@@ -450,7 +461,11 @@ fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
         .world_mut()
         .spawn((
             Server,
-            ServerKey::new("/one", "waiting"),
+            ServerKey {
+                root: "/one".into(),
+                command: "waiting".into(),
+                ..Default::default()
+            },
             ChildOf(harness.roots[0]),
         ))
         .id();
@@ -492,7 +507,7 @@ fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
 
     let stale_doc = harness.app.world_mut().spawn_empty().id();
     harness.app.world_mut().entity_mut(owner).insert((
-        DocumentBinding::new(stale_doc),
+        DocumentBinding(stale_doc),
         OpenDocument {
             server: harness.servers[0],
             path: "/missing.rs".into(),

@@ -248,13 +248,13 @@ fn canceled_queued_write_never_reaches_disk_and_releases_the_root() {
         thread::yield_now();
     }
     assert_eq!(
-        FileStore(&store.root).read().unwrap().projects["stable"].name,
+        Snapshot::try_from(FileStore(&store.root)).unwrap().projects["stable"].name,
         "Before"
     );
     assert_eq!(store.snapshot().projects["stable"].name, "Before");
     store.save("stable", 1, "Next", &directory);
     assert_eq!(
-        FileStore(&store.root).read().unwrap().projects["stable"].name,
+        Snapshot::try_from(FileStore(&store.root)).unwrap().projects["stable"].name,
         "Next"
     );
 }
@@ -323,7 +323,7 @@ fn ended_or_removed_operation_reconciles_started_atomic_io_before_the_next_write
         store.app.update();
         assert_eq!(store.snapshot().projects["stable"].name, "Before");
         assert_eq!(
-            FileStore(&store.root).read().unwrap().projects["stable"].name,
+            Snapshot::try_from(FileStore(&store.root)).unwrap().projects["stable"].name,
             "Started"
         );
         assert!(store.app.world().get::<Writing>(store.owner).is_some());
@@ -341,7 +341,7 @@ fn ended_or_removed_operation_reconciles_started_atomic_io_before_the_next_write
         store.save("stable", 2, "Next", &directory);
         assert_eq!(store.snapshot().projects["stable"].name, "Next");
         assert_eq!(
-            FileStore(&store.root).read().unwrap().projects["stable"].name,
+            Snapshot::try_from(FileStore(&store.root)).unwrap().projects["stable"].name,
             "Next"
         );
     }
@@ -377,7 +377,7 @@ fn a_replacement_root_waits_for_accepted_io_before_restoring_the_same_directory(
     };
     let task = IoTaskPool::get().spawn(async move {
         gate.await;
-        FileStore(&directory).write(request)
+        WrittenStore::try_from((FileStore(&directory), request)).map(|w| w.0)
     });
     store
         .app
@@ -401,7 +401,7 @@ fn a_replacement_root_waits_for_accepted_io_before_restoring_the_same_directory(
     }
     assert_eq!(store.snapshot().projects["accepted"].name, "Accepted IO");
     assert_eq!(
-        FileStore(&store.root).read().unwrap().projects["accepted"].revision,
+        Snapshot::try_from(FileStore(&store.root)).unwrap().projects["accepted"].revision,
         1
     );
 }
@@ -624,7 +624,10 @@ fn writes_and_queries_stay_with_their_own_projects_root() {
         "Second root"
     );
     assert_eq!(
-        FileStore(&second_root).read().unwrap().projects["vmux://projects/same"].name,
+        Snapshot::try_from(FileStore(&second_root))
+            .unwrap()
+            .projects["vmux://projects/same"]
+            .name,
         "Second root"
     );
 }
@@ -687,7 +690,13 @@ fn concurrent_writes_reject_stale_edits_and_keep_independent_projects() {
     let snapshot = store.snapshot();
     assert_eq!(snapshot.projects.len(), 2);
     assert_eq!(snapshot.projects[url].revision, 2);
-    assert_eq!(FileStore(&store.root).read().unwrap().projects.len(), 2);
+    assert_eq!(
+        Snapshot::try_from(FileStore(&store.root))
+            .unwrap()
+            .projects
+            .len(),
+        2
+    );
     store.queue("vmux://projects/duplicate", 0, "Duplicate", &first);
     assert!(store.complete(1)[0].result.is_err());
     assert_eq!(store.snapshot().projects.len(), 2);
@@ -776,7 +785,7 @@ fn failed_persistence_keeps_the_committed_entity() {
     fs::remove_dir(&file).unwrap();
     fs::write(&file, source).unwrap();
     assert_eq!(
-        FileStore(&store.root).read().unwrap().projects[url].name,
+        Snapshot::try_from(FileStore(&store.root)).unwrap().projects[url].name,
         "Original"
     );
 }

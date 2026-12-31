@@ -88,7 +88,7 @@ impl From<KanbanBoard<'_>> for KnowledgeKanbanState {
                 continue;
             };
             md_count += 1;
-            let meta = FrontmatterMetadata::parse(&text);
+            let meta = FrontmatterMetadata::from(text.as_str());
             let (mut status, mut subtitle, mut tags, mut updated) =
                 (String::new(), String::new(), Vec::new(), String::new());
             for prop in &meta.properties {
@@ -229,7 +229,7 @@ fn move_card(
     else {
         return;
     };
-    let status_key = FrontmatterMetadata::parse(&source)
+    let status_key = FrontmatterMetadata::from(source.as_str())
         .properties
         .into_iter()
         .find(|prop| {
@@ -245,7 +245,7 @@ fn move_card(
         values: &values,
         remove: false,
     };
-    let Ok(updated) = FrontmatterEditor::from(source.as_str()).apply(&edit) else {
+    let Ok(updated) = String::try_from(FrontmatterEditor(source.as_str(), &edit)) else {
         return;
     };
     if WrittenFile::try_from((&canonical_target, updated)).is_err() {

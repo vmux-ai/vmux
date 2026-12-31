@@ -200,8 +200,10 @@ impl<'e> From<RichEventDecorator<'_, 'e>> for Vec<Event<'e>> {
                         for (offset, event) in events.iter().enumerate().skip(index + 1) {
                             match event {
                                 Event::End(TagEnd::CodeBlock) => {
-                                    let stops: Vec<_> =
-                                        body.lines().filter_map(MapStop::parse).collect();
+                                    let stops: Vec<_> = body
+                                        .lines()
+                                        .filter_map(|line| MapStop::try_from(line).ok())
+                                        .collect();
                                     if !stops.is_empty() {
                                         let map_html = String::from(MapHtmlRenderer {
                                             title: decorator.map_title,
@@ -286,7 +288,7 @@ impl<'e> From<RichLinkChips<'_, 'e>> for Vec<Event<'e>> {
                         app_scheme,
                     }) {
                         if is_url
-                            && let Some(safe) = Url(part).sanitize_link()
+                            && let Ok(safe) = <&str>::try_from(Url(part))
                             && let Some((fav, compact)) = resolve_chip(safe)
                         {
                             push_chip(&mut out, safe, &fav);

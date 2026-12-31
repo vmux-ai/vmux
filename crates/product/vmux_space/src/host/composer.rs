@@ -27,7 +27,7 @@ use vmux_ecs::{
     PageMetadata, ProcessAnchor, UiState, UiStateWrite,
 };
 use vmux_git::worktree::{BranchHolder, CheckoutInfo, RepoInfo};
-use vmux_git::{GitTask, RepoInfoCache, Runtime};
+use vmux_git::{GitTask, RepoInfoCache, RepoInfoLeaseReleased, RepoInfoSnapshot, Runtime};
 
 pub(super) struct SpaceComposerPlugin;
 
@@ -164,13 +164,13 @@ fn push_context_to_page(
             let store = &mut cache.bypass_change_detection().store;
             if cwd_path.as_os_str().is_empty() {
                 if let Some(observer) = observer {
-                    store.release(observer);
+                    let _ = RepoInfoLeaseReleased::from((store, observer));
                 }
                 None
             } else if let Some(observer) = observer {
                 RepoInfo::try_from((store, observer, cwd_path.as_path(), true)).ok()
             } else {
-                store.snapshot(&cwd_path)
+                RepoInfoSnapshot::from((store, cwd_path.as_path())).0
             }
         } else {
             None
@@ -210,12 +210,12 @@ impl From<ComposerContextInput<'_>> for ComposerContext {
             })
             .unwrap_or_default();
         let directory = info
-            .map(|info| info.main_worktree_root().to_string_lossy().into_owned())
+            .map(|info| <&Path>::from(info).to_string_lossy().into_owned())
             .unwrap_or_else(|| input.cwd.to_string_lossy().into_owned());
         let project = ProjectRow::for_directory(&input.projects, &directory);
         let workspace_name = match (project, info) {
             (Some(project), _) => project.label.clone(),
-            (_, Some(info)) => info.main_worktree_name(),
+            (_, Some(info)) => String::from(info),
             (_, None) => input
                 .cwd
                 .file_name()

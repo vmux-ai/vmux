@@ -141,7 +141,7 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
         page,
         &page_url,
         (1, 1, 1),
-        &RepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+        &RepositoryRequest::from(repo.path().to_string_lossy().into_owned()),
     ));
 
     let loaded = wait_for_text(&mut app, "tracked.txt");
@@ -220,7 +220,7 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
         page,
         &page_url,
         (1, 1, 1),
-        &RepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+        &RepositoryRequest::from(repo.path().to_string_lossy().into_owned()),
     ));
     wait_for_text(&mut app, "dirty change");
 

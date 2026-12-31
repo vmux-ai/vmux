@@ -19,7 +19,7 @@ pub(super) struct DocumentBuilder<'a> {
 
 impl From<DocumentBuilder<'_>> for Document {
     fn from(builder: DocumentBuilder<'_>) -> Self {
-        let frontmatter = FrontmatterMetadata::parse(builder.source);
+        let frontmatter = FrontmatterMetadata::from(builder.source);
         let body = builder.source.get(frontmatter.body_offset..).unwrap_or("");
         let lines = SourceLines::from(builder.source);
         let parser = Parser::new_ext(body, builder.options).into_offset_iter();
@@ -260,7 +260,7 @@ impl
                                 open.end_line = line.saturating_sub(1);
                             }
                         }
-                        let slug = Heading::slugify(&text);
+                        let slug = Heading::from(text.as_str()).slug;
                         headings.push(Heading {
                             level,
                             text,
@@ -407,7 +407,7 @@ impl From<(TagEnd, &mut FrameStack, &SourceLines<'_>, &mut LinkRecorder)> for Cl
                         alt,
                         span,
                     }) => {
-                        if DocumentLink::is_internal_markdown_href(&src, true) {
+                        if DocumentLink::try_from((src.as_str(), true)).is_ok() {
                             links.links.push(DocumentLink::from((
                                 &*links,
                                 lines,

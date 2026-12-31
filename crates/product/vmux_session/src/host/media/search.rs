@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use vmux_project::search::{FileWalkConfig, FuzzyMatcher, WorkspaceFileIndex};
+use vmux_project::search::{FileWalkConfig, FuzzyMatcher, WorkspaceFileIndex, WorkspaceFileSearch};
 
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 
@@ -20,15 +20,16 @@ impl From<ComposerFileQuery> for ChatMediaEntries {
             .decode_utf8_lossy()
             .trim_start_matches("./")
             .to_string();
-        let index = WorkspaceFileIndex::scan(
-            &query.root,
+        let index = WorkspaceFileIndex::from((
+            query.root.as_path(),
             FileWalkConfig {
                 max_entries: Some(MAX_SCAN),
                 ..FileWalkConfig::default()
             },
-        );
-        let matcher = FuzzyMatcher::new(&decoded);
-        let (hits, _) = index.search(&matcher, MAX_RESULTS);
+        ));
+        let matcher = FuzzyMatcher::from(decoded.as_str());
+        let WorkspaceFileSearch { hits, .. } =
+            WorkspaceFileSearch::from((&index, &matcher, MAX_RESULTS));
         let mut entries = Vec::with_capacity(hits.len());
         for (_, item) in hits {
             let path = query.root.join(&item.relative);

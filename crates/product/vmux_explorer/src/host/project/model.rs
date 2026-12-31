@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_git::RepositoryProvisionOperation;
 use vmux_git::worktree::RepoLabel;
-use vmux_project::{ProjectId, ProjectRoute};
+use vmux_project::{ProjectId, ProjectRoute, ResolvedRoute, RoutePath};
 
 use crate::host::project_store::{ProjectSaved, Snapshot};
 use crate::storage::ExplorerStorage;
@@ -28,7 +28,8 @@ impl From<(PathBuf, u64, Option<Waker>, Snapshot)> for ProjectCatalogTask {
         let task = IoTaskPool::get().spawn(async move {
             let mut branches = HashMap::new();
             for directory in directories {
-                let branch = RepoLabel::read(&directory)
+                let branch = RepoLabel::try_from(directory.as_path())
+                    .ok()
                     .map(|label| label.branch)
                     .unwrap_or_default();
                 branches.insert(directory, branch);
@@ -115,15 +116,15 @@ impl TryFrom<(&Path, &str)> for ProjectDeletion {
 
     fn try_from((root, url): (&Path, &str)) -> Result<Self, Self::Error> {
         let root = root.canonicalize().map_err(|error| error.to_string())?;
-        let path = ProjectRoute(url)
-            .route_path(&root)
+        let path = RoutePath::from((ProjectRoute(url), root.as_path()))
+            .0
             .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))??;
         if path == root {
             return Err(vmux_i18n::translate("error-page-not-found"));
         }
-        ProjectRoute(url)
-            .resolve(&root)
-            .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))??;
+        ResolvedRoute::try_from((ProjectRoute(url), root.as_path()))?
+            .0
+            .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))?;
         let imported = path.parent() == Some(root.join("imported").as_path())
             && ExplorerStorage(&path)
                 .symlink_metadata()

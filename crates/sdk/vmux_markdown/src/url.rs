@@ -3,23 +3,25 @@ use pulldown_cmark::{CowStr, Event, Tag};
 
 pub struct Url<'a>(pub &'a str);
 
-impl<'a> Url<'a> {
-    pub fn sanitize_link(self) -> Option<&'a str> {
-        let trimmed = self.0.trim();
+impl<'a> TryFrom<Url<'a>> for &'a str {
+    type Error = ();
+
+    fn try_from(url: Url<'a>) -> Result<Self, Self::Error> {
+        let trimmed = url.0.trim();
         if trimmed.is_empty() {
-            return Some(trimmed);
+            return Ok(trimmed);
         }
         if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
             || matches!(trimmed.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
         {
-            return None;
+            return Err(());
         }
         if trimmed.starts_with('#')
             || trimmed.starts_with('/')
             || trimmed.starts_with("./")
             || trimmed.starts_with("../")
         {
-            return Some(trimmed);
+            return Ok(trimmed);
         }
         if let Some((scheme, _)) = trimmed.split_once(':')
             && scheme
@@ -27,9 +29,11 @@ impl<'a> Url<'a> {
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
         {
             let lower = scheme.to_ascii_lowercase();
-            return matches!(lower.as_str(), "https" | "http" | "mailto").then_some(trimmed);
+            return matches!(lower.as_str(), "https" | "http" | "mailto")
+                .then_some(trimmed)
+                .ok_or(());
         }
-        Some(trimmed)
+        Ok(trimmed)
     }
 }
 
@@ -47,10 +51,10 @@ impl<'e> From<FilteredEvent<'e>> for Option<Event<'e>> {
                 title,
                 id,
             }) => {
-                let dest_url = match Url(&dest_url).sanitize_link() {
-                    Some(sanitized) if sanitized.len() == dest_url.len() => dest_url,
-                    Some(sanitized) => CowStr::Boxed(sanitized.to_string().into_boxed_str()),
-                    None => CowStr::Borrowed(""),
+                let dest_url = match <&str>::try_from(Url(&dest_url)) {
+                    Ok(sanitized) if sanitized.len() == dest_url.len() => dest_url,
+                    Ok(sanitized) => CowStr::Boxed(sanitized.to_string().into_boxed_str()),
+                    Err(()) => CowStr::Borrowed(""),
                 };
                 Some(Event::Start(Tag::Link {
                     link_type,
@@ -65,7 +69,7 @@ impl<'e> From<FilteredEvent<'e>> for Option<Event<'e>> {
                 title,
                 id,
             }) => {
-                let sanitized_image = Url(&dest_url).sanitize_link().filter(|safe| {
+                let sanitized_image = <&str>::try_from(Url(&dest_url)).ok().filter(|safe| {
                     !safe.is_empty()
                         && !safe
                             .split_once(':')
@@ -321,12 +325,12 @@ mod tests {
             "\\\\evil.com/a",
             "  /\\evil.com/a  ",
         ] {
-            assert_eq!(Url(raw).sanitize_link(), None, "{raw}");
+            assert_eq!(<&str>::try_from(Url(raw)), Err(()), "{raw}");
         }
-        assert_eq!(Url("/docs/guide").sanitize_link(), Some("/docs/guide"));
+        assert_eq!(<&str>::try_from(Url("/docs/guide")), Ok("/docs/guide"));
         assert_eq!(
-            Url(" https://vmux.ai ").sanitize_link(),
-            Some("https://vmux.ai")
+            <&str>::try_from(Url(" https://vmux.ai ")),
+            Ok("https://vmux.ai")
         );
     }
 

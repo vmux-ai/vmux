@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::core::command::{CommandOutput, CommandText};
 use crate::core::parse;
-use crate::core::worktree::{BaseRef, RepoInfo};
+use crate::core::worktree::{BaseRef, RepoName};
 use crate::event::{
     BranchEntry, CommitEntry, RepositorySnapshot as SnapshotData, StashEntry, TagEntry,
 };
@@ -267,7 +267,7 @@ impl TryFrom<(RepositorySnapshot<'_>, &Repository, bool)> for RepositorySummary 
         let behind = parsed.behind;
         let mut files: Vec<_> = parsed.into();
         files.sort_by(|left, right| left.path_bytes.cmp(&right.path_bytes));
-        let repo_name = RepoInfo::name_at(repo_root);
+        let repo_name = RepoName::from(repo_root).0;
         let base_ref = BaseRef::try_from(repo_root)
             .map(|reference| String::from(&reference))
             .unwrap_or_default();

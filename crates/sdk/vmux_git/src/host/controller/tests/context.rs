@@ -194,12 +194,13 @@ fn bare_git_page_opens_directory_when_working_directory_is_not_a_repository() {
 fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
-    let mut request = RepositoryRequest::project(
-        "/tmp/repository/project".into(),
-        "project".into(),
-        "main".into(),
-    );
-    request.request_id = 7;
+    let request = RepositoryRequest {
+        path: "/tmp/repository/project".into(),
+        label: "project".into(),
+        branch: "main".into(),
+        request_id: 7,
+        ..Default::default()
+    };
     let webview = app
         .world_mut()
         .spawn(GitState {
@@ -228,12 +229,13 @@ fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
 fn different_workspace_update_supersedes_an_explicit_repository_load() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
-    let mut request = RepositoryRequest::project(
-        "/tmp/repository/project".into(),
-        "project".into(),
-        "main".into(),
-    );
-    request.request_id = 7;
+    let request = RepositoryRequest {
+        path: "/tmp/repository/project".into(),
+        label: "project".into(),
+        branch: "main".into(),
+        request_id: 7,
+        ..Default::default()
+    };
     let webview = app
         .world_mut()
         .spawn(GitState {
@@ -262,7 +264,7 @@ fn different_workspace_update_supersedes_an_explicit_repository_load() {
 fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin));
-    let request = RepositoryRequest::at("/tmp/cached");
+    let request = RepositoryRequest::from("/tmp/cached");
     let source = app
         .world_mut()
         .spawn((
@@ -325,7 +327,7 @@ fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch()
         let mut app = App::new();
         app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin));
         let path = "/tmp/cached";
-        let request = RepositoryRequest::at(path);
+        let request = RepositoryRequest::from(path);
         let mut controller = PageControllerState {
             selected_branch: "main".into(),
             ..Default::default()
@@ -386,7 +388,7 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
     let path = "/tmp/repository";
-    let request = RepositoryRequest::at(path);
+    let request = RepositoryRequest::from(path);
     let webview = app
         .world_mut()
         .spawn(GitState {
@@ -463,7 +465,7 @@ fn cache_restore_reuses_the_watch_and_revalidates_in_background() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin))
         .insert_non_send(GitWatch::test());
-    let request = RepositoryRequest::at(path.clone());
+    let request = RepositoryRequest::from(path.clone());
     let source = app
         .world_mut()
         .spawn((

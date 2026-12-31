@@ -79,8 +79,8 @@ pub struct DataKey(Zeroizing<[u8; DATA_KEY_LENGTH]>);
 
 pub struct VaultWrappingKey(Zeroizing<[u8; DATA_KEY_LENGTH]>);
 
-impl BrowserKey {
-    pub fn as_bytes(&self) -> &[u8; BROWSER_KEY_LENGTH] {
+impl AsRef<[u8; BROWSER_KEY_LENGTH]> for BrowserKey {
+    fn as_ref(&self) -> &[u8; BROWSER_KEY_LENGTH] {
         &self.0
     }
 }
@@ -109,7 +109,7 @@ impl Default for SafeStorageContext {
 impl From<PathBuf> for SafeStorageContext {
     fn from(application_data: PathBuf) -> Self {
         #[cfg(any(test, debug_assertions))]
-        let test_session = crate::SessionEnvironment::is_test();
+        let test_session = crate::SessionEnvironment::from(()).test;
         #[cfg(not(any(test, debug_assertions)))]
         let test_session = false;
 
@@ -189,11 +189,13 @@ impl SafeStorageContext {
 
 pub struct SafeStorage(SafeStorageContext);
 
-impl SafeStorage {
-    pub fn browser_key() -> Result<BrowserKey, SafeStorageError> {
-        let storage = Self(SafeStorageContext::default());
+impl TryFrom<()> for BrowserKey {
+    type Error = SafeStorageError;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        let storage = SafeStorage(SafeStorageContext::default());
         let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, true))?.0);
-        BrowserKey::try_from(&cipher)
+        Self::try_from(&cipher)
     }
 }
 
@@ -242,13 +244,7 @@ impl TryFrom<(&SafeStorageContext, &str, &[u8])> for UnwrappedVaultKey {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SafeStorageName(String);
-
-impl SafeStorageName {
-    pub fn of(value: &str) -> String {
-        Self::from(value).0
-    }
-}
+pub struct SafeStorageName(pub String);
 
 impl From<&str> for SafeStorageName {
     fn from(value: &str) -> Self {
@@ -273,17 +269,17 @@ mod tests {
     #[test]
     fn encoded_names_are_injective_for_path_punctuation() {
         assert_ne!(
-            SafeStorageName::of("work.dev"),
-            SafeStorageName::of("work-dev")
+            SafeStorageName::from("work.dev").0,
+            SafeStorageName::from("work-dev").0
         );
         assert_ne!(
-            SafeStorageName::of("linear"),
-            SafeStorageName::of("linear.")
+            SafeStorageName::from("linear").0,
+            SafeStorageName::from("linear.").0
         );
         let long_a = format!("https://staging.example.com/{}/a", "segment-".repeat(25));
         let long_b = format!("https://staging.example.com/{}/b", "segment-".repeat(25));
-        let name_a = SafeStorageName::of(&long_a);
-        let name_b = SafeStorageName::of(&long_b);
+        let name_a = SafeStorageName::from(long_a.as_str()).0;
+        let name_b = SafeStorageName::from(long_b.as_str()).0;
         assert_eq!(name_a.len(), 66);
         assert_eq!(name_b.len(), 66);
         assert_ne!(name_a, name_b);

@@ -29,7 +29,7 @@ impl Default for NativeKeyAccess {
     fn default() -> Self {
         let application_data = vmux_profile::Paths::current().application_data();
         let directory = application_data.join(
-            if cfg!(debug_assertions) && vmux_profile::SessionEnvironment::is_test() {
+            if cfg!(debug_assertions) && vmux_profile::SessionEnvironment::from(()).test {
                 "safe-storage-test"
             } else {
                 "safe-storage"
@@ -133,7 +133,7 @@ impl TryFrom<&VaultCredentialTarget> for String {
         if service.contains('\0') || vault_id.contains('\0') {
             return Err("Vault credential target cannot contain nul bytes".into());
         }
-        let encoded = SafeStorageName::of(vault_id);
+        let encoded = SafeStorageName::from(vault_id).0;
         Ok(format!("{service}:vault:{encoded}"))
     }
 }

@@ -147,20 +147,30 @@ pub struct Heading {
 
 impl Heading {
     pub const OPEN_END: u32 = u32::MAX;
+}
 
-    pub fn slugify(input: &str) -> String {
-        let mut out = String::new();
+impl From<&str> for Heading {
+    fn from(input: &str) -> Self {
+        let mut slug = String::new();
         let mut prev_dash = false;
         for character in input.chars() {
             if character.is_alphanumeric() {
-                out.extend(character.to_lowercase());
+                slug.extend(character.to_lowercase());
                 prev_dash = false;
-            } else if !out.is_empty() && !prev_dash {
-                out.push('-');
+            } else if !slug.is_empty() && !prev_dash {
+                slug.push('-');
                 prev_dash = true;
             }
         }
-        out.trim_end_matches('-').to_string()
+        Self {
+            level: 0,
+            text: input.to_string(),
+            slug: slug.trim_end_matches('-').to_string(),
+            line: 0,
+            end_line: Self::OPEN_END,
+            start: 0,
+            end: 0,
+        }
     }
 }
 
@@ -188,54 +198,83 @@ pub struct DocumentLink {
     pub embed: bool,
 }
 
-impl DocumentLink {
-    pub fn split_target(target: &str) -> (String, Option<String>) {
+impl From<&str> for DocumentLink {
+    fn from(target: &str) -> Self {
         let trimmed = target.trim();
-        match trimmed.split_once('#') {
+        let (note, anchor) = match trimmed.split_once('#') {
             Some((note, anchor)) => {
                 let anchor = anchor.trim();
                 let anchor = (!anchor.is_empty()).then(|| anchor.to_string());
                 (note.trim().to_string(), anchor)
             }
             None => (trimmed.to_string(), None),
+        };
+        Self {
+            syntax: LinkSyntax::Wiki,
+            start: 0,
+            end: 0,
+            destination_start: 0,
+            destination_end: 0,
+            line: 0,
+            preview: String::new(),
+            raw_target: trimmed.to_string(),
+            note,
+            anchor,
+            label: None,
+            embed: false,
         }
     }
+}
 
-    pub fn is_internal_markdown_href(href: &str, embed: bool) -> bool {
+impl TryFrom<(&str, bool)> for DocumentLink {
+    type Error = ();
+
+    fn try_from((href, embed): (&str, bool)) -> Result<Self, Self::Error> {
         let trimmed = href.trim();
         if trimmed.is_empty() {
-            return false;
+            return Err(());
         }
-        if trimmed.starts_with('#') {
-            return !embed && trimmed.len() > 1;
+        let internal = if trimmed.starts_with('#') {
+            !embed && trimmed.len() > 1
+        } else {
+            let has_scheme = trimmed.split_once(':').is_some_and(|(prefix, _)| {
+                let mut chars = prefix.chars();
+                chars
+                    .next()
+                    .is_some_and(|first| first.is_ascii_alphabetic())
+                    && chars.all(|character| {
+                        character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
+                    })
+            });
+            if trimmed.starts_with('/') || trimmed.starts_with("//") || has_scheme {
+                false
+            } else {
+                let path_part = trimmed.split(['#', '?']).next().unwrap_or_default().trim();
+                if path_part.is_empty() || path_part.ends_with('/') {
+                    false
+                } else {
+                    let file_name = path_part.rsplit('/').next().unwrap_or(path_part);
+                    if file_name.is_empty() || file_name == "." || file_name == ".." {
+                        false
+                    } else {
+                        match file_name.rsplit_once('.') {
+                            Some((stem, extension)) if !stem.is_empty() => matches!(
+                                extension.to_ascii_lowercase().as_str(),
+                                "md" | "markdown" | "mdx"
+                            ),
+                            _ => !embed,
+                        }
+                    }
+                }
+            }
+        };
+        if !internal {
+            return Err(());
         }
-        let has_scheme = trimmed.split_once(':').is_some_and(|(prefix, _)| {
-            let mut chars = prefix.chars();
-            chars
-                .next()
-                .is_some_and(|first| first.is_ascii_alphabetic())
-                && chars.all(|character| {
-                    character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
-                })
-        });
-        if trimmed.starts_with('/') || trimmed.starts_with("//") || has_scheme {
-            return false;
-        }
-        let path_part = trimmed.split(['#', '?']).next().unwrap_or_default().trim();
-        if path_part.is_empty() || path_part.ends_with('/') {
-            return false;
-        }
-        let file_name = path_part.rsplit('/').next().unwrap_or(path_part);
-        if file_name.is_empty() || file_name == "." || file_name == ".." {
-            return false;
-        }
-        match file_name.rsplit_once('.') {
-            Some((stem, extension)) if !stem.is_empty() => matches!(
-                extension.to_ascii_lowercase().as_str(),
-                "md" | "markdown" | "mdx"
-            ),
-            _ => !embed,
-        }
+        let mut link = Self::from(trimmed);
+        link.syntax = LinkSyntax::Markdown;
+        link.embed = embed;
+        Ok(link)
     }
 }
 
@@ -254,14 +293,14 @@ impl From<(&str, Options)> for Document {
     }
 }
 
-impl Document {
-    pub fn internal_links(&self) -> Vec<DocumentLink> {
-        let mut out = Vec::new();
-        for link in &self.links {
+impl From<&Document> for Vec<DocumentLink> {
+    fn from(document: &Document) -> Self {
+        let mut out = Self::new();
+        for link in &document.links {
             let internal = match link.syntax {
                 LinkSyntax::Wiki => true,
                 LinkSyntax::Markdown => {
-                    DocumentLink::is_internal_markdown_href(&link.raw_target, link.embed)
+                    DocumentLink::try_from((link.raw_target.as_str(), link.embed)).is_ok()
                 }
             };
             if internal {
@@ -270,14 +309,18 @@ impl Document {
         }
         out
     }
+}
 
-    pub fn first_h1(&self) -> Option<&str> {
-        for heading in &self.headings {
+impl<'a> TryFrom<&'a Document> for &'a str {
+    type Error = ();
+
+    fn try_from(document: &'a Document) -> Result<Self, Self::Error> {
+        for heading in &document.headings {
             if heading.level == 1 && !heading.text.is_empty() {
-                return Some(heading.text.as_str());
+                return Ok(heading.text.as_str());
             }
         }
-        None
+        Err(())
     }
 }
 
@@ -289,9 +332,8 @@ mod tests {
     #[test]
     fn wiki_links_are_excluded_from_code_html_frontmatter_and_escapes() {
         let source = "---\ntitle: \"[[InFrontmatter]]\"\n---\n\nSee [[Real#Sec|Label]] and ![[Embed]] and `[[InCode]]` and \\[[Escaped]].\n\n```md\n[[InFence]]\n```\n\n<div>[[InHtml]]</div>\n";
-        let doc = MarkdownParser::parse_document(source);
-        let targets: Vec<_> = doc
-            .internal_links()
+        let doc = Document::from((MarkdownParser::DOCUMENT, source));
+        let targets: Vec<_> = Vec::<DocumentLink>::from(&doc)
             .into_iter()
             .map(|link| (link.note, link.anchor, link.label, link.embed))
             .collect();
@@ -312,8 +354,8 @@ mod tests {
     #[test]
     fn extracts_internal_relative_markdown_links_with_exact_destination_spans() {
         let source = "Read [**Setup**](setup.md#install \"Guide\"), [Self](#intro), [Web](https://vmux.ai), and ![Pic](pic.png).\n";
-        let doc = MarkdownParser::parse_document(source);
-        let internal = doc.internal_links();
+        let doc = Document::from((MarkdownParser::DOCUMENT, source));
+        let internal = Vec::<DocumentLink>::from(&doc);
         assert_eq!(internal.len(), 2);
         assert_eq!(internal[0].syntax, LinkSyntax::Markdown);
         assert_eq!(internal[0].note, "setup.md");
@@ -329,7 +371,7 @@ mod tests {
     #[test]
     fn extracts_headings_and_block_anchors_while_ignoring_code_and_fences() {
         let source = "# Alpha\nvalid ^block-id\n2^10\nx ^ y\n`code ^bad`\n```\n# Hidden\n```\n## **Nested** `heading`\n";
-        let doc = MarkdownParser::parse_document(source);
+        let doc = Document::from((MarkdownParser::DOCUMENT, source));
         assert_eq!(doc.headings.len(), 2);
         assert_eq!(doc.headings[0].text, "Alpha");
         assert_eq!(doc.headings[0].line, 0);
@@ -344,8 +386,8 @@ mod tests {
     #[test]
     fn image_inside_link_label_and_reference_links_record_exact_destinations() {
         let source = "Click [![x](pic.png)](note.md#sec) and [Read][guide] plus [Again][guide].\n\n[guide]: guide.md \"Tip\"\n";
-        let doc = MarkdownParser::parse_document(source);
-        let internal = doc.internal_links();
+        let doc = Document::from((MarkdownParser::DOCUMENT, source));
+        let internal = Vec::<DocumentLink>::from(&doc);
         assert_eq!(internal.len(), 3);
         assert_eq!(
             source.get(internal[0].destination_start..internal[0].destination_end),
@@ -370,7 +412,7 @@ mod tests {
             "> \u{3000}",
             "  \u{00a0}",
         ] {
-            let doc = MarkdownParser::parse_document(source);
+            let doc = Document::from((MarkdownParser::DOCUMENT, source));
             assert!(doc.block_anchors.is_empty(), "source={source:?}");
         }
     }
@@ -378,7 +420,7 @@ mod tests {
     #[test]
     fn html_blocks_are_preserved_and_following_thematic_break_keeps_own_span() {
         let source = "<div>\nhello\n</div>\n\n---\n";
-        let doc = MarkdownParser::parse_document(source);
+        let doc = Document::from((MarkdownParser::DOCUMENT, source));
         assert_eq!(doc.blocks.len(), 2);
         assert_eq!(
             doc.blocks[0].block,
@@ -391,7 +433,7 @@ mod tests {
         assert_eq!(doc.blocks[1].source, "---\n");
 
         let with_sink = "[^1]: note\n\n---\n";
-        let sink_doc = MarkdownParser::parse_document(with_sink);
+        let sink_doc = Document::from((MarkdownParser::DOCUMENT, with_sink));
         assert_eq!(sink_doc.blocks.len(), 1);
         assert_eq!(sink_doc.blocks[0].block, Block::ThematicBreak);
         assert_eq!(sink_doc.blocks[0].source, "---\n");

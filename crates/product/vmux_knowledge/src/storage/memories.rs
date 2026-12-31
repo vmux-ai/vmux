@@ -103,8 +103,14 @@ pub(super) struct ExternalMemories {
 impl From<(PathBuf, &KnowledgeEnvConfig)> for ExternalMemories {
     fn from((destination, env): (PathBuf, &KnowledgeEnvConfig)) -> Self {
         let paths = vmux_profile::Paths::current();
-        let claude = paths.agent_config_directory(env.claude_config_dir.clone(), ".claude");
-        let codex = paths.agent_config_directory(env.codex_home.clone(), ".codex");
+        let claude = vmux_profile::AgentConfigDirectory::from((
+            &paths,
+            env.claude_config_dir.clone(),
+            ".claude",
+        ))
+        .0;
+        let codex =
+            vmux_profile::AgentConfigDirectory::from((&paths, env.codex_home.clone(), ".codex")).0;
         Self {
             destination,
             claude_projects: claude.join("projects"),

@@ -154,8 +154,8 @@ pub struct FrontmatterMetadata {
     pub editable: bool,
 }
 
-impl FrontmatterMetadata {
-    pub fn parse(source: &str) -> Self {
+impl From<&str> for FrontmatterMetadata {
+    fn from(source: &str) -> Self {
         let Ok(bounds) = FrontmatterBounds::try_from(source) else {
             return Self::default();
         };

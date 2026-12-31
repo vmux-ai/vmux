@@ -17,8 +17,8 @@ use vmux_contract::layout::surface::{Browser, StackSurface};
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::space::SpaceSelectorProjects;
 use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
-use vmux_git::RepoInfoCache;
 use vmux_git::worktree::RepoInfo;
+use vmux_git::{RepoInfoCache, RepoInfoLeaseReleased, RepoInfoSnapshot};
 use vmux_i18n::{Locale, TranslationValue};
 use vmux_manifest::command::{
     ClaimedUrl, CommandBarContextSnapshot, CommandBarContribution, CommandBarContributionFilter,
@@ -275,21 +275,24 @@ fn prepare_launchers(
             last_projects.is_none_or(|projection| projection.0 != input.projected_rows);
         if !keyboard_target && synced && !changed && !projects_changed && !input.tab_changed {
             if let Some(cache) = repo_info.as_mut() {
-                cache.bypass_change_detection().store.release(entity);
+                let _ = RepoInfoLeaseReleased::from((
+                    &mut cache.bypass_change_detection().store,
+                    entity,
+                ));
             }
             continue;
         }
         let git_info = repo_info.as_mut().and_then(|cache| {
             let cache = cache.bypass_change_detection();
             if input.cwd.is_empty() {
-                cache.store.release(entity);
+                let _ = RepoInfoLeaseReleased::from((&mut cache.store, entity));
                 return None;
             }
             if keyboard_target {
                 RepoInfo::try_from((&mut cache.store, entity, Path::new(&input.cwd), true)).ok()
             } else {
-                cache.store.release(entity);
-                cache.store.snapshot(Path::new(&input.cwd))
+                let _ = RepoInfoLeaseReleased::from((&mut cache.store, entity));
+                RepoInfoSnapshot::from((&mut cache.store, Path::new(&input.cwd))).0
             }
         });
         let git_changed = last_git.is_none_or(|projection| projection.0 != git_info);
@@ -448,7 +451,7 @@ fn emit_launchers(
             let path = Path::new(&sync.cwd);
             let is_git_repo = git.is_some() || path.join(".git").exists();
             let workspace_name = git
-                .map(RepoInfo::main_worktree_name)
+                .map(String::from)
                 .or_else(|| {
                     path.file_name()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -468,7 +471,7 @@ fn emit_launchers(
             }
         };
         let directory = git
-            .map(|info| info.main_worktree_root().to_string_lossy().into_owned())
+            .map(|info| <&Path>::from(info).to_string_lossy().into_owned())
             .unwrap_or_else(|| payload.prompt_context.cwd.clone());
         let mut project_rows = rows_projection.0.clone();
         let selected = ProjectRow::for_directory(&project_rows, &directory)

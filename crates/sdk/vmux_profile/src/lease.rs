@@ -14,20 +14,20 @@ impl Drop for LockedFile {
     }
 }
 
-struct LeaseOwner(String);
+struct LeaseOwner;
 
-impl Default for LeaseOwner {
-    fn default() -> Self {
-        Self(format!("{BUILD_PROFILE}:{}", env!("VMUX_WORKTREE_ID")))
+impl From<LeaseOwner> for String {
+    fn from(LeaseOwner: LeaseOwner) -> Self {
+        format!("{BUILD_PROFILE}:{}", env!("VMUX_WORKTREE_ID"))
     }
 }
 
-struct ActiveBuild(String);
+struct ActiveBuild<'a>(&'a Path);
 
-impl TryFrom<&Path> for ActiveBuild {
+impl TryFrom<ActiveBuild<'_>> for String {
     type Error = io::Error;
 
-    fn try_from(data: &Path) -> io::Result<Self> {
+    fn try_from(ActiveBuild(data): ActiveBuild<'_>) -> io::Result<Self> {
         let owner = SharedLeaseOwner::try_from(data.join("runtime.lock").as_path())?.0;
         let (build, _) = owner.split_once(':').ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "Invalid Vmux runtime owner")
@@ -42,7 +42,7 @@ impl TryFrom<&Path> for ActiveBuild {
                 "Invalid Vmux build profile",
             ));
         }
-        Ok(Self(build.to_string()))
+        Ok(build.to_string())
     }
 }
 
@@ -57,7 +57,7 @@ impl TryFrom<DaemonLease> for DataLease {
 
     fn try_from(DaemonLease: DaemonLease) -> io::Result<Self> {
         let paths = Paths::current();
-        let owner = LeaseOwner::default().0;
+        let owner = String::from(LeaseOwner);
         let joined = JoinedLease::try_from((paths.shared_data().as_path(), owner.as_str()))?.0;
         let daemon_lock =
             ExclusiveLease::try_from(ServicePaths::current().daemon_lock().as_path())?.0;
@@ -78,14 +78,14 @@ impl DataLease {
 
     pub fn activate_runtime(&mut self) -> io::Result<()> {
         let paths = Paths::current();
-        let owner = LeaseOwner::default().0;
+        let owner = String::from(LeaseOwner);
         let lock = JoinedLease::try_from((paths.shared_data().as_path(), owner.as_str()))?.0;
         self.locks.push(LockedFile(lock));
         BrowserProfilePrepared::try_from(&paths).map(|_| ())
     }
 
     pub fn active_build(&self) -> io::Result<String> {
-        ActiveBuild::try_from(Paths::current().shared_data().as_path()).map(|build| build.0)
+        String::try_from(ActiveBuild(Paths::current().shared_data().as_path()))
     }
 }
 
@@ -176,7 +176,10 @@ mod tests {
                 .into_iter()
                 .map(|handle| handle.join().unwrap())
                 .collect();
-            assert_eq!(ActiveBuild::try_from(root.as_path()).unwrap().0, "local");
+            assert_eq!(
+                String::try_from(ActiveBuild(root.as_path())).unwrap(),
+                "local"
+            );
             drop(leases);
         }
     }
@@ -189,7 +192,7 @@ mod tests {
         writer.set_len(0).unwrap();
 
         let root = directory.path().to_path_buf();
-        let reader = thread::spawn(move || ActiveBuild::try_from(root.as_path()).map(|b| b.0));
+        let reader = thread::spawn(move || String::try_from(ActiveBuild(root.as_path())));
 
         thread::sleep(Duration::from_millis(25));
         io::Write::write_all(&mut writer, b"local:worktree-a").unwrap();

@@ -55,8 +55,15 @@ impl Command for SpawnBookmarkMenu {
             if item.kind != ResolvedMenuItemKind::Command {
                 continue;
             }
-            let mut entry =
-                world.spawn((Entry::new(&item.label, item.enabled), ChildOf(self.menu)));
+            let mut entry = world.spawn((
+                Entry {
+                    id: None,
+                    label: item.label.clone(),
+                    enabled: item.enabled,
+                    accelerator: None,
+                },
+                ChildOf(self.menu),
+            ));
             let uuid = self.payload.uuid.clone();
             if let Some(folder_uuid) = item.command_id.strip_prefix(MOVE_ENTRY_PREFIX) {
                 entry.insert(BookmarkMenuMessage(MoveRequest {
@@ -218,7 +225,7 @@ fn show(
     else {
         return;
     };
-    let menu = commands.spawn(ContextMenu::new(view_ptr)).id();
+    let menu = commands.spawn(ContextMenu::from(view_ptr)).id();
     commands.queue(SpawnBookmarkMenu {
         menu,
         items: plan.resolved.items,

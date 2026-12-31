@@ -185,9 +185,10 @@ fn open_choice(
                         OperationBundle::named("space.workspace_picker"),
                         OperationTarget::new(choice.tab),
                         picker,
-                        FolderPickSpec::default()
-                            .titled("Choose existing project")
-                            .in_directory(initial_dir),
+                        FolderPickSpec {
+                            title: Some("Choose existing project".into()),
+                            directory: Some(initial_dir),
+                        },
                     ));
                 }
             }

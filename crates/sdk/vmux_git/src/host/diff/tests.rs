@@ -63,11 +63,12 @@ impl BranchReads {
         };
         query.page_revision = Some(1);
         query.revision = 4;
-        let request = crate::event::RepositoryRequest::project(
-            "/repo".to_string(),
-            "repo".to_string(),
-            "feature".to_string(),
-        );
+        let request = crate::event::RepositoryRequest {
+            path: "/repo".to_string(),
+            label: "repo".to_string(),
+            branch: "feature".to_string(),
+            ..Default::default()
+        };
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::UiIpcPlugin,

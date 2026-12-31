@@ -221,7 +221,7 @@ fn start_requests(
         commands.spawn((
             GitJob { webview: entity },
             GitForegroundRead,
-            Repository::at(target.repo_root),
+            Repository::from(target.repo_root),
             job,
         ));
     }
@@ -297,7 +297,7 @@ fn start_pending_seek(
         commands.spawn((
             GitJob { webview: entity },
             GitForegroundRead,
-            Repository::at(query.target.repo_root.clone()),
+            Repository::from(query.target.repo_root.clone()),
             job,
         ));
     }

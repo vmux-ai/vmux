@@ -16,7 +16,7 @@ pub struct DaemonBinary(pub PathBuf);
 impl From<&Path> for DaemonBinary {
     fn from(exe: &Path) -> Self {
         let filename = exe.file_name().and_then(|name| name.to_str());
-        if filename == Some("vmux_service") || filename == Some(Product::service_name()) {
+        if filename == Some("vmux_service") || filename == Some(Product::SERVICE_NAME) {
             return Self(exe.to_path_buf());
         }
 
@@ -27,10 +27,10 @@ impl From<&Path> for DaemonBinary {
                     .join("Contents")
                     .join("Library")
                     .join("LoginItems")
-                    .join(Product::service_bundle())
+                    .join(Product::SERVICE_BUNDLE)
                     .join("Contents")
                     .join("MacOS")
-                    .join(Product::service_name()),
+                    .join(Product::SERVICE_NAME),
             );
         }
 

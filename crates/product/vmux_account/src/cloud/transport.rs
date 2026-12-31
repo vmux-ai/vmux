@@ -48,7 +48,7 @@ impl TryFrom<(&Server, String)> for LocalCertificate {
                 .is_ok_and(|host| host.is_loopback());
         if !local
             || !(matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
-                || vmux_profile::SessionEnvironment::is_test())
+                || vmux_profile::SessionEnvironment::from(()).test)
             || fingerprint.len() != 64
             || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
         {

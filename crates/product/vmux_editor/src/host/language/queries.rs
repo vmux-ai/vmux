@@ -448,7 +448,7 @@ fn wiki_completion(
         return;
     };
     if !edit.core.buffer.path.starts_with(&vault.root)
-        || !vmux_markdown::Parser::supports_path(&edit.core.buffer.path)
+        || vmux_markdown::Parser::try_from(&edit.core.buffer.path).is_err()
     {
         return;
     }

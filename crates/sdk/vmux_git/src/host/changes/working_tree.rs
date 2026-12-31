@@ -71,14 +71,14 @@ impl
                 .snapshot
                 .repository
                 .as_ref()
-                .map(|repository| Self::at(PathBuf::from(&repository.repo_root)))
+                .map(|repository| Self::from(PathBuf::from(&repository.repo_root)))
                 .ok_or(());
         }
         let file = files.get(entity).map_err(|_| ())?;
         if file.state.repo_root.is_empty() {
             return Err(());
         }
-        Ok(Self::at(PathBuf::from(&file.state.repo_root)))
+        Ok(Self::from(PathBuf::from(&file.state.repo_root)))
     }
 }
 
@@ -171,7 +171,7 @@ where
             GitJob {
                 webview: self.entity,
             },
-            Repository::at(root),
+            Repository::from(root),
             (self.build)(path),
         ));
     }
@@ -248,7 +248,7 @@ fn commit_request(
     };
     commands.spawn((
         GitJob { webview: entity },
-        Repository::at(path.clone()),
+        Repository::from(path.clone()),
         CommitJob {
             path,
             message: request.message.clone(),
@@ -280,7 +280,7 @@ fn fetch_request(
     };
     commands.spawn((
         GitJob { webview: entity },
-        Repository::at(path.clone()),
+        Repository::from(path.clone()),
         FetchJob { path },
     ));
 }

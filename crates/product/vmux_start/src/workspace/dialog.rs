@@ -115,9 +115,10 @@ fn select(
         OperationBundle::named("start.workspace_picker"),
         OperationTarget::new(webview),
         Picker { webview, revision },
-        FolderPickSpec::default()
-            .titled(translate("agent-project-choose"))
-            .in_directory(initial_dir),
+        FolderPickSpec {
+            title: Some(translate("agent-project-choose")),
+            directory: Some(initial_dir),
+        },
     ));
 }
 
@@ -197,11 +198,12 @@ fn folder_picked(
             revision: event.revision,
             path,
         },
-        MessageDialogSpec::new(
-            translate("space-initialize-git-question"),
-            translate("project-import-not-repository"),
-        )
-        .buttons(DialogButtons::YesNo),
+        MessageDialogSpec {
+            title: translate("space-initialize-git-question"),
+            description: translate("project-import-not-repository"),
+            buttons: DialogButtons::YesNo,
+            ..Default::default()
+        },
     ));
 }
 

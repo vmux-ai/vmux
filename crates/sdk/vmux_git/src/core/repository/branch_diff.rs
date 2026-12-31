@@ -93,7 +93,7 @@ impl BranchDiff<'_> {
         paths: &[Vec<u8>],
     ) -> Result<Vec<DiffLine>, GitError> {
         let source = DiffSource::try_from((self.0, reference, None, paths))?;
-        ReviewDiffWindow::try_from((&source, &Repository::at(self.0), 0, u32::MAX))
+        ReviewDiffWindow::try_from((&source, &Repository(self.0.to_path_buf()), 0, u32::MAX))
             .map(|window| window.lines)
     }
 }

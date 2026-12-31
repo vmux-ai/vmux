@@ -4,6 +4,7 @@ use bevy_tasks::IoTaskPool;
 use vmux_ecs::{
     AsyncIoTask, EntityTarget, JobWake, OperationBundle, OperationRetained, TaskError, TaskPoll,
 };
+use vmux_profile::mcp_credentials::{McpCredentialTransactionFuture, McpCredentialsLoaded};
 
 use super::super::{McpCatalogServer, auth};
 use super::{
@@ -151,8 +152,7 @@ fn lease(
         commands
             .entity(entity)
             .insert(CredentialLeaseTask(IoTaskPool::get().spawn(async move {
-                let result = access
-                    .transaction()
+                let result = McpCredentialTransactionFuture::from(&access)
                     .await
                     .map(|lease| CredentialLease { _lease: lease })
                     .map_err(|error| error.to_string());
@@ -263,11 +263,10 @@ fn poll_credentials(
         commands
             .entity(entity)
             .insert(CredentialReadTask(IoTaskPool::get().spawn(async move {
-                let result = request
-                    .storage
-                    .load(&request.id)
-                    .map(|value| value.map(super::SecretHandle))
-                    .map_err(|error| error.to_string());
+                let result =
+                    McpCredentialsLoaded::try_from((&request.storage, request.id.as_str()))
+                        .map(|loaded| loaded.0.map(super::SecretHandle))
+                        .map_err(|error| error.to_string());
                 if let Some(waker) = task_waker {
                     waker.wake();
                 }

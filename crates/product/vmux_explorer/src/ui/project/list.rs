@@ -195,7 +195,7 @@ fn ProjectItem(entry: ProjectEntry, view: ManagerView) -> Element {
     rsx! {
         article { class,
             div { class: "flex min-w-0 flex-1 items-center gap-3",
-                IdentityOrb { seed: entry.identity_seed().to_string(), alt: entry.name.clone(), class: "size-6 shrink-0".to_string() }
+                IdentityOrb { seed: <&str>::from(&entry).to_string(), alt: entry.name.clone(), class: "size-6 shrink-0".to_string() }
                 a { href: url.clone(), class: "min-w-0 flex-1 hover:text-primary",
                     onclick: move |event: MouseEvent| { event.prevent_default(); PageNavigation::click(url.clone(), &event); },
                     div { class: "truncate text-sm font-medium text-foreground", "{entry.name}" }

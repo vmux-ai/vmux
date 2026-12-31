@@ -1,6 +1,9 @@
 use super::*;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-use crate::mcp_credentials::{McpCredentialStorage, McpOauthCredentials};
+use crate::mcp_credentials::{
+    McpCredentialStorage, McpCredentialsLoaded, McpCredentialsRemoved, McpCredentialsStored,
+    McpOauthCredentials,
+};
 use crate::safe_storage::cipher::{SafeStorageCipher, UnwrappedVaultKey, WrappedVaultKey};
 use crate::safe_storage::file::{ProtectedFileBytes, ProtectedFileRemoved};
 use std::fs;
@@ -335,21 +338,35 @@ fn cloned_mcp_storage_reuses_authorization_without_sharing_accounts() {
     let fixture = Fixture::new(Some(NativeRoot::payload(59)));
     let profile = crate::Profile::named("personal");
     let paths = crate::Paths::at(profile.clone(), fixture.directory.path().to_path_buf());
-    let storage = McpCredentialStorage::with_context(profile, paths, fixture.context.clone());
+    let storage = McpCredentialStorage::from((profile, paths, fixture.context.clone()));
     let credentials = McpOauthCredentials {
         access_token: "fixture-secret".into(),
         ..McpOauthCredentials::default()
     };
-    storage.store("first", &credentials).unwrap();
+    let _ = McpCredentialsStored::try_from((&storage, "first", &credentials)).unwrap();
     let cloned = storage.clone();
     drop(storage);
     assert_eq!(
-        cloned.load("first").unwrap().unwrap().access_token,
+        McpCredentialsLoaded::try_from((&cloned, "first"))
+            .unwrap()
+            .0
+            .unwrap()
+            .access_token,
         "fixture-secret"
     );
-    assert!(cloned.load("second").unwrap().is_none());
+    assert!(
+        McpCredentialsLoaded::try_from((&cloned, "second"))
+            .unwrap()
+            .0
+            .is_none()
+    );
     assert!(!format!("{cloned:?}").contains("fixture-secret"));
-    cloned.remove("first").unwrap();
-    assert!(cloned.load("first").unwrap().is_none());
+    let _ = McpCredentialsRemoved::try_from((&cloned, "first")).unwrap();
+    assert!(
+        McpCredentialsLoaded::try_from((&cloned, "first"))
+            .unwrap()
+            .0
+            .is_none()
+    );
     assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 1);
 }

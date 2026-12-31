@@ -18,6 +18,7 @@ use vmux_contract::event::{
     DiagSeverity, FileDiagnostic, FileDiagnostics, FileLspStatus, LspServerState,
 };
 use vmux_ecs::page::PageReady;
+use vmux_lsp::lint::LintDiagnostics as LspLintDiagnostics;
 use vmux_lsp::{DocumentBinding, Lookup, ServerBinding, lsp_types};
 use vmux_path::PathIdentity;
 
@@ -301,7 +302,13 @@ fn lint_on_open(
         let sink = LintDiagnosticsSender::clone(&outbox);
         let wake = wake.clone();
         thread::spawn(move || {
-            let diags = spec.run(&path, &program, &path_env);
+            let diags = LspLintDiagnostics::from((
+                &spec,
+                path.as_path(),
+                program.as_path(),
+                path_env.as_os_str(),
+            ))
+            .0;
             if sink.0.send((path, diags)).is_ok()
                 && let Some(wake) = wake.as_ref()
             {

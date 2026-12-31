@@ -51,10 +51,10 @@ pub(super) struct ServiceUnitSpec {
 impl From<(&str, &Path, &Path)> for ServiceUnitSpec {
     fn from((profile, binary, log_path): (&str, &Path, &Path)) -> Self {
         let description = match profile {
-            "release" => Product::service_name().to_string(),
-            other => format!("{} ({other})", Product::service_name()),
+            "release" => Product::SERVICE_NAME.to_string(),
+            other => format!("{} ({other})", Product::SERVICE_NAME),
         };
-        let base = Product::config_name();
+        let base = Product::CONFIG_NAME;
         let unit_name = match profile {
             "release" => format!("{base}-service.service"),
             "local" => format!("{base}-service-{GIT_HASH}.service"),
@@ -328,18 +328,18 @@ mod tests {
     fn unit_name_and_generation_match_profile_sections() {
         assert_eq!(
             ServiceUnitSpec::from(("release", Path::new("/"), Path::new("/"))).unit_name,
-            format!("{}-service.service", Product::config_name())
+            format!("{}-service.service", Product::CONFIG_NAME)
         );
         assert_eq!(
             ServiceUnitSpec::from(("dev", Path::new("/"), Path::new("/"))).unit_name,
-            format!("{}-service-dev.service", Product::config_name())
+            format!("{}-service-dev.service", Product::CONFIG_NAME)
         );
         let local_name = ServiceUnitSpec::from(("local", Path::new("/"), Path::new("/"))).unit_name;
-        assert!(local_name.starts_with(&format!("{}-service-", Product::config_name())));
+        assert!(local_name.starts_with(&format!("{}-service-", Product::CONFIG_NAME)));
         assert!(local_name.ends_with(".service"));
         assert_ne!(
             local_name,
-            format!("{}-service-local.service", Product::config_name())
+            format!("{}-service-local.service", Product::CONFIG_NAME)
         );
 
         let spec = ServiceUnitSpec::from((

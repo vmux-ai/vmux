@@ -173,7 +173,11 @@ fn closing_a_pending_replacement_preserves_the_existing_binding_and_other_pendin
             .world_mut()
             .spawn((
                 Server,
-                ServerKey::new("/one", "waiting"),
+                ServerKey {
+                    root: "/one".into(),
+                    command: "waiting".into(),
+                    ..Default::default()
+                },
                 ChildOf(harness.roots[0]),
             ))
             .id();
@@ -240,16 +244,19 @@ fn retained_alias_diagnostics_expire_when_a_competing_document_opens() {
             .entity_mut(document)
             .insert(DiagnosticPath("/physical/shared.rs".into()));
         let sender = harness.diagnostics(0);
-        sender.send(ReceivedDiagnostics {
-            path: "/physical/shared.rs".into(),
-            diagnostics: vec![lsp_types::Diagnostic {
-                message: "accepted".into(),
-                ..Default::default()
-            }],
-            version: Some(1),
-            server: None,
-            transport: None,
-        });
+        let _ = DiagnosticsSent::from((
+            &sender,
+            ReceivedDiagnostics {
+                path: "/physical/shared.rs".into(),
+                diagnostics: vec![lsp_types::Diagnostic {
+                    message: "accepted".into(),
+                    ..Default::default()
+                }],
+                version: Some(1),
+                server: None,
+                transport: None,
+            },
+        ));
         harness.app.update();
         assert_eq!(
             harness.app.world().get::<Diagnostics>(document).unwrap().0[0].message,
@@ -314,16 +321,19 @@ fn diagnostic_paths_prefer_exact_documents_and_retire_changed_or_ambiguous_alias
         .world_mut()
         .entity_mut(document)
         .insert(DiagnosticPath("/physical/shared.rs".into()));
-    sender.send(ReceivedDiagnostics {
-        path: "/physical/shared.rs".into(),
-        diagnostics: vec![lsp_types::Diagnostic {
-            message: "alternate".into(),
-            ..Default::default()
-        }],
-        version: Some(1),
-        server: None,
-        transport: None,
-    });
+    let _ = DiagnosticsSent::from((
+        &sender,
+        ReceivedDiagnostics {
+            path: "/physical/shared.rs".into(),
+            diagnostics: vec![lsp_types::Diagnostic {
+                message: "alternate".into(),
+                ..Default::default()
+            }],
+            version: Some(1),
+            server: None,
+            transport: None,
+        },
+    ));
     harness.app.update();
     assert_eq!(
         harness.app.world().get::<Diagnostics>(document).unwrap().0[0].message,
@@ -359,16 +369,19 @@ fn diagnostic_paths_prefer_exact_documents_and_retire_changed_or_ambiguous_alias
         .world_mut()
         .entity_mut(document)
         .insert(DiagnosticPath("/physical/shared.rs".into()));
-    sender.send(ReceivedDiagnostics {
-        path: "/physical/shared.rs".into(),
-        diagnostics: vec![lsp_types::Diagnostic {
-            message: "exact".into(),
-            ..Default::default()
-        }],
-        version: Some(1),
-        server: None,
-        transport: None,
-    });
+    let _ = DiagnosticsSent::from((
+        &sender,
+        ReceivedDiagnostics {
+            path: "/physical/shared.rs".into(),
+            diagnostics: vec![lsp_types::Diagnostic {
+                message: "exact".into(),
+                ..Default::default()
+            }],
+            version: Some(1),
+            server: None,
+            transport: None,
+        },
+    ));
     harness.app.update();
     assert_eq!(
         harness.app.world().get::<Diagnostics>(exact).unwrap().0[0].message,
@@ -402,16 +415,19 @@ fn diagnostic_paths_prefer_exact_documents_and_retire_changed_or_ambiguous_alias
         .world_mut()
         .entity_mut(alias)
         .insert(DiagnosticPath("/physical/shared.rs".into()));
-    sender.send(ReceivedDiagnostics {
-        path: "/physical/shared.rs".into(),
-        diagnostics: vec![lsp_types::Diagnostic {
-            message: "ambiguous".into(),
-            ..Default::default()
-        }],
-        version: Some(1),
-        server: None,
-        transport: None,
-    });
+    let _ = DiagnosticsSent::from((
+        &sender,
+        ReceivedDiagnostics {
+            path: "/physical/shared.rs".into(),
+            diagnostics: vec![lsp_types::Diagnostic {
+                message: "ambiguous".into(),
+                ..Default::default()
+            }],
+            version: Some(1),
+            server: None,
+            transport: None,
+        },
+    ));
     harness.app.update();
     assert!(harness.app.world().get::<Diagnostics>(document).is_none());
     assert!(harness.app.world().get::<Diagnostics>(alias).is_none());

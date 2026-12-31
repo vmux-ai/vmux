@@ -202,7 +202,8 @@ fn resolve_note(
         } else {
             LinkSyntax::Markdown
         };
-        let (note_name, anchor) = DocumentLink::split_target(target);
+        let parsed = DocumentLink::from(target.as_str());
+        let (note_name, anchor) = (parsed.note, parsed.anchor);
         let entity = lookup.and_then(|lookup| {
             ResolvedNoteEntity::from((
                 index,

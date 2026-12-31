@@ -67,27 +67,27 @@ fn project(
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    let entity = event.entity;
+    let (entity, text_changed, cursor_stale, dirty_changed) = (
+        event.entity,
+        event.outcome.text_changed,
+        event.cursor_changed,
+        event.outcome.dirty_changed,
+    );
     let Ok((mut edit, mut vp, mut diff_source)) = views.get_mut(entity) else {
         return;
     };
     if event.document != edit.core.revision.identity {
         return;
     }
-    let (text_changed, cursor_stale, dirty_changed) = (
-        event.outcome.text_changed,
-        event.cursor_changed,
-        event.outcome.dirty_changed,
-    );
     let mut fold_changed = false;
     let top_before = vp.top_row;
     if text_changed {
-        let line = BufferCoords::from((
-            &edit.core.buffer,
-            PrimarySelection::from(&*edit.core.carets).0.head,
-        ))
-        .0;
+        let head = PrimarySelection::from(&*edit.core.carets).0.head;
+        let line = BufferCoords::from((&edit.core.buffer, head)).0;
         let _ = HighlightInvalidated::from((&mut *edit.hl, line.saturating_sub(1)));
+        let regions = Vec::from(FoldIndent(&edit.core.buffer.rope));
+        let _ = FoldRegionsUpdated::from((&mut *edit.folds, regions));
+        let () = From::from(&mut edit);
     }
     if let Some(value) = event.outcome.yank.as_ref()
         && clipboard
@@ -96,11 +96,6 @@ fn project(
             .is_some_and(|h| h.0 && Clipboard::write_blocking(&value.text))
     {
         edit.core.registers.clipboard_shadow.clone_from(&value.text);
-    }
-    if text_changed {
-        let regions = Vec::from(FoldIndent(&edit.core.buffer.rope));
-        let _ = FoldRegionsUpdated::from((&mut *edit.folds, regions));
-        let () = From::from(&mut edit);
     }
     {
         let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
@@ -128,9 +123,10 @@ fn project(
     if text_changed || fold_changed || vp.top_row.abs_diff(top_before) > overscan / 2 {
         commands.trigger(ViewportRenderRequest::from(entity));
     }
+    let is_markdown = MarkdownParser::try_from(&edit.core.buffer.path).is_ok();
     if text_changed || cursor_stale || fold_changed {
         commands.trigger(CursorRenderRequest::from(entity));
-        if MarkdownParser::supports_path(&edit.core.buffer.path) {
+        if is_markdown {
             commands.entity(entity).remove::<NoteSent>();
         }
     }
@@ -145,20 +141,21 @@ fn project(
     if text_changed || dirty_changed {
         diff_source.content = edit.core.buffer.rope.to_string();
         diff_source.dirty = edit.core.revision.dirty;
-        let dirty = FileDirtyEvent {
-            dirty: edit.core.revision.dirty,
-        };
-        commands.trigger(FileUiStateWrite::from_event(entity, &dirty));
+        commands.trigger(FileUiStateWrite::from_event(
+            entity,
+            &FileDirtyEvent {
+                dirty: edit.core.revision.dirty,
+            },
+        ));
     }
     if text_changed {
-        edit.cache.parsed_note = MarkdownParser::supports_path(&edit.core.buffer.path)
+        edit.cache.parsed_note = is_markdown
             .then(|| ParsedNote::from((edit.core.buffer.rope.to_string().as_str(), edit.hl.dark)));
-        let markdown = edit.cache.parsed_note.is_some();
         let mut entity_commands = commands.entity(entity);
         entity_commands
             .insert(Dirty::<LspChangeElapsed>::new())
             .remove::<LintRan>();
-        if markdown {
+        if is_markdown {
             entity_commands
                 .remove::<NoteSent>()
                 .insert(Dirty::<OutlineRows>::new());

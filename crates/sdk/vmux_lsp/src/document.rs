@@ -143,7 +143,7 @@ fn cleanup(
             && connection.0 == Some(transport.identity)
             && let Some(uri) = Option::<String>::from(DocumentUri(&path.0))
         {
-            transport.did_close(&uri);
+            let _ = crate::WireNotificationSent::from((&**transport, uri.as_str()));
         }
         commands
             .entity(entity)
@@ -202,9 +202,20 @@ impl
                     return Err("document version exhausted");
                 };
                 if closed {
-                    transport.did_open(uri, &request.language, version, &request.text);
+                    let _ = crate::WireNotificationSent::from((
+                        &**transport,
+                        uri,
+                        request.language.as_str(),
+                        version,
+                        request.text.as_str(),
+                    ));
                 } else {
-                    transport.did_change(uri, version, &request.text);
+                    let _ = crate::WireNotificationSent::from((
+                        &**transport,
+                        uri,
+                        version,
+                        request.text.as_str(),
+                    ));
                 }
                 document.version = version;
                 commands.entity(entity).remove::<Closed>().insert(Contents {
@@ -249,7 +260,13 @@ impl
             &mut Vec<(Entity, PathBuf, Entity, i32, String, String)>,
         ),
     ) -> Self {
-        transport.did_open(uri, &request.language, 1, &request.text);
+        let _ = crate::WireNotificationSent::from((
+            &**transport,
+            uri,
+            request.language.as_str(),
+            1,
+            request.text.as_str(),
+        ));
         let entity = commands
             .spawn((
                 Name::new(request.path.to_string_lossy().into_owned()),
@@ -276,25 +293,18 @@ impl
 
 type PendingUpdate = (Entity, i32, Option<(String, String)>);
 
-struct PendingDocuments(Option<PendingUpdate>);
+struct PendingDocumentUpdate<'a>(
+    &'a mut [(Entity, PathBuf, Entity, i32, String, String)],
+    &'a OpenDocument,
+    &'a Transport,
+    &'a str,
+);
 
-impl
-    TryFrom<(
-        &mut [(Entity, PathBuf, Entity, i32, String, String)],
-        &OpenDocument,
-        &Transport,
-        &str,
-    )> for PendingDocuments
-{
+impl TryFrom<PendingDocumentUpdate<'_>> for Option<PendingUpdate> {
     type Error = &'static str;
 
     fn try_from(
-        (pending, request, transport, uri): (
-            &mut [(Entity, PathBuf, Entity, i32, String, String)],
-            &OpenDocument,
-            &Transport,
-            &str,
-        ),
+        PendingDocumentUpdate(pending, request, transport, uri): PendingDocumentUpdate<'_>,
     ) -> Result<Self, &'static str> {
         for (server, candidate, entity, version, language, text) in pending.iter_mut() {
             if *server != request.server || *candidate != request.path {
@@ -308,14 +318,19 @@ impl
                 let Some(next) = version.checked_add(1) else {
                     return Err("document version exhausted");
                 };
-                transport.did_change(uri, next, &request.text);
+                let _ = crate::WireNotificationSent::from((
+                    &**transport,
+                    uri,
+                    next,
+                    request.text.as_str(),
+                ));
                 *version = next;
                 text.clone_from(&request.text);
                 updated = Some((language.clone(), text.clone()));
             }
-            return Ok(Self(Some((*entity, *version, updated))));
+            return Ok(Some((*entity, *version, updated)));
         }
-        Ok(Self(None))
+        Ok(None)
     }
 }
 
@@ -360,13 +375,13 @@ fn open(
                 ));
             continue;
         };
-        let target = match PendingDocuments::try_from((
+        let target = match Option::<PendingUpdate>::try_from(PendingDocumentUpdate(
             pending.as_mut_slice(),
             request,
             transport,
             uri.as_str(),
         )) {
-            Ok(PendingDocuments(Some((entity, version, updated)))) => {
+            Ok(Some((entity, version, updated))) => {
                 if let Some((language, text)) = updated {
                     commands
                         .entity(entity)
@@ -374,7 +389,7 @@ fn open(
                 }
                 Some((entity, version))
             }
-            Ok(PendingDocuments(None)) => match ExistingOpenDocument::try_from((
+            Ok(None) => match ExistingOpenDocument::try_from((
                 &mut documents,
                 &mut commands,
                 request,
@@ -415,7 +430,7 @@ fn open(
         };
         let mut owner = commands.entity(owner);
         if binding.is_none_or(|binding| binding.0 != document) {
-            owner.insert(DocumentBinding::new(document));
+            owner.insert(DocumentBinding(document));
         }
         owner
             .remove::<(OpenDocument, DocumentFailure)>()
@@ -478,7 +493,12 @@ fn change(
                 .insert(DocumentFailure("document version exhausted".into()));
             continue;
         };
-        transport.did_change(&uri, version, &request.text);
+        let _ = crate::WireNotificationSent::from((
+            &**transport,
+            uri.as_str(),
+            version,
+            request.text.as_str(),
+        ));
         document.version = version;
         if let Some(mut contents) = contents {
             contents.text.clone_from(&request.text);

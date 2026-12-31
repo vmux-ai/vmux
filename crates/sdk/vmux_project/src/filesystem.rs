@@ -112,10 +112,12 @@ struct AliasTask {
 
 pub struct FileStore<'a>(pub &'a Path);
 
-impl FileStore<'_> {
-    pub fn read(&self) -> Result<Snapshot, Error> {
+impl TryFrom<FileStore<'_>> for Snapshot {
+    type Error = Error;
+
+    fn try_from(store: FileStore<'_>) -> Result<Self, Self::Error> {
         let stored: StoredSnapshot =
-            match ProjectStoreFile::try_from(self.0.join(".projects.ron").as_path()) {
+            match ProjectStoreFile::try_from(store.0.join(".projects.ron").as_path()) {
                 Ok(source) => ron::from_str(&source.0)
                     .map_err(|error| Error::Unavailable(error.to_string()))?,
                 Err(error) if error.kind() == ErrorKind::NotFound => StoredSnapshot::default(),
@@ -126,14 +128,14 @@ impl FileStore<'_> {
                 "unsupported project store version".to_string(),
             ));
         }
-        let mut snapshot = Snapshot {
+        let mut snapshot = Self {
             projects: stored.projects,
             hidden: stored.hidden,
             archived: stored.archived,
         };
         if stored.version == 0 {
             let archive: LegacyArchive =
-                match ProjectStoreFile::try_from(self.0.join(".archive.ron").as_path()) {
+                match ProjectStoreFile::try_from(store.0.join(".archive.ron").as_path()) {
                     Ok(source) => ron::from_str(&source.0)
                         .map_err(|error| Error::Unavailable(error.to_string()))?,
                     Err(error) if error.kind() == ErrorKind::NotFound => LegacyArchive::default(),
@@ -143,8 +145,14 @@ impl FileStore<'_> {
         }
         Ok(snapshot)
     }
+}
 
-    pub fn write(&self, request: WriteTaskRequest) -> Result<BTreeSet<String>, Error> {
+pub struct WrittenStore(pub BTreeSet<String>);
+
+impl TryFrom<(FileStore<'_>, WriteTaskRequest)> for WrittenStore {
+    type Error = Error;
+
+    fn try_from((store, request): (FileStore<'_>, WriteTaskRequest)) -> Result<Self, Self::Error> {
         let snapshot = request.snapshot;
         let hidden = snapshot.hidden.clone();
         let stored = StoredSnapshot {
@@ -155,9 +163,9 @@ impl FileStore<'_> {
         };
         let source =
             ser::to_string(&stored).map_err(|error| Error::Unavailable(error.to_string()))?;
-        vmux_path::AtomicFile::write(self.0.join(".projects.ron"), source.as_bytes())
+        vmux_path::AtomicFile::write(store.0.join(".projects.ron"), source.as_bytes())
             .map_err(|error| Error::Unavailable(error.to_string()))?;
-        Ok(hidden)
+        Ok(Self(hidden))
     }
 }
 
@@ -204,7 +212,7 @@ fn start_reads(
         let root = directory.0.clone();
         let waker = wake.as_deref().map(|wake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore(&root).read();
+            let result = Snapshot::try_from(FileStore(&root));
             if let Some(wake) = waker {
                 wake.wake();
             }
@@ -265,7 +273,7 @@ fn start_writes(
         };
         let waker = wake.as_deref().map(|wake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore(&root).write(payload);
+            let result = WrittenStore::try_from((FileStore(&root), payload)).map(|w| w.0);
             if let Some(wake) = waker {
                 wake.wake();
             }

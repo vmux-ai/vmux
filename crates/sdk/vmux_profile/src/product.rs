@@ -15,32 +15,11 @@ impl Product {
     pub const CAMERA: bool = matches!(env!("VMUX_HOST_CAMERA").as_bytes(), b"true");
     pub const MICROPHONE: bool = matches!(env!("VMUX_HOST_MICROPHONE").as_bytes(), b"true");
     pub const SCREEN: bool = matches!(env!("VMUX_HOST_SCREEN").as_bytes(), b"true");
-
-    pub const fn name() -> &'static str {
-        env!("VMUX_HOST_NAME")
-    }
-
-    pub const fn tray_icon() -> &'static [u8] {
-        include_bytes!(env!("VMUX_HOST_TRAY_ICON"))
-    }
-
-    pub const fn config_name() -> &'static str {
-        env!("VMUX_HOST_CONFIG_NAME")
-    }
-
-    pub const fn service_name() -> &'static str {
-        env!("VMUX_HOST_SERVICE_NAME")
-    }
-
-    pub const fn service_id() -> &'static str {
-        env!("VMUX_HOST_SERVICE_ID")
-    }
-
-    pub const fn service_bundle() -> &'static str {
-        env!("VMUX_HOST_SERVICE_BUNDLE")
-    }
-
-    pub const fn agent_plist() -> &'static str {
-        env!("VMUX_HOST_AGENT_PLIST")
-    }
+    pub const NAME: &'static str = env!("VMUX_HOST_NAME");
+    pub const TRAY_ICON: &'static [u8] = include_bytes!(env!("VMUX_HOST_TRAY_ICON"));
+    pub const CONFIG_NAME: &'static str = env!("VMUX_HOST_CONFIG_NAME");
+    pub const SERVICE_NAME: &'static str = env!("VMUX_HOST_SERVICE_NAME");
+    pub const SERVICE_ID: &'static str = env!("VMUX_HOST_SERVICE_ID");
+    pub const SERVICE_BUNDLE: &'static str = env!("VMUX_HOST_SERVICE_BUNDLE");
+    pub const AGENT_PLIST: &'static str = env!("VMUX_HOST_AGENT_PLIST");
 }

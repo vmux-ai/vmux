@@ -149,19 +149,23 @@ pub(crate) struct McpOutput(pub(crate) Value);
 
 impl McpInput {
     const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+}
 
-    pub(crate) fn read(reader: &mut impl BufRead) -> io::Result<Option<Self>> {
+pub(crate) struct ReadMcpInput(pub(crate) Option<McpInput>);
+
+impl TryFrom<&mut dyn BufRead> for ReadMcpInput {
+    type Error = io::Error;
+
+    fn try_from(mut reader: &mut dyn BufRead) -> Result<Self, Self::Error> {
         let mut line = String::new();
         loop {
             line.clear();
-            let read = reader
-                .by_ref()
-                .take(Self::MAX_MESSAGE_BYTES as u64 + 1)
+            let read = Read::take(&mut reader, McpInput::MAX_MESSAGE_BYTES as u64 + 1)
                 .read_line(&mut line)?;
             if read == 0 {
-                return Ok(None);
+                return Ok(Self(None));
             }
-            if line.len() > Self::MAX_MESSAGE_BYTES {
+            if line.len() > McpInput::MAX_MESSAGE_BYTES {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "MCP message exceeds size limit",
@@ -173,7 +177,7 @@ impl McpInput {
             }
             let value = serde_json::from_str(trimmed)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            return Ok(Some(Self(value)));
+            return Ok(Self(Some(McpInput(value))));
         }
     }
 }

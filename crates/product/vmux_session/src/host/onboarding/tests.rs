@@ -745,7 +745,7 @@ fn agent_selection_starts_once_without_task_or_project_input() {
     let mut app = App::new();
     app.add_plugins(OnboardingPlugin);
     app.world_mut().spawn(ProjectsRoot(
-        ProjectsDirectory::ensure_at(directory.path().to_path_buf()).unwrap(),
+        ProjectsDirectory::try_from(directory.path().to_path_buf()).unwrap(),
     ));
     app.update();
     let stack = app

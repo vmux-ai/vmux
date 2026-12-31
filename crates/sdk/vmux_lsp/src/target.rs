@@ -11,10 +11,10 @@ pub struct Asset {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlatformTarget(&'static str);
+pub struct PlatformTarget(pub &'static str);
 
-impl PlatformTarget {
-    pub fn current() -> Self {
+impl Default for PlatformTarget {
+    fn default() -> Self {
         Self(match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "darwin_arm64",
             ("macos", "x86_64") => "darwin_x64",
@@ -25,19 +25,23 @@ impl PlatformTarget {
             _ => "unsupported",
         })
     }
+}
 
-    pub fn as_str(self) -> &'static str {
-        self.0
-    }
+pub struct SelectedAsset<'a>(pub &'a Asset);
 
-    pub fn select(self, assets: &[Asset]) -> Option<&Asset> {
-        if let Some(asset) = assets.iter().find(|asset| asset.target == self.0) {
-            return Some(asset);
+impl<'a> TryFrom<(PlatformTarget, &'a [Asset])> for SelectedAsset<'a> {
+    type Error = ();
+
+    fn try_from((target, assets): (PlatformTarget, &'a [Asset])) -> Result<Self, Self::Error> {
+        if let Some(asset) = assets.iter().find(|asset| asset.target == target.0) {
+            return Ok(Self(asset));
         }
-        if self.0 == "linux_x64_gnu" {
-            return assets.iter().find(|asset| asset.target == "linux_x64_musl");
+        if target.0 == "linux_x64_gnu"
+            && let Some(asset) = assets.iter().find(|asset| asset.target == "linux_x64_musl")
+        {
+            return Ok(Self(asset));
         }
-        None
+        Err(())
     }
 }
 
@@ -58,7 +62,7 @@ mod tests {
 
     #[test]
     fn host_target_is_known_on_this_machine() {
-        assert_ne!(PlatformTarget::current().as_str(), "unsupported");
+        assert_ne!(PlatformTarget::default().0, "unsupported");
     }
 
     #[test]
@@ -68,9 +72,10 @@ mod tests {
             Asset::sample("linux_x64_gnu"),
         ];
         assert_eq!(
-            PlatformTarget("darwin_arm64")
-                .select(&assets)
+            SelectedAsset::try_from((PlatformTarget("darwin_arm64"), assets.as_slice()))
+                .ok()
                 .unwrap()
+                .0
                 .target,
             "darwin_arm64"
         );
@@ -83,9 +88,10 @@ mod tests {
             Asset::sample("darwin_arm64"),
         ];
         assert_eq!(
-            PlatformTarget("linux_x64_gnu")
-                .select(&assets)
+            SelectedAsset::try_from((PlatformTarget("linux_x64_gnu"), assets.as_slice()))
+                .ok()
                 .unwrap()
+                .0
                 .target,
             "linux_x64_musl"
         );
@@ -94,6 +100,8 @@ mod tests {
     #[test]
     fn no_match_is_none() {
         let assets = vec![Asset::sample("win_x64")];
-        assert!(PlatformTarget("darwin_arm64").select(&assets).is_none());
+        assert!(
+            SelectedAsset::try_from((PlatformTarget("darwin_arm64"), assets.as_slice())).is_err()
+        );
     }
 }

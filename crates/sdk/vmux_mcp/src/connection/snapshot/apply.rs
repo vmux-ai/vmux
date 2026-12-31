@@ -18,6 +18,7 @@ use super::{
 };
 use crate::mcp_config::ConfigScope;
 use crate::{McpResolveOutcome, PendingMcpResolve};
+use vmux_profile::mcp_credentials::McpTokenExpiringSoon;
 use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
 
@@ -113,7 +114,7 @@ fn drain(
             && result.0.as_ref().is_ok_and(|secret| {
                 secret.as_ref().is_some_and(|secret| {
                     CatalogResourceAuthorized::from((&rule, secret.0.resource.as_str())).0
-                        && (!secret.0.expires_soon()
+                        && (!McpTokenExpiringSoon::from(&secret.0).0
                             || secret
                                 .0
                                 .refresh_token

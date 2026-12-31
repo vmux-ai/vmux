@@ -124,7 +124,7 @@ fn sync(
         commands.spawn((
             GitJob { webview: entity },
             GitForegroundRead,
-            Repository::at(repo_root),
+            Repository::from(repo_root),
             BranchFilesJob {
                 reference: controller.selected_branch.clone(),
                 generation,

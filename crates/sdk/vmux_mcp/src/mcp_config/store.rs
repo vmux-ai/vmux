@@ -34,7 +34,7 @@ impl TryFrom<&McpConfigStore> for ConfigFile {
             .map_err(|error| error.to_string())?;
         let path = store.config_dir.join("mcp.ron");
         match LocalFs(&path).read_to_string() {
-            Ok(source) => ConfigFile::parse(&source).map_err(|error| error.to_string()),
+            Ok(source) => ConfigFile::try_from(source.as_str()).map_err(|error| error.to_string()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(ConfigFile::default()),
             Err(error) => Err(error.to_string()),
         }

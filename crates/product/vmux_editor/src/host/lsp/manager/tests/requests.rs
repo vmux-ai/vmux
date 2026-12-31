@@ -313,7 +313,7 @@ fn offered_edits_keep_their_origin_until_the_action_is_picked() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.view)
-                    .insert(DocumentBinding::new(document));
+                    .insert(DocumentBinding(document));
             }
             3 => {
                 fixture.app.world_mut().entity_mut(fixture.server).despawn();

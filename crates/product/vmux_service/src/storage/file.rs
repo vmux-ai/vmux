@@ -86,7 +86,7 @@ pub(crate) struct PersistedRemoteExposure(pub(crate) Option<bool>);
 
 impl From<()> for PersistedRemoteExposure {
     fn from((): ()) -> Self {
-        let path = crate::RemotePaths::current().state();
+        let path = crate::RemotePaths::default().state;
         Self(
             RemoteFileText::try_from(path.as_path())
                 .ok()
@@ -101,7 +101,7 @@ impl TryFrom<Option<bool>> for RemoteExposureUpdated {
     type Error = io::Error;
 
     fn try_from(enabled: Option<bool>) -> io::Result<Self> {
-        let path = crate::RemotePaths::current().state();
+        let path = crate::RemotePaths::default().state;
         match enabled {
             Some(enabled) => {
                 let bytes = if enabled {

@@ -281,7 +281,9 @@ fn cached(
         if let Some(bytes) = bytes
             && str::from_utf8(bytes)
                 .ok()
-                .and_then(|text| crate::catalog::PackageCatalog(text).parse().ok())
+                .and_then(|text| {
+                    Vec::<Package>::try_from(crate::catalog::PackageCatalog(text)).ok()
+                })
                 .is_some()
         {
             commands
@@ -418,7 +420,9 @@ fn decoded(
         if let Some(bytes) = bytes
             && str::from_utf8(bytes)
                 .ok()
-                .and_then(|text| crate::catalog::PackageCatalog(text).parse().ok())
+                .and_then(|text| {
+                    Vec::<Package>::try_from(crate::catalog::PackageCatalog(text)).ok()
+                })
                 .is_some()
         {
             commands.entity(entity).insert((
@@ -473,7 +477,7 @@ fn publish(
             let Ok(text) = str::from_utf8(bytes) else {
                 continue;
             };
-            let Ok(loaded) = crate::catalog::PackageCatalog(text).parse() else {
+            let Ok(loaded) = Vec::<Package>::try_from(crate::catalog::PackageCatalog(text)) else {
                 continue;
             };
             let mut existing = HashMap::new();

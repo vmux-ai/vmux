@@ -68,10 +68,10 @@ fn complete_list(
                 println!(
                     "{} · {} · {} · {} · {}",
                     server.id,
-                    server.spec.transport_label(),
+                    <&'static str>::from(&server.spec),
                     status,
-                    server.source.label(),
-                    server.spec.target_summary()
+                    <&'static str>::from(server.source),
+                    String::from(&server.spec)
                 );
             }
         }
@@ -141,15 +141,20 @@ fn complete_auth(
     mut commands: Commands,
 ) {
     for (entity, auth, servers) in &requests {
-        let outcome = crate::OauthFlow::for_profile(auth.profile.clone(), auth.paths.clone())
+        let outcome = crate::OauthFlow::try_from((auth.profile.clone(), auth.paths.clone()))
             .and_then(|flow| {
-                flow.authorize_resolved(&servers.0, &auth.id, |authorize_url| {
-                    println!("Open to authenticate {}: {authorize_url}", auth.id);
-                    let _ = OpenedExternalUrl::try_from(authorize_url);
-                    Ok(())
-                })
+                crate::mcp_oauth::OauthAuthorized::try_from((
+                    &flow,
+                    servers.0.as_slice(),
+                    auth.id.as_str(),
+                    |authorize_url: &str| {
+                        println!("Open to authenticate {}: {authorize_url}", auth.id);
+                        let _ = OpenedExternalUrl::try_from(authorize_url);
+                        Ok(())
+                    },
+                ))
             })
-            .map(|()| {
+            .map(|_| {
                 println!("authenticated MCP server {}", auth.id);
                 0
             })
@@ -178,8 +183,7 @@ fn complete_doctor(
     mut commands: Commands,
 ) {
     for (entity, doctor, result, servers) in &requests {
-        let oauth =
-            crate::OauthFlow::for_profile(doctor.profile.clone(), doctor.paths.clone()).ok();
+        let oauth = crate::OauthFlow::try_from((doctor.profile.clone(), doctor.paths.clone())).ok();
         let report = crate::Doctor::from((
             doctor.home.as_path(),
             servers.0.as_slice(),
@@ -243,7 +247,7 @@ fn complete_sync(
                     return Ok(0);
                 }
                 if let Some(parent) = target_path.parent() {
-                    crate::storage::LocalFs::create_dir_all(parent)
+                    <()>::try_from(crate::storage::LocalFs(parent))
                         .map_err(|error| error.to_string())?;
                 }
                 vmux_path::AtomicFile::write(&target_path, rendered.as_bytes())

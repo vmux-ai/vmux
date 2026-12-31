@@ -14,23 +14,32 @@ pub struct MockHttpRequests {
     shared: Arc<(Mutex<VecDeque<String>>, Condvar)>,
 }
 
-impl MockHttpRequests {
-    pub(crate) fn push(&self, request: String) {
-        let (lock, ready) = &*self.shared;
+struct PushedMockHttpRequest;
+
+impl From<(&MockHttpRequests, String)> for PushedMockHttpRequest {
+    fn from((requests, request): (&MockHttpRequests, String)) -> Self {
+        let (lock, ready) = &*requests.shared;
         lock.lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push_back(request);
         ready.notify_one();
+        Self
     }
+}
 
-    pub fn recv_timeout(&self, timeout: Duration) -> Result<String, &'static str> {
+pub struct ReceivedMockHttpRequest(pub String);
+
+impl TryFrom<(&MockHttpRequests, Duration)> for ReceivedMockHttpRequest {
+    type Error = &'static str;
+
+    fn try_from((requests, timeout): (&MockHttpRequests, Duration)) -> Result<Self, Self::Error> {
         let clock = Clock::real();
         let deadline = clock.deadline(timeout);
-        let (lock, ready) = &*self.shared;
+        let (lock, ready) = &*requests.shared;
         let mut queue = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         loop {
             if let Some(request) = queue.pop_front() {
-                return Ok(request);
+                return Ok(Self(request));
             }
             let remaining = deadline.saturating_duration_since(clock.now());
             if remaining.is_zero() {
@@ -139,7 +148,7 @@ impl From<MockHttpWorker> for MockHttpWorkerGuard {
                     .set_write_timeout(Some(Duration::from_secs(2)))
                     .expect("configure mock HTTP write timeout");
                 let request = MockHttpRequest::from(&mut stream).0;
-                worker.requests.push(request);
+                let _ = PushedMockHttpRequest::from((&worker.requests, request));
                 let _ = stream.write_all(reply.as_bytes());
             }
         });
@@ -161,13 +170,13 @@ impl Drop for MockHttpWorkerGuard {
 
 pub struct MockHttpServer {
     _worker: MockHttpWorkerGuard,
-    base_url: String,
-    url: String,
-    requests: MockHttpRequests,
+    pub base_url: String,
+    pub url: String,
+    pub requests: MockHttpRequests,
 }
 
-impl MockHttpServer {
-    pub fn new(path: &str, replies: Vec<String>) -> Self {
+impl From<(&str, Vec<String>)> for MockHttpServer {
+    fn from((path, replies): (&str, Vec<String>)) -> Self {
         let MockHttpListener { listener, addr } = MockHttpListener::default();
         let base_url = format!("http://{addr}");
         let url = if path.starts_with('/') {
@@ -191,20 +200,12 @@ impl MockHttpServer {
             requests,
         }
     }
+}
 
-    pub fn base_url(&self) -> &str {
-        &self.base_url
-    }
+pub struct MockHttpReply(pub String);
 
-    pub fn url(&self) -> &str {
-        &self.url
-    }
-
-    pub fn requests(&self) -> &MockHttpRequests {
-        &self.requests
-    }
-
-    pub fn reply(status: u16, body: &str, headers: &[(&str, &str)]) -> String {
+impl From<(u16, &str, &[(&str, &str)])> for MockHttpReply {
+    fn from((status, body, headers): (u16, &str, &[(&str, &str)])) -> Self {
         let mut response = format!(
             "HTTP/1.1 {status} fixture\r\nContent-Length: {}\r\nConnection: close\r\n",
             body.len()
@@ -217,7 +218,7 @@ impl MockHttpServer {
         }
         response.push_str("\r\n");
         response.push_str(body);
-        response
+        Self(response)
     }
 }
 
@@ -230,14 +231,14 @@ mod tests {
 
     #[test]
     fn mock_http_server_serves_reply_and_shuts_down_cleanly_with_unconsumed_replies() {
-        let server = MockHttpServer::new(
+        let server = MockHttpServer::from((
             "/health",
             vec![
-                MockHttpServer::reply(200, "ok", &[("X-Test", "1")]),
-                MockHttpServer::reply(200, "unused", &[]),
+                MockHttpReply::from((200, "ok", [("X-Test", "1")].as_slice())).0,
+                MockHttpReply::from((200, "unused", [].as_slice())).0,
             ],
-        );
-        let addr = server.base_url().strip_prefix("http://").unwrap();
+        ));
+        let addr = server.base_url.strip_prefix("http://").unwrap();
         let mut stream = TcpStream::connect(addr).unwrap();
         stream
             .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
@@ -246,10 +247,10 @@ mod tests {
         stream.read_to_string(&mut response).unwrap();
         assert!(response.starts_with("HTTP/1.1 200 fixture\r\n"));
         assert!(response.ends_with("\r\n\r\nok"));
-        let received = server
-            .requests()
-            .recv_timeout(Duration::from_secs(1))
-            .unwrap();
+        let received =
+            ReceivedMockHttpRequest::try_from((&server.requests, Duration::from_secs(1)))
+                .unwrap()
+                .0;
         assert!(received.starts_with("GET /health HTTP/1.1\r\n"));
     }
 }

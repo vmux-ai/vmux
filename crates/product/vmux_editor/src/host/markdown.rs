@@ -81,15 +81,17 @@ impl TryFrom<FrontmatterPropertyPatch<'_>> for String {
             KnowledgePropertyKind::Link => PropertyKind::Link,
             KnowledgePropertyKind::Tags => PropertyKind::Tags,
         };
-        vmux_markdown::FrontmatterEditor::from(text)
-            .apply(&vmux_markdown::FrontmatterEdit {
+        String::try_from(vmux_markdown::FrontmatterEditor(
+            text,
+            &vmux_markdown::FrontmatterEdit {
                 original_key: &edit.original_key,
                 key: &edit.key,
                 kind,
                 values: &edit.values,
                 remove: edit.remove,
-            })
-            .map_err(|error| error.to_string())
+            },
+        ))
+        .map_err(|error| error.to_string())
     }
 }
 
@@ -102,7 +104,7 @@ impl ParsedNote {
 
 impl From<(&str, bool)> for ParsedNote {
     fn from((text, dark): (&str, bool)) -> Self {
-        let document = MarkdownParser::parse_document(text);
+        let document = vmux_markdown::Document::from((MarkdownParser::DOCUMENT, text));
         let metadata = MarkdownMetadata::from(document.frontmatter);
         let mut blocks = Vec::with_capacity(document.blocks.len());
         for positioned in document.blocks {
@@ -342,10 +344,10 @@ mod tests {
 
     #[test]
     fn markdown_paths() {
-        assert!(MarkdownParser::supports_path(Path::new("a.md")));
-        assert!(MarkdownParser::supports_path(Path::new("A.MARKDOWN")));
-        assert!(MarkdownParser::supports_path(Path::new("a.mdx")));
-        assert!(!MarkdownParser::supports_path(Path::new("a.rs")));
+        assert!(MarkdownParser::try_from(Path::new("a.md")).is_ok());
+        assert!(MarkdownParser::try_from(Path::new("A.MARKDOWN")).is_ok());
+        assert!(MarkdownParser::try_from(Path::new("a.mdx")).is_ok());
+        assert!(MarkdownParser::try_from(Path::new("a.rs")).is_err());
     }
 
     #[test]

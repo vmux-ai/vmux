@@ -222,9 +222,10 @@ fn pick(
             webview: event.page,
             pane_id: event.payload.pane_id,
         },
-        FolderPickSpec::default()
-            .titled(translate("agent-project-choose"))
-            .in_directory(initial),
+        FolderPickSpec {
+            title: Some(translate("agent-project-choose")),
+            directory: Some(initial),
+        },
     ));
 }
 

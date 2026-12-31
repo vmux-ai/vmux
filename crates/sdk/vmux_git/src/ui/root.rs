@@ -25,7 +25,7 @@ pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
     use_ui_state::<AnnotationUiState>();
     use_ui_state::<PageLocationUiState>();
     use_ui_state::<PageAddressUiState>();
-    let state = PageState::use_state();
+    let state = PageState::from(());
     use_context_provider(|| state);
     let snapshot = state.snapshot;
     let controller = state.controller;

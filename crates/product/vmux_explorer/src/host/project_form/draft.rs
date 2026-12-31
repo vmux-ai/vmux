@@ -37,7 +37,7 @@ fn open_form(
     let Ok(page) = pages.get(webview) else {
         return;
     };
-    if !ProjectRoute(&page.url).is_page() {
+    if <&str>::try_from(ProjectRoute(&page.url)).is_err() {
         return;
     }
     let url = page.url.clone();

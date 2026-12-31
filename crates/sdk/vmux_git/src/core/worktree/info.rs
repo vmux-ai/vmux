@@ -102,31 +102,36 @@ pub struct RepoInfo {
     pub(crate) identity: PathBuf,
 }
 
-impl RepoInfo {
-    pub fn main_worktree_root(&self) -> &Path {
-        if !self.main_worktree_root.as_os_str().is_empty() {
-            return &self.main_worktree_root;
+impl<'a> From<&'a RepoInfo> for &'a Path {
+    fn from(info: &'a RepoInfo) -> Self {
+        if !info.main_worktree_root.as_os_str().is_empty() {
+            return &info.main_worktree_root;
         }
-        if self
+        if info
             .common_dir
             .file_name()
             .is_some_and(|name| name == ".git")
         {
-            return self.common_dir.parent().unwrap_or(&self.repo_root);
+            return info.common_dir.parent().unwrap_or(&info.repo_root);
         }
-        &self.repo_root
+        &info.repo_root
     }
+}
 
-    pub fn main_worktree_name(&self) -> String {
-        let named = self
-            .main_worktree_root()
+impl From<&RepoInfo> for String {
+    fn from(info: &RepoInfo) -> Self {
+        let named = <&Path>::from(info)
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .filter(|name| !name.is_empty());
-        named.unwrap_or_else(|| self.name.clone())
+        named.unwrap_or_else(|| info.name.clone())
     }
+}
 
-    pub fn name_at(dir: &Path) -> String {
+pub struct RepoName(pub String);
+
+impl From<&Path> for RepoName {
+    fn from(dir: &Path) -> Self {
         if let Ok(output) =
             CommandOutput::try_from((dir, ["remote", "get-url", "origin"].as_slice()))
             && let (remote, _, true) = CommandText::from(output).0
@@ -138,12 +143,14 @@ impl RepoInfo {
                 .map(|segment| segment.trim_end_matches(".git"))
                 .filter(|name| !name.is_empty())
         {
-            return name.to_string();
+            return Self(name.to_string());
         }
-        dir.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| dir.to_string_lossy().into_owned())
+        Self(
+            dir.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| dir.to_string_lossy().into_owned()),
+        )
     }
 }
 
@@ -165,16 +172,18 @@ pub struct RepoLabel {
     pub branch: String,
 }
 
-impl RepoLabel {
-    pub fn read(dir: &Path) -> Option<Self> {
-        let git_dir = GitDirPath::from(dir).0?;
+impl TryFrom<&Path> for RepoLabel {
+    type Error = ();
+
+    fn try_from(dir: &Path) -> Result<Self, Self::Error> {
+        let git_dir = GitDirPath::from(dir).0.ok_or(())?;
         let common = CommonDirPath::from(git_dir.as_path()).0;
         let project = common
             .parent()
             .and_then(Path::file_name)
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        Some(Self {
+        Ok(Self {
             project,
             branch: HeadBranchName::from(git_dir.as_path())
                 .0

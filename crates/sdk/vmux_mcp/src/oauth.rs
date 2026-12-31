@@ -15,11 +15,14 @@ use vmux_http::client::{
     Client, ClientConfig, ClientRequest, ClientResponse as Response, RedirectPolicy,
 };
 use vmux_http::{HeaderName, HeaderValue, Method};
-use vmux_profile::mcp_credentials::McpOauthCredentials;
+use vmux_profile::mcp_credentials::{McpOauthCredentials, McpResourceAuthorized, McpTokenExpiry};
 
 #[cfg(test)]
 pub(crate) use super::oauth_callback::OauthCallbackTarget;
-pub(crate) use super::oauth_callback::{CancelledWait, OauthCallback, OauthCallbackPoller};
+pub(crate) use super::oauth_callback::{
+    CancelledWait, CancelledWaitDone, OauthCallback, OauthCallbackCode, OauthCallbackPoll,
+    OauthCallbackPoller,
+};
 
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
@@ -152,7 +155,7 @@ impl From<(&OauthClient, &McpOauthCredentials, &str)> for OauthResourceAuthorize
     fn from(
         (client, credentials, resource_url): (&OauthClient, &McpOauthCredentials, &str),
     ) -> Self {
-        if credentials.authorizes(resource_url) {
+        if McpResourceAuthorized::from((credentials, resource_url)).0 {
             return Self(true);
         }
         #[cfg(test)]
@@ -443,7 +446,7 @@ impl TryFrom<(&OauthClient, McpOauthCredentials)> for RefreshedOauthCredentials 
         if token.refresh_token.is_some() {
             credentials.refresh_token = token.refresh_token;
         }
-        credentials.expires_at = McpOauthCredentials::expires_at(token.expires_in);
+        credentials.expires_at = McpTokenExpiry::from(token.expires_in).0;
         if let Some(scope) = token.scope {
             credentials.scope = scope;
         }
@@ -607,7 +610,7 @@ mod tests {
 
     #[test]
     fn oauth_callback_handles_delayed_write_and_ignores_favicon() {
-        let callback = OauthCallbackPoller::bind().unwrap();
+        let callback = OauthCallback::try_from(()).unwrap();
         let port = callback.listener.local_addr().unwrap().port();
         let client = thread::spawn(move || {
             let mut probe = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -624,9 +627,9 @@ mod tests {
                 )
                 .unwrap();
         });
-        let code = OauthCallbackPoller::from(callback)
-            .wait("expected")
-            .unwrap();
+        let code = OauthCallbackCode::try_from((OauthCallbackPoller::from(callback), "expected"))
+            .unwrap()
+            .0;
         client.join().unwrap();
         assert_eq!(code, "auth123");
     }

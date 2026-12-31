@@ -7,7 +7,11 @@ use serde_json::{Value, json};
 use url::Url;
 use vmux_http::client::{Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue, Method};
-use vmux_profile::mcp_credentials::McpOauthCredentials;
+use vmux_profile::mcp_credentials::{
+    McpCredentialRead, McpCredentialRefresh, McpCredentialWrite, McpCredentialsLoaded,
+    McpCredentialsStored, McpOauthCredentials, McpResourceAuthorized, McpTokenExpiringSoon,
+    McpTokenExpiry,
+};
 use vmux_profile::{McpCredentials, Paths};
 
 use crate::mcp_config::ServerSpec;
@@ -90,12 +94,12 @@ impl TryFrom<&ConnectorAuth> for LoadedConnectorEndpoint {
 
     fn try_from(auth: &ConnectorAuth) -> Result<Self, Self::Error> {
         let paths = Paths::current();
-        let (servers, _) = McpConfigLoader {
-            config_dir: paths.config(),
-            profile_dir: paths.profile(),
-            cwd: None,
-        }
-        .resolve_servers()?;
+        let crate::proxy::ResolvedConfigServers(servers, _) =
+            crate::proxy::ResolvedConfigServers::try_from(&McpConfigLoader {
+                config_dir: paths.config(),
+                profile_dir: paths.profile(),
+                cwd: None,
+            })?;
         let server = servers
             .into_iter()
             .find(|candidate| candidate.id == auth.id && candidate.enabled)
@@ -106,13 +110,11 @@ impl TryFrom<&ConnectorAuth> for LoadedConnectorEndpoint {
                 return Err("Connector requires an HTTP endpoint".to_string());
             }
         };
-        let oauth = auth
-            .credentials
-            .storage
-            .load(&auth.id)
+        let oauth = McpCredentialsLoaded::try_from((&auth.credentials.storage, auth.id.as_str()))
             .map_err(|error| error.to_string())?
+            .0
             .ok_or_else(|| format!("Sign in to {} in Connectors", auth.id))?;
-        if !oauth.authorizes(&url) {
+        if !McpResourceAuthorized::from((&oauth, url.as_str())).0 {
             return Err("Connector credentials do not authorize this endpoint".to_string());
         }
         Ok(Self { url, oauth })
@@ -128,50 +130,53 @@ impl TryFrom<&ConnectorAuth> for ResolvedConnectorAuth {
     type Error = String;
 
     fn try_from(auth: &ConnectorAuth) -> Result<Self, Self::Error> {
-        let loaded = auth
-            .credentials
-            .access
-            .read(|| LoadedConnectorEndpoint::try_from(auth))
-            .map_err(|error| error.to_string())?;
+        let loaded = McpCredentialRead::try_from((&auth.credentials.access, || {
+            LoadedConnectorEndpoint::try_from(auth)
+        }))
+        .map_err(|error| error.to_string())?
+        .0;
         let url = loaded.url;
         let current = loaded.oauth;
-        let token = if !current.expires_soon() && !current.access_token.is_empty() {
+        let token = if !McpTokenExpiringSoon::from(&current).0 && !current.access_token.is_empty() {
             current.access_token
         } else {
-            auth.credentials
-                .access
-                .refresh(|| {
-                    let latest = auth
-                        .credentials
-                        .access
-                        .read(|| LoadedConnectorEndpoint::try_from(auth))
-                        .map_err(|error| error.to_string())?
-                        .oauth;
-                    if !latest.expires_soon() && !latest.access_token.is_empty() {
-                        return Ok(latest.access_token);
-                    }
-                    let prior = latest.clone();
-                    let refresh = ConnectorOauthRefresh {
-                        id: auth.id.clone(),
-                        client: auth.client.clone(),
-                    };
-                    let refreshed = RefreshedConnectorOauth::try_from((&refresh, latest))?.0;
-                    auth.credentials
-                        .access
-                        .write(|| -> Result<String, String> {
-                            let stored = LoadedConnectorEndpoint::try_from(auth)?.oauth;
-                            if stored != prior && !stored.access_token.is_empty() {
-                                return Ok(stored.access_token);
-                            }
-                            auth.credentials
-                                .storage
-                                .store(&auth.id, &refreshed)
-                                .map_err(|error| error.to_string())?;
-                            Ok(refreshed.access_token)
-                        })
-                        .map_err(|error| error.to_string())
-                })
+            McpCredentialRefresh::try_from((&auth.credentials.access, || {
+                let latest = McpCredentialRead::try_from((&auth.credentials.access, || {
+                    LoadedConnectorEndpoint::try_from(auth)
+                }))
                 .map_err(|error| error.to_string())?
+                .0
+                .oauth;
+                if !McpTokenExpiringSoon::from(&latest).0 && !latest.access_token.is_empty() {
+                    return Ok(latest.access_token);
+                }
+                let prior = latest.clone();
+                let refresh = ConnectorOauthRefresh {
+                    id: auth.id.clone(),
+                    client: auth.client.clone(),
+                };
+                let refreshed = RefreshedConnectorOauth::try_from((&refresh, latest))?.0;
+                McpCredentialWrite::try_from((
+                    &auth.credentials.access,
+                    || -> Result<String, String> {
+                        let stored = LoadedConnectorEndpoint::try_from(auth)?.oauth;
+                        if stored != prior && !stored.access_token.is_empty() {
+                            return Ok(stored.access_token);
+                        }
+                        let _ = McpCredentialsStored::try_from((
+                            &auth.credentials.storage,
+                            auth.id.as_str(),
+                            &refreshed,
+                        ))
+                        .map_err(|error| error.to_string())?;
+                        Ok(refreshed.access_token)
+                    },
+                ))
+                .map(|written| written.0)
+                .map_err(|error| error.to_string())
+            }))
+            .map_err(|error| error.to_string())?
+            .0
         };
         Ok(Self { url, token })
     }
@@ -229,7 +234,7 @@ impl TryFrom<(&ConnectorOauthRefresh, McpOauthCredentials)> for RefreshedConnect
             return Err("OAuth server returned an empty token".to_string());
         }
         oauth.access_token = token.access_token;
-        oauth.expires_at = McpOauthCredentials::expires_at(token.expires_in);
+        oauth.expires_at = McpTokenExpiry::from(token.expires_in).0;
         if let Some(refresh) = token.refresh_token {
             oauth.refresh_token = Some(refresh);
         }

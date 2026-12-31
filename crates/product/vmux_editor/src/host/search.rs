@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -16,7 +16,9 @@ use vmux_ecs::{
     JobWake, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskPoll,
     UiEvent, UiIpcEventPlugin, UiPageReady, UiStateWrite,
 };
-use vmux_project::search::{ContentSearch, ContentSearchConfig};
+use vmux_project::search::{
+    ContentSearch, ContentSearchConfig, ContentSearchFile, ContentSearchStream,
+};
 
 use crate::FileView;
 use crate::edit::search::TranslatedPattern;
@@ -144,10 +146,11 @@ impl
     ) -> Self {
         let newly_visited = RefCell::new(Vec::new());
         let (mut files, mut collected, mut has_more) = (Vec::new(), 0usize, false);
-        let root = scanner.root().to_path_buf();
-        let _ = scanner.stream_with_reader(
-            &walk_cancel,
-            |path| {
+        let root = scanner.root.clone();
+        let _ = ContentSearchStream::from((
+            &scanner,
+            walk_cancel.as_ref(),
+            |path: &Path| {
                 if external_cancel.load(Ordering::Relaxed)
                     || walk_cancel.load(Ordering::Relaxed)
                     || scanned_paths.contains(path)
@@ -162,7 +165,7 @@ impl
                 newly_visited.borrow_mut().push(path.to_path_buf());
                 text
             },
-            |file| {
+            |file: ContentSearchFile| {
                 if collected >= page_matches && !files.is_empty() {
                     has_more = true;
                     newly_visited.borrow_mut().pop_if(|path| path == &file.path);
@@ -185,7 +188,7 @@ impl
                     capped: file.capped,
                 });
             },
-        );
+        ));
         scanned_paths.extend(newly_visited.into_inner());
         Self {
             operation,
@@ -215,7 +218,7 @@ impl From<(&SearchQueryKey, usize, &mut Option<ContentSearch>)> for CompiledSear
             ..ContentSearchConfig::default()
         };
         let pattern = translated.as_deref().unwrap_or(&key.query);
-        *out = ContentSearch::compile(key.root.clone(), pattern, config).ok();
+        *out = ContentSearch::try_from((key.root.clone(), pattern, config)).ok();
         Self
     }
 }

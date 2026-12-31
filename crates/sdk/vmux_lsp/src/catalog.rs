@@ -32,10 +32,12 @@ pub struct CatalogReady;
 
 pub(crate) struct PackageCatalog<'a>(pub(crate) &'a str);
 
-impl PackageCatalog<'_> {
-    pub(crate) fn parse(self) -> Result<Vec<Package>, String> {
+impl TryFrom<PackageCatalog<'_>> for Vec<Package> {
+    type Error = String;
+
+    fn try_from(catalog: PackageCatalog<'_>) -> Result<Self, Self::Error> {
         let entries: Vec<Value> =
-            serde_json::from_str(self.0).map_err(|error| error.to_string())?;
+            serde_json::from_str(catalog.0).map_err(|error| error.to_string())?;
         let mut packages = Vec::with_capacity(entries.len());
         for entry in &entries {
             if let Ok(package) = Package::try_from(PackageEntry(entry)) {
@@ -210,7 +212,7 @@ mod tests {
 
     #[test]
     fn parses_three_packages() {
-        let packages = PackageCatalog(Package::SAMPLE).parse().unwrap();
+        let packages = Vec::<Package>::try_from(PackageCatalog(Package::SAMPLE)).unwrap();
         assert_eq!(packages.len(), 3);
         let ra = packages
             .iter()
@@ -233,7 +235,7 @@ mod tests {
 
     #[test]
     fn npm_and_pypi_have_no_github_assets() {
-        let packages = PackageCatalog(Package::SAMPLE).parse().unwrap();
+        let packages = Vec::<Package>::try_from(PackageCatalog(Package::SAMPLE)).unwrap();
         let ts = packages
             .iter()
             .find(|package| package.name.as_ref() == "typescript-language-server")

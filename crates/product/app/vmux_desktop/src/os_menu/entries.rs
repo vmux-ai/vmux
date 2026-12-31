@@ -34,7 +34,7 @@ struct CompactAppTitle(String);
 
 impl From<()> for CompactAppTitle {
     fn from((): ()) -> Self {
-        let product = vmux_profile::Product::name();
+        let product = vmux_profile::Product::NAME;
         let title = match env!("VMUX_BUILD_PROFILE") {
             "release" => product.to_string(),
             "dev" => format!("{product} Dev"),
@@ -151,10 +151,12 @@ impl Command for SpawnLeafEntry {
                 let Some(spec) = self.commands.get(&id) else {
                     return;
                 };
-                let mut entry = Entry::new(&spec.label, true).with_id(&spec.id);
-                if let Some(accelerator) = &spec.accelerator {
-                    entry = entry.with_accelerator(accelerator);
-                }
+                let entry = Entry {
+                    id: Some(spec.id.clone()),
+                    label: spec.label.clone(),
+                    enabled: true,
+                    accelerator: spec.accelerator.clone(),
+                };
                 world.spawn((entry, CommandMenuEntry(spec.entity), ChildOf(self.parent)));
             }
             MenuBarLeaf::Predefined(kind) => {
@@ -174,14 +176,17 @@ impl Command for SpawnLeafEntry {
                     "menu-close-product",
                     &[(
                         "product",
-                        TranslationValue::String(vmux_profile::Product::name()),
+                        TranslationValue::String(vmux_profile::Product::NAME),
                     )],
                 );
                 world.spawn((
                     Name::new("Close Vmux menu item"),
-                    Entry::new(close_label, true)
-                        .with_id("app_quit")
-                        .with_accelerator("super+q"),
+                    Entry {
+                        id: Some("app_quit".into()),
+                        label: close_label,
+                        enabled: true,
+                        accelerator: Some("super+q".into()),
+                    },
                     HideWindowsMenuEntry,
                     ChildOf(self.parent),
                 ));
@@ -190,9 +195,12 @@ impl Command for SpawnLeafEntry {
                 #[cfg(feature = "tray")]
                 world.spawn((
                     Name::new("Quit Vmux menu item"),
-                    Entry::new(self.locale.translate("tray-quit"), true)
-                        .with_id("app_force_quit")
-                        .with_accelerator("alt+super+q"),
+                    Entry {
+                        id: Some("app_force_quit".into()),
+                        label: self.locale.translate("tray-quit"),
+                        enabled: true,
+                        accelerator: Some("alt+super+q".into()),
+                    },
                     QuitAppMenuEntry,
                     ChildOf(self.parent),
                 ));
@@ -286,7 +294,7 @@ impl Command for SpawnSectionItems {
                     }
                     let title =
                         SubmenuTitle::from((&self.locale, label_id.as_deref(), label.as_str())).0;
-                    let mut submenu = world.spawn((Submenu::new(title), ChildOf(self.parent)));
+                    let mut submenu = world.spawn((Submenu::from(title), ChildOf(self.parent)));
                     if let Some(message_id) = label_id {
                         submenu.insert(LocalizedSubmenu {
                             message_id,
@@ -380,7 +388,7 @@ fn setup(
             match section {
                 MenuBarSection::App { items } => {
                     let app_menu = commands
-                        .spawn((Submenu::new(CompactAppTitle::from(()).0), ChildOf(bar)))
+                        .spawn((Submenu::from(CompactAppTitle::from(()).0), ChildOf(bar)))
                         .id();
                     commands.queue(SpawnSectionItems {
                         parent: app_menu,
@@ -392,7 +400,19 @@ fn setup(
                 MenuBarSection::StandardEdit { label, label_id } => {
                     let title =
                         SubmenuTitle::from((&locale, label_id.as_deref(), label.as_str())).0;
-                    let mut edit = commands.spawn((Submenu::standard_edit(title), ChildOf(bar)));
+                    let mut edit = commands.spawn((
+                        Submenu::from(title),
+                        children![
+                            Predefined::Undo,
+                            Predefined::Redo,
+                            Separator,
+                            Predefined::Cut,
+                            Predefined::Copy,
+                            Predefined::Paste,
+                            Predefined::SelectAll,
+                        ],
+                        ChildOf(bar),
+                    ));
                     if let Some(message_id) = label_id {
                         edit.insert(LocalizedSubmenu {
                             message_id: message_id.clone(),
@@ -407,7 +427,7 @@ fn setup(
                 } => {
                     let title =
                         SubmenuTitle::from((&locale, label_id.as_deref(), label.as_str())).0;
-                    let mut submenu = commands.spawn((Submenu::new(title), ChildOf(bar)));
+                    let mut submenu = commands.spawn((Submenu::from(title), ChildOf(bar)));
                     if let Some(message_id) = label_id {
                         submenu.insert(LocalizedSubmenu {
                             message_id: message_id.clone(),
@@ -462,7 +482,7 @@ fn sync_locale(
         "menu-close-product",
         &[(
             "product",
-            TranslationValue::String(vmux_profile::Product::name()),
+            TranslationValue::String(vmux_profile::Product::NAME),
         )],
     );
     for mut entry in &mut close_entries {

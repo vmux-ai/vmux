@@ -60,8 +60,8 @@ impl From<(&Path, &[ResolvedServer], &[String], Option<&OauthFlow>)> for Doctor 
         }
         for server in servers {
             let mut notes = vec![
-                server.spec.transport_label().to_string(),
-                server.source.label().to_string(),
+                <&'static str>::from(&server.spec).to_string(),
+                <&'static str>::from(server.source).to_string(),
             ];
             if !server.trusted {
                 notes.push(format!(
@@ -73,9 +73,9 @@ impl From<(&Path, &[ResolvedServer], &[String], Option<&OauthFlow>)> for Doctor 
             } else {
                 notes.push("enabled".to_string());
             }
-            if let Some((url, _)) = server.spec.oauth_config() {
+            if let Ok(oauth_cfg) = crate::mcp_config::ServerOauthConfig::try_from(&server.spec) {
                 let status = oauth
-                    .map(|flow| OauthStatus::from((flow, server.id.as_str(), url)))
+                    .map(|flow| OauthStatus::from((flow, server.id.as_str(), oauth_cfg.url)))
                     .unwrap_or(OauthStatus::Unreadable);
                 notes.push(<&str>::from(status).to_string());
             }
@@ -232,7 +232,9 @@ impl TryFrom<(&Sync, Option<&str>, &[ResolvedServer])> for SyncRenderOutput {
         let active: Vec<&ResolvedServer> = servers
             .iter()
             .filter(|server| {
-                server.enabled && server.trusted && server.spec.matches_agent(agent_id)
+                server.enabled
+                    && server.trusted
+                    && crate::mcp_config::AgentMatch::from((&server.spec, agent_id)).0
             })
             .collect();
         match sync.agent {
@@ -448,7 +450,7 @@ impl TryFrom<(&VibeSyncRenderer, Option<&str>, &[&ResolvedServer])> for SyncRend
             } else {
                 entry.insert(
                     "transport".into(),
-                    toml::Value::String(server.spec.transport_label().into()),
+                    toml::Value::String(<&'static str>::from(&server.spec).into()),
                 );
                 match &server.spec {
                     ServerSpec::Stdio { command, args, .. } => {
@@ -600,7 +602,7 @@ mod tests {
         }];
         let profile = vmux_profile::Profile::named("test");
         let paths = vmux_profile::Paths::at(profile.clone(), dir.path().to_path_buf());
-        let oauth = OauthFlow::for_profile(profile, paths).unwrap();
+        let oauth = OauthFlow::try_from((profile, paths)).unwrap();
         let report = Doctor::from((dir.path(), servers.as_slice(), &[][..], Some(&oauth))).lines;
         assert_eq!(report.len(), 1);
         assert!(report[0].contains("untrusted"));

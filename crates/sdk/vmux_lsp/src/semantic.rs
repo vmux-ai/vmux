@@ -25,9 +25,13 @@ impl SemanticLegend {
         "operator",
         "lifetime",
     ];
+}
 
-    pub fn from_capabilities(capabilities: &lsp_types::ServerCapabilities) -> Option<Self> {
-        let provider = capabilities.semantic_tokens_provider.as_ref()?;
+impl TryFrom<&lsp_types::ServerCapabilities> for SemanticLegend {
+    type Error = ();
+
+    fn try_from(capabilities: &lsp_types::ServerCapabilities) -> Result<Self, Self::Error> {
+        let provider = capabilities.semantic_tokens_provider.as_ref().ok_or(())?;
         let legend = match provider {
             lsp_types::SemanticTokensServerCapabilities::SemanticTokensOptions(o) => &o.legend,
             lsp_types::SemanticTokensServerCapabilities::SemanticTokensRegistrationOptions(o) => {
@@ -39,7 +43,7 @@ impl SemanticLegend {
             .iter()
             .map(|t| SemanticKind::try_from(t.as_str()).ok())
             .collect();
-        Some(Self { kinds })
+        Ok(Self { kinds })
     }
 }
 

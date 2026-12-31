@@ -16,7 +16,7 @@ use crate::Instant;
 const COALESCE_WINDOW: Duration = Duration::from_millis(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum Slot {
+pub(crate) enum Slot {
     Deadline,
     Debounce,
     Retry,
@@ -25,42 +25,14 @@ enum Slot {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Key {
-    entity: Entity,
-    kind: TypeId,
-    slot: Slot,
+    pub(crate) entity: Entity,
+    pub(crate) kind: TypeId,
+    pub(crate) slot: Slot,
 }
 
-impl Key {
-    pub(crate) fn deadline<T: Send + Sync + 'static>(entity: Entity) -> Self {
-        Self {
-            entity,
-            kind: TypeId::of::<T>(),
-            slot: Slot::Deadline,
-        }
-    }
-
-    pub(crate) fn debounce<T: Send + Sync + 'static>(entity: Entity) -> Self {
-        Self {
-            entity,
-            kind: TypeId::of::<T>(),
-            slot: Slot::Debounce,
-        }
-    }
-
-    pub(crate) fn retry<T: Send + Sync + 'static>(entity: Entity) -> Self {
-        Self {
-            entity,
-            kind: TypeId::of::<T>(),
-            slot: Slot::Retry,
-        }
-    }
-
-    pub(crate) fn throttle<T: Send + Sync + 'static>(entity: Entity) -> Self {
-        Self {
-            entity,
-            kind: TypeId::of::<T>(),
-            slot: Slot::Throttle,
-        }
+impl From<(Entity, TypeId, Slot)> for Key {
+    fn from((entity, kind, slot): (Entity, TypeId, Slot)) -> Self {
+        Self { entity, kind, slot }
     }
 }
 

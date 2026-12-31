@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use vmux_lsp::client::ServerClient;
 use vmux_lsp::registry::ServerSpec;
 use vmux_lsp::server_request::ServerInputSender;
-use vmux_lsp::{DiagnosticsInbox, DiagnosticsSender};
+use vmux_lsp::{DiagnosticsChannel, DiagnosticsInbox, WireNotificationSent};
 
 struct Mock {
     _client: ServerClient,
@@ -18,19 +18,23 @@ impl Mock {
         let file = dir.join(name);
         fs::write(&file, "fn x() {}\n").unwrap();
 
-        let spec = ServerSpec::new(
-            env!("CARGO_BIN_EXE_vmux_mock_lsp").to_string(),
-            Vec::new(),
-            "rust".into(),
-            vec![".git".into()],
-        );
+        let spec = ServerSpec {
+            command: env!("CARGO_BIN_EXE_vmux_mock_lsp").to_string(),
+            language_id: "rust".into(),
+            root_markers: vec![".git".into()],
+            ..Default::default()
+        };
 
-        let (diagnostics, inbox) = DiagnosticsSender::channel();
-        let client = ServerClient::spawn(&spec, dir, diagnostics, ServerInputSender::default())
-            .expect("mock server spawns and initializes");
+        let DiagnosticsChannel {
+            sender: diagnostics,
+            inbox,
+        } = DiagnosticsChannel::default();
+        let client =
+            ServerClient::try_from((&spec, dir, diagnostics, ServerInputSender::default()))
+                .expect("mock server spawns and initializes");
 
         let uri = url::Url::from_file_path(&file).unwrap().to_string();
-        client.did_open(&uri, "rust", 1, "fn x() {}\n");
+        let _ = WireNotificationSent::from((&client, uri.as_str(), "rust", 1, "fn x() {}\n"));
 
         Self {
             _client: client,

@@ -13,7 +13,7 @@ use serde_json::Value;
 use vmux_ecs::channel::{ChannelReceived, ChannelSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
-use crate::wire::{ErrorCode, RequestId};
+use crate::wire::{ErrorCode, JsonRpcReply, RequestId};
 
 struct ServerRequestTimeout;
 
@@ -92,17 +92,18 @@ pub struct ServerLogInput {
 
 #[derive(Clone)]
 pub struct ReplyHandle {
-    id: RequestId,
-    outgoing: mpsc::SyncSender<Value>,
+    pub id: RequestId,
+    pub outgoing: mpsc::SyncSender<Value>,
 }
 
-impl ReplyHandle {
-    pub fn new(id: RequestId, outgoing: mpsc::SyncSender<Value>) -> Self {
-        Self { id, outgoing }
-    }
+pub struct ErrorReplySent;
 
-    pub fn err(&self, code: ErrorCode) {
-        let _ = self.outgoing.try_send(self.id.err(code));
+impl From<(&ReplyHandle, ErrorCode)> for ErrorReplySent {
+    fn from((reply, code): (&ReplyHandle, ErrorCode)) -> Self {
+        let _ = reply
+            .outgoing
+            .try_send(JsonRpcReply::from((&reply.id, code)).0);
+        Self
     }
 }
 
@@ -200,12 +201,12 @@ fn answer_server_requests(
                 .transport
                 .is_some_and(|identity| lookup.transport_current(server, identity))
         }) {
-            request.reply.err(ErrorCode::RequestCancelled);
+            let _ = ErrorReplySent::from((&request.reply, ErrorCode::RequestCancelled));
         } else {
             let _ = request
                 .reply
                 .outgoing
-                .try_send(request.reply.id.ok(reply.result.clone()));
+                .try_send(JsonRpcReply::from((&request.reply.id, reply.result.clone())).0);
         }
         commands.entity(entity).despawn();
         answered.insert(entity);
@@ -230,7 +231,7 @@ fn answer_server_requests(
                 continue;
             }
         }
-        request.reply.err(ErrorCode::RequestCancelled);
+        let _ = ErrorReplySent::from((&request.reply, ErrorCode::RequestCancelled));
         commands.entity(entity).despawn();
     }
 }
@@ -265,7 +266,10 @@ mod tests {
                 senders.single(world).unwrap().clone()
             };
             let (tx, outgoing) = mpsc::sync_channel(64);
-            let reply = ReplyHandle::new(RequestId::Number(1000), tx);
+            let reply = ReplyHandle {
+                id: RequestId::Number(1000),
+                outgoing: tx,
+            };
             inputs
                 .apply_edits
                 .send(ApplyEditInput {

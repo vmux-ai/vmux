@@ -65,7 +65,7 @@ struct CommitSelectionFixture {
 impl CommitSelectionFixture {
     fn new(panel: Panel, selected: Option<&str>) -> Self {
         let path = "/tmp/commit-selection";
-        let request = RepositoryRequest::at(path);
+        let request = RepositoryRequest::from(path);
         let mut app = App::new();
         app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
         let page = app
@@ -236,7 +236,7 @@ fn automatic_commit_lookup_requires_a_complete_object_id() {
 
 #[test]
 fn repository_operations_are_disabled_during_revalidation() {
-    let request = RepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::from("/tmp/repository");
     let mut app = App::new();
     app.add_plugins(ReconcilePlugin);
     let page = app

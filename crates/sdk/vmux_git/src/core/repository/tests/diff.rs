@@ -301,7 +301,7 @@ fn diff_window_uses_the_file_selected_before_its_first_visible_line() {
     test_repo::write(repo.path(), "lib.rs", "pub fn answer() -> u32 { 42 }\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
-    let repository = Repository::at(repo.path());
+    let repository = Repository(repo.path().to_path_buf());
     let source = DiffSource::try_from((ReviewWindow(repo.path()), "HEAD")).unwrap();
     let ReviewDiffWindow { lines: all, .. } =
         ReviewDiffWindow::try_from((&source, &repository, 0, u32::MAX)).unwrap();
@@ -617,7 +617,7 @@ fn current_branch_diff_expands_submodule_branch_changes() {
     test_repo::run(&checkout, &["add", "."]);
     test_repo::run(&checkout, &["commit", "-qm", "feature"]);
 
-    let repository = Repository::at(parent.path());
+    let repository = Repository(parent.path().to_path_buf());
     let branch_lines = RepositoryDiff(parent.path())
         .branch_lines("feature")
         .unwrap();

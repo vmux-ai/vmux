@@ -146,9 +146,10 @@ impl From<(&ContentSearch, &AtomicBool)> for ContentSearchResult {
     fn from((search, cancel): (&ContentSearch, &AtomicBool)) -> Self {
         let max_file_bytes = search.config.max_file_bytes;
         let mut files = Vec::new();
-        let (capped, canceled) = search.stream_with_reader(
+        let ContentSearchStream { capped, canceled } = ContentSearchStream::from((
+            search,
             cancel,
-            |path| {
+            |path: &Path| {
                 let bytes = vmux_path::BoundedFile::read_regular(path, max_file_bytes).ok()?;
                 let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
                 if bytes.get(..sniff_len).is_some_and(|head| head.contains(&0)) {
@@ -156,8 +157,8 @@ impl From<(&ContentSearch, &AtomicBool)> for ContentSearchResult {
                 }
                 String::from_utf8(bytes).ok()
             },
-            |file| files.push(file),
-        );
+            |file: ContentSearchFile| files.push(file),
+        ));
         Self {
             root: search.root.clone(),
             files,
@@ -168,7 +169,7 @@ impl From<(&ContentSearch, &AtomicBool)> for ContentSearchResult {
 }
 
 pub struct ContentSearch {
-    root: PathBuf,
+    pub root: PathBuf,
     pattern: Regex,
     config: ContentSearchConfig,
 }
@@ -221,36 +222,30 @@ impl TryFrom<(PathBuf, &str, ContentSearchConfig)> for ContentSearch {
     }
 }
 
-impl ContentSearch {
-    pub fn compile(
-        root: PathBuf,
-        query: &str,
-        config: ContentSearchConfig,
-    ) -> Result<Self, ContentSearchError> {
-        Self::try_from((root, query, config))
-    }
+pub struct ContentSearchStream {
+    pub capped: bool,
+    pub canceled: bool,
+}
 
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub fn stream_with_reader(
-        &self,
-        cancel: &AtomicBool,
-        mut read_text: impl FnMut(&Path) -> Option<String>,
-        mut on_file: impl FnMut(ContentSearchFile),
-    ) -> (bool, bool) {
+impl<R, F> From<(&ContentSearch, &AtomicBool, R, F)> for ContentSearchStream
+where
+    R: FnMut(&Path) -> Option<String>,
+    F: FnMut(ContentSearchFile),
+{
+    fn from(
+        (search, cancel, mut read_text, mut on_file): (&ContentSearch, &AtomicBool, R, F),
+    ) -> Self {
         let (mut found, mut scanned, mut capped, mut canceled) = (0usize, 0usize, false, false);
         let walk_config = FileWalkConfig {
             include_dirs: false,
-            max_filesize: self
+            max_filesize: search
                 .config
                 .walk
                 .max_filesize
-                .or(Some(self.config.max_file_bytes)),
-            ..self.config.walk
+                .or(Some(search.config.max_file_bytes)),
+            ..search.config.walk
         };
-        let mut builder = WalkBuilder::new(&self.root);
+        let mut builder = WalkBuilder::new(&search.root);
         builder
             .hidden(walk_config.hidden)
             .parents(walk_config.respect_gitignore)
@@ -266,7 +261,7 @@ impl ContentSearch {
                 canceled = true;
                 break;
             }
-            if found >= self.config.max_matches || scanned >= self.config.max_files_scanned {
+            if found >= search.config.max_matches || scanned >= search.config.max_files_scanned {
                 capped = true;
                 break;
             }
@@ -280,10 +275,11 @@ impl ContentSearch {
             let Some(text) = read_text(entry.path()) else {
                 continue;
             };
-            let budget = (self.config.max_matches - found).min(self.config.max_matches_per_file);
+            let budget =
+                (search.config.max_matches - found).min(search.config.max_matches_per_file);
             let Ok(file) = ContentSearchFile::try_from((
-                &self.pattern,
-                self.config.max_preview_chars,
+                &search.pattern,
+                search.config.max_preview_chars,
                 entry.path(),
                 text.as_str(),
                 budget,
@@ -298,6 +294,6 @@ impl ContentSearch {
             found += file.matches.len();
             on_file(file);
         }
-        (capped, canceled)
+        Self { capped, canceled }
     }
 }

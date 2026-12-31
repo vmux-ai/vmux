@@ -121,11 +121,15 @@ impl TryFrom<(&Path, &Path, &[u8])> for ProtectedFileWritten {
 
 pub(crate) struct McpBackendHandle(pub(crate) McpCredentialBackend);
 
-pub(crate) struct McpAccountLoaded(pub(crate) Option<McpOauthCredentials>);
+pub(crate) struct McpAccountLoadRequest<'a>(
+    pub(crate) &'a McpCredentialBackend,
+    pub(crate) &'a Paths,
+    pub(crate) &'a str,
+);
 
-pub(crate) struct McpAccountStored(pub(crate) ());
+pub(crate) struct McpAccountStored;
 
-pub(crate) struct McpAccountRemoved(pub(crate) ());
+pub(crate) struct McpAccountRemoved;
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 impl From<&Paths> for McpBackendHandle {
@@ -135,23 +139,21 @@ impl From<&Paths> for McpBackendHandle {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
-impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountLoaded {
+impl TryFrom<McpAccountLoadRequest<'_>> for Option<McpOauthCredentials> {
     type Error = McpCredentialStorageError;
 
     fn try_from(
-        (backend, _paths, account): (&McpCredentialBackend, &Paths, &str),
+        McpAccountLoadRequest(backend, _paths, account): McpAccountLoadRequest<'_>,
     ) -> Result<Self, Self::Error> {
         let file = ProtectedFile::from((
             backend,
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::from(account).0)),
         ));
         let Some(envelope) = ProtectedFileBytes::try_from(&file)?.0 else {
-            return Ok(Self(None));
+            return Ok(None);
         };
         let plaintext = OpenedMcp::try_from((backend, account, envelope.as_slice()))?.0;
-        McpOauthCredentials::try_from(plaintext.as_slice())
-            .map(Some)
-            .map(Self)
+        McpOauthCredentials::try_from(plaintext.as_slice()).map(Some)
     }
 }
 
@@ -165,12 +167,12 @@ impl TryFrom<(&McpCredentialBackend, &Paths, &str, &[u8])> for McpAccountStored 
         McpOauthCredentials::try_from(bytes)?;
         let file = ProtectedFile::from((
             backend,
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::from(account).0)),
         ));
         let envelope = SealedMcp::try_from((backend, account, bytes))?.0;
         ProtectedFileSaved::try_from((&file, envelope.as_slice()))
             .map_err(McpCredentialStorageError::from)?;
-        Ok(Self(()))
+        Ok(Self)
     }
 }
 
@@ -183,10 +185,10 @@ impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountRemoved {
     ) -> Result<Self, Self::Error> {
         let file = ProtectedFile::from((
             backend,
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::from(account).0)),
         ));
         ProtectedFileRemoved::try_from(&file).map_err(McpCredentialStorageError::from)?;
-        Ok(Self(()))
+        Ok(Self)
     }
 }
 

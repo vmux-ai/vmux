@@ -186,7 +186,7 @@ impl From<(&serde_json::Value, bool)> for ParsedHover {
 
 impl From<HoverMarkdown<'_>> for Vec<HoverBlock> {
     fn from(hover: HoverMarkdown<'_>) -> Self {
-        let document = vmux_markdown::Parser::parse_prose(hover.text);
+        let document = vmux_markdown::Document::from((vmux_markdown::Parser::PROSE, hover.text));
         let mut blocks = Vec::new();
         let mut prose = String::new();
         for positioned in document.blocks {
@@ -349,13 +349,14 @@ fn file_code_action_pick(
             .server(key)
             .and_then(|server| lookup.transport(server))
     {
-        let _response = client.request(
+        let _response = vmux_lsp::WireReply::from((
+            &client.handle,
             "workspace/executeCommand",
             serde_json::json!({
                 "command": command.command,
                 "arguments": command.arguments.unwrap_or_default(),
             }),
-        );
+        ));
     }
 }
 

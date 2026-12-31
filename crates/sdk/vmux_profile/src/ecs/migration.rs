@@ -106,7 +106,7 @@ fn seed_default(existing: Query<Entity, With<MigrationSpec>>, mut commands: Comm
     let home = vmux_path::UserHome::current()
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
-    let env = Environment::current();
+    let env = Environment::from(());
     commands.spawn((
         Name::new("Profile migration"),
         MigrationSpec {
@@ -199,7 +199,7 @@ fn admit_core_roots(
             commands.entity(root).insert(MigrationComplete);
             continue;
         }
-        let config = spec.home.join(Product::config_name());
+        let config = spec.home.join(Product::CONFIG_NAME);
         let spaces = spec.data.join("spaces");
         let recording = spec
             .data
@@ -242,7 +242,7 @@ fn expand_legacy_profiles(
             .entity(root)
             .remove::<MigratingCoreRoots>()
             .insert(MigratingLegacyProfiles);
-        let profiles_dir = spec.home.join(Product::config_name()).join("profiles");
+        let profiles_dir = spec.home.join(Product::CONFIG_NAME).join("profiles");
         let observed = match EntryObservation::try_from(profiles_dir.as_path()) {
             Ok(observation) => observation,
             Err(error) => {

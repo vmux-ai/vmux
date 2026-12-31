@@ -135,7 +135,7 @@ fn render(
     let Ok((_, file, edit, reveal, editing, presentation)) = notes.get(entity) else {
         return;
     };
-    if !MarkdownParser::supports_path(&file.path) {
+    if MarkdownParser::try_from(&file.path).is_err() {
         commands.entity(entity).insert(NoteSent);
         return;
     }

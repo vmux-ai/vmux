@@ -139,7 +139,7 @@ pub struct CommitDraftRequest {
 #[vmux_api::ui_event]
 pub struct CommitSubmitRequest;
 
-#[vmux_api::ui_event(Eq)]
+#[vmux_api::ui_event(Default, Eq)]
 pub struct RepositoryRequest {
     pub path: String,
     pub label: String,
@@ -148,30 +148,18 @@ pub struct RepositoryRequest {
     pub request_id: u64,
 }
 
-impl RepositoryRequest {
-    pub fn at(path: impl Into<String>) -> Self {
-        Self {
-            path: path.into(),
-            label: String::new(),
-            branch: String::new(),
-            commit: String::new(),
-            request_id: 0,
-        }
-    }
-
-    pub fn project(path: String, label: String, branch: String) -> Self {
+impl From<String> for RepositoryRequest {
+    fn from(path: String) -> Self {
         Self {
             path,
-            label,
-            branch,
-            commit: String::new(),
-            request_id: 0,
+            ..Self::default()
         }
     }
+}
 
-    pub fn with_commit(mut self, commit: Option<String>) -> Self {
-        self.commit = commit.unwrap_or_default();
-        self
+impl From<&str> for RepositoryRequest {
+    fn from(path: &str) -> Self {
+        Self::from(path.to_string())
     }
 }
 #[vmux_api::ui_event(Eq)]

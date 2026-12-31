@@ -190,16 +190,32 @@ mod tests {
         let bar = app.world_mut().spawn(MenuBar).id();
         let sub = app
             .world_mut()
-            .spawn((Submenu::new("File"), ChildOf(bar)))
+            .spawn((Submenu::from("File"), ChildOf(bar)))
             .id();
         let entry = app
             .world_mut()
-            .spawn((Entry::new("Save", true), ChildOf(sub)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Save".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(sub),
+            ))
             .id();
-        let context = app.world_mut().spawn(ContextMenu::new(null_mut())).id();
+        let context = app.world_mut().spawn(ContextMenu::from(null_mut())).id();
         let context_entry = app
             .world_mut()
-            .spawn((Entry::new("Inspect", true), ChildOf(context)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Inspect".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(context),
+            ))
             .id();
 
         app.update();
@@ -217,8 +233,8 @@ mod tests {
         assert!(app.world().get::<Transient>(context_entry).is_some());
 
         let sender = app.world().resource::<EventSender>().clone();
-        sender.send(bar_id);
-        sender.send(context_id);
+        let _ = sender.send(bar_id);
+        let _ = sender.send(context_id);
         app.update();
 
         assert!(app.world().get_entity(entry).is_ok());
@@ -231,22 +247,46 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MenuPlugin, NativeMenuPlugin));
 
-        let first_root = app.world_mut().spawn(ContextMenu::new(null_mut())).id();
+        let first_root = app.world_mut().spawn(ContextMenu::from(null_mut())).id();
         let first_selected = app
             .world_mut()
-            .spawn((Entry::new("Copy", true), ChildOf(first_root)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Copy".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(first_root),
+            ))
             .id();
         let first_sibling = app
             .world_mut()
-            .spawn((Entry::new("Paste", true), ChildOf(first_root)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Paste".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(first_root),
+            ))
             .id();
         let first_sub = app
             .world_mut()
-            .spawn((Submenu::new("More"), ChildOf(first_root)))
+            .spawn((Submenu::from("More"), ChildOf(first_root)))
             .id();
         let first_nested = app
             .world_mut()
-            .spawn((Entry::new("Nested", true), ChildOf(first_sub)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Nested".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(first_sub),
+            ))
             .id();
         app.update();
 
@@ -256,7 +296,7 @@ mod tests {
             .and_then(|entry| entry.id.clone())
             .unwrap();
         let sender = app.world().resource::<EventSender>().clone();
-        sender.send(selected_id);
+        let _ = sender.send(selected_id);
         app.update();
 
         assert!(app.world().get_entity(first_root).is_err());
@@ -265,18 +305,34 @@ mod tests {
         assert!(app.world().get_entity(first_sub).is_err());
         assert!(app.world().get_entity(first_nested).is_err());
 
-        let dismissed_root = app.world_mut().spawn(ContextMenu::new(null_mut())).id();
+        let dismissed_root = app.world_mut().spawn(ContextMenu::from(null_mut())).id();
         let dismissed_child = app
             .world_mut()
-            .spawn((Entry::new("Dismissed", true), ChildOf(dismissed_root)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Dismissed".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(dismissed_root),
+            ))
             .id();
         app.update();
         assert!(app.world().get_entity(dismissed_root).is_ok());
 
-        let replacement_root = app.world_mut().spawn(ContextMenu::new(null_mut())).id();
+        let replacement_root = app.world_mut().spawn(ContextMenu::from(null_mut())).id();
         let replacement_child = app
             .world_mut()
-            .spawn((Entry::new("Fresh", true), ChildOf(replacement_root)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Fresh".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(replacement_root),
+            ))
             .id();
         app.update();
 
@@ -294,15 +350,31 @@ mod tests {
         let bar = app.world_mut().spawn(MenuBar).id();
         let submenu = app
             .world_mut()
-            .spawn((Submenu::new("File"), ChildOf(bar)))
+            .spawn((Submenu::from("File"), ChildOf(bar)))
             .id();
         let sole_nested = app
             .world_mut()
-            .spawn((Entry::new("Only", true), ChildOf(submenu)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Only".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(submenu),
+            ))
             .id();
         let sentinel = app
             .world_mut()
-            .spawn((Entry::new("Sentinel", true), ChildOf(bar)))
+            .spawn((
+                Entry {
+                    id: None,
+                    label: "Sentinel".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
+                ChildOf(bar),
+            ))
             .id();
         app.update();
         assert!(app.world().get::<Entry>(sentinel).unwrap().id.is_some());
@@ -318,7 +390,7 @@ mod tests {
         let solo_bar = app.world_mut().spawn(MenuBar).id();
         let solo_child = app
             .world_mut()
-            .spawn((Submenu::new("Solo"), ChildOf(solo_bar)))
+            .spawn((Submenu::from("Solo"), ChildOf(solo_bar)))
             .id();
         app.world_mut().entity_mut(bar).despawn();
         app.update();

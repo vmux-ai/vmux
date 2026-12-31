@@ -277,7 +277,7 @@ fn spawn(profiles: Query<vmux_profile::ActiveProfileQuery>, mut commands: Comman
             Duration::from_secs(60),
         )),
     ));
-    if SessionEnvironment::is_test() {
+    if SessionEnvironment::from(()).test {
         store.insert(AutoSavePaused);
     }
 }
@@ -289,7 +289,7 @@ fn load_bookmarks_on_startup(
     offered: Query<(), With<OfferedBookmarkDefaults>>,
     mut commands: Commands,
 ) {
-    if SessionEnvironment::is_test() || !path.0.exists() {
+    if SessionEnvironment::from(()).test || !path.0.exists() {
         commands.entity(*store).insert(Ready);
         if offered.is_empty() {
             commands.spawn((
@@ -433,7 +433,7 @@ fn write_snapshot(
     let Ok(types) = types.single() else {
         return;
     };
-    if SessionEnvironment::is_test() {
+    if SessionEnvironment::from(()).test {
         commands.trigger(StoreWriteResult::<BookmarkStore>::ok(
             request.entity,
             request.revision,

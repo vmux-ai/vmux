@@ -422,7 +422,7 @@ mod tests {
                 .expect("toggle tray item entity exists")
         };
 
-        app.world().resource::<EventSender>().send(toggle_native_id);
+        let _ = app.world().resource::<EventSender>().send(toggle_native_id);
         app.world_mut().write_message(InjectTrayMenuClick {
             tray_id: TrayId(WINDOW_TRAY_ID.to_string()),
             item_id: TrayMenuItemId("quit".to_string()),

@@ -368,7 +368,10 @@ fn connect_cloud(
                         OperationBundle::named("vault.connect_cloud_folder"),
                         ChildOf(entity),
                         OperationTarget::new(namespace),
-                        FolderPickSpec::default().in_directory(initial),
+                        FolderPickSpec {
+                            title: None,
+                            directory: Some(initial),
+                        },
                     ))
                     .id();
                 commands.entity(entity).insert((

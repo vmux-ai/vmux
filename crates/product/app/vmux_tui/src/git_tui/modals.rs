@@ -14,7 +14,7 @@ use vmux_git::event::{
     ShortcutHelpRequest,
 };
 use vmux_git::state::BranchPrompt;
-use vmux_git::ui::state::PageState;
+use vmux_git::ui::state::{PageState, RepositoryRequested};
 
 #[component]
 pub(super) fn CommitComposerModal(on_close: EventHandler<()>) -> Element {
@@ -308,12 +308,13 @@ pub(super) fn EmptyRepository() -> Element {
                         View {
                             on_mouse: move |mouse: TuiMouseEvent| {
                                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
-                                    let request = RepositoryRequest::project(
-                                        path.clone(),
-                                        label.clone(),
-                                        branch.clone(),
-                                    );
-                                    state.request_repository(request);
+                                    let request = RepositoryRequest {
+                                        path: path.clone(),
+                                        label: label.clone(),
+                                        branch: branch.clone(),
+                                        ..Default::default()
+                                    };
+                                    let _ = RepositoryRequested::from((state, request));
                                 }
                             },
                             Text { text }

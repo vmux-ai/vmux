@@ -120,7 +120,7 @@ fn repository_load_revision_is_not_reused_after_state_recreation() {
     let mut app = App::new();
     app.add_observer(repository_request);
     let page = app.world_mut().spawn(GitState::default()).id();
-    let request = RepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::from("/tmp/repository");
 
     app.world_mut().trigger(UiEvent {
         page,
@@ -272,7 +272,11 @@ fn repository_switch_keeps_invalidated_diff_epochs() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: RepositoryRequest::at("/tmp/repository").with_commit(Some(commit.clone())),
+        payload: RepositoryRequest {
+            path: "/tmp/repository".into(),
+            commit: commit.clone(),
+            ..Default::default()
+        },
     });
     app.update();
 
@@ -307,7 +311,7 @@ fn repository_switch_cancels_read_and_mutation_jobs() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: RepositoryRequest::at("/tmp/repository"),
+        payload: RepositoryRequest::from("/tmp/repository"),
     });
     app.update();
 
@@ -326,7 +330,7 @@ fn duplicate_repository_request_queues_one_load() {
     let page = app.world_mut().spawn(GitState::default()).id();
     let request = RepositoryRequest {
         request_id: 7,
-        ..RepositoryRequest::at("/tmp/repository")
+        ..RepositoryRequest::from("/tmp/repository")
     };
 
     app.world_mut().trigger(UiEvent {
@@ -356,7 +360,7 @@ fn stale_repository_request_is_rejected() {
         page,
         payload: RepositoryRequest {
             request_id: 6,
-            ..RepositoryRequest::at("/tmp/stale")
+            ..RepositoryRequest::from("/tmp/stale")
         },
     });
     app.update();
@@ -412,7 +416,7 @@ fn inactive_git_page_queues_repository_work_until_activation() {
 
     app.world_mut().trigger(UiEvent {
         page,
-        payload: RepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+        payload: RepositoryRequest::from(repo.path().to_string_lossy().into_owned()),
     });
     app.update();
 

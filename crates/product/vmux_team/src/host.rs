@@ -51,7 +51,7 @@ fn spawn_user_profile(mut commands: Commands) {
         CommandCaller,
         Name::new("Profile: User"),
     ));
-    if SessionEnvironment::is_test() {
+    if SessionEnvironment::from(()).test {
         identity.insert(Tester);
     }
 }

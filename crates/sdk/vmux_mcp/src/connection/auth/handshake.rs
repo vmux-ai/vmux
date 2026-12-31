@@ -15,11 +15,11 @@ use super::{
 };
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 use crate::oauth::{
-    AuthorizationServer, CancelledWait, ClientRegistration, DeviceAuthorization,
+    AuthorizationServer, CancelledWait, CancelledWaitDone, ClientRegistration, DeviceAuthorization,
     DevicePollOutcomeStep, DeviceToken, OauthAccount, OauthAuthorizationRequest,
-    OauthAuthorizationUrl, OauthCallback as CallbackListener, OauthCallbackPoller,
-    OauthEndpointUrl, OauthTransport as Http, PkceChallenge, PkceVerifier, TokenExchangeRequest,
-    TokenResponse,
+    OauthAuthorizationUrl, OauthCallback as CallbackListener, OauthCallbackPoll,
+    OauthCallbackPoller, OauthEndpointUrl, OauthTransport as Http, PkceChallenge, PkceVerifier,
+    TokenExchangeRequest, TokenResponse,
 };
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -245,33 +245,21 @@ fn callback(
         if !matches!(phase.0, Phase::Callback) {
             continue;
         }
-        if cancellation.is_some_and(|cancellation| cancellation.0.load(Ordering::Acquire)) {
-            commands.entity(entity).insert((
-                PrimaryFailure("Authentication cancelled".into()),
-                PhaseState(Phase::Complete),
-            ));
-            continue;
-        }
-        if clock.now() >= pkce.deadline {
-            commands.entity(entity).insert((
-                PrimaryFailure("OAuth authorization timed out".into()),
-                PhaseState(Phase::Complete),
-            ));
-            continue;
-        }
-        if let Some(error) = error {
-            commands.entity(entity).insert((
-                PrimaryFailure(error.to_string()),
-                PhaseState(Phase::Complete),
-            ));
+        let failure = if cancellation.is_some_and(|c| c.0.load(Ordering::Acquire)) {
+            Some("Authentication cancelled".into())
+        } else if clock.now() >= pkce.deadline {
+            Some("OAuth authorization timed out".into())
+        } else {
+            error.map(ToString::to_string)
+        };
+        if let Some(message) = failure {
+            commands
+                .entity(entity)
+                .insert((PrimaryFailure(message), PhaseState(Phase::Complete)));
         } else if result.is_some_and(|result| result.0.is_some()) {
             commands.entity(entity).insert(PhaseState(Phase::Exchange));
         } else {
-            let delay = if result.is_some() {
-                Duration::from_millis(50)
-            } else {
-                Duration::ZERO
-            };
+            let delay = result.map_or(Duration::ZERO, |_| Duration::from_millis(50));
             let poller = match OauthCallbackPoller::try_from(callback) {
                 Ok(poller) => poller,
                 Err(error) => {
@@ -288,8 +276,12 @@ fn callback(
                 .entity(entity)
                 .remove::<Code>()
                 .insert(Task::spawn(async move {
-                    CancelledWait { duration: delay }.run(&cancellation.0)?;
-                    poller.receive_once(&state.0).map(Code)
+                    CancelledWaitDone::try_from((
+                        CancelledWait { duration: delay },
+                        cancellation.0.as_ref(),
+                    ))?;
+                    OauthCallbackPoll::try_from((&poller, state.0.as_str()))
+                        .map(|poll| Code(poll.0))
                 }));
         }
     }
@@ -368,15 +360,18 @@ fn device_poll(
             .next_poll
             .saturating_duration_since(now)
             .min(polling.deadline.saturating_duration_since(now));
-        let deadline = polling.deadline;
-        let task_clock = clock.clone();
-        let client = http.0.clone();
-        let endpoint = authorization.token_endpoint.clone();
-        let client_id = polling.client_id.clone();
-        let device_code = polling.device_code.clone();
+        let (deadline, task_clock, client) = (polling.deadline, clock.clone(), http.0.clone());
+        let (endpoint, client_id, device_code) = (
+            authorization.token_endpoint.clone(),
+            polling.client_id.clone(),
+            polling.device_code.clone(),
+        );
         let cancellation = cancellation.cloned().unwrap_or_default();
         commands.entity(entity).insert(Task::spawn(async move {
-            CancelledWait { duration: wait }.run(&cancellation.0)?;
+            CancelledWaitDone::try_from((
+                CancelledWait { duration: wait },
+                cancellation.0.as_ref(),
+            ))?;
             if task_clock.now() >= deadline {
                 return Err("Authentication timed out".to_string());
             }
@@ -435,11 +430,13 @@ fn exchange(
         } else if result.is_some() {
             commands.entity(entity).insert(PhaseState(Phase::Account));
         } else {
-            let client = http.0.clone();
-            let authorization = authorization.clone();
-            let registration = registration.clone();
-            let redirect = callback.redirect.clone();
-            let verifier = pkce.verifier.clone();
+            let (client, authorization, registration) =
+                (http.0.clone(), authorization.clone(), registration.clone());
+            let (redirect, verifier, resource) = (
+                callback.redirect.clone(),
+                pkce.verifier.clone(),
+                server.url.clone(),
+            );
             let Some(code) = code.0.as_ref().cloned() else {
                 commands.entity(entity).insert((
                     PrimaryFailure("OAuth authorization code is unavailable".into()),
@@ -447,7 +444,6 @@ fn exchange(
                 ));
                 continue;
             };
-            let resource = server.url.clone();
             commands.entity(entity).insert(Task::spawn(async move {
                 TokenResponse::try_from(TokenExchangeRequest {
                     client: &client,
@@ -497,9 +493,8 @@ fn account(
                 .insert((AccountLookup(None), PhaseState(Phase::StoreLock)));
             continue;
         }
-        let client = http.0.clone();
-        let endpoint = endpoint.clone();
-        let access_token = token.access_token.clone();
+        let (client, endpoint, access_token) =
+            (http.0.clone(), endpoint.clone(), token.access_token.clone());
         commands.entity(entity).insert(Task::spawn(async move {
             OauthAccount::try_from((&client, endpoint.as_str(), access_token.as_str()))
                 .map(|account| AccountLookup(account.0))

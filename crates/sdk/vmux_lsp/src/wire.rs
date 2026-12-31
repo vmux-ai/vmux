@@ -7,22 +7,26 @@ pub enum RequestId {
     String(String),
 }
 
-impl RequestId {
-    pub fn ok(&self, result: Value) -> Value {
-        serde_json::json!({ "jsonrpc": "2.0", "id": self, "result": result })
-    }
+pub struct JsonRpcReply(pub Value);
 
-    pub fn err(&self, code: ErrorCode) -> Value {
+impl From<(&RequestId, Value)> for JsonRpcReply {
+    fn from((id, result): (&RequestId, Value)) -> Self {
+        Self(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+    }
+}
+
+impl From<(&RequestId, ErrorCode)> for JsonRpcReply {
+    fn from((id, code): (&RequestId, ErrorCode)) -> Self {
         let (code, message) = match code {
             ErrorCode::MethodNotFound => (-32601, "method not found"),
             ErrorCode::InvalidParams => (-32602, "invalid params"),
             ErrorCode::RequestCancelled => (-32800, "request cancelled"),
         };
-        serde_json::json!({
+        Self(serde_json::json!({
             "jsonrpc": "2.0",
-            "id": self,
+            "id": id,
             "error": { "code": code, "message": message },
-        })
+        }))
     }
 }
 
@@ -61,8 +65,8 @@ pub enum Incoming {
     Invalid,
 }
 
-impl Incoming {
-    pub fn parse(mut msg: Value) -> Self {
+impl From<Value> for Incoming {
+    fn from(mut msg: Value) -> Self {
         let id = msg.get("id").and_then(|value| {
             if let Some(n) = value.as_i64() {
                 Some(RequestId::Number(n))
@@ -100,7 +104,7 @@ mod tests {
             "method": "workspace/applyEdit",
             "params": {"edit": {}},
         });
-        let Incoming::Request { id, method, params } = Incoming::parse(msg) else {
+        let Incoming::Request { id, method, params } = Incoming::from(msg) else {
             panic!("id + method must classify as a request, not a response");
         };
         assert_eq!(id, RequestId::Number(1000));
@@ -111,7 +115,7 @@ mod tests {
     #[test]
     fn response_keeps_the_whole_envelope() {
         let Incoming::Response { id, body } =
-            Incoming::parse(json!({"jsonrpc": "2.0", "id": 7, "result": {"ok": true}}))
+            Incoming::from(json!({"jsonrpc": "2.0", "id": 7, "result": {"ok": true}}))
         else {
             panic!("id without method is a response");
         };
@@ -122,7 +126,7 @@ mod tests {
     #[test]
     fn notification_has_no_id() {
         let Incoming::Notification { method, .. } =
-            Incoming::parse(json!({"method": "window/logMessage", "params": {}}))
+            Incoming::from(json!({"method": "window/logMessage", "params": {}}))
         else {
             panic!("method without id is a notification");
         };
@@ -132,20 +136,23 @@ mod tests {
     #[test]
     fn neither_id_nor_method_is_invalid() {
         assert!(matches!(
-            Incoming::parse(json!({"jsonrpc": "2.0"})),
+            Incoming::from(json!({"jsonrpc": "2.0"})),
             Incoming::Invalid
         ));
     }
 
     #[test]
     fn string_ids_survive_classification_and_replay() {
-        let Incoming::Request { id, .. } = Incoming::parse(json!({
+        let Incoming::Request { id, .. } = Incoming::from(json!({
             "id": "req-1", "method": "client/registerCapability", "params": {},
         })) else {
             panic!("a string id is still an id");
         };
         assert_eq!(id, RequestId::String("req-1".to_string()));
-        assert_eq!(id.ok(Value::Null)["id"], json!("req-1"));
+        assert_eq!(
+            JsonRpcReply::from((&id, Value::Null)).0["id"],
+            json!("req-1")
+        );
     }
 
     #[test]
@@ -160,7 +167,7 @@ mod tests {
 
     #[test]
     fn error_replies_carry_the_code_and_no_result() {
-        let reply = RequestId::Number(3).err(ErrorCode::MethodNotFound);
+        let reply = JsonRpcReply::from((&RequestId::Number(3), ErrorCode::MethodNotFound)).0;
         assert_eq!(reply["id"], 3);
         assert_eq!(reply["error"]["code"], -32601);
         assert!(reply.get("result").is_none());

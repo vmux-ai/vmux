@@ -102,7 +102,7 @@ fn begin_auto(
     mut commands: Commands,
 ) {
     let request = request.event_mut();
-    if request.save.is_none() || SessionEnvironment::is_test() || refused.is_some() {
+    if request.save.is_none() || SessionEnvironment::from(()).test || refused.is_some() {
         return;
     }
     if stores
@@ -162,7 +162,7 @@ fn begin_direct(
     mut commands: Commands,
 ) {
     let request = request.event_mut();
-    if request.save.is_none() || SessionEnvironment::is_test() || refused.is_some() {
+    if request.save.is_none() || SessionEnvironment::from(()).test || refused.is_some() {
         return;
     }
     if stores

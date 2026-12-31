@@ -15,7 +15,9 @@ use super::GitUpdateSet;
 use super::runtime::Runtime;
 use super::worktree::RepoInfo;
 use deadline::{RepoInfoMaintenanceDeadline, SubscriptionDeadline, SubscriptionRetryDeadline};
-pub use info::RepoInfoCache;
+pub use info::{
+    RepoInfoCache, RepoInfoCached, RepoInfoLeaseReleased, RepoInfoPathsObserved, RepoInfoSnapshot,
+};
 use info_maintenance::RepoInfoPlugin;
 use pipeline::WatchPipelinePlugin;
 pub(crate) use targets::GitWatchSubscription;

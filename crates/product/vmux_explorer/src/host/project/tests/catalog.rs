@@ -517,7 +517,7 @@ fn catalog_excludes_unmanaged_external_symlinks() {
     unix_fs::symlink(external.path(), root.path().join("external")).unwrap();
 
     let state = ProjectUiState::from(ProjectPageCatalog::from((
-        &FileStore(root.path()).read().unwrap(),
+        &Snapshot::try_from(FileStore(root.path())).unwrap(),
         &HashMap::new(),
     )));
     let ProjectView::Catalog(catalog) = state.view else {

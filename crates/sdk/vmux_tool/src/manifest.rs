@@ -343,7 +343,7 @@ impl Default for Store {
 impl Store {
     pub fn current() -> Self {
         let paths = vmux_profile::Paths::current();
-        Self::new(paths.config(), paths.tool_home())
+        Self::new(paths.config(), vmux_profile::ToolHome::from(&paths).0)
     }
 
     pub fn new(config_dir: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {

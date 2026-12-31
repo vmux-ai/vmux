@@ -81,8 +81,8 @@ fn start_save(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match ConfigFile::validate_server_id(&request.id) {
-            Ok(id) => id,
+        let id = match crate::mcp_config::ValidatedServerId::try_from(request.id.as_str()) {
+            Ok(id) => id.0,
             Err(error) => {
                 commands
                     .entity(entity)
@@ -92,7 +92,7 @@ fn start_save(
             }
         };
         if let ServerOverride::Define(spec) = &request.entry
-            && let Err(error) = spec.validate()
+            && let Err(error) = <()>::try_from(spec)
         {
             commands
                 .entity(entity)
@@ -146,7 +146,7 @@ fn apply_save(
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
+                    .and_then(|text| ConfigFile::try_from(text).map_err(|error| error.to_string()))
                 {
                     Ok(config) => config,
                     Err(error) => {
@@ -224,8 +224,8 @@ fn start_delete(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match ConfigFile::validate_server_id(&request.id) {
-            Ok(id) => id,
+        let id = match crate::mcp_config::ValidatedServerId::try_from(request.id.as_str()) {
+            Ok(id) => id.0,
             Err(error) => {
                 commands
                     .entity(entity)
@@ -280,7 +280,7 @@ fn apply_delete(
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
+                    .and_then(|text| ConfigFile::try_from(text).map_err(|error| error.to_string()))
                 {
                     Ok(config) => config,
                     Err(error) => {
@@ -347,8 +347,8 @@ fn start_trust(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let id = match ConfigFile::validate_server_id(&request.id) {
-            Ok(id) => id,
+        let id = match crate::mcp_config::ValidatedServerId::try_from(request.id.as_str()) {
+            Ok(id) => id.0,
             Err(error) => {
                 commands
                     .entity(entity)
@@ -412,7 +412,7 @@ fn apply_trust(
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(|text| TrustStore::parse(text).map_err(|error| error.to_string()))
+                    .and_then(|text| TrustStore::try_from(text).map_err(|error| error.to_string()))
                 {
                     Ok(store) => store,
                     Err(error) => {
@@ -438,11 +438,11 @@ fn apply_trust(
             }
             (None, None) => continue,
         };
-        store.trust(
-            trust.repo_root.clone(),
-            trust.id.clone(),
-            trust.digest.clone(),
-        );
+        store
+            .repositories
+            .entry(trust.repo_root.clone())
+            .or_default()
+            .insert(trust.id.clone(), trust.digest.clone());
         let encoded = match String::try_from(&store) {
             Ok(text) => text,
             Err(error) => {

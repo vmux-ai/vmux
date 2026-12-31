@@ -11,6 +11,7 @@ pub use ecs::{
     ProjectsRoot, ProjectsRootError, ProjectsRootFailure, ProjectsRootFilter, ProjectsRootQuery,
     SwitchRequested,
 };
+pub use isolation::{AgentConfigDirectory, AgentHomeIsolated, PathsIsolated, ToolHome};
 pub use lease::{DaemonLease, DataLease};
 pub use linux_layout::LinuxProfileLayout;
 pub use product::Product;
@@ -72,8 +73,8 @@ pub struct Environment {
     pub load_extensions: Option<String>,
 }
 
-impl Environment {
-    pub fn current() -> Self {
+impl From<()> for Environment {
+    fn from((): ()) -> Self {
         let mut env = Self::default();
         for (key, value) in env::vars_os() {
             if key == "VMUX_TEST" {
@@ -123,17 +124,22 @@ impl From<Environment> for SessionEnvironment {
     }
 }
 
-impl SessionEnvironment {
-    pub fn requires_inherited_service_environment() -> bool {
-        let current = Self::from(Environment::current());
-        current.test || current.profile.id() != "personal" || current.data_dir_override
-    }
-
-    pub fn is_test() -> bool {
-        Environment::current().test
+impl From<()> for SessionEnvironment {
+    fn from((): ()) -> Self {
+        Self::from(Environment::from(()))
     }
 }
 
+pub struct InheritedServiceEnvironment(pub bool);
+
+impl From<()> for InheritedServiceEnvironment {
+    fn from((): ()) -> Self {
+        let current = SessionEnvironment::from(());
+        Self(current.test || current.profile.id() != "personal" || current.data_dir_override)
+    }
+}
+
+#[derive(Clone, Copy)]
 struct CefKeychainSwitches(&'static [&'static str]);
 
 impl From<bool> for CefKeychainSwitches {
@@ -149,7 +155,7 @@ impl From<bool> for CefKeychainSwitches {
 impl Profile {
     pub fn current() -> Self {
         Self::named(
-            Environment::current()
+            Environment::from(())
                 .profile_raw
                 .as_deref()
                 .unwrap_or_default(),
@@ -186,7 +192,7 @@ impl Profile {
 
 impl From<&Profile> for &'static [&'static str] {
     fn from(_profile: &Profile) -> Self {
-        CefKeychainSwitches::from(SessionEnvironment::is_test()).0
+        CefKeychainSwitches::from(SessionEnvironment::from(()).test).0
     }
 }
 
@@ -247,18 +253,18 @@ impl Error for ProjectsDirectoryError {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProjectsDirectory(PathBuf);
+pub struct ProjectsDirectory(pub PathBuf);
 
-impl ProjectsDirectory {
-    pub fn ensure_at(path: PathBuf) -> Result<Self, ProjectsDirectoryError> {
+impl TryFrom<PathBuf> for ProjectsDirectory {
+    type Error = ProjectsDirectoryError;
+
+    fn try_from(path: PathBuf) -> Result<Self, Self::Error> {
         EnsuredProjectsDir::try_from(path).map(|dir| Self(dir.0))
     }
+}
 
-    pub fn contains(&self, path: &Path) -> bool {
-        path.starts_with(&self.0)
-    }
-
-    pub fn path(&self) -> &Path {
+impl AsRef<Path> for ProjectsDirectory {
+    fn as_ref(&self) -> &Path {
         &self.0
     }
 }
@@ -292,7 +298,7 @@ impl From<(&Path, bool)> for NativePaths {
         }
         let home = platform::NativeHome::from(()).0;
         Self {
-            config: home.join(Product::config_name()),
+            config: home.join(Product::CONFIG_NAME),
             home,
         }
     }
@@ -346,7 +352,7 @@ impl From<&Paths> for SettingsCandidates {
 impl Paths {
     pub fn at(profile: Profile, data: PathBuf) -> Self {
         assert!(data.is_absolute(), "profile data root must be absolute");
-        let native = NativePaths::from((data.as_path(), Environment::current().data_dir.is_some()));
+        let native = NativePaths::from((data.as_path(), Environment::from(()).data_dir.is_some()));
         Self {
             build: BUILD_PROFILE,
             profile,
@@ -463,14 +469,14 @@ mod tests {
         fs::write(&settings, "(appearance: (locale: \"ja\"))").unwrap();
         assert_eq!(paths.settings(), settings);
         let configured = PathBuf::from("/real-user/.codex");
-        let agent = paths.agent_config_directory(Some(configured.clone()), ".codex");
+        let agent = AgentConfigDirectory::from((&paths, Some(configured.clone()), ".codex")).0;
         assert!(agent.starts_with(fixture.path()));
         assert_ne!(agent, configured);
         for path in [
             paths.projects(),
             paths.agents(),
             paths.lsp(),
-            paths.tool_home(),
+            ToolHome::from(&paths).0,
             paths.profile(),
         ] {
             assert!(path.starts_with(fixture.path()), "{path:?}");
@@ -520,9 +526,9 @@ mod tests {
     fn session_environment_reads_env() {
         let prev = env::var("VMUX_TEST").ok();
         unsafe { env::set_var("VMUX_TEST", "1") };
-        assert!(SessionEnvironment::is_test());
+        assert!(SessionEnvironment::from(()).test);
         unsafe { env::remove_var("VMUX_TEST") };
-        assert!(!SessionEnvironment::is_test());
+        assert!(!SessionEnvironment::from(()).test);
         if let Some(p) = prev {
             unsafe { env::set_var("VMUX_TEST", p) };
         }
@@ -560,15 +566,15 @@ mod tests {
         local.build = "local";
         let mut dev = local.clone();
         dev.build = "dev";
-        let local_cef = CefDirectory::from(&local).0;
+        let local_cef = PathBuf::from(CefDirectory(&local));
         fs::create_dir_all(&local_cef).unwrap();
         fs::write(local_cef.join("Cookies"), b"persisted session").unwrap();
         assert_eq!(
-            fs::read(CefDirectory::from(&dev).0.join("Cookies")).unwrap(),
+            fs::read(PathBuf::from(CefDirectory(&dev)).join("Cookies")).unwrap(),
             b"persisted session"
         );
         dev.profile = Profile::named("work");
-        assert!(!CefDirectory::from(&dev).0.join("Cookies").exists());
+        assert!(!PathBuf::from(CefDirectory(&dev)).join("Cookies").exists());
     }
 
     #[test]
@@ -581,7 +587,7 @@ mod tests {
         fs::write(legacy.join("Cookies"), b"existing login").unwrap();
         BrowserProfilePrepared::try_from(&paths).unwrap();
         assert_eq!(
-            fs::read(CefDirectory::from(&paths).0.join("Cookies")).unwrap(),
+            fs::read(PathBuf::from(CefDirectory(&paths)).join("Cookies")).unwrap(),
             b"existing login"
         );
         let other = paths.profile().join("cef/local-worktree-b");
@@ -589,7 +595,7 @@ mod tests {
         fs::write(other.join("Cookies"), b"other login").unwrap();
         BrowserProfilePrepared::try_from(&paths).unwrap();
         assert_eq!(
-            fs::read(CefDirectory::from(&paths).0.join("Cookies")).unwrap(),
+            fs::read(PathBuf::from(CefDirectory(&paths)).join("Cookies")).unwrap(),
             b"existing login"
         );
         assert_eq!(fs::read(legacy.join("Cookies")).unwrap(), b"existing login");
@@ -605,7 +611,7 @@ mod tests {
         paths.build = "dev";
         fs::write(live.path().join("Cookies"), b"live login").unwrap();
         fs::create_dir_all(paths.profile().join("cef")).unwrap();
-        symlink(live.path(), CefDirectory::from(&paths).0).unwrap();
+        symlink(live.path(), PathBuf::from(CefDirectory(&paths))).unwrap();
         let error = BrowserProfilePrepared::try_from(&paths).err().unwrap();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(
@@ -620,7 +626,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut paths = Paths::at(Profile::named("personal"), directory.path().to_path_buf());
         paths.build = "dev";
-        let cef = CefDirectory::from(&paths).0;
+        let cef = PathBuf::from(CefDirectory(&paths));
         fs::create_dir_all(paths.profile().join("cef")).unwrap();
         symlink("local-removed", &cef).unwrap();
         BrowserProfilePrepared::try_from(&paths).unwrap();

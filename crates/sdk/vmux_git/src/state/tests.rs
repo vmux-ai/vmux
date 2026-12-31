@@ -24,12 +24,13 @@ fn repository_selection_replaces_stale_content_immediately() {
         markers: Vec::new(),
         error: String::new(),
     });
-    let mut request = crate::event::RepositoryRequest::project(
-        "/tmp/next".into(),
-        "next".into(),
-        "feature".into(),
-    );
-    request.request_id = 7;
+    let request = crate::event::RepositoryRequest {
+        path: "/tmp/next".into(),
+        label: "next".into(),
+        branch: "feature".into(),
+        request_id: 7,
+        ..Default::default()
+    };
 
     let nonce = state.snapshot.nonce.wrapping_add(1).max(1);
     state.snapshot = PageSnapshot::from((&request, nonce));

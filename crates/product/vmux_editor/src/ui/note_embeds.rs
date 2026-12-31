@@ -70,7 +70,7 @@ impl TryFrom<&str> for CalendarEntry {
                     url = Some(raw.to_string());
                 }
             } else if raw.starts_with("http://") || raw.starts_with("https://") {
-                if let Some(sanitized) = Url(raw).sanitize_link() {
+                if let Ok(sanitized) = <&str>::try_from(Url(raw)) {
                     url = Some(sanitized.to_string());
                 }
             } else {
@@ -92,14 +92,15 @@ pub(super) fn NoteMapBlock(lines: Vec<FileLine>, class: String) -> Element {
     let mut stops = Vec::new();
     for line in &lines {
         let text: String = line.spans.iter().map(|span| span.text.as_str()).collect();
-        if let Some(stop) = MapStop::parse(&text) {
+        if let Ok(stop) = MapStop::try_from(text.as_str()) {
             stops.push(stop);
         }
     }
     if stops.is_empty() {
         return rsx! { NotePlainCodeBlock { lines, class } };
     }
-    let viewport = MapViewport::fit(&stops, MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT);
+    let viewport =
+        MapViewport::try_from((stops.as_slice(), MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT)).ok();
     let stop_count = stops.len();
 
     rsx! {
@@ -115,7 +116,7 @@ pub(super) fn NoteMapBlock(lines: Vec<FileLine>, class: String) -> Element {
             }
             if let Some(viewport) = viewport {
                 {
-                    let polyline_points = viewport.polyline_points();
+                    let polyline_points = String::from(&viewport);
                     let view_box = format!("0 0 {:.0} {:.0}", viewport.width, viewport.height);
                     rsx! {
                         div {
@@ -209,7 +210,7 @@ pub(super) fn NoteMapBlock(lines: Vec<FileLine>, class: String) -> Element {
             div { class: "divide-y divide-border/40",
                 for (idx, stop) in stops.into_iter().enumerate() {
                     {
-                        let target_url = stop.open_url();
+                        let target_url = String::from(&stop);
                         let coords_text = stop
                             .coords
                             .map(|(lat, lon)| format!("{lat:.4}, {lon:.4}"));
@@ -373,26 +374,22 @@ mod tests {
 
     #[test]
     fn map_stop_parses_day_coordinates_and_notes() {
-        let full = MapStop::parse("Day 1 | Alfama | 38.7117, -9.1303 | Tram 28 walk").unwrap();
+        let full = MapStop::try_from("Day 1 | Alfama | 38.7117, -9.1303 | Tram 28 walk").unwrap();
         assert_eq!(full.day.as_deref(), Some("Day 1"));
         assert_eq!(full.name, "Alfama");
         assert_eq!(full.coords, Some((38.7117, -9.1303)));
         assert_eq!(full.note.as_deref(), Some("Tram 28 walk"));
-        assert!(full.open_url().contains("mlat=38.71170&mlon=-9.13030"));
+        assert!(String::from(&full).contains("mlat=38.71170&mlon=-9.13030"));
 
-        let colon = MapStop::parse("Belém Tower: 38.6916, -9.2160").unwrap();
+        let colon = MapStop::try_from("Belém Tower: 38.6916, -9.2160").unwrap();
         assert_eq!(colon.name, "Belém Tower");
         assert_eq!(colon.coords, Some((38.6916, -9.2160)));
 
-        let named_only = MapStop::parse("Day 2 | Sintra | Pena Palace").unwrap();
+        let named_only = MapStop::try_from("Day 2 | Sintra | Pena Palace").unwrap();
         assert_eq!(named_only.day.as_deref(), Some("Day 2"));
         assert_eq!(named_only.name, "Sintra");
         assert!(named_only.coords.is_none());
-        assert!(
-            named_only
-                .open_url()
-                .contains("openstreetmap.org/search?query=Sintra")
-        );
+        assert!(String::from(&named_only).contains("openstreetmap.org/search?query=Sintra"));
     }
 
     #[test]

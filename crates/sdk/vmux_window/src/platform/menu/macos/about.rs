@@ -34,7 +34,7 @@ define_class!(
             let Ok(id) = represented.downcast::<NSString>() else {
                 return;
             };
-            self.ivars().sender.send(id.to_string());
+            let _ = self.ivars().sender.send(id.to_string());
         }
 
         #[unsafe(method(aboutItemActivated:))]

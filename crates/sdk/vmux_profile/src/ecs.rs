@@ -97,7 +97,7 @@ pub struct ProjectsRootFilter {
 impl<'w> ProjectsRootQueryItem<'w, '_> {
     pub fn path(&self) -> Result<&'w Path, ProjectsRootError> {
         if let Some(root) = self.root {
-            return Ok(root.0.path());
+            return Ok(root.0.as_ref());
         }
         if let Some(failure) = self.failure {
             return Err(ProjectsRootError::Unavailable(failure.0.clone()));

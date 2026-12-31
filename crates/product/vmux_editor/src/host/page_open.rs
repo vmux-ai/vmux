@@ -22,7 +22,7 @@ use vmux_ecs::{LastVisitedAt, LayoutSet, PageMetadata, PageTransition};
 use vmux_flex::prelude::*;
 use vmux_path::PathIdentity;
 use vmux_profile::{Paths, ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
-use vmux_project::search::FileWalkConfig;
+use vmux_project::search::{FileWalkConfig, FileWalkMatch};
 
 use super::editor::{FileNavigateRequest, FileView, FileViewPath};
 use super::explorer::{ArchivedEditorState, ExplorerState, RestoreEditors};
@@ -454,11 +454,16 @@ where
         if welcome.is_file() {
             return Some(welcome);
         }
-        FileWalkConfig {
-            include_dirs: false,
-            max_entries: None,
-            ..FileWalkConfig::default()
-        }
-        .find_first(landing.0, |path, is_dir| !is_dir && is_note(path))
+        FileWalkMatch::try_from((
+            FileWalkConfig {
+                include_dirs: false,
+                max_entries: None,
+                ..FileWalkConfig::default()
+            },
+            landing.0,
+            |path: &Path, is_dir: bool| !is_dir && is_note(path),
+        ))
+        .ok()
+        .map(|found| found.0)
     }
 }

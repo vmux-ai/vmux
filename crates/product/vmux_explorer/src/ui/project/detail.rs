@@ -41,7 +41,7 @@ pub(super) fn ProjectDashboard(
         if project.url.is_empty() {
             continue;
         }
-        let identity = project.identity_seed().to_string();
+        let identity = <&str>::from(&project).to_string();
         options.push(AddressOption {
             label: project.name,
             title: project.path,

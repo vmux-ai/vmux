@@ -155,7 +155,7 @@ unsafe extern "system" fn menu_subclass_proc(
         let cmd_id = (wparam & 0xFFFF) as u16;
         let dispatch = unsafe { &*(ref_data as *const Win32MenuDispatch) };
         if let Some(id) = dispatch.command_ids.get(&cmd_id) {
-            dispatch.sender.send(id.clone());
+            let _ = dispatch.sender.send(id.clone());
             return 0;
         }
     }

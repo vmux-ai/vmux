@@ -17,7 +17,9 @@ use crate::host::repository::test_repo;
 use crate::host::runtime::Runtime;
 use crate::host::worktree::RepoInfo;
 
-use super::super::info::{RepoInfoCache, RepoInfoEntryState, RepoInfoStore};
+use super::super::info::{
+    RepoInfoCache, RepoInfoEntryState, RepoInfoPathsObserved, RepoInfoSnapshot, RepoInfoStore,
+};
 use super::super::targets::GitWatchSubscription;
 use super::super::{GitWatch, WatchDirty, WatchPlugin};
 use super::{poll_loads, start_loads, sync_leases};
@@ -226,9 +228,11 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
         },
         ..RepoInfoCache::from(None)
     };
-    cache
-        .store
-        .observe_active_paths(owner, [first_path.clone(), second_path.clone()]);
+    let _ = RepoInfoPathsObserved::from((
+        &mut cache.store,
+        owner,
+        [first_path.clone(), second_path.clone()],
+    ));
     app.world_mut().spawn(cache);
 
     app.update();
@@ -255,7 +259,7 @@ fn active_owner_repository_paths_are_bounded() {
             .map(|index| PathBuf::from(format!("/tmp/vmux-repository-{index}"))),
     );
 
-    cache.store.observe_active_paths(owner, paths);
+    let _ = RepoInfoPathsObserved::from((&mut cache.store, owner, paths));
 
     assert_eq!(
         cache.store.leases[&owner].0.len(),
@@ -269,7 +273,7 @@ fn repository_info_cache_capacity_is_bounded() {
     let mut cache = RepoInfoCache::from(None);
     for index in 0..RepoInfoCache::CACHE_CAPACITY + 32 {
         let path = PathBuf::from(format!("/tmp/vmux-cache-{index}"));
-        let _ = cache.store.snapshot(&path);
+        let _ = RepoInfoSnapshot::from((&mut cache.store, path.as_path())).0;
     }
     assert_eq!(cache.store.entries.len(), RepoInfoCache::CACHE_CAPACITY);
 }
@@ -283,7 +287,11 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     fs::create_dir_all(&second).unwrap();
     let mut cache = RepoInfoCache::from(None);
 
-    assert!(cache.store.snapshot(&first).is_none());
+    assert!(
+        RepoInfoSnapshot::from((&mut cache.store, first.as_path()))
+            .0
+            .is_none()
+    );
     let info = RepoInfo::try_from(first.as_path()).unwrap();
     let first_key = PathBuf::from(PathIdentity::resolve(&first));
     cache.store.entries.get_mut(&first_key).unwrap().loaded = true;
@@ -297,7 +305,11 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
         cache.store.entries.remove(&first_key);
         cache.store.infos.remove(&first_key);
     }
-    assert!(cache.store.snapshot(&second).is_none());
+    assert!(
+        RepoInfoSnapshot::from((&mut cache.store, second.as_path()))
+            .0
+            .is_none()
+    );
     assert_eq!(cache.store.entries.len(), 2);
 
     let info = RepoInfo::try_from(second.as_path()).unwrap();
@@ -315,7 +327,11 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     }
 
     assert_eq!(cache.store.entries.len(), 1);
-    assert!(cache.store.snapshot(&second).is_some());
+    assert!(
+        RepoInfoSnapshot::from((&mut cache.store, second.as_path()))
+            .0
+            .is_some()
+    );
 }
 
 #[test]
@@ -326,7 +342,11 @@ fn nested_repository_gets_its_own_cache_entry() {
     test_repo::run(&nested, &["init", "-q", "-b", "main"]);
     let mut cache = RepoInfoCache::from(None);
 
-    assert!(cache.store.snapshot(parent.path()).is_none());
+    assert!(
+        RepoInfoSnapshot::from((&mut cache.store, parent.path()))
+            .0
+            .is_none()
+    );
     let parent_info = RepoInfo::try_from(parent.path()).unwrap();
     let parent_key = PathBuf::from(PathIdentity::resolve(parent.path()));
     if cache
@@ -338,7 +358,11 @@ fn nested_repository_gets_its_own_cache_entry() {
         cache.store.entries.remove(&parent_key);
     }
 
-    assert!(cache.store.snapshot(&nested).is_none());
+    assert!(
+        RepoInfoSnapshot::from((&mut cache.store, nested.as_path()))
+            .0
+            .is_none()
+    );
     assert_eq!(cache.store.entries.len(), 2);
     assert_eq!(
         RepoInfo::try_from(nested.as_path()).unwrap().repo_root,
@@ -360,12 +384,15 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     let cache = app.world_mut().spawn(cache).id();
     let wait_for = |app: &mut App, expected| {
         for _ in 0..500 {
-            let info = app
-                .world_mut()
-                .get_mut::<RepoInfoCache>(cache)
-                .unwrap()
-                .store
-                .snapshot(&path);
+            let info = RepoInfoSnapshot::from((
+                &mut app
+                    .world_mut()
+                    .get_mut::<RepoInfoCache>(cache)
+                    .unwrap()
+                    .store,
+                path.as_path(),
+            ))
+            .0;
             app.update();
             if let Some(info) = info
                 && info.uncommitted == expected
@@ -380,13 +407,17 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     assert_eq!(wait_for(&mut app, 0).uncommitted, 0);
     test_repo::write(repo.path(), "a.txt", "two\n");
     assert_eq!(
-        app.world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
-            .store
-            .snapshot(&path)
-            .unwrap()
-            .uncommitted,
+        RepoInfoSnapshot::from((
+            &mut app
+                .world_mut()
+                .get_mut::<RepoInfoCache>(cache)
+                .unwrap()
+                .store,
+            path.as_path(),
+        ))
+        .0
+        .unwrap()
+        .uncommitted,
         0
     );
     {
@@ -416,13 +447,16 @@ fn snapshot_requests_do_not_register_watch_targets() {
     let cache = app.world_mut().spawn(cache).id();
 
     for _ in 0..500 {
-        let loaded = app
-            .world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
-            .store
-            .snapshot(&path)
-            .is_some();
+        let loaded = RepoInfoSnapshot::from((
+            &mut app
+                .world_mut()
+                .get_mut::<RepoInfoCache>(cache)
+                .unwrap()
+                .store,
+            path.as_path(),
+        ))
+        .0
+        .is_some();
         app.update();
         if loaded {
             break;
@@ -431,12 +465,16 @@ fn snapshot_requests_do_not_register_watch_targets() {
     }
 
     assert!(
-        app.world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
-            .store
-            .snapshot(&path)
-            .is_some()
+        RepoInfoSnapshot::from((
+            &mut app
+                .world_mut()
+                .get_mut::<RepoInfoCache>(cache)
+                .unwrap()
+                .store,
+            path.as_path(),
+        ))
+        .0
+        .is_some()
     );
     assert!(
         app.world()
@@ -490,13 +528,16 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
     }
     for _ in 0..500 {
         app.update();
-        if app
-            .world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
-            .store
-            .snapshot(&path)
-            .is_some_and(|info| info.uncommitted == 1)
+        if RepoInfoSnapshot::from((
+            &mut app
+                .world_mut()
+                .get_mut::<RepoInfoCache>(cache)
+                .unwrap()
+                .store,
+            path.as_path(),
+        ))
+        .0
+        .is_some_and(|info| info.uncommitted == 1)
         {
             return;
         }

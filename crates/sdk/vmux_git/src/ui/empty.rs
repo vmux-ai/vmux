@@ -11,7 +11,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
-use super::state::PageState;
+use super::state::{PageState, RepositoryRequested};
 use crate::event::{RepositoryPickerRequest, RepositoryRequest};
 use crate::state::{PageControllerState, PageSnapshot, Panel};
 
@@ -113,7 +113,7 @@ mod repository_empty_tests {
     fn empty_branch_waits_for_the_requested_comparison_to_finish() {
         let mut snapshot = PageSnapshot {
             repository: Some(crate::event::RepositorySnapshot::from(
-                &RepositoryRequest::at("/repo"),
+                &RepositoryRequest::from("/repo"),
             )),
             ..Default::default()
         };
@@ -191,12 +191,13 @@ pub(super) fn EmptyRepository() -> Element {
                             empty_label: Some(translate("agent-project-none")),
                             on_pick: move |project: vmux_api::ProjectRow| {
                                 open.set(false);
-                                let request = RepositoryRequest::project(
-                                    project.path.clone(),
-                                    project.label,
-                                    project.branch,
-                                );
-                                page.request_repository(request);
+                                let request = RepositoryRequest {
+                                    path: project.path.clone(),
+                                    label: project.label,
+                                    branch: project.branch,
+                                    ..Default::default()
+                                };
+                                let _ = RepositoryRequested::from((page, request));
                                 let _ = send(&ProjectActivateRequest {
                                     path: project.path,
                                     branch: String::new(),

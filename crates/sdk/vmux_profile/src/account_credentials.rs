@@ -82,7 +82,7 @@ impl TryFrom<&AccountCredentials> for Option<Zeroizing<Vec<u8>>> {
 
     fn try_from(credentials: &AccountCredentials) -> Result<Self, Self::Error> {
         <()>::try_from(&credentials.context)?;
-        let name = SafeStorageName::of(&credentials.scope);
+        let name = SafeStorageName::from(credentials.scope.as_str()).0;
         let file = ProtectedFile::from((
             &credentials.context,
             PathBuf::from("account").join(format!("{name}.bin")),
@@ -105,41 +105,59 @@ impl TryFrom<&AccountCredentials> for Option<Zeroizing<Vec<u8>>> {
     }
 }
 
-impl AccountCredentials {
-    pub fn load_or_create(
-        &self,
-        proposed: &[u8],
-    ) -> Result<(Zeroizing<Vec<u8>>, bool), AccountCredentialsError> {
-        <()>::try_from(&self.context)?;
+pub struct LoadedAccountCredentials {
+    pub bytes: Zeroizing<Vec<u8>>,
+    pub existed: bool,
+}
+
+impl TryFrom<(&AccountCredentials, &[u8])> for LoadedAccountCredentials {
+    type Error = AccountCredentialsError;
+
+    fn try_from(
+        (credentials, proposed): (&AccountCredentials, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        <()>::try_from(&credentials.context)?;
         if proposed.len() != 48 {
             return Err(AccountCredentialsError::InvalidDeviceKeyLength);
         }
-        let name = SafeStorageName::of(&self.scope);
+        let name = SafeStorageName::from(credentials.scope.as_str()).0;
         let file = ProtectedFile::from((
-            &self.context,
+            &credentials.context,
             PathBuf::from("account").join(format!("{name}.bin")),
         ));
         let lock = ProtectedFile::from((
-            &self.context,
+            &credentials.context,
             PathBuf::from("account").join(format!("{name}.lock")),
         ));
-        let _held = AccountLock::try_from((self.context.as_ref(), lock.as_ref()))?.0;
+        let _held = AccountLock::try_from((credentials.context.as_ref(), lock.as_ref()))?.0;
         if let Some(envelope) =
-            ExistingAccountEnvelope::try_from((self.context.as_ref(), file.as_ref()))?.0
+            ExistingAccountEnvelope::try_from((credentials.context.as_ref(), file.as_ref()))?.0
         {
-            let cipher =
-                SafeStorageCipher::from(ResolvedRootKey::try_from((&self.context, false))?.0);
-            let bytes =
-                OpenedAccount::try_from((&cipher, self.scope.as_str(), envelope.as_slice()))?.0;
+            let cipher = SafeStorageCipher::from(
+                ResolvedRootKey::try_from((&credentials.context, false))?.0,
+            );
+            let bytes = OpenedAccount::try_from((
+                &cipher,
+                credentials.scope.as_str(),
+                envelope.as_slice(),
+            ))?
+            .0;
             if bytes.len() != 48 {
                 return Err(AccountCredentialsError::InvalidDeviceKeyLength);
             }
-            return Ok((bytes, true));
+            return Ok(Self {
+                bytes,
+                existed: true,
+            });
         }
-        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&self.context, true))?.0);
-        let encrypted = SealedAccount::try_from((&cipher, self.scope.as_str(), proposed))?.0;
+        let cipher =
+            SafeStorageCipher::from(ResolvedRootKey::try_from((&credentials.context, true))?.0);
+        let encrypted = SealedAccount::try_from((&cipher, credentials.scope.as_str(), proposed))?.0;
         let _ = ProtectedFileSaved::try_from((&file, encrypted.as_slice()))?;
-        Ok((Zeroizing::new(proposed.to_vec()), false))
+        Ok(Self {
+            bytes: Zeroizing::new(proposed.to_vec()),
+            existed: false,
+        })
     }
 }
 
@@ -176,10 +194,11 @@ mod tests {
         };
         let mut proposed = Zeroizing::new([0u8; 48]);
         SecureRandom::fill(&SystemRandom::new(), proposed.as_mut()).unwrap();
-        credentials.load_or_create(proposed.as_ref()).unwrap();
+        let _ = LoadedAccountCredentials::try_from((&credentials, proposed.as_ref())).unwrap();
         let file = ProtectedFile::from((
             &credentials.context,
-            PathBuf::from("account").join(format!("{}.bin", SafeStorageName::of("existing-only"))),
+            PathBuf::from("account")
+                .join(format!("{}.bin", SafeStorageName::from("existing-only").0)),
         ));
         let before = fs::read(file.as_ref()).unwrap();
         assert_eq!(

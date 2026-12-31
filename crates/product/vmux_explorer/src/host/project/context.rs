@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -9,7 +9,7 @@ use vmux_contract::layout::tab::Context as TabContext;
 use vmux_contract::workspace::ProjectContextOpenRequest;
 use vmux_contract::{NewTabRequest, OpenPolicy, OpenRequest};
 use vmux_ecs::{CollectionView, PageMetadata, UiEvent, UiStateWrite};
-use vmux_git::RepoInfoCache;
+use vmux_git::{RepoInfoCache, RepoInfoCached};
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::contract::{
     ProjectCatalogView, ProjectCollectionViewRequest, ProjectDetailView, ProjectUiState,
@@ -47,9 +47,10 @@ fn open(
     if project.is_none()
         && let Some(directory) = directory.as_ref()
         && let Ok(mut repository_info) = info.single_mut()
-        && let Some(repository) = repository_info.store.cached(directory)
+        && let Some(repository) =
+            RepoInfoCached::from((&mut repository_info.store, directory.as_path())).0
     {
-        project = Some(repository.main_worktree_root().to_path_buf());
+        project = Some(<&Path>::from(&repository).to_path_buf());
     }
     let selected = project
         .as_ref()

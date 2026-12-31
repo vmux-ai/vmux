@@ -335,10 +335,12 @@ fn cancelling_device_sign_in_interrupts_the_polling_wait() {
     cancellation.0.store(true, Ordering::Release);
     let started = Instant::now();
     assert!(
-        CancelledWait {
-            duration: Duration::from_secs(30),
-        }
-        .run(&cancellation.0)
+        crate::oauth::CancelledWaitDone::try_from((
+            CancelledWait {
+                duration: Duration::from_secs(30),
+            },
+            cancellation.0.as_ref(),
+        ))
         .is_err()
     );
     assert!(started.elapsed() < Duration::from_secs(1));
@@ -470,10 +472,10 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
             .world_mut()
             .spawn(vmux_profile::McpCredentials {
                 access: McpCredentialAccess::default(),
-                storage: McpCredentialStorage::at(
+                storage: McpCredentialStorage::from((
                     profile.clone(),
                     vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
-                ),
+                )),
             })
             .id();
         let tick = app
@@ -563,10 +565,10 @@ fn one_server_binding_refuses_a_second_page_admission() {
         .world_mut()
         .spawn(vmux_profile::McpCredentials {
             access: McpCredentialAccess::default(),
-            storage: McpCredentialStorage::at(
+            storage: McpCredentialStorage::from((
                 profile.clone(),
                 vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
-            ),
+            )),
         })
         .id();
     let tick = app

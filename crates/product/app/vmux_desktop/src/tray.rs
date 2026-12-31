@@ -84,10 +84,10 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
     let tooltip = if non_release {
         build_label.clone()
     } else {
-        vmux_profile::Product::name().to_string()
+        vmux_profile::Product::NAME.to_string()
     };
     let icon = TrayIconData {
-        png: vmux_profile::Product::tray_icon().into(),
+        png: vmux_profile::Product::TRAY_ICON.into(),
         ..Default::default()
     };
     let config = TrayConfig {

@@ -5,7 +5,7 @@ use url::{Url, form_urlencoded};
 #[cfg(not(target_arch = "wasm32"))]
 use vmux_path::UserHome;
 
-use crate::state::Panel;
+use crate::state::{Panel, PanelRoute};
 
 pub const DEFAULT_ROUTE_SCHEME: &str = "repo";
 pub const DEFAULT_ROUTE_PREFIX: &str = "repo://";
@@ -143,7 +143,7 @@ impl From<(&str, &Path, Panel, Option<&str>)> for BuiltRoute {
         };
         {
             let mut query = page.query_pairs_mut();
-            query.append_pair("view", panel.route());
+            query.append_pair("view", <&str>::from(panel));
             if matches!(panel, Panel::Commits | Panel::Stash)
                 && let Some(selection) = selection.filter(|value| !value.is_empty())
             {
@@ -305,7 +305,7 @@ impl From<(RouteCodec, &str)> for RoutePath {
             let Some(first) = segments.next() else {
                 return Self(None);
             };
-            if Panel::from_route(first).is_none() {
+            if Panel::try_from(PanelRoute(first)).is_err() {
                 return Self(None);
             }
             let Some(encoded) = segments.next() else {
@@ -367,7 +367,7 @@ impl From<(RouteCodec, &str)> for RoutePanel {
         if parsed.scheme().eq_ignore_ascii_case(routes.scheme) {
             for (key, value) in parsed.query_pairs() {
                 if key == "view" {
-                    return Self(Panel::from_route(&value));
+                    return Self(Panel::try_from(PanelRoute(&value)).ok());
                 }
             }
             return Self(QueryParam::from((url, "commit")).0.map(|_| Panel::Commits));
@@ -378,7 +378,7 @@ impl From<(RouteCodec, &str)> for RoutePanel {
             && let Some(segment) = parsed
                 .path_segments()
                 .and_then(|mut segments| segments.next())
-            && let Some(panel) = Panel::from_route(segment)
+            && let Ok(panel) = Panel::try_from(PanelRoute(segment))
         {
             return Self(Some(panel));
         }

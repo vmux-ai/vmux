@@ -169,7 +169,7 @@ impl From<(&StorageRoot, &CheckoutInfo)> for StorageDirectory {
         let hash = format!("{digest:x}");
         Self(storage.0.join(format!(
             "{}-{}",
-            super::WorktreeName::sanitized(name).0,
+            super::WorktreeName::from(name).0,
             hash.get(..12).unwrap_or(&hash)
         )))
     }

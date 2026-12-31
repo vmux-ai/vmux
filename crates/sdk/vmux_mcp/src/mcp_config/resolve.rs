@@ -3,7 +3,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::{ManagedMcpServer, ManagedMcpTransport};
 
-use super::{AuthSpec, ConfigFile, ConfigScope, ServerOverride, ServerSpec, TrustStore};
+use super::file::TrustEvaluation;
+use super::{
+    AgentMatch, AuthSpec, ConfigFile, ConfigScope, ServerEnabledSet, ServerOverride,
+    ServerPatchApplied, ServerSpec, TrustStore, ValidatedServerId,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolvedServer {
@@ -16,12 +20,16 @@ pub struct ResolvedServer {
     pub digest: Option<String>,
 }
 
-pub(crate) struct ManagedServer(pub(crate) Option<ManagedMcpServer>);
+pub(crate) struct ManagedServerQuery<'a, F>(
+    pub(crate) &'a ResolvedServer,
+    pub(crate) &'a str,
+    pub(crate) F,
+);
 
-impl<F: Fn(&str) -> Option<String>> From<(&ResolvedServer, &str, F)> for ManagedServer {
-    fn from((server, agent_id, env_lookup): (&ResolvedServer, &str, F)) -> Self {
-        if !server.enabled || !server.trusted || !server.spec.matches_agent(agent_id) {
-            return Self(None);
+impl<F: Fn(&str) -> Option<String>> From<ManagedServerQuery<'_, F>> for Option<ManagedMcpServer> {
+    fn from(ManagedServerQuery(server, agent_id, env_lookup): ManagedServerQuery<'_, F>) -> Self {
+        if !server.enabled || !server.trusted || !AgentMatch::from((&server.spec, agent_id)).0 {
+            return None;
         }
         let item = match &server.spec {
             ServerSpec::Stdio {
@@ -95,14 +103,14 @@ impl<F: Fn(&str) -> Option<String>> From<(&ResolvedServer, &str, F)> for Managed
                 }
             }
         };
-        Self(Some(item))
+        Some(item)
     }
 }
 
 impl From<&ResolvedServer> for String {
     fn from(server: &ResolvedServer) -> Self {
-        let mut parts = vec![server.spec.transport_label().to_string()];
-        let target = server.spec.target_summary();
+        let mut parts = vec![<&'static str>::from(&server.spec).to_string()];
+        let target = Self::from(&server.spec);
         if !target.is_empty() {
             parts.push(target);
         }
@@ -141,21 +149,25 @@ pub struct LayerInput {
     pub diagnostics: Vec<String>,
 }
 
-pub(crate) struct ManagedServers {
-    pub(crate) servers: Vec<ResolvedServer>,
-    pub(crate) managed: Vec<ManagedMcpServer>,
-}
+pub(crate) struct ManagedServersQuery<'a, F>(
+    pub(crate) &'a [ResolvedServer],
+    pub(crate) &'a str,
+    pub(crate) F,
+);
 
-impl<F: Fn(&str) -> Option<String>> From<(&LayerInput, &str, F)> for ManagedServers {
-    fn from((input, agent_id, env_lookup): (&LayerInput, &str, F)) -> Self {
-        let servers = Vec::<ResolvedServer>::from(input);
+impl<F: Fn(&str) -> Option<String>> From<ManagedServersQuery<'_, F>> for Vec<ManagedMcpServer> {
+    fn from(
+        ManagedServersQuery(servers, agent_id, env_lookup): ManagedServersQuery<'_, F>,
+    ) -> Self {
         let mut managed = Vec::new();
-        for server in &servers {
-            if let Some(item) = ManagedServer::from((server, agent_id, &env_lookup)).0 {
+        for server in servers {
+            if let Some(item) =
+                Option::<ManagedMcpServer>::from(ManagedServerQuery(server, agent_id, &env_lookup))
+            {
                 managed.push(item);
             }
         }
-        Self { servers, managed }
+        managed
     }
 }
 
@@ -170,16 +182,19 @@ impl From<&LayerInput> for Vec<ResolvedServer> {
             (&input.worktree_local, ConfigScope::ProjectLocal, true),
         ] {
             for (id, entry) in &layer.servers {
-                if id != id.trim() || ConfigFile::validate_server_id(id).is_err() {
+                if id != id.trim() || ValidatedServerId::try_from(id.as_str()).is_err() {
                     continue;
                 }
                 match entry {
                     ServerOverride::Define(spec) => {
-                        if spec.validate().is_err() {
+                        if <()>::try_from(spec).is_err() {
                             continue;
                         }
                         let (trusted, digest, repo_root) = if trust_gated {
-                            input.trust.evaluate(&input.repo_root, id, entry)
+                            let TrustEvaluation(trusted, digest, repo_root) = TrustEvaluation::from(
+                                (&input.trust, &input.repo_root, id.as_str(), entry),
+                            );
+                            (trusted, digest, repo_root)
                         } else {
                             (true, None, None)
                         };
@@ -187,7 +202,7 @@ impl From<&LayerInput> for Vec<ResolvedServer> {
                             id.clone(),
                             ResolvedServer {
                                 id: id.clone(),
-                                enabled: spec.is_enabled(),
+                                enabled: bool::from(spec),
                                 spec: spec.clone(),
                                 source: scope,
                                 trusted,
@@ -200,19 +215,26 @@ impl From<&LayerInput> for Vec<ResolvedServer> {
                         if let Some(existing) = resolved.get_mut(id) {
                             let re_enabled = !existing.enabled;
                             existing.enabled = true;
-                            existing.spec.set_enabled(true);
+                            let _ = ServerEnabledSet::from((&mut existing.spec, true));
                             existing.source = scope;
                             if trust_gated && re_enabled && existing.trusted {
                                 let effective = ServerOverride::Define(existing.spec.clone());
+                                let TrustEvaluation(trusted, digest, repo_root) =
+                                    TrustEvaluation::from((
+                                        &input.trust,
+                                        &input.repo_root,
+                                        id.as_str(),
+                                        &effective,
+                                    ));
                                 (existing.trusted, existing.digest, existing.repo_root) =
-                                    input.trust.evaluate(&input.repo_root, id, &effective);
+                                    (trusted, digest, repo_root);
                             }
                         }
                     }
                     ServerOverride::Disable => {
                         if let Some(existing) = resolved.get_mut(id) {
                             existing.enabled = false;
-                            existing.spec.set_enabled(false);
+                            let _ = ServerEnabledSet::from((&mut existing.spec, false));
                             existing.source = scope;
                         }
                     }
@@ -220,13 +242,16 @@ impl From<&LayerInput> for Vec<ResolvedServer> {
                         let Some(existing) = resolved.get_mut(id) else {
                             continue;
                         };
-                        existing.spec.apply_patch(patch);
-                        existing.enabled = existing.spec.is_enabled();
+                        let _ = ServerPatchApplied::from((&mut existing.spec, patch));
+                        existing.enabled = bool::from(&existing.spec);
                         existing.source = scope;
                         if trust_gated {
                             let effective = ServerOverride::Define(existing.spec.clone());
+                            let TrustEvaluation(trusted, digest, repo_root) = TrustEvaluation::from(
+                                (&input.trust, &input.repo_root, id.as_str(), &effective),
+                            );
                             (existing.trusted, existing.digest, existing.repo_root) =
-                                input.trust.evaluate(&input.repo_root, id, &effective);
+                                (trusted, digest, repo_root);
                         }
                     }
                 }
@@ -238,7 +263,7 @@ impl From<&LayerInput> for Vec<ResolvedServer> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Disclosure, ServerPatch};
+    use super::super::{Disclosure, ServerEntryDigest, ServerPatch};
     use super::*;
 
     fn stdio(command: &str, enabled: bool) -> ServerSpec {
@@ -294,7 +319,7 @@ mod tests {
             env: BTreeMap::from([("MODE".to_string(), "local".to_string())]),
             ..Default::default()
         });
-        let raw_patch_digest = TrustStore::digest_entry(&patch_entry).unwrap();
+        let raw_patch_digest = ServerEntryDigest::try_from(&patch_entry).unwrap().0;
 
         let mut input = LayerInput {
             repo_root: Some("/repos/app".to_string()),
@@ -308,22 +333,24 @@ mod tests {
             .primary_local
             .servers
             .insert("repo-tool".to_string(), patch_entry.clone());
-        input.trust.trust(
-            "/repos/app".to_string(),
-            "repo-tool".to_string(),
-            raw_patch_digest,
-        );
+        input
+            .trust
+            .repositories
+            .entry("/repos/app".to_string())
+            .or_default()
+            .insert("repo-tool".to_string(), raw_patch_digest);
 
         let before = Vec::<ResolvedServer>::from(&input);
         let server = before.iter().find(|s| s.id == "repo-tool").unwrap();
         assert!(!server.trusted);
         let effective_digest = server.digest.clone().unwrap();
 
-        input.trust.trust(
-            "/repos/app".to_string(),
-            "repo-tool".to_string(),
-            effective_digest,
-        );
+        input
+            .trust
+            .repositories
+            .entry("/repos/app".to_string())
+            .or_default()
+            .insert("repo-tool".to_string(), effective_digest);
         let approved = Vec::<ResolvedServer>::from(&input);
         assert!(
             approved
@@ -382,7 +409,10 @@ mod tests {
 
         input
             .trust
-            .trust("/repos/app".to_string(), "github".to_string(), digest);
+            .repositories
+            .entry("/repos/app".to_string())
+            .or_default()
+            .insert("github".to_string(), digest);
         let approved = Vec::<ResolvedServer>::from(&input);
         assert!(approved.iter().find(|s| s.id == "github").unwrap().trusted);
 

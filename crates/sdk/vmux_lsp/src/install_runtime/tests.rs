@@ -152,7 +152,7 @@ impl Fixture {
             categories: Vec::new(),
             source_id: "pkg:github/acme/server@1.2.3".into(),
             assets: vec![Asset {
-                target: PlatformTarget::current().as_str().into(),
+                target: PlatformTarget::default().0.into(),
                 file: PackagePath::try_from("server.gz").unwrap(),
                 bin: Some(PackagePath::try_from("server-bin").unwrap()),
                 sha256: if failure == "catalog-digest" {

@@ -4,7 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{AsyncIoTask, TaskError};
 use vmux_profile::McpCredentials;
-use vmux_profile::mcp_credentials::McpOauthCredentials;
+use vmux_profile::mcp_credentials::{
+    McpCredentialTransactionFuture, McpCredentialsLoaded, McpOauthCredentials, McpTokenExpiry,
+};
 
 use super::super::{Cancellation, CatalogServerRule, McpCatalogServer};
 use super::{
@@ -105,8 +107,7 @@ fn credential_lock(
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
-                    access
-                        .transaction()
+                    McpCredentialTransactionFuture::from(&access)
                         .await
                         .map(|lease| CredentialLease { _lease: lease })
                         .map_err(|error| error.to_string())
@@ -188,9 +189,8 @@ fn original_credential(
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
-                    storage
-                        .load(&id)
-                        .map(OriginalCredential)
+                    McpCredentialsLoaded::try_from((&storage, id.as_str()))
+                        .map(|loaded| OriginalCredential(loaded.0))
                         .map_err(|error| error.to_string())
                 }));
         }
@@ -280,7 +280,7 @@ fn prepare(
                 client_secret: registration.client_secret.clone(),
                 access_token: token.access_token.clone(),
                 refresh_token: token.refresh_token.clone(),
-                expires_at: McpOauthCredentials::expires_at(token.expires_in),
+                expires_at: McpTokenExpiry::from(token.expires_in).0,
                 scope: token
                     .scope
                     .clone()

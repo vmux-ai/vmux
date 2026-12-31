@@ -88,7 +88,9 @@ fn finish_archives(
             continue;
         }
         for (entity, page, mut catalog) in &mut states {
-            if !ProjectRoute(&page.url).is_root() {
+            if !<&str>::try_from(ProjectRoute(&page.url))
+                .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+            {
                 continue;
             }
             let Some(entry) = catalog
@@ -169,7 +171,8 @@ fn finish_deletes(
     for (entity, operation, target, captured, state, result) in &pending {
         let current = if let Some(target) = target
             && pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute(&page.url).is_root()
+                <&str>::try_from(ProjectRoute(&page.url))
+                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                     && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
             Some(target.entity())
@@ -264,7 +267,8 @@ fn start_imports(
                 commands.trigger(OperationCompleted::ok(entity));
             }
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute(&page.url).is_root()
+                <&str>::try_from(ProjectRoute(&page.url))
+                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                     && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
                 commands
@@ -313,7 +317,8 @@ fn finish_imports(
                 .entity(entity)
                 .remove::<(PendingProjectOperation, ProjectImportTask)>();
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute(&page.url).is_root()
+                <&str>::try_from(ProjectRoute(&page.url))
+                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                     && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
                 commands
@@ -347,7 +352,8 @@ fn finish_imports(
         let result = result.map(|_| ());
         commands.trigger(OperationCompleted::from_result(entity, &result));
         let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
-            ProjectRoute(&page.url).is_root()
+            <&str>::try_from(ProjectRoute(&page.url))
+                .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                 && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
         });
         if current {
@@ -403,7 +409,8 @@ fn finish_repository_operations(
                 .entity(completed.requester)
                 .remove::<PendingProjectOperation>();
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute(&page.url).is_root()
+                <&str>::try_from(ProjectRoute(&page.url))
+                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                     && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
                 commands
@@ -438,7 +445,8 @@ fn finish_repository_operations(
             &completed.result,
         ));
         let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
-            ProjectRoute(&page.url).is_root()
+            <&str>::try_from(ProjectRoute(&page.url))
+                .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                 && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
         });
         if current {
@@ -482,7 +490,8 @@ fn finish_registrations(
         };
         if let Err(error) = &completed.result
             && pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                ProjectRoute(&page.url).is_root()
+                <&str>::try_from(ProjectRoute(&page.url))
+                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                     && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             })
         {

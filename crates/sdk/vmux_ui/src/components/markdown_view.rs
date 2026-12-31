@@ -2,7 +2,7 @@ use crate::cn::cn;
 use crate::components::code::ShellCode;
 use crate::components::copy::CopyButton;
 use dioxus::prelude::*;
-use vmux_markdown::{Block, Inline, Parser, TableAlign};
+use vmux_markdown::{Block, Document, Inline, Parser, TableAlign};
 
 #[component]
 pub fn MarkdownView(
@@ -10,7 +10,7 @@ pub fn MarkdownView(
     #[props(default)] on_link_click: Option<EventHandler<String>>,
     #[props(default)] class: String,
 ) -> Element {
-    let document = Parser::parse_prose(&source);
+    let document = Document::from((Parser::PROSE, source.as_str()));
     let blocks: Vec<Block> = document.blocks.into_iter().map(|pb| pb.block).collect();
     rsx! {
         div {
@@ -167,8 +167,8 @@ fn MarkdownInlinesView(
                     }
                 },
                 Inline::Link { href, inlines: children } => {
-                    match vmux_markdown::Url(&href).sanitize_link() {
-                        Some(safe_href) => {
+                    match <&str>::try_from(vmux_markdown::Url(&href)) {
+                        Ok(safe_href) => {
                             let safe_href = safe_href.to_string();
                             let target = safe_href.clone();
                             rsx! {
@@ -187,7 +187,7 @@ fn MarkdownInlinesView(
                                 }
                             }
                         }
-                        None => rsx! {
+                        Err(()) => rsx! {
                             span { key: "in-{idx}", class: "text-muted-foreground",
                                 MarkdownInlinesView { inlines: children, on_link_click }
                             }

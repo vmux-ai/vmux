@@ -1,5 +1,5 @@
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{self, Child, ChildStderr, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, mpsc};
@@ -10,15 +10,15 @@ use std::time::Duration;
 use vmux_process::LoginShellEnvironment;
 use vmux_profile::Paths;
 
-use crate::framing::Frame;
+use crate::framing::{Frame, ReadFrame, WrittenFrame};
 use crate::platform::{EnvConfig, LspServerCommand, LspServerCommandSpec};
 use crate::reader::{Reader, ServerResponder};
 use crate::registry::ServerSpec;
 use crate::semantic::SemanticLegend;
 use crate::server_request::ServerInputSender;
 use crate::store::{PackageStore, ServerPathEnv};
-use crate::uri::{FilePath, FileUri};
-use crate::{DiagnosticsSender, PendingReplies};
+use crate::uri::FileUri;
+use crate::{DiagnosticsSender, PendingReplies, WireNotificationSent};
 
 struct StderrDrain {
     stderr: ChildStderr,
@@ -300,14 +300,17 @@ impl
         let (outgoing, out_rx) = mpsc::sync_channel::<serde_json::Value>(1024);
         let exited = Arc::new(AtomicBool::new(false));
         let identity = uuid::Uuid::new_v4();
-        let diagnostics = diagnostics.with_transport(identity);
+        let diagnostics = DiagnosticsSender {
+            transport: Some(identity),
+            ..diagnostics
+        };
         let inputs = ServerInputSender {
             transport: Some(identity),
             ..inputs
         };
         let writer = thread::spawn(move || {
             while let Ok(msg) = out_rx.recv() {
-                if Frame::new(msg).write(&mut stdin).is_err() {
+                if WrittenFrame::try_from((&Frame(msg), &mut stdin)).is_err() {
                     break;
                 }
             }
@@ -323,7 +326,7 @@ impl
         let (reader_exited, reader_wake) = (exited.clone(), wake.clone());
         let reader = thread::spawn(move || {
             let mut r = BufReader::new(stdout);
-            while let Ok(Some(frame)) = Frame::read(&mut r) {
+            while let Ok(ReadFrame(Some(frame))) = ReadFrame::try_from(&mut r as &mut dyn BufRead) {
                 let () = ServerResponder {
                     reader: &dispatcher,
                     message: serde_json::Value::from(frame),
@@ -373,33 +376,26 @@ impl
     }
 }
 
-impl ServerClient {
-    pub fn path_from_uri(uri: &str) -> Option<PathBuf> {
-        FilePath::try_from(uri).ok().map(|path| path.0)
-    }
+impl TryFrom<(&ServerSpec, &Path, DiagnosticsSender, ServerInputSender)> for ServerClient {
+    type Error = io::Error;
 
-    pub fn spawn(
-        spec: &ServerSpec,
-        root: &Path,
-        diagnostics: DiagnosticsSender,
-        inputs: ServerInputSender,
+    fn try_from(
+        (spec, root, diagnostics, inputs): (
+            &ServerSpec,
+            &Path,
+            DiagnosticsSender,
+            ServerInputSender,
+        ),
     ) -> io::Result<Self> {
         Self::try_from((spec, root, diagnostics, inputs, None, &EnvConfig::default()))
     }
+}
 
-    pub fn spawn_with_wake(
-        spec: &ServerSpec,
-        root: &Path,
-        diagnostics: DiagnosticsSender,
-        inputs: ServerInputSender,
-        wake: Option<Waker>,
-        env: &EnvConfig,
-    ) -> io::Result<Self> {
-        Self::try_from((spec, root, diagnostics, inputs, wake, env))
-    }
-
-    pub fn did_open(&self, uri: &str, language_id: &str, version: i32, text: &str) {
-        let _ = self.outgoing.try_send(serde_json::json!({
+impl From<(&ServerClient, &str, &str, i32, &str)> for WireNotificationSent {
+    fn from(
+        (client, uri, language_id, version, text): (&ServerClient, &str, &str, i32, &str),
+    ) -> Self {
+        let _ = client.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didOpen",
             "params": {
@@ -411,6 +407,7 @@ impl ServerClient {
                 }
             },
         }));
+        Self
     }
 }
 
@@ -422,15 +419,15 @@ impl From<ServerClient> for crate::Transport {
         let next_id = client.next_id.clone();
         let capabilities = client.capabilities.server.clone();
         let exited = client.exited.clone();
-        let handle = crate::TransportHandle::new(
+        let handle = crate::TransportHandle::from((
             outgoing,
             pending,
             next_id,
             capabilities,
             exited,
-            Some(Arc::new(client)),
-        );
-        Self::with_identity(handle, identity)
+            Some(Arc::new(client) as Arc<dyn Send + Sync>),
+        ));
+        Self { identity, handle }
     }
 }
 
@@ -445,7 +442,7 @@ mod tests {
         }
 
         fn allows(&self, method: &str) -> bool {
-            crate::Capabilities::new(&self.server).provides(method)
+            crate::MethodProvided::from((crate::Capabilities(&self.server), method)).0
         }
     }
 

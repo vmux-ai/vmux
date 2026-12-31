@@ -12,7 +12,7 @@ use vmux_git::event::{
     RepositoryRequest, ShortcutHelpRequest,
 };
 use vmux_git::state::{Panel, RepositoryUiState};
-use vmux_git::ui::state::PageState;
+use vmux_git::ui::state::{PageState, RepositoryRequested};
 
 use super::dashboard::GitDashboard;
 use super::modals::{
@@ -25,7 +25,7 @@ pub fn Page() -> Element {
     use_ui_state::<RepositoryUiState>();
     use_ui_state::<PageLocationUiState>();
     use_ui_state::<PageAddressUiState>();
-    let state = PageState::use_state();
+    let state = PageState::from(());
     use_context_provider(|| state);
     let mut commit_modal_open = use_signal(|| false);
     let snapshot = state.snapshot;
@@ -90,7 +90,10 @@ pub fn Page() -> Element {
                             {
                                 let _ = send(&DiffRetryRequest);
                             } else if !repo_root.is_empty() {
-                                state.request_repository(RepositoryRequest::at(repo_root));
+                                let _ = RepositoryRequested::from((
+                                    state,
+                                    RepositoryRequest::from(repo_root),
+                                ));
                             }
                             true
                         }

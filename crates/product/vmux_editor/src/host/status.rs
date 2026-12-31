@@ -349,7 +349,7 @@ fn file_view_mode_set(
     let (mut mode, mut revision) = state.into_inner();
     mode.0 = trigger.event().payload.mode;
     revision.0 = revision.0.wrapping_add(1).max(1);
-    if mode.0 != FileViewMode::Note || !MarkdownParser::supports_path(&file.path) {
+    if mode.0 != FileViewMode::Note || MarkdownParser::try_from(&file.path).is_err() {
         commands.entity(entity).remove::<NoteEditing>();
         return;
     }

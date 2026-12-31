@@ -93,10 +93,10 @@ pub(super) struct CapturedNote<'a>(pub(super) &'a Path, pub(super) RawNote);
 
 impl From<CapturedNote<'_>> for (KnowledgeNote, Name, Vec<Anchor>, Vec<NoteLink>) {
     fn from(CapturedNote(root, file): CapturedNote<'_>) -> Self {
-        let document = Parser::parse_document(&file.text);
+        let document = MarkdownDocument::from((Parser::DOCUMENT, file.text.as_str()));
         let title = if !document.frontmatter.title.is_empty() {
             document.frontmatter.title.clone()
-        } else if let Some(heading) = document.first_h1() {
+        } else if let Ok(heading) = <&str>::try_from(&document) {
             heading.to_string()
         } else {
             file.path
@@ -194,7 +194,7 @@ impl From<(&str, &[&Anchor])> for AnchorLine {
         };
         let decoded = String::from(LinkText(raw_key));
         let key = String::from(NoteText(&decoded));
-        let slug = Heading::slugify(&decoded);
+        let slug = Heading::from(decoded.as_str()).slug;
         for value in anchors {
             if value.block == block
                 && (value.key == key || (!block && !slug.is_empty() && value.slug == slug))
@@ -226,7 +226,7 @@ struct NoteLinks<'a>(&'a MarkdownDocument);
 impl From<NoteLinks<'_>> for Vec<NoteLink> {
     fn from(source: NoteLinks<'_>) -> Self {
         let mut links = Self::new();
-        for link in source.0.internal_links() {
+        for link in Vec::<DocumentLink>::from(source.0) {
             let line = link.line;
             let preview = link.preview.clone();
             links.push(NoteLink {

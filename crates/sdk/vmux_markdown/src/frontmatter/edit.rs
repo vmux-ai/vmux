@@ -36,20 +36,15 @@ pub struct FrontmatterEdit<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub struct FrontmatterEditor<'a>(&'a str);
+pub struct FrontmatterEditor<'a>(pub &'a str, pub &'a FrontmatterEdit<'a>);
 
-impl<'a> From<&'a str> for FrontmatterEditor<'a> {
-    fn from(source: &'a str) -> Self {
-        Self(source)
-    }
-}
+impl TryFrom<FrontmatterEditor<'_>> for String {
+    type Error = FrontmatterEditError;
 
-impl FrontmatterEditor<'_> {
-    pub fn apply(&self, edit: &FrontmatterEdit<'_>) -> Result<String, FrontmatterEditError> {
-        let text = self.0;
+    fn try_from(FrontmatterEditor(text, edit): FrontmatterEditor<'_>) -> Result<Self, Self::Error> {
         let original = edit.original_key.trim();
         let key = edit.key.trim();
-        let metadata = FrontmatterMetadata::parse(text);
+        let metadata = FrontmatterMetadata::from(text);
         let has_property = metadata
             .properties
             .iter()

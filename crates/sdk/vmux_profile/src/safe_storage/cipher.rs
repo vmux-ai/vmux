@@ -256,7 +256,7 @@ mod tests {
         let first_vault = VaultWrappingKey::try_from((&cipher, "first")).unwrap();
         let second_vault = VaultWrappingKey::try_from((&cipher, "second")).unwrap();
 
-        assert_ne!(browser.as_bytes().as_slice(), mcp.0.as_slice());
+        assert_ne!(browser.as_ref().as_slice(), mcp.0.as_slice());
         assert_ne!(&*mcp.0, &*first_vault.0);
         assert_ne!(&*first_vault.0, &*second_vault.0);
     }

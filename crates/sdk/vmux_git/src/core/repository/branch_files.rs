@@ -14,7 +14,7 @@ impl TryFrom<(&Path, &str)> for BranchFilesCatalog {
 
     fn try_from((root, reference): (&Path, &str)) -> Result<Self, Self::Error> {
         let repository = Repository::try_from((BranchCheckout(root), reference))
-            .unwrap_or_else(|()| Repository::at(root));
+            .unwrap_or_else(|()| Repository(root.to_path_buf()));
         let base = BranchBase::try_from((repository.0.as_path(), reference))?;
         let mut files = BranchFileEntries::try_from((
             repository.0.as_path(),

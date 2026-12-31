@@ -115,7 +115,9 @@ fn create(
     let Ok((page, revision)) = pages.get(webview) else {
         return;
     };
-    if !ProjectRoute(&page.url).is_root() {
+    if !<&str>::try_from(ProjectRoute(&page.url))
+        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+    {
         return;
     }
     let pending = (
@@ -190,7 +192,9 @@ fn import(
     let Ok((page, revision)) = pages.get(webview) else {
         return;
     };
-    if !ProjectRoute(&page.url).is_root() {
+    if !<&str>::try_from(ProjectRoute(&page.url))
+        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+    {
         return;
     }
     let pending = (
@@ -216,7 +220,10 @@ fn import(
             OperationBundle::named("project.import.dialog"),
             ChildOf(operation),
             OperationTarget::new(webview),
-            FolderPickSpec::default().titled(vmux_i18n::translate("project-import")),
+            FolderPickSpec {
+                title: Some(vmux_i18n::translate("project-import")),
+                directory: None,
+            },
         ))
         .id();
     commands.entity(operation).insert(ImportDialog(dialog));
@@ -247,7 +254,9 @@ fn clone(
     let Ok((page, revision)) = pages.get(webview) else {
         return;
     };
-    if !ProjectRoute(&page.url).is_root() {
+    if !<&str>::try_from(ProjectRoute(&page.url))
+        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+    {
         return;
     }
     let pending = (
@@ -368,7 +377,9 @@ fn delete(
     let Ok((page, revision)) = pages.get(webview) else {
         return;
     };
-    if !ProjectRoute(&page.url).is_root() {
+    if !<&str>::try_from(ProjectRoute(&page.url))
+        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+    {
         return;
     }
     let pending = (
