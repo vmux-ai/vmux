@@ -2,9 +2,7 @@
 use std::sync::atomic::Ordering;
 
 #[cfg(feature = "host")]
-use bevy_app::prelude::*;
-#[cfg(feature = "host")]
-use bevy_app::prelude::{App, Plugin};
+use bevy_app::prelude::{App, Plugin, PreUpdate, Startup};
 #[cfg(feature = "host")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "host")]
@@ -14,37 +12,27 @@ use bevy_window::Window;
 #[cfg(feature = "host")]
 use vmux_api::input::{KeyContextRequest, KeyModifiers, KeyStroke};
 #[cfg(feature = "host")]
-use vmux_ecs::time::Clock;
+use vmux_ecs::UiIpcEventPlugin;
 #[cfg(feature = "host")]
-use vmux_manifest::settings::SettingsSectionPlugin;
+use vmux_ecs::time::Clock;
 
 #[cfg(feature = "host")]
-pub use capture::*;
-#[cfg(feature = "host")]
 pub use native_key::{
-    ConsumesNativeKey, NativeKey, NativeKeyCapture, NativeKeyClaimSet, NativeKeyInput,
-    NativeKeyInputSet, PassesNativeKey,
+    BypassKeymap, CommandCaller, ConsumesNativeKey, NativeKey, NativeKeyCapture, NativeKeyClaimSet,
+    NativeKeyInput, NativeKeyInputSet, PassesNativeKey,
 };
 #[cfg(feature = "host")]
-pub use platform::{InputDisplayBackend, InputKeyboardLayout};
+pub use platform::{DisplayBackend, KeyboardLayout};
 #[cfg(feature = "host")]
 pub use pointer::{
     PointerButtons, PointerCapture, PointerClaim, PointerInbox, PointerInput, PointerMailbox,
-    PointerPlugin, PointerSet, PointerState, PointerTransition, PointerUpdated, WindowGesture,
+    PointerSet, PointerState, PointerTransition, PointerUpdated, WindowGesture,
 };
-#[cfg(feature = "host")]
-pub use settings::RecordingSettings;
 #[cfg(feature = "host")]
 pub use vmux_ecs::input::KeyboardContext;
 #[cfg(feature = "host")]
 pub use wheel::{NativeWheelInput, WheelInbox, WheelInputSet, WheelPhase, WheelQueue};
 
-#[cfg(feature = "host")]
-#[vmux_manifest::manifest]
-pub struct Feature;
-
-#[cfg(feature = "host")]
-mod capture;
 #[cfg(feature = "host")]
 mod keyboard;
 #[cfg(feature = "host")]
@@ -54,8 +42,6 @@ mod platform;
 #[cfg(feature = "host")]
 mod pointer;
 #[cfg(feature = "host")]
-mod settings;
-#[cfg(feature = "host")]
 mod wheel;
 
 #[cfg(feature = "host")]
@@ -64,14 +50,12 @@ pub struct InputPlugin;
 #[cfg(feature = "host")]
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<InputEnvironment>()
+        app.init_resource::<Environment>()
             .add_message::<NativeWheelInput>()
             .add_plugins((
-                PointerPlugin,
-                capture::CapturePlugin,
+                pointer::PointerPlugin,
                 keyboard::KeyboardPlugin,
-                SettingsSectionPlugin::<RecordingSettings>::default(),
-                vmux_ecs::UiIpcEventPlugin::<(KeyStroke, KeyContextRequest)>::default(),
+                UiIpcEventPlugin::<(KeyStroke, KeyContextRequest)>::default(),
             ))
             .add_systems(Startup, sync_environment)
             .add_systems(PreUpdate, receive_wheel.in_set(WheelInputSet));
@@ -84,16 +68,16 @@ impl Plugin for InputPlugin {
 
 #[cfg(feature = "host")]
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct InputEnvironment {
-    pub layout: InputKeyboardLayout,
+pub struct Environment {
+    pub layout: KeyboardLayout,
     pub double_click_interval_ms: u32,
     pub primary_modifier_is_super: bool,
     pub modifiers: KeyModifiers,
 }
 
 #[cfg(feature = "host")]
-fn sync_environment(mut env: ResMut<InputEnvironment>) {
-    *env = InputEnvironment::from(());
+fn sync_environment(mut env: ResMut<Environment>) {
+    *env = Environment::from(());
 }
 
 #[cfg(feature = "host")]

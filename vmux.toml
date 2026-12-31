@@ -375,6 +375,12 @@ dir = "crates/sdk/vmux_capture"
 tier = "sdk"
 in_sdk_closure = true
 
+[[publish.crates]]
+name = "vmux_input"
+dir = "crates/sdk/vmux_input"
+tier = "sdk"
+in_sdk_closure = true
+
 
 [[publish.crates]]
 name = "vmux_process"
@@ -471,12 +477,6 @@ name = "vmux_mcp"
 dir = "crates/sdk/vmux_mcp"
 tier = "sdk"
 in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_input"
-dir = "crates/product/vmux_input"
-tier = "product"
-in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_session"

@@ -10,7 +10,7 @@ use vmux_ecs::UnixMillis;
 use vmux_ecs::time::Clock;
 
 use super::codec::{
-    ClampedDoubleClickMs, InputKeyboardLayout, WIN32_VK_CONTROL, WIN32_VK_LWIN, WIN32_VK_MENU,
+    ClampedDoubleClickMs, KeyboardLayout, WIN32_VK_CONTROL, WIN32_VK_LWIN, WIN32_VK_MENU,
     WIN32_VK_RWIN, WIN32_VK_SHIFT, Win32DoubleClickTime, Win32KeyStateSample,
     Win32KeyboardLayoutHandle,
 };
@@ -18,7 +18,7 @@ use crate::keyboard::{
     KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
     KeyboardStream, KeyboardSuppression,
 };
-use crate::{InputEnvironment, NativeKey, NativeKeyInput};
+use crate::{Environment, NativeKey, NativeKeyInput};
 
 #[link(name = "user32")]
 unsafe extern "system" {
@@ -45,12 +45,12 @@ impl From<()> for WindowsCurrentModifiers {
     }
 }
 
-impl From<()> for InputEnvironment {
+impl From<()> for Environment {
     fn from((): ()) -> Self {
         let handle = unsafe { GetKeyboardLayout(0) };
         let raw = unsafe { GetDoubleClickTime() };
         Self {
-            layout: InputKeyboardLayout::from(Win32KeyboardLayoutHandle(handle)),
+            layout: KeyboardLayout::from(Win32KeyboardLayoutHandle(handle)),
             double_click_interval_ms: ClampedDoubleClickMs::from(Win32DoubleClickTime(raw)).0,
             primary_modifier_is_super: false,
             modifiers: WindowsCurrentModifiers::from(()).0,

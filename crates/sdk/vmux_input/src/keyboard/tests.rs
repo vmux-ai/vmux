@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    ConsumesNativeKey, ExitFullscreenShortcut, HideWindowsShortcut, KeyboardContext,
+    BypassKeymap, ConsumesNativeKey, ExitFullscreenShortcut, HideWindowsShortcut, KeyboardContext,
     NativeKeyCapture, PassesNativeKey,
 };
 use bevy_ecs::message::Messages;
@@ -310,7 +310,7 @@ fn native_input_from_a_retired_window_cannot_target_the_new_focus() {
 }
 
 #[test]
-fn focused_tui_window_forwards_desktop_shortcuts() {
+fn focused_bypass_keymap_window_forwards_desktop_shortcuts() {
     let mut keyboard = Keyboard::new();
     keyboard
         .app
@@ -322,7 +322,7 @@ fn focused_tui_window_forwards_desktop_shortcuts() {
                 focused: true,
                 ..Default::default()
             },
-            vmux_contract::TuiWindow,
+            BypassKeymap,
         ));
     keyboard.app.world_mut().spawn((Window::default(), Active));
     keyboard.press(Keyboard::combo(KeyCode::KeyK, false, true), 0);

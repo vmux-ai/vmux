@@ -6,7 +6,7 @@ use bevy_window::prelude::Window;
 
 #[cfg(not(target_os = "macos"))]
 use crate::pointer::PointerState;
-pub use codec::{InputDisplayBackend, InputKeyboardLayout};
+pub use codec::{DisplayBackend, KeyboardLayout};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::FallbackKeyboardPlugin as KeyboardPlatformPlugin;

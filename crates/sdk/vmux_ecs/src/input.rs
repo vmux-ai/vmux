@@ -26,6 +26,12 @@ pub struct PassesNativeKey;
 #[derive(Component)]
 pub struct NativeKeyCapture;
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BypassKeymap;
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CommandCaller;
+
 #[derive(Message, Clone, Debug)]
 pub struct NativeKeyInput {
     pub key: Option<KeyCode>,

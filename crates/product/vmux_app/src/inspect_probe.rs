@@ -200,7 +200,7 @@ const PLUGIN_GRAPH: &[(&str, &str, bool, &[&str], &[&str], &[&str])] = &[
         cfg!(feature = "capture"),
         &["vmux_input::InputPlugin"],
         &["desktop"],
-        &["tool"],
+        &[],
     ),
     (
         "vault",

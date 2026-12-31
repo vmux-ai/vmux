@@ -15,7 +15,8 @@ pub use vmux_manifest::settings::{SettingsDocument, SettingsLoadSet};
 
 use general::ProcessDefaultShell;
 pub use general::{
-    AppearanceSettings, ColorScheme, DefaultShell, GeneralSettings, MonospaceFont, UpdateChannel,
+    AppearanceSettings, ColorScheme, DefaultShell, GeneralSettings, MonospaceFont,
+    RecordingSettings, UpdateChannel,
 };
 #[cfg(feature = "host")]
 pub(crate) use persistence::SettingsManifest;
@@ -35,6 +36,7 @@ impl Plugin for SettingsRuntimePlugin {
         app.add_plugins((
             SettingsSectionPlugin::<GeneralSettings>::default(),
             SettingsSectionPlugin::<AppearanceSettings>::default(),
+            SettingsSectionPlugin::<RecordingSettings>::default(),
             FileWatchPlugin,
             SettingsPersistencePlugin,
         ))

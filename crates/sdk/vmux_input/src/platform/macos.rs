@@ -17,28 +17,26 @@ use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
 
 use super::NativeWindowHandles;
-use super::codec::{
-    ClampedDoubleClickMs, InputDisplayBackend, InputKeyboardLayout, MacosDoubleClickSeconds,
-};
+use super::codec::{ClampedDoubleClickMs, DisplayBackend, KeyboardLayout, MacosDoubleClickSeconds};
 use crate::keyboard::{
     KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
     KeyboardStream, KeyboardSuppression,
 };
 use crate::pointer::PointerState;
-use crate::{InputEnvironment, NativeKey, NativeKeyInput};
+use crate::{Environment, NativeKey, NativeKeyInput};
 use keycode::MacosKeyCode;
 use pointer::MacosNativeWindows;
 
 mod keycode;
 mod pointer;
 
-impl From<()> for InputEnvironment {
+impl From<()> for Environment {
     fn from((): ()) -> Self {
         let flags = NSEvent::modifierFlags_class();
         Self {
-            layout: InputKeyboardLayout {
+            layout: KeyboardLayout {
                 layout: "us".to_string(),
-                backend: InputDisplayBackend::AppKit,
+                backend: DisplayBackend::AppKit,
                 ..Default::default()
             },
             double_click_interval_ms: ClampedDoubleClickMs::from(MacosDoubleClickSeconds(

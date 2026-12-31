@@ -19,7 +19,6 @@ impl Plugin for VmuxToolPlugin {
             vmux_team::TeamToolPlugin,
             vmux_browser::BrowserToolPlugin,
             vmux_extension::ExtensionToolPlugin,
-            vmux_input::CapturePlugin,
             ChatToolPlugin,
             vmux_editor::FileToolPlugin,
             vmux_knowledge::KnowledgeToolPlugin,

@@ -30,7 +30,6 @@ cli = [
     "bookmark",
     "dep:vmux_browser",
     "vmux_browser/tool",
-    "capture",
     "dep:vmux_editor",
     "vmux_editor/tool",
     "dep:vmux_extension",
@@ -115,7 +114,7 @@ daemon = [
     "vmux_agent/service",
 ]
 tool = ["layout-runtime", "dep:vmux_mcp", "vmux_mcp/host"]
-capture = ["tool", "dep:vmux_input"]
+capture = ["dep:vmux_input"]
 container = ["layout-runtime", "dep:vmux_container"]
 bookmark-core = ["ecs", "dep:vmux_bookmark"]
 bookmark = ["bookmark-core", "layout-runtime", "vmux_bookmark/host"]
@@ -222,7 +221,7 @@ vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features 
 vmux_gallery = { version = "=0.0.35", path = "../vmux_gallery", default-features = false, optional = true }
 vmux_history = { version = "=0.0.35", path = "../vmux_history", default-features = false, optional = true }
 vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", optional = true }
-vmux_input = { version = "=0.0.35", path = "../vmux_input", optional = true }
+vmux_input = { version = "=0.0.35", path = "../../sdk/vmux_input", optional = true }
 vmux_inspect = { version = "=0.0.35", path = "../../sdk/vmux_inspect", optional = true }
 vmux_inspector = { version = "=0.0.35", path = "../vmux_inspector", default-features = false, optional = true }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }

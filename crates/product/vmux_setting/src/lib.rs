@@ -2,14 +2,17 @@
 pub use feature_flags::FeaturePagePlugin;
 #[cfg(feature = "host")]
 pub use host::{
-    ColorSchemeChanged, FlagToolPlugin, ResolvedColorScheme, ResolvedScheme, SettingPlugin,
-    SettingToolPlugin, Settings, SettingsFlagsPlugin, SystemAppearance,
+    CaptureToolPlugin, ColorSchemeChanged, FlagToolPlugin, RecordStartRequest, RecordStartResponse,
+    RecordStopRequest, RecordStopResponse, RecordingInfo, ResolvedColorScheme, ResolvedScheme,
+    ScreenshotImage, ScreenshotRequest, ScreenshotResponse, SettingPlugin, SettingToolPlugin,
+    Settings, SettingsFlagsPlugin, SystemAppearance,
 };
 #[cfg(feature = "host")]
 pub use runtime::{
     AppearanceSettings, ColorScheme, DefaultShell, GeneralSettings, LastSelfWriteHash,
-    MonospaceFont, SettingsDefaults, SettingsDocument, SettingsLoadSet, SettingsPatch,
-    SettingsReloaded, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSyncSet, UpdateChannel,
+    MonospaceFont, RecordingSettings, SettingsDefaults, SettingsDocument, SettingsLoadSet,
+    SettingsPatch, SettingsReloaded, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSyncSet,
+    UpdateChannel,
 };
 #[cfg(feature = "host")]
 pub use vmux_manifest::settings::{

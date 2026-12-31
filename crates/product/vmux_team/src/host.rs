@@ -6,6 +6,7 @@ use projection::ProjectionPlugin;
 use vmux_contract::agent::AgentRequestRoutePlugin;
 use vmux_contract::event::team::TeamProfileForm;
 use vmux_contract::team::{Profile, Tester, User};
+use vmux_ecs::input::CommandCaller;
 use vmux_ecs::page::HostedUiPlugin;
 pub use vmux_profile::ProfileSwitchRequested;
 use vmux_profile::SessionEnvironment;
@@ -44,7 +45,12 @@ pub(crate) struct Team;
 pub(super) struct ProfileFormState(pub(super) TeamProfileForm);
 
 fn spawn_user_profile(mut commands: Commands) {
-    let mut identity = commands.spawn((Profile::user(), User, Name::new("Profile: User")));
+    let mut identity = commands.spawn((
+        Profile::user(),
+        User,
+        CommandCaller,
+        Name::new("Profile: User"),
+    ));
     if SessionEnvironment::is_test() {
         identity.insert(Tester);
     }
