@@ -390,6 +390,30 @@
                     },
                 ),
             ),
+            (
+                name: "open_command_bar",
+                description: "Open the Vmux command bar.",
+                group: "command",
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "mode": (type: String, values: ["default", "commands", "path"]),
+                    },
+                ),
+            ),
+            (
+                name: "notify",
+                description: "Notify the user that the agent needs attention. Optional title and body customize the message.",
+                disclosure: eager,
+                group: "command",
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "title": (type: String),
+                        "body": (type: String),
+                    },
+                ),
+            ),
     ],
     commands: [
             (
@@ -966,6 +990,38 @@
                             (id: "target", long: "target", short: 't', value_name: "TARGET"),
                         ],
                     ),
+                ],
+            ),
+            (
+                id: "agent.ui",
+                name: "ui",
+                about: "List or invoke Vmux UI commands",
+                arguments: [
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                    (id: "command_id", index: 1, value_name: "COMMAND_ID"),
+                    (id: "args", long: "args", value_name: "JSON"),
+                ],
+                commands: [
+                    (
+                        id: "agent.ui.list",
+                        name: "list",
+                        about: "List available Vmux UI command IDs",
+                    ),
+                ],
+            ),
+            (
+                id: "agent.notify",
+                name: "notify",
+                about: "Notify the user that the agent needs attention",
+                tool: "notify",
+                arguments: [
+                    (id: "json", long: "json", flag: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                    (id: "title", long: "title", short: 't', value_name: "TITLE"),
+                    (id: "body", long: "body", short: 'b', value_name: "BODY"),
                 ],
             ),
         ],

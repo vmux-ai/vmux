@@ -3,21 +3,16 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::input::KeyStroke;
-use vmux_api::protocol::AgentCommandResult;
-use vmux_contract::agent::{
-    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
-    CommandOrigin,
-};
-
-use super::tool::AgentInvokeCommand;
-use crate::host::snapshot::UiStatePlugin;
-use crate::{
-    CommandDefinition, CommandInvocation, CommandRuntimePlugin, DispatchCommandInvocations,
-    KeyCombo, KeyContext, Keymap,
-};
-use vmux_contract::team::{Agent, Profile, User};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
+use vmux_manifest::manifest::ManifestPlugin;
+
+use super::command_bar::CommandBarPlugin;
+use crate::host::snapshot::UiStatePlugin;
+use crate::{
+    CommandInvocation, CommandRuntimePlugin, DispatchCommandInvocations, KeyCombo, KeyContext,
+    Keymap,
+};
 
 #[derive(Default)]
 pub struct CommandPlugin {
@@ -27,23 +22,13 @@ pub struct CommandPlugin {
 impl Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             CommandRuntimePlugin,
             PipelinePlugin,
             DeadlinePlugin::<CommandSettleWake>::default(),
-            vmux_ecs::WinitWakePlugin,
-        ))
-        .add_plugins((
-            AgentRequestRoutePlugin::<AgentInvokeCommand>::default(),
             UiStatePlugin,
-            crate::CommandToolPlugin,
         ))
         .add_observer(resolve)
-        .add_systems(
-            Update,
-            invoke
-                .pipe(apply_agent_invocations)
-                .after(AgentRequestRouteSet),
-        )
         .add_systems(
             Update,
             log.after(DomainSet::Command)
@@ -51,7 +36,7 @@ impl Plugin for CommandPlugin {
         )
         .add_systems(Last, wake.run_if(wake_needed));
         if self.command_bar {
-            app.add_plugins(crate::CommandBarPlugin);
+            app.add_plugins(CommandBarPlugin);
         }
         let world = app.world_mut();
         if world.query::<&Settle>().iter(world).next().is_none() {
@@ -76,91 +61,6 @@ fn resolve(
         return;
     };
     invocations.write(CommandInvocation::new(page, command));
-}
-
-fn invoke(
-    mut requests: PopulatedMessageReader<AgentRequestMessage<AgentInvokeCommand>>,
-    definitions: Query<&CommandDefinition>,
-    agents: Query<(Entity, &Agent, Option<&vmux_ecs::ProcessId>)>,
-    user: Query<Entity, With<User>>,
-) -> (Vec<CommandInvocation>, Vec<AgentCommandResponse>) {
-    let mut emitted_invocations = Vec::new();
-    let mut emitted_responses = Vec::new();
-    for request in requests.read() {
-        let args = match serde_json::Value::try_from(&request.payload.args)
-            .map_err(|error| format!("invalid JSON arguments: {error}"))
-            .and_then(vmux_ecs::JsonArguments::try_from)
-        {
-            Ok(args) => args.0,
-            Err(message) => {
-                emitted_responses.push(request.reply.response(AgentCommandResult::Error(message)));
-                continue;
-            }
-        };
-        let caller = match &request.origin {
-            CommandOrigin::Agent {
-                anchor: Some(pid), ..
-            } => agents
-                .iter()
-                .find(|(_, _, process)| process.as_ref().is_some_and(|process| *process == pid))
-                .map(|(entity, _, _)| entity),
-            CommandOrigin::Agent { sid: Some(sid), .. } if !sid.is_empty() => agents
-                .iter()
-                .find(|(_, agent, _)| agent.sid.as_str() == sid.as_str())
-                .map(|(entity, _, _)| entity),
-            CommandOrigin::User => user.single().ok(),
-            _ => None,
-        }
-        .unwrap_or(Entity::PLACEHOLDER);
-        let Some(definition) = definitions.iter().find(|definition| {
-            definition.id == request.payload.id
-                || definition
-                    .aliases
-                    .iter()
-                    .any(|alias| alias == &request.payload.id)
-        }) else {
-            emitted_responses.push(request.reply.response(AgentCommandResult::Error(format!(
-                "unknown app command: {}",
-                request.payload.id
-            ))));
-            continue;
-        };
-        let result = if request.origin.is_agent() {
-            CommandInvocation::for_agent(definition, caller, args)
-        } else {
-            CommandInvocation::for_user(definition, caller, args)
-        };
-        match result {
-            Ok(invocation) => {
-                emitted_invocations.push(invocation);
-                emitted_responses.push(request.reply.ok());
-            }
-            Err(error) => {
-                emitted_responses.push(
-                    request
-                        .reply
-                        .response(AgentCommandResult::Error(error.to_string())),
-                );
-            }
-        }
-    }
-    (emitted_invocations, emitted_responses)
-}
-
-fn apply_agent_invocations(
-    In((emitted_invocations, emitted_responses)): In<(
-        Vec<CommandInvocation>,
-        Vec<AgentCommandResponse>,
-    )>,
-    mut invocations: MessageWriter<CommandInvocation>,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
-    for invocation in emitted_invocations {
-        invocations.write(invocation);
-    }
-    for response in emitted_responses {
-        responses.write(response);
-    }
 }
 
 const COMMAND_SETTLE_WINDOW: Duration = Duration::from_millis(150);
@@ -210,15 +110,12 @@ fn wake(
         .insert(Deadline::<CommandSettleWake>::at(deadline));
 }
 
-fn log(
-    mut reader: PopulatedMessageReader<CommandInvocation>,
-    profiles: Query<(&Profile, Has<User>)>,
-) {
+fn log(mut reader: PopulatedMessageReader<CommandInvocation>, names: Query<&Name>) {
     for invocation in reader.read() {
-        let who = profiles
+        let who = names
             .get(invocation.caller)
-            .map(|(p, is_user)| format!("{} ({})", p.name, if is_user { "user" } else { "agent" }))
-            .unwrap_or_else(|_| "unknown".to_string());
+            .map(Name::as_str)
+            .unwrap_or("unknown");
         tracing::info!(
             target: "vmux_command::invocation",
             caller = %who,
@@ -236,7 +133,6 @@ mod tests {
     use bevy_ecs::message::Messages;
     use bevy_input::keyboard::KeyCode;
     use vmux_api::input::KeyModifiers;
-    use vmux_contract::agent::AgentRequestDispatchPlugin;
     use vmux_test::{Driver, JobWake as TestJobWake};
 
     use super::*;
@@ -326,7 +222,6 @@ mod tests {
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 vmux_ecs::UiIpcPlugin,
-                AgentRequestDispatchPlugin,
                 vmux_manifest::RegistryPlugin,
                 CommandPlugin::default(),
             ));

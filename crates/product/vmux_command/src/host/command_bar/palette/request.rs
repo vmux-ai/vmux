@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::{Component, Entity};
@@ -89,4 +90,16 @@ pub(super) struct MediaResponsePending {
     pub(super) target: Entity,
     pub(super) generation: u64,
     pub(super) query: String,
+}
+
+pub(super) struct FileExtensionLabel<'a>(pub(super) &'a str);
+
+impl From<FileExtensionLabel<'_>> for String {
+    fn from(value: FileExtensionLabel<'_>) -> Self {
+        Path::new(value.0)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .filter(|ext| !ext.is_empty())
+            .map_or_else(|| "FILE".to_string(), str::to_ascii_uppercase)
+    }
 }

@@ -2,6 +2,7 @@ pub use cef::{
     Browser, HostedPageBundle, LayoutCef, LayoutCefBundle, LayoutCefPlugin, LayoutCefStateSet,
     Loading, NavigationState, ReloadRevision,
 };
+pub use command_tool::{AgentInvokeCommand, CommandToolPlugin};
 pub use pane::OpenBesideRequest;
 pub use plugin::{ErrorPage, LayoutRuntimePlugin};
 pub use stack::{CloseStackReason, CloseStackRequest};
@@ -23,6 +24,9 @@ pub mod archive;
 mod bookmark_bridge;
 pub mod cef;
 mod command;
+mod command_bar_surface;
+mod command_bridge;
+pub mod command_tool;
 pub mod hosted_page;
 pub mod overlay;
 pub mod page_context;

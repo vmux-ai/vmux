@@ -6,25 +6,19 @@ edition.workspace = true
 license = "GPL-3.0-or-later"
 homepage.workspace = true
 repository.workspace = true
+readme = "README.md"
 keywords = ["command-palette", "bevy", "ecs", "vmux"]
 categories = ["gui"]
+
 [features]
 default = ["host"]
-ui = ["dep:vmux_ui"]
+ui = ["dep:vmux_ui", "vmux_ui/dioxus"]
 host = [
-    "ui",
     "vmux_ecs/host",
-    "vmux_contract/host",
-    "vmux_contract/product",
-    "dep:vmux_cef",
     "dep:bevy_tasks",
-    "dep:bevy_transform",
-    "dep:bevy_window",
-    "dep:vmux_flex",
+    "dep:vmux_i18n",
+    "dep:vmux_layout",
     "dep:vmux_project",
-    "vmux_ecs/winit",
-    "dep:vmux_transport",
-    "dep:vmux_tool",
 ]
 debug = []
 
@@ -33,30 +27,25 @@ path = "src/lib.rs"
 
 [dependencies]
 bevy_app = { workspace = true }
-vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true, optional = true }
-bevy_transform = { workspace = true, optional = true }
-bevy_window = { workspace = true, optional = true }
-rkyv = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
-vmux_contract = { version = "=0.0.35", path = "../vmux_contract", default-features = false }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api" }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false }
+vmux_i18n = { version = "=0.0.35", path = "../../sdk/vmux_i18n", default-features = false, optional = true }
+vmux_layout = { version = "=0.0.35", path = "../../sdk/vmux_layout", default-features = false, optional = true }
 vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs", "command"] }
-vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
 vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", default-features = false, features = ["search"], optional = true }
-vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", features = ["ecs"], optional = true }
-vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true }
-vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
+vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true }
 
 [dev-dependencies]
 bevy_input = { workspace = true, features = ["keyboard"] }
 dioxus = { workspace = true }
+rkyv = { workspace = true }
+serde_json = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test" }
 
 [lints]

@@ -2,11 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarPage, CommandBarResultItem, CommandBarUiState};
-use vmux_contract::CommandBarContribution;
-use vmux_contract::launcher::RendersLauncherPanel;
 use vmux_ecs::page::PageManifest;
 use vmux_manifest::command::{CommandBarState, RegisteredPage};
 use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::{CommandBarContribution, RendersLauncherPanel};
 
 pub(super) use vmux_manifest::command::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,

@@ -12,14 +12,13 @@ use vmux_api::prompt_media::{
     ChatAttachPaths, ChatAttachments, ChatMediaEntries, ChatMediaListRequest, InlineMediaQuery,
     PromptComposerAttachment, PromptMediaOption,
 };
-use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiStateWrite};
-use vmux_ui::file_icon::FilePath;
+use vmux_manifest::command::{HostsLauncher, RendersLauncherPanel};
 
 use crate::{CommandBindingPlugin, CommandDispatch};
 
-use super::request::{MediaRequestDelay, MediaResponsePending};
+use super::request::{FileExtensionLabel, MediaRequestDelay, MediaResponsePending};
 use super::{
     MediaRequestDebounce, OpenVersion, OpenVersionAcceptFn, PaletteDraftInput, PaletteSnapshot,
     PendingPalette, RequestDelay, RequestGeneration,
@@ -496,7 +495,7 @@ fn project(mut snapshots: Query<&mut PaletteSnapshot, Changed<PaletteSnapshot>>)
                 name: entry.name.clone(),
                 display_path: entry.display_path(),
                 preview_data_url: entry.preview_data_url.clone(),
-                label: FilePath(&entry.name).extension_label(),
+                label: String::from(FileExtensionLabel(&entry.name)),
                 is_dir: entry.is_dir,
             })
             .collect();
@@ -510,7 +509,7 @@ fn project(mut snapshots: Query<&mut PaletteSnapshot, Changed<PaletteSnapshot>>)
             .map(|(index, attachment)| PromptComposerAttachment {
                 key: format!("attachment-{}", attachment.path),
                 name: attachment.name.clone(),
-                label: FilePath(&attachment.name).extension_label(),
+                label: String::from(FileExtensionLabel(&attachment.name)),
                 preview_data_url: attachment.preview_data_url.clone(),
                 remove_index: Some(index as u32),
             })

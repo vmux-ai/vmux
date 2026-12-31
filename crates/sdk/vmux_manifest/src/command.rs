@@ -1,3 +1,10 @@
+pub use crate::host_contract::{
+    CommandBar, CommandBarEmitReady, CommandBarFocusRequested, CommandBarNativeOverlay,
+    CommandBarNativeSize, CommandBarPanelActive, CommandBarPanelFocused, CommandBarQueryChanged,
+    CommandBarSet, CommandBarVisitedUrl, CommandBarWindowed, ContributedCommandChosen,
+    ContributionActivated, HostsLauncher, LauncherDismissRequest, OverlayShownInline,
+    PendingCommandBarReveal, RendersLauncherPanel, RestoreKeyboardToStack,
+};
 pub use bar::{
     ClaimedUrl, CommandBarContextSnapshot, CommandBarDismiss, CommandBarOpenRequest,
     CommandBarPagesSnapshot, CommandBarProjectRoots, CommandBarState, CommandBarWorkDirectory,

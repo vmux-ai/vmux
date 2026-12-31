@@ -11,8 +11,12 @@ pub use binding::{BindingPlugin, RegisteredCommandBinding, RegisteredPageBinding
 pub use cli::{CliCommandParseError, CliCommandPlugin, CliCommandRegistration};
 #[cfg(feature = "ecs")]
 pub use host_contract::{
-    BrowserOpenRequest, CommandBarContribution, CommandBarQueryChanged, ContributionActivated,
-    EffectiveStartupUrl,
+    BrowserOpenRequest, CommandBar, CommandBarContribution, CommandBarEmitReady,
+    CommandBarFocusRequested, CommandBarNativeOverlay, CommandBarNativeSize, CommandBarPanelActive,
+    CommandBarPanelFocused, CommandBarQueryChanged, CommandBarSet, CommandBarVisitedUrl,
+    CommandBarWindowed, ContributedCommandChosen, ContributionActivated, EffectiveStartupUrl,
+    HostsLauncher, LauncherDismissRequest, OverlayShownInline, PendingCommandBarReveal,
+    RendersLauncherPanel, RestoreKeyboardToStack,
 };
 #[cfg(feature = "ecs")]
 pub use registry::RegistryPlugin;

@@ -4,8 +4,8 @@ use vmux_api::command_bar::{
     AgentModels, AgentModes, CommandBarOpenEvent, CommandBarPicker, PaletteMode,
 };
 use vmux_api::open_target::OpenTarget;
+use vmux_i18n::translate;
 use vmux_path::NavigationText;
-use vmux_ui::i18n::translate;
 
 #[derive(Clone, Copy)]
 pub(crate) struct PaletteQuery<'a>(pub(crate) &'a str);

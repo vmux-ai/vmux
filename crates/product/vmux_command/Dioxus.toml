@@ -1,6 +1,0 @@
-[application]
-name = "vmux_command"
-default_platform = "web"
-
-[web.app]
-title = "vmux command bar"

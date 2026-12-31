@@ -3,14 +3,15 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use std::time::Duration;
+use vmux_api::VmuxRoute;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarUiStatePatch, CommandPaletteDraftRequest,
     HistorySuggestionsRequest, HistorySuggestionsResponse, PathCompleteRequest,
     PathCompleteResponse,
 };
-use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::search::{Cancel, Ready, Request, SearchPlugin, State};
 use vmux_ecs::{UiEvent, UiStateWrite};
+use vmux_manifest::command::{HostsLauncher, RendersLauncherPanel};
 
 const COMPLETION_DEBOUNCE: Duration = Duration::from_millis(60);
 const HISTORY_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -53,7 +54,7 @@ impl<'a> From<HistoryQuery<'a>> for Option<&'a str> {
             || trimmed.starts_with('>')
             || trimmed.starts_with('/')
             || trimmed.starts_with('~')
-            || trimmed.starts_with("vmux://")
+            || VmuxRoute::parse(trimmed).is_some()
             || trimmed.starts_with("file:")
         {
             return None;

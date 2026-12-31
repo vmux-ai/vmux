@@ -19,7 +19,6 @@ use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_api::space::ProjectRow;
-use vmux_cef::prelude::BinIpcEventRawChannel;
 
 struct RowsFixture;
 
@@ -428,9 +427,8 @@ fn highlighted_file_beats_guessed_url_but_not_explicit_scheme_or_directory() {
         (dir, "example.com", "example.com"),
     ] {
         let mut app = App::new();
-        app.init_resource::<BinIpcEventRawChannel>()
+        app.add_plugins((vmux_ecs::UiIpcPlugin, PaletteDispatchPlugin))
             .init_resource::<Opens>()
-            .add_plugins(PaletteDispatchPlugin)
             .add_observer(
                 |trigger: On<vmux_ecs::UiEvent<OpenRequest>>,
                  mut opens: ResMut<Opens>,

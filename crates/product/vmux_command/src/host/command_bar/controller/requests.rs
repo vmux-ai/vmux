@@ -8,10 +8,10 @@ use vmux_api::command_bar::{
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::UiStateWrite;
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 
 use super::super::palette::{PaletteQuery, QueryOpensAtEndFn};
-use super::ControllerSet;
+use crate::CommandBarSet;
 use crate::host::snapshot::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
     CommandBarWorkSnapshot,
@@ -33,7 +33,7 @@ impl Plugin for RequestsPlugin {
                 read_open_and_dismiss,
             )
                 .chain()
-                .in_set(ControllerSet::ReadIntents),
+                .in_set(CommandBarSet::ReadIntents),
         );
     }
 }

@@ -2,8 +2,8 @@ use super::mode::PaletteQuery;
 use super::{PaletteRow, PaletteRowKind};
 use vmux_api::PageIcon;
 use vmux_api::command_bar::{CommandBarPage, CommandBarResultItem, PathEntry};
+use vmux_i18n::{TranslationValue, translate, translate_with};
 use vmux_path::NavigationText;
-use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 pub(super) struct PageMatch<'a>(pub(super) &'a CommandBarPage, pub(super) &'a str);
 

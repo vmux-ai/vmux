@@ -1,16 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_transform::prelude::Transform;
-use vmux_api::deep_link::DeepLinkIntent;
-use vmux_contract::event::DeepLinkReceived;
-use vmux_contract::overlay::WindowOverlay;
-use vmux_flex::prelude::*;
+use vmux_layout::{
+    Overlay, OverlayBehavior, OverlayId, OverlayInset, OverlayOpen, OverlayPlacement,
+    OverlayPlugin, OverlaySize, ViewportAnchor,
+};
+use vmux_manifest::command::{CommandBar, CommandBarDismiss};
 
-use vmux_contract::command_bar::CommandBar;
-use vmux_manifest::command::{CommandBarDismiss, CommandBarOpenRequest};
-
-pub use controller::{CommandBarNativeSize, PendingCommandBarReveal, WriteCommandBarRequests};
-pub use panel::CommandBarPanelActive;
+pub use controller::WriteCommandBarRequests;
 
 mod completion;
 mod controller;
@@ -18,7 +14,7 @@ mod palette;
 mod panel;
 mod work_snapshot;
 
-pub struct CommandBarPlugin;
+pub(super) struct CommandBarPlugin;
 
 impl Plugin for CommandBarPlugin {
     fn build(&self, app: &mut App) {
@@ -28,34 +24,34 @@ impl Plugin for CommandBarPlugin {
             palette::PalettePlugin,
             panel::PanelPlugin,
         ))
-        .add_observer(on_deep_link)
         .add_systems(Startup, spawn);
     }
-}
 
-fn on_deep_link(
-    trigger: On<DeepLinkReceived>,
-    mut command_bar: MessageWriter<CommandBarOpenRequest>,
-) {
-    if let DeepLinkIntent::RunPrompt { prompt, .. } = &trigger.0 {
-        command_bar.write(CommandBarOpenRequest::query(prompt.clone()));
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<OverlayPlugin>(),
+            "CommandBarPlugin requires vmux_layout::OverlayPlugin"
+        );
     }
 }
 
 fn spawn(mut commands: Commands) {
     commands.spawn((
+        Name::new("Command bar"),
         CommandBar,
-        WindowOverlay,
-        Node {
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            position_type: PositionType::Absolute,
-            left: Val::Px(0.0),
-            top: Val::Px(0.0),
-            display: Display::None,
-            ..Default::default()
+        Overlay,
+        OverlayId("command-bar".to_string()),
+        OverlayOpen(false),
+        OverlaySize::default(),
+        OverlayPlacement::Viewport {
+            anchor: ViewportAnchor::Top,
+            inset: OverlayInset { x: 0.0, y: 0.0 },
         },
-        Transform::default(),
-        Visibility::Hidden,
+        OverlayBehavior {
+            blocking: true,
+            dismiss_on_outside: true,
+            dismiss_on_escape: true,
+            restore_focus: true,
+        },
     ));
 }

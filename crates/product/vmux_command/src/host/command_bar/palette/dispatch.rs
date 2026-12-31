@@ -1,13 +1,14 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::path::Path;
+use vmux_api::VmuxRoute;
 use vmux_api::command_bar::{
     CommandBarPick, CommandPaletteActivateRequest, CommandPaletteSubmitRequest, ExRequest,
     InvokeRequest, OpenRequest, PaletteMode, PickRequest, PromptRequest, SwitchTabRequest,
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_api::prompt_media::{ChatAttachPaths, ChatSubmitAttachment};
-use vmux_contract::launcher::{CommandBarContribution, ContributionActivated};
+use vmux_manifest::{CommandBarContribution, ContributionActivated};
 
 use super::rows::{
     PaletteQuery, PaletteRow, PaletteRowKind, PaletteRowsSnapshot, PromptTargetMatchesFn,
@@ -303,7 +304,7 @@ fn submit_input(
     }
     let beats_guessed_url = rows.items.get(clamped).is_some_and(|row| match row.kind {
         PaletteRowKind::Page => {
-            trimmed.starts_with("vmux://") && row.display.url.starts_with(trimmed)
+            VmuxRoute::parse(trimmed).is_some() && row.display.url.starts_with(trimmed)
         }
         PaletteRowKind::File => {
             !row.display.directory
