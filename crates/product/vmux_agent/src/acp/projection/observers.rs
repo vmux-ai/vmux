@@ -1,4 +1,5 @@
 use std::mem;
+use std::path::PathBuf;
 
 use agent_client_protocol::schema::v1::SessionUpdate;
 use bevy_app::prelude::*;
@@ -20,7 +21,7 @@ use super::{
     BeginHistoryReplay, EmitFileTouched, EmitProposedDiff, EmitTranscriptSnapshot,
     FinishHistoryReplay, RecordUserMessage, ResolveApprovalDetails,
 };
-use crate::acp::workspace::WorkspaceLocation;
+use crate::acp::workspace::{WorkspaceAllowed, WorkspaceLocation};
 use crate::acp::{
     AcpHistoryReplay, AcpProjectionEvent, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared,
     SessionId,
@@ -135,7 +136,7 @@ fn apply_config_update(
                 .iter()
                 .find(|config| config.config_id.is_none())
                 .cloned();
-            let mut next = AcpSessionConfigs::from_acp(&config.config_options, None);
+            let mut next = AcpSessionConfigs::from((config.config_options.as_slice(), None));
             if !next
                 .0
                 .iter()
@@ -172,10 +173,13 @@ fn apply_config_update(
         _ => false,
     };
     if changed {
-        shared.0.emit(ServiceMessage::AcpSessionConfigState {
-            sid: sid.0.clone(),
-            configs: configs.0.clone(),
-        });
+        let _ = shared
+            .0
+            .stream_tx
+            .send(ServiceMessage::AcpSessionConfigState {
+                sid: sid.0.clone(),
+                configs: configs.0.clone(),
+            });
     }
 }
 
@@ -194,10 +198,13 @@ fn apply_session_info(
                 .unwrap_or(title)
                 .trim();
             if !unwrapped.is_empty() && !unwrapped.contains("<vmux_handoff_context>") {
-                shared.0.emit(ServiceMessage::AcpSessionTitleUpdated {
-                    sid: shared.0.sid.clone(),
-                    title: unwrapped.to_string(),
-                });
+                let _ = shared
+                    .0
+                    .stream_tx
+                    .send(ServiceMessage::AcpSessionTitleUpdated {
+                        sid: shared.0.sid.clone(),
+                        title: unwrapped.to_string(),
+                    });
             }
         }
         if let Some(worktree) = info.meta.as_ref().and_then(|meta| meta.get("worktree"))
@@ -209,27 +216,37 @@ fn apply_session_info(
                     .get("workspaceCwd")
                     .and_then(|value| value.as_str()),
             )
-            && let Ok(workspace) =
-                WorkspaceLocation::new(name.to_string(), branch.to_string(), cwd, workspace_cwd)
+            && let Ok(workspace) = WorkspaceLocation::try_from((
+                name.to_string(),
+                branch.to_string(),
+                PathBuf::from(cwd),
+                PathBuf::from(workspace_cwd),
+            ))
         {
             let current_cwd = session_cwd
                 .as_deref()
                 .map(|cwd| cwd.0.clone())
-                .unwrap_or_else(|| shared.0.cwd());
-            if workspace.allowed_from(&current_cwd) {
+                .unwrap_or_else(|| PathBuf::from(shared.0.as_ref()));
+            if bool::from(WorkspaceAllowed(&workspace, &current_cwd)) {
                 if let Some(session_cwd) = session_cwd.as_deref_mut() {
                     session_cwd.0 = workspace.working_directory.clone();
                 }
-                shared.0.set_cwd(workspace.working_directory.clone());
-                shared
+                *shared
                     .0
-                    .emit(ServiceMessage::Shared(SharedEvent::AcpWorkspaceChanged {
+                    .env
+                    .cwd
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                    workspace.working_directory.clone();
+                let _ = shared.0.stream_tx.send(ServiceMessage::Shared(
+                    SharedEvent::AcpWorkspaceChanged {
                         sid: shared.0.sid.clone(),
                         name: workspace.name.clone(),
                         branch: workspace.revision.clone(),
                         cwd: workspace.working_directory.to_string_lossy().into_owned(),
                         workspace_cwd: workspace.project_directory.to_string_lossy().into_owned(),
-                    }));
+                    },
+                ));
             }
         }
     }
@@ -248,8 +265,14 @@ fn emit_transcript_snapshot(
     let Ok(shared) = sessions.get(session) else {
         return;
     };
-    let messages = AcpTranscripts(&transcripts).messages(session);
-    shared.0.emit(shared.0.snapshot_message(&messages));
+    let messages = Vec::from(AcpTranscripts(&transcripts, session));
+    let _ = shared
+        .0
+        .stream_tx
+        .send(ServiceMessage::Shared(SharedEvent::AgentMessagesSnapshot {
+            sid: shared.0.sid.clone(),
+            messages,
+        }));
 }
 
 fn emit_proposed_diff(
@@ -260,7 +283,7 @@ fn emit_proposed_diff(
     let Ok((sid, shared)) = sessions.get(event.session) else {
         return;
     };
-    shared.0.emit(ServiceMessage::AcpProposedDiff {
+    let _ = shared.0.stream_tx.send(ServiceMessage::AcpProposedDiff {
         sid: sid.0.clone(),
         call_id: event.call_id.clone(),
         path: event.path.clone(),
@@ -284,7 +307,7 @@ fn emit_file_touched(trigger: On<EmitFileTouched>, sessions: Query<&AcpSessionSh
     })) else {
         return;
     };
-    shared.0.emit(ServiceMessage::AgentRequest {
+    let _ = shared.0.stream_tx.send(ServiceMessage::AgentRequest {
         request_id: AgentRequestId::new(),
         anchor: Some(shared.0.anchor),
         request,
@@ -324,7 +347,14 @@ fn resolve_approval_details(
             }
         }
     }
-    let resolved = query.resolve(projected);
+    let resolved = match (query.name.clone(), query.args.clone(), projected) {
+        (Some(name), Some(args), _) => Some((name, args)),
+        (Some(name), None, Some((_, args))) => Some((name, args)),
+        (Some(name), None, None) => Some((name, "{}".to_string())),
+        (None, Some(args), Some((name, _))) => Some((name, args)),
+        (None, None, Some((name, args))) => Some((name, args)),
+        (None, _, None) => None,
+    };
     let response = mem::replace(
         &mut trigger.event_mut().request.response,
         oneshot::channel().0,

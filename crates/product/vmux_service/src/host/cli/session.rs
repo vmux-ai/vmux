@@ -10,6 +10,7 @@ use tokio::sync::oneshot::{self, error::TryRecvError};
 use tokio::time;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::cli::{CliArgValue, CliArgValues, CliFlag, CliInvocation, CliOutcome, CliWake};
+use vmux_transport::service::{ServiceConnectionRecv, ServiceConnectionSend};
 
 use super::attach::AttachSession;
 use super::daemon_client::{
@@ -379,12 +380,20 @@ fn kill(
                 };
                 let conn = DaemonConnect { profile }.await?;
                 for &process_id in &ids {
-                    conn.send(&ClientMessage::KillProcess { process_id })
-                        .await
-                        .map_err(|error| format!("cannot send KillProcess: {error}"))?;
+                    let message = ClientMessage::KillProcess { process_id };
+                    ServiceConnectionSend {
+                        connection: &conn,
+                        message: &message,
+                    }
+                    .await
+                    .map_err(|error| format!("cannot send KillProcess: {error}"))?;
                 }
-                let _ = conn.send(&ClientMessage::ListProcesses).await;
-                let _ = time::timeout(Duration::from_secs(2), conn.recv()).await;
+                let _ = ServiceConnectionSend {
+                    connection: &conn,
+                    message: &ClientMessage::ListProcesses,
+                }
+                .await;
+                let _ = time::timeout(Duration::from_secs(2), ServiceConnectionRecv(&conn)).await;
                 let killed: Vec<String> = ids.iter().map(ToString::to_string).collect();
                 let text = if json_out {
                     json!({ "ok": true, "killed": killed }).to_string()

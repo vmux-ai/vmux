@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use crate::AcpAgentConfig;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::ClientMessage;
 use vmux_contract::agent::SwapStackSession;
 use vmux_ecs::ProcessAnchor;
 use vmux_process::LoginShellEnvironment;
@@ -12,7 +11,7 @@ use vmux_tool::ProviderBinding;
 use vmux_tool::observation::{Handler, PackageProvider};
 use vmux_transport::ServiceRequest;
 
-use self::environment::AcpEnvironment;
+use self::environment::CatalogEnvironment;
 pub(super) use config::ConfigPlugin;
 
 mod config;
@@ -146,13 +145,15 @@ struct AcpInstallOutcome {
 
 #[derive(Clone)]
 pub(super) struct AcpLaunch {
-    command: String,
-    args: Vec<String>,
-    env: Vec<(String, String)>,
+    pub(super) command: String,
+    pub(super) args: Vec<String>,
+    pub(super) env: Vec<(String, String)>,
 }
 
-impl AcpLaunch {
-    pub(super) fn configured_catalog(config: &AcpAgentConfig, shell: &str) -> Result<Self, String> {
+impl TryFrom<(&AcpAgentConfig, &str)> for AcpLaunch {
+    type Error = String;
+
+    fn try_from((config, shell): (&AcpAgentConfig, &str)) -> Result<Self, String> {
         if config.command.trim().is_empty() {
             return Err(format!("ACP command is unavailable: {}", config.id));
         }
@@ -170,26 +171,8 @@ impl AcpLaunch {
         Ok(Self {
             command: config.command.clone(),
             args: config.args.clone(),
-            env: AcpEnvironment::catalog(config.env.clone(), login_env, None).into(),
+            env: CatalogEnvironment::from((config.env.clone(), login_env, None)).0,
         })
-    }
-
-    pub(super) fn catalog_message(
-        &self,
-        request_id: u64,
-        agent_id: &str,
-        agent_name: &str,
-        cwd: &Path,
-    ) -> ClientMessage {
-        ClientMessage::ListAcpSessions {
-            request_id,
-            agent_id: agent_id.to_string(),
-            agent_name: agent_name.to_string(),
-            command: self.command.clone(),
-            args: self.args.clone(),
-            env: self.env.clone(),
-            cwd: cwd.to_string_lossy().into_owned(),
-        }
     }
 }
 

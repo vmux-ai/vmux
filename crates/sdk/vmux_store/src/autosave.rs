@@ -72,9 +72,21 @@ pub struct Dirty<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct StorePath(pub PathBuf);
 
-impl StorePath {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
+impl From<PathBuf> for StorePath {
+    fn from(path: PathBuf) -> Self {
+        Self(path)
+    }
+}
+
+impl From<&Path> for StorePath {
+    fn from(path: &Path) -> Self {
+        Self(path.to_path_buf())
+    }
+}
+
+impl From<&str> for StorePath {
+    fn from(path: &str) -> Self {
+        Self(PathBuf::from(path))
     }
 }
 
@@ -102,26 +114,11 @@ impl Default for AutoSavePolicy {
 }
 
 impl AutoSavePolicy {
-    pub const fn new(debounce: Duration, periodic: Option<Duration>, retry: BackoffPolicy) -> Self {
-        Self {
-            debounce,
-            periodic,
-            retry,
-        }
-    }
-
-    pub const fn immediate() -> Self {
-        Self {
-            debounce: Duration::ZERO,
-            periodic: None,
-            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60)),
-        }
-    }
-
-    pub const fn with_retry(mut self, retry: BackoffPolicy) -> Self {
-        self.retry = retry;
-        self
-    }
+    pub const IMMEDIATE: Self = Self {
+        debounce: Duration::ZERO,
+        periodic: None,
+        retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60)),
+    };
 }
 
 #[derive(Component, Debug)]
@@ -151,22 +148,14 @@ pub struct StoreWriteResult<S: Send + Sync + 'static> {
     marker: PhantomData<fn() -> S>,
 }
 
-impl<S: Send + Sync + 'static> StoreWriteResult<S> {
-    pub fn new(entity: Entity, revision: u64, result: Result<(), String>) -> Self {
+impl<S: Send + Sync + 'static> From<(Entity, u64, Result<(), String>)> for StoreWriteResult<S> {
+    fn from((entity, revision, result): (Entity, u64, Result<(), String>)) -> Self {
         Self {
             entity,
             revision,
             result,
             marker: PhantomData,
         }
-    }
-
-    pub fn ok(entity: Entity, revision: u64) -> Self {
-        Self::new(entity, revision, Ok(()))
-    }
-
-    pub fn err(entity: Entity, revision: u64, error: impl Into<String>) -> Self {
-        Self::new(entity, revision, Err(error.into()))
     }
 }
 

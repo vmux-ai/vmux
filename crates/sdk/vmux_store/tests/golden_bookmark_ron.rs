@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -320,7 +321,7 @@ fn frozen_v1_bookmark_snapshot_ron_forward_loads_hydrates_schema_and_round_trips
         .build();
     assert!(
         ValidatedRestore::try_from((
-            RestoreValidator::ownership::<BookmarkRoot>(),
+            RestoreValidator::from(PhantomData::<BookmarkRoot>),
             &snapshot,
             &*registry,
         ))
@@ -328,7 +329,7 @@ fn frozen_v1_bookmark_snapshot_ron_forward_loads_hydrates_schema_and_round_trips
     );
     assert!(
         ValidatedRestore::try_from((
-            RestoreValidator::unique::<BookmarkId>("BookmarkId"),
+            RestoreValidator::from((PhantomData::<BookmarkId>, "BookmarkId")),
             &snapshot,
             &*registry,
         ))

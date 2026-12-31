@@ -8,8 +8,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use url::Url;
-use uuid::Uuid;
-use vmux_api::control::{ControlLease, ControlToken};
+use vmux_api::control::ControlLease;
 use vmux_ecs::{JobWake, Operation, OperationState, Revision};
 use vmux_http::HeaderValue;
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
@@ -100,27 +99,10 @@ pub struct Credential {
     lease: Arc<ControlLease>,
 }
 
-impl Credential {
-    pub fn new(
-        token: String,
-        account: Uuid,
-        device: Uuid,
-        workspace: Uuid,
-        environment: String,
-        expires_at: u64,
-    ) -> Result<Self, CredentialError> {
-        let token = ControlToken::try_from(token).map_err(|_| CredentialError::Invalid)?;
-        Self::from_lease(ControlLease {
-            token,
-            account_id: account,
-            device_id: device,
-            workspace_id: workspace,
-            environment,
-            expires_at,
-        })
-    }
+impl TryFrom<ControlLease> for Credential {
+    type Error = CredentialError;
 
-    pub fn from_lease(lease: ControlLease) -> Result<Self, CredentialError> {
+    fn try_from(lease: ControlLease) -> Result<Self, Self::Error> {
         if !bool::from(&lease) {
             return Err(CredentialError::Invalid);
         }
@@ -143,8 +125,10 @@ pub struct CredentialSource(pub Entity);
 #[derive(Component)]
 pub struct RequireAuthorization;
 
-impl Endpoint {
-    pub fn new(url: &str) -> Result<Self, EndpointError> {
+impl TryFrom<&str> for Endpoint {
+    type Error = EndpointError;
+
+    fn try_from(url: &str) -> Result<Self, Self::Error> {
         let url = Url::parse(url).map_err(|error| EndpointError::InvalidUrl(error.to_string()))?;
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         if (url.scheme() != "https" && !(url.scheme() == "http" && local))

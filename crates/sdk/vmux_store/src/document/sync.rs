@@ -151,7 +151,11 @@ fn apply_path<T>(
         state.saving = false;
         return;
     };
-    let policy = AutoSavePolicy::new(config.debounce, config.periodic, config.retry);
+    let policy = AutoSavePolicy {
+        debounce: config.debounce,
+        periodic: config.periodic,
+        retry: config.retry,
+    };
     let owner = match state.owner {
         Some(owner) => owner,
         None => {
@@ -159,7 +163,7 @@ fn apply_path<T>(
                 .spawn((
                     Name::new("Document store"),
                     AutoSave::<DocumentStoreState<T>>::default(),
-                    StorePath::new(new_path.clone()),
+                    StorePath(new_path.clone()),
                     policy,
                 ))
                 .id();
@@ -232,7 +236,11 @@ fn apply_policy<T>(
         return;
     };
     if let Ok(mut policy) = owners.get_mut(owner) {
-        *policy = AutoSavePolicy::new(config.debounce, config.periodic, config.retry);
+        *policy = AutoSavePolicy {
+            debounce: config.debounce,
+            periodic: config.periodic,
+            retry: config.retry,
+        };
     }
     if config.paused {
         commands.entity(owner).insert(AutoSavePaused);
@@ -421,22 +429,22 @@ fn on_write_request<T>(
         return;
     };
     let Ok(scope) = scopes.get(request.entity) else {
-        commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::err(
+        commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
             request.entity,
             request.revision,
-            DocumentStoreError::StaleTicket.to_string(),
-        ));
+            Err(DocumentStoreError::StaleTicket.to_string()),
+        )));
         return;
     };
     let spec = match DocumentWriteSpec::try_from((request.path.clone(), config, document)) {
         Ok(spec) => spec,
         Err(err) => {
             state.last_error = Some(err.clone());
-            commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::err(
+            commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
                 request.entity,
                 request.revision,
-                err.to_string(),
-            ));
+                Err(err.to_string()),
+            )));
             saved.write(DocumentSaved {
                 path: request.path.clone(),
                 revision: request.revision,
@@ -455,19 +463,20 @@ fn on_write_request<T>(
                 state.dirty = false;
                 state.saved_revision = state.saved_revision.max(request.revision);
                 state.last_error = None;
-                commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::ok(
+                commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
                     request.entity,
                     request.revision,
-                ));
+                    Ok(()),
+                )));
                 (done.skipped, Ok(()))
             }
             Err(err) => {
                 state.last_error = Some(err.clone());
-                commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::err(
+                commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
                     request.entity,
                     request.revision,
-                    err.to_string(),
-                ));
+                    Err(err.to_string()),
+                )));
                 (false, Err(err))
             }
         };

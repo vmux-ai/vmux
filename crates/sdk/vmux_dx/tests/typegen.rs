@@ -1,4 +1,4 @@
-use vmux_dx::typegen::{ContractSchema, SourceBatch, TypeScriptModule};
+use vmux_dx::typegen::{ContractSchema, SourceBatch, SourceUnit, TypeScriptModule};
 
 #[test]
 fn emits_structs_with_primitives_and_containers() {
@@ -251,7 +251,7 @@ fn emits_vmux_ui_event_map_and_ui_state_map() {
     assert_eq!(schema.ui_events.len(), 5);
     assert_eq!(schema.ui_states.len(), 1);
 
-    let dts = schema.emit_typescript();
+    let dts = schema.to_string();
     assert!(dts.contains("export type ResetViewRequest = null;\n"));
     assert!(dts.contains(concat!(
         "export interface VmuxUiEventMap {\n",
@@ -294,17 +294,27 @@ fn output_is_byte_for_byte_deterministic_across_input_order() {
         }
     "#;
 
-    let forward = TypeScriptModule::try_from(
-        SourceBatch::new()
-            .with_source("a.rs", file_a)
-            .with_source("b.rs", file_b),
-    )
+    let forward = TypeScriptModule::try_from(SourceBatch::from(vec![
+        SourceUnit {
+            name: "a.rs".into(),
+            source: file_a.into(),
+        },
+        SourceUnit {
+            name: "b.rs".into(),
+            source: file_b.into(),
+        },
+    ]))
     .expect("forward batch");
-    let reversed = TypeScriptModule::try_from(
-        SourceBatch::new()
-            .with_source("b.rs", file_b)
-            .with_source("a.rs", file_a),
-    )
+    let reversed = TypeScriptModule::try_from(SourceBatch::from(vec![
+        SourceUnit {
+            name: "b.rs".into(),
+            source: file_b.into(),
+        },
+        SourceUnit {
+            name: "a.rs".into(),
+            source: file_a.into(),
+        },
+    ]))
     .expect("reversed batch");
 
     assert_eq!(forward.content, reversed.content);
@@ -364,22 +374,23 @@ fn ignores_non_serializable_and_cfg_test_items_and_reports_errors() {
 
 #[test]
 fn real_vmux_api_sources_extract_cleanly() {
-    let batch = SourceBatch::new()
-        .with_source(
-            "crates/sdk/vmux_api/src/bookmark.rs",
-            include_str!("../../vmux_api/src/bookmark.rs"),
-        )
-        .with_source(
-            "crates/sdk/vmux_api/src/editor.rs",
-            include_str!("../../vmux_api/src/editor.rs"),
-        )
-        .with_source(
-            "crates/sdk/vmux_ecs/src/channel/wire/ui_state.rs",
-            include_str!("../../vmux_ecs/src/channel/wire/ui_state.rs"),
-        );
+    let batch = SourceBatch::from(vec![
+        SourceUnit {
+            name: "crates/sdk/vmux_api/src/bookmark.rs".into(),
+            source: include_str!("../../vmux_api/src/bookmark.rs").into(),
+        },
+        SourceUnit {
+            name: "crates/sdk/vmux_api/src/editor.rs".into(),
+            source: include_str!("../../vmux_api/src/editor.rs").into(),
+        },
+        SourceUnit {
+            name: "crates/sdk/vmux_ecs/src/channel/wire/ui_state.rs".into(),
+            source: include_str!("../../vmux_ecs/src/channel/wire/ui_state.rs").into(),
+        },
+    ]);
 
     let schema = ContractSchema::try_from(&batch).expect("parse real vmux_api files");
-    let dts = schema.emit_typescript();
+    let dts = schema.to_string();
 
     assert!(schema.types.contains_key("BookmarkRow"));
     assert!(schema.types.contains_key("BookmarkOpenRequest"));

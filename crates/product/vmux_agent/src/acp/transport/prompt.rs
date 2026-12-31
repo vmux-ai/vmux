@@ -1,4 +1,5 @@
 use std::future::{Future, IntoFuture};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -19,7 +20,7 @@ use vmux_api::protocol::{AgentAttachment, AgentPromptEnvelope, AgentRunStatus, S
 use vmux_path::BoundedFile;
 
 use super::protocol::{AcpAttachment, AcpConfigStateInput, AcpSelectedConfigInput};
-use super::shared::AcpShared;
+use super::shared::{AcpShared, PromptBegin, PromptFinish};
 use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
 
 pub(super) const PROMPT_MEDIA_FILE_LIMIT: u64 = 8 * 1024 * 1024;
@@ -173,11 +174,11 @@ impl IntoFuture for PromptDispatch {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let my_gen = self.shared.prompt.begin(&self.shared.projection);
+            let my_gen = u64::from(PromptBegin(&self.shared.prompt, &self.shared.projection));
             let (active_session_id, created) = if let Some(sid) = self.session_id {
                 (sid, false)
             } else {
-                let mut new_session = NewSessionRequest::new(self.shared.cwd());
+                let mut new_session = NewSessionRequest::new(PathBuf::from(self.shared.as_ref()));
                 new_session.mcp_servers = self.mcp_servers;
                 match self.cx.send_request(new_session).block_task().await {
                     Ok(response) => {
@@ -194,10 +195,12 @@ impl IntoFuture for PromptDispatch {
                     }
                     Err(err) => {
                         if self.shared.prompt.active_gen.load(Ordering::SeqCst) == my_gen {
-                            self.shared
+                            let _ = self
+                                .shared
                                 .projection
-                                .status(AgentRunStatus::Errored(format!(
-                                    "acp session/new failed: {err}"
+                                .events
+                                .send(AcpProjectionEvent::Status(AgentRunStatus::Errored(
+                                    format!("acp session/new failed: {err}"),
                                 )));
                         }
                         return Ok(None);
@@ -205,10 +208,13 @@ impl IntoFuture for PromptDispatch {
                 }
             };
             if created {
-                self.shared.emit(ServiceMessage::AcpSessionCreated {
-                    sid: self.shared.sid.clone(),
-                    acp_session_id: active_session_id.to_string(),
-                });
+                let _ = self
+                    .shared
+                    .stream_tx
+                    .send(ServiceMessage::AcpSessionCreated {
+                        sid: self.shared.sid.clone(),
+                        acp_session_id: active_session_id.to_string(),
+                    });
             }
             let cx_prompt = self.cx.clone();
             let shared = self.shared.clone();
@@ -238,7 +244,12 @@ impl IntoFuture for PromptDispatch {
                     Ok(_) => None,
                     Err(err) => Some(err.to_string()),
                 };
-                shared.prompt.finish(&shared.projection, my_gen, errored);
+                let _ = bool::from(PromptFinish(
+                    &shared.prompt,
+                    &shared.projection,
+                    my_gen,
+                    errored,
+                ));
                 Ok(())
             })?;
             Ok(Some(active_session_id))
@@ -364,11 +375,14 @@ impl IntoFuture for SessionConfigDispatch {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let Some(sid) = self.session_id else {
-                self.shared.events.publish_config_selection_result(
-                    self.request_id,
-                    self.config_id.as_deref(),
-                    &self.value,
-                    false,
+                let _ = self.shared.events.stream_tx.send(
+                    ServiceMessage::AcpSessionConfigSelectionResult {
+                        sid: self.shared.events.sid.clone(),
+                        request_id: self.request_id,
+                        config_id: self.config_id,
+                        value: self.value,
+                        succeeded: false,
+                    },
                 );
                 return;
             };
@@ -400,7 +414,7 @@ impl IntoFuture for SessionConfigDispatch {
                 .map_err(|_| "set_mode timed out".to_string())
                 .and_then(|res| res.map(|_| Vec::new()).map_err(|err| err.to_string()))
             };
-            match result {
+            let succeeded = match result {
                 Ok(config_options) => {
                     let _ = self
                         .shared
@@ -411,23 +425,22 @@ impl IntoFuture for SessionConfigDispatch {
                             value: self.value.clone(),
                             config_options,
                         }));
-                    self.shared.events.publish_config_selection_result(
-                        self.request_id,
-                        self.config_id.as_deref(),
-                        &self.value,
-                        true,
-                    );
+                    true
                 }
                 Err(err) => {
-                    self.shared.events.publish_config_selection_result(
-                        self.request_id,
-                        self.config_id.as_deref(),
-                        &self.value,
-                        false,
-                    );
                     tracing::warn!(target: "acp", sid = %self.shared.sid, "session config selection failed: {err}");
+                    false
                 }
-            }
+            };
+            let _ = self.shared.events.stream_tx.send(
+                ServiceMessage::AcpSessionConfigSelectionResult {
+                    sid: self.shared.events.sid.clone(),
+                    request_id: self.request_id,
+                    config_id: self.config_id,
+                    value: self.value,
+                    succeeded,
+                },
+            );
         })
     }
 }

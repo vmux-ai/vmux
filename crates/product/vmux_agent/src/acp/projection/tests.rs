@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::task::Waker;
 
 use agent_client_protocol::schema::v1::{
     Content, ContentBlock, ContentChunk, Diff, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus,
@@ -39,7 +40,7 @@ impl ProjectionFixture {
         let (wake, _) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = Runtime::new(wake.clone());
         let (projection, projection_inboxes) =
-            AcpProjectionSenders::open_with_waker(super::super::AcpWake::waker(wake));
+            AcpProjectionSenders::open_with_waker(Waker::from(crate::acp::AcpWake(wake)));
         let shared = Arc::new(AcpShared::new(
             "s1".into(),
             cwd.clone(),
@@ -96,7 +97,7 @@ impl ProjectionFixture {
                 move |transcripts: Query<
                     (&ChildOf, &Order, &AcpMessage),
                     With<AcpTranscriptEntry>,
-                >| { AcpTranscripts(&transcripts).messages(session) },
+                >| { Vec::from(AcpTranscripts(&transcripts, session)) },
             )
             .unwrap()
     }
@@ -242,7 +243,7 @@ fn session_info_rejects_worktree_outside_session_workspace() {
         .world()
         .get::<AcpSessionShared>(fixture.session)
         .unwrap();
-    assert_eq!(shared.0.cwd(), project.path());
+    assert_eq!(PathBuf::from(shared.0.as_ref()), project.path());
 }
 
 #[test]

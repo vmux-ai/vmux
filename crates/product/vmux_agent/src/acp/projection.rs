@@ -180,22 +180,24 @@ pub(super) struct RecordUserMessage {
 
 pub(crate) struct AcpTranscripts<'a, 'w, 's, 'c, 'o, 'm>(
     pub(crate) &'a Query<'w, 's, (&'c ChildOf, &'o Order, &'m AcpMessage), With<AcpTranscriptEntry>>,
+    pub(crate) Entity,
 );
 
-impl AcpTranscripts<'_, '_, '_, '_, '_, '_> {
-    pub(crate) fn messages(&self, session: Entity) -> Vec<Message> {
-        let mut ordered = Vec::new();
-        for (parent, order, message) in self.0 {
+impl From<AcpTranscripts<'_, '_, '_, '_, '_, '_>> for Vec<Message> {
+    fn from(AcpTranscripts(query, session): AcpTranscripts<'_, '_, '_, '_, '_, '_>) -> Self {
+        let mut ordered = Self::new();
+        let mut raw = Vec::new();
+        for (parent, order, message) in query {
             if parent.parent() == session {
-                ordered.push((order.0, &message.0));
+                raw.push((order.0, &message.0));
             }
         }
-        ordered.sort_by_key(|(order, _)| *order);
-        let mut messages = Vec::with_capacity(ordered.len());
-        for (_, message) in ordered {
-            messages.push(message.clone());
+        raw.sort_by_key(|(order, _)| *order);
+        ordered.reserve(raw.len());
+        for (_, message) in raw {
+            ordered.push(message.clone());
         }
-        messages
+        ordered
     }
 }
 

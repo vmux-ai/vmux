@@ -1,6 +1,7 @@
 #[cfg(test)]
 use std::fmt::Display;
 use std::future::{Future, IntoFuture};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -20,7 +21,7 @@ use super::AcpTransportInputs;
 use super::mcp::{AcpMcpServers, ResolvedMcpServers};
 use super::prompt::{PromptDispatch, SessionConfigDispatch};
 use super::protocol::{AcpAgentInfo, AcpConfigStateInput};
-use super::shared::AcpShared;
+use super::shared::{AcpShared, StartupFailure, StartupReady};
 use crate::acp::AcpProjectionEvent;
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -49,12 +50,16 @@ impl<'a> IntoFuture for SessionAuthenticator<'a> {
                         description: method.description().unwrap_or_default().to_string(),
                     });
                 }
-                self.shared
+                let _ = self
+                    .shared
                     .projection
-                    .status(AgentRunStatus::AuthenticationRequired {
-                        methods: items,
-                        pending,
-                    });
+                    .events
+                    .send(AcpProjectionEvent::Status(
+                        AgentRunStatus::AuthenticationRequired {
+                            methods: items,
+                            pending,
+                        },
+                    ));
             };
             emit_status(false);
             loop {
@@ -96,7 +101,11 @@ impl<'a> IntoFuture for SessionAuthenticator<'a> {
                 };
                 match result {
                     Ok(Ok(_)) => {
-                        self.shared.projection.status(AgentRunStatus::Starting);
+                        let _ = self
+                            .shared
+                            .projection
+                            .events
+                            .send(AcpProjectionEvent::Status(AgentRunStatus::Starting));
                         return Ok(());
                     }
                     _ => emit_status(false),
@@ -120,7 +129,8 @@ impl<'a> IntoFuture for SessionRequest<'a> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             if let Some(id) = self.resume {
-                let mut request = LoadSessionRequest::new(id.to_string(), self.shared.cwd());
+                let mut request =
+                    LoadSessionRequest::new(id.to_string(), PathBuf::from(self.shared.as_ref()));
                 request.mcp_servers = self.servers.to_vec();
                 let response = self.cx.send_request(request).block_task().await?;
                 Ok((
@@ -131,7 +141,7 @@ impl<'a> IntoFuture for SessionRequest<'a> {
                     },
                 ))
             } else {
-                let mut request = NewSessionRequest::new(self.shared.cwd());
+                let mut request = NewSessionRequest::new(PathBuf::from(self.shared.as_ref()));
                 request.mcp_servers = self.servers.to_vec();
                 let response = self.cx.send_request(request).block_task().await?;
                 Ok((
@@ -218,10 +228,13 @@ impl<'a> IntoFuture for SessionEstablishment<'a> {
                             .events
                             .send(AcpProjectionEvent::ConfigState(config));
                         finish_replay(true);
-                        self.shared.emit(ServiceMessage::AcpSessionCreated {
-                            sid: self.shared.sid.clone(),
-                            acp_session_id: id.to_string(),
-                        });
+                        let _ = self
+                            .shared
+                            .stream_tx
+                            .send(ServiceMessage::AcpSessionCreated {
+                                sid: self.shared.sid.clone(),
+                                acp_session_id: id.to_string(),
+                            });
                         return Ok(id);
                     }
                     Ok(Err(error))
@@ -344,17 +357,21 @@ impl<'a> IntoFuture for SessionInitializer<'a> {
             let initialized = tokio::select! {
                 biased;
                 _ = self.closes.recv() => {
-                    self.shared.startup.fail(
+                    let () = StartupFailure(
+                        &self.shared.startup,
                         &self.shared.projection,
                         "ACP session closed during startup".into(),
-                    );
+                    )
+                    .into();
                     return None;
                 }
                 _ = self.cancels.recv() => {
-                    self.shared.startup.fail(
+                    let () = StartupFailure(
+                        &self.shared.startup,
                         &self.shared.projection,
                         "ACP session startup cancelled".into(),
-                    );
+                    )
+                    .into();
                     return None;
                 }
                 result = &mut operation => result,
@@ -362,24 +379,28 @@ impl<'a> IntoFuture for SessionInitializer<'a> {
             let init_resp = match initialized {
                 Ok(Ok(resp)) => resp,
                 Ok(Err(err)) => {
-                    self.shared.startup.fail(
+                    let () = StartupFailure(
+                        &self.shared.startup,
                         &self.shared.projection,
                         format!(
                             "agent failed to start: {err}{}",
-                            self.shared.startup.stderr_detail()
+                            String::from(&self.shared.startup.stderr_tail)
                         ),
-                    );
+                    )
+                    .into();
                     return None;
                 }
                 Err(_) => {
-                    self.shared.startup.fail(
+                    let () = StartupFailure(
+                        &self.shared.startup,
                         &self.shared.projection,
                         format!(
                             "agent did not start within {}s{}",
                             STARTUP_TIMEOUT.as_secs(),
-                            self.shared.startup.stderr_detail()
+                            String::from(&self.shared.startup.stderr_tail)
                         ),
-                    );
+                    )
+                    .into();
                     return None;
                 }
             };
@@ -412,7 +433,8 @@ impl<'a> IntoFuture for SessionInitializer<'a> {
             {
                 Ok(id) => Some(id),
                 Err(error) => {
-                    self.shared.startup.fail(&self.shared.projection, error);
+                    let () =
+                        StartupFailure(&self.shared.startup, &self.shared.projection, error).into();
                     return None;
                 }
             };
@@ -455,9 +477,12 @@ impl IntoFuture for SessionLoop {
             let Some((mut session_id, prompt_capabilities, mcp_servers)) = initializer.await else {
                 return Ok(());
             };
-            self.shared
-                .startup
-                .mark_ready(&self.shared.sid, &self.shared.projection);
+            let () = StartupReady(
+                &self.shared.startup,
+                &self.shared.sid,
+                &self.shared.projection,
+            )
+            .into();
             loop {
                 tokio::select! {
                     biased;

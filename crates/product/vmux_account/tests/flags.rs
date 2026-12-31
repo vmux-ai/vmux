@@ -8,6 +8,8 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_account::flags::WriterRole;
 use vmux_account::{ACCOUNT_CLOUD_FLAG, AccountPlugin, PROFILE_SYNC_FLAG};
 #[cfg(feature = "release-flags")]
+use vmux_api::control::{ControlLease, ControlToken};
+#[cfg(feature = "release-flags")]
 use vmux_flag::flag;
 #[cfg(feature = "release-flags")]
 use vmux_flag::http::{Credential, CredentialSource, Endpoint};
@@ -380,7 +382,7 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         .query_filtered::<Entity, With<vmux_flag::ReleaseProvider>>()
         .single(world)
         .expect("release provider");
-    let endpoint = Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
+    let endpoint = Endpoint::try_from("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
     world
         .entity_mut(provider)
         .remove::<Endpoint>()
@@ -391,22 +393,22 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
     let source = world
         .spawn((
             Name::new("Daemon credential"),
-            Credential::new(
-                "fixture-token".into(),
-                account,
-                uuid::Uuid::new_v4(),
-                workspace,
-                "production".into(),
-                u64::MAX,
-            )
+            Credential::try_from(ControlLease {
+                token: ControlToken::try_from("fixture-token".to_string()).unwrap(),
+                account_id: account,
+                device_id: uuid::Uuid::new_v4(),
+                workspace_id: workspace,
+                environment: "production".into(),
+                expires_at: u64::MAX,
+            })
             .unwrap(),
             vmux_ecs::Revision(1),
         ))
         .id();
     world.entity_mut(provider).insert(CredentialSource(source));
-    world.entity_mut(scope).insert(flag::Context::installation(
-        "10000000-0000-0000-0000-000000000001",
-    ));
+    world
+        .entity_mut(scope)
+        .insert(flag::Context::from("10000000-0000-0000-0000-000000000001"));
 
     fixture.apply_snapshot(
         1,

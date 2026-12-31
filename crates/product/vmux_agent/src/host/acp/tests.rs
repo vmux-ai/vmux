@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::*;
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::Name;
-use vmux_api::protocol::{ManagedMcpServer, ManagedMcpTransport};
+use vmux_api::protocol::{ClientMessage, ManagedMcpServer, ManagedMcpTransport};
 use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
 use vmux_ecs::Cwd;
@@ -28,7 +28,7 @@ fn catalog_command_rejects_package_runners() {
             cwd: None,
             version: None,
         };
-        assert!(AcpLaunch::configured_catalog(&config, "").is_err());
+        assert!(AcpLaunch::try_from((&config, "")).is_err());
     }
     let config = AcpAgentConfig {
         id: "test".into(),
@@ -39,7 +39,7 @@ fn catalog_command_rejects_package_runners() {
         cwd: None,
         version: None,
     };
-    assert!(AcpLaunch::configured_catalog(&config, "").is_ok());
+    assert!(AcpLaunch::try_from((&config, "")).is_ok());
 }
 
 struct InstallFixture {

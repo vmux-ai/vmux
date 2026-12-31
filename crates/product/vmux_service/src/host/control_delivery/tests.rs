@@ -5,11 +5,14 @@ use tokio::net::UnixListener;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::time;
+use vmux_api::control::{ControlLease, ControlToken};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_flag::clock::ClockPlugin;
 use vmux_flag::flag::Context;
 use vmux_test::TempDir;
-use vmux_transport::service::CheckedServiceConnect;
+use vmux_transport::service::{
+    CheckedServiceConnect, ServiceConnectionRecv, ServiceConnectionSend,
+};
 use vmux_transport::{Executor, Wake};
 
 use super::super::server::{
@@ -53,14 +56,14 @@ impl Fixture {
             TrustedDesktop::try_from(binary.as_path()).unwrap(),
         ));
         daemon.world_mut().spawn((
-            vmux_flag::ProviderBundle::new("development"),
+            vmux_flag::ProviderBundle::from("development"),
             ReleaseProvider,
-            Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
+            Endpoint::try_from("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
         ));
         daemon.world_mut().spawn((
             Name::new("Daemon installation"),
             InstallationScope,
-            Context::installation(&installation.to_string()),
+            Context::from(installation.to_string().as_str()),
         ));
         daemon.update();
         let mut sender = App::new();
@@ -76,15 +79,15 @@ impl Fixture {
         let provider = sender
             .world_mut()
             .spawn((
-                vmux_flag::ProviderBundle::new("development"),
+                vmux_flag::ProviderBundle::from("development"),
                 ReleaseProvider,
-                Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
+                Endpoint::try_from("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
             ))
             .id();
         sender.world_mut().spawn((
             Name::new("Sender installation"),
             InstallationScope,
-            Context::installation(&installation.to_string()),
+            Context::from(installation.to_string().as_str()),
         ));
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -94,14 +97,15 @@ impl Fixture {
             .world_mut()
             .spawn((
                 Name::new("Desktop Control broker credential"),
-                Credential::new(
-                    "fixture-delivered-credential".into(),
-                    Uuid::new_v4(),
-                    Uuid::new_v4(),
-                    Uuid::new_v4(),
-                    "development".into(),
-                    now + 120,
-                )
+                Credential::try_from(ControlLease {
+                    token: ControlToken::try_from("fixture-delivered-credential".to_string())
+                        .unwrap(),
+                    account_id: Uuid::new_v4(),
+                    device_id: Uuid::new_v4(),
+                    workspace_id: Uuid::new_v4(),
+                    environment: "development".into(),
+                    expires_at: now + 120,
+                })
                 .unwrap(),
                 Revision(1),
             ))
@@ -150,7 +154,7 @@ impl Fixture {
     async fn stop(mut self) {
         self.sender.world_mut().entity_mut(self.provider).despawn();
         self.sender.update();
-        let requirement = CodeRequirement::for_binary(&self.binary).unwrap();
+        let requirement = CodeRequirement::try_from(self.binary.as_path()).unwrap();
         let connection = CheckedServiceConnect {
             path: &self.socket,
             requirement: &requirement,
@@ -158,8 +162,14 @@ impl Fixture {
         }
         .await
         .unwrap();
-        connection.send(&ClientMessage::Shutdown).await.unwrap();
-        let result = tokio::spawn(async move { connection.recv().await.unwrap().unwrap() });
+        ServiceConnectionSend {
+            connection: &connection,
+            message: &ClientMessage::Shutdown,
+        }
+        .await
+        .unwrap();
+        let result =
+            tokio::spawn(async move { ServiceConnectionRecv(&connection).await.unwrap().unwrap() });
         while !result.is_finished() {
             self.daemon.update();
             time::sleep(Duration::from_millis(1)).await;
@@ -226,14 +236,14 @@ async fn reoffering_after_withdrawal_at_next_revision_applies_without_stale_disc
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let rotated = Credential::new(
-        "fixture-reoffered-credential".into(),
-        Uuid::new_v4(),
-        Uuid::new_v4(),
-        Uuid::new_v4(),
-        "development".into(),
-        now + 120,
-    )
+    let rotated = Credential::try_from(ControlLease {
+        token: ControlToken::try_from("fixture-reoffered-credential".to_string()).unwrap(),
+        account_id: Uuid::new_v4(),
+        device_id: Uuid::new_v4(),
+        workspace_id: Uuid::new_v4(),
+        environment: "development".into(),
+        expires_at: now + 120,
+    })
     .unwrap();
     let expected = rotated.as_ref().clone();
     fixture

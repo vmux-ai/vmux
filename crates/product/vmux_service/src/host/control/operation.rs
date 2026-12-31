@@ -213,7 +213,7 @@ fn offer(
                 return Err(CredentialOutcome::Stale);
             }
             let credential =
-                Credential::from_lease(r.lease.clone()).map_err(|_| CredentialOutcome::Invalid)?;
+                Credential::try_from(r.lease.clone()).map_err(|_| CredentialOutcome::Invalid)?;
             let next = rev.0.checked_add(1).ok_or(CredentialOutcome::Unavailable)?;
             rev.0 = next;
             let next_installed = Installed {

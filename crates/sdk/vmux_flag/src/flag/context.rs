@@ -19,8 +19,8 @@ pub struct Context {
     pub attributes: BTreeMap<Attribute, Value>,
 }
 
-impl Context {
-    pub fn installation(key: &str) -> Self {
+impl From<&str> for Context {
+    fn from(key: &str) -> Self {
         Self {
             generation: 0,
             subject: Subject {

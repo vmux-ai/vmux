@@ -9,7 +9,7 @@ use vmux_api::protocol::{
     ProcessInfo, ServiceMessage,
 };
 use vmux_profile::ServicePaths;
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::{ServiceConnect, ServiceConnectionRecv, ServiceConnectionSend};
 
 use super::AgentTerminalSend;
 
@@ -62,23 +62,26 @@ impl<'a> IntoFuture for DesktopTerminalSend<'a> {
             let request_id = AgentRequestId::new();
             let timeout = Duration::from_secs(65);
             let socket = ServicePaths::from(send.profile.as_deref()).socket();
-            let conn = time::timeout(timeout, ServiceConnection::connect(&socket))
+            let conn = time::timeout(timeout, ServiceConnect(&socket))
                 .await
                 .map_err(|_| "timed out connecting to vmux_service".to_string())?
                 .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
             time::timeout(
                 timeout,
-                conn.send(&ClientMessage::AgentRequest {
-                    request_id,
-                    anchor: send.anchor,
-                    request,
-                }),
+                ServiceConnectionSend {
+                    connection: &conn,
+                    message: &ClientMessage::AgentRequest {
+                        request_id,
+                        anchor: send.anchor,
+                        request,
+                    },
+                },
             )
             .await
             .map_err(|_| "timed out sending agent command".to_string())?
             .map_err(|error| format!("cannot send agent command: {error}"))?;
             loop {
-                let msg = time::timeout(timeout, conn.recv())
+                let msg = time::timeout(timeout, ServiceConnectionRecv(&conn))
                     .await
                     .map_err(|_| "timed out waiting for command response".to_string())?
                     .map_err(|error| format!("cannot read command response: {error}"))?
@@ -116,16 +119,22 @@ impl IntoFuture for ServiceDaemonSend {
             let desktop_err = self.desktop_err;
             let timeout = Duration::from_secs(15);
             let socket = ServicePaths::from(self.send.profile.as_deref()).socket();
-            let conn = time::timeout(timeout, ServiceConnection::connect(&socket))
+            let conn = time::timeout(timeout, ServiceConnect(&socket))
                 .await
                 .map_err(|_| desktop_err.clone())?
                 .map_err(|_| desktop_err.clone())?;
-            time::timeout(timeout, conn.send(&ClientMessage::ListProcesses))
-                .await
-                .map_err(|_| desktop_err.clone())?
-                .map_err(|_| desktop_err.clone())?;
+            time::timeout(
+                timeout,
+                ServiceConnectionSend {
+                    connection: &conn,
+                    message: &ClientMessage::ListProcesses,
+                },
+            )
+            .await
+            .map_err(|_| desktop_err.clone())?
+            .map_err(|_| desktop_err.clone())?;
             let processes = loop {
-                let msg = time::timeout(timeout, conn.recv())
+                let msg = time::timeout(timeout, ServiceConnectionRecv(&conn))
                     .await
                     .map_err(|_| desktop_err.clone())?
                     .map_err(|_| desktop_err.clone())?
@@ -158,14 +167,21 @@ impl IntoFuture for ServiceDaemonSend {
             let Some(process) = found else {
                 return Err(desktop_err);
             };
-            conn.send(&ClientMessage::ProcessInput {
-                process_id: process.id,
-                data: self.send.bytes,
-            })
+            ServiceConnectionSend {
+                connection: &conn,
+                message: &ClientMessage::ProcessInput {
+                    process_id: process.id,
+                    data: self.send.bytes,
+                },
+            }
             .await
             .map_err(|error| format!("cannot send ProcessInput: {error}"))?;
-            let _ = conn.send(&ClientMessage::ListProcesses).await;
-            let _ = time::timeout(Duration::from_secs(2), conn.recv()).await;
+            let _ = ServiceConnectionSend {
+                connection: &conn,
+                message: &ClientMessage::ListProcesses,
+            }
+            .await;
+            let _ = time::timeout(Duration::from_secs(2), ServiceConnectionRecv(&conn)).await;
             Ok("ok".to_string())
         })
     }

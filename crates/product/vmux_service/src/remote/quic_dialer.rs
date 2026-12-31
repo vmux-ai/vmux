@@ -133,7 +133,7 @@ impl From<(Registration, String)> for SessionEnd {
     fn from((registration, reason): (Registration, String)) -> Self {
         registration
             .control
-            .close(CloseCode::Normal.as_u32().into(), b"session-ended");
+            .close(u32::from(CloseCode::Normal).into(), b"session-ended");
         Self::Registered {
             held: registration.since.elapsed(),
             reason,
@@ -466,6 +466,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use tokio::sync::oneshot;
+    use vmux_transport::framing::FrameStreamAccept;
     use vmux_transport::quic::endpoint::QuicServerEndpoint;
 
     use super::*;
@@ -588,8 +589,12 @@ mod tests {
                 let incoming = server.accept().await.expect("incoming");
                 let connection = incoming.await.expect("connect");
                 let (_send, mut recv) = connection.accept_bi().await.expect("bi");
-                let _ = FrameStream::SETUP.accept(&mut recv).await;
-                connection.close(code.as_u32().into(), b"refused");
+                let _ = FrameStreamAccept {
+                    stream: FrameStream::SETUP,
+                    reader: &mut recv,
+                }
+                .await;
+                connection.close(u32::from(code).into(), b"refused");
                 server.wait_idle().await;
             })
         };

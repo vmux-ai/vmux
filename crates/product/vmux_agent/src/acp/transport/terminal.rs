@@ -1,4 +1,7 @@
 use std::collections::HashMap;
+use std::future::{Future, IntoFuture};
+use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use agent_client_protocol::schema::v1::{
@@ -14,9 +17,8 @@ use vmux_api::protocol::ServiceMessage;
 use vmux_ecs::ProcessId;
 use vmux_process::{Launch, Update};
 
-use super::protocol::AcpFsScope;
 use super::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
-use super::shared::AcpShared;
+use super::shared::{AcpShared, TerminalEnv};
 
 const TERMINAL_COLS: u16 = 80;
 const TERMINAL_ROWS: u16 = 24;
@@ -164,97 +166,102 @@ impl Drop for TerminalCleanupGuard {
     }
 }
 
-pub(super) struct AcpTerminalLauncher {
-    shared: Arc<AcpShared>,
+pub(super) struct CreateTerminal {
+    pub(super) shared: Arc<AcpShared>,
+    pub(super) req: CreateTerminalRequest,
 }
 
-impl AcpTerminalLauncher {
-    pub(super) fn new(shared: Arc<AcpShared>) -> Self {
-        Self { shared }
-    }
+impl IntoFuture for CreateTerminal {
+    type Output = Result<CreateTerminalResponse, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
-    pub(super) async fn create(
-        &self,
-        req: CreateTerminalRequest,
-    ) -> Result<CreateTerminalResponse, String> {
-        let CreateTerminalRequest {
-            command,
-            args,
-            env,
-            cwd,
-            output_byte_limit,
-            ..
-        } = req;
-        let env = self.shared.env.terminal_env(env);
-        let session_cwd = self.shared.cwd();
-        let cwd = cwd.unwrap_or_else(|| session_cwd.clone());
-        if !cwd.is_absolute() {
-            return Err(format!(
-                "acp: terminal cwd must be absolute: {}",
-                cwd.display()
-            ));
-        }
-        if !cwd.is_dir() {
-            return Err(format!(
-                "acp: terminal cwd is not a directory: {}",
-                cwd.display()
-            ));
-        }
-        let cwd = AcpFsScope { cwd: session_cwd.clone() }.resolve(&cwd).ok_or_else(|| {
-            format!(
-                "acp: terminal cwd is outside session cwd: {}; select the project and wait for user approval first",
-                cwd.display()
-            )
-        })?;
-        let sandbox = TerminalSandbox::from(session_cwd.as_path());
-        let wrapped = SandboxWrapped::try_from((&sandbox, command.clone(), args.clone()))
-            .map_err(String::from)?;
-        let cwd = cwd.to_string_lossy().into_owned();
-        let created = self
-            .shared
-            .processes
-            .create(Launch {
-                id: ProcessId::default(),
-                command: wrapped.command,
-                args: wrapped.args,
-                cwd: cwd.clone(),
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let CreateTerminalRequest {
+                command,
+                args,
                 env,
-                cols: TERMINAL_COLS,
-                rows: TERMINAL_ROWS,
-                keep_after_exit: true,
-                history_limit: None,
-            })
-            .await
-            .map_err(|error| error.to_string())?;
-        let id = created.id;
-        let exit_rx = watch::Receiver::from(TerminalExitWatcher {
-            id,
-            processes: self.shared.processes.clone(),
-            exit_stream: created.updates,
-        });
-        let terminal_id = id.to_string();
-        self.shared
-            .terminals
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(
-                terminal_id.clone(),
-                AcpTerminal {
+                cwd,
+                output_byte_limit,
+                ..
+            } = self.req;
+            let env = Vec::from(TerminalEnv(&self.shared.env, env));
+            let session_cwd = PathBuf::from(self.shared.as_ref());
+            let cwd = cwd.unwrap_or_else(|| session_cwd.clone());
+            if !cwd.is_absolute() {
+                return Err(format!(
+                    "acp: terminal cwd must be absolute: {}",
+                    cwd.display()
+                ));
+            }
+            if !cwd.is_dir() {
+                return Err(format!(
+                    "acp: terminal cwd is not a directory: {}",
+                    cwd.display()
+                ));
+            }
+            let cwd = vmux_path::ScopedPath::resolve(&session_cwd, &cwd)
+                .ok()
+                .map(PathBuf::from)
+                .ok_or_else(|| {
+                    format!(
+                        "acp: terminal cwd is outside session cwd: {}; select the project and wait for user approval first",
+                        cwd.display()
+                    )
+                })?;
+            let sandbox = TerminalSandbox::from(session_cwd.as_path());
+            let wrapped = SandboxWrapped::try_from((&sandbox, command.clone(), args.clone()))
+                .map_err(String::from)?;
+            let cwd = cwd.to_string_lossy().into_owned();
+            let created = self
+                .shared
+                .processes
+                .create(Launch {
+                    id: ProcessId::default(),
+                    command: wrapped.command,
+                    args: wrapped.args,
+                    cwd: cwd.clone(),
+                    env,
+                    cols: TERMINAL_COLS,
+                    rows: TERMINAL_ROWS,
+                    keep_after_exit: true,
+                    history_limit: None,
+                })
+                .await
+                .map_err(|error| error.to_string())?;
+            let id = created.id;
+            let exit_rx = watch::Receiver::from(TerminalExitWatcher {
+                id,
+                processes: self.shared.processes.clone(),
+                exit_stream: created.updates,
+            });
+            let terminal_id = id.to_string();
+            self.shared
+                .terminals
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(
+                    terminal_id.clone(),
+                    AcpTerminal {
+                        process_id: id,
+                        exit_rx,
+                        output_byte_limit,
+                    },
+                );
+            let _ = self
+                .shared
+                .stream_tx
+                .send(ServiceMessage::AcpTerminalCreated {
+                    sid: self.shared.sid.clone(),
+                    terminal_id: terminal_id.clone(),
                     process_id: id,
-                    exit_rx,
-                    output_byte_limit,
-                },
-            );
-        self.shared.emit(ServiceMessage::AcpTerminalCreated {
-            sid: self.shared.sid.clone(),
-            terminal_id: terminal_id.clone(),
-            process_id: id,
-            command,
-            args,
-            cwd: Some(cwd),
-        });
-        Ok(CreateTerminalResponse::new(TerminalId::new(terminal_id)))
+                    command,
+                    args,
+                    cwd: Some(cwd),
+                });
+            Ok(CreateTerminalResponse::new(TerminalId::new(terminal_id)))
+        })
     }
 }
 
@@ -293,114 +300,225 @@ impl From<TerminalExitWatcher> for watch::Receiver<AcpTerminalExit> {
     }
 }
 
+pub(super) struct ReleaseAllTerminals(pub(super) Arc<AcpShared>);
+
+impl IntoFuture for ReleaseAllTerminals {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            for process_id in Vec::<ProcessId>::from(&self.0.terminals) {
+                let _ = self.0.processes.remove(process_id).await;
+            }
+        })
+    }
+}
+
+pub(super) struct TerminalOutput {
+    pub(super) shared: Arc<AcpShared>,
+    pub(super) req: TerminalOutputRequest,
+}
+
+impl IntoFuture for TerminalOutput {
+    type Output = Result<TerminalOutputResponse, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let terminal =
+                AcpTerminalSnapshot::try_from((&self.shared.terminals, &self.req.terminal_id))?;
+            let output = self
+                .shared
+                .processes
+                .transcript(terminal.process_id)
+                .await
+                .map_err(|_| {
+                    format!(
+                        "acp: terminal {} process no longer exists",
+                        self.req.terminal_id.0
+                    )
+                })?;
+            if let AcpTerminalExit::Exited(code) = terminal.exit
+                && let Ok(SandboxFailure::ApplyFailed(detail)) =
+                    SandboxFailure::try_from((code, output.as_str()))
+            {
+                return Err(String::from(SandboxFailure::ApplyFailed(detail)));
+            }
+            let limit = terminal
+                .output_byte_limit
+                .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
+            let truncated = output.len() > limit;
+            let output = if truncated {
+                let start = output.ceil_char_boundary(output.len().saturating_sub(limit));
+                output.get(start..).unwrap_or_default().to_string()
+            } else {
+                output
+            };
+            let mut resp = TerminalOutputResponse::new(output, truncated);
+            if let Some(status) = Option::<TerminalExitStatus>::from(terminal.exit) {
+                resp = resp.exit_status(status);
+            }
+            Ok(resp)
+        })
+    }
+}
+
+pub(super) struct WaitTerminalExit {
+    pub(super) shared: Arc<AcpShared>,
+    pub(super) req: WaitForTerminalExitRequest,
+}
+
+impl IntoFuture for WaitTerminalExit {
+    type Output = Result<WaitForTerminalExitResponse, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let key = self.req.terminal_id.0.to_string();
+            let mut exit_rx =
+                AcpTerminalSnapshot::try_from((&self.shared.terminals, &self.req.terminal_id))?
+                    .exit_rx;
+            let code = loop {
+                match *exit_rx.borrow() {
+                    AcpTerminalExit::Pending => {}
+                    AcpTerminalExit::Exited(code) => break code,
+                    AcpTerminalExit::Removed => {
+                        return Err(format!("acp: terminal {key} process no longer exists"));
+                    }
+                }
+                if exit_rx.changed().await.is_err() {
+                    return Err(format!("acp: terminal {key} exit state closed"));
+                }
+            };
+            let terminal =
+                AcpTerminalSnapshot::try_from((&self.shared.terminals, &self.req.terminal_id))?;
+            if let Ok(output) = self.shared.processes.transcript(terminal.process_id).await
+                && let Ok(SandboxFailure::ApplyFailed(detail)) =
+                    SandboxFailure::try_from((code, output.as_str()))
+            {
+                return Err(format!("acp: sandbox failed to apply: {detail}"));
+            }
+            let status = Option::<TerminalExitStatus>::from(AcpTerminalExit::Exited(code))
+                .unwrap_or_else(TerminalExitStatus::new);
+            Ok(WaitForTerminalExitResponse::new(status))
+        })
+    }
+}
+
+pub(super) struct KillTerminal {
+    pub(super) shared: Arc<AcpShared>,
+    pub(super) req: KillTerminalRequest,
+}
+
+impl IntoFuture for KillTerminal {
+    type Output = Result<KillTerminalResponse, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let terminal =
+                AcpTerminalSnapshot::try_from((&self.shared.terminals, &self.req.terminal_id))?;
+            self.shared
+                .processes
+                .kill(terminal.process_id)
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(KillTerminalResponse::new())
+        })
+    }
+}
+
+pub(super) struct ReleaseTerminal {
+    pub(super) shared: Arc<AcpShared>,
+    pub(super) req: ReleaseTerminalRequest,
+}
+
+impl IntoFuture for ReleaseTerminal {
+    type Output = Result<ReleaseTerminalResponse, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let terminal = AcpTerminal::try_from((&self.shared.terminals, &self.req.terminal_id))?;
+            self.shared
+                .processes
+                .remove(terminal.process_id)
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(ReleaseTerminalResponse::new())
+        })
+    }
+}
+
+#[cfg(test)]
+pub(super) struct AcpTerminalLauncher {
+    shared: Arc<AcpShared>,
+}
+
+#[cfg(test)]
+impl AcpTerminalLauncher {
+    pub(super) fn new(shared: Arc<AcpShared>) -> Self {
+        Self { shared }
+    }
+
+    pub(super) async fn create(
+        &self,
+        req: CreateTerminalRequest,
+    ) -> Result<CreateTerminalResponse, String> {
+        CreateTerminal {
+            shared: Arc::clone(&self.shared),
+            req,
+        }
+        .await
+    }
+}
+
+#[cfg(test)]
 pub(super) struct AcpTerminalController {
     shared: Arc<AcpShared>,
 }
 
+#[cfg(test)]
 impl AcpTerminalController {
     pub(super) fn new(shared: Arc<AcpShared>) -> Self {
         Self { shared }
     }
 
     pub(super) async fn release_all(&self) {
-        for process_id in Vec::<ProcessId>::from(&self.shared.terminals) {
-            let _ = self.shared.processes.remove(process_id).await;
-        }
+        ReleaseAllTerminals(Arc::clone(&self.shared)).await;
     }
 
     pub(super) async fn output(
         &self,
         req: TerminalOutputRequest,
     ) -> Result<TerminalOutputResponse, String> {
-        let terminal = AcpTerminalSnapshot::try_from((&self.shared.terminals, &req.terminal_id))?;
-        let output = self
-            .shared
-            .processes
-            .transcript(terminal.process_id)
-            .await
-            .map_err(|_| {
-                format!(
-                    "acp: terminal {} process no longer exists",
-                    req.terminal_id.0
-                )
-            })?;
-        if let AcpTerminalExit::Exited(code) = terminal.exit
-            && let Ok(SandboxFailure::ApplyFailed(detail)) =
-                SandboxFailure::try_from((code, output.as_str()))
-        {
-            return Err(String::from(SandboxFailure::ApplyFailed(detail)));
+        TerminalOutput {
+            shared: Arc::clone(&self.shared),
+            req,
         }
-        let limit = terminal
-            .output_byte_limit
-            .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
-        let truncated = output.len() > limit;
-        let output = if truncated {
-            let start = output.ceil_char_boundary(output.len().saturating_sub(limit));
-            output.get(start..).unwrap_or_default().to_string()
-        } else {
-            output
-        };
-        let mut resp = TerminalOutputResponse::new(output, truncated);
-        if let Some(status) = Option::<TerminalExitStatus>::from(terminal.exit) {
-            resp = resp.exit_status(status);
-        }
-        Ok(resp)
+        .await
     }
 
     pub(super) async fn wait_for_exit(
         &self,
         req: WaitForTerminalExitRequest,
     ) -> Result<WaitForTerminalExitResponse, String> {
-        let key = req.terminal_id.0.to_string();
-        let mut exit_rx =
-            AcpTerminalSnapshot::try_from((&self.shared.terminals, &req.terminal_id))?.exit_rx;
-        let code = loop {
-            match *exit_rx.borrow() {
-                AcpTerminalExit::Pending => {}
-                AcpTerminalExit::Exited(code) => break code,
-                AcpTerminalExit::Removed => {
-                    return Err(format!("acp: terminal {key} process no longer exists"));
-                }
-            }
-            if exit_rx.changed().await.is_err() {
-                return Err(format!("acp: terminal {key} exit state closed"));
-            }
-        };
-        let terminal = AcpTerminalSnapshot::try_from((&self.shared.terminals, &req.terminal_id))?;
-        if let Ok(output) = self.shared.processes.transcript(terminal.process_id).await
-            && let Ok(SandboxFailure::ApplyFailed(detail)) =
-                SandboxFailure::try_from((code, output.as_str()))
-        {
-            return Err(format!("acp: sandbox failed to apply: {detail}"));
+        WaitTerminalExit {
+            shared: Arc::clone(&self.shared),
+            req,
         }
-        let status = Option::<TerminalExitStatus>::from(AcpTerminalExit::Exited(code))
-            .unwrap_or_else(TerminalExitStatus::new);
-        Ok(WaitForTerminalExitResponse::new(status))
-    }
-
-    pub(super) async fn kill(
-        &self,
-        req: KillTerminalRequest,
-    ) -> Result<KillTerminalResponse, String> {
-        let terminal = AcpTerminalSnapshot::try_from((&self.shared.terminals, &req.terminal_id))?;
-        self.shared
-            .processes
-            .kill(terminal.process_id)
-            .await
-            .map_err(|error| error.to_string())?;
-        Ok(KillTerminalResponse::new())
+        .await
     }
 
     pub(super) async fn release(
         &self,
         req: ReleaseTerminalRequest,
     ) -> Result<ReleaseTerminalResponse, String> {
-        let terminal = AcpTerminal::try_from((&self.shared.terminals, &req.terminal_id))?;
-        self.shared
-            .processes
-            .remove(terminal.process_id)
-            .await
-            .map_err(|error| error.to_string())?;
-        Ok(ReleaseTerminalResponse::new())
+        ReleaseTerminal {
+            shared: Arc::clone(&self.shared),
+            req,
+        }
+        .await
     }
 }

@@ -9,7 +9,9 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentProcessRunCompletion, AgentReadProcessTranscript,
     AgentRequest, AgentRequestId, AgentRunCompletion, ClientMessage, ProcessId, ServiceMessage,
 };
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::{
+    ServiceConnect, ServiceConnection, ServiceConnectionRecv, ServiceConnectionSend,
+};
 
 use super::{AgentRun, AgentRunWithPlacementOverride};
 
@@ -27,7 +29,7 @@ impl IntoFuture for BlockingRun {
     fn into_future(mut self) -> Self::IntoFuture {
         Box::pin(async move {
             let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
-            let connection = ServiceConnection::connect(&socket)
+            let connection = ServiceConnect(&socket)
                 .await
                 .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
             let request_id = AgentRequestId::new();
@@ -41,18 +43,19 @@ impl IntoFuture for BlockingRun {
             } else {
                 AgentRequest::try_from(AgentPayload(&self.run))
             }?;
-            connection
-                .send(&ClientMessage::AgentRequest {
+            ServiceConnectionSend {
+                connection: &connection,
+                message: &ClientMessage::AgentRequest {
                     request_id,
                     anchor: None,
                     request,
-                })
-                .await
-                .map_err(|error| format!("cannot send run command: {error}"))?;
+                },
+            }
+            .await
+            .map_err(|error| format!("cannot send run command: {error}"))?;
 
             let process_id = loop {
-                let Some(message) = connection
-                    .recv()
+                let Some(message) = ServiceConnectionRecv(&connection)
                     .await
                     .map_err(|error| format!("cannot read service response: {error}"))?
                 else {
@@ -110,17 +113,17 @@ impl<'a> IntoFuture for AgentQuery<'a> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let request_id = AgentRequestId::new();
-            self.connection
-                .send(&ClientMessage::AgentQuery {
+            ServiceConnectionSend {
+                connection: self.connection,
+                message: &ClientMessage::AgentQuery {
                     request_id,
                     query: self.query,
-                })
-                .await
-                .map_err(|error| format!("cannot send query: {error}"))?;
+                },
+            }
+            .await
+            .map_err(|error| format!("cannot send query: {error}"))?;
             loop {
-                let Some(message) = self
-                    .connection
-                    .recv()
+                let Some(message) = ServiceConnectionRecv(self.connection)
                     .await
                     .map_err(|error| format!("cannot read query response: {error}"))?
                 else {

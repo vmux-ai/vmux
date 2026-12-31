@@ -10,7 +10,10 @@ use tokio::sync::mpsc;
 use tokio::time;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
-use vmux_transport::service::{ServiceCodec, ServiceConnection};
+use vmux_transport::service::{
+    ServiceClientBlockingWrite, ServiceCodec, ServiceConnect, ServiceConnectionRecv,
+    ServiceConnectionSend,
+};
 
 use super::supervisor::{ReplaceOutcome, RunningDaemon};
 use crate::platform::{ConnectedLocalStream, LocalWriteTimeout};
@@ -65,7 +68,12 @@ impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
             let outcome = ReplaceOutcome::from((&daemon, || {
                 let mut stream = ConnectedLocalStream::try_from(check.sock)?.0;
                 let _ = LocalWriteTimeout::try_from((&stream, Some(Duration::from_millis(500))))?;
-                ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
+                let _ = ServiceClientBlockingWrite::try_from((
+                    ServiceCodec::default(),
+                    &mut stream,
+                    &ClientMessage::Shutdown,
+                ))?;
+                Ok(())
             }));
             tracing::info!(?outcome, "replaced running daemon");
             ServiceRuntimeFiles::remove(check.paths);
@@ -216,7 +224,7 @@ impl From<Option<ServiceWake>> for ConnectedServiceHandle {
 
         let socket = ServicePaths::current().socket();
         let connection = match handle.block_on(async {
-            time::timeout(Duration::from_secs(2), ServiceConnection::connect(&socket)).await
+            time::timeout(Duration::from_secs(2), ServiceConnect(&socket)).await
         }) {
             Ok(Ok(connection)) => Arc::new(connection),
             Ok(Err(error)) => {
@@ -237,7 +245,7 @@ impl From<Option<ServiceWake>> for ConnectedServiceHandle {
         let reader_notifier = notifier.clone();
         handle.spawn(async move {
             loop {
-                match read_connection.recv().await {
+                match ServiceConnectionRecv(&read_connection).await {
                     Ok(Some(message)) => {
                         if !NotifierForwarded::from((&reader_notifier, &message_sender, message)).0
                         {
@@ -254,7 +262,13 @@ impl From<Option<ServiceWake>> for ConnectedServiceHandle {
         let writer_notifier = notifier.clone();
         handle.spawn(async move {
             while let Some(message) = command_receiver.recv().await {
-                if connection.send(&message).await.is_err() {
+                if (ServiceConnectionSend {
+                    connection: &connection,
+                    message: &message,
+                })
+                .await
+                .is_err()
+                {
                     let _ = NotifierDisconnected::from(&writer_notifier);
                     break;
                 }

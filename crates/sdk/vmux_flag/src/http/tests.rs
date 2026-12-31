@@ -10,6 +10,7 @@ use crate::flag::{
 use crate::runtime::Lease;
 use crate::snapshot::Document;
 use crate::{Current, Definition, FlagDeclarations, Tick};
+use vmux_api::control::ControlToken;
 use vmux_test::{
     Driver, JobWake, MockHttpReply, MockHttpRequests, MockHttpServer, ReceivedMockHttpRequest,
 };
@@ -89,8 +90,8 @@ impl Fixture {
         let provider = app
             .world_mut()
             .spawn((
-                crate::ProviderBundle::new("production"),
-                Endpoint::new(&server.url).unwrap(),
+                crate::ProviderBundle::from("production"),
+                Endpoint::try_from(server.url.as_str()).unwrap(),
             ))
             .id();
         let flag = app
@@ -262,14 +263,14 @@ fn a_rejected_foreign_environment_echo_cannot_install_a_validator_or_new_authent
         .app
         .world_mut()
         .spawn((
-            Credential::new(
-                "fixture-control-token".into(),
-                uuid::Uuid::new_v4(),
-                uuid::Uuid::new_v4(),
-                uuid::Uuid::new_v4(),
-                "production".into(),
-                now + 100,
-            )
+            Credential::try_from(ControlLease {
+                token: ControlToken::try_from("fixture-control-token".to_string()).unwrap(),
+                account_id: uuid::Uuid::new_v4(),
+                device_id: uuid::Uuid::new_v4(),
+                workspace_id: uuid::Uuid::new_v4(),
+                environment: "production".into(),
+                expires_at: now + 100,
+            })
             .unwrap(),
             Revision(1),
         ))
@@ -348,9 +349,9 @@ fn endpoint_configuration_refuses_credentials_and_public_cleartext() {
         "https://api.vmux.ai/other",
         "https://api.vmux.ai/v1/flags/snapshot?environment=other",
     ] {
-        assert!(Endpoint::new(url).is_err(), "{url}");
+        assert!(Endpoint::try_from(url).is_err(), "{url}");
     }
-    assert!(Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").is_ok());
+    assert!(Endpoint::try_from("https://api.vmux.ai/v1/flags/snapshot").is_ok());
 }
 
 #[test]
@@ -392,7 +393,7 @@ fn replacing_the_provider_endpoint_closes_admission_until_its_own_fetch_complete
         .app
         .world_mut()
         .entity_mut(fixture.provider)
-        .insert(Endpoint::new(&fixture.server.url).unwrap());
+        .insert(Endpoint::try_from(fixture.server.url.as_str()).unwrap());
     fixture.app.update();
     assert!(!fixture.enabled());
 }

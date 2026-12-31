@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::Result;
 
 use super::quality::{PngSurface, StepExpect};
-use super::session::DemoSession;
+use super::session::{CheckedDemoToolCall, DemoSession, DemoToolCall};
 
 pub(crate) struct DemoExpectVerifier<'a> {
     pub session: &'a mut DemoSession,
@@ -23,11 +23,12 @@ impl TryFrom<DemoExpectVerifier<'_>> for () {
             expect,
             label,
         } = verifier;
-        let layout_txt = session.call_checked("read_layout", json!({}))?;
+        let layout_txt = String::try_from(CheckedDemoToolCall(session, "read_layout", json!({})))?;
         let snap: Value = serde_json::from_str(&layout_txt)?;
         let snapshot_expect = SnapshotExpect::try_from((expect, &snap, label))?;
         if bool::from(expect) {
-            let (is_err, dom_txt) = session.call("browser_snapshot", json!({}))?;
+            let (is_err, dom_txt) =
+                <(bool, String)>::try_from(DemoToolCall(session, "browser_snapshot", json!({})))?;
             if is_err && dom_txt.contains("no browser page to snapshot") {
                 eprintln!(
                     "  [note] [{label}] skipping browser_snapshot check on native vmux_page surface"

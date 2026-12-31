@@ -7,6 +7,7 @@ use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::files::{FileFacts, Home};
 use super::{CollectPhase, InputIo, Prompt, PromptFileIo, PromptPhase, SubmitPhase};
+use crate::acp::AcpSendPrompt;
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
 use crate::service::task::{
@@ -173,9 +174,15 @@ fn submit_input(
                         uuid: uuid.clone(),
                     },
                     async move {
-                        sessions
-                            .send_prompt(sid, text, context, attachments, preferred_mode)
-                            .await
+                        AcpSendPrompt {
+                            sessions,
+                            sid,
+                            text,
+                            context,
+                            attachments,
+                            preferred_mode,
+                        }
+                        .await
                     },
                 )),
                 OperationTarget::new(entity),

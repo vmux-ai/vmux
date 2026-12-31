@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::Result;
 use crate::demo::storage::mcp::McpWire;
 
-use super::quality::{BLANK_DOMINANCE_THRESHOLD, PngSurface};
+use super::quality::{BLANK_DOMINANCE_THRESHOLD, BlankRatio, PngSurface};
 use super::stage::{StageLayout, StageLayoutMut, StagePaneLookup};
 
 struct DemoWireGuard(Option<McpWire>);
@@ -39,9 +39,13 @@ impl From<McpWire> for DemoSession {
     }
 }
 
-impl DemoSession {
-    pub(crate) fn call(&mut self, name: &str, arguments: Value) -> Result<(bool, String)> {
-        let wire = self.wire.0.as_mut().ok_or("demo mcp session closed")?;
+pub(crate) struct DemoToolCall<'a>(pub &'a mut DemoSession, pub &'a str, pub Value);
+
+impl TryFrom<DemoToolCall<'_>> for (bool, String) {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(DemoToolCall(session, name, arguments): DemoToolCall<'_>) -> Result<Self> {
+        let wire = session.wire.0.as_mut().ok_or("demo mcp session closed")?;
         let id = wire.3;
         wire.3 += 1;
         let line = serde_json::to_string(&json!({
@@ -78,17 +82,29 @@ impl DemoSession {
         }
         Ok((is_err, text))
     }
+}
 
-    pub(crate) fn call_checked(&mut self, name: &str, arguments: Value) -> Result<String> {
-        let (is_err, text) = self.call(name, arguments)?;
+pub(crate) struct CheckedDemoToolCall<'a>(pub &'a mut DemoSession, pub &'a str, pub Value);
+
+impl TryFrom<CheckedDemoToolCall<'_>> for String {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        CheckedDemoToolCall(session, name, arguments): CheckedDemoToolCall<'_>,
+    ) -> Result<Self> {
+        let (is_err, text) = <(bool, Self)>::try_from(DemoToolCall(session, name, arguments))?;
         if is_err {
-            let preview: String = text.chars().take(240).collect();
+            let preview: Self = text.chars().take(240).collect();
             return Err(format!("demo MCP tool '{name}' failed: {preview}").into());
         }
         Ok(text)
     }
+}
 
-    pub(crate) fn wait_settled(&mut self, timeout_sec: f64) -> Option<Value> {
+pub(crate) struct DemoSettleWait<'a>(pub &'a mut DemoSession, pub f64);
+
+impl From<DemoSettleWait<'_>> for Option<Value> {
+    fn from(DemoSettleWait(session, timeout_sec): DemoSettleWait<'_>) -> Self {
         let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
             .unwrap_or(Duration::from_secs(60));
         let started = SystemTime::now();
@@ -96,11 +112,13 @@ impl DemoSession {
         loop {
             let now = SystemTime::now();
             if deadline.is_some_and(|deadline| now >= deadline) {
-                self.settle_ms
+                session
+                    .settle_ms
                     .push(now.duration_since(started).unwrap_or_default().as_millis() as u64);
                 return None;
             }
-            if let Ok((false, text)) = self.call("read_layout", json!({}))
+            if let Ok((false, text)) =
+                <(bool, String)>::try_from(DemoToolCall(session, "read_layout", json!({})))
                 && let Ok(snap) = serde_json::from_str::<Value>(&text)
                 && let Some(tabs) = snap.get("tabs").and_then(Value::as_array)
             {
@@ -111,7 +129,8 @@ impl DemoSession {
                 if let Some(root) = active.and_then(|tab| tab.get("root"))
                     && !bool::from(StageLayout(root))
                 {
-                    self.settle_ms
+                    session
+                        .settle_ms
                         .push(now.duration_since(started).unwrap_or_default().as_millis() as u64);
                     return Some(snap);
                 }
@@ -175,7 +194,7 @@ impl TryFrom<DemoPageActions<'_>> for (Vec<u8>, PngSurface) {
             if let Ok(bytes) = bytes
                 && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
-                last_ratio = surface.blank_ratio(region);
+                last_ratio = BlankRatio::from((&surface, region)).0;
                 if last_ratio < BLANK_DOMINANCE_THRESHOLD {
                     return Ok((bytes, surface));
                 }
@@ -203,11 +222,19 @@ impl TryFrom<SinglePaneNav<'_>> for () {
         let navigated = if url.starts_with("file://") {
             false
         } else {
-            let (nav_err, _) = session.call("browser_navigate", json!({ "url": url }))?;
+            let (nav_err, _) = <(bool, String)>::try_from(DemoToolCall(
+                session,
+                "browser_navigate",
+                json!({ "url": url }),
+            ))?;
             !nav_err
         };
         if !navigated {
-            let (err, _) = session.call("open_in_new_stack", json!({ "url": url }))?;
+            let (err, _) = <(bool, String)>::try_from(DemoToolCall(
+                session,
+                "open_in_new_stack",
+                json!({ "url": url }),
+            ))?;
             if err {
                 return Ok(());
             }
@@ -215,7 +242,9 @@ impl TryFrom<SinglePaneNav<'_>> for () {
         } else {
             thread::sleep(Duration::from_millis(250));
         }
-        let Ok((false, txt)) = session.call("read_layout", json!({})) else {
+        let Ok((false, txt)) =
+            <(bool, String)>::try_from(DemoToolCall(session, "read_layout", json!({})))
+        else {
             return Ok(());
         };
         let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
@@ -255,7 +284,11 @@ impl TryFrom<SinglePaneNav<'_>> for () {
                 changed = true;
             }
             if changed {
-                let _ = session.call("update_layout", json!({ "tabs": tabs, "focused": focused }));
+                let _ = <(bool, String)>::try_from(DemoToolCall(
+                    session,
+                    "update_layout",
+                    json!({ "tabs": tabs, "focused": focused }),
+                ));
                 thread::sleep(Duration::from_millis(250));
             }
         }
@@ -271,9 +304,11 @@ pub(crate) struct SettingsApplier<'a> {
 impl From<SettingsApplier<'_>> for usize {
     fn from(applier: SettingsApplier<'_>) -> Self {
         for (path, value) in applier.pairs {
-            let _ = applier
-                .session
-                .call("update_settings", json!({ "path": path, "value": value }));
+            let _ = <(bool, String)>::try_from(DemoToolCall(
+                applier.session,
+                "update_settings",
+                json!({ "path": path, "value": value }),
+            ));
         }
         applier.pairs.len()
     }
@@ -293,7 +328,9 @@ impl From<SpaceRenamer<'_>> for bool {
         else {
             return false;
         };
-        let Ok((false, txt)) = renamer.session.call("list_spaces", json!({})) else {
+        let Ok((false, txt)) =
+            <(bool, String)>::try_from(DemoToolCall(renamer.session, "list_spaces", json!({})))
+        else {
             return false;
         };
         let Ok(spaces) = serde_json::from_str::<Value>(&txt) else {
@@ -310,10 +347,11 @@ impl From<SpaceRenamer<'_>> for bool {
         else {
             return false;
         };
-        let _ = renamer.session.call(
+        let _ = <(bool, String)>::try_from(DemoToolCall(
+            renamer.session,
             "rename_space",
             json!({ "space_id": space_id, "name": name }),
-        );
+        ));
         true
     }
 }
@@ -341,7 +379,7 @@ impl TryFrom<DemoAgentTurn<'_>> for () {
         if let Some(dir) = cwd {
             args["cwd"] = json!(dir.display().to_string());
         }
-        let (err, txt) = session.call("start_session", args)?;
+        let (err, txt) = <(bool, String)>::try_from(DemoToolCall(session, "start_session", args))?;
         if err {
             return Err(format!("start_session failed for {agent}: {txt}").into());
         }
@@ -356,8 +394,11 @@ impl TryFrom<DemoAgentTurn<'_>> for () {
         let deadline = now.checked_add(timeout).unwrap_or(now);
         let mut last_status = String::new();
         while SystemTime::now() < deadline {
-            if let Ok((false, stxt)) = session.call("session_status", json!({ "sid": sid }))
-                && let Ok(status) = serde_json::from_str::<Value>(&stxt)
+            if let Ok((false, stxt)) = <(bool, String)>::try_from(DemoToolCall(
+                session,
+                "session_status",
+                json!({ "sid": sid }),
+            )) && let Ok(status) = serde_json::from_str::<Value>(&stxt)
             {
                 last_status = stxt;
                 if let Some(error) = status.get("error").and_then(Value::as_str) {
@@ -372,10 +413,11 @@ impl TryFrom<DemoAgentTurn<'_>> for () {
                     && let Some(call_id) = status.get("approval_call_id").and_then(Value::as_str)
                 {
                     thread::sleep(Duration::from_millis(1200));
-                    let _ = session.call(
+                    let _ = <(bool, String)>::try_from(DemoToolCall(
+                        session,
                         "session_approve",
                         json!({ "sid": sid, "call_id": call_id, "decision": "allow_always" }),
-                    );
+                    ));
                 }
                 if replies > 0 && state == "idle" {
                     println!("  [agent] {agent} completed reply cleanly");

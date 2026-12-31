@@ -152,11 +152,11 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
                     Path::is_file,
                 ));
                 let _ = PathBuf::try_from(spec).map_err(RegistrationError::from)?;
-                Reaper::start(
+                <()>::try_from(Reaper(
                     DetachedServiceChild::try_from(binary.0.as_path())
                         .map_err(RegistrationError::from)?
                         .0,
-                )
+                ))
                 .map_err(RegistrationError::from)?;
             }
         }
@@ -192,7 +192,9 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
             ));
             let _ = PathBuf::try_from(spec)?;
         }
-        Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
+        <()>::try_from(Reaper(
+            DetachedServiceChild::try_from(binary.0.as_path())?.0,
+        ))?;
         wait_live()?;
         Ok(Self(0))
     }

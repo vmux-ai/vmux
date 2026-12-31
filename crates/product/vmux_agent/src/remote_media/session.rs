@@ -11,7 +11,7 @@ use super::{
     Approve, Attach, Cancel, CollectPhase, HomeIo, InputIo, LookupIo, Media, MediaPhase, Prompt,
     PromptPhase, Sessions, SessionsIo, SubmitPhase,
 };
-use crate::acp::ListAcpSessions;
+use crate::acp::{AcpApproveTool, AcpCancelSession, AcpRemoteSession, ListAcpSessions};
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
 use crate::service::task::{
@@ -99,7 +99,11 @@ fn submit_simple(
             let native = commands
                 .spawn((
                     RemoteNativeTask::from((loan, accepted, async move {
-                        sessions_api.remote_session(sid).await
+                        AcpRemoteSession {
+                            sessions: sessions_api,
+                            sid,
+                        }
+                        .await
                     })),
                     OperationTarget::new(entity),
                 ))
@@ -114,7 +118,11 @@ fn submit_simple(
             let native = commands
                 .spawn((
                     RemoteNativeTask::from((loan, accepted, async move {
-                        sessions_api.cancel(sid).await
+                        AcpCancelSession {
+                            sessions: sessions_api,
+                            sid,
+                        }
+                        .await
                     })),
                     OperationTarget::new(entity),
                 ))
@@ -131,7 +139,13 @@ fn submit_simple(
             let native = commands
                 .spawn((
                     RemoteNativeTask::from((loan, accepted, async move {
-                        sessions_api.approve(sid, call_id, decision).await
+                        AcpApproveTool {
+                            sessions: sessions_api,
+                            sid,
+                            call_id,
+                            decision,
+                        }
+                        .await
                     })),
                     OperationTarget::new(entity),
                 ))

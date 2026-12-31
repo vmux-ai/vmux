@@ -1,3 +1,5 @@
+use std::task::Waker;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::sync::{broadcast, mpsc};
@@ -88,7 +90,7 @@ fn register(
 ) {
     for (entity, executor, wake, processes, _operations, mut protocols, mut remote) in &mut servers
     {
-        let waker = AcpWake::waker(wake.0.clone());
+        let waker = Waker::from(AcpWake(wake.0.clone()));
         let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
         let runtime = (
             AcpSessionRuntime(executor.0.clone()),
@@ -96,12 +98,12 @@ fn register(
             receivers,
         );
         let (outbound, _) = broadcast::channel(128);
-        let broker = AgentBroker::new(
+        let broker = AgentBroker::from((
             outbound.clone(),
             Default::default(),
             Default::default(),
             Default::default(),
-        );
+        ));
         let agent = AcpService {
             sessions,
             broker,

@@ -15,8 +15,8 @@ use vmux_transport::service::{
     ServiceProtocolConnection, ServiceProtocolHandle, StatelessProtocol,
 };
 
-use super::broker::AgentBroker;
-use super::connection::AcpServiceConnection;
+use super::broker::{AgentBroker, DispatchQuery};
+use super::connection::{AcpServiceConnection, DispatchServiceMessage};
 use crate::acp::AcpSessions;
 
 #[derive(Clone, Component)]
@@ -34,10 +34,14 @@ impl From<AcpService> for ServiceProtocolHandle {
                 ClientMessage,
                 oneshot::Sender<Result<(), ClientMessage>>,
             )>();
-            let mut connection = AcpServiceConnection::new(service.clone(), outbound);
+            let mut connection = AcpServiceConnection::from((service.clone(), outbound));
             tokio::spawn(async move {
                 while let Some((message, reply)) = rx.recv().await {
-                    let outcome = connection.dispatch(message).await;
+                    let outcome = DispatchServiceMessage {
+                        connection: &mut connection,
+                        message,
+                    }
+                    .await;
                     let _ = reply.send(outcome);
                 }
             });
@@ -75,10 +79,12 @@ impl IntoFuture for TargetResolver {
             let resolve_query = AgentRequest::try_from(AgentPayload(&AgentResolveTarget {
                 target: raw_target.to_string(),
             }))?;
-            match self
-                .broker
-                .query(AgentRequestId::new(), resolve_query)
-                .await
+            match (DispatchQuery {
+                broker: self.broker,
+                request_id: AgentRequestId::new(),
+                query: resolve_query,
+            })
+            .await
             {
                 Ok(ServiceMessage::AgentQueryResult(result)) => {
                     if result.is_error {
@@ -117,114 +123,118 @@ impl IntoFuture for TargetResolver {
     }
 }
 
-pub(super) struct ProcessQuery {
-    broker: AgentBroker,
-    processes: Runtime,
+pub(super) struct ProcessQuery<'a> {
+    pub(super) broker: AgentBroker,
+    pub(super) processes: Runtime,
+    pub(super) request_id: AgentRequestId,
+    pub(super) request: &'a AgentRequest,
 }
 
-impl ProcessQuery {
-    pub(super) fn new(broker: AgentBroker, processes: Runtime) -> Self {
-        Self { broker, processes }
-    }
+impl<'a> IntoFuture for ProcessQuery<'a> {
+    type Output = Result<Option<ServiceMessage>, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
 
-    pub(super) async fn execute(
-        self,
-        request_id: AgentRequestId,
-        request: &AgentRequest,
-    ) -> Result<Option<ServiceMessage>, String> {
-        if let Some(request) = AgentPayload::<Option<AgentReadProcessOutput>>::try_from(request)?.0
-        {
-            let process_id = match (request.process_id, request.target.as_deref()) {
-                (Some(pid), _) => Ok(pid),
-                (None, Some(raw_target)) => {
-                    TargetResolver {
-                        broker: self.broker,
-                        processes: self.processes.clone(),
-                        raw_target: raw_target.to_string(),
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let request_id = self.request_id;
+            let request = self.request;
+            if let Some(request) =
+                AgentPayload::<Option<AgentReadProcessOutput>>::try_from(request)?.0
+            {
+                let process_id = match (request.process_id, request.target.as_deref()) {
+                    (Some(pid), _) => Ok(pid),
+                    (None, Some(raw_target)) => {
+                        TargetResolver {
+                            broker: self.broker,
+                            processes: self.processes.clone(),
+                            raw_target: raw_target.to_string(),
+                        }
+                        .await
                     }
+                    (None, None) => Err("read_terminal requires process_id or target".to_string()),
+                };
+                let content = match process_id {
+                    Ok(process_id) => {
+                        let has_capture_options = request.start_line.is_some()
+                            || request.end_line.is_some()
+                            || request.escape_sequences
+                            || request.join_lines
+                            || request.alternate_screen;
+                        if has_capture_options {
+                            let opts = CaptureOptions {
+                                start_line: request.start_line,
+                                end_line: request.end_line,
+                                escape_sequences: request.escape_sequences,
+                                join_lines: request.join_lines,
+                                alternate_screen: request.alternate_screen,
+                            };
+                            self.processes
+                                .capture(process_id, opts)
+                                .await
+                                .map_err(|e| e.to_string())
+                        } else {
+                            self.processes
+                                .output(process_id)
+                                .await
+                                .map_err(|e| e.to_string())
+                        }
+                    }
+                    Err(error) => Err(error),
+                };
+                return Ok(Some(ServiceMessage::AgentQueryResult(
+                    AgentQueryResult::text(request_id, content),
+                )));
+            }
+            if let Some(request) =
+                AgentPayload::<Option<AgentReadProcessTranscript>>::try_from(request)?.0
+            {
+                let res = self
+                    .processes
+                    .transcript(request.process_id)
                     .await
-                }
-                (None, None) => Err("read_terminal requires process_id or target".to_string()),
-            };
-            let content = match process_id {
-                Ok(process_id) => {
-                    let has_capture_options = request.start_line.is_some()
-                        || request.end_line.is_some()
-                        || request.escape_sequences
-                        || request.join_lines
-                        || request.alternate_screen;
-                    if has_capture_options {
-                        let opts = CaptureOptions {
-                            start_line: request.start_line,
-                            end_line: request.end_line,
-                            escape_sequences: request.escape_sequences,
-                            join_lines: request.join_lines,
-                            alternate_screen: request.alternate_screen,
-                        };
-                        self.processes
-                            .capture(process_id, opts)
-                            .await
-                            .map_err(|e| e.to_string())
-                    } else {
-                        self.processes
-                            .output(process_id)
-                            .await
-                            .map_err(|e| e.to_string())
-                    }
-                }
-                Err(error) => Err(error),
-            };
-            return Ok(Some(ServiceMessage::AgentQueryResult(
-                AgentQueryResult::text(request_id, content),
-            )));
-        }
-        if let Some(request) =
-            AgentPayload::<Option<AgentReadProcessTranscript>>::try_from(request)?.0
-        {
-            let res = self
-                .processes
-                .transcript(request.process_id)
-                .await
-                .map_err(|e| e.to_string());
-            return Ok(Some(ServiceMessage::AgentQueryResult(
-                AgentQueryResult::text(request_id, res),
-            )));
-        }
-        if let Some(request) = AgentPayload::<Option<AgentProcessCommandExit>>::try_from(request)?.0
-        {
-            let result = self
-                .processes
-                .command_exit(request.process_id)
-                .await
-                .map(|r| {
-                    let exit = r.exit.map_or_else(|| "null".to_string(), |c| c.to_string());
-                    format!("{{\"seq\":{},\"exit\":{exit}}}", r.sequence)
-                })
-                .map_err(|e| e.to_string());
-            return Ok(Some(ServiceMessage::AgentQueryResult(
-                AgentQueryResult::text(request_id, result),
-            )));
-        }
-        if let Some(request) =
-            AgentPayload::<Option<AgentProcessRunCompletion>>::try_from(request)?.0
-        {
-            let result = self
-                .processes
-                .run_completion(request.process_id)
-                .await
-                .map(|r| serde_json::json!({"token": r.token, "exit": r.exit}).to_string())
-                .map_err(|e| e.to_string());
-            return Ok(Some(ServiceMessage::AgentQueryResult(
-                AgentQueryResult::text(request_id, result),
-            )));
-        }
-        Ok(None)
+                    .map_err(|e| e.to_string());
+                return Ok(Some(ServiceMessage::AgentQueryResult(
+                    AgentQueryResult::text(request_id, res),
+                )));
+            }
+            if let Some(request) =
+                AgentPayload::<Option<AgentProcessCommandExit>>::try_from(request)?.0
+            {
+                let result = self
+                    .processes
+                    .command_exit(request.process_id)
+                    .await
+                    .map(|r| {
+                        let exit = r.exit.map_or_else(|| "null".to_string(), |c| c.to_string());
+                        format!("{{\"seq\":{},\"exit\":{exit}}}", r.sequence)
+                    })
+                    .map_err(|e| e.to_string());
+                return Ok(Some(ServiceMessage::AgentQueryResult(
+                    AgentQueryResult::text(request_id, result),
+                )));
+            }
+            if let Some(request) =
+                AgentPayload::<Option<AgentProcessRunCompletion>>::try_from(request)?.0
+            {
+                let result = self
+                    .processes
+                    .run_completion(request.process_id)
+                    .await
+                    .map(|r| serde_json::json!({"token": r.token, "exit": r.exit}).to_string())
+                    .map_err(|e| e.to_string());
+                return Ok(Some(ServiceMessage::AgentQueryResult(
+                    AgentQueryResult::text(request_id, result),
+                )));
+            }
+            Ok(None)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::env;
+    use std::task::Waker;
     use std::time::{Duration, Instant};
 
     use super::*;
@@ -242,7 +252,7 @@ mod tests {
     async fn checked_rebind_reports_a_correlated_failure_from_the_native_runtime() {
         let (wake, _wake_receiver) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = Runtime::new(wake.clone());
-        let waker = AcpWake::waker(wake);
+        let waker = Waker::from(AcpWake(wake));
         let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
         let native = (
             AcpSessionRuntime(Handle::current()),
@@ -250,12 +260,12 @@ mod tests {
             receivers,
         );
         let (outbound_tx, _) = broadcast::channel(128);
-        let broker = AgentBroker::new(
+        let broker = AgentBroker::from((
             outbound_tx.clone(),
             Default::default(),
             Default::default(),
             Default::default(),
-        );
+        ));
         let service = AcpService {
             sessions,
             broker,
@@ -266,7 +276,7 @@ mod tests {
         app.add_plugins((TaskPoolPlugin::default(), crate::service::AcpServicePlugin));
         app.world_mut().spawn((service.clone(), native));
         let (outbound, mut received) = mpsc::unbounded_channel();
-        let mut connection = AcpServiceConnection::new(service, outbound);
+        let mut connection = AcpServiceConnection::from((service, outbound));
         let request_id = AgentRequestId::new();
         let (mut client, mut server) = io::duplex(4096);
         ServiceClientWrite {
@@ -288,7 +298,12 @@ mod tests {
         .unwrap()
         .unwrap();
         let task = tokio::spawn(async move {
-            connection.dispatch(request).await.unwrap();
+            DispatchServiceMessage {
+                connection: &mut connection,
+                message: request,
+            }
+            .await
+            .unwrap();
         });
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {

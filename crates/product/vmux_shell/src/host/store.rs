@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -108,11 +109,15 @@ impl Plugin for LayoutStorePlugin {
 }
 
 fn register(mut commands: Commands) {
-    commands.spawn(WorkspaceRestoreValidator::unique::<SpaceId>("Space ID"));
-    commands.spawn(WorkspaceRestoreValidator::unique::<crate::pane::PaneId>(
+    commands.spawn(WorkspaceRestoreValidator::from((
+        PhantomData::<SpaceId>,
+        "Space ID",
+    )));
+    commands.spawn(WorkspaceRestoreValidator::from((
+        PhantomData::<crate::pane::PaneId>,
         "Pane ID",
-    ));
-    commands.spawn(WorkspaceRestoreValidator::ownership::<Space>());
+    )));
+    commands.spawn(WorkspaceRestoreValidator::from(PhantomData::<Space>));
 }
 
 #[derive(Reflect, Clone, Copy, Default)]

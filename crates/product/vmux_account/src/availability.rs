@@ -130,14 +130,14 @@ mod tests {
             let provider = app
                 .world_mut()
                 .spawn((
-                    vmux_flag::ProviderBundle::new("production"),
+                    vmux_flag::ProviderBundle::from("production"),
                     ReleaseProvider,
                 ))
                 .id();
             app.world_mut().spawn((
                 Name::new("Installation flags"),
                 InstallationScope,
-                Context::installation("device-a"),
+                Context::from("device-a"),
             ));
             let root = app.world_mut().spawn(Root).id();
             if supported {

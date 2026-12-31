@@ -127,11 +127,11 @@ pub struct RestoreValidator {
     pub type_name: &'static str,
 }
 
-impl RestoreValidator {
-    pub fn unique<T>(name: &'static str) -> Self
-    where
-        T: Component + FromReflect + Eq + Hash,
-    {
+impl<T> From<(PhantomData<T>, &'static str)> for RestoreValidator
+where
+    T: Component + FromReflect + Eq + Hash,
+{
+    fn from((_, name): (PhantomData<T>, &'static str)) -> Self {
         Self {
             name,
             kind: RestoreValidatorKind::Unique,
@@ -139,8 +139,10 @@ impl RestoreValidator {
             type_name: type_name::<T>(),
         }
     }
+}
 
-    pub fn ownership<R: Component>() -> Self {
+impl<R: Component> From<PhantomData<R>> for RestoreValidator {
+    fn from(_: PhantomData<R>) -> Self {
         Self {
             name: "ownership graph",
             kind: RestoreValidatorKind::Ownership,

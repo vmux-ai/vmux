@@ -6,6 +6,7 @@ use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_contract::store::WorkspaceStored;
 use vmux_ecs::{CreatedAt, Cwd, Description, Order, PageMetadata};
+use vmux_store::Schema;
 
 #[derive(Resource, Default)]
 struct Cleaned(Vec<Entity>);

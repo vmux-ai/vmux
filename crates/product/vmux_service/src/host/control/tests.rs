@@ -16,7 +16,9 @@ use vmux_flag::clock::ClockPlugin;
 use vmux_flag::flag;
 use vmux_test::TempDir;
 use vmux_transport::Executor;
-use vmux_transport::service::{CheckedServiceConnect, ServiceConnection};
+use vmux_transport::service::{
+    CheckedServiceConnect, ServiceConnection, ServiceConnectionRecv, ServiceConnectionSend,
+};
 use vmux_transport::service_peer::CodeRequirement;
 
 struct Fixture {
@@ -57,17 +59,17 @@ impl Fixture {
             TrustedDesktop::try_from(policy_binary).unwrap(),
         ));
         app.world_mut().spawn((
-            vmux_flag::ProviderBundle::new("development"),
+            vmux_flag::ProviderBundle::from("development"),
             ReleaseProvider,
-            Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
+            Endpoint::try_from("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
         ));
         app.world_mut().spawn((
             Name::new("Control installation"),
             InstallationScope,
-            flag::Context::installation(&installation.to_string()),
+            flag::Context::from(installation.to_string().as_str()),
         ));
         app.update();
-        let requirement = CodeRequirement::for_binary(&binary).unwrap();
+        let requirement = CodeRequirement::try_from(binary.as_path()).unwrap();
         let connection = CheckedServiceConnect {
             path: &socket,
             requirement: &requirement,
@@ -85,9 +87,15 @@ impl Fixture {
     }
 
     async fn request(&mut self, message: ClientMessage) -> ServiceMessage {
-        self.connection.send(&message).await.unwrap();
+        ServiceConnectionSend {
+            connection: &self.connection,
+            message: &message,
+        }
+        .await
+        .unwrap();
         let connection = self.connection.clone();
-        let result = tokio::spawn(async move { connection.recv().await.unwrap().unwrap() });
+        let result =
+            tokio::spawn(async move { ServiceConnectionRecv(&connection).await.unwrap().unwrap() });
         let until = Instant::now() + Duration::from_secs(5);
         while !result.is_finished() {
             self.app.update();
@@ -102,7 +110,7 @@ impl Fixture {
 
     async fn replace_connection(&mut self) -> Arc<ServiceConnection> {
         let binary = env::current_exe().unwrap();
-        let requirement = CodeRequirement::for_binary(&binary).unwrap();
+        let requirement = CodeRequirement::try_from(binary.as_path()).unwrap();
         let socket = self._directory.path().join("service.sock");
         let connection = CheckedServiceConnect {
             path: &socket,

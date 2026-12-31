@@ -1,5 +1,7 @@
 #[cfg(host)]
 use std::iter;
+#[cfg(host)]
+use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 #[cfg(host)]
@@ -160,9 +162,10 @@ struct SessionUrlStoreCheck;
 
 #[cfg(host)]
 fn spawn_store_validator(mut commands: Commands) {
-    commands.spawn(WorkspaceRestoreValidator::unique::<crate::SessionId>(
+    commands.spawn(WorkspaceRestoreValidator::from((
+        PhantomData::<crate::SessionId>,
         "Session ID",
-    ));
+    )));
 }
 
 #[cfg(host)]

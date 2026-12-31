@@ -42,7 +42,7 @@ pub trait Schema: Send + Sync + Sized + 'static {
     fn register(registry: &mut TypeRegistry);
 
     fn filter(registry: &TypeRegistry) -> WorldFilter {
-        StoreDomain::<Self>::filter(registry)
+        <StoreDomain<Self> as Schema>::filter(registry)
     }
 
     fn track(_app: &mut App) {}
@@ -71,14 +71,22 @@ impl<D> Clone for StoreDomain<D> {
     }
 }
 
+impl<D> Default for StoreDomain<D> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
 impl<T, D: 'static> CreateTypeData<T> for StoreDomain<D> {
     fn create_type_data(_: ()) -> Self {
         Self(PhantomData)
     }
 }
 
-impl<D: 'static> StoreDomain<D> {
-    pub fn filter(registry: &TypeRegistry) -> WorldFilter {
+impl<D: 'static> Schema for StoreDomain<D> {
+    fn register(_registry: &mut TypeRegistry) {}
+
+    fn filter(registry: &TypeRegistry) -> WorldFilter {
         let mut filter = WorldFilter::deny_all();
         for registration in registry.iter() {
             if registration.data::<Self>().is_some() {

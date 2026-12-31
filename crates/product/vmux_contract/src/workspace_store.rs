@@ -72,7 +72,7 @@ where
 #[cfg(test)]
 mod tests {
     use bevy_ecs::reflect::AppTypeRegistry;
-    use vmux_store::{Dirty, Save, SchemaPlugin};
+    use vmux_store::{Dirty, Save, Schema, SchemaPlugin};
 
     use super::*;
 

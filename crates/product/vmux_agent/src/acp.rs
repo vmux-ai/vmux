@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::future::IntoFuture;
 use std::mem;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -21,6 +22,10 @@ use vmux_ecs::{AsyncTaskHandle, CreatedAt, ProcessId};
 use vmux_process::{IsolatedConfiguration, LoginShellEnvironment, Runtime};
 
 use self::projection::{AcpProjectionOrder, AcpProjectionPlugin};
+pub(crate) use self::session::{
+    AcpApproveTool, AcpCancelSession, AcpCloseSession, AcpRemoteSession, AcpSendPrompt,
+    AcpSetConfig, AcpSpawnSession,
+};
 pub(crate) use self::state::{
     AcpAgentName, AcpApprovalState, AcpHistoryReplay, AcpProjectionEvent, AcpRunState,
     AcpSelectionSnapshot, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared, AcpWake,
@@ -344,7 +349,7 @@ fn spawn(
                     shared: Arc::clone(&shared),
                     inputs,
                 }
-                .run(),
+                .into_future(),
             );
             let channels = (
                 AcpPromptInput(prompt_tx),

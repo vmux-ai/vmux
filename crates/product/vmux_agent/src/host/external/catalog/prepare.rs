@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::protocol::ClientMessage;
 use vmux_contract::session::provider::{
     Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
     Read as CatalogRead, Source as CatalogSource,
@@ -207,7 +208,7 @@ fn configured(
             Name::new(config.name.clone()),
             CatalogGeneration(batch.generation),
         ));
-        let launch = match AcpLaunch::configured_catalog(config, &batch.shell) {
+        let launch = match AcpLaunch::try_from((config, batch.shell.as_str())) {
             Ok(launch) => launch,
             Err(error) => {
                 tracing::debug!("configured ACP catalog skipped for {}: {error}", config.id);
@@ -251,12 +252,15 @@ fn configured(
             .unwrap_or(&batch.cwd);
         commands
             .entity(operation)
-            .insert(CatalogQueued(launch.catalog_message(
-                wire_id,
-                &config.id,
-                &config.name,
-                cwd,
-            )));
+            .insert(CatalogQueued(ClientMessage::ListAcpSessions {
+                request_id: wire_id,
+                agent_id: config.id.clone(),
+                agent_name: config.name.clone(),
+                command: launch.command,
+                args: launch.args,
+                env: launch.env,
+                cwd: cwd.to_string_lossy().into_owned(),
+            }));
     }
     commands.entity(batch_entity).remove::<CatalogBatch>();
 }
@@ -287,12 +291,15 @@ fn collect(
             Ok(launch) => {
                 commands
                     .entity(entity)
-                    .insert(CatalogQueued(launch.catalog_message(
-                        read.wire_id,
-                        &preparing.agent,
-                        &preparing.name,
-                        &preparing.cwd,
-                    )));
+                    .insert(CatalogQueued(ClientMessage::ListAcpSessions {
+                        request_id: read.wire_id,
+                        agent_id: preparing.agent.clone(),
+                        agent_name: preparing.name.clone(),
+                        command: launch.command.clone(),
+                        args: launch.args.clone(),
+                        env: launch.env.clone(),
+                        cwd: preparing.cwd.to_string_lossy().into_owned(),
+                    }));
             }
             Err(error) => {
                 commands

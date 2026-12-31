@@ -4,7 +4,7 @@ use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedFailure, SharedResponse};
 use vmux_transport::service::RemoteDriverHandle;
 
-use crate::acp::AcpSessions;
+use crate::acp::{AcpRemoteSession, AcpSessions};
 #[cfg(test)]
 use crate::remote::Inbox;
 use crate::remote::Received;
@@ -75,11 +75,11 @@ impl From<AgentRemoteBridge> for RemoteDriverHandle {
         let subscribe_sessions = bridge.sessions.clone();
         let resolve_sessions = bridge.sessions.clone();
         let snapshot_sessions = bridge.sessions;
-        Self::new(
+        Self::from((
             move |request| {
                 let requests = dispatch_requests.clone();
                 let wake = dispatch_wake.clone();
-                Box::pin(async move {
+                async move {
                     let (reply, receiver) = oneshot::channel();
                     if requests.send(Received { request, reply }).is_err() {
                         return SharedResponse::Failed(SharedFailure::NoDesktop);
@@ -88,34 +88,34 @@ impl From<AgentRemoteBridge> for RemoteDriverHandle {
                     receiver
                         .await
                         .unwrap_or(SharedResponse::Failed(SharedFailure::NoDesktop))
-                })
+                }
             },
             move |sid| {
                 let sessions = subscribe_sessions.clone();
-                Box::pin(async move { SubscribeSession { sessions, sid }.await })
+                async move { SubscribeSession { sessions, sid }.await }
             },
             move |sid, event| {
                 let sessions = resolve_sessions.clone();
-                Box::pin(async move {
+                async move {
                     match event {
                         SharedEvent::AcpAgentInfo { .. }
                         | SharedEvent::AcpWorkspaceChanged { .. } => {
-                            let session = sessions.remote_session(sid).await?;
+                            let session = AcpRemoteSession { sessions, sid }.await?;
                             Some(SharedEvent::Session { session })
                         }
                         event => Some(event),
                     }
-                })
+                }
             },
             move |sid| {
                 let sessions = snapshot_sessions.clone();
-                Box::pin(async move {
+                async move {
                     match (SnapshotSession { sessions, sid }).await? {
                         ServiceMessage::Shared(event) => Some(event),
                         _ => None,
                     }
-                })
+                }
             },
-        )
+        ))
     }
 }

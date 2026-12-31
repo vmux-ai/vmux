@@ -405,8 +405,7 @@ impl From<(&Path, Option<&str>, &str)> for BaseFileContent {
         let mut resolved = None;
         let env = Environment::current();
         for candidate in &candidates {
-            let mut command = env.command("git", root);
-            GitEnv::scrub(&mut command);
+            let mut command = GitEnv::from(env.command("git", root)).0;
             let output = command
                 .args(["merge-base", candidate, "HEAD"])
                 .stdin(Stdio::null())
@@ -428,8 +427,7 @@ impl From<(&Path, Option<&str>, &str)> for BaseFileContent {
         else {
             return Self(None);
         };
-        let mut command = env.command("git", root);
-        GitEnv::scrub(&mut command);
+        let mut command = GitEnv::from(env.command("git", root)).0;
         let Ok(output) = command
             .args(["show", &format!("{target_ref}:{rel_path}")])
             .stdin(Stdio::null())

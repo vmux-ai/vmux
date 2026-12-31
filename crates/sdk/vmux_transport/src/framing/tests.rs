@@ -105,17 +105,25 @@ async fn a_frame_cut_short_is_not_a_stream_that_ended() {
 async fn a_message_type_cut_in_half_is_not_a_stream_that_ended() {
     let stream = FrameStream::from(64 * 1024);
     let mut wire = Vec::new();
-    stream
-        .open(
-            &mut wire,
-            &Frame::new(MessageType::SESSION_EVENT, b"first".to_vec()),
-        )
-        .await
-        .expect("open");
+    FrameStreamOpen {
+        stream,
+        writer: &mut wire,
+        frame: &Frame {
+            message_type: MessageType::SESSION_EVENT,
+            body: b"first".to_vec(),
+        },
+    }
+    .await
+    .expect("open");
     wire.push(0x05);
 
     let mut reader = wire.as_slice();
-    stream.accept(&mut reader).await.expect("first frame");
+    FrameStreamAccept {
+        stream,
+        reader: &mut reader,
+    }
+    .await
+    .expect("first frame");
     let after = FrameStreamNext {
         stream,
         reader: &mut reader,
@@ -198,16 +206,23 @@ async fn one_legs_setup_is_refused_by_the_other_legs_reader() {
         token: "a-relay-credential".into(),
     };
     let mut wire = Vec::new();
-    stream
-        .open(
-            &mut wire,
-            &Frame::json(MessageType::RELAY_SETUP, &relay_setup).expect("encode"),
-        )
-        .await
-        .expect("write");
+    let frame = Frame::try_from((MessageType::RELAY_SETUP, &relay_setup)).expect("encode");
+    FrameStreamOpen {
+        stream,
+        writer: &mut wire,
+        frame: &frame,
+    }
+    .await
+    .expect("write");
 
-    let frame = stream.accept(&mut wire.as_slice()).await.expect("read");
-    let as_session = frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP);
+    let mut reader = wire.as_slice();
+    let frame = FrameStreamAccept {
+        stream,
+        reader: &mut reader,
+    }
+    .await
+    .expect("read");
+    let as_session = JsonFrame::<ClientSetup>::try_from((&frame, MessageType::CLIENT_SETUP));
 
     assert!(
         matches!(
@@ -217,9 +232,7 @@ async fn one_legs_setup_is_refused_by_the_other_legs_reader() {
         "a relay setup must not satisfy a session reader, got {as_session:?}"
     );
     assert!(
-        frame
-            .read_json::<RelaySetup>(MessageType::RELAY_SETUP)
-            .is_ok(),
+        JsonFrame::<RelaySetup>::try_from((&frame, MessageType::RELAY_SETUP)).is_ok(),
         "and the reader it was addressed to must still accept it"
     );
 }
@@ -228,13 +241,24 @@ async fn one_legs_setup_is_refused_by_the_other_legs_reader() {
 async fn a_stale_framing_is_refused_as_a_version_rather_than_as_rubbish() {
     let stream = FrameStream::from(64 * 1024);
     let mut wire = Vec::new();
-    stream
-        .open(&mut wire, &Frame::new(MessageType::CLIENT_SETUP, vec![]))
-        .await
-        .expect("write");
+    FrameStreamOpen {
+        stream,
+        writer: &mut wire,
+        frame: &Frame {
+            message_type: MessageType::CLIENT_SETUP,
+            body: vec![],
+        },
+    }
+    .await
+    .expect("write");
     wire[0] = FRAME_VERSION - 1;
 
-    let accepted = stream.accept(&mut wire.as_slice()).await;
+    let mut reader = wire.as_slice();
+    let accepted = FrameStreamAccept {
+        stream,
+        reader: &mut reader,
+    }
+    .await;
 
     assert!(
         matches!(accepted, Err(FrameError::UnsupportedVersion(v)) if v == FRAME_VERSION - 1),
@@ -246,25 +270,36 @@ async fn a_stale_framing_is_refused_as_a_version_rather_than_as_rubbish() {
 async fn a_stream_announces_itself_once_and_then_carries_many_frames() {
     let stream = FrameStream::from(64 * 1024);
     let mut wire = Vec::new();
-    stream
-        .open(
-            &mut wire,
-            &Frame::new(MessageType::SESSION_EVENTS, b"attach".to_vec()),
-        )
-        .await
-        .expect("open");
+    FrameStreamOpen {
+        stream,
+        writer: &mut wire,
+        frame: &Frame {
+            message_type: MessageType::SESSION_EVENTS,
+            body: b"attach".to_vec(),
+        },
+    }
+    .await
+    .expect("open");
     for event in [b"first".as_slice(), b"second".as_slice()] {
-        stream
-            .send(
-                &mut wire,
-                &Frame::new(MessageType::SESSION_EVENT, event.to_vec()),
-            )
-            .await
-            .expect("send");
+        FrameStreamSend {
+            stream,
+            writer: &mut wire,
+            frame: &Frame {
+                message_type: MessageType::SESSION_EVENT,
+                body: event.to_vec(),
+            },
+        }
+        .await
+        .expect("send");
     }
 
     let mut reader = wire.as_slice();
-    let opened = stream.accept(&mut reader).await.expect("accept");
+    let opened = FrameStreamAccept {
+        stream,
+        reader: &mut reader,
+    }
+    .await
+    .expect("accept");
     let mut bodies = Vec::new();
     while let Some(frame) = (FrameStreamNext {
         stream,
@@ -289,23 +324,27 @@ async fn a_stream_announces_itself_once_and_then_carries_many_frames() {
 async fn an_unknown_field_degrades_instead_of_failing() {
     let stream = FrameStream::from(64 * 1024);
     let mut wire = Vec::new();
-    stream
-        .open(
-            &mut wire,
-            &Frame::new(
-                MessageType::CLIENT_SETUP,
-                br#"{"client_id":"d","credential":{"kind":"device","token":"t"},"teleportation":true}"#.to_vec(),
-            ),
-        )
-        .await
-        .expect("write");
+    FrameStreamOpen {
+        stream,
+        writer: &mut wire,
+        frame: &Frame {
+            message_type: MessageType::CLIENT_SETUP,
+            body: br#"{"client_id":"d","credential":{"kind":"device","token":"t"},"teleportation":true}"#.to_vec(),
+        },
+    }
+    .await
+    .expect("write");
 
-    let setup = stream
-        .accept(&mut wire.as_slice())
-        .await
-        .expect("read")
-        .read_json::<ClientSetup>(MessageType::CLIENT_SETUP)
-        .expect("an unknown field must not stop it parsing");
+    let mut reader = wire.as_slice();
+    let frame = FrameStreamAccept {
+        stream,
+        reader: &mut reader,
+    }
+    .await
+    .expect("read");
+    let setup = JsonFrame::<ClientSetup>::try_from((&frame, MessageType::CLIENT_SETUP))
+        .expect("an unknown field must not stop it parsing")
+        .0;
 
     assert_eq!(setup.client_id, DeviceId::from("d"));
 }

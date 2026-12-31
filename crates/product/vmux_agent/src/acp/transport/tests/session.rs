@@ -13,7 +13,7 @@ use tokio::task::{self, JoinHandle};
 use tokio::time;
 
 use super::super::policy::ToolApprovalPolicy;
-use super::super::prompt::{PROMPT_MEDIA_FILE_LIMIT, PromptBuilder};
+use super::super::prompt::{PROMPT_MEDIA_FILE_LIMIT, PromptBuilder, SessionConfigDispatch};
 use super::super::session::SessionEstablisher;
 use super::*;
 
@@ -304,10 +304,16 @@ async fn setup_cancellation_interrupts_an_authentication_request_that_does_not_a
 #[test]
 fn stderr_tail_shows_last_lines_and_skips_blanks() {
     let tail: VecDeque<String> = [
-        "npm warn old",
+        "npm warn oldest",
         "",
-        "npm error 403 Forbidden",
+        "line 1",
+        "line 2",
+        "line 3",
+        "line 4",
+        "line 5",
+        "line 6",
         "   ",
+        "npm error 403 Forbidden",
         "Blocked by Security Policy",
     ]
     .iter()
@@ -315,16 +321,16 @@ fn stderr_tail_shows_last_lines_and_skips_blanks() {
     .collect();
     let tail = AcpStderrTail(Mutex::new(tail));
     assert_eq!(
-        tail.detail(2),
-        "\n\nnpm error 403 Forbidden\nBlocked by Security Policy"
+        String::from(&tail),
+        "\n\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nnpm error 403 Forbidden\nBlocked by Security Policy"
     );
 }
 
 #[test]
 fn stderr_tail_is_empty_without_output() {
     let blanks: VecDeque<String> = ["", "   "].iter().map(|line| line.to_string()).collect();
-    assert!(AcpStderrTail(Mutex::new(blanks)).detail(8).is_empty());
-    assert!(AcpStderrTail::default().detail(8).is_empty());
+    assert!(String::from(&AcpStderrTail(Mutex::new(blanks))).is_empty());
+    assert!(String::from(&AcpStderrTail::default()).is_empty());
 }
 
 #[tokio::test]
@@ -463,7 +469,7 @@ fn session_configs_preserve_categorized_grouped_selector() {
     )
     .category(SessionConfigOptionCategory::Model);
 
-    let configs = crate::acp::AcpSessionConfigs::from_acp(&[config], None);
+    let configs = crate::acp::AcpSessionConfigs::from((&[config][..], None));
     let info = &configs.0[0];
 
     assert_eq!(info.config_id.as_deref(), Some("llm"));
@@ -484,7 +490,7 @@ fn session_configs_do_not_infer_category_from_id() {
         vec![SessionConfigSelectOption::new("gpt-5", "GPT-5")],
     );
 
-    let configs = crate::acp::AcpSessionConfigs::from_acp(&[config], None);
+    let configs = crate::acp::AcpSessionConfigs::from((&[config][..], None));
     let info = &configs.0[0];
 
     assert_eq!(info.config_id.as_deref(), Some("model"));
@@ -502,7 +508,7 @@ fn session_configs_include_legacy_session_modes() {
         ],
     );
 
-    let configs = crate::acp::AcpSessionConfigs::from_acp(&[], Some(&modes));
+    let configs = crate::acp::AcpSessionConfigs::from((&[][..], Some(&modes)));
     let info = &configs.0[0];
 
     assert_eq!(info.config_id, None);
@@ -530,7 +536,7 @@ fn categorized_mode_suppresses_legacy_duplicate() {
     )
     .category(SessionConfigOptionCategory::Mode);
 
-    let configs = crate::acp::AcpSessionConfigs::from_acp(&[config], Some(&legacy));
+    let configs = crate::acp::AcpSessionConfigs::from((&[config][..], Some(&legacy)));
     let info = &configs.0[0];
 
     assert_eq!(configs.0.len(), 1);
@@ -539,21 +545,37 @@ fn categorized_mode_suppresses_legacy_duplicate() {
     assert_eq!(info.values.len(), 2);
 }
 
-#[test]
-fn config_selection_result_publishes_request_identity() {
+#[tokio::test]
+async fn config_selection_result_publishes_request_identity() {
     let (stream_tx, mut stream_rx) = broadcast::channel(2);
     let (wake, _) = mpsc::unbounded_channel();
     let (processes, _process_runtime) = Runtime::new(wake);
-    let shared = AcpShared::new(
+    let shared = Arc::new(AcpShared::new(
         "s1".into(),
         PathBuf::from("/tmp"),
         ProcessId::default(),
         stream_tx,
         processes,
-    );
-    shared
-        .events
-        .publish_config_selection_result(9, Some("approval"), "auto", true);
+    ));
+    let (client, _server) = io::duplex(1024);
+    let (reader, writer) = io::split(client);
+    let transport = agent_client_protocol::ByteStreams::new(writer.compat_write(), reader.compat());
+    Client
+        .builder()
+        .connect_with(transport, async move |cx| {
+            SessionConfigDispatch {
+                cx,
+                shared,
+                session_id: None,
+                request_id: 9,
+                config_id: Some("approval".into()),
+                value: "auto".into(),
+            }
+            .await;
+            Ok(())
+        })
+        .await
+        .unwrap();
 
     match stream_rx.try_recv().expect("selection result") {
         ServiceMessage::AcpSessionConfigSelectionResult {
@@ -567,7 +589,7 @@ fn config_selection_result_publishes_request_identity() {
             assert_eq!(request_id, 9);
             assert_eq!(config_id.as_deref(), Some("approval"));
             assert_eq!(value, "auto");
-            assert!(succeeded);
+            assert!(!succeeded);
         }
         other => panic!("expected ACP config selection result, got {other:?}"),
     }

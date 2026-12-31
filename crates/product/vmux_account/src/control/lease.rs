@@ -85,7 +85,7 @@ fn receive(
             commands.entity(entity).insert(Rejected(unauth));
             continue;
         }
-        let Ok(credential) = Credential::from_lease(ControlLease {
+        let Ok(credential) = Credential::try_from(ControlLease {
             token,
             account_id,
             device_id,

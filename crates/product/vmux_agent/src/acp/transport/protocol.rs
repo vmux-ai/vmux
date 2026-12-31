@@ -1,7 +1,11 @@
 use std::collections::VecDeque;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Mutex;
+#[cfg(test)]
+use std::task::Waker;
 
 use agent_client_protocol::schema::v1::PermissionOptionKind as Kind;
 #[cfg(test)]
@@ -37,11 +41,11 @@ pub(crate) struct AcpSelectedConfigInput {
 
 #[vmux_ecs::channels]
 pub(crate) struct AcpProjectionSenders {
-    pub(super) events: ChannelSender<AcpProjectionEvent>,
+    pub(crate) events: ChannelSender<AcpProjectionEvent>,
 }
 
+#[cfg(test)]
 impl AcpProjectionSenders {
-    #[cfg(test)]
     pub(super) fn open_test() -> (
         Self,
         AsyncChannel<AcpProjectionEvent>,
@@ -49,67 +53,50 @@ impl AcpProjectionSenders {
     ) {
         let (wake_tx, wake_rx) = mpsc::unbounded_channel();
         let (events, receiver) =
-            ChannelSender::unbounded_with_waker(crate::acp::AcpWake::waker(wake_tx));
+            ChannelSender::unbounded_with_waker(Waker::from(crate::acp::AcpWake(wake_tx)));
         (Self { events }, receiver, wake_rx)
     }
 
-    #[cfg(test)]
     pub(crate) fn begin_history_replay(&self) {
         let _ = self.events.send(AcpProjectionEvent::BeginHistoryReplay);
     }
 
-    #[cfg(test)]
     pub(crate) fn session_update(&self, update: SessionUpdate) {
         let _ = self
             .events
             .send(AcpProjectionEvent::SessionUpdate(Box::new(update)));
     }
 
-    #[cfg(test)]
     pub(crate) fn finish_history_replay(&self, loaded: bool) {
         let _ = self
             .events
             .send(AcpProjectionEvent::FinishHistoryReplay { loaded });
     }
 
-    pub(crate) fn request_snapshot(&self) {
-        let _ = self.events.send(AcpProjectionEvent::RequestSnapshot);
-    }
-
-    #[cfg(test)]
     pub(super) fn agent_info(&self, name: String) {
         let _ = self.events.send(AcpProjectionEvent::AgentInfo(name));
     }
 
-    #[cfg(test)]
     pub(super) fn config_state(&self, input: AcpConfigStateInput) {
         let _ = self.events.send(AcpProjectionEvent::ConfigState(input));
     }
 
-    #[cfg(test)]
     pub(super) fn selected_config(&self, input: AcpSelectedConfigInput) {
         let _ = self.events.send(AcpProjectionEvent::SelectedConfig(input));
     }
 
-    pub(super) fn status(&self, status: AgentRunStatus) {
-        let _ = self.events.send(AcpProjectionEvent::Status(status));
-    }
-
-    #[cfg(test)]
     pub(super) fn approval_requested(&self, approval: RemoteApproval) {
         let _ = self
             .events
             .send(AcpProjectionEvent::ApprovalRequested(approval));
     }
 
-    #[cfg(test)]
     pub(super) fn approval_resolved(&self, call_id: String) {
         let _ = self
             .events
             .send(AcpProjectionEvent::ApprovalResolved(call_id));
     }
 
-    #[cfg(test)]
     pub(crate) fn approval_details(
         &self,
         query: ApprovalDetailsQuery,
@@ -118,14 +105,6 @@ impl AcpProjectionSenders {
         let _ = self.events.send(AcpProjectionEvent::ApprovalDetails(
             ApprovalDetailsRequest { query, response },
         ));
-    }
-
-    pub(super) fn startup_ready(&self) {
-        let _ = self.events.send(AcpProjectionEvent::Startup(true));
-    }
-
-    pub(super) fn startup_failed(&self) {
-        let _ = self.events.send(AcpProjectionEvent::Startup(false));
     }
 }
 
@@ -154,14 +133,16 @@ pub(super) struct AcpFsScope {
 
 impl AcpFsScope {
     const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
+}
 
+#[cfg(test)]
+impl AcpFsScope {
     pub(super) fn resolve(&self, path: &Path) -> Option<PathBuf> {
         vmux_path::ScopedPath::resolve(&self.cwd, path)
             .ok()
             .map(PathBuf::from)
     }
 
-    #[cfg(test)]
     pub(super) fn read(&self, request: &ReadTextFileRequest) -> Result<String, String> {
         String::try_from(AcpReadTextFile(self, request))
     }
@@ -176,8 +157,9 @@ impl TryFrom<AcpReadTextFile<'_>> for String {
     type Error = String;
 
     fn try_from(AcpReadTextFile(scope, request): AcpReadTextFile<'_>) -> Result<Self, Self::Error> {
-        let path = scope
-            .resolve(&request.path)
+        let path = vmux_path::ScopedPath::resolve(&scope.cwd, &request.path)
+            .ok()
+            .map(PathBuf::from)
             .ok_or("path outside session cwd")?;
         let text = BoundedFile::read_regular_to_string(&path, AcpFsScope::MAX_READ_BYTES).map_err(
             |error| match error.kind() {
@@ -206,8 +188,9 @@ impl TryFrom<AcpWriteTextFile<'_>> for () {
     fn try_from(
         AcpWriteTextFile(scope, request): AcpWriteTextFile<'_>,
     ) -> Result<Self, Self::Error> {
-        let path = scope
-            .resolve(&request.path)
+        let path = vmux_path::ScopedPath::resolve(&scope.cwd, &request.path)
+            .ok()
+            .map(PathBuf::from)
             .ok_or("path outside session cwd")?;
         if request.content.len() as u64 > AcpFsScope::MAX_READ_BYTES {
             return Err(format!(
@@ -325,14 +308,14 @@ pub(super) struct PromptCompletion {
     pub(super) error: Option<String>,
 }
 
-impl PromptCompletion {
-    pub(super) fn status(self) -> AgentRunStatus {
-        if self.cancelled {
-            AgentRunStatus::Interrupted
-        } else if let Some(error) = self.error {
-            AgentRunStatus::Errored(error)
+impl From<PromptCompletion> for AgentRunStatus {
+    fn from(completion: PromptCompletion) -> Self {
+        if completion.cancelled {
+            Self::Interrupted
+        } else if let Some(error) = completion.error {
+            Self::Errored(error)
         } else {
-            AgentRunStatus::Idle
+            Self::Idle
         }
     }
 }
@@ -343,9 +326,11 @@ pub(super) struct AcpStderrTail(pub(super) Mutex<VecDeque<String>>);
 impl AcpStderrTail {
     pub(super) const CAPACITY: usize = 50;
     pub(super) const SHOWN: usize = 8;
+}
 
-    pub(super) fn detail(&self, shown: usize) -> String {
-        let tail = self
+impl From<&AcpStderrTail> for String {
+    fn from(tail: &AcpStderrTail) -> Self {
+        let tail = tail
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -355,9 +340,9 @@ impl AcpStderrTail {
             .filter(|line| !line.is_empty())
             .collect::<Vec<_>>();
         if lines.is_empty() {
-            return String::new();
+            return Self::new();
         }
-        let start = lines.len().saturating_sub(shown);
+        let start = lines.len().saturating_sub(AcpStderrTail::SHOWN);
         format!("\n\n{}", lines[start..].join("\n"))
     }
 }

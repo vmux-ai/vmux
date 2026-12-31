@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use vmux_api::protocol::ClientMessage;
 use vmux_profile::{DataLease, Paths};
-use vmux_transport::service::ServiceCodec;
+use vmux_transport::service::{
+    ServiceClientBlockingWrite, ServiceCodec, ServiceMessageBlockingRead,
+};
 
 use super::service::{ServiceFs, ServiceLockFile};
 use crate::platform::{ConnectedLocalStream, LocalReadTimeout, LocalWriteTimeout, SocketProbe};
@@ -152,9 +154,11 @@ impl TryFrom<SocketShutdown<'_>> for SocketShutdownSent {
         }
         let _ =
             LocalWriteTimeout::try_from((&stream, Some(remaining.min(Duration::from_secs(1)))))?;
-        if let Err(error) =
-            ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
-        {
+        if let Err(error) = ServiceClientBlockingWrite::try_from((
+            ServiceCodec::default(),
+            &mut stream,
+            &ClientMessage::Shutdown,
+        )) {
             if matches!(
                 error.kind(),
                 io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
@@ -166,8 +170,8 @@ impl TryFrom<SocketShutdown<'_>> for SocketShutdownSent {
         let remaining = shutdown.deadline.saturating_duration_since(Instant::now());
         if !remaining.is_zero() {
             let _ = LocalReadTimeout::try_from((&stream, Some(remaining)))?;
-            let _ =
-                ServiceCodec::default().read_service_blocking(&mut io::BufReader::new(&mut stream));
+            let mut reader = io::BufReader::new(&mut stream);
+            let _ = ServiceMessageBlockingRead::try_from((ServiceCodec::default(), &mut reader));
         }
         Ok(Self)
     }

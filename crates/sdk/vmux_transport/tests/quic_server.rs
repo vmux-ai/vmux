@@ -12,6 +12,7 @@ use vmux_ecs::AsyncTaskHandle;
 use vmux_ecs::{HeadlessTokioRunner, RunnerHandle};
 use vmux_ecs::{ShutdownPlugin, ShutdownRequest, ShutdownTimeout};
 use vmux_time::{Clock, TimePlugin};
+use vmux_transport::framing::{FrameStreamAccept, FrameStreamOpen};
 use vmux_transport::quic::server::{
     Bytes, Endpoint, Frame, FrameStream, LengthPrefixed, LengthPrefixedRead, LengthPrefixedWrite,
     QuicClientEndpoint, QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected,
@@ -480,9 +481,22 @@ fn serve_raw_connections(
             let Ok((mut send, mut recv)) = connection.accept_bi().await else {
                 return;
             };
-            if let Ok(frame) = codec.accept(&mut recv).await {
-                let response = Frame::new(MessageType::CONTROL_RESPONSE, frame.body);
-                let _ = codec.open(&mut send, &response).await;
+            if let Ok(frame) = (FrameStreamAccept {
+                stream: codec,
+                reader: &mut recv,
+            })
+            .await
+            {
+                let response = Frame {
+                    message_type: MessageType::CONTROL_RESPONSE,
+                    body: frame.body,
+                };
+                let _ = FrameStreamOpen {
+                    stream: codec,
+                    writer: &mut send,
+                    frame: &response,
+                }
+                .await;
                 let _ = send.finish();
             }
         }));
@@ -525,15 +539,23 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
         let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
         let codec = FrameStream::from(64 * 1024);
         let (mut send, mut recv) = conn.open_bi().await.unwrap();
-        codec
-            .open(
-                &mut send,
-                &Frame::new(MessageType::CONTROL_REQUEST, b"raw-ping".to_vec()),
-            )
-            .await
-            .unwrap();
+        FrameStreamOpen {
+            stream: codec,
+            writer: &mut send,
+            frame: &Frame {
+                message_type: MessageType::CONTROL_REQUEST,
+                body: b"raw-ping".to_vec(),
+            },
+        }
+        .await
+        .unwrap();
         send.finish().unwrap();
-        let reply = codec.accept(&mut recv).await.unwrap();
+        let reply = FrameStreamAccept {
+            stream: codec,
+            reader: &mut recv,
+        }
+        .await
+        .unwrap();
         assert_eq!(reply.message_type, MessageType::CONTROL_RESPONSE);
         assert_eq!(reply.body, b"raw-ping");
         conn.close(0u32.into(), b"done");

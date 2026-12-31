@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::Result;
 use crate::demo::run::quality::{
-    BLANK_DOMINANCE_THRESHOLD, ChapterMarkScaler, PacingPlan, PngSurface, RawSegment,
+    BLANK_DOMINANCE_THRESHOLD, BlankRatio, ChapterMarkScaler, PacingPlan, PngSurface, RawSegment,
 };
 use crate::demo::run::stage::WallpaperSpec;
 use crate::demo::run::sync::{ManifestRewrite, RecordedDemo};
@@ -305,7 +305,7 @@ impl TryFrom<ContactSheet<'_>> for () {
                 && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
                 <()>::try_from(&surface).map_err(|e| format!("[{}] {e}", sheet.slug))?;
-                let ratio = surface.blank_ratio((0.48, 0.14, 0.98, 0.88));
+                let ratio = BlankRatio::from((&surface, (0.48, 0.14, 0.98, 0.88))).0;
                 if ratio >= BLANK_DOMINANCE_THRESHOLD {
                     blank_chapters.push(format!(
                         "chapter {} ({:.0}% uniform)",

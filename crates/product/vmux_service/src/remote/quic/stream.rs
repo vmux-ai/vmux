@@ -7,7 +7,9 @@ use rkyv::util::AlignedVec;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time;
 use vmux_api::protocol::{ServiceMessage, SharedMessage};
-use vmux_transport::framing::{Frame, FrameStream};
+use vmux_transport::framing::{
+    Frame, FrameStream, FrameStreamAccept, FrameStreamOpen, FrameStreamSend,
+};
 use vmux_transport::quic::MessageType;
 
 use super::{CloseCode, Rejection, RemoteState};
@@ -27,13 +29,16 @@ impl IntoFuture for ControlStream {
             let refuse = |send: &mut quinn::SendStream,
                           recv: &mut quinn::RecvStream,
                           rejection: Rejection| {
-                let code = quinn::VarInt::from(CloseCode::from(rejection).as_u32());
+                let code = quinn::VarInt::from(u32::from(CloseCode::from(rejection)));
                 let _ = send.reset(code);
                 let _ = recv.stop(code);
             };
             let frame = match time::timeout(
                 Duration::from_secs(15),
-                FrameStream::CONTROL.accept(&mut self.recv),
+                FrameStreamAccept {
+                    stream: FrameStream::CONTROL,
+                    reader: &mut self.recv,
+                },
             )
             .await
             {
@@ -73,16 +78,22 @@ impl IntoFuture for ControlStream {
                 return;
             }
 
-            let response = self.state.remote.dispatch(request).await;
+            let response = (self.state.remote.dispatch)(request).await;
             let Ok(encoded) = rkyv::to_bytes::<rancor::Error>(&response) else {
                 refuse(&mut self.send, &mut self.recv, Rejection::Malformed);
                 return;
             };
-            let frame = Frame::new(MessageType::CONTROL_RESPONSE, encoded.to_vec());
-            if FrameStream::CONTROL
-                .open(&mut self.send, &frame)
-                .await
-                .is_ok()
+            let frame = Frame {
+                message_type: MessageType::CONTROL_RESPONSE,
+                body: encoded.to_vec(),
+            };
+            if (FrameStreamOpen {
+                stream: FrameStream::CONTROL,
+                writer: &mut self.send,
+                frame: &frame,
+            })
+            .await
+            .is_ok()
             {
                 let _ = self.send.finish();
             }
@@ -102,7 +113,9 @@ impl TryFrom<(RemoteState, SharedMessage, quinn::SendStream)> for SessionEvents 
     fn try_from(
         (state, request, send): (RemoteState, SharedMessage, quinn::SendStream),
     ) -> Result<Self, ()> {
-        let sid = state.remote.subscription(&request).ok_or(())?;
+        let SharedMessage::AgentAttach { sid } = request else {
+            return Err(());
+        };
         Ok(Self { state, sid, send })
     }
 }
@@ -113,11 +126,11 @@ impl IntoFuture for SessionEvents {
 
     fn into_future(mut self) -> Self::IntoFuture {
         Box::pin(async move {
-            let Some(mut events) = self.state.remote.subscribe(self.sid.clone()).await else {
+            let Some(mut events) = (self.state.remote.subscribe)(self.sid.clone()).await else {
                 let _ = self.send.finish();
                 return;
             };
-            let mut pending = self.state.remote.snapshot(self.sid.clone()).await;
+            let mut pending = (self.state.remote.snapshot)(self.sid.clone()).await;
             let mut opened = false;
 
             loop {
@@ -125,12 +138,25 @@ impl IntoFuture for SessionEvents {
                     let Ok(bytes) = rkyv::to_bytes::<rancor::Error>(&event) else {
                         return;
                     };
-                    let frame = Frame::new(MessageType::SESSION_EVENT, bytes.to_vec());
+                    let frame = Frame {
+                        message_type: MessageType::SESSION_EVENT,
+                        body: bytes.to_vec(),
+                    };
                     let written = if opened {
-                        FrameStream::CONTROL.send(&mut self.send, &frame).await
+                        FrameStreamSend {
+                            stream: FrameStream::CONTROL,
+                            writer: &mut self.send,
+                            frame: &frame,
+                        }
+                        .await
                     } else {
                         opened = true;
-                        FrameStream::CONTROL.open(&mut self.send, &frame).await
+                        FrameStreamOpen {
+                            stream: FrameStream::CONTROL,
+                            writer: &mut self.send,
+                            frame: &frame,
+                        }
+                        .await
                     };
                     if written.is_err() {
                         return;
@@ -142,11 +168,11 @@ impl IntoFuture for SessionEvents {
                 };
                 match received {
                     Ok(ServiceMessage::Shared(event)) => {
-                        pending = self.state.remote.resolve(self.sid.clone(), event).await;
+                        pending = (self.state.remote.resolve)(self.sid.clone(), event).await;
                     }
                     Ok(_) => {}
                     Err(RecvError::Lagged(_)) => {
-                        let Some(snapshot) = self.state.remote.snapshot(self.sid.clone()).await
+                        let Some(snapshot) = (self.state.remote.snapshot)(self.sid.clone()).await
                         else {
                             return;
                         };

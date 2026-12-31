@@ -51,7 +51,7 @@ fn spawn_with_identity(
                 _ = connections.join_next(), if !connections.is_empty() => {}
             }
         }
-        endpoint.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+        endpoint.close(u32::from(CloseCode::RemoteDisabled).into(), b"remote off");
         while connections.join_next().await.is_some() {}
         endpoint.wait_idle().await;
     });
@@ -94,19 +94,17 @@ pub(crate) mod live {
 
     impl From<ClosedRemote> for RemoteDriverHandle {
         fn from(_: ClosedRemote) -> Self {
-            Self::new(
-                |request| {
-                    Box::pin(async move {
-                        match request {
-                            SharedMessage::ListSessions => SharedResponse::Sessions(Vec::new()),
-                            _ => SharedResponse::Failed(SharedFailure::NotFound),
-                        }
-                    })
+            Self::from((
+                |request| async move {
+                    match request {
+                        SharedMessage::ListSessions => SharedResponse::Sessions(Vec::new()),
+                        _ => SharedResponse::Failed(SharedFailure::NotFound),
+                    }
                 },
-                |_sid| Box::pin(async { None }),
-                |_sid, event| Box::pin(async move { Some(event) }),
-                |_sid| Box::pin(async { None }),
-            )
+                |_sid| async { None },
+                |_sid, event| async move { Some(event) },
+                |_sid| async { None },
+            ))
         }
     }
 
@@ -238,18 +236,29 @@ pub(crate) mod live {
                 client_id: client_id.clone(),
                 credential,
             };
-            let frame = Frame::json(MessageType::CLIENT_SETUP, &setup).expect("encode");
-            FrameStream::SETUP
-                .open(&mut send, &frame)
-                .await
-                .expect("write setup");
+            let frame = Frame::try_from((MessageType::CLIENT_SETUP, &setup)).expect("encode");
+            FrameStreamOpen {
+                stream: FrameStream::SETUP,
+                writer: &mut send,
+                frame: &frame,
+            }
+            .await
+            .expect("write setup");
             send.finish().expect("finish setup");
 
-            match FrameStream::SETUP.accept(&mut recv).await {
+            match (FrameStreamAccept {
+                stream: FrameStream::SETUP,
+                reader: &mut recv,
+            })
+            .await
+            {
                 Ok(frame) => {
-                    let accepted = frame
-                        .read_json::<SessionAccepted>(MessageType::SESSION_ACCEPTED)
-                        .expect("accepted");
+                    let accepted = JsonFrame::<SessionAccepted>::try_from((
+                        &frame,
+                        MessageType::SESSION_ACCEPTED,
+                    ))
+                    .expect("accepted")
+                    .0;
                     Ok((connection, accepted))
                 }
                 Err(_) => Err(connection
@@ -272,24 +281,37 @@ pub(crate) mod live {
     async fn request(connection: &quinn::Connection, message: SharedMessage) -> SharedResponse {
         let (mut send, mut recv) = connection.open_bi().await.expect("control stream");
         let body = rkyv::to_bytes::<rancor::Error>(&message).expect("encode");
-        let frame = Frame::new(MessageType::CONTROL_REQUEST, body.to_vec());
-        FrameStream::CONTROL
-            .open(&mut send, &frame)
-            .await
-            .expect("write request");
+        let frame = Frame {
+            message_type: MessageType::CONTROL_REQUEST,
+            body: body.to_vec(),
+        };
+        FrameStreamOpen {
+            stream: FrameStream::CONTROL,
+            writer: &mut send,
+            frame: &frame,
+        }
+        .await
+        .expect("write request");
         send.finish().expect("finish request");
 
-        let answer = FrameStream::CONTROL
-            .accept(&mut recv)
-            .await
-            .expect("response");
+        let answer = FrameStreamAccept {
+            stream: FrameStream::CONTROL,
+            reader: &mut recv,
+        }
+        .await
+        .expect("response");
         let FrameBody(body) = FrameBody::try_from((&answer, MessageType::CONTROL_RESPONSE))
             .expect("a control stream answers with a control response");
         rkyv::from_bytes::<SharedResponse, rancor::Error>(body).expect("decode")
     }
 
     async fn read_event(recv: &mut quinn::RecvStream) -> Option<SharedEvent> {
-        let frame = FrameStream::CONTROL.accept(recv).await.ok()?;
+        let frame = FrameStreamAccept {
+            stream: FrameStream::CONTROL,
+            reader: recv,
+        }
+        .await
+        .ok()?;
         let FrameBody(body) = FrameBody::try_from((&frame, MessageType::SESSION_EVENT)).ok()?;
         rkyv::from_bytes::<SharedEvent, rancor::Error>(body).ok()
     }
@@ -318,7 +340,7 @@ pub(crate) mod live {
         };
         assert_eq!(
             closed.error_code.into_inner(),
-            CloseCode::RemoteDisabled.as_u32() as u64
+            u32::from(CloseCode::RemoteDisabled) as u64
         );
         harness.stop().await;
     }
@@ -349,7 +371,7 @@ pub(crate) mod live {
         };
         assert_eq!(
             closed.error_code.into_inner(),
-            CloseCode::RemoteDisabled.as_u32() as u64
+            u32::from(CloseCode::RemoteDisabled) as u64
         );
         harness.stop().await;
     }
@@ -369,7 +391,7 @@ pub(crate) mod live {
         };
         assert_eq!(
             closed.error_code.into_inner(),
-            CloseCode::RemoteDisabled.as_u32() as u64
+            u32::from(CloseCode::RemoteDisabled) as u64
         );
         harness.stop().await;
     }
@@ -384,13 +406,16 @@ pub(crate) mod live {
             sid: "ghost".into(),
         })
         .expect("encode");
-        FrameStream::CONTROL
-            .open(
-                &mut send,
-                &Frame::new(MessageType::SESSION_EVENTS, body.to_vec()),
-            )
-            .await
-            .expect("write");
+        FrameStreamOpen {
+            stream: FrameStream::CONTROL,
+            writer: &mut send,
+            frame: &Frame {
+                message_type: MessageType::SESSION_EVENTS,
+                body: body.to_vec(),
+            },
+        }
+        .await
+        .expect("write");
         send.finish().expect("finish");
 
         let closed = time::timeout(Duration::from_secs(5), async {
@@ -414,10 +439,16 @@ pub(crate) mod live {
         let body = rkyv::to_bytes::<rancor::Error>(&SharedMessage::ListSessions)
             .expect("encode")
             .to_vec();
-        FrameStream::CONTROL
-            .open(&mut send, &Frame::new(MessageType(0x0999), body))
-            .await
-            .expect("write");
+        FrameStreamOpen {
+            stream: FrameStream::CONTROL,
+            writer: &mut send,
+            frame: &Frame {
+                message_type: MessageType(0x0999),
+                body,
+            },
+        }
+        .await
+        .expect("write");
         send.finish().expect("finish");
 
         let answered = time::timeout(Duration::from_secs(2), recv.read_to_end(1024 * 1024)).await;
@@ -462,7 +493,7 @@ pub(crate) mod live {
         {
             Err(quinn::ConnectionError::ApplicationClosed(closed)) => assert_eq!(
                 closed.error_code.into_inner(),
-                CloseCode::Unauthorized.as_u32() as u64,
+                u32::from(CloseCode::Unauthorized) as u64,
                 "a bad token must close with Unauthorized, not a generic error"
             ),
             other => panic!("expected an Unauthorized close, got {other:?}"),
@@ -519,7 +550,7 @@ pub(crate) mod live {
         };
         assert_eq!(
             closed.error_code.into_inner(),
-            CloseCode::Unauthorized.as_u32() as u64
+            u32::from(CloseCode::Unauthorized) as u64
         );
         harness.stop().await;
     }
@@ -606,7 +637,7 @@ pub(crate) mod live {
         };
         assert_eq!(
             frame.error_code.into_inner(),
-            CloseCode::RemoteDisabled.as_u32() as u64
+            u32::from(CloseCode::RemoteDisabled) as u64
         );
     }
 }
@@ -618,7 +649,7 @@ fn each_rejection_carries_a_distinct_close_code() {
         Rejection::RemoteDisabled,
         Rejection::Malformed,
     ]
-    .map(|rejection| rejection.close_code().as_u32());
+    .map(|rejection| u32::from(rejection.close_code()));
     let mut unique = codes.to_vec();
     unique.sort_unstable();
     unique.dedup();

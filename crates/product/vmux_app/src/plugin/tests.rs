@@ -365,7 +365,7 @@ mod account_tests {
         app.finish();
         app.cleanup();
         app.world_mut()
-            .spawn(vmux_flag::ProviderBundle::new("production"));
+            .spawn(vmux_flag::ProviderBundle::from("production"));
         let root = app
             .world_mut()
             .spawn((vmux_account::Root, vmux_account::CloudAvailable))
@@ -416,7 +416,7 @@ mod account_tests {
         app.world_mut().entity_mut(release).remove::<Endpoint>();
         let other = app
             .world_mut()
-            .spawn(vmux_flag::ProviderBundle::new("administration-only"))
+            .spawn(vmux_flag::ProviderBundle::from("administration-only"))
             .id();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)

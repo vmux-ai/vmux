@@ -180,14 +180,14 @@ impl Fixture {
             .app
             .world_mut()
             .spawn((
-                vmux_flag::ProviderBundle::new("development"),
+                vmux_flag::ProviderBundle::from("development"),
                 vmux_flag::ReleaseProvider,
             ))
             .id();
         self.app.world_mut().spawn((
             Name::new("Installation flags"),
             vmux_flag::InstallationScope,
-            flag::Context::installation("device-a"),
+            flag::Context::from("device-a"),
         ));
         self.app.world_mut().write_message(vmux_flag::Tick(1000));
         let document = Document::try_from(

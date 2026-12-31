@@ -16,6 +16,8 @@ use vmux_contract::layout::window::WindowHost;
 use vmux_contract::store::WorkspaceStored;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{EntityTarget, JobWake, Uuid};
+#[cfg(test)]
+use vmux_store::Schema;
 use vmux_store::{AutoSave, Save};
 
 use super::commit::SnapshotCaptured;

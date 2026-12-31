@@ -76,7 +76,7 @@ fn support(
             view,
             KeyEntryUiState {
                 agent_id: agent.0.clone(),
-                key_variable: AgentKey(&agent.0).input_variable(),
+                key_variable: String::from(AgentKey(&agent.0)),
                 ..Default::default()
             },
         );
@@ -183,13 +183,13 @@ fn publish(
             name: agent.name.clone(),
             icon: agent.icon.clone().unwrap_or_default(),
             installed,
-            environment_key: match AgentKey(&agent.id).variable() {
+            environment_key: match Option::<&'static str>::from(AgentKey(&agent.id)) {
                 Some("ANTHROPIC_API_KEY") => keys.anthropic,
                 Some("OPENAI_API_KEY") => keys.openai,
                 Some("MISTRAL_API_KEY") => keys.mistral,
                 _ => false,
             },
-            key_variable: AgentKey(&agent.id).input_variable(),
+            key_variable: String::from(AgentKey(&agent.id)),
         });
     }
     for config in &settings.acp {
@@ -200,13 +200,13 @@ fn publish(
             id: config.id.clone(),
             name: config.name.clone(),
             installed: true,
-            environment_key: match AgentKey(&config.id).variable() {
+            environment_key: match Option::<&'static str>::from(AgentKey(&config.id)) {
                 Some("ANTHROPIC_API_KEY") => keys.anthropic,
                 Some("OPENAI_API_KEY") => keys.openai,
                 Some("MISTRAL_API_KEY") => keys.mistral,
                 _ => false,
             },
-            key_variable: AgentKey(&config.id).input_variable(),
+            key_variable: String::from(AgentKey(&config.id)),
             ..Default::default()
         });
     }
@@ -259,8 +259,12 @@ fn capture(
         if CredentialStorageSupport::from(()).0 {
             for agent in ["claude-acp", "codex-acp", "mistral-vibe"] {
                 let key_lookup = AgentKey(agent);
-                if CredentialPresence::from(key_lookup.variable().unwrap_or_default()).0 {
-                    key_lookup.mark_saved(&mut result);
+                if CredentialPresence::from(
+                    Option::<&'static str>::from(key_lookup).unwrap_or_default(),
+                )
+                .0
+                {
+                    result = AgentCredential::from((result, key_lookup));
                 }
             }
         }
@@ -290,33 +294,39 @@ fn receive(
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct AgentKey<'a>(pub(super) &'a str);
 
-impl AgentKey<'_> {
-    pub(super) fn variable(&self) -> Option<&'static str> {
-        match self.0 {
+impl From<AgentKey<'_>> for Option<&'static str> {
+    fn from(key: AgentKey<'_>) -> Self {
+        match key.0 {
             "claude" | "claude-acp" => Some("ANTHROPIC_API_KEY"),
             "codex" | "codex-acp" => Some("OPENAI_API_KEY"),
             "vibe" | "vibe-acp" | "mistral-vibe" => Some("MISTRAL_API_KEY"),
             _ => None,
         }
     }
+}
 
-    pub(super) fn input_variable(&self) -> String {
+impl From<AgentKey<'_>> for String {
+    fn from(key: AgentKey<'_>) -> Self {
         if CredentialStorageSupport::from(()).0 {
-            self.variable().unwrap_or_default().into()
+            Option::<&'static str>::from(key).unwrap_or_default().into()
         } else {
-            String::new()
+            Self::new()
         }
     }
+}
 
-    pub(super) fn mark_saved(&self, keys: &mut AgentCredential) {
-        match self.variable() {
+impl From<(AgentCredential, AgentKey<'_>)> for AgentCredential {
+    fn from((mut keys, key): (AgentCredential, AgentKey<'_>)) -> Self {
+        match Option::<&'static str>::from(key) {
             Some("ANTHROPIC_API_KEY") => keys.anthropic = true,
             Some("OPENAI_API_KEY") => keys.openai = true,
             Some("MISTRAL_API_KEY") => keys.mistral = true,
             _ => {}
         }
+        keys
     }
 }
 

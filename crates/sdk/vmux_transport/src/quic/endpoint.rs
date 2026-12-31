@@ -121,18 +121,19 @@ impl TryFrom<(&SelfSignedIdentity, SocketAddr, bool)> for QuicServerEndpoint {
     }
 }
 
-impl SelfSignedIdentity {
-    pub fn server_endpoint_on(
-        &self,
-        socket: Arc<dyn AsyncUdpSocket>,
-    ) -> Result<Endpoint, QuicEndpointError> {
-        let config = QuicServerConfig::try_from(self)?.0;
+impl TryFrom<(Arc<dyn AsyncUdpSocket>, &SelfSignedIdentity)> for QuicServerEndpoint {
+    type Error = QuicEndpointError;
+
+    fn try_from(
+        (socket, identity): (Arc<dyn AsyncUdpSocket>, &SelfSignedIdentity),
+    ) -> Result<Self, Self::Error> {
+        let config = QuicServerConfig::try_from(identity)?.0;
         BoundEndpoint::try_from(AbstractBind {
             server_config: Some(config),
             socket,
             is_server: true,
         })
-        .map(|bound| bound.0)
+        .map(|bound| Self(bound.0))
     }
 }
 

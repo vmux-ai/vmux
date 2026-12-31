@@ -13,7 +13,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::AsyncRuntime;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::{ServiceConnect, ServiceConnectionRecv, ServiceConnectionSend};
 
 use super::embedded::EmbeddedService;
 use crate::theme::ThemePreset;
@@ -40,22 +40,22 @@ impl TryFrom<TuiWindowRequest> for () {
         };
         let request_id = AgentRequestId::new();
         runtime.handle.block_on(async move {
-            let conn = time::timeout(
-                Duration::from_millis(500),
-                ServiceConnection::connect(&socket),
-            )
-            .await
-            .map_err(|_| "Timed out connecting to Desktop service".to_owned())?
-            .map_err(|error| error.to_string())?;
-            conn.send(&ClientMessage::AgentRequest {
-                request_id,
-                anchor,
-                request: AgentRequest::try_from(AgentPayload(&payload))?,
-            })
+            let conn = time::timeout(Duration::from_millis(500), ServiceConnect(&socket))
+                .await
+                .map_err(|_| "Timed out connecting to Desktop service".to_owned())?
+                .map_err(|error| error.to_string())?;
+            ServiceConnectionSend {
+                connection: &conn,
+                message: &ClientMessage::AgentRequest {
+                    request_id,
+                    anchor,
+                    request: AgentRequest::try_from(AgentPayload(&payload))?,
+                },
+            }
             .await
             .map_err(|error| error.to_string())?;
             let reply = time::timeout(Duration::from_millis(1500), async {
-                while let Ok(Some(message)) = conn.recv().await {
+                while let Ok(Some(message)) = ServiceConnectionRecv(&conn).await {
                     if let ServiceMessage::AgentCommandResult {
                         request_id: id,
                         result,
@@ -150,16 +150,18 @@ impl From<DaemonConnector> for Option<ServiceDriver> {
         }
         let runtime = connector.0;
         let connection = runtime.handle.block_on(async {
-            let conn = time::timeout(
-                Duration::from_millis(120),
-                ServiceConnection::connect(&socket),
-            )
-            .await
-            .ok()?
-            .ok()?;
+            let conn = time::timeout(Duration::from_millis(120), ServiceConnect(&socket))
+                .await
+                .ok()?
+                .ok()?;
             let probed = time::timeout(Duration::from_millis(200), async {
-                conn.send(&ClientMessage::ListProcesses).await.ok()?;
-                conn.recv().await.ok()?
+                ServiceConnectionSend {
+                    connection: &conn,
+                    message: &ClientMessage::ListProcesses,
+                }
+                .await
+                .ok()?;
+                ServiceConnectionRecv(&conn).await.ok()?
             })
             .await
             .ok()
@@ -174,7 +176,7 @@ impl From<DaemonConnector> for Option<ServiceDriver> {
         let read_disconnected = Arc::clone(&disconnected);
         let read_msg_tx = msg_tx.clone();
         let reader = runtime.handle.spawn(async move {
-            while let Ok(Some(message)) = read_conn.recv().await {
+            while let Ok(Some(message)) = ServiceConnectionRecv(&read_conn).await {
                 if read_msg_tx.send(Some(message)).is_err() {
                     break;
                 }
@@ -187,7 +189,13 @@ impl From<DaemonConnector> for Option<ServiceDriver> {
         let write_msg_tx = msg_tx.clone();
         let writer = runtime.handle.spawn(async move {
             while let Some(message) = cmd_rx.recv().await {
-                if write_conn.send(&message).await.is_err() {
+                if (ServiceConnectionSend {
+                    connection: &write_conn,
+                    message: &message,
+                })
+                .await
+                .is_err()
+                {
                     write_disconnected.store(true, Ordering::Release);
                     let _ = write_msg_tx.send(None);
                     break;

@@ -11,7 +11,7 @@ use vmux_api::session::AssistantBlock;
 use vmux_api::session::{ClientOpId, ConversationEvent as SerializedEvent, EventId, Message};
 use vmux_contract::store::WorkspaceStored;
 use vmux_ecs::{CreatedAt, IdentityIndex};
-use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot};
+use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot, Schema};
 
 #[test]
 fn read_lifecycle_children_do_not_rewrite_the_transcript_cache() {

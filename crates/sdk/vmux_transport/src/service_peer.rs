@@ -10,8 +10,10 @@ use crate::platform::{
 #[derive(Clone, Debug)]
 pub struct CodeRequirement(String);
 
-impl CodeRequirement {
-    pub fn for_binary(path: &Path) -> io::Result<Self> {
+impl TryFrom<&Path> for CodeRequirement {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         CodeRequirementText::try_from(path).map(|text| Self(text.0))
     }
 }
@@ -104,7 +106,7 @@ mod tests {
     #[tokio::test]
     async fn kernel_peer_matches_its_live_signed_executable_and_refuses_a_foreign_requirement() {
         let (server, _client) = UnixStream::pair().unwrap();
-        let expected = CodeRequirement::for_binary(&env::current_exe().unwrap()).unwrap();
+        let expected = CodeRequirement::try_from(env::current_exe().unwrap().as_path()).unwrap();
         let peer = LocalPeer::try_from((&server, Some(&expected))).unwrap();
         assert_eq!(peer.uid, unsafe { libc::geteuid() });
         assert_eq!(
@@ -118,7 +120,7 @@ mod tests {
         } else {
             "/bin/sh"
         };
-        let foreign = CodeRequirement::for_binary(Path::new(foreign_path)).unwrap();
+        let foreign = CodeRequirement::try_from(Path::new(foreign_path)).unwrap();
         assert!(
             !LocalPeer::try_from((&server, Some(&foreign)))
                 .unwrap()
@@ -132,7 +134,7 @@ mod tests {
     fn an_unsigned_file_cannot_become_a_trusted_executable_requirement() {
         let path = env::temp_dir().join(format!("vmx235-unsigned-{}", process::id()));
         fs::write(&path, b"not a signed executable").unwrap();
-        let rejected = CodeRequirement::for_binary(&path).is_err();
+        let rejected = CodeRequirement::try_from(path.as_path()).is_err();
         fs::remove_file(path).unwrap();
         assert!(rejected);
     }
@@ -141,7 +143,7 @@ mod tests {
     #[test]
     fn a_directory_or_missing_path_cannot_become_a_trusted_executable_requirement() {
         let missing = env::temp_dir().join(format!("vmx974-missing-exe-{}", process::id()));
-        assert!(CodeRequirement::for_binary(&missing).is_err());
-        assert!(CodeRequirement::for_binary(&env::temp_dir()).is_err());
+        assert!(CodeRequirement::try_from(missing.as_path()).is_err());
+        assert!(CodeRequirement::try_from(env::temp_dir().as_path()).is_err());
     }
 }

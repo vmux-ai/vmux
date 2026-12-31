@@ -135,7 +135,7 @@ fn claim(
                         owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
-                    async move { store.claim(id).await },
+                    async move { (store.claim)(id).await },
                 )),
                 OperationTarget::new(entity),
             ))
@@ -249,7 +249,7 @@ fn collect_claims(
                 .spawn(RemoteNativeTask::from((
                     loan,
                     accepted.clone(),
-                    async move { store.release(id).await },
+                    async move { (store.release)(id).await },
                 )))
                 .id();
             live.commands.entity(release).insert(ReleaseIo);
@@ -316,7 +316,7 @@ fn collect_broker(
                     .spawn(RemoteNativeTask::from((
                         loan,
                         accepted.clone(),
-                        async move { store.release(id).await },
+                        async move { (store.release)(id).await },
                     )))
                     .id();
                 live.commands.entity(release).insert(ReleaseIo);
@@ -374,7 +374,7 @@ fn release(
                         owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
-                    async move { store.release(id).await },
+                    async move { (store.release)(id).await },
                 )),
                 OperationTarget::new(entity),
             ))

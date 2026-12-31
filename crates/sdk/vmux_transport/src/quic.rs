@@ -96,9 +96,9 @@ pub enum CloseCode {
     Unentitled = 7,
 }
 
-impl CloseCode {
-    pub fn as_u32(self) -> u32 {
-        self as u32
+impl From<CloseCode> for u32 {
+    fn from(code: CloseCode) -> Self {
+        code as Self
     }
 }
 

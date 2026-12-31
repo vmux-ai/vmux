@@ -127,12 +127,12 @@ fn seed_provider(
     mut commands: Commands,
 ) {
     let provider = commands
-        .spawn((ProviderBundle::new("production"), ReleaseProvider))
+        .spawn((ProviderBundle::from("production"), ReleaseProvider))
         .id();
     commands.spawn((
         Name::new("Installation"),
         InstallationScope,
-        Context::installation("demo-host"),
+        Context::from("demo-host"),
     ));
     state.provider = Some(provider);
     ticks.write(Tick(1000));

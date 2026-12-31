@@ -279,19 +279,20 @@ fn collect_saves<T>(
                     if let Ok((_, auto_state)) = owners.get(owner) {
                         state.dirty = auto_state.dirty.is_some();
                     }
-                    commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::ok(
+                    commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
                         owner,
                         save.revision,
-                    ));
+                        Ok(()),
+                    )));
                 }
                 Err(err) => {
                     state.last_error = Some(err.clone());
                     state.dirty = true;
-                    commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::err(
+                    commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
                         owner,
                         save.revision,
-                        err.to_string(),
-                    ));
+                        Err(err.to_string()),
+                    )));
                 }
             }
         }

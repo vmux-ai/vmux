@@ -343,10 +343,11 @@ fn finish(
         match &result {
             Ok(()) => {
                 if writing.managed {
-                    commands.trigger(StoreWriteResult::<CatalogStore>::ok(
+                    commands.trigger(StoreWriteResult::<CatalogStore>::from((
                         ticket.owner,
                         completion.revision,
-                    ));
+                        Ok(()),
+                    )));
                 } else if state.saving == Some(completion.revision) {
                     state.loaded = Some(completion.revision);
                     state.saving = None;
@@ -376,11 +377,11 @@ fn finish(
             }
             Err(error) => {
                 if writing.managed {
-                    commands.trigger(StoreWriteResult::<CatalogStore>::err(
+                    commands.trigger(StoreWriteResult::<CatalogStore>::from((
                         ticket.owner,
                         completion.revision,
-                        error.clone(),
-                    ));
+                        Err(error.clone()),
+                    )));
                 } else if completion.result.is_err() && *revision == writing.base {
                     *state = writing.before.clone();
                 } else {

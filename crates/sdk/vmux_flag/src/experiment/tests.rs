@@ -59,10 +59,7 @@ impl Fixture {
             .id();
         let scope = app
             .world_mut()
-            .spawn((
-                Name::new("Installation"),
-                Context::installation("installation-a"),
-            ))
+            .spawn((Name::new("Installation"), Context::from("installation-a")))
             .id();
         let store = app
             .world_mut()
@@ -71,7 +68,7 @@ impl Fixture {
         let provider = app
             .world_mut()
             .spawn((
-                crate::ProviderBundle::new("development"),
+                crate::ProviderBundle::from("development"),
                 Binding {
                     store,
                     identity: "account-a".into(),

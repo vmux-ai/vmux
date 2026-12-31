@@ -2,12 +2,12 @@ use std::error::Error;
 use std::thread;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::Result;
 
 use super::quality::SegmentKind;
-use super::session::DemoSession;
+use super::session::{DemoSession, DemoSettleWait, DemoToolCall};
 use super::spec::StepSpec;
 
 pub(crate) struct DemoKnowledgeActions<'a> {
@@ -42,11 +42,15 @@ impl TryFrom<(DemoKnowledgeActions<'_>, Duration)> for SegmentKind {
                 {
                     args["path"] = json!(path);
                 }
-                let (err, txt) = actions.session.call("write_knowledge", args)?;
+                let (err, txt) = <(bool, String)>::try_from(DemoToolCall(
+                    actions.session,
+                    "write_knowledge",
+                    args,
+                ))?;
                 if err {
                     return Err(format!("write_knowledge failed: {txt}").into());
                 }
-                let _ = actions.session.wait_settled(12.0);
+                let _ = Option::<Value>::from(DemoSettleWait(actions.session, 12.0));
                 thread::sleep(hold);
                 Ok(Self::Action)
             }
@@ -80,11 +84,15 @@ impl TryFrom<(DemoKnowledgeActions<'_>, Duration)> for SegmentKind {
                 {
                     args["mode"] = json!(mode);
                 }
-                let (err, txt) = actions.session.call("patch_knowledge", args)?;
+                let (err, txt) = <(bool, String)>::try_from(DemoToolCall(
+                    actions.session,
+                    "patch_knowledge",
+                    args,
+                ))?;
                 if err {
                     return Err(format!("patch_knowledge failed: {txt}").into());
                 }
-                let _ = actions.session.wait_settled(12.0);
+                let _ = Option::<Value>::from(DemoSettleWait(actions.session, 12.0));
                 thread::sleep(hold);
                 Ok(Self::Action)
             }

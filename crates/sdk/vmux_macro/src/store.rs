@@ -99,7 +99,7 @@ impl From<Declaration> for TokenStream {
                 }
 
                 fn filter(registry: &#crate_path::TypeRegistry) -> #crate_path::WorldFilter {
-                    #crate_path::StoreDomain::<#domain>::filter(registry)
+                    <#crate_path::StoreDomain<#domain> as #crate_path::Schema>::filter(registry)
                 }
 
                 #tracking

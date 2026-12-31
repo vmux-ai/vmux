@@ -23,8 +23,10 @@ struct BuiltinMcpSpec {
 
 impl McpLaunchSpec {
     const LONG_RUN_TIMEOUT_SECS: u64 = 600;
+}
 
-    pub fn proxy(cwd: &Path) -> Self {
+impl From<&Path> for McpLaunchSpec {
+    fn from(cwd: &Path) -> Self {
         Self {
             cwd: cwd.to_path_buf(),
             builtin: None,
@@ -34,8 +36,10 @@ impl McpLaunchSpec {
             profile: None,
         }
     }
+}
 
-    pub fn acp(cwd: &Path, anchor: ProcessId, shell: &str) -> Self {
+impl From<(&Path, ProcessId, &str)> for McpLaunchSpec {
+    fn from((cwd, anchor, shell): (&Path, ProcessId, &str)) -> Self {
         Self {
             cwd: cwd.to_path_buf(),
             builtin: Some(BuiltinMcpSpec {
@@ -49,20 +53,28 @@ impl McpLaunchSpec {
             profile: None,
         }
     }
+}
 
-    pub fn sidecar_dir() -> Option<PathBuf> {
-        let current = env::current_exe().ok()?;
-        let dir = current.parent()?;
+pub(super) struct SidecarDir(pub(super) Option<PathBuf>);
+
+impl From<()> for SidecarDir {
+    fn from((): ()) -> Self {
+        let Some(current) = env::current_exe().ok() else {
+            return Self(None);
+        };
+        let Some(dir) = current.parent() else {
+            return Self(None);
+        };
         let sidecar = dir.join(format!("vmux{}", consts::EXE_SUFFIX));
-        Executable::at(&sidecar)?;
-        sidecar.parent().map(Path::to_path_buf)
+        if Executable::at(&sidecar).is_none() {
+            return Self(None);
+        }
+        Self(sidecar.parent().map(Path::to_path_buf))
     }
+}
 
-    pub fn resolve(self) -> Result<McpServerConfig, String> {
-        McpServerConfig::try_from(self)
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl McpLaunchSpec {
     fn resolve_with_sidecar(
         mut self,
         sidecar: &Path,
@@ -70,10 +82,9 @@ impl McpLaunchSpec {
     ) -> Result<McpServerConfig, String> {
         self.sidecar = Some(sidecar.to_path_buf());
         self.profile = Some(profile.to_string());
-        self.resolve()
+        McpServerConfig::try_from(self)
     }
 
-    #[cfg(test)]
     fn args(self, profile: &str) -> Vec<String> {
         let sidecar = env::current_exe().unwrap();
         self.resolve_with_sidecar(&sidecar, profile).unwrap().args
@@ -176,7 +187,7 @@ mod tests {
     #[test]
     fn proxy_args_omit_builtin_mcp_subcommand_and_keep_profile() {
         for profile in ["personal", "gregor"] {
-            let args = McpLaunchSpec::proxy(Path::new("/workspace")).args(profile);
+            let args = McpLaunchSpec::from(Path::new("/workspace")).args(profile);
             assert_eq!(args, vec!["--profile", profile]);
             assert!(!args.iter().any(|arg| arg == "mcp"));
         }
@@ -186,7 +197,7 @@ mod tests {
     fn mcp_args_always_append_profile() {
         let anchor = ProcessId::default();
         for profile in ["personal", "gregor"] {
-            let args = McpLaunchSpec::acp(Path::new("/workspace"), anchor, "nu").args(profile);
+            let args = McpLaunchSpec::from((Path::new("/workspace"), anchor, "nu")).args(profile);
             assert!(
                 args.windows(2)
                     .any(|w| w[0] == "--profile" && w[1] == profile)
@@ -197,7 +208,7 @@ mod tests {
     #[test]
     fn acp_args_append_acp_terminals_flag() {
         let anchor = ProcessId::default();
-        let acp = McpLaunchSpec::acp(Path::new("/workspace"), anchor, "").args("personal");
+        let acp = McpLaunchSpec::from((Path::new("/workspace"), anchor, "")).args("personal");
         assert!(acp.iter().any(|a| a == "--acp-session"));
         assert!(acp.iter().any(|a| a == "--acp-terminals"));
     }
@@ -209,7 +220,7 @@ mod tests {
         fs::create_dir_all(&workspace).unwrap();
         fs::write(workspace.join("Cargo.toml"), b"[workspace]\n").unwrap();
 
-        let config = McpLaunchSpec::proxy(&workspace)
+        let config = McpLaunchSpec::from(workspace.as_path())
             .resolve_with_sidecar(&temp.join("missing-vmux"), "personal")
             .unwrap();
         let _ = fs::remove_dir_all(&temp);
@@ -240,7 +251,7 @@ mod tests {
         fs::write(workspace.join("Cargo.toml"), b"[workspace]\n").unwrap();
 
         let anchor = ProcessId::default();
-        let config = McpLaunchSpec::acp(&workspace, anchor, "/bin/zsh")
+        let config = McpLaunchSpec::from((workspace.as_path(), anchor, "/bin/zsh"))
             .resolve_with_sidecar(&temp.join("missing-vmux"), "personal")
             .unwrap();
         let _ = fs::remove_dir_all(&temp);

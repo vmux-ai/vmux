@@ -173,27 +173,27 @@ fn write_autosave(
     let Ok((root, scope, base, state, loaded, catalog, writing, repair_required, repair_suspended)) =
         roots.get(owner)
     else {
-        commands.trigger(StoreWriteResult::<CatalogStore>::err(
+        commands.trigger(StoreWriteResult::<CatalogStore>::from((
             owner,
             request.revision,
-            "extension root not found",
-        ));
+            Err("extension root not found".into()),
+        )));
         return;
     };
     if root.0 != scope.0.directory {
-        commands.trigger(StoreWriteResult::<CatalogStore>::err(
+        commands.trigger(StoreWriteResult::<CatalogStore>::from((
             owner,
             request.revision,
-            "extension root not found",
-        ));
+            Err("extension root not found".into()),
+        )));
         return;
     }
     if loaded.is_none() {
-        commands.trigger(StoreWriteResult::<CatalogStore>::err(
+        commands.trigger(StoreWriteResult::<CatalogStore>::from((
             owner,
             request.revision,
-            "extension store is unavailable",
-        ));
+            Err("extension store is unavailable".into()),
+        )));
         return;
     }
     let snapshot = match catalog
@@ -202,28 +202,28 @@ fn write_autosave(
     {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            commands.trigger(StoreWriteResult::<CatalogStore>::err(
+            commands.trigger(StoreWriteResult::<CatalogStore>::from((
                 owner,
                 request.revision,
-                error,
-            ));
+                Err(error),
+            )));
             return;
         }
     };
     if writing || repair_required || repair_suspended {
-        commands.trigger(StoreWriteResult::<CatalogStore>::err(
+        commands.trigger(StoreWriteResult::<CatalogStore>::from((
             owner,
             request.revision,
-            "extension store is busy",
-        ));
+            Err("extension store is busy".into()),
+        )));
         return;
     }
     if let Err(error) = <()>::try_from(&snapshot) {
-        commands.trigger(StoreWriteResult::<CatalogStore>::err(
+        commands.trigger(StoreWriteResult::<CatalogStore>::from((
             owner,
             request.revision,
-            error,
-        ));
+            Err(error),
+        )));
         return;
     }
     let operation = commands

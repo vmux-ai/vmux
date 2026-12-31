@@ -134,6 +134,8 @@ impl From<StoredPage<'_>> for bool {
 
 #[cfg(test)]
 mod tests {
+    use std::marker::PhantomData;
+
     use super::*;
     use bevy_ecs::relationship::RelationshipTarget;
     use vmux_contract::session::{Session, SessionId};
@@ -225,7 +227,7 @@ mod tests {
         );
         assert!(
             ValidatedRestore::try_from((
-                WorkspaceRestoreValidator::ownership::<vmux_contract::layout::space::Space>(),
+                WorkspaceRestoreValidator::from(PhantomData::<vmux_contract::layout::space::Space>),
                 &recovered,
                 &vmux_store::TypeRegistry::default(),
             ))
@@ -274,7 +276,7 @@ mod tests {
         assert_eq!(recovered.entities.len(), 2);
         assert!(
             ValidatedRestore::try_from((
-                WorkspaceRestoreValidator::ownership::<vmux_contract::layout::space::Space>(),
+                WorkspaceRestoreValidator::from(PhantomData::<vmux_contract::layout::space::Space>),
                 &recovered,
                 &vmux_store::TypeRegistry::default(),
             ))
@@ -331,7 +333,7 @@ mod tests {
         assert_eq!(recovered.entities.len(), 3);
         assert!(
             ValidatedRestore::try_from((
-                WorkspaceRestoreValidator::ownership::<vmux_contract::layout::space::Space>(),
+                WorkspaceRestoreValidator::from(PhantomData::<vmux_contract::layout::space::Space>),
                 &recovered,
                 &vmux_store::TypeRegistry::default(),
             ))

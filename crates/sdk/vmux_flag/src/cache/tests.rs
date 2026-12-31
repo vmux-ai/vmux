@@ -18,15 +18,15 @@ use crate::flag::{
     ValueType,
 };
 #[cfg(feature = "http")]
-use crate::http::tests::Server;
-#[cfg(feature = "http")]
-use crate::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAuthorization};
+use crate::http::{
+    Credential, CredentialSource, Endpoint, HttpPlugin, RequireAuthorization, tests::Server,
+};
 use crate::snapshot::Document;
 use crate::{Current, Definition, FlagDeclarations, Generation, Receive, Tick};
 #[cfg(feature = "http")]
-use io::tests::run_blocking;
+use io::{Write, WriteOutcome, tests::run_blocking};
 #[cfg(feature = "http")]
-use io::{Write, WriteOutcome};
+use vmux_api::control::{ControlLease, ControlToken};
 #[cfg(feature = "http")]
 use vmux_test::ReceivedMockHttpRequest;
 
@@ -139,10 +139,7 @@ impl Fixture {
             .id();
         let scope = app
             .world_mut()
-            .spawn((
-                Name::new("Installation flags"),
-                Context::installation("device-a"),
-            ))
+            .spawn((Name::new("Installation flags"), Context::from("device-a")))
             .id();
         let store = app
             .world_mut()
@@ -155,7 +152,7 @@ impl Fixture {
         let provider = app
             .world_mut()
             .spawn((
-                crate::ProviderBundle::new("production"),
+                crate::ProviderBundle::from("production"),
                 Binding {
                     store,
                     identity: identity.into(),
@@ -288,21 +285,21 @@ impl Fixture {
             .world_mut()
             .spawn((
                 Name::new("Control credential"),
-                Credential::new(
-                    "cache-test-credential".into(),
-                    Uuid::new_v4(),
-                    Uuid::new_v4(),
-                    Uuid::new_v4(),
-                    "production".into(),
-                    now + 600,
-                )
+                Credential::try_from(ControlLease {
+                    token: ControlToken::try_from("cache-test-credential".to_string()).unwrap(),
+                    account_id: Uuid::new_v4(),
+                    device_id: Uuid::new_v4(),
+                    workspace_id: Uuid::new_v4(),
+                    environment: "production".into(),
+                    expires_at: now + 600,
+                })
                 .unwrap(),
             ))
             .id();
         self.app
             .add_plugins((crate::clock::ClockPlugin, HttpPlugin));
         self.app.world_mut().entity_mut(self.provider).insert((
-            Endpoint::new(&server.url).unwrap(),
+            Endpoint::try_from(server.url.as_str()).unwrap(),
             CredentialSource(credential),
             RequireAuthorization,
         ));

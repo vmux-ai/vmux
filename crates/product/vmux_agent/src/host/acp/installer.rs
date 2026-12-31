@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage, ManagedMcpServer};
+use vmux_contract::agent::McpServerConfig;
 use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, SessionId};
 use vmux_ecs::{Cwd, ProcessAnchor};
@@ -8,7 +9,7 @@ use vmux_os::installer::archive::ArchiveKind;
 use vmux_os::installer::package_path::PackagePath;
 
 use super::environment::AcpEnvConfig;
-use super::mcp::McpLaunchSpec;
+use super::mcp::{McpLaunchSpec, SidecarDir};
 use super::registry::{BinaryTarget, PackageDist};
 use super::{AcpInstallKey, AcpLaunch, InstallState, PendingAcpInstall};
 use crate::AcpSessionId;
@@ -47,42 +48,39 @@ impl From<&PendingAcpInstall> for AcpInstallKey {
     }
 }
 
-pub(super) struct SpawnMessage {
-    pub(super) launch: AcpLaunch,
+pub(super) struct SpawnMessage<'a> {
+    pub(super) launch: &'a AcpLaunch,
     pub(super) default_shell: Option<String>,
     pub(super) env_config: AcpEnvConfig,
+    pub(super) session_id: &'a SessionId,
+    pub(super) agent_id: &'a AgentId,
+    pub(super) cwd: &'a Cwd,
+    pub(super) anchor: &'a ProcessAnchor,
+    pub(super) resume: Option<&'a AcpSessionId>,
+    pub(super) managed_mcp_servers: Vec<ManagedMcpServer>,
 }
 
-impl SpawnMessage {
-    pub(super) fn build(
-        &self,
-        session_id: &SessionId,
-        agent_id: &AgentId,
-        cwd: &Cwd,
-        anchor: &ProcessAnchor,
-        resume: Option<&AcpSessionId>,
-        managed_mcp_servers: Vec<ManagedMcpServer>,
-    ) -> ClientMessage {
-        let spec = if self.env_config.builtin_mcp {
-            let shell = self
+impl From<SpawnMessage<'_>> for ClientMessage {
+    fn from(message: SpawnMessage<'_>) -> Self {
+        let spec = if message.env_config.builtin_mcp {
+            let shell = message
                 .default_shell
                 .as_deref()
-                .or(self.env_config.shell.as_deref())
+                .or(message.env_config.shell.as_deref())
                 .unwrap_or_default();
-            McpLaunchSpec::acp(&cwd.0, anchor.0, shell)
+            McpLaunchSpec::from((message.cwd.0.as_path(), message.anchor.0, shell))
         } else {
-            McpLaunchSpec::proxy(&cwd.0)
+            McpLaunchSpec::from(message.cwd.0.as_path())
         };
-        let mcp = spec
-            .resolve()
+        let mcp = McpServerConfig::try_from(spec)
             .inspect_err(|e| tracing::warn!("acp: vmux sidecar unresolved: {e}"))
             .ok();
         let profile = vmux_profile::Profile::current().id().to_string();
-        let mut env = self.launch.env.clone();
+        let mut env = message.launch.env.clone();
         env.retain(|(key, _)| key != "VMUX_ANCHOR" && key != "VMUX_PROFILE");
-        env.push(("VMUX_ANCHOR".to_string(), anchor.0.to_string()));
+        env.push(("VMUX_ANCHOR".to_string(), message.anchor.0.to_string()));
         env.push(("VMUX_PROFILE".to_string(), profile));
-        if let Some(dir) = McpLaunchSpec::sidecar_dir() {
+        if let Some(dir) = SidecarDir::from(()).0 {
             let sep = PathSeparator::from(()).0;
             let dir_text = dir.to_string_lossy().into_owned();
             let existing = env
@@ -116,23 +114,23 @@ impl SpawnMessage {
                 "BROWSER".into(),
                 String::from(vmux_process::BrowserCommand::for_launch(
                     Path::new(&mcp.command),
-                    &session_id.0,
-                    anchor.0,
+                    &message.session_id.0,
+                    message.anchor.0,
                 )),
             ));
         }
-        ClientMessage::SpawnAcpAgentWithMcp(Box::new(AcpSpawnWithMcp {
-            sid: session_id.0.clone(),
-            agent_id: agent_id.0.clone(),
-            command: self.launch.command.clone(),
-            args: self.launch.args.clone(),
+        Self::SpawnAcpAgentWithMcp(Box::new(AcpSpawnWithMcp {
+            sid: message.session_id.0.clone(),
+            agent_id: message.agent_id.0.clone(),
+            command: message.launch.command.clone(),
+            args: message.launch.args.clone(),
             env,
-            cwd: cwd.0.to_string_lossy().into_owned(),
-            anchor: anchor.0,
+            cwd: message.cwd.0.to_string_lossy().into_owned(),
+            anchor: message.anchor.0,
             mcp_command: mcp.as_ref().map(|mcp| mcp.command.clone()),
             mcp_args: mcp.map(|mcp| mcp.args).unwrap_or_default(),
-            managed_mcp_servers,
-            resume_acp_session_id: resume.map(|resume| resume.0.clone()),
+            managed_mcp_servers: message.managed_mcp_servers,
+            resume_acp_session_id: message.resume.map(|resume| resume.0.clone()),
         }))
     }
 }

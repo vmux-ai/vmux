@@ -69,7 +69,7 @@ impl TryFrom<(Entity, Option<SessionId>, &str, Secret, Option<Waker>)> for Save 
             Option<Waker>,
         ),
     ) -> Result<Self, Self::Error> {
-        let variable = AgentKey(agent_id).variable().ok_or(())?;
+        let variable = Option::<&'static str>::from(AgentKey(agent_id)).ok_or(())?;
         if key.as_ref().trim().is_empty() {
             return Err(());
         }
@@ -125,7 +125,7 @@ fn save(
         webview,
         KeyEntryUiState {
             agent_id: request.agent_id.clone(),
-            key_variable: AgentKey(&request.agent_id).input_variable(),
+            key_variable: String::from(AgentKey(&request.agent_id)),
             pending: true,
             failed: false,
         },
@@ -192,7 +192,7 @@ fn replace(
         webview,
         KeyEntryUiState {
             agent_id: agent.0.clone(),
-            key_variable: AgentKey(&agent.0).input_variable(),
+            key_variable: String::from(AgentKey(&agent.0)),
             pending: true,
             failed: false,
         },
@@ -216,7 +216,7 @@ fn finish(
         if let Err(error) = result {
             tracing::warn!("agent key could not be saved: {error}");
         } else if let Ok(mut keys) = keys.single_mut() {
-            AgentKey(&agent.0).mark_saved(&mut keys);
+            *keys = AgentCredential::from((*keys, AgentKey(&agent.0)));
         }
         finished.write(KeySaveFinished {
             webview: save.webview,
@@ -316,7 +316,7 @@ fn finish_ui(
                 saved.webview,
                 KeyEntryUiState {
                     agent_id: saved.agent.0.clone(),
-                    key_variable: AgentKey(&saved.agent.0).input_variable(),
+                    key_variable: String::from(AgentKey(&saved.agent.0)),
                     pending: false,
                     failed: saved.failed,
                 },

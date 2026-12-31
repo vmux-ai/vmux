@@ -825,12 +825,12 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     fixture.app.insert_resource(clock.clone());
     fixture.app.world_mut().entity_mut(fixture.root).insert((
         vmux_store::AutoSave::<CatalogStore>::default(),
-        vmux_store::StorePath::new("/extensions"),
-        vmux_store::AutoSavePolicy::new(
-            Duration::from_millis(100),
-            None,
-            BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
-        ),
+        vmux_store::StorePath::from("/extensions"),
+        vmux_store::AutoSavePolicy {
+            debounce: Duration::from_millis(100),
+            periodic: None,
+            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+        },
     ));
     fixture
         .app

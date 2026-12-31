@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::media::DarkWallpaperFile;
 use super::process::ProcessControl;
@@ -18,7 +18,9 @@ use super::screenshot_steps::{
 use crate::Result;
 use crate::demo::run::batch::{DemoSessionConnector, ScreenshotBookmarkSeeder, SplitLayoutStager};
 use crate::demo::run::qa::{DemoExpectVerifier, LogAudit};
-use crate::demo::run::session::{DemoSession, SettingsApplier, SinglePaneNav, SpaceRenamer};
+use crate::demo::run::session::{
+    DemoSession, DemoSettleWait, DemoToolCall, SettingsApplier, SinglePaneNav, SpaceRenamer,
+};
 use crate::demo::run::spec::{ScenarioCatalog, ScreenshotSpec};
 use crate::demo::run::stage::DemoEnvMap;
 use crate::demo::run::steps::DemoTerminalRunner;
@@ -219,7 +221,11 @@ impl From<ShotReset<'_>> for bool {
         }: ShotReset<'_>,
     ) -> Self {
         if had_command_bar {
-            let _ = session.call("browser_key", json!({ "key": "Escape" }));
+            let _ = <(bool, String)>::try_from(DemoToolCall(
+                session,
+                "browser_key",
+                json!({ "key": "Escape" }),
+            ));
             thread::sleep(Duration::from_millis(200));
         }
         if had_settings {
@@ -304,13 +310,13 @@ impl TryFrom<ShotCapture<'_>> for () {
                 session,
                 url: &pre_url,
             })?;
-            let _ = session.wait_settled(8.0);
+            let _ = Option::<Value>::from(DemoSettleWait(session, 8.0));
             thread::sleep(Duration::from_millis(500));
         }
         let url = resolve(&shot.url);
         println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
         Self::try_from(SinglePaneNav { session, url: &url })?;
-        let _ = session.wait_settled(14.0);
+        let _ = Option::<Value>::from(DemoSettleWait(session, 14.0));
         if let Some(split) = shot.split_url.as_deref() {
             let split_kind = shot.split_kind.as_deref().unwrap_or("editor");
             let split_url = resolve(split);
@@ -321,7 +327,7 @@ impl TryFrom<ShotCapture<'_>> for () {
                 direction: None,
                 weights: &[],
             });
-            let _ = session.wait_settled(10.0);
+            let _ = Option::<Value>::from(DemoSettleWait(session, 10.0));
         }
         if let Some(cmd) = shot.terminal_command.as_deref() {
             let resolved_cmd = resolve(cmd);

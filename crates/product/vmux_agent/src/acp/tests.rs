@@ -77,7 +77,7 @@ impl RemoteFixture {
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), AcpServicePlugin));
         let (wake, wake_rx) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = Runtime::new(wake.clone());
-        let waker = AcpWake::waker(wake.clone());
+        let waker = Waker::from(AcpWake(wake.clone()));
         let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
         let native = (
             AcpSessionRuntime(Handle::current()),
@@ -85,12 +85,12 @@ impl RemoteFixture {
             receivers,
         );
         let (outbound_tx, _) = broadcast::channel(128);
-        let broker = AgentBroker::new(
+        let broker = AgentBroker::from((
             outbound_tx.clone(),
             Default::default(),
             Default::default(),
             Default::default(),
-        );
+        ));
         let service = AcpService {
             sessions,
             broker,
@@ -135,7 +135,7 @@ impl RemoteFixture {
 
     fn request(&self, request: SharedMessage) -> JoinHandle<SharedResponse> {
         let driver = self.driver.clone();
-        tokio::spawn(async move { driver.dispatch(request).await })
+        tokio::spawn(async move { (driver.dispatch)(request).await })
     }
 
     fn chat(&self) -> JoinHandle<SharedResponse> {
@@ -510,7 +510,7 @@ fn subscriptions_receive_no_empty_snapshot_while_history_is_replaying() {
     app.add_plugins(AcpServicePlugin);
     let (wake, _wake_rx) = mpsc::unbounded_channel();
     let (processes, _process_runtime) = Runtime::new(wake.clone());
-    let waker = AcpWake::waker(wake);
+    let waker = Waker::from(AcpWake(wake));
     let (_sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
     app.world_mut().spawn((
         AcpSessionRuntime(Handle::current()),
@@ -605,7 +605,7 @@ fn accepted_user_input_is_projected_before_agent_startup() {
         .world_mut()
         .run_system_once(
             move |transcripts: Query<(&ChildOf, &Order, &AcpMessage), With<AcpTranscriptEntry>>| {
-                AcpTranscripts(&transcripts).messages(session)
+                Vec::from(AcpTranscripts(&transcripts, session))
             },
         )
         .unwrap();

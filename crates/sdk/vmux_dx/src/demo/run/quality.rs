@@ -435,36 +435,39 @@ impl TryFrom<&PngSurface> for () {
     }
 }
 
-impl PngSurface {
-    pub(crate) fn blank_ratio(&self, region: (f32, f32, f32, f32)) -> f32 {
-        let x0 = (region.0.clamp(0.0, 1.0) * self.width as f32) as usize;
-        let y0 = (region.1.clamp(0.0, 1.0) * self.height as f32) as usize;
-        let x1 = (region.2.clamp(0.0, 1.0) * self.width as f32) as usize;
-        let y1 = (region.3.clamp(0.0, 1.0) * self.height as f32) as usize;
+#[derive(Clone, Copy)]
+pub(crate) struct BlankRatio(pub(crate) f32);
+
+impl From<(&PngSurface, (f32, f32, f32, f32))> for BlankRatio {
+    fn from((surface, region): (&PngSurface, (f32, f32, f32, f32))) -> Self {
+        let x0 = (region.0.clamp(0.0, 1.0) * surface.width as f32) as usize;
+        let y0 = (region.1.clamp(0.0, 1.0) * surface.height as f32) as usize;
+        let x1 = (region.2.clamp(0.0, 1.0) * surface.width as f32) as usize;
+        let y1 = (region.3.clamp(0.0, 1.0) * surface.height as f32) as usize;
         if x1 <= x0 || y1 <= y0 {
-            return 1.0;
+            return Self(1.0);
         }
         let (sx, sy) = (((x1 - x0) / 80).max(1), ((y1 - y0) / 60).max(1));
         let mut buckets: BTreeMap<(u8, u8, u8), usize> = BTreeMap::new();
         let mut sampled = 0usize;
         for y in (y0..y1).step_by(sy) {
             for x in (x0..x1).step_by(sx) {
-                let i = (y * self.width + x) * self.channels;
+                let i = (y * surface.width + x) * surface.channels;
                 let key = (
-                    self.pixels[i] >> 2,
-                    self.pixels[i + 1] >> 2,
-                    self.pixels[i + 2] >> 2,
+                    surface.pixels[i] >> 2,
+                    surface.pixels[i + 1] >> 2,
+                    surface.pixels[i + 2] >> 2,
                 );
                 *buckets.entry(key).or_default() += 1;
                 sampled += 1;
             }
         }
         let max_bucket = buckets.values().copied().max().unwrap_or(0);
-        if sampled == 0 {
+        Self(if sampled == 0 {
             1.0
         } else {
             max_bucket as f32 / sampled as f32
-        }
+        })
     }
 }
 
@@ -516,7 +519,9 @@ mod tests {
             }
         });
         let surface = PngSurface::try_from(blank_png.as_slice()).unwrap();
-        assert!(surface.blank_ratio((0.5, 0.1, 0.98, 0.95)) >= BLANK_DOMINANCE_THRESHOLD);
+        assert!(
+            BlankRatio::from((&surface, (0.5, 0.1, 0.98, 0.95))).0 >= BLANK_DOMINANCE_THRESHOLD
+        );
 
         let rich_png = encode_rgb_png(120, 80, |x, y| {
             let r = ((x * 7 + y * 3) % 255) as u8;
@@ -525,7 +530,7 @@ mod tests {
             [r, g, b]
         });
         let rich = PngSurface::try_from(rich_png.as_slice()).unwrap();
-        assert!(rich.blank_ratio((0.5, 0.1, 0.98, 0.95)) < BLANK_DOMINANCE_THRESHOLD);
+        assert!(BlankRatio::from((&rich, (0.5, 0.1, 0.98, 0.95))).0 < BLANK_DOMINANCE_THRESHOLD);
     }
 
     #[test]

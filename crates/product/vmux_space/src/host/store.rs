@@ -18,7 +18,7 @@ use vmux_profile::Paths;
 use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
 use vmux_store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, Phase, Save,
-    State, StorePath, StoreWriteRequest, StoreWriteResult,
+    Schema, State, StorePath, StoreWriteRequest, StoreWriteResult,
 };
 
 use hydration::{RestoreFailure, WorkspaceHydrationPlugin};
@@ -141,14 +141,14 @@ fn spawn(
     let mut store = commands.spawn((
         Name::new("Space store"),
         AutoSave::<WorkspaceStore>::default(),
-        AutoSavePolicy::new(
-            Duration::from_millis(500),
-            Some(Duration::from_secs(60)),
-            BackoffPolicy::exponential(Duration::from_secs(60), Duration::from_secs(60)),
-        ),
+        AutoSavePolicy {
+            debounce: Duration::from_millis(500),
+            periodic: Some(Duration::from_secs(60)),
+            retry: BackoffPolicy::exponential(Duration::from_secs(60), Duration::from_secs(60)),
+        },
         SnapshotFilter { components },
         WorkspaceRestore::default(),
-        StorePath::new(path),
+        StorePath(path),
     ));
     if SessionEnvironment::from(()).test {
         store.insert(AutoSavePaused);
@@ -209,11 +209,11 @@ fn write_autosave(
             }
         });
     if blocked {
-        commands.trigger(StoreWriteResult::<WorkspaceStore>::err(
+        commands.trigger(StoreWriteResult::<WorkspaceStore>::from((
             request.entity,
             request.revision,
-            "Workspace save admission refused the write",
-        ));
+            Err("Workspace save admission refused the write".into()),
+        )));
         return;
     }
     let Ok((filter, pending)) = stores.get(request.entity) else {
@@ -230,18 +230,19 @@ fn write_autosave(
             },
             save: Some(save),
         });
-        commands.trigger(StoreWriteResult::<WorkspaceStore>::ok(
+        commands.trigger(StoreWriteResult::<WorkspaceStore>::from((
             request.entity,
             request.revision,
-        ));
+            Ok(()),
+        )));
         return;
     }
     if pending {
-        commands.trigger(StoreWriteResult::<WorkspaceStore>::err(
+        commands.trigger(StoreWriteResult::<WorkspaceStore>::from((
             request.entity,
             request.revision,
-            "Workspace write already pending",
-        ));
+            Err("Workspace write already pending".into()),
+        )));
         return;
     }
     let save = WorkspaceSavePlan {

@@ -462,7 +462,7 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
     let scope = fixture
         .app
         .world_mut()
-        .spawn(FlagContext::installation("inspection-fixture"))
+        .spawn(FlagContext::from("inspection-fixture"))
         .id();
     fixture.app.world_mut().spawn((
         vmux_flag::Definition {

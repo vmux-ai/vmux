@@ -320,7 +320,9 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
         let detached =
             ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
         if detached {
-            Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
+            <()>::try_from(Reaper(
+                DetachedServiceChild::try_from(binary.0.as_path())?.0,
+            ))?;
         } else {
             let _ = RunningAgent::try_from((&LaunchAgent::default(), binary.0.as_path()))?;
         }

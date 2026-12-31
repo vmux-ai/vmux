@@ -187,7 +187,7 @@ fn environment(
         let shell = key.shell.clone();
         match workers.try_spawn(Lane::Process, wake.clone(), move || {
             let mut login_env = LoginShellEnvironment::from(shell.as_str()).entries.to_vec();
-            if let Some(variable) = AgentKey(&agent_id).variable() {
+            if let Some(variable) = Option::<&'static str>::from(AgentKey(&agent_id)) {
                 match CredentialRead::try_from((application_data.as_path(), variable))
                     .map(|value| value.0)
                 {

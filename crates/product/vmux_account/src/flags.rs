@@ -121,7 +121,7 @@ fn configure_release(
         *policy = vmux_flag::OverridePolicy::DEVELOPMENT;
     }
     let mut environment = "production".to_string();
-    let mut endpoint = Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").ok();
+    let mut endpoint = Endpoint::try_from("https://api.vmux.ai/v1/flags/snapshot").ok();
     if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
         && let Some(url) = env_config.release_flags_endpoint.as_deref()
     {
@@ -131,12 +131,12 @@ fn configure_release(
             .unwrap_or_else(|| "development".into());
         endpoint = None;
         if url.starts_with("http://") {
-            endpoint = Endpoint::new(url).ok();
+            endpoint = Endpoint::try_from(url).ok();
         }
     }
     let provider = commands
         .spawn((
-            vmux_flag::ProviderBundle::new(&environment),
+            vmux_flag::ProviderBundle::from(environment.as_str()),
             ReleaseProvider,
             RequireAuthorization,
         ))
@@ -300,6 +300,7 @@ fn bind_credentials(
 #[cfg(test)]
 mod cache_context_tests {
     use super::*;
+    use vmux_api::control::{ControlLease, ControlToken};
     use vmux_ecs::Revision;
     use vmux_test::TempDir;
 
@@ -326,27 +327,27 @@ mod cache_context_tests {
             .unwrap();
         world.entity_mut(scope).insert((
             identity::Location(directory.path().join("installation-id")),
-            Context::installation("10000000-0000-0000-0000-000000000001"),
+            Context::from("10000000-0000-0000-0000-000000000001"),
         ));
         world
             .entity_mut(cache)
             .insert(flag_cache::Location(directory.path().join("daemon.json")));
         world.entity_mut(provider).remove::<Endpoint>();
-        let endpoint = Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
+        let endpoint = Endpoint::try_from("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
         world.entity_mut(provider).insert(endpoint.clone());
         let account = uuid::Uuid::new_v4();
         let workspace = uuid::Uuid::new_v4();
         let source = world
             .spawn((
                 Name::new("Accepted daemon credential"),
-                Credential::new(
-                    "fixture-control-token".into(),
-                    account,
-                    uuid::Uuid::new_v4(),
-                    workspace,
-                    "production".into(),
-                    u64::MAX,
-                )
+                Credential::try_from(ControlLease {
+                    token: ControlToken::try_from("fixture-control-token".to_string()).unwrap(),
+                    account_id: account,
+                    device_id: uuid::Uuid::new_v4(),
+                    workspace_id: workspace,
+                    environment: "production".into(),
+                    expires_at: u64::MAX,
+                })
                 .unwrap(),
                 Revision(1),
             ))
@@ -370,14 +371,14 @@ mod cache_context_tests {
             .clone();
         let replacement = uuid::Uuid::new_v4();
         app.world_mut().entity_mut(source).insert((
-            Credential::new(
-                "replacement-control-token".into(),
-                replacement,
-                uuid::Uuid::new_v4(),
-                workspace,
-                "production".into(),
-                u64::MAX,
-            )
+            Credential::try_from(ControlLease {
+                token: ControlToken::try_from("replacement-control-token".to_string()).unwrap(),
+                account_id: replacement,
+                device_id: uuid::Uuid::new_v4(),
+                workspace_id: workspace,
+                environment: "production".into(),
+                expires_at: u64::MAX,
+            })
             .unwrap(),
             Revision(2),
         ));

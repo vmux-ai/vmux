@@ -21,8 +21,10 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::{self, MissedTickBehavior};
 use vmux_transport::DeviceId;
-use vmux_transport::framing::{Frame, FrameError, FrameStream};
-use vmux_transport::quic::endpoint::SelfSignedIdentity;
+use vmux_transport::framing::{
+    Frame, FrameError, FrameStream, FrameStreamAccept, FrameStreamOpen, JsonFrame,
+};
+use vmux_transport::quic::endpoint::{QuicServerEndpoint, SelfSignedIdentity};
 use vmux_transport::quic::tunnel::TunnelSocket;
 use vmux_transport::quic::{
     ClientCredential, ClientSetup, CloseCode, MessageType, SessionAccepted,
@@ -101,8 +103,13 @@ impl<'a> IntoFuture for AdmitConnection<'a> {
                     .accept_bi()
                     .await
                     .map_err(|_| Rejection::Malformed)?;
-                let frame = FrameStream::SETUP.accept(&mut recv).await?;
-                let setup = frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP)?;
+                let frame = FrameStreamAccept {
+                    stream: FrameStream::SETUP,
+                    reader: &mut recv,
+                }
+                .await?;
+                let setup =
+                    JsonFrame::<ClientSetup>::try_from((&frame, MessageType::CLIENT_SETUP))?.0;
                 if !*self.liveness.borrow() {
                     return Err(Rejection::RemoteDisabled);
                 }
@@ -149,13 +156,13 @@ impl<'a> IntoFuture for AdmitConnection<'a> {
                     Err(_) => Err(Rejection::Malformed),
                 },
                 _ = stopped.wait_for(|live| !*live) => {
-                    self.connection.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                    self.connection.close(u32::from(CloseCode::RemoteDisabled).into(), b"remote off");
                     return None;
                 }
             };
             if !*self.liveness.borrow() {
                 self.connection
-                    .close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                    .close(u32::from(CloseCode::RemoteDisabled).into(), b"remote off");
                 return None;
             }
             let (mut send, (accepted, authorization)) = match admitted {
@@ -163,16 +170,24 @@ impl<'a> IntoFuture for AdmitConnection<'a> {
                 Err(rejection) => {
                     tracing::info!(?rejection, "remote quic: connection refused");
                     self.connection
-                        .close(CloseCode::from(rejection).as_u32().into(), b"refused");
+                        .close(u32::from(CloseCode::from(rejection)).into(), b"refused");
                     return None;
                 }
             };
-            let Ok(frame) = Frame::json(MessageType::SESSION_ACCEPTED, &accepted) else {
+            let Ok(frame) = Frame::try_from((MessageType::SESSION_ACCEPTED, &accepted)) else {
                 self.connection
-                    .close(CloseCode::ProtocolError.as_u32().into(), b"setup");
+                    .close(u32::from(CloseCode::ProtocolError).into(), b"setup");
                 return None;
             };
-            if FrameStream::SETUP.open(&mut send, &frame).await.is_err() || send.finish().is_err() {
+            if (FrameStreamOpen {
+                stream: FrameStream::SETUP,
+                writer: &mut send,
+                frame: &frame,
+            })
+            .await
+            .is_err()
+                || send.finish().is_err()
+            {
                 return None;
             }
             Some(authorization)
@@ -260,7 +275,7 @@ impl IntoFuture for RemoteConnection {
                     accepted = self.connection.accept_bi() => {
                         match accepted {
                             Ok((mut send, mut recv)) if streams.len() >= 128 => {
-                                let code = CloseCode::ProtocolError.as_u32().into();
+                                let code = u32::from(CloseCode::ProtocolError).into();
                                 let _ = send.reset(code);
                                 let _ = recv.stop(code);
                             }
@@ -281,7 +296,7 @@ impl IntoFuture for RemoteConnection {
                 }
             };
             self.connection
-                .close(close_code.as_u32().into(), b"remote closed");
+                .close(u32::from(close_code).into(), b"remote closed");
             streams.abort_all();
             while streams.join_next().await.is_some() {}
         })
@@ -296,9 +311,8 @@ impl TryFrom<(Arc<TunnelSocket>, &SelfSignedIdentity)> for InnerEndpoint {
     fn try_from(
         (socket, identity): (Arc<TunnelSocket>, &SelfSignedIdentity),
     ) -> Result<Self, String> {
-        identity
-            .server_endpoint_on(socket)
-            .map(Self)
+        QuicServerEndpoint::try_from((socket as Arc<dyn quinn::AsyncUdpSocket>, identity))
+            .map(|endpoint| Self(endpoint.0))
             .map_err(|error| error.to_string())
     }
 }
@@ -320,12 +334,12 @@ impl<'a> From<&'a InnerEndpoint> for AcceptEndpointFn<'a> {
                 loop {
                     tokio::select! {
                         _ = super::quic_dialer::RemoteStopped(liveness.clone()) => {
-                            control.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
-                            endpoint.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                            control.close(u32::from(CloseCode::RemoteDisabled).into(), b"remote off");
+                            endpoint.0.close(u32::from(CloseCode::RemoteDisabled).into(), b"remote off");
                             break;
                         }
                         _ = control.closed() => {
-                            endpoint.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"control closed");
+                            endpoint.0.close(u32::from(CloseCode::RemoteDisabled).into(), b"control closed");
                             break;
                         }
                         incoming = endpoint.0.accept() => {

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Populated, Query,
     RelationshipTarget, Res, Single, SystemSet, With, Without,
 };
-use vmux_api::protocol::ManagedMcpServer;
+use vmux_api::protocol::{ClientMessage, ManagedMcpServer};
 use vmux_contract::session::{
     AgentId, Preparation, PreparationPhase, RunError, RunState, Session, SessionId, SessionMcpScope,
 };
@@ -104,18 +104,22 @@ fn resolve(
             Ok(agent) => Ok(AcpLaunch {
                 command: agent.command.clone(),
                 args: agent.args.clone(),
-                env: AcpEnvironment::build(
+                env: AcpEnvironment::from((
                     agent.env.clone(),
-                    &result.login_env,
+                    result.login_env.as_slice(),
                     agent.path_prepend.clone(),
-                )
+                ))
                 .into(),
             }),
             Err(_) if !key.fallback_command.is_empty() => Ok(AcpLaunch {
                 command: key.fallback_command.clone(),
                 args: key.fallback_args.clone(),
-                env: AcpEnvironment::build(key.fallback_env.clone(), &result.login_env, None)
-                    .into(),
+                env: AcpEnvironment::from((
+                    key.fallback_env.clone(),
+                    result.login_env.as_slice(),
+                    None,
+                ))
+                .into(),
             }),
             Err(error) => Err(error.clone()),
         };
@@ -330,12 +334,17 @@ fn deliver(
                 .as_deref()
                 .cloned()
                 .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
-            let spawn = SpawnMessage {
-                launch: launch.clone(),
+            let msg = ClientMessage::from(SpawnMessage {
+                launch: &launch,
                 default_shell: default_shells.iter().next().map(|shell| shell.0.clone()),
                 env_config: resolved_env,
-            };
-            let msg = spawn.build(sid, agent, cwd, anchor, resume, managed_mcp_servers);
+                session_id: sid,
+                agent_id: agent,
+                cwd,
+                anchor,
+                resume,
+                managed_mcp_servers,
+            });
             service_requests.write(ServiceRequest(msg));
             *state = RunState::Idle;
             commands
