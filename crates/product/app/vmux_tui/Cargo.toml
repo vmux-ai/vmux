@@ -94,7 +94,7 @@ vmux_process = { version = "=0.0.35", path = "../../../sdk/vmux_process", option
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", features = ["ecs"], optional = true }
 vmux_project = { version = "=0.0.35", path = "../../../sdk/vmux_project", features = ["filesystem"], optional = true }
 vmux_setting = { version = "=0.0.35", path = "../../vmux_setting", optional = true }
-vmux_shortcut = { version = "=0.0.35", path = "../../vmux_shortcut", optional = true }
+vmux_shortcut = { version = "=0.0.35", path = "../../../sdk/vmux_shortcut", optional = true }
 vmux_space = { version = "=0.0.35", path = "../../vmux_space", optional = true }
 vmux_store = { version = "=0.0.35", path = "../../../sdk/vmux_store", optional = true }
 vmux_terminal = { version = "=0.0.35", path = "../../vmux_terminal", optional = true }

@@ -381,6 +381,11 @@ dir = "crates/sdk/vmux_input"
 tier = "sdk"
 in_sdk_closure = true
 
+[[publish.crates]]
+name = "vmux_shortcut"
+dir = "crates/sdk/vmux_shortcut"
+tier = "sdk"
+in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_process"
@@ -529,12 +534,6 @@ in_sdk_closure = false
 [[publish.crates]]
 name = "vmux_board"
 dir = "crates/product/vmux_board"
-tier = "product"
-in_sdk_closure = false
-
-[[publish.crates]]
-name = "vmux_shortcut"
-dir = "crates/product/vmux_shortcut"
 tier = "product"
 in_sdk_closure = false
 
