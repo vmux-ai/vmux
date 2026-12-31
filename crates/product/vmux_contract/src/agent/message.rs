@@ -41,6 +41,6 @@ fn forward_messages<T>(
 {
     for request in requests.read() {
         messages.write(request.payload.clone());
-        responses.write(request.reply.ok());
+        responses.write(AgentCommandResponse::from(request.reply));
     }
 }

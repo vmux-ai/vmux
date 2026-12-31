@@ -164,21 +164,25 @@ fn create(
             None
         };
         let now = vmux_ecs::UnixMillis::now().0;
-        let mut mutation = crate::mutation::Request::local(
+        let mut mutation = crate::mutation::Request::from((
             request.id.clone(),
-            crate::mutation::Mutation::create(crate::mutation::Creation {
-                name: request.name.clone(),
-                description: request.description.clone(),
-                cwd: request.cwd.clone(),
-                agent: request.agent.clone(),
-                stage: configuration.default_stage.clone(),
-                created_at: request.created_at.unwrap_or(now),
-                activated_at: request.activated_at.unwrap_or(now),
-                local: request.local,
-            }),
-        );
+            crate::mutation::Mutation {
+                creation: Some(crate::mutation::Creation {
+                    name: request.name.clone(),
+                    description: request.description.clone(),
+                    cwd: request.cwd.clone(),
+                    agent: request.agent.clone(),
+                    stage: configuration.default_stage.clone(),
+                    created_at: request.created_at.unwrap_or(now),
+                    activated_at: request.activated_at.unwrap_or(now),
+                    local: request.local,
+                }),
+                ..crate::mutation::Mutation::from(crate::mutation::MutationKind::Create)
+            },
+        ));
         if let Some((operation, uuid)) = lease {
-            mutation = mutation.leased(operation, uuid);
+            mutation.lease = Some(operation);
+            mutation.operation = uuid;
         } else if let Some(operation_id) = &request.operation_id {
             mutation.operation = operation_id.clone();
         }
@@ -307,7 +311,7 @@ fn canonicalize_provider_sessions(
             continue;
         }
         groups
-            .entry(ProviderSessionKey::from_components(kind, id))
+            .entry(ProviderSessionKey::from((kind, id)))
             .or_default()
             .push(ProviderSessionCandidate {
                 entity,

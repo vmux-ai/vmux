@@ -316,11 +316,11 @@ fn archive(
         .is_some_and(|context| {
             let current = profiles.single().ok();
             !(*context
-                == super::types::NativeContext::capture(
+                == super::types::NativeContext::from((
                     current.as_ref().map(|profile| profile.entity),
                     current.as_ref().map(|profile| &profile.profile.0),
                     current.as_ref().map(|profile| &profile.directories.0),
-                ))
+                )))
         })
     {
         *state = OperationState::Canceled;
@@ -366,9 +366,9 @@ fn archive(
         _ => true,
     };
     if current && let (Some(archives), Some(agent)) = (archives, agent) {
-        let family = AgentFamily::of(&agent.0);
+        let family = AgentFamily::from(agent.0.as_str());
         for (entity, found, id) in &entries {
-            if AgentFamily::of(&found.0) == family
+            if AgentFamily::from(found.0.as_str()) == family
                 && let Some(archive_state) = archives.get(&id.0)
             {
                 commands.trigger(ObserveEntryArchive {
@@ -420,11 +420,11 @@ fn written(
         .is_some_and(|context| {
             let current = profiles.single().ok();
             !(*context
-                == super::types::NativeContext::capture(
+                == super::types::NativeContext::from((
                     current.as_ref().map(|profile| profile.entity),
                     current.as_ref().map(|profile| &profile.profile.0),
                     current.as_ref().map(|profile| &profile.directories.0),
-                ))
+                )))
         })
     {
         *state = OperationState::Canceled;
@@ -434,11 +434,11 @@ fn written(
         return;
     }
     let source = Entity::from(*parent);
-    let family = AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0));
+    let family = AgentFamily::from(kind.0.strip_prefix("acp:").unwrap_or(&kind.0));
     let Ok((origin, Some(agent))) = sources.get(source) else {
         return;
     };
-    if origin != Some(&Origin::Native) || AgentFamily::of(&agent.0) != family {
+    if origin != Some(&Origin::Native) || AgentFamily::from(agent.0.as_str()) != family {
         return;
     }
     let completed_at = Instant::now();
@@ -446,7 +446,7 @@ fn written(
         .entity(source)
         .insert(ArchiveWrittenAt(completed_at));
     for (entity, found, entry_id) in &entries {
-        if AgentFamily::of(&found.0) != family || entry_id != id {
+        if AgentFamily::from(found.0.as_str()) != family || entry_id != id {
             continue;
         }
         commands.entity(entity).insert((

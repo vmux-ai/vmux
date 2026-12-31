@@ -126,10 +126,10 @@ pub(super) struct ProviderConversationChanged {
 impl From<&codex::RolloutActivity> for ProviderConversationChanged {
     fn from(activity: &codex::RolloutActivity) -> Self {
         Self {
-            session: ProviderSessionKey::new(
-                ProviderKind("acp:codex".to_string()),
-                ProviderSessionId(activity.sid.clone()),
-            ),
+            session: ProviderSessionKey {
+                kind: ProviderKind("acp:codex".to_string()),
+                id: ProviderSessionId(activity.sid.clone()),
+            },
             updated_at: activity.updated_at.0,
         }
     }

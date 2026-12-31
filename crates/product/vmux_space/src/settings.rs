@@ -34,7 +34,7 @@ impl SettingsSection for SpaceConfig {
 
     fn normalize(&mut self) {
         for overrides in self.spaces.values_mut() {
-            overrides.normalize();
+            let () = <()>::from(overrides);
         }
         let mut canonical = BTreeMap::<String, SpaceProject>::new();
         for project in self

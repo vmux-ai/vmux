@@ -70,11 +70,11 @@ fn refresh(
     });
     if let Some(paths) = resolved_paths {
         let current = profiles.single().ok();
-        let context = NativeContext::capture(
+        let context = NativeContext::from((
             current.as_ref().map(|profile| profile.entity),
             current.as_ref().map(|profile| &profile.profile.0),
             current.as_ref().map(|profile| &profile.directories.0),
-        );
+        ));
         let root = paths.codex.clone();
         let operation = commands
             .spawn((

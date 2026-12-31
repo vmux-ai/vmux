@@ -736,18 +736,18 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(SessionSummaryProjection::new(&session, &stages, now).stale);
+        assert!(SessionSummaryProjection::from((&session, stages.as_slice(), now)).stale);
         session.last_activated_at += 1_000;
-        assert!(!SessionSummaryProjection::new(&session, &stages, now).stale);
+        assert!(!SessionSummaryProjection::from((&session, stages.as_slice(), now)).stale);
         session.last_activated_at -= 1_000;
         session.runtime = "streaming".into();
-        assert!(!SessionSummaryProjection::new(&session, &stages, now).stale);
+        assert!(!SessionSummaryProjection::from((&session, stages.as_slice(), now)).stale);
         session.runtime = "idle".into();
         let terminal = vec![StageSummary {
             id: "active".into(),
             terminal: true,
             ..Default::default()
         }];
-        assert!(!SessionSummaryProjection::new(&session, &terminal, now).stale);
+        assert!(!SessionSummaryProjection::from((&session, terminal.as_slice(), now)).stale);
     }
 }

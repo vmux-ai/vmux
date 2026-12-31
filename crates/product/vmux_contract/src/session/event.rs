@@ -116,8 +116,8 @@ pub struct PendingApproval {
     pub details: Vec<ApprovalDetail>,
 }
 
-impl PendingApproval {
-    pub fn new(call_id: String, name: String, args: &JsonValue) -> Self {
+impl From<(String, String, &JsonValue)> for PendingApproval {
+    fn from((call_id, name, args): (String, String, &JsonValue)) -> Self {
         let mut details = Vec::new();
         let mut stack = vec![(String::new(), args)];
         while let Some((path, value)) = stack.pop() {

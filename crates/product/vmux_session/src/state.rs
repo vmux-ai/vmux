@@ -50,11 +50,11 @@ impl From<SessionDetailAddress<'_>> for PageAddress {
                 ..Default::default()
             });
         }
-        let title = vmux_session::SessionSummaryProjection::new(
+        let title = vmux_session::SessionSummaryProjection::from((
             session,
-            &detail.stages,
+            detail.stages.as_slice(),
             vmux_ecs::UnixMillis::now().0,
-        )
+        ))
         .title;
         let project = detail
             .repository

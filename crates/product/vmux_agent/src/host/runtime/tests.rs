@@ -700,15 +700,17 @@ fn live_acp_identity_updates_only_matching_profile() {
         .world_mut()
         .spawn((
             TestSession::bundle("antigravity", "s1", "/tmp"),
-            Profile::registry("Configured", "antigravity")
-                .with_icon(Some("https://cdn.example/antigravity.svg".into())),
+            Profile {
+                icon: Some("https://cdn.example/antigravity.svg".into()),
+                ..Profile::from(("Configured", "antigravity"))
+            },
         ))
         .id();
     let unrelated = app
         .world_mut()
         .spawn((
             TestSession::bundle("claude", "s2", "/tmp"),
-            Profile::registry("Claude", "claude"),
+            Profile::from(("Claude", "claude")),
         ))
         .id();
 

@@ -139,8 +139,13 @@ fn spawn_synced_startup_tab(
         .and_then(serde_json::Value::as_str);
     let global_url_str = global_url.iter().next().map_or("", |u| u.0.as_str());
     let fallback = startup_pages.single().ok().map_or("", |page| page.url);
-    let url =
-        SpaceKey(event.space_id.clone()).resolve_startup_url(spaces, global_url_str, fallback);
+    let url = GlobalStartupUrl::from((
+        &SpaceKey(event.space_id.clone()),
+        spaces,
+        global_url_str,
+        fallback,
+    ))
+    .0;
     let content = if url.is_empty() {
         TabLayoutSpawnContent::default()
     } else {

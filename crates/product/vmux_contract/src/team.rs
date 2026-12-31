@@ -33,16 +33,18 @@ pub struct Agent {
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct TeamProjection(pub TeamUiState);
 
-impl Profile {
-    pub fn user() -> Self {
+impl Default for Profile {
+    fn default() -> Self {
         Self {
             name: "You".into(),
             avatar: AvatarSpec::default(),
             icon: None,
         }
     }
+}
 
-    pub fn user_named(name: String) -> Self {
+impl From<String> for Profile {
+    fn from(name: String) -> Self {
         let avatar = AvatarSpec::from(name.as_str());
         Self {
             name,
@@ -50,18 +52,15 @@ impl Profile {
             icon: None,
         }
     }
+}
 
-    pub fn registry(name: &str, seed: &str) -> Self {
+impl From<(&str, &str)> for Profile {
+    fn from((name, seed): (&str, &str)) -> Self {
         Self {
             name: name.to_string(),
             avatar: AvatarSpec::from((name, seed)),
             icon: None,
         }
-    }
-
-    pub fn with_icon(mut self, icon: Option<String>) -> Self {
-        self.icon = icon;
-        self
     }
 }
 
@@ -71,7 +70,7 @@ mod tests {
 
     #[test]
     fn user_profile_has_default_name() {
-        assert_eq!(Profile::user().name, "You");
+        assert_eq!(Profile::default().name, "You");
     }
 
     #[test]
@@ -94,7 +93,7 @@ mod tests {
     #[test]
     fn registry_profile_uses_name() {
         assert_eq!(
-            Profile::registry("Claude Agent", "claude-acp").name,
+            Profile::from(("Claude Agent", "claude-acp")).name,
             "Claude Agent"
         );
     }

@@ -83,7 +83,7 @@ fn sync_user_profile_name(
 ) {
     let name = current.name.as_str();
     if profile.name != name {
-        **profile = Profile::user_named(name.to_string());
+        **profile = Profile::from(name.to_string());
     }
 }
 
@@ -266,7 +266,7 @@ fn list(
             Ok(json) => AgentCommandResult::Text(json),
             Err(error) => AgentCommandResult::Error(format!("list_team: {error}")),
         };
-        responses.push(request.reply.response(result));
+        responses.push(AgentCommandResponse::from((request.reply, result)));
     }
     responses
 }
@@ -465,9 +465,9 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let space = app.world_mut().spawn((Space, CurrentSpace)).id();
-        app.world_mut().spawn((Profile::user(), User));
+        app.world_mut().spawn((Profile::default(), User));
         app.world_mut().spawn((
-            Profile::registry("Claude", "claude-acp"),
+            Profile::from(("Claude", "claude-acp")),
             Agent { sid: String::new() },
             AgentDoneUnseen,
             ChildOf(space),
@@ -489,7 +489,7 @@ mod tests {
         ));
         let user = app
             .world_mut()
-            .spawn((Profile::user_named("Old".to_string()), User))
+            .spawn((Profile::from("Old".to_string()), User))
             .id();
         app.world_mut().spawn((
             Space,
@@ -562,9 +562,9 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let space = app.world_mut().spawn((Space, Active, CurrentSpace)).id();
-        app.world_mut().spawn((Profile::user(), User));
+        app.world_mut().spawn((Profile::default(), User));
         app.world_mut().spawn((
-            Profile::registry("Codex", "codex-acp"),
+            Profile::from(("Codex", "codex-acp")),
             Agent { sid: String::new() },
             ChildOf(space),
         ));
@@ -596,9 +596,9 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let space = app.world_mut().spawn((Space, CurrentSpace)).id();
-        app.world_mut().spawn((Profile::user(), User));
+        app.world_mut().spawn((Profile::default(), User));
         app.world_mut().spawn((
-            Profile::registry("Mistral Vibe", "mistral-vibe"),
+            Profile::from(("Mistral Vibe", "mistral-vibe")),
             Agent {
                 sid: "sid-1".to_string(),
             },
@@ -628,12 +628,12 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let space = app.world_mut().spawn((Space, CurrentSpace)).id();
-        app.world_mut().spawn((Profile::user(), User));
+        app.world_mut().spawn((Profile::default(), User));
         let session = app
             .world_mut()
             .spawn((
                 Session,
-                Profile::registry("Codex", "codex-acp"),
+                Profile::from(("Codex", "codex-acp")),
                 Agent {
                     sid: "session-1".into(),
                 },

@@ -62,9 +62,11 @@ fn tree_toggle(
         .ok()
         .and_then(|id| {
             let config = config.iter().next()?;
-            SpaceKey(id.0.clone()).find_in(&config.spaces)
+            SpaceKey::try_from((&SpaceKey(id.0.clone()), &config.spaces))
+                .ok()
+                .and_then(|key| config.spaces.get(&key.0))
         })
-        .and_then(|space| space.active_dir())
+        .and_then(Option::<&str>::from)
         .is_some_and(|active| active == path);
     if let Ok(mut dirs) = expanded.get_mut(space) {
         if let Some(index) = dirs.0.iter().position(|held| held == &collapsed_key) {

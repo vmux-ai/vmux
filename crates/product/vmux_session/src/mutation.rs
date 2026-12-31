@@ -219,7 +219,8 @@ fn verify_lease(
                         ep.parent() == source
                             && kind == ek
                             && sid == eid
-                            && !tombstones.contains_family(&AgentFamily::of(&agent.0), &sid.0)
+                            && !tombstones
+                                .contains_family(&AgentFamily::from(agent.0.as_str()), &sid.0)
                     })
                 && nodes.contains(dest.stack)
                 && (opened.is_some()
@@ -368,13 +369,13 @@ struct RecordCommit {
 
 fn record_commit(event: On<RecordCommit>, mut commands: Commands) {
     let request = &event.request;
-    let Ok(record) = RecordBundle::try_new(
+    let Ok(record) = RecordBundle::try_from((
         event.entity,
         Uuid(request.operation.clone()),
         event.current,
         event.next,
         CreatedAt(UnixMillis::now().0),
-    ) else {
+    )) else {
         tracing::error!(
             operation = %request.operation,
             current = event.current.0,
@@ -409,6 +410,20 @@ mod tests {
 
     use super::*;
 
+    fn rename(name: &str) -> Mutation {
+        Mutation {
+            name: Some(name.into()),
+            ..Mutation::from(MutationKind::Rename)
+        }
+    }
+
+    fn describe(description: &str) -> Mutation {
+        Mutation {
+            description: Some(description.into()),
+            ..Mutation::from(MutationKind::Describe)
+        }
+    }
+
     #[test]
     fn exhausted_revision_refuses_the_mutation_without_changing_state_or_adding_a_record() {
         let mut app = App::new();
@@ -424,7 +439,7 @@ mod tests {
             ))
             .id();
         app.world_mut()
-            .write_message(Request::local(id, Mutation::rename("Changed".into())));
+            .write_message(Request::from((id, rename("Changed"))));
         app.update();
         assert_eq!(
             app.world().get::<Name>(entity).unwrap().as_str(),
@@ -459,19 +474,25 @@ mod tests {
             .spawn((StageDefinition, StageId("active".into())));
         let id = SessionId("replayed".into());
         let changes = [
-            Mutation::create(Creation {
-                name: "Initial".into(),
-                description: String::new(),
-                cwd: PathBuf::from("/tmp/project"),
-                agent: None,
-                stage: StageId("active".into()),
-                created_at: 100,
-                activated_at: 100,
-                local: true,
-            }),
-            Mutation::rename("Final".into()),
-            Mutation::describe("Committed summary".into()),
-            Mutation::archive(Some(200)),
+            Mutation {
+                creation: Some(Creation {
+                    name: "Initial".into(),
+                    description: String::new(),
+                    cwd: PathBuf::from("/tmp/project"),
+                    agent: None,
+                    stage: StageId("active".into()),
+                    created_at: 100,
+                    activated_at: 100,
+                    local: true,
+                }),
+                ..Mutation::from(MutationKind::Create)
+            },
+            rename("Final"),
+            describe("Committed summary"),
+            Mutation {
+                archived_at: Some(200),
+                ..Mutation::from(MutationKind::Archive)
+            },
         ];
         for (base, mutation) in changes.into_iter().enumerate() {
             source.world_mut().write_message(Request {
@@ -534,7 +555,7 @@ mod tests {
             operation: "committed-before-expiry".into(),
             session: id.clone(),
             expected: Some(Revision(0)),
-            mutation: Mutation::rename("Committed".into()),
+            mutation: rename("Committed"),
         };
         app.world_mut().write_message(request.clone());
         app.update();
@@ -555,7 +576,7 @@ mod tests {
             operation: "refused-after-expiry".into(),
             session: id,
             expected: Some(Revision(1)),
-            mutation: Mutation::describe("Must not commit".into()),
+            mutation: describe("Must not commit"),
         });
         app.update();
         assert_eq!(
@@ -601,7 +622,7 @@ mod tests {
             operation: "rename".into(),
             session: id.clone(),
             expected: Some(Revision(0)),
-            mutation: Mutation::rename("First".into()),
+            mutation: rename("First"),
         };
         app.world_mut().write_message(request.clone());
         app.update();
@@ -610,7 +631,7 @@ mod tests {
             operation: "describe".into(),
             session: id.clone(),
             expected: Some(Revision(1)),
-            mutation: Mutation::describe("New".into()),
+            mutation: describe("New"),
         });
         app.update();
         app.world_mut().write_message(request);
@@ -619,7 +640,7 @@ mod tests {
             operation: "stale".into(),
             session: id,
             expected: Some(Revision(0)),
-            mutation: Mutation::rename("Stale".into()),
+            mutation: rename("Stale"),
         });
         app.update();
         assert_eq!(app.world().get::<Name>(entity).unwrap().as_str(), "First");
@@ -656,15 +677,18 @@ mod tests {
             .spawn((Session, id.clone(), Name::new("Second")))
             .id();
         app.world_mut()
-            .write_message(Request::local(id.clone(), Mutation::rename("Wrong".into())));
+            .write_message(Request::from((id.clone(), rename("Wrong"))));
         app.update();
         assert_eq!(app.world().get::<Name>(first).unwrap().as_str(), "First");
         assert_eq!(app.world().get::<Name>(second).unwrap().as_str(), "Second");
         app.world_mut().entity_mut(second).despawn();
-        app.world_mut().write_message(Request::local(
+        app.world_mut().write_message(Request::from((
             id,
-            Mutation::change_stage(StageId("missing".into())),
-        ));
+            Mutation {
+                stage: Some(StageId("missing".into())),
+                ..Mutation::from(MutationKind::ChangeStage)
+            },
+        )));
         app.update();
         assert!(app.world().get::<Revision>(first).is_none());
         assert_eq!(

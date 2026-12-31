@@ -275,11 +275,11 @@ fn rename(
         return;
     };
     if context.is_some_and(|ctx| {
-        *ctx != NativeContext::capture(
+        *ctx != NativeContext::from((
             current.as_ref().map(|p| p.entity),
             current.as_ref().map(|p| &p.profile.0),
             current.as_ref().map(|p| &p.directories.0),
-        )
+        ))
     }) {
         return;
     }
@@ -335,11 +335,11 @@ fn update_description(
         return;
     };
     if context.is_some_and(|ctx| {
-        *ctx != NativeContext::capture(
+        *ctx != NativeContext::from((
             current.as_ref().map(|p| p.entity),
             current.as_ref().map(|p| &p.profile.0),
             current.as_ref().map(|p| &p.directories.0),
-        )
+        ))
     }) {
         return;
     }
@@ -478,11 +478,11 @@ fn scope_projection(
     let current = profiles.single().ok();
     commands.entity(target).insert((
         SessionScopeView(cwd.clone()),
-        NativeContext::capture(
+        NativeContext::from((
             current.as_ref().map(|profile| profile.entity),
             current.as_ref().map(|profile| &profile.profile.0),
             current.as_ref().map(|profile| &profile.directories.0),
-        ),
+        )),
     ));
     let snapshot = sources.snapshot();
     let state = SessionScopeUiState::from(ScopeProjection {

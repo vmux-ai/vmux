@@ -228,13 +228,12 @@ mod profile_tests {
             app.finish();
             app.cleanup();
             if !tools {
-                app.world_mut()
-                    .write_message(vmux_session::CreateRequest::new(
-                        "Background task",
-                        "Renderer-free mutation",
-                        PathBuf::from("/tmp/headless-session"),
-                        None,
-                    ));
+                app.world_mut().write_message(vmux_session::CreateRequest {
+                    name: "Background task".into(),
+                    description: "Renderer-free mutation".into(),
+                    cwd: PathBuf::from("/tmp/headless-session"),
+                    ..Default::default()
+                });
                 app.world_mut().run_schedule(Update);
                 let world = app.world_mut();
                 let (id, name) = world

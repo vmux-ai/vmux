@@ -27,7 +27,7 @@ impl OpenBesideFixture {
     fn request(&mut self) -> AgentRequestId {
         let request_id = AgentRequestId::new();
         self.app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(request_id),
+            reply: AgentReply { request_id },
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(self.anchor),
@@ -137,7 +137,7 @@ fn select_tab_routes_valid_indices_and_rejects_out_of_range() {
     let bad_id = AgentRequestId::new();
     for (request_id, index) in [(ok_id, 2), (bad_id, 0)] {
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(request_id),
+            reply: AgentReply { request_id },
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: None,
@@ -248,7 +248,9 @@ fn select_tab_and_open_beside_resolve_targets_in_host_ecs() {
     let open_id = AgentRequestId::new();
 
     app.world_mut().write_message(AgentRequestMessage {
-        reply: AgentReply::new(ok_select_id),
+        reply: AgentReply {
+            request_id: ok_select_id,
+        },
         origin: CommandOrigin::User,
         payload: AgentSelectTab {
             index: None,
@@ -256,7 +258,9 @@ fn select_tab_and_open_beside_resolve_targets_in_host_ecs() {
         },
     });
     app.world_mut().write_message(AgentRequestMessage {
-        reply: AgentReply::new(inactive_select_id),
+        reply: AgentReply {
+            request_id: inactive_select_id,
+        },
         origin: CommandOrigin::User,
         payload: AgentSelectTab {
             index: None,
@@ -264,7 +268,9 @@ fn select_tab_and_open_beside_resolve_targets_in_host_ecs() {
         },
     });
     app.world_mut().write_message(AgentRequestMessage {
-        reply: AgentReply::new(open_id),
+        reply: AgentReply {
+            request_id: open_id,
+        },
         origin: CommandOrigin::User,
         payload: AgentOpenBeside {
             anchor: None,

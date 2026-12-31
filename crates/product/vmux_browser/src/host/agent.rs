@@ -145,7 +145,9 @@ fn open_history(
     mut open_in_new_stack: MessageWriter<AgentRequestMessage<AgentOpenInNewStack>>,
 ) {
     for intent in intents.read() {
-        let reply = AgentReply::new(AgentRequestId::new());
+        let reply = AgentReply {
+            request_id: AgentRequestId::new(),
+        };
         if intent.in_new_stack {
             open_in_new_stack.write(AgentRequestMessage {
                 reply,
@@ -176,8 +178,11 @@ fn navigate(
 ) {
     for request in requests.read() {
         if !bool::from(NavigationUrlPolicy(request.payload.url.trim())) {
-            commands.write_message(request.reply.response(AgentCommandResult::Error(
-                "browser_navigate: url scheme is not allowed".to_string(),
+            commands.write_message(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error(
+                    "browser_navigate: url scheme is not allowed".to_string(),
+                ),
             )));
             continue;
         }
@@ -208,8 +213,11 @@ fn navigate(
                         })
                 });
                 if !valid {
-                    commands.write_message(request.reply.response(AgentCommandResult::Error(
-                        "browser_navigate: target pane is unavailable".to_string(),
+                    commands.write_message(AgentCommandResponse::from((
+                        request.reply,
+                        AgentCommandResult::Error(
+                            "browser_navigate: target pane is unavailable".to_string(),
+                        ),
                     )));
                     continue;
                 }
@@ -230,8 +238,11 @@ fn navigate(
                 });
                 continue;
             } else {
-                commands.write_message(request.reply.response(AgentCommandResult::Error(
-                    "browser_navigate: agent has no resolvable pane".to_string(),
+                commands.write_message(AgentCommandResponse::from((
+                    request.reply,
+                    AgentCommandResult::Error(
+                        "browser_navigate: agent has no resolvable pane".to_string(),
+                    ),
                 )));
                 continue;
             }
@@ -290,8 +301,11 @@ fn go_back(
                 }),
             };
         let Some(resolved) = resolved else {
-            commands.write_message(request.reply.response(AgentCommandResult::Error(
-                "browser_go_back: target pane is unavailable".to_string(),
+            commands.write_message(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error(
+                    "browser_go_back: target pane is unavailable".to_string(),
+                ),
             )));
             continue;
         };
@@ -301,7 +315,7 @@ fn go_back(
         commands.write_message(BrowserGoBackRequest {
             pane: resolved.pane,
         });
-        commands.write_message(request.reply.ok());
+        commands.write_message(AgentCommandResponse::from(request.reply));
     }
 }
 
@@ -349,8 +363,11 @@ fn go_forward(
                 }),
             };
         let Some(resolved) = resolved else {
-            commands.write_message(request.reply.response(AgentCommandResult::Error(
-                "browser_go_forward: target pane is unavailable".to_string(),
+            commands.write_message(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error(
+                    "browser_go_forward: target pane is unavailable".to_string(),
+                ),
             )));
             continue;
         };
@@ -360,7 +377,7 @@ fn go_forward(
         commands.write_message(BrowserGoForwardRequest {
             pane: resolved.pane,
         });
-        commands.write_message(request.reply.ok());
+        commands.write_message(AgentCommandResponse::from(request.reply));
     }
 }
 
@@ -428,7 +445,10 @@ fn search_history(
             })
             .collect();
         let body = serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string());
-        responses.write(request.reply.response(AgentCommandResult::Text(body)));
+        responses.write(AgentCommandResponse::from((
+            request.reply,
+            AgentCommandResult::Text(body),
+        )));
     }
 }
 
@@ -441,6 +461,6 @@ fn open_in_new_stack(
         open.write(OpenInNewStackRequest {
             url: request.payload.url.clone(),
         });
-        responses.write(request.reply.ok());
+        responses.write(AgentCommandResponse::from(request.reply));
     }
 }

@@ -227,7 +227,7 @@ fn request_install(
             source: request.payload.source.clone(),
             requester: None,
         });
-        responses.write(request.reply.ok());
+        responses.write(AgentCommandResponse::from(request.reply));
     }
 }
 

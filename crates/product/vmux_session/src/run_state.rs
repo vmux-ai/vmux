@@ -59,7 +59,7 @@ mod tests {
     fn model_errors_extract_provider_message_without_misclassifying_as_setup() {
         let vibe = r#"API error occurred: Status 400. Body: {"object":"error","message":"Invalid model: glm-5-2","type":"invalid_model","code":"1500"}"#;
         assert!(FailureKind::from(&Failure(vibe)) == FailureKind::Other);
-        assert!(!Failure(vibe).needs_credentials());
+        assert!(!bool::from(&Failure(vibe)));
         assert_eq!(
             Option::<String>::from(&Failure(vibe)).as_deref(),
             Some("Invalid model: glm-5-2")
@@ -67,7 +67,7 @@ mod tests {
 
         let gemini = r#"{"error":{"message":"The requested model 'gemini-2.5-pro' is not available for this API key.","type":"team_model_access_denied","code":"403"}}"#;
         assert!(FailureKind::from(&Failure(gemini)) == FailureKind::Other);
-        assert!(!Failure(gemini).needs_credentials());
+        assert!(!bool::from(&Failure(gemini)));
         assert_eq!(
             Option::<String>::from(&Failure(gemini)).as_deref(),
             Some("The requested model 'gemini-2.5-pro' is not available for this API key.")

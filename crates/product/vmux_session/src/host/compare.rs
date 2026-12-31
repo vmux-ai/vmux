@@ -109,8 +109,8 @@ fn on_ui(
     let group = PageOpenId::new();
     let count = plan.agents.len();
     for (index, agent) in plan.agents.into_iter().enumerate() {
-        starts.write(StartRequest::from_prompt(
-            &plan.prompt,
+        starts.write(StartRequest::from((
+            plan.prompt.clone(),
             plan.cwd.clone(),
             AgentId(agent),
             PageOpenTarget::SplitColumn {
@@ -119,7 +119,7 @@ fn on_ui(
                 count,
             },
             Vec::new(),
-        ));
+        )));
     }
 }
 
@@ -149,8 +149,8 @@ fn on_agent(
                 let count = plan.agents.len();
                 let mut launched = Vec::with_capacity(count);
                 for (index, agent) in plan.agents.into_iter().enumerate() {
-                    let start = StartRequest::from_prompt(
-                        &plan.prompt,
+                    let start = StartRequest::from((
+                        plan.prompt.clone(),
                         plan.cwd.clone(),
                         AgentId(agent.clone()),
                         PageOpenTarget::SplitColumn {
@@ -159,7 +159,7 @@ fn on_agent(
                             count,
                         },
                         Vec::new(),
-                    );
+                    ));
                     let id = start.create.id.clone();
                     let url = Route::Session(id.clone()).url("vmux");
                     starts.write(start);
@@ -173,7 +173,7 @@ fn on_agent(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        responses.write(request.reply.response(result));
+        responses.write(AgentCommandResponse::from((request.reply, result)));
     }
 }
 

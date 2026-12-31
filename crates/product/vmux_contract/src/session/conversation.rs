@@ -34,8 +34,8 @@ pub struct EventIdentity {
     pub reply_to: Option<EventId>,
 }
 
-impl EventIdentity {
-    pub fn from_event(event: &SerializedEvent) -> Self {
+impl From<&SerializedEvent> for EventIdentity {
+    fn from(event: &SerializedEvent) -> Self {
         Self {
             event_id: event.event_id.clone(),
             actor_id: event.actor_id.clone(),

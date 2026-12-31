@@ -28,15 +28,15 @@ fn legacy_startup_dir_migrates_to_projects_and_flags_migration() {
 fn legacy_child_project_folds_into_parent_checkout() {
     let mut overrides = SpaceOverrides {
         projects: vec![
-            SpaceProject::at("/repo"),
+            SpaceProject::from("/repo"),
             SpaceProject {
                 parent: Some("/repo".to_string()),
-                ..SpaceProject::at("/repo/.worktrees/feat")
+                ..SpaceProject::from("/repo/.worktrees/feat")
             },
         ],
         ..Default::default()
     };
-    overrides.normalize();
+    let () = <()>::from(&mut overrides);
     assert_eq!(overrides.projects.len(), 1);
     assert_eq!(overrides.projects[0].path, "/repo");
     assert_eq!(
@@ -104,19 +104,23 @@ fn space_key_resolves_startup_url_with_slug_normalization() {
         },
     );
     assert_eq!(
-        SpaceKey("team-core".to_string()).resolve_startup_url(
+        GlobalStartupUrl::from((
+            &SpaceKey("team-core".to_string()),
             &spaces,
             "https://global.example",
             "vmux://start/"
-        ),
+        ))
+        .0,
         "https://core.example"
     );
     assert_eq!(
-        SpaceKey("other".to_string()).resolve_startup_url(
+        GlobalStartupUrl::from((
+            &SpaceKey("other".to_string()),
             &spaces,
             "vmux://sessions/",
             "vmux://start/"
-        ),
+        ))
+        .0,
         "vmux://start/"
     );
 }

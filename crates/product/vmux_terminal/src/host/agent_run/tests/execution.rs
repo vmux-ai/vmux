@@ -112,7 +112,7 @@ fn a_prepared_run_with_a_retired_owner_replies_and_retires() {
                     done_marker: None,
                 },
                 anchor: fixture.process,
-                reply: AgentReply::new(request_id),
+                reply: AgentReply { request_id },
                 owner: fixture.owner,
                 pane: fixture.pane,
                 cwd: fixture.directory.path().to_path_buf(),
@@ -284,10 +284,11 @@ fn run_terminal_cwd_prefers_tab_dir() {
     let agent_dir = TempDir::new("vmux-agent-cwd").unwrap();
     let canonical_tab_dir = tab_dir.path().canonicalize().unwrap();
     assert_eq!(
-        WorkspaceCwd::resolve(
+        WorkspaceCwd::try_from((
             Some(tab_dir.path().to_string_lossy().as_ref()),
             Some(agent_dir.path().to_string_lossy().as_ref()),
-        )
+        ))
+        .and_then(PathBuf::try_from)
         .unwrap(),
         canonical_tab_dir
     );
@@ -325,14 +326,24 @@ fn run_terminal_launch_must_match_rebound_cwd_for_reuse() {
 #[test]
 fn run_terminal_cwd_inherits_agent_launch_dir() {
     let dir = TempDir::new("vmux-run-cwd").unwrap();
-    let got = WorkspaceCwd::resolve(None, Some(&dir.path().to_string_lossy())).unwrap();
+    let got = WorkspaceCwd::try_from((None, Some(dir.path().to_string_lossy().as_ref())))
+        .and_then(PathBuf::try_from)
+        .unwrap();
     assert_eq!(got, dir.path());
 }
 
 #[test]
 fn run_terminal_cwd_requires_tab_or_agent_workspace() {
-    assert!(WorkspaceCwd::resolve(None, Some("")).is_err());
-    assert!(WorkspaceCwd::resolve(None, None).is_err());
+    assert!(
+        WorkspaceCwd::try_from((None, Some("")))
+            .and_then(PathBuf::try_from)
+            .is_err()
+    );
+    assert!(
+        WorkspaceCwd::try_from((None, None))
+            .and_then(PathBuf::try_from)
+            .is_err()
+    );
 }
 
 #[test]
@@ -340,13 +351,19 @@ fn run_terminal_cwd_rejects_invalid_stored_tab_directory() {
     let agent_dir = env::temp_dir();
 
     assert!(
-        WorkspaceCwd::resolve(Some("/no/such/vmux-tab-workspace"), agent_dir.to_str()).is_err()
+        WorkspaceCwd::try_from((Some("/no/such/vmux-tab-workspace"), agent_dir.to_str()))
+            .and_then(PathBuf::try_from)
+            .is_err()
     );
 }
 
 #[test]
 fn run_terminal_cwd_rejects_relative_stored_tab_directory() {
-    assert!(WorkspaceCwd::resolve(Some("."), None).is_err());
+    assert!(
+        WorkspaceCwd::try_from((Some("."), None))
+            .and_then(PathBuf::try_from)
+            .is_err()
+    );
 }
 
 #[test]

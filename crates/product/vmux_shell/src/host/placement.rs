@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
-use vmux_contract::agent::{AgentCommandResponse, AgentReply, AgentRequestApplySet};
+use vmux_contract::agent::{AgentCommandResponse, AgentRequestApplySet};
 pub use vmux_contract::layout::pane::{
     PlaceStackRequest, PlacementAdmissionSet, PlacementCommitSet, PlacementStarting, StackPlaced,
 };
@@ -132,10 +132,10 @@ fn admit_open(
             Ok(pair) => pair,
             Err(message) => {
                 if let Some(request_id) = request.request_id {
-                    responses.write(
-                        AgentReply::new(AgentRequestId(request_id))
-                            .response(AgentCommandResult::Error(message.into())),
-                    );
+                    responses.write(AgentCommandResponse {
+                        request_id: AgentRequestId(request_id),
+                        result: AgentCommandResult::Error(message.into()),
+                    });
                 }
                 continue;
             }

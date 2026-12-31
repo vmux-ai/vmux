@@ -226,8 +226,12 @@ fn sync_catalog(
         let base_rows = match ready_root {
             Some(root) => {
                 let snapshot = Snapshot::from((&registrations, root));
-                let space = cfg.and_then(|s| SpaceKey(space_id.0.clone()).find_in(&s.spaces));
-                let active = space.and_then(SpaceOverrides::active_dir);
+                let space = cfg.and_then(|s| {
+                    SpaceKey::try_from((&SpaceKey(space_id.0.clone()), &s.spaces))
+                        .ok()
+                        .and_then(|key| s.spaces.get(&key.0))
+                });
+                let active = space.and_then(Option::<&str>::from);
                 let known = active.zip(cfg).and_then(|(d, s)| {
                     s.projects
                         .iter()

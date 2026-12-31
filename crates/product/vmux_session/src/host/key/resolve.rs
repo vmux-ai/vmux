@@ -15,31 +15,30 @@ impl ChatLists<'_, '_> {
         };
         let mut state = ChatSelectorState {
             active: Some(active.kind),
+            key_context: vec!["chat".into(), "chat.list".into()],
             ..Default::default()
         };
         match (active.kind, SelectorMode::from(draft)) {
-            (ChatListKind::Mcp, SelectorMode::Mcp(query)) => {
-                state.mcp_servers = self.mcp_entries(webview, query);
+            (ChatListKind::Mcp, SelectorMode::Mcp(q)) => {
+                state.mcp_servers = self.mcp_entries(webview, q)
             }
-            (ChatListKind::Model, SelectorMode::Models(query)) => {
-                state.models = self.model_entries(webview, query);
+            (ChatListKind::Model, SelectorMode::Models(q)) => {
+                state.models = self.model_entries(webview, q)
             }
-            (ChatListKind::Command, SelectorMode::Commands(query)) => {
-                state.commands = self.command_entries(webview, query);
+            (ChatListKind::Command, SelectorMode::Commands(q)) => {
+                state.commands = self.command_entries(webview, q)
             }
             (ChatListKind::Mcp | ChatListKind::Model | ChatListKind::Command, _) => {
                 return ChatSelectorState::default();
             }
             _ => {}
         }
-        state.key_context.push("chat".to_string());
-        state.key_context.push("chat.list".to_string());
-        if matches!(active.kind, ChatListKind::Approval | ChatListKind::Choice) {
-            state.key_context.push("chat.choice".to_string());
-        }
-        if active.kind.is_selector() {
-            state.key_context.push("chat.selector".to_string());
-        }
+        let extra = match active.kind {
+            ChatListKind::Approval | ChatListKind::Choice => Some("chat.choice"),
+            ChatListKind::Composer => None,
+            _ => Some("chat.selector"),
+        };
+        state.key_context.extend(extra.map(Into::into));
         state
     }
 
@@ -48,15 +47,11 @@ impl ChatLists<'_, '_> {
             return Vec::new();
         };
         let q = query.trim().to_ascii_lowercase();
+        let has = |v: &str| v.to_ascii_lowercase().contains(&q);
         state
             .servers
             .iter()
-            .filter(|s| {
-                q.is_empty()
-                    || s.id.to_ascii_lowercase().contains(&q)
-                    || s.name.to_ascii_lowercase().contains(&q)
-                    || s.description.to_ascii_lowercase().contains(&q)
-            })
+            .filter(|s| q.is_empty() || has(&s.id) || has(&s.name) || has(&s.description))
             .cloned()
             .collect()
     }

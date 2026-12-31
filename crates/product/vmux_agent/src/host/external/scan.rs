@@ -124,7 +124,8 @@ fn scan(
         };
         let mut hints = Vec::new();
         for entry in entries.from_origin(CatalogOrigin::Native) {
-            if AgentFamily::of(&entry.agent.0) == AgentFamily::from(kind) && entry.created_at.0 != 0
+            if AgentFamily::from(entry.agent.0.as_str()) == AgentFamily::from(kind)
+                && entry.created_at.0 != 0
             {
                 hints.push((entry.id.0.clone(), entry.created_at.0));
             }

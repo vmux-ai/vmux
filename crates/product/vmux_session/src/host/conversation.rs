@@ -340,7 +340,7 @@ fn project_snapshot(
     };
     let speaker = agents.0.iter().find(|agent| agent.name == session.name);
     let approval = conversation.approval.as_ref().map(|pending| {
-        PendingApproval::new(pending.call_id.clone(), pending.name.clone(), &pending.args)
+        PendingApproval::from((pending.call_id.clone(), pending.name.clone(), &pending.args))
     });
     let error = match &conversation.status {
         RemoteStatus::Errored(message) => message.clone(),

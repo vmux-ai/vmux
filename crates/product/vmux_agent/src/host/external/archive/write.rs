@@ -114,11 +114,11 @@ fn accept_writes(
                 entity
             }
         };
-        let context = NativeContext::capture(
+        let context = NativeContext::from((
             current.as_ref().map(|profile| profile.entity),
             current.as_ref().map(|profile| &profile.profile.0),
             current.as_ref().map(|profile| &profile.directories.0),
-        );
+        ));
         commands.spawn((
             ArchiveWrite {
                 archived: request.archived,
@@ -281,11 +281,11 @@ fn retire_contexts(
         if sources.contains(Entity::from(*source))
             && context.is_none_or(|context| {
                 *context
-                    == NativeContext::capture(
+                    == NativeContext::from((
                         current.as_ref().map(|profile| profile.entity),
                         current.as_ref().map(|profile| &profile.profile.0),
                         current.as_ref().map(|profile| &profile.directories.0),
-                    )
+                    ))
             })
         {
             continue;
@@ -366,13 +366,13 @@ fn finish(
             && sources.contains(source)
             && item.context.is_none_or(|context| {
                 *context
-                    == NativeContext::capture(
+                    == NativeContext::from((
                         active_profile.as_ref().map(|profile| profile.entity),
                         active_profile.as_ref().map(|profile| &profile.profile.0),
                         active_profile
                             .as_ref()
                             .map(|profile| &profile.directories.0),
-                    )
+                    ))
             });
         if current
             && let Err(error) = &result

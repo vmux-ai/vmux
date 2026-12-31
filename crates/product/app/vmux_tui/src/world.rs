@@ -408,13 +408,17 @@ fn seed_bootstrap_workspace(
             .as_deref()
             .is_some_and(|name| !name.trim().is_empty())
     });
-    let has_project = SpaceKey(BOOTSTRAP_SPACE_ID.to_string())
-        .find_in(&space_config.spaces)
-        .is_some_and(|space| space.active_dir().is_some());
+    let has_project = SpaceKey::try_from((
+        &SpaceKey(BOOTSTRAP_SPACE_ID.to_string()),
+        &space_config.spaces,
+    ))
+    .ok()
+    .and_then(|key| space_config.spaces.get(&key.0))
+    .is_some_and(|space| Option::<&str>::from(space).is_some());
     if !store_restored && !has_named_spaces && !has_project && !config.cwd.as_os_str().is_empty() {
         let _ = Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(SpaceProjectRecord {
             space_id: BOOTSTRAP_SPACE_ID.to_string(),
-            project: SpaceProject::at(config.cwd.to_string_lossy().into_owned()),
+            project: SpaceProject::from(config.cwd.to_string_lossy().into_owned()),
         })(&mut space_config);
         for (space_id, mut startup_dir) in &mut bootstrap_spaces {
             if space_id.0.eq_ignore_ascii_case(BOOTSTRAP_SPACE_ID) && startup_dir.0.is_none() {

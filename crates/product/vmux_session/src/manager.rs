@@ -33,7 +33,15 @@ impl From<SessionFilterOps<'_>> for SessionFilterPresentation {
                     });
                 Self {
                     label: format!("{} · {name}", translate("common-status")),
-                    dot: StageGroup::dot(id).to_string(),
+                    dot: match id.as_str() {
+                        "in_progress" => "bg-warning",
+                        "stale" => "bg-muted-foreground/55",
+                        "in_review" => "bg-violet-400",
+                        "done" => "bg-success",
+                        "canceled" => "bg-muted-foreground/45",
+                        _ => "bg-primary/75",
+                    }
+                    .to_string(),
                 }
             }
             SessionFilter::Archived => Self {

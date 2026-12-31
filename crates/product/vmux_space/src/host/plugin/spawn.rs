@@ -87,9 +87,9 @@ impl Command for SpawnSpace {
         let startup_dir = StartupDir::try_from((&configured, global_dir.as_deref(), &id, None))
             .ok()
             .map(|d| d.path);
-        let startup_url = self
-            .default_startup
-            .map(|d| SpaceKey(id.clone()).resolve_startup_url(&configured, &global_url, d));
+        let startup_url = self.default_startup.map(|d| {
+            GlobalStartupUrl::from((&SpaceKey(id.clone()), &configured, global_url.as_str(), d)).0
+        });
         let space = world
             .spawn((
                 SpaceId(id.clone()),

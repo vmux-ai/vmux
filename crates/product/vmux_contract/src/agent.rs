@@ -120,10 +120,10 @@ fn fail_queued(
             if queued_on.0 != failure.anchor || !failed.insert(entity) {
                 continue;
             }
-            responses.write(
-                AgentReply::new(request.0.request_id)
-                    .response(AgentCommandResult::Error(failure.reason.clone())),
-            );
+            responses.write(AgentCommandResponse {
+                request_id: request.0.request_id,
+                result: AgentCommandResult::Error(failure.reason.clone()),
+            });
             canceled.write(AgentRequestCanceled(request.0.request_id));
             commands.entity(entity).try_despawn();
         }

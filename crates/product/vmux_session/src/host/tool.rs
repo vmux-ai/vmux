@@ -158,7 +158,8 @@ fn set_title(
         let command = ProcessAnchor::required(anchor, name.as_str())
             .map_err(|error| error.to_string())
             .and_then(|anchor| {
-                let title = vmux_session::AgentConversationTitle::from_prompt(&args.title)
+                let title = vmux_session::AgentConversationTitle::try_from(args.title.as_str())
+                    .ok()
                     .map(|title| title.0)
                     .ok_or("set_session_title.title is empty")?;
                 AgentRequest::try_from(AgentPayload(&AgentSetSessionTitle { anchor, title }))

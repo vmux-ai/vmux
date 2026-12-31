@@ -21,7 +21,7 @@ impl TryFrom<ConversationBeforeJob> for conversation::ReadResult {
 
     fn try_from(job: ConversationBeforeJob) -> Result<Self, Self::Error> {
         let OpenedFileMetadata(file, metadata) = OpenedFileMetadata::try_from(job.path.as_path())?;
-        let family = AgentFamily::of(job.source.kind.trim_start_matches("acp:"));
+        let family = AgentFamily::from(job.source.kind.trim_start_matches("acp:"));
         match SourceKind::try_from(&family).ok() {
             Some(SourceKind::Codex) => Self::try_from(conversation::FilePagination {
                 path: &job.path,
@@ -61,7 +61,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
     type Error = String;
 
     fn try_from(job: ConversationReadJob) -> Result<Self, Self::Error> {
-        let source = SourceKind::try_from(&AgentFamily::of(
+        let source = SourceKind::try_from(&AgentFamily::from(
             job.source.kind.strip_prefix("acp:").unwrap_or_default(),
         ))
         .map_err(|_| "unsupported history source")?;

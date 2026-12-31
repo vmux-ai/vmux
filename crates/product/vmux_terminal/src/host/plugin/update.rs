@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
@@ -132,21 +134,19 @@ fn resolve_pending_cwd(
     global_startup_dir: Query<&GlobalStartupDir>,
     active_space: FocusedSpace,
 ) {
-    let (ws, global) = (
-        space_workspaces.iter().next(),
-        global_startup_dir.iter().next(),
-    );
+    let ws = space_workspaces.iter().next();
+    let global = global_startup_dir.iter().next();
     for (entity, mut launch) in &mut pending {
         if !launch.cwd.is_empty() {
             continue;
         }
-        let tab_dir = tabs.startup_dir(entity);
         let space_id = space_hierarchy
             .id(entity)
-            .or_else(|| active_space.id().map(str::to_string))
-            .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
-        if let Ok(Some(cwd)) =
-            WorkspaceCwd::workspace_dir(ws, global, &space_id, tab_dir.as_deref())
+            .or_else(|| active_space.id().map(str::to_string));
+        let space_id = space_id.as_deref().unwrap_or(BOOTSTRAP_SPACE_ID);
+        if let Ok(cwd) =
+            WorkspaceCwd::try_from((ws, global, space_id, tabs.startup_dir(entity).as_deref()))
+            && let Some(cwd) = Option::<PathBuf>::from(cwd)
         {
             launch.cwd = cwd.to_string_lossy().into_owned();
         }

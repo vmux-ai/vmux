@@ -120,7 +120,19 @@ fn collect_native(
             .unwrap_or_else(|| subtitle.clone());
         let branch = info.map_or_else(String::new, |i| i.branch);
         let agent_name = agent
-            .map(|a| AgentFamily::of(&a.0).name(profile.map_or(a.0.as_str(), |p| p.name.as_str())))
+            .map(|a| {
+                let family = AgentFamily::from(a.0.as_str());
+                let fallback = profile.map_or(a.0.as_str(), |p| p.name.as_str());
+                Option::<&str>::from(&family)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        if !fallback.trim().is_empty() {
+                            fallback.to_string()
+                        } else {
+                            family.as_ref().to_string()
+                        }
+                    })
+            })
             .filter(|agent| !agent.is_empty())
             .unwrap_or_else(|| translate("sessions-title"));
         let cwd_str = cwd.0.to_string_lossy().into_owned();
@@ -189,10 +201,10 @@ fn collect_provider(
         let Some(session) = providers.record(entity) else {
             continue;
         };
-        let family = AgentFamily::of(&session.agent.0);
+        let family = AgentFamily::from(session.agent.0.as_str());
         if linked.iter().any(|(kind, sid)| {
             sid == session.id
-                && AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == family
+                && AgentFamily::from(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == family
         }) || tombstones.contains_family(&family, &session.id.0)
         {
             continue;
@@ -234,7 +246,18 @@ fn collect_provider(
                 subtitle,
                 age_seconds,
                 updated_at,
-                agent_name: family.name(session.agent_name.map_or("", Name::as_str)),
+                agent_name: {
+                    let fallback = session.agent_name.map_or("", Name::as_str);
+                    Option::<&str>::from(&family)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| {
+                            if !fallback.trim().is_empty() {
+                                fallback.to_string()
+                            } else {
+                                family.as_ref().to_string()
+                            }
+                        })
+                },
                 cross_runtime: true,
                 ..Default::default()
             },
@@ -299,7 +322,7 @@ fn apply_stages(
                 let effective = if source.0 == 0 { changed.0 } else { source.0 };
                 if kind == provider.kind
                     && id == provider.id
-                    && effective >= provider.source_updated_at()
+                    && effective >= crate::SourceUpdatedAt::from(&provider).0
                 {
                     stage = &current.0.0;
                     break;

@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
+    CommandOrigin,
 };
 use vmux_manifest::settings::{
     SettingsDocument, SettingsPatch, SettingsPatchApplied, SettingsRegistry, SettingsSaveRequest,
@@ -36,16 +37,18 @@ fn update_settings(
     let mut responses = Vec::new();
     let Some(registry) = registries.iter().next() else {
         for request in requests.read() {
-            responses.push(request.reply.response(AgentCommandResult::Error(
-                "settings registry unavailable".to_string(),
+            responses.push(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error("settings registry unavailable".to_string()),
             )));
         }
         return (false, responses);
     };
     let Some(mut document) = documents.iter_mut().next() else {
         for request in requests.read() {
-            responses.push(request.reply.response(AgentCommandResult::Error(
-                "settings unavailable".to_string(),
+            responses.push(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error("settings unavailable".to_string()),
             )));
         }
         return (false, responses);
@@ -53,8 +56,9 @@ fn update_settings(
     for request in requests.read() {
         let path = request.payload.path.trim();
         if path.is_empty() {
-            responses.push(request.reply.response(AgentCommandResult::Error(
-                "update_settings.path is empty".to_string(),
+            responses.push(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error("update_settings.path is empty".to_string()),
             )));
             continue;
         }
@@ -63,7 +67,7 @@ fn update_settings(
                 let patch = SettingsPatch {
                     path: path.to_string(),
                     value,
-                    from_agent: request.origin.is_agent(),
+                    from_agent: matches!(request.origin, CommandOrigin::Agent { .. }),
                 };
                 match SettingsPatchApplied::try_from((registry, &mut *document, patch)) {
                     Ok(SettingsPatchApplied) => {
@@ -77,7 +81,7 @@ fn update_settings(
                 AgentCommandResult::Error(format!("update_settings: invalid JSON value: {error}"))
             }
         };
-        responses.push(request.reply.response(result));
+        responses.push(AgentCommandResponse::from((request.reply, result)));
     }
     (should_save, responses)
 }

@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
-use vmux_contract::agent::AgentReply;
+use vmux_contract::agent::{AgentCommandResponse, AgentReply};
 use vmux_ecs::{
     EntityTarget, LastActivatedAt, PageMetadata, PageOpenId, PageOpenRequest, PageOpenTarget,
 };
@@ -138,10 +138,14 @@ impl Command for FinishOpen {
             }
         }
         if let Some(id) = self.request_id {
-            let reply = AgentReply::new(AgentRequestId(id));
+            let reply = AgentReply {
+                request_id: AgentRequestId(id),
+            };
             world.write_message(match self.error {
-                Some(message) => reply.response(AgentCommandResult::Error(message.into())),
-                None => reply.ok(),
+                Some(message) => {
+                    AgentCommandResponse::from((reply, AgentCommandResult::Error(message.into())))
+                }
+                None => AgentCommandResponse::from(reply),
             });
         }
         if let Ok(entity) = world.get_entity_mut(self.operation) {

@@ -101,7 +101,7 @@ fn activate_started(
                     .entity(session)
                     .insert(vmux_session::BackgroundWorkflow);
             }
-            if let Some(title) = AgentConversationTitle::from_prompt(&request.prompt) {
+            if let Ok(title) = AgentConversationTitle::try_from(request.prompt.as_str()) {
                 commands
                     .entity(session)
                     .insert((title, vmux_session::TitlePending));
@@ -358,13 +358,13 @@ fn submit_from_command_bar(
                     .or_else(|| workspace.project_root.as_deref().map(Into::into))
                     .unwrap_or_default()
             };
-            commands.write_message(StartRequest::from_prompt(
-                prompt,
+            commands.write_message(StartRequest::from((
+                prompt.to_string(),
                 cwd,
                 agent,
                 PageOpenTarget::Stack(stack),
                 attachments.clone(),
-            ));
+            )));
             created = true;
         }
         if inline_stack == Some(stack)

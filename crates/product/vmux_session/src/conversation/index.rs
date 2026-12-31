@@ -103,7 +103,7 @@ impl SessionHistory<'_, '_> {
             let Some(session) = index.event_owners.get(&entity).copied() else {
                 continue;
             };
-            let source = ProviderSessionKey::from_components(kind, provider);
+            let source = ProviderSessionKey::from((kind, provider));
             index
                 .native_entities
                 .entry((session, source.clone(), *alias, name.as_str().to_string()))
@@ -128,9 +128,7 @@ impl SessionHistory<'_, '_> {
                 continue;
             };
             let source = match (kind, provider) {
-                (Some(kind), Some(provider)) => {
-                    Some(ProviderSessionKey::from_components(kind, provider))
-                }
+                (Some(kind), Some(provider)) => Some(ProviderSessionKey::from((kind, provider))),
                 _ => None,
             };
             index

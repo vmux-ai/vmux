@@ -204,7 +204,7 @@ fn prepare_workspaces(
                         .id(task.stack)
                         .or_else(|| active_space.id().map(str::to_string))?;
                     Some(
-                        WorkspaceCwd::startup_dir(ws, global, &id)?
+                        Option::<PathBuf>::from(WorkspaceCwd::from((ws, global, id.as_str())))?
                             .to_string_lossy()
                             .into_owned(),
                     )
@@ -360,7 +360,13 @@ fn select_session_cwd(
                     let startup = hierarchy
                         .id(task.stack)
                         .or_else(|| active_space.id().map(str::to_string))
-                        .and_then(|space_id| WorkspaceCwd::startup_dir(ws, global, &space_id));
+                        .and_then(|space_id| {
+                            Option::<PathBuf>::from(WorkspaceCwd::from((
+                                ws,
+                                global,
+                                space_id.as_str(),
+                            )))
+                        });
                     match startup {
                         Some(path) => Ok(path),
                         None => projects

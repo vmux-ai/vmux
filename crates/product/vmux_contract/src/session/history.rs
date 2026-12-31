@@ -38,12 +38,9 @@ pub struct Window {
     pub before: Option<Boundary>,
 }
 
-impl Window {
-    pub fn observe(
-        previous: Option<Self>,
-        generation: u64,
-        before: Option<Boundary>,
-        page: Option<Page>,
+impl From<(Option<Self>, u64, Option<Boundary>, Option<Page>)> for Window {
+    fn from(
+        (previous, generation, before, page): (Option<Self>, u64, Option<Boundary>, Option<Page>),
     ) -> Self {
         if let Some(mut previous) = previous
             && previous.generation == generation
@@ -192,7 +189,10 @@ impl Versions<'_, '_> {
         let (sid, kind, provider) = self.sessions.get(session).ok()?;
         Some(Read {
             session: sid.clone(),
-            source: ProviderSessionKey::new(kind.clone(), provider.clone()),
+            source: ProviderSessionKey {
+                kind: kind.clone(),
+                id: provider.clone(),
+            },
             fingerprint: self.fingerprint(session),
             failed,
         })

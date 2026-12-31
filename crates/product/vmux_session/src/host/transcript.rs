@@ -309,7 +309,7 @@ impl From<ChatProjectionInput<'_>> for ChatProjection {
             messages: &messages,
             limit,
         });
-        let user = user_profile.cloned().unwrap_or_else(Profile::user);
+        let user = user_profile.cloned().unwrap_or_default();
         let mut snapshot = ChatSnapshot {
             status: state.as_ref().to_string(),
             error: match (state, run_error) {
@@ -317,11 +317,11 @@ impl From<ChatProjectionInput<'_>> for ChatProjection {
                 _ => String::new(),
             },
             approval: match (state, run_approval) {
-                (RunState::AwaitingApproval, Some(p)) => Some(PendingApproval::new(
+                (RunState::AwaitingApproval, Some(p)) => Some(PendingApproval::from((
                     p.call_id.clone(),
                     p.name.clone(),
                     &JsonValue::from(p.args.clone()),
-                )),
+                ))),
                 _ => None,
             },
             agent_id: agent_id.0.clone(),

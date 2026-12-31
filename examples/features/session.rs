@@ -166,12 +166,13 @@ fn SessionsPageView() -> Element {
 }
 
 fn seed_session(mut create: MessageWriter<CreateRequest>) {
-    create.write(CreateRequest::new(
-        "Decouple Feature Crates",
-        "Standalone vmux_session example",
-        PathBuf::from("/workspace/vmux"),
-        Some(AgentId("codex".into())),
-    ));
+    create.write(CreateRequest {
+        name: "Decouple Feature Crates".into(),
+        description: "Standalone vmux_session example".into(),
+        cwd: PathBuf::from("/workspace/vmux"),
+        agent: Some(AgentId("codex".into())),
+        ..Default::default()
+    });
 }
 
 // Ensures every newly spawned Session entity receives a PromptQueue component.
@@ -192,12 +193,13 @@ fn handle_create(
     if name.is_empty() {
         return;
     }
-    create.write(CreateRequest::new(
-        name,
-        "Interactive session",
-        PathBuf::from("/workspace/vmux"),
-        Some(AgentId("codex".into())),
-    ));
+    create.write(CreateRequest {
+        name: name.into(),
+        description: "Interactive session".into(),
+        cwd: PathBuf::from("/workspace/vmux"),
+        agent: Some(AgentId("codex".into())),
+        ..Default::default()
+    });
 }
 
 fn handle_stage(

@@ -99,7 +99,10 @@ fn info(
         for (session_id, agent_id, mut profile) in &mut sessions {
             if session_id.0 == event.sid && profile.name != name {
                 let icon = profile.icon.clone();
-                *profile = Profile::registry(name, &agent_id.0).with_icon(icon);
+                *profile = Profile {
+                    icon,
+                    ..Profile::from((name, agent_id.0.as_str()))
+                };
             }
         }
     }
@@ -129,10 +132,13 @@ fn workspace(
             if session_id.0 != event.sid {
                 continue;
             }
-            commands.queue(mutation::Request::local(
+            commands.queue(mutation::Request::from((
                 session_id.clone(),
-                mutation::Mutation::change_workspace(cwd.clone()),
-            ));
+                mutation::Mutation {
+                    cwd: Some(cwd.clone()),
+                    ..mutation::Mutation::from(mutation::MutationKind::ChangeWorkspace)
+                },
+            )));
             let Some(stack) = session_views
                 .iter()
                 .find(|(_, target)| Entity::from(**target) == session_entity)
@@ -344,17 +350,20 @@ fn session_title(
     mut commands: Commands,
 ) {
     for event in reader.read() {
-        let Some(title) = AgentConversationTitle::from_prompt(&event.title) else {
+        let Ok(title) = AgentConversationTitle::try_from(event.title.as_str()) else {
             continue;
         };
         for session_id in &sessions {
             if session_id.0 != event.sid {
                 continue;
             }
-            commands.queue(mutation::Request::local(
+            commands.queue(mutation::Request::from((
                 session_id.clone(),
-                mutation::Mutation::rename(title.0.clone()),
-            ));
+                mutation::Mutation {
+                    name: Some(title.0.clone()),
+                    ..mutation::Mutation::from(mutation::MutationKind::Rename)
+                },
+            )));
         }
     }
 }

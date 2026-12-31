@@ -183,25 +183,23 @@ impl CatalogSources<'_, '_> {
 
     pub(crate) fn view_snapshot(&self, retained: &HashSet<Entity>) -> CatalogSnapshot {
         let mut next = self.stages();
-        let linked = self
+        let linked: HashMap<_, _> = self
             .linked_sessions
             .iter()
-            .map(|(entity, kind, id)| (entity, ProviderSessionKey::from_components(kind, id)))
-            .collect::<HashMap<_, _>>();
+            .map(|(entity, kind, id)| (entity, ProviderSessionKey::from((kind, id))))
+            .collect();
         next.sessions = self.local_rows(&linked);
         next.sessions
             .extend(self.provider_rows(&next.stages, &linked, retained));
         let mut managed = HashSet::new();
         for row in &next.sessions {
             if row.managed && !row.provider_sid.is_empty() {
-                managed.insert((
-                    AgentFamily::of(row.provider_kind.trim_start_matches("acp:")),
-                    row.provider_sid.clone(),
-                ));
+                let f = AgentFamily::from(row.provider_kind.trim_start_matches("acp:"));
+                managed.insert((f, row.provider_sid.clone()));
             }
         }
         next.sessions.retain(|row| {
-            row.managed || !managed.contains(&(AgentFamily::of(&row.agent), row.sid.clone()))
+            row.managed || !managed.contains(&(AgentFamily::from(&*row.agent), row.sid.clone()))
         });
         next.sessions.sort_by_key(|r| Reverse(r.last_activated_at));
         next
@@ -217,12 +215,9 @@ impl CatalogSources<'_, '_> {
     }
 
     pub(crate) fn display_target(&self, id: &str, retained: Option<Entity>) -> Option<Entity> {
-        if let Some(target) = self.target(id)
-            && self.id(target).as_deref() == Some(id)
-        {
-            return Some(target);
-        }
-        retained.filter(|&target| self.id(target).as_deref() == Some(id))
+        self.target(id)
+            .filter(|&target| self.id(target).as_deref() == Some(id))
+            .or_else(|| retained.filter(|&target| self.id(target).as_deref() == Some(id)))
     }
 
     pub(crate) fn id(&self, entity: Entity) -> Option<String> {
@@ -282,14 +277,14 @@ impl CatalogSources<'_, '_> {
             let conversation = self.transcripts.read(entity, |transcript| {
                 ConversationPreview::from((conversation_title, transcript.messages.as_slice()))
             });
-            let agent_name = agent
-                .map(|agent| {
-                    let fallback = profile
-                        .map(|profile| profile.name.as_str())
-                        .unwrap_or(agent.0.as_str());
-                    AgentFamily::of(&agent.0).name(fallback)
-                })
-                .unwrap_or_default();
+            let agent_name = agent.map_or_else(String::new, |agent| {
+                let fallback = profile.map_or(agent.0.as_str(), |p| p.name.as_str());
+                let family = AgentFamily::from(agent.0.as_str());
+                Option::<&str>::from(&family)
+                    .or_else(|| (!fallback.trim().is_empty()).then_some(fallback))
+                    .unwrap_or(family.as_ref())
+                    .to_string()
+            });
             let archived_at = linked_sessions
                 .get(&entity)
                 .and_then(|key| PendingArchiveAt::from((&self.pending_archives, key)).0)
@@ -341,32 +336,26 @@ impl CatalogSources<'_, '_> {
             .unwrap_or_default();
         let mut linked_families = HashSet::new();
         for key in linked_sessions.values() {
-            let family = AgentFamily::of(key.kind.0.strip_prefix("acp:").unwrap_or(&key.kind.0));
-            linked_families.insert((family, key.id.0.clone()));
+            let raw = key.kind.0.strip_prefix("acp:").unwrap_or(&key.kind.0);
+            linked_families.insert((AgentFamily::from(raw), key.id.0.clone()));
         }
-        let provider_stages = self
+        let provider_stages: HashMap<_, _> = self
             .provider_stages
             .iter()
-            .map(|(kind, id, stage, changed_at, source_updated_at)| {
+            .map(|(kind, id, stage, changed_at, updated)| {
                 (
-                    ProviderSessionKey::from_components(kind, id),
-                    (stage.0.0.clone(), changed_at.0, source_updated_at.0),
+                    (kind, id).into(),
+                    (stage.0.0.clone(), changed_at.0, updated.0),
                 )
             })
-            .collect::<HashMap<_, _>>();
-        let provider_archives = self
+            .collect();
+        let provider_archives: HashMap<_, _> = self
             .provider_archives
             .iter()
-            .map(|(kind, id, source_updated_at, archived_at)| {
-                (
-                    ProviderSessionKey::from_components(kind, id),
-                    (
-                        source_updated_at.0,
-                        archived_at.map(|archived_at| archived_at.0),
-                    ),
-                )
+            .map(|(kind, id, updated, archived)| {
+                ((kind, id).into(), (updated.0, archived.map(|a| a.0)))
             })
-            .collect::<HashMap<_, _>>();
+            .collect();
         let mut rows = Vec::new();
         let mut selected = self.providers.selected();
         let mut previews = HashSet::new();
@@ -414,14 +403,14 @@ impl CatalogSources<'_, '_> {
                 Some(_) => ArchiveState::Archived(at.0),
                 None => ArchiveState::Active(at.0),
             });
-        let key = ProviderSessionKey::new(session.kind.clone(), session.id.clone());
-        let family = AgentFamily::of(&session.agent.0);
+        let key = ProviderSessionKey::from((session.kind, session.id));
+        let family = AgentFamily::from(session.agent.0.as_str());
         if self.tombstones.contains_family(&family, &session.id.0)
             || linked_families.contains(&(family, session.id.0.clone()))
         {
             return None;
         }
-        let provider_updated_at = session.source_updated_at();
+        let provider_updated_at = crate::SourceUpdatedAt::from(&session).0;
         let stage_override = provider_stages.get(&key).filter(|(_, changed, updated)| {
             let effective = if *updated == 0 { *changed } else { *updated };
             effective >= provider_updated_at
@@ -466,8 +455,16 @@ impl CatalogSources<'_, '_> {
             stage_changed_at,
             archived_at,
             agent: session.agent.0.clone(),
-            agent_name: AgentFamily::of(&session.agent.0)
-                .name(session.agent_name.map_or("", Name::as_str)),
+            agent_name: {
+                let (fam, fb) = (
+                    AgentFamily::from(&*session.agent.0),
+                    session.agent_name.map_or("", Name::as_str),
+                );
+                Option::<&str>::from(&fam)
+                    .or((!fb.trim().is_empty()).then_some(fb))
+                    .unwrap_or(fam.as_ref())
+                    .into()
+            },
             runtime: "inactive".to_string(),
             conversation_title: session.conversation_title.0.clone(),
             last_prompt: session.last_prompt.0.clone(),

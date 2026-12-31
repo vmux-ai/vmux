@@ -25,13 +25,13 @@ impl PlanFixture {
         let mut app = App::new();
         app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, DomainPlugin));
         let session_id = SessionId("session-plan-1".to_string());
-        app.world_mut().write_message(CreateRequest::with_id(
-            session_id.clone(),
-            "Plan Test",
-            "",
-            PathBuf::from("/tmp/work"),
-            Some(AgentId("codex".to_string())),
-        ));
+        app.world_mut().write_message(CreateRequest {
+            id: session_id.clone(),
+            name: "Plan Test".into(),
+            cwd: PathBuf::from("/tmp/work"),
+            agent: Some(AgentId("codex".to_string())),
+            ..Default::default()
+        });
         app.update();
         Self { app, session_id }
     }

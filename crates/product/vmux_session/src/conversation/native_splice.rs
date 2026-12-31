@@ -65,9 +65,7 @@ impl EventMaterializer<'_, '_> {
             index.replay_aliases.remove(&key);
             for (alias, parent, record, kind, provider) in &self.replay_records {
                 let source = match (kind, provider) {
-                    (Some(kind), Some(provider)) => {
-                        Some(ProviderSessionKey::from_components(kind, provider))
-                    }
+                    (Some(k), Some(p)) => Some(ProviderSessionKey::from((k, p))),
                     (None, None) => None,
                     _ => continue,
                 };

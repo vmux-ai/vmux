@@ -296,7 +296,7 @@ fn runtime_cleanup_removes_every_transient_component() {
             },
             AgentSessionRoot,
             team::Agent { sid: "sid".into() },
-            team::Profile::registry("Codex", "codex"),
+            team::Profile::from(("Codex", "codex")),
         ))
         .id();
 

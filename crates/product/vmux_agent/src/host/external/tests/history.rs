@@ -47,10 +47,10 @@ fn matching_conversations_requires_the_same_family_even_with_equal_provider_ids(
         ))
         .id();
     app.world_mut().write_message(ProviderConversationChanged {
-        session: ProviderSessionKey::new(
-            ProviderKind("acp:codex".into()),
-            ProviderSessionId("same".into()),
-        ),
+        session: ProviderSessionKey {
+            kind: ProviderKind("acp:codex".into()),
+            id: ProviderSessionId("same".into()),
+        },
         updated_at: 1,
     });
     app.update();
@@ -141,10 +141,10 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
     let mut file = OpenOptions::new().append(true).open(&path).unwrap();
     let (sender, receiver) = ChannelSender::unbounded();
     let mut watch = ConversationWatch::from(sender);
-    let key = ProviderSessionKey::new(
-        ProviderKind("acp:codex".into()),
-        ProviderSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
-    );
+    let key = ProviderSessionKey {
+        kind: ProviderKind("acp:codex".into()),
+        id: ProviderSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
+    };
     let paths: HashSet<_> = [ConversationTarget {
         session: key.clone(),
         path: path.clone(),
@@ -243,10 +243,10 @@ impl PagingFixture {
                 CreatedAt(0),
                 RunState::Idle,
                 ConversationFile(file.clone()),
-                ConversationSourceScope(ProviderSessionKey::new(
-                    ProviderKind("acp:claude".into()),
-                    ProviderSessionId("history".into()),
-                )),
+                ConversationSourceScope(ProviderSessionKey {
+                    kind: ProviderKind("acp:claude".into()),
+                    id: ProviderSessionId("history".into()),
+                }),
             ))
             .id();
         let stack = app

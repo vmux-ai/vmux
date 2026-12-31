@@ -221,8 +221,9 @@ fn sync_rows(
                 })
                 .unwrap_or_default() as u32;
             let offline_only = row.offline_mode.is_some_and(|mode| mode.0)
-                || SpaceKey(row.id.0.clone())
-                    .find_in(configured_spaces)
+                || SpaceKey::try_from((&SpaceKey(row.id.0.clone()), configured_spaces))
+                    .ok()
+                    .and_then(|key| configured_spaces.get(&key.0))
                     .is_some_and(|overrides| overrides.offline_only);
             if let Some((existing_order, existing_row)) = rows
                 .iter_mut()
@@ -395,10 +396,10 @@ fn project_activate(
     };
     let inner = config.bypass_change_detection();
     let path = trigger.event().payload.path.trim();
-    let Some(key) = SpaceKey(space_id.0.clone()).find_key(&inner.spaces) else {
+    let Ok(key) = SpaceKey::try_from((&SpaceKey(space_id.0.clone()), &inner.spaces)) else {
         return;
     };
-    let Some(overrides) = inner.spaces.get_mut(&key) else {
+    let Some(overrides) = inner.spaces.get_mut(&key.0) else {
         return;
     };
     let Some(in_use) = overrides
@@ -438,9 +439,9 @@ fn project_forget(
     };
     let inner = config.bypass_change_detection();
     let target = trigger.event().payload.path.trim();
-    let changed = SpaceKey(space_id.0.clone())
-        .find_key(&inner.spaces)
-        .and_then(|key| inner.spaces.get_mut(&key))
+    let changed = SpaceKey::try_from((&SpaceKey(space_id.0.clone()), &inner.spaces))
+        .ok()
+        .and_then(|key| inner.spaces.get_mut(&key.0))
         .is_some_and(|overrides| {
             let Some(at) = overrides
                 .projects

@@ -44,8 +44,8 @@ impl AsRef<str> for AgentId {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AgentFamily(String);
 
-impl AgentFamily {
-    pub fn of(agent: &str) -> Self {
+impl From<&str> for AgentFamily {
+    fn from(agent: &str) -> Self {
         let normalized = agent.to_ascii_lowercase();
         if normalized.contains("codex") {
             return Self("codex".to_string());
@@ -58,14 +58,21 @@ impl AgentFamily {
         }
         Self(normalized)
     }
+}
 
-    pub fn name(&self, fallback: &str) -> String {
-        match self.0.as_str() {
-            "codex" => "Codex".to_string(),
-            "claude" => "Claude".to_string(),
-            "vibe" => "Mistral Vibe".to_string(),
-            _ if !fallback.trim().is_empty() => fallback.to_string(),
-            _ => self.0.clone(),
+impl AsRef<str> for AgentFamily {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&AgentFamily> for Option<&'static str> {
+    fn from(family: &AgentFamily) -> Self {
+        match family.0.as_str() {
+            "codex" => Some("Codex"),
+            "claude" => Some("Claude"),
+            "vibe" => Some("Mistral Vibe"),
+            _ => None,
         }
     }
 }
@@ -210,17 +217,12 @@ pub struct ProviderSessionKey {
     pub id: ProviderSessionId,
 }
 
-impl ProviderSessionKey {
-    pub fn new(kind: ProviderKind, id: ProviderSessionId) -> Self {
-        Self { kind, id }
-    }
-
-    pub fn from_components(kind: &ProviderKind, id: &ProviderSessionId) -> Self {
-        Self::new(kind.clone(), id.clone())
-    }
-
-    pub fn matches(&self, kind: &str, id: &str) -> bool {
-        self.kind.0 == kind && self.id.0 == id
+impl From<(&ProviderKind, &ProviderSessionId)> for ProviderSessionKey {
+    fn from((kind, id): (&ProviderKind, &ProviderSessionId)) -> Self {
+        Self {
+            kind: kind.clone(),
+            id: id.clone(),
+        }
     }
 }
 
@@ -243,73 +245,20 @@ pub struct CreateRequest {
     pub local: bool,
 }
 
-impl CreateRequest {
-    pub fn new(
-        name: impl Into<String>,
-        description: impl Into<String>,
-        cwd: PathBuf,
-        agent: Option<AgentId>,
-    ) -> Self {
-        Self::with_id(
-            SessionId(uuid::Uuid::new_v4().to_string()),
-            name,
-            description,
-            cwd,
-            agent,
-        )
-    }
-
-    pub fn with_id(
-        id: SessionId,
-        name: impl Into<String>,
-        description: impl Into<String>,
-        cwd: PathBuf,
-        agent: Option<AgentId>,
-    ) -> Self {
-        Self {
-            id,
-            operation: None,
-            operation_id: None,
-            name: name.into(),
-            description: description.into(),
-            cwd,
-            agent,
-            created_at: None,
-            activated_at: None,
-            local: true,
-        }
-    }
-
-    pub fn with_operation_id(mut self, operation_id: impl Into<String>) -> Self {
-        self.operation_id = Some(operation_id.into());
-        self
-    }
-
-    pub fn imported(
-        name: impl Into<String>,
-        description: impl Into<String>,
-        cwd: PathBuf,
-        agent: AgentId,
-        created_at: i64,
-        activated_at: i64,
-    ) -> Self {
+impl Default for CreateRequest {
+    fn default() -> Self {
         Self {
             id: SessionId(uuid::Uuid::new_v4().to_string()),
             operation: None,
             operation_id: None,
-            name: name.into(),
-            description: description.into(),
-            cwd,
-            agent: Some(agent),
-            created_at: Some(created_at),
-            activated_at: Some(activated_at),
-            local: false,
+            name: String::new(),
+            description: String::new(),
+            cwd: PathBuf::new(),
+            agent: None,
+            created_at: None,
+            activated_at: None,
+            local: true,
         }
-    }
-
-    pub fn leased(mut self, operation: Entity) -> Self {
-        self.operation = Some(operation);
-        self
     }
 }
 
@@ -434,7 +383,7 @@ impl ProviderSessionTombstones<'_, '_> {
     pub fn contains_family(&self, family: &AgentFamily, id: &str) -> bool {
         self.tombstones.iter().any(|(_, kind, tid)| {
             tid.0 == id
-                && AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == *family
+                && AgentFamily::from(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == *family
         })
     }
 

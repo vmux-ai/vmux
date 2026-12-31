@@ -140,9 +140,10 @@ fn start_repository_scans(
         return;
     };
     for (entity, space_id, fact) in &spaces {
-        let Some(active) = SpaceKey(space_id.0.clone())
-            .find_in(&settings.spaces)
-            .and_then(|space| space.active_dir())
+        let Some(active) = SpaceKey::try_from((&SpaceKey(space_id.0.clone()), &settings.spaces))
+            .ok()
+            .and_then(|key| settings.spaces.get(&key.0))
+            .and_then(Option::<&str>::from)
         else {
             continue;
         };
@@ -281,7 +282,7 @@ fn remember(
                 };
                 match root {
                     Some(root) => SpaceProject::from((&root, dir)),
-                    None => SpaceProject::at(dir),
+                    None => SpaceProject::from(dir),
                 }
             }
         };
@@ -354,7 +355,7 @@ fn finish_repo_root_resolutions(
         {
             let project = match root {
                 Some(root) => SpaceProject::from((&root, &pending.dir)),
-                None => SpaceProject::at(&pending.dir),
+                None => SpaceProject::from(pending.dir.as_str()),
             };
             let record = SpaceProjectRecord { space_id, project };
             if Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(record)(

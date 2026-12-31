@@ -105,7 +105,7 @@ fn plan_activation(
     let mut conversation_paths = HashSet::new();
     for (entity, kind, sid, file, state, watched) in &sessions {
         if !manager && let Some(agent) = kind.0.strip_prefix("acp:") {
-            let family = AgentFamily::of(agent);
+            let family = AgentFamily::from(agent);
             if viewed.contains(&entity) && family == codex_family {
                 watch_codex_activity = true;
             }
@@ -123,8 +123,13 @@ fn plan_activation(
                 .map(|watched| watched.0.clone())
                 .unwrap_or_else(|| vec![file.0.clone()]);
             for path in paths {
-                conversation_paths
-                    .insert((ProviderSessionKey::new(kind.clone(), sid.clone()), path));
+                conversation_paths.insert((
+                    ProviderSessionKey {
+                        kind: kind.clone(),
+                        id: sid.clone(),
+                    },
+                    path,
+                ));
             }
         }
     }
@@ -431,7 +436,7 @@ fn watch(
         let mut refreshed = false;
         for (id, agent, mut updated_at) in &mut entries {
             if id.0 == activity.sid
-                && AgentFamily::of(&agent.0) == AgentFamily::from(SourceKind::Codex)
+                && AgentFamily::from(agent.0.as_str()) == AgentFamily::from(SourceKind::Codex)
             {
                 let next = updated_at.0.max(activity.updated_at.0);
                 if updated_at.0 != next {

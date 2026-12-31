@@ -147,11 +147,11 @@ fn attach(
         FilterQuery::default(),
         ManagerFilters,
         ManagerDisplayMode::default(),
-        crate::provider::NativeContext::capture(
+        crate::provider::NativeContext::from((
             current.as_ref().map(|profile| profile.entity),
             current.as_ref().map(|profile| &profile.profile.0),
             current.as_ref().map(|profile| &profile.directories.0),
-        ),
+        )),
         UiState::<ManagerUiState>::default(),
     ));
     if let Some(current) = current {
@@ -191,10 +191,33 @@ impl From<CatalogGroups<'_>> for Vec<StageGroup> {
             })
             .collect::<Vec<_>>();
         for session in input.sessions {
-            if !SessionSummaryProjection::matches(session, input.search) {
+            let query = input.search;
+            let matched = query.is_empty()
+                || session.name.to_ascii_lowercase().contains(query)
+                || session.description.to_ascii_lowercase().contains(query)
+                || session.cwd.to_ascii_lowercase().contains(query)
+                || session.agent.to_ascii_lowercase().contains(query)
+                || session.agent_name.to_ascii_lowercase().contains(query)
+                || session
+                    .conversation_title
+                    .to_ascii_lowercase()
+                    .contains(query)
+                || session.last_prompt.to_ascii_lowercase().contains(query)
+                || session.last_message.to_ascii_lowercase().contains(query);
+            if !matched {
                 continue;
             }
-            if SessionSummaryProjection::is_stale(session, input.stages, now) {
+            let terminal = input
+                .stages
+                .iter()
+                .find(|stage| stage.id == session.stage)
+                .is_some_and(|stage| stage.terminal);
+            let age = crate::SessionAge::from((session.last_activated_at, now));
+            let active = matches!(
+                session.runtime.as_str(),
+                "streaming" | "awaiting" | "installing" | "errored"
+            );
+            if !terminal && !active && age.0 >= SessionSummaryProjection::STALE_AFTER {
                 let stale_index = match groups.iter().position(|group| group.stage.id == "stale") {
                     Some(index) => index,
                     None => {
@@ -259,7 +282,21 @@ impl From<ArchivedGroups<'_>> for Vec<StageGroup> {
             sessions: input
                 .sessions
                 .iter()
-                .filter(|session| SessionSummaryProjection::matches(session, input.search))
+                .filter(|session| {
+                    let query = input.search;
+                    query.is_empty()
+                        || session.name.to_ascii_lowercase().contains(query)
+                        || session.description.to_ascii_lowercase().contains(query)
+                        || session.cwd.to_ascii_lowercase().contains(query)
+                        || session.agent.to_ascii_lowercase().contains(query)
+                        || session.agent_name.to_ascii_lowercase().contains(query)
+                        || session
+                            .conversation_title
+                            .to_ascii_lowercase()
+                            .contains(query)
+                        || session.last_prompt.to_ascii_lowercase().contains(query)
+                        || session.last_message.to_ascii_lowercase().contains(query)
+                })
                 .cloned()
                 .collect(),
         }]

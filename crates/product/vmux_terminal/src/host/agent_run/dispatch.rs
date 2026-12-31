@@ -207,7 +207,7 @@ fn prepare_run(
         commands.entity(operation).despawn();
         return;
     };
-    let reply = AgentReply::new(request.request_id);
+    let reply = AgentReply::from(request.request_id);
     let error = 'check: {
         if let Some(reason) = blocked {
             break 'check reason.0.clone();
@@ -260,7 +260,7 @@ fn prepare_run(
             });
             commands.trigger(DispatchExplicitRun { operation });
         } else {
-            let focus = request.origin.allows_focus(run.focus);
+            let focus = run.focus && matches!(request.origin, CommandOrigin::User);
             commands
                 .entity(operation)
                 .insert(ImplicitRun { run, reply, focus });
@@ -268,7 +268,7 @@ fn prepare_run(
         }
         return;
     };
-    responses.write(reply.response(AgentCommandResult::Error(error)));
+    responses.write((reply, AgentCommandResult::Error(error)).into());
     commands.entity(operation).despawn();
 }
 
@@ -336,7 +336,7 @@ fn send_explicit_run(
         )));
         AgentCommandResult::Text(process_id.to_string())
     };
-    responses.write(explicit.reply.response(result));
+    responses.write(AgentCommandResponse::from((explicit.reply, result)));
     commands.entity(operation).despawn();
 }
 
@@ -391,7 +391,9 @@ fn resolve_implicit_run(
             }
         }
         let cwd =
-            match WorkspaceCwd::resolve(tabs.startup_dir(pane).as_deref(), agent_cwd.as_deref()) {
+            match WorkspaceCwd::try_from((tabs.startup_dir(pane).as_deref(), agent_cwd.as_deref()))
+                .and_then(PathBuf::try_from)
+            {
                 Ok(cwd) => cwd,
                 Err(error) => break 'resolve error.to_string(),
             };
@@ -410,7 +412,7 @@ fn resolve_implicit_run(
         commands.trigger(TryAppendRun { operation });
         return;
     };
-    responses.write(reply.response(AgentCommandResult::Error(error)));
+    responses.write((reply, AgentCommandResult::Error(error)).into());
     commands.entity(operation).despawn();
 }
 
@@ -481,9 +483,8 @@ fn try_reuse_run(
         return;
     };
     let Ok(mut region) = regions.get_mut(ready.owner) else {
-        responses.write(ready.reply.response(AgentCommandResult::Error(
-            "agent terminal placement owner is unavailable".into(),
-        )));
+        let err = AgentCommandResult::Error("agent terminal placement owner is unavailable".into());
+        responses.write((ready.reply, err).into());
         commands.entity(operation).despawn();
         return;
     };
@@ -510,7 +511,7 @@ fn try_reuse_run(
                     candidate.pid
                 )),
             };
-            responses.write(ready.reply.response(result));
+            responses.write(AgentCommandResponse::from((ready.reply, result)));
             commands.entity(operation).despawn();
             return;
         }

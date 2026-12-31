@@ -265,11 +265,16 @@ fn connect(
             return;
         }
     };
-    let request = StartRequest::for_setup(
-        cwd,
-        crate::AgentId(agent_id.clone()),
-        PageOpenTarget::Stack(parent.parent()),
-    );
+    let request = StartRequest {
+        create: crate::CreateRequest {
+            cwd,
+            agent: Some(crate::AgentId(agent_id.clone())),
+            ..Default::default()
+        },
+        target: PageOpenTarget::Stack(parent.parent()),
+        setup: true,
+        ..Default::default()
+    };
     draft.session_id.clone_from(&request.create.id.0);
     draft.starting = true;
     commands.write_message(request);

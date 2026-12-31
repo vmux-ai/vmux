@@ -299,8 +299,9 @@ fn rename_from_agent(
     let mut outcomes = Vec::new();
     for request in requests.read() {
         let Some(active) = active else {
-            outcomes.push(Err(request.reply.response(AgentCommandResult::Error(
-                "Active profile is unavailable".into(),
+            outcomes.push(Err(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error("Active profile is unavailable".into()),
             ))));
             continue;
         };
@@ -317,8 +318,9 @@ fn rename_from_agent(
             })
         });
         let Some((root, profile_id)) = resolved else {
-            outcomes.push(Err(request.reply.response(AgentCommandResult::Error(
-                "Profiles are unavailable".into(),
+            outcomes.push(Err(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error("Profiles are unavailable".into()),
             ))));
             continue;
         };
@@ -424,7 +426,7 @@ fn complete_agent(
                     AgentCommandResult::Error(format!("Profile update failed: {error:?}"))
                 }
             };
-            outcomes.push((entity, pending.reply.response(result)));
+            outcomes.push((entity, AgentCommandResponse::from((pending.reply, result))));
         }
     }
     outcomes

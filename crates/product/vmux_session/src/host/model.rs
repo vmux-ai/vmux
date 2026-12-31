@@ -149,9 +149,9 @@ mod tests {
             .add_observer(publish_state);
         let webview = app.world_mut().spawn_empty().id();
 
-        app.world_mut().trigger(ChatModelStateChanged::new(
+        app.world_mut().trigger(ChatModelStateChanged {
             webview,
-            ModelState {
+            state: ModelState {
                 models: vec![crate::event::ModelOptionEntry {
                     id: "model".to_string(),
                     name: "Model".to_string(),
@@ -159,7 +159,7 @@ mod tests {
                 }],
                 ..ModelState::default()
             },
-        ));
+        });
         app.world_mut().flush();
 
         let published = &app.world().resource::<Published>().0;

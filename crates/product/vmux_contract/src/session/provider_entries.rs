@@ -92,7 +92,9 @@ impl Entries<'_, '_> {
 
     pub fn allows_fallback(&self, family: &AgentFamily) -> bool {
         !self.sources.iter().any(|(a, o, c, _)| {
-            *o == Origin::Acp && AgentFamily::of(&a.0) == *family && *c != Capability::Unsupported
+            *o == Origin::Acp
+                && AgentFamily::from(a.0.as_str()) == *family
+                && *c != Capability::Unsupported
         })
     }
 
@@ -153,7 +155,7 @@ impl Entries<'_, '_> {
         let mut selected = HashMap::<(AgentFamily, String), (i64, Entity)>::new();
         for r in &self.records {
             if let Ok((_, origin, ..)) = self.sources.get(r.1.parent()) {
-                let family = AgentFamily::of(&r.4.0);
+                let family = AgentFamily::from(r.4.0.as_str());
                 if *origin != Origin::Native || self.allows_fallback(&family) {
                     let val = (r.9.0, r.0);
                     selected
@@ -176,7 +178,7 @@ impl Entries<'_, '_> {
         cwd: &str,
         created_at: i64,
     ) -> Option<Record<'_>> {
-        let fam = AgentFamily::of(agent);
+        let fam = AgentFamily::from(agent);
         Option::from(ProviderAssociation(
             self, fam, resume, name, cwd, created_at,
         ))
@@ -189,12 +191,12 @@ impl<'a> From<EntrySelection<'a, '_, '_, '_>> for Option<Record<'a>> {
     fn from(EntrySelection(entries, kind, sid): EntrySelection<'a, '_, '_, '_>) -> Self {
         let family = entries
             .get(kind, sid)
-            .map(|r| AgentFamily::of(&r.agent.0))
-            .or_else(|| kind.strip_prefix("acp:").map(AgentFamily::of))?;
+            .map(|r| AgentFamily::from(r.agent.0.as_str()))
+            .or_else(|| kind.strip_prefix("acp:").map(AgentFamily::from))?;
         let fallback = entries.allows_fallback(&family);
         let mut best = None;
         for (entity, parent, entry_kind, id, agent, _, _, _, _, updated, ..) in &entries.records {
-            if id.0 != sid || AgentFamily::of(&agent.0) != family {
+            if id.0 != sid || AgentFamily::from(agent.0.as_str()) != family {
                 continue;
             }
             let Ok((_, origin, ..)) = entries.sources.get(parent.parent()) else {
@@ -238,7 +240,7 @@ impl<'a> From<ProviderAssociation<'a, '_, '_, '_>> for Option<Record<'a>> {
         let mut direct = None;
         let mut priority = None;
         for (entity, parent, _, id, entry_agent, _, _, _, _, updated, ..) in &entries.records {
-            if id.0 != resume || AgentFamily::of(&entry_agent.0) != family {
+            if id.0 != resume || AgentFamily::from(entry_agent.0.as_str()) != family {
                 continue;
             }
             let Ok((_, origin, ..)) = entries.sources.get(parent.parent()) else {
@@ -259,7 +261,7 @@ impl<'a> From<ProviderAssociation<'a, '_, '_, '_>> for Option<Record<'a>> {
             let Ok((_, origin, ..)) = entries.sources.get(row.1.parent()) else {
                 continue;
             };
-            if *origin != Origin::Native || AgentFamily::of(&row.4.0) != family {
+            if *origin != Origin::Native || AgentFamily::from(row.4.0.as_str()) != family {
                 continue;
             }
             if row.3.0 == resume {

@@ -85,8 +85,13 @@ fn spawn_startup_tab(
     let startup_dir = StartupDir::try_from((spaces, global_dir, &event.space_id, None))
         .ok()
         .map(|dir| dir.path);
-    let url =
-        SpaceKey(event.space_id.clone()).resolve_startup_url(spaces, global_url_str, startup_page);
+    let url = GlobalStartupUrl::from((
+        &SpaceKey(event.space_id.clone()),
+        spaces,
+        global_url_str,
+        startup_page,
+    ))
+    .0;
     let content = if url.is_empty() {
         TabLayoutSpawnContent::default()
     } else {

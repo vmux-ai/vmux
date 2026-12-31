@@ -126,7 +126,7 @@ mod tests {
             ("attempt".into(), JsonValue::Number("invalid".into())),
         ]);
 
-        let approval = PendingApproval::new("call-1".into(), "read_file".into(), &args);
+        let approval = PendingApproval::from(("call-1".into(), "read_file".into(), &args));
 
         assert_eq!(
             approval.details,

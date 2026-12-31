@@ -188,12 +188,12 @@ fn configured(
     let mut families = HashSet::new();
     for agent in &agents {
         present.insert(agent.id.clone());
-        families.insert(AgentFamily::of(&agent.id));
+        families.insert(AgentFamily::from(agent.id.as_str()));
     }
     for config in &settings.acp {
         if config.command.trim().is_empty()
             || present.contains(&config.id)
-            || families.contains(&AgentFamily::of(&config.id))
+            || families.contains(&AgentFamily::from(config.id.as_str()))
         {
             continue;
         }

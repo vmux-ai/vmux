@@ -49,11 +49,11 @@ fn stage(
     mut commands: Commands,
 ) {
     let current = profiles.single().ok();
-    let active_context = crate::provider::NativeContext::capture(
+    let active_context = crate::provider::NativeContext::from((
         current.as_ref().map(|profile| profile.entity),
         current.as_ref().map(|profile| &profile.profile.0),
         current.as_ref().map(|profile| &profile.directories.0),
-    );
+    ));
     let mut ordered = operations.iter().collect::<Vec<_>>();
     ordered.sort_by_key(|(entity, _, _, _, _, _, _, order, ..)| (order.0, *entity));
     for (
@@ -105,10 +105,13 @@ fn stage(
                     .remove::<OperationRetained>();
                 continue;
             }
-            let mut request = crate::mutation::Request::local(
+            let mut request = crate::mutation::Request::from((
                 id.clone(),
-                crate::mutation::Mutation::change_stage(operation.stage.clone()),
-            );
+                crate::mutation::Mutation {
+                    stage: Some(operation.stage.clone()),
+                    ..crate::mutation::Mutation::from(crate::mutation::MutationKind::ChangeStage)
+                },
+            ));
             request.operation.clone_from(&uuid.0);
             commands.write_message(request);
         } else if let (Some(source), Some(kind), Some(id)) = (source, kind, provider_id) {
@@ -161,11 +164,11 @@ fn archive(
     mut commands: Commands,
 ) {
     let current = profiles.single().ok();
-    let active_context = crate::provider::NativeContext::capture(
+    let active_context = crate::provider::NativeContext::from((
         current.as_ref().map(|profile| profile.entity),
         current.as_ref().map(|profile| &profile.profile.0),
         current.as_ref().map(|profile| &profile.directories.0),
-    );
+    ));
     let mut ordered = operations.iter().collect::<Vec<_>>();
     ordered.sort_by_key(|(entity, _, _, _, _, _, order, ..)| (order.0, *entity));
     for (
@@ -206,12 +209,13 @@ fn archive(
                     .insert((Dispatched, OperationState::Canceled));
                 continue;
             }
-            let mut request = crate::mutation::Request::local(
+            let mut request = crate::mutation::Request::from((
                 id.clone(),
-                crate::mutation::Mutation::archive(
-                    operation.archived.then_some(operation.accepted_at),
-                ),
-            );
+                crate::mutation::Mutation {
+                    archived_at: operation.archived.then_some(operation.accepted_at),
+                    ..crate::mutation::Mutation::from(crate::mutation::MutationKind::Archive)
+                },
+            ));
             request.operation.clone_from(&uuid.0);
             commands.write_message(request);
         } else if let (Some(source), Some(kind), Some(id)) = (source, kind, provider_id) {
@@ -263,11 +267,11 @@ fn cleanup(
     mut commands: Commands,
 ) {
     let current = profiles.single().ok();
-    let active_context = crate::provider::NativeContext::capture(
+    let active_context = crate::provider::NativeContext::from((
         current.as_ref().map(|profile| profile.entity),
         current.as_ref().map(|profile| &profile.profile.0),
         current.as_ref().map(|profile| &profile.directories.0),
-    );
+    ));
     for (entity, target, source, session, kind, id, profile, profile_id, context) in &operations {
         let target_ok = if let (Some(target), Some(session)) = (target, session) {
             sessions.get(target.entity()) == Ok(session)
@@ -299,7 +303,10 @@ fn cleanup(
         } else if let (Some(kind), Some(id)) = (kind, id) {
             crate::CleanupRequest {
                 sessions: Vec::new(),
-                providers: vec![ProviderSessionKey::new(kind.clone(), id.clone())],
+                providers: vec![ProviderSessionKey {
+                    kind: kind.clone(),
+                    id: id.clone(),
+                }],
             }
         } else {
             continue;
@@ -329,11 +336,11 @@ fn restore(
     mut commands: Commands,
 ) {
     let current = profiles.single().ok();
-    let active_context = crate::provider::NativeContext::capture(
+    let active_context = crate::provider::NativeContext::from((
         current.as_ref().map(|profile| profile.entity),
         current.as_ref().map(|profile| &profile.profile.0),
         current.as_ref().map(|profile| &profile.directories.0),
-    );
+    ));
     for (entity, target, kind, id, profile, profile_id, context) in &operations {
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
@@ -347,7 +354,10 @@ fn restore(
             continue;
         }
         commands.write_message(ProviderSessionRestoreRequest {
-            keys: vec![ProviderSessionKey::new(kind.clone(), id.clone())],
+            keys: vec![ProviderSessionKey {
+                kind: kind.clone(),
+                id: id.clone(),
+            }],
         });
         commands
             .entity(entity)

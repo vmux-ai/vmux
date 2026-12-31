@@ -156,7 +156,7 @@ fn list(
                 "Knowledge is unavailable in this vmux session.".to_string(),
             ),
         };
-        responses.push(request.reply.response(result));
+        responses.push(AgentCommandResponse::from((request.reply, result)));
     }
     responses
 }
@@ -235,7 +235,7 @@ fn outline(
                 "Knowledge is unavailable in this vmux session.".to_string(),
             ),
         };
-        responses.push(request.reply.response(result));
+        responses.push(AgentCommandResponse::from((request.reply, result)));
     }
     responses
 }
@@ -311,7 +311,7 @@ fn search(
                 "Knowledge is unavailable in this vmux session.".to_string(),
             ),
         };
-        responses.push(request.reply.response(result));
+        responses.push(AgentCommandResponse::from((request.reply, result)));
     }
     responses
 }
@@ -415,7 +415,7 @@ fn read(
                 "Knowledge is unavailable in this vmux session.".to_string(),
             ),
         };
-        responses.push(request.reply.response(result));
+        responses.push(AgentCommandResponse::from((request.reply, result)));
     }
     responses
 }
@@ -456,7 +456,7 @@ fn write(
                 Err(error) => AgentCommandResult::Error(error),
             },
         };
-        responses.push(request.reply.response(result));
+        responses.push(AgentCommandResponse::from((request.reply, result)));
     }
     responses
 }
@@ -501,7 +501,7 @@ fn patch(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        responses.push(request.reply.response(result));
+        responses.push(AgentCommandResponse::from((request.reply, result)));
     }
     responses
 }
@@ -556,7 +556,9 @@ mod tests {
 
         app.world_mut()
             .write_message(AgentRequestMessage::<AgentReadKnowledge> {
-                reply: AgentReply::new(AgentRequestId([1; 16])),
+                reply: AgentReply {
+                    request_id: AgentRequestId([1; 16]),
+                },
                 origin: CommandOrigin::User,
                 payload: AgentReadKnowledge {
                     anchor: None,
@@ -568,7 +570,9 @@ mod tests {
             });
         app.world_mut()
             .write_message(AgentRequestMessage::<AgentReadKnowledge> {
-                reply: AgentReply::new(AgentRequestId([2; 16])),
+                reply: AgentReply {
+                    request_id: AgentRequestId([2; 16]),
+                },
                 origin: CommandOrigin::User,
                 payload: AgentReadKnowledge {
                     anchor: None,

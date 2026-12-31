@@ -111,70 +111,51 @@ pub struct StartRequest {
     pub setup: bool,
 }
 
-impl StartRequest {
-    pub fn for_setup(cwd: PathBuf, agent: AgentId, target: PageOpenTarget) -> Self {
-        let mut request = Self::from_prompt(String::new(), cwd, agent, target, Vec::new());
-        request.setup = true;
-        request
-    }
-
-    pub fn from_prompt(
-        prompt: impl Into<String>,
-        cwd: PathBuf,
-        agent: AgentId,
-        target: PageOpenTarget,
-        attachments: Vec<AgentAttachment>,
-    ) -> Self {
-        let prompt = prompt.into();
-        let name = AgentConversationTitle::from_prompt(&prompt)
-            .map(|title| title.0)
-            .unwrap_or_default();
+impl Default for StartRequest {
+    fn default() -> Self {
         Self {
-            create: CreateRequest::new(name, String::new(), cwd, Some(agent)),
-            target,
-            prompt,
-            attachments,
-            background: false,
-            setup: false,
-        }
-    }
-
-    pub fn from_prompt_background(prompt: impl Into<String>, cwd: PathBuf, agent: AgentId) -> Self {
-        let prompt = prompt.into();
-        let name = AgentConversationTitle::from_prompt(&prompt)
-            .map(|title| title.0)
-            .unwrap_or_default();
-        Self {
-            create: CreateRequest::new(name, String::new(), cwd, Some(agent)),
+            create: CreateRequest::default(),
             target: PageOpenTarget::NewStack,
-            prompt,
+            prompt: String::new(),
             attachments: Vec::new(),
-            background: true,
+            background: false,
             setup: false,
         }
     }
+}
 
-    pub fn from_prompt_with_id(
-        id: SessionId,
-        prompt: impl Into<String>,
-        cwd: PathBuf,
-        agent: AgentId,
-        target: PageOpenTarget,
-        attachments: Vec<AgentAttachment>,
+impl
+    From<(
+        String,
+        PathBuf,
+        AgentId,
+        PageOpenTarget,
+        Vec<AgentAttachment>,
+    )> for StartRequest
+{
+    fn from(
+        (prompt, cwd, agent, target, attachments): (
+            String,
+            PathBuf,
+            AgentId,
+            PageOpenTarget,
+            Vec<AgentAttachment>,
+        ),
     ) -> Self {
-        let prompt = prompt.into();
-        let name = AgentConversationTitle::from_prompt(&prompt)
+        let name = AgentConversationTitle::try_from(prompt.as_str())
             .map(|title| title.0)
             .unwrap_or_default();
-        let operation_id = format!("session.create:{}", id.0);
         Self {
-            create: CreateRequest::with_id(id, name, String::new(), cwd, Some(agent))
-                .with_operation_id(operation_id),
+            create: CreateRequest {
+                name,
+                cwd,
+                agent: Some(agent),
+                ..Default::default()
+            },
             target,
             prompt,
             attachments,
-            background: false,
-            setup: false,
+            ..Default::default()
         }
     }
 }

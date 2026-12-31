@@ -73,11 +73,10 @@ fn route_auth(
 ) {
     for request in requests.read() {
         if let Err(error) = Url::parse(&request.payload.url) {
-            commands.write_message(
-                request
-                    .reply
-                    .response(AgentCommandResult::Error(error.to_string())),
-            );
+            commands.write_message(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error(error.to_string()),
+            )));
             continue;
         }
         if let CommandOrigin::Agent {
@@ -90,8 +89,9 @@ fn route_auth(
                 })
             })
         {
-            commands.write_message(request.reply.response(AgentCommandResult::Error(
-                "browser source launch is no longer active".into(),
+            commands.write_message(AgentCommandResponse::from((
+                request.reply,
+                AgentCommandResult::Error("browser source launch is no longer active".into()),
             )));
             continue;
         }
@@ -135,14 +135,13 @@ fn route_auth(
             match modal {
                 Ok(modal) => {
                     commands.write_message(modal);
-                    commands.write_message(request.reply.ok());
+                    commands.write_message(AgentCommandResponse::from(request.reply));
                 }
                 Err(error) => {
-                    commands.write_message(
-                        request
-                            .reply
-                            .response(AgentCommandResult::Error(error.into())),
-                    );
+                    commands.write_message(AgentCommandResponse::from((
+                        request.reply,
+                        AgentCommandResult::Error(error.into()),
+                    )));
                 }
             }
             continue;
@@ -221,14 +220,13 @@ fn open(
                     });
                     commands.trigger(ActivateRequest { entity: stack });
                 }
-                commands.write_message(request.reply.ok());
+                commands.write_message(AgentCommandResponse::from(request.reply));
             }
             Err(error) => {
-                commands.write_message(
-                    request
-                        .reply
-                        .response(AgentCommandResult::Error(error.into())),
-                );
+                commands.write_message(AgentCommandResponse::from((
+                    request.reply,
+                    AgentCommandResult::Error(error.into()),
+                )));
             }
         }
     }
