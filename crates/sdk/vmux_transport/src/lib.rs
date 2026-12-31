@@ -42,6 +42,8 @@ pub mod quic;
 mod runtime;
 #[cfg(all(not(target_os = "ios"), feature = "service"))]
 pub mod service;
+#[cfg(feature = "ecs")]
+pub mod service_contract;
 #[cfg(all(not(target_os = "ios"), feature = "service"))]
 pub mod service_peer;
 #[cfg(all(not(target_os = "ios"), feature = "service"))]

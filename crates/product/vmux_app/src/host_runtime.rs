@@ -3,7 +3,6 @@ use bevy_app::{App, Plugin};
 use vmux_account::flags::WriterRole;
 #[cfg(feature = "release-flags")]
 use vmux_ecs::bevy_ecs::name::Name;
-use vmux_service::server::ServiceDaemonPlugin;
 
 pub struct SessionHostRuntimePlugin;
 
@@ -21,7 +20,11 @@ impl Plugin for SessionHostRuntimePlugin {
         app.add_plugins((
             vmux_remote::RemoteDomainPlugin,
             vmux_session::SessionHostPlugin,
-            ServiceDaemonPlugin,
+            vmux_service::ServicePlugin {
+                client: false,
+                daemon: true,
+                ..Default::default()
+            },
             vmux_agent::AcpServicePlugin,
         ));
     }

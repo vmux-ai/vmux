@@ -153,7 +153,7 @@ fn handle_annotation_preview_send(state: &mut AnnotationUiState, id: &str, bytes
 }
 
 fn annotation_preview_host(state: Signal<AnnotationUiState>) -> HostBinding {
-    HostBinding::new(PageHost {
+    HostBinding::from(PageHost {
         send: Box::new(move |id, bytes| {
             let mut signal = state;
             if let Ok(mut state) = signal.try_write() {

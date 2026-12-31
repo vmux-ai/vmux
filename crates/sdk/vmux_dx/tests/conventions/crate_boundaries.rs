@@ -334,9 +334,9 @@ name = "vmux_service"
 vmux_ui = { path = "../../../sdk/vmux_ui" }
 "#;
     assert_eq!(
-        audit_crate_boundaries("crates/product/vmux_service/Cargo.toml", host_only_with_ui),
+        audit_crate_boundaries("crates/sdk/vmux_service/Cargo.toml", host_only_with_ui),
         vec![
-            "crates/product/vmux_service/Cargo.toml: host-only crate `vmux_service` must not depend on `vmux_ui` (use `vmux_i18n` for localization)".to_string(),
+            "crates/sdk/vmux_service/Cargo.toml: host-only crate `vmux_service` must not depend on `vmux_ui` (use `vmux_i18n` for localization)".to_string(),
         ]
     );
 

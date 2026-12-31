@@ -3,8 +3,6 @@ crates/product/app/vmux_cli/src/command/prompt.rs|TerminalPrompt|3
 crates/product/app/vmux_cli/src/main.rs|CliEntrypoint|3
 crates/product/app/vmux_desktop/src/window.rs|DesktopWindow|4
 crates/product/app/vmux_desktop/src/window.rs|MonitorBounds|2
-crates/product/vmux_service/src/host/daemon.rs|DaemonBinary|1
-crates/product/vmux_service/src/host/daemon.rs|DaemonIdentity|1
 crates/sdk/vmux_api/src/address.rs|AddressEffect|1
 crates/sdk/vmux_api/src/address.rs|AddressOption|1
 crates/sdk/vmux_api/src/address.rs|PageAddress|2

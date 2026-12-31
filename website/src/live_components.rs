@@ -489,7 +489,7 @@ mod tests {
         let shown = Rc::new(RefCell::new(Vec::new()));
         let shown_spy = Rc::clone(&shown);
         let mut dom = VirtualDom::new(HeaderBreadcrumbPreview);
-        dom.provide_root_context(HostBinding::new(PageHost {
+        dom.provide_root_context(HostBinding::from(PageHost {
             effect: Some(Box::new(move |effect| {
                 if let HostEffect::ShowDropdownPopover { element } = effect {
                     shown_spy.borrow_mut().push(element);
