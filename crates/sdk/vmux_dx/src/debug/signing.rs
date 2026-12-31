@@ -63,7 +63,14 @@ fn prepare_signature(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+        );
         if !matches!(*phase, SignaturePhase::Prepare) {
             continue;
         }
@@ -110,7 +117,15 @@ fn copy_binary(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::Copy) {
             continue;
         }
@@ -212,7 +227,15 @@ fn inspect_format(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::InspectFormat) {
             continue;
         }
@@ -261,7 +284,15 @@ fn sign_bundle(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::Sign) {
             continue;
         }
@@ -363,7 +394,15 @@ fn signature_format(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::Format) || facts.pending(entity) {
             continue;
         }

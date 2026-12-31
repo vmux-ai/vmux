@@ -95,15 +95,23 @@ fn route(
     }
     let collected: Vec<(u32, StateItem)> = items
         .iter()
-        .filter(|row| row.11.parent() == registry)
-        .map(
-            |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
-                (
-                    order.0,
-                    StateItem::from((p, id, name, version, icon, detail, status, ops, managed)),
-                )
-            },
-        )
+        .filter(|row| row.parent.parent() == registry)
+        .map(|row| {
+            (
+                row.order.0,
+                StateItem::from((
+                    row.provider,
+                    row.id,
+                    row.name,
+                    row.version,
+                    row.icon,
+                    row.detail,
+                    row.status,
+                    row.operations,
+                    row.managed,
+                )),
+            )
+        })
         .collect();
     let snapshot = ToolsSnapshot::from((catalog, collected.as_slice()));
     for (entity, target, state, retained) in &requests {

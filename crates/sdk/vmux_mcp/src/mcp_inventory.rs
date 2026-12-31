@@ -452,15 +452,23 @@ mod tests {
             .query_filtered::<ItemData, With<CatalogItem>>();
         let collected: Vec<(u32, StateItem)> = query
             .iter(app.world())
-            .filter(|row| row.11.parent() == registry)
-            .map(
-                |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
-                    (
-                        order.0,
-                        StateItem::from((p, id, name, version, icon, detail, status, ops, managed)),
-                    )
-                },
-            )
+            .filter(|row| row.parent.parent() == registry)
+            .map(|row| {
+                (
+                    row.order.0,
+                    StateItem::from((
+                        row.provider,
+                        row.id,
+                        row.name,
+                        row.version,
+                        row.icon,
+                        row.detail,
+                        row.status,
+                        row.operations,
+                        row.managed,
+                    )),
+                )
+            })
             .collect();
         let catalog = app.world().get::<Catalog>(registry).unwrap();
         let snapshot = ToolsSnapshot::from((catalog, collected.as_slice()));

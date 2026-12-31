@@ -62,9 +62,9 @@ fn cleanup_request<In: Component>(
     requests: Query<CleanupIoData, CleanupIoFilter<In>>,
     mut commands: Commands,
 ) {
-    for (entity, state) in &requests {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<In>();
+    for row in &requests {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<In>();
         }
     }
 }
@@ -84,15 +84,16 @@ fn submit_observe_path(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, job, state, policy, admitted) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<ObservePath>();
+    for row in &pending {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<ObservePath>();
             continue;
         }
-        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+        if row.policy == Some(&OperationPolicy::SerializePerTarget) && !row.admitted {
             continue;
         }
-        let job = job.clone();
+        let entity = row.entity;
+        let job = row.job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
@@ -206,15 +207,16 @@ fn submit_move_path(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, job, state, policy, admitted) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<MovePath>();
+    for row in &pending {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<MovePath>();
             continue;
         }
-        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+        if row.policy == Some(&OperationPolicy::SerializePerTarget) && !row.admitted {
             continue;
         }
-        let job = job.clone();
+        let entity = row.entity;
+        let job = row.job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
@@ -276,15 +278,16 @@ fn submit_copy(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, job, state, policy, admitted) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<CopyFile>();
+    for row in &pending {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<CopyFile>();
             continue;
         }
-        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+        if row.policy == Some(&OperationPolicy::SerializePerTarget) && !row.admitted {
             continue;
         }
-        let job = job.clone();
+        let entity = row.entity;
+        let job = row.job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
@@ -398,15 +401,16 @@ fn submit_create_directory(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, job, state, policy, admitted) in &pending {
-        if !matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).try_remove::<CreateDirectory>();
+    for row in &pending {
+        if !matches!(row.state, OperationState::Pending | OperationState::Running) {
+            commands.entity(row.entity).try_remove::<CreateDirectory>();
             continue;
         }
-        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+        if row.policy == Some(&OperationPolicy::SerializePerTarget) && !row.admitted {
             continue;
         }
-        let path = job.path.clone();
+        let entity = row.entity;
+        let path = row.job.path.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),

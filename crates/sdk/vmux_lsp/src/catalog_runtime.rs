@@ -4,6 +4,7 @@ use std::str;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use serde_json::Value;
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
@@ -258,7 +259,10 @@ fn start(
     }
 }
 
-type OutcomeFilter<Out> = Or<(With<Out>, With<WorkerTaskFailed<Out>>)>;
+#[derive(QueryFilter)]
+struct OutcomeFilter<Out: Component> {
+    _outcome: Or<(With<Out>, With<WorkerTaskFailed<Out>>)>,
+}
 
 fn cached(
     requests: Populated<

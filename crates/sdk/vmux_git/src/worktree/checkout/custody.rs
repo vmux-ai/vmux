@@ -270,10 +270,10 @@ fn journal(
             ));
             continue;
         };
-        let Ok((outcome, failed_task)) = completed.get(job.0) else {
+        let Ok(result) = completed.get(job.0) else {
             continue;
         };
-        match (outcome, failed_task) {
+        match (result.outcome, result.failed) {
             (Some(io::WriteJournalOutcome(Ok(()))), _) => {
                 let next = if progress.0 == Phase::CleanupCustodyJournal {
                     if returning {
@@ -345,7 +345,7 @@ fn move_directory(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(io::BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         let error = match (outcome, failed) {
@@ -392,7 +392,7 @@ fn observe_move(
             commands.queue(StartIo(operation, io::Inspect(path.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(io::BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         if returning {
@@ -475,7 +475,7 @@ fn check_return(
             commands.queue(StartIo(operation, io::Inspect(custody.original.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(io::BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

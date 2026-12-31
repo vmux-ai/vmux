@@ -50,12 +50,15 @@ fn copy_resources(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if !matches!(*phase, BundlePhase::Resources) {
-            continue;
-        }
-
-        if facts.pending(entity) {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
+        if !matches!(*phase, BundlePhase::Resources) || facts.pending(entity) {
             continue;
         }
         let previous_phase = *phase;
@@ -155,7 +158,14 @@ fn configure_service(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, BundlePhase::ServicePlist) {
             continue;
         }
@@ -251,7 +261,9 @@ fn bundle_service(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase) =
+            (row.entity, row.checkout, row.settings, row.phase);
         if !matches!(*phase, BundlePhase::Service) {
             continue;
         }
@@ -337,7 +349,14 @@ fn bundle_wait(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, BundlePhase::ServiceWait | BundlePhase::Wait) {
             continue;
         }
@@ -405,7 +424,9 @@ fn bundle_desktop(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase) =
+            (row.entity, row.checkout, row.settings, row.phase);
         if !matches!(*phase, BundlePhase::Desktop) {
             continue;
         }

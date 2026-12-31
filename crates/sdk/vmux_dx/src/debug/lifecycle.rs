@@ -228,28 +228,28 @@ fn cancel(
         let mut cursor = entity;
         let live = crate::platform::SignalPending::from(()).0.is_none()
             && loop {
-                let Ok((req_root, req_owner, parent, req_failure, captured, attempt)) =
-                    scope_requests.get(cursor)
-                else {
+                let Ok(row) = scope_requests.get(cursor) else {
                     break false;
                 };
-                if req_failure.is_some() || req_owner.0 != parent.parent() {
+                if row.failure.is_some() || row.owner.0 != row.parent.parent() {
                     break false;
                 }
-                if let Some(captured) = captured
-                    && (captured.root != req_root.0
-                        || captured.root != parent.parent()
-                        || attempt.is_none_or(|current| current.0 != captured.attempt))
+                if let Some(captured) = row.captured
+                    && (captured.root != row.root.0
+                        || captured.root != row.parent.parent()
+                        || row
+                            .attempt
+                            .is_none_or(|current| current.0 != captured.attempt))
                 {
                     break false;
                 }
-                if req_owner.0 == req_root.0 {
-                    break captured.is_some()
+                if row.owner.0 == row.root.0 {
+                    break row.captured.is_some()
                         && roots
-                            .get(req_root.0)
+                            .get(row.root.0)
                             .is_ok_and(|state| *state == OperationState::Running);
                 }
-                cursor = req_owner.0;
+                cursor = row.owner.0;
             };
         if live
             && roots

@@ -5,6 +5,7 @@ use crate::AcpAgentConfig;
 use crate::host::acp::environment::{AcpEnvConfig, LoopbackEndpoint, ProcessAcpEnv};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
 use vmux_contract::session::Route as SessionRoute;
@@ -269,16 +270,20 @@ fn schedule_probes(
 
 type ProbeOut = LoopbackGetOutcome;
 type ProbeFailed = WorkerTaskFailed<ProbeOut>;
-type ProbeRow = (
-    Entity,
-    &'static OperationTarget,
-    &'static OperationState,
-    Option<&'static ProbeOut>,
-);
-type ProbeFilter = (
-    With<LocalModelProbe>,
-    Or<(With<ProbeOut>, With<ProbeFailed>)>,
-);
+
+#[derive(QueryData)]
+struct ProbeRow {
+    entity: Entity,
+    target: &'static OperationTarget,
+    state: &'static OperationState,
+    outcome: Option<&'static ProbeOut>,
+}
+
+#[derive(QueryFilter)]
+struct ProbeFilter {
+    _probe: With<LocalModelProbe>,
+    _done: Or<(With<ProbeOut>, With<ProbeFailed>)>,
+}
 
 fn receive_probes(
     probes: Populated<ProbeRow, ProbeFilter>,
@@ -288,23 +293,23 @@ fn receive_probes(
     mut commands: Commands,
 ) {
     let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
-    for (probe_entity, target, state, outcome) in &probes {
-        if *state != OperationState::Running {
+    for probe in &probes {
+        if *probe.state != OperationState::Running {
             continue;
         }
-        commands.entity(probe_entity).despawn();
-        let Ok((endpoint, mut status)) = endpoints.get_mut(target.entity()) else {
+        commands.entity(probe.entity).despawn();
+        let Ok((endpoint, mut status)) = endpoints.get_mut(probe.target.entity()) else {
             continue;
         };
         status.probing = false;
         let _ = TrailingThrottle::from((
             &mut throttles,
             &mut commands,
-            target.entity(),
+            probe.target.entity(),
             PROBE_POLICY,
             now,
         ));
-        let parsed = match outcome {
+        let parsed = match probe.outcome {
             Some(LoopbackGetOutcome(Ok(bytes))) => bytes
                 .0
                 .as_deref()

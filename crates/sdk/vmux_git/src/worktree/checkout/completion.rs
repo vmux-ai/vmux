@@ -176,7 +176,7 @@ fn cleanup_journal(
             commands.queue(StartIo(operation, io::RemoveJournal(path.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(io::BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

@@ -63,7 +63,14 @@ fn bundle_start(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, BundlePhase::Start) {
             continue;
         }
@@ -126,7 +133,14 @@ fn bundle_branch(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, BundlePhase::Branch) {
             continue;
         }
@@ -184,7 +198,9 @@ fn bundle_plan(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase) =
+            (row.entity, row.checkout, row.settings, row.phase);
         if !matches!(*phase, BundlePhase::Plan) {
             continue;
         }
@@ -282,7 +298,14 @@ fn bundle_directories(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, BundlePhase::Directories) {
             continue;
         }
@@ -359,7 +382,14 @@ fn configure_app(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, BundlePhase::AppPlist) {
             continue;
         }

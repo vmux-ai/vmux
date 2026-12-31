@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryFilter;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::Operation;
 use vmux_job::{WorkerTaskFailed, WorkerTaskRunning};
 
@@ -26,7 +26,11 @@ impl Plugin for IoPlugin {
     }
 }
 
-pub type BlockingResultData<O> = (Option<&'static O>, Option<&'static WorkerTaskFailed<O>>);
+#[derive(QueryData)]
+pub struct BlockingResultData<O: Component> {
+    pub outcome: Option<&'static O>,
+    pub failed: Option<&'static WorkerTaskFailed<O>>,
+}
 
 #[derive(QueryFilter)]
 pub struct BlockingResultFilter<O: Component> {

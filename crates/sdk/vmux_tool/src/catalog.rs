@@ -8,6 +8,7 @@ use bevy_ecs::prelude::{
     Added, Changed, ChildOf, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs,
     Name, On, Or, Query, SystemSet, With,
 };
+use bevy_ecs::query::QueryData;
 use vmux_ecs::RegistrationOrder;
 
 use crate::ProviderId;
@@ -71,20 +72,21 @@ pub struct Managed;
 #[derive(Component)]
 pub struct Operations(pub Vec<OperationKind>);
 
-pub type ItemData = (
-    Entity,
-    &'static ProviderId,
-    &'static Id,
-    &'static Name,
-    &'static RegistrationOrder,
-    &'static Version,
-    &'static Icon,
-    &'static Detail,
-    &'static Status,
-    &'static Operations,
-    Has<Managed>,
-    &'static ChildOf,
-);
+#[derive(QueryData)]
+pub struct ItemData {
+    pub entity: Entity,
+    pub provider: &'static ProviderId,
+    pub id: &'static Id,
+    pub name: &'static Name,
+    pub order: &'static RegistrationOrder,
+    pub version: &'static Version,
+    pub icon: &'static Icon,
+    pub detail: &'static Detail,
+    pub status: &'static Status,
+    pub operations: &'static Operations,
+    pub managed: Has<Managed>,
+    pub parent: &'static ChildOf,
+}
 
 impl
     From<(
@@ -368,17 +370,23 @@ mod tests {
                 .query_filtered::<ItemData, With<Item>>();
             let items: Vec<(u32, StateItem)> = query
                 .iter(self.app.world())
-                .filter(|row| row.11.parent() == self.root)
-                .map(
-                    |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
-                        (
-                            order.0,
-                            StateItem::from((
-                                p, id, name, version, icon, detail, status, ops, managed,
-                            )),
-                        )
-                    },
-                )
+                .filter(|row| row.parent.parent() == self.root)
+                .map(|row| {
+                    (
+                        row.order.0,
+                        StateItem::from((
+                            row.provider,
+                            row.id,
+                            row.name,
+                            row.version,
+                            row.icon,
+                            row.detail,
+                            row.status,
+                            row.operations,
+                            row.managed,
+                        )),
+                    )
+                })
                 .collect();
             let catalog = self.app.world().get::<Catalog>(self.root).unwrap();
             ToolsSnapshot::from((catalog, items.as_slice()))

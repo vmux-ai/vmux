@@ -6,11 +6,11 @@ use bevy_ecs::prelude::*;
 
 use super::{
     AbortRequested, ActivationMetadata, ActivationSet, AddedCheckout, BaseRef, BlockingResultData,
-    BlockingResultFilter, Canonicalize, CanonicalizeOutcome, CheckoutPrepared, Destination,
-    FailStep, Failure, FinishStep, Identify, IdentifyOutcome, Inspect, InspectOutcome, Job,
-    LeaseCheckout, Phase, PreparedCheckout, Progress, RelativeDirectory, RepositoryGuard,
-    RepositoryIdentity, RequestedBranch, Restored, RunCommand, RunCommandOutcome, SourceDirectory,
-    StartIo, lease,
+    BlockingResultDataItem, BlockingResultFilter, Canonicalize, CanonicalizeOutcome,
+    CheckoutPrepared, Destination, FailStep, Failure, FinishStep, Identify, IdentifyOutcome,
+    Inspect, InspectOutcome, Job, LeaseCheckout, Phase, PreparedCheckout, Progress,
+    RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored, RunCommand,
+    RunCommandOutcome, SourceDirectory, StartIo, lease,
 };
 use crate::worktree::{TabWorktree, TabWorktreeActivation, TabWorktreeReady};
 
@@ -56,7 +56,7 @@ fn inspect(
             commands.queue(StartIo(operation, Identify(destination.0.clone())));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -115,7 +115,7 @@ fn verify_link(
             commands.queue(StartIo(operation, Inspect(destination.0.join(".git"))));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -177,7 +177,7 @@ fn verify_branch(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -234,7 +234,7 @@ fn execution(
             ));
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         if stopped.contains(operation)

@@ -201,7 +201,15 @@ fn inspect(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, RunPhase::Inspect) {
             continue;
         }
@@ -268,58 +276,54 @@ fn read(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if !matches!(*phase, RunPhase::ReadStamp) {
+    for mut row in &mut requests {
+        if !matches!(*row.phase, RunPhase::ReadStamp)
+            || row.request.platform != "desktop"
+            || row.request.profile != "dev"
+            || facts.pending(row.entity)
+            || !facts.live(row.entity)
+        {
             continue;
         }
-        let Run {
-            profile, platform, ..
-        } = request;
-        if platform != "desktop" || profile != "dev" {
-            continue;
-        }
-        if facts.pending(entity) || !facts.live(entity) {
-            continue;
-        }
-        let previous_phase = *phase;
+        let previous_phase = *row.phase;
         let mut previous = None;
-        let Some(stamp) = facts.text::<StampSlot>(entity) else {
+        let Some(stamp) = facts.text::<StampSlot>(row.entity) else {
             continue;
         };
-        let target = match ReadinessTarget::try_from((checkout, &settings.0)) {
+        let target = match ReadinessTarget::try_from((row.checkout, &row.settings.0)) {
             Ok(target) => target,
             Err(error) => {
-                commands.entity(entity).insert(Failed(error));
+                commands.entity(row.entity).insert(Failed(error));
                 continue;
             }
         };
         let ParsedStamp {
             recorded_head,
             rows,
-        } = match ParsedStamp::try_from((&target, stamp.as_str(), checkout.root.as_path())) {
+        } = match ParsedStamp::try_from((&target, stamp.as_str(), row.checkout.root.as_path())) {
             Ok(parsed) => parsed,
             Err(error) => {
-                commands.entity(entity).insert(Failed(error));
+                commands.entity(row.entity).insert(Failed(error));
                 continue;
             }
         };
-        let current_head = facts.command_output::<CommitSlot>(entity);
+        let current_head = facts.command_output::<CommitSlot>(row.entity);
         if current_head.is_some() && recorded_head != current_head {
-            commands.entity(entity).insert(StaleArtifact);
+            commands.entity(row.entity).insert(StaleArtifact);
         }
         for (order, directory) in target.directories.iter().enumerate() {
             let source = commands
                 .spawn((
                     ExpectedDirectory(directory.clone()),
                     Order(order as u32),
-                    ChildOf(entity),
+                    ChildOf(row.entity),
                 ))
                 .id();
             previous = Some(
                 commands
                     .spawn(IoRequest::from((
-                        &mut *sequence,
-                        entity,
+                        &mut *row.sequence,
+                        row.entity,
                         previous,
                         InspectPath(directory.clone()),
                         ForLibrary(source),
@@ -333,14 +337,14 @@ fn read(
                     File(path.clone()),
                     Expected(checksum),
                     Order(order as u32),
-                    ChildOf(entity),
+                    ChildOf(row.entity),
                 ))
                 .id();
             previous = Some(
                 commands
                     .spawn(IoRequest::from((
-                        &mut *sequence,
-                        entity,
+                        &mut *row.sequence,
+                        row.entity,
                         previous,
                         InspectPath(path.clone()),
                         ForLibrary(source),
@@ -350,8 +354,8 @@ fn read(
             previous = Some(
                 commands
                     .spawn(IoRequest::from((
-                        &mut *sequence,
-                        entity,
+                        &mut *row.sequence,
+                        row.entity,
                         previous,
                         HashFile(path),
                         ForInput(source),
@@ -359,9 +363,9 @@ fn read(
                     .id(),
             );
         }
-        commands.entity(entity).insert(target);
-        *phase = RunPhase::Inputs;
-        if *phase != previous_phase {
+        commands.entity(row.entity).insert(target);
+        *row.phase = RunPhase::Inputs;
+        if *row.phase != previous_phase {
             wake.0.wake_by_ref();
         }
     }
@@ -377,17 +381,14 @@ fn verify(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, _, _, mut phase, _) in &mut requests {
-        if !matches!(*phase, RunPhase::Inputs) {
-            continue;
-        }
-        let Run {
-            profile, platform, ..
-        } = request;
-        if platform != "desktop" || profile != "dev" {
-            continue;
-        }
-        if facts.pending(entity) || !facts.live(entity) {
+    for row in &mut requests {
+        let (entity, request, mut phase) = (row.entity, row.request, row.phase);
+        if !matches!(*phase, RunPhase::Inputs)
+            || request.platform != "desktop"
+            || request.profile != "dev"
+            || facts.pending(entity)
+            || !facts.live(entity)
+        {
             continue;
         }
         let previous_phase = *phase;

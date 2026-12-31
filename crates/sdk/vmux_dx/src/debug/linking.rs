@@ -49,7 +49,9 @@ fn signature_done(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _request, checkout, settings, phase, _sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, phase) =
+            (row.entity, row.checkout, row.settings, row.phase);
         if !matches!(*phase, SignaturePhase::Done) {
             continue;
         }
@@ -86,7 +88,15 @@ fn signature_rpaths(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::Rpaths) {
             continue;
         }
@@ -155,7 +165,14 @@ fn signature_libraries(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::Libraries) {
             continue;
         }
@@ -242,7 +259,15 @@ fn signature_bindings(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if !matches!(*phase, SignaturePhase::Bindings) {
             continue;
         }

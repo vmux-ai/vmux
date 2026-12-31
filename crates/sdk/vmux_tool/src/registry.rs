@@ -5,6 +5,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_ecs::schedule::ApplyDeferred;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -197,18 +198,19 @@ pub struct Definition {
     pub group: String,
 }
 
-type RegisteredToolData = (
-    Entity,
-    &'static Name,
-    &'static ToolAliases,
-    &'static ToolDescription,
-    &'static ToolInputSchema,
-    &'static ToolAccess,
-    &'static ToolDisclosurePolicy,
-    &'static ToolGroup,
-    &'static RegistrationOrder,
-    Option<&'static ShellAware>,
-);
+#[derive(QueryData)]
+struct RegisteredToolData {
+    entity: Entity,
+    name: &'static Name,
+    aliases: &'static ToolAliases,
+    description: &'static ToolDescription,
+    input_schema: &'static ToolInputSchema,
+    access: &'static ToolAccess,
+    disclosure: &'static ToolDisclosurePolicy,
+    group: &'static ToolGroup,
+    order: &'static RegistrationOrder,
+    shell_aware: Option<&'static ShellAware>,
+}
 
 #[derive(Component, Clone, Copy)]
 pub struct CatalogQuery;
@@ -246,10 +248,8 @@ fn catalogs(
 ) {
     for (request_entity, shell, acp_session, acp_terminals) in &requests {
         let mut definitions = Vec::new();
-        for (_, name, _, description, schema, access, disclosure, group, order, shell_aware) in
-            &tools
-        {
-            let allowed = match access.0 {
+        for tool in &tools {
+            let allowed = match tool.access.0 {
                 ToolAvailability::Always => true,
                 ToolAvailability::OutsideAcpSession => !acp_session,
                 ToolAvailability::WithoutAcpTerminals => !acp_terminals,
@@ -257,8 +257,8 @@ fn catalogs(
             if !allowed {
                 continue;
             }
-            let mut description = description.0.clone();
-            if shell_aware.is_some() {
+            let mut description = tool.description.0.clone();
+            if tool.shell_aware.is_some() {
                 let shell = shell.map_or("", |shell| shell.0.as_str());
                 let base = shell
                     .rsplit('/')
@@ -289,14 +289,14 @@ fn catalogs(
                 }
             }
             definitions.push((
-                order.0,
+                tool.order.0,
                 Definition {
-                    name: name.as_str().to_string(),
+                    name: tool.name.as_str().to_string(),
                     description,
-                    input_schema: JsonSchema::try_from(schema.0.clone())
+                    input_schema: JsonSchema::try_from(tool.input_schema.0.clone())
                         .expect("registered tool input schema is valid"),
-                    disclosure: disclosure.0,
-                    group: group.0.clone(),
+                    disclosure: tool.disclosure.0,
+                    group: tool.group.0.clone(),
                 },
             ));
         }
@@ -332,11 +332,13 @@ fn invocations(
             .strip_prefix("vmux_")
             .unwrap_or(requested_name.as_str());
         let mut matched = None;
-        for (tool_entity, name, aliases, _, _, access, _, _, _, _) in &tools {
-            if name.as_str() != normalized && !aliases.0.iter().any(|alias| alias == normalized) {
+        for tool in &tools {
+            if tool.name.as_str() != normalized
+                && !tool.aliases.0.iter().any(|alias| alias == normalized)
+            {
                 continue;
             }
-            let allowed = match access.0 {
+            let allowed = match tool.access.0 {
                 ToolAvailability::Always => true,
                 ToolAvailability::OutsideAcpSession => !acp_session,
                 ToolAvailability::WithoutAcpTerminals => !acp_terminals,
@@ -351,9 +353,9 @@ fn invocations(
                 break;
             }
             commands.entity(request_entity).insert((
-                Name::new(name.as_str().to_string()),
+                Name::new(tool.name.as_str().to_string()),
                 Call,
-                ToolTarget::new(tool_entity),
+                ToolTarget::new(tool.entity),
             ));
             matched = Some(());
             break;
@@ -480,7 +482,11 @@ struct NextToolOrder(u32);
 #[derive(Clone, Copy, Component)]
 pub struct Call;
 
-pub type AddedTool<T> = (With<Call>, Added<T>);
+#[derive(QueryFilter)]
+pub struct AddedTool<T: Component> {
+    _call: With<Call>,
+    _added: Added<T>,
+}
 
 type ToolTarget = vmux_ecs::EntityTarget<RegisteredTool>;
 

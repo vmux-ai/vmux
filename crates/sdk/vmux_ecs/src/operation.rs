@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use vmux_time::{Clock, Deadline, Instant, RetryBackoff, TimePlugin};
 
 pub use components::{
@@ -86,13 +87,14 @@ const OPERATION_RETENTION: Duration = Duration::from_secs(300);
 #[derive(Component, Default)]
 struct OperationExpiry(Option<Instant>);
 
-type SupersedeEntryRow = (
-    &'static OperationKind,
-    &'static OperationState,
-    Option<&'static OperationPolicy>,
-    Option<&'static OperationTarget>,
-    Option<&'static Arrival>,
-);
+#[derive(QueryData)]
+struct SupersedeEntryRow {
+    kind: &'static OperationKind,
+    state: &'static OperationState,
+    policy: Option<&'static OperationPolicy>,
+    target: Option<&'static OperationTarget>,
+    arrival: Option<&'static Arrival>,
+}
 
 fn stamp_policy(
     trigger: On<Insert<OperationPolicy>>,
@@ -102,19 +104,22 @@ fn stamp_policy(
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok((kind, state, policy, target, arrival)) = entries.get(entity) else {
+    let Ok(entry) = entries.get(entity) else {
         return;
     };
-    if arrival.is_none() {
+    if entry.arrival.is_none() {
         sequence.0 = sequence.0.saturating_add(1);
         commands.entity(entity).try_insert(Arrival(sequence.0));
     }
-    if policy != Some(&OperationPolicy::SupersedePrevious)
-        || !matches!(state, OperationState::Pending | OperationState::Running)
+    if entry.policy != Some(&OperationPolicy::SupersedePrevious)
+        || !matches!(
+            entry.state,
+            OperationState::Pending | OperationState::Running
+        )
     {
         return;
     }
-    let Some(target) = target else {
+    let Some(target) = entry.target else {
         return;
     };
     let Ok(members) = targets.get(target.entity()) else {
@@ -124,12 +129,12 @@ fn stamp_policy(
         if other == entity {
             continue;
         }
-        let Ok((other_kind, other_state, ..)) = entries.get(other) else {
+        let Ok(other_entry) = entries.get(other) else {
             continue;
         };
-        if other_kind == kind
+        if other_entry.kind == entry.kind
             && matches!(
-                other_state,
+                other_entry.state,
                 OperationState::Pending | OperationState::Running
             )
         {
@@ -153,14 +158,20 @@ fn attach_target(
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok((kind, state, Some(OperationPolicy::SupersedePrevious), Some(target), _)) =
-        entries.get(entity)
-    else {
+    let Ok(entry) = entries.get(entity) else {
         return;
     };
-    if !matches!(state, OperationState::Pending | OperationState::Running) {
+    if entry.policy != Some(&OperationPolicy::SupersedePrevious)
+        || !matches!(
+            entry.state,
+            OperationState::Pending | OperationState::Running
+        )
+    {
         return;
     }
+    let Some(target) = entry.target else {
+        return;
+    };
     let Ok(members) = targets.get(target.entity()) else {
         return;
     };
@@ -168,12 +179,12 @@ fn attach_target(
         if other == entity {
             continue;
         }
-        let Ok((other_kind, other_state, ..)) = entries.get(other) else {
+        let Ok(other_entry) = entries.get(other) else {
             continue;
         };
-        if other_kind == kind
+        if other_entry.kind == entry.kind
             && matches!(
-                other_state,
+                other_entry.state,
                 OperationState::Pending | OperationState::Running
             )
         {

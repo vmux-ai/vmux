@@ -5,9 +5,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use super::{
-    AbortRequested, BaseAttempt, BaseRef, BaseRefSet, BlockingResultData, BlockingResultFilter,
-    ConfiguredBase, DefaultBase, Failure, FinishStep, Job, Phase, Progress, RepositoryGuard,
-    RepositoryIdentity, RunCommand, RunCommandOutcome, SourceBranch, StartIo,
+    AbortRequested, BaseAttempt, BaseRef, BaseRefSet, BlockingResultData, BlockingResultDataItem,
+    BlockingResultFilter, ConfiguredBase, DefaultBase, Failure, FinishStep, Job, Phase, Progress,
+    RepositoryGuard, RepositoryIdentity, RunCommand, RunCommandOutcome, SourceBranch, StartIo,
 };
 
 pub(super) struct BaseRefPlugin;
@@ -61,7 +61,7 @@ fn base_remote(
             ));
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         match outcome {
@@ -131,7 +131,7 @@ fn base_candidates(
             ));
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         match outcome {
@@ -197,7 +197,7 @@ fn base_configuration(
             ));
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         match outcome {
@@ -257,7 +257,7 @@ fn verify_base(
             ));
             continue;
         };
-        let Ok((outcome, _failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
             continue;
         };
         let reference = match outcome {

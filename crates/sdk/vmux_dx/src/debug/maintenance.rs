@@ -76,7 +76,15 @@ fn capacity(
     targets: Query<&Target>,
     mut commands: Commands,
 ) {
-    for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, request, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.request,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         let Capacity { minimum } = request;
         if facts.pending(entity) {
             continue;
@@ -175,7 +183,14 @@ fn clear_start(
     facts: Facts,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if *phase != ClearPhase::Start || facts.pending(entity) {
             continue;
         }
@@ -258,7 +273,14 @@ fn clear_finish(
     facts: Facts,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase, mut sequence) = (
+            row.entity,
+            row.checkout,
+            row.settings,
+            row.phase,
+            row.sequence,
+        );
         if *phase == ClearPhase::Start || facts.pending(entity) {
             continue;
         }
@@ -352,7 +374,9 @@ fn sign_start(
     roots: Query<&Root>,
     mut commands: Commands,
 ) {
-    for (entity, _, checkout, settings, mut phase, _) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings, mut phase) =
+            (row.entity, row.checkout, row.settings, row.phase);
         if *phase != SignPhase::Start {
             continue;
         }
@@ -451,7 +475,8 @@ fn sign_finish(
     children: Query<(&ChildOf, Option<&Complete>, Option<&Failed>), With<Sources>>,
     mut commands: Commands,
 ) {
-    for (entity, _, _, _, phase, _) in &requests {
+    for row in &requests {
+        let (entity, phase) = (row.entity, row.phase);
         if *phase == SignPhase::Start {
             continue;
         }

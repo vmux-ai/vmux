@@ -472,11 +472,11 @@ fn validated(
             continue;
         }
         let mut valid = true;
-        for (owner, _, _, _, data) in &validation {
-            if owner.0 != entity {
+        for row in &validation {
+            if row.owner.0 != entity {
                 continue;
             }
-            if data.is_some_and(|fact| fact.0 == Some(false)) {
+            if row.data.is_some_and(|fact| fact.0 == Some(false)) {
                 valid = false;
                 break;
             }

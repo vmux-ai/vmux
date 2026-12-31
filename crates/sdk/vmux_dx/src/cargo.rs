@@ -5,6 +5,7 @@ use std::process;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{Cwd, JobWake, OperationState, Order};
 
 use crate::Settings;
@@ -80,91 +81,104 @@ impl<'a, A: AsRef<[&'a str]>> From<A> for Run {
     }
 }
 
-type RequestRow = (
-    Entity,
-    &'static Run,
-    &'static Checkout,
-    &'static mut Settings,
-    &'static mut Phase,
-    &'static mut Sequence,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct RequestRow {
+    entity: Entity,
+    request: &'static Run,
+    checkout: &'static Checkout,
+    settings: &'static mut Settings,
+    phase: &'static mut Phase,
+    sequence: &'static mut Sequence,
+}
 
-type RequestFilter = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);
+#[derive(QueryFilter)]
+struct RequestFilter {
+    _root: With<Root>,
+    _not_io: Without<Io>,
+    _incomplete: Without<Complete>,
+    _unfailed: Without<Failed>,
+}
 
-type OutputRow = (
-    EntityRef<'static>,
-    &'static Order,
-    &'static ChildOf,
-    &'static OperationState,
-);
+#[derive(QueryData)]
+struct OutputRow {
+    entity: EntityRef<'static>,
+    order: &'static Order,
+    parent: &'static ChildOf,
+    state: &'static OperationState,
+}
 
-type OutputFilter = (
-    With<Io>,
-    With<ToolOutput>,
-    With<Slot>,
-    Or<(
+#[derive(QueryFilter)]
+struct OutputFilter {
+    _io: With<Io>,
+    _output: With<ToolOutput>,
+    _slot: With<Slot>,
+    _kind: Or<(
         With<CargoVersionSlot>,
         With<RustcVersionSlot>,
         With<HashesSlot>,
         With<KeySlot>,
     )>,
-);
+}
 
 fn prepare(
     mut requests: Query<RequestRow, RequestFilter>,
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, request, checkout, mut settings, mut phase, _) in &mut requests {
-        if *phase != Phase::Start {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Start {
             continue;
         }
-        commands.entity(entity).insert(Original(
-            settings.0.get("CARGO_INCREMENTAL").map(OsStr::to_owned),
+        commands.entity(row.entity).insert(Original(
+            row.settings.0.get("CARGO_INCREMENTAL").map(OsStr::to_owned),
         ));
-        let incremental = settings
+        let incremental = row
+            .settings
             .0
-            .incremental(request.arguments.first().map(OsString::as_os_str))
+            .incremental(row.request.arguments.first().map(OsString::as_os_str))
             .to_owned();
-        settings.0.set("CARGO_INCREMENTAL", incremental);
-        settings
+        row.settings.0.set("CARGO_INCREMENTAL", incremental);
+        row.settings
             .0
-            .set("VMUX_TARGET_LOCK_TARGET", checkout.target.as_os_str());
-        settings
+            .set("VMUX_TARGET_LOCK_TARGET", row.checkout.target.as_os_str());
+        row.settings
             .0
             .set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
-        settings
+        row.settings
             .0
-            .set("VMUX_BUILD_STORAGE_TARGET", checkout.target.as_os_str());
-        settings
+            .set("VMUX_BUILD_STORAGE_TARGET", row.checkout.target.as_os_str());
+        row.settings
             .0
-            .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
+            .set("VMUX_BUILD_STORAGE_ROOT", row.checkout.root.as_os_str());
         let executable = match env::current_exe() {
             Ok(executable) => executable,
             Err(error) => {
                 commands
-                    .entity(entity)
+                    .entity(row.entity)
                     .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        settings.0.set("VMUX_DX_BIN", executable.as_os_str());
-        if let Some(binary) = settings
+        row.settings.0.set("VMUX_DX_BIN", executable.as_os_str());
+        if let Some(binary) = row
+            .settings
             .0
             .get("TAILWINDCSS_BIN")
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned)
         {
-            settings.0.set("TAILWINDCSS", binary);
-        } else if let Some(binary) = settings
+            row.settings.0.set("TAILWINDCSS", binary);
+        } else if let Some(binary) = row
+            .settings
             .0
             .get("TAILWINDCSS")
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned)
         {
-            settings.0.set("TAILWINDCSS_BIN", binary);
+            row.settings.0.set("TAILWINDCSS_BIN", binary);
         }
-        *phase = Phase::Cache;
+        *row.phase = Phase::Cache;
         wake.0.wake_by_ref();
     }
 }
@@ -174,62 +188,64 @@ fn cache(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, mut settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Cache {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Cache {
             continue;
         }
-        let cache = match settings.0.get("VMUX_CEF_SDK_CACHE") {
+        let cache = match row.settings.0.get("VMUX_CEF_SDK_CACHE") {
             Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
-            _ if settings.0.get("CI") != Some(OsStr::new("true")) => {
-                let home = match settings.0.required("HOME") {
+            _ if row.settings.0.get("CI") != Some(OsStr::new("true")) => {
+                let home = match row.settings.0.required("HOME") {
                     Ok(home) => PathBuf::from(home),
                     Err(error) => {
-                        commands.entity(entity).insert(Failed(Failure::from(error)));
+                        commands
+                            .entity(row.entity)
+                            .insert(Failed(Failure::from(error)));
                         continue;
                     }
                 };
                 Some(
                     CefSdkCacheDir::from((
                         home.as_path(),
-                        settings.0.get("XDG_CACHE_HOME").map(Path::new),
+                        row.settings.0.get("XDG_CACHE_HOME").map(Path::new),
                     ))
                     .0,
                 )
             }
             _ => None,
         };
-        settings.0.remove("CEF_PATH");
+        row.settings.0.remove("CEF_PATH");
         let mut previous = None;
         if let Some(cache) = cache {
             previous = Some(
                 commands
                     .spawn(IoRequest::from((
-                        &mut *sequence,
-                        entity,
+                        &mut *row.sequence,
+                        row.entity,
                         previous,
                         CreateDirectory(cache.clone()),
                         (),
                     )))
                     .id(),
             );
-            settings.0.set("CEF_PATH", cache.as_os_str());
+            row.settings.0.set("CEF_PATH", cache.as_os_str());
         }
-        if settings.0.get("VMUX_DISABLE_SCCACHE") == Some(OsStr::new("1")) {
-            *phase = Phase::Execute;
+        if row.settings.0.get("VMUX_DISABLE_SCCACHE") == Some(OsStr::new("1")) {
+            *row.phase = Phase::Execute;
         } else {
             commands.spawn(IoRequest::from((
-                &mut *sequence,
-                entity,
+                &mut *row.sequence,
+                row.entity,
                 previous,
                 ProbeProcess {
-                    environment: settings.0.clone(),
-                    cwd: checkout.root.clone(),
+                    environment: row.settings.0.clone(),
+                    cwd: row.checkout.root.clone(),
                     program: "sccache".into(),
                     arguments: vec!["--version".into()],
                 },
                 (Slot, ProbeSlot),
             )));
-            *phase = Phase::VersionProbe;
+            *row.phase = Phase::VersionProbe;
         }
         wake.0.wake_by_ref();
     }
@@ -245,14 +261,14 @@ fn probe_version(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::VersionProbe || facts.pending(entity) {
+    for mut row in &mut requests {
+        if *row.phase != Phase::VersionProbe || facts.pending(row.entity) {
             continue;
         }
         let Some(ProbeOutput(output)) = probes
             .iter()
             .filter(|(_, _, parent, state)| {
-                parent.parent() == entity && **state == OperationState::Succeeded
+                parent.parent() == row.entity && **state == OperationState::Succeeded
             })
             .max_by_key(|(_, order, _, _)| order.0)
             .map(|(output, _, _, _)| output)
@@ -260,26 +276,27 @@ fn probe_version(
             continue;
         };
         if output.as_ref().is_ok_and(|output| output.status.success()) {
-            let compiler = settings
+            let compiler = row
+                .settings
                 .0
                 .get("RUSTC")
                 .unwrap_or(OsStr::new("rustc"))
                 .to_owned();
             commands.spawn(IoRequest::from((
-                &mut *sequence,
-                entity,
+                &mut *row.sequence,
+                row.entity,
                 None,
                 ProbeProcess {
-                    environment: settings.0.clone(),
-                    cwd: checkout.root.clone(),
+                    environment: row.settings.0.clone(),
+                    cwd: row.checkout.root.clone(),
                     program: "sccache".into(),
                     arguments: vec![compiler, "-vV".into()],
                 },
                 (Slot, ProbeSlot),
             )));
-            *phase = Phase::CompilerProbe;
+            *row.phase = Phase::CompilerProbe;
         } else {
-            *phase = Phase::Execute;
+            *row.phase = Phase::Execute;
         }
         wake.0.wake_by_ref();
     }
@@ -294,14 +311,14 @@ fn probe_compiler(
     >,
     wake: Res<JobWake>,
 ) {
-    for (entity, _, _, mut settings, mut phase, _) in &mut requests {
-        if *phase != Phase::CompilerProbe || facts.pending(entity) {
+    for mut row in &mut requests {
+        if *row.phase != Phase::CompilerProbe || facts.pending(row.entity) {
             continue;
         }
         let Some(ProbeOutput(output)) = probes
             .iter()
             .filter(|(_, _, parent, state)| {
-                parent.parent() == entity && **state == OperationState::Succeeded
+                parent.parent() == row.entity && **state == OperationState::Succeeded
             })
             .max_by_key(|(_, order, _, _)| order.0)
             .map(|(output, _, _, _)| output)
@@ -310,18 +327,18 @@ fn probe_compiler(
         };
         if output.as_ref().is_ok_and(|output| output.status.success()) {
             for name in ["CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"] {
-                if !settings.0.present(name) {
-                    settings.0.set(name, "sccache");
+                if !row.settings.0.present(name) {
+                    row.settings.0.set(name, "sccache");
                 }
             }
-            if settings.0.get("CI") != Some(OsStr::new("true"))
-                && !settings.0.present("RUSTC_WRAPPER")
-                && settings.0.get("CARGO_INCREMENTAL") != Some(OsStr::new("1"))
+            if row.settings.0.get("CI") != Some(OsStr::new("true"))
+                && !row.settings.0.present("RUSTC_WRAPPER")
+                && row.settings.0.get("CARGO_INCREMENTAL") != Some(OsStr::new("1"))
             {
-                settings.0.set("RUSTC_WRAPPER", "sccache");
+                row.settings.0.set("RUSTC_WRAPPER", "sccache");
             }
         }
-        *phase = Phase::Execute;
+        *row.phase = Phase::Execute;
         wake.0.wake_by_ref();
     }
 }
@@ -332,21 +349,23 @@ fn execute(
     mut commands: Commands,
     wake: Res<JobWake>,
 ) {
-    for (entity, request, checkout, mut settings, mut phase, mut sequence) in &mut requests {
-        if *phase != Phase::Execute || facts.pending(entity) {
+    for mut row in &mut requests {
+        if *row.phase != Phase::Execute || facts.pending(row.entity) {
             continue;
         }
-        let incremental = settings
+        let incremental = row
+            .settings
             .0
-            .incremental(request.arguments.first().map(OsString::as_os_str))
+            .incremental(row.request.arguments.first().map(OsString::as_os_str))
             .to_owned();
-        settings.0.set("CARGO_INCREMENTAL", incremental);
-        let program = settings
+        row.settings.0.set("CARGO_INCREMENTAL", incremental);
+        let program = row
+            .settings
             .0
             .get("CARGO_BIN")
             .unwrap_or(OsStr::new("cargo"))
             .to_owned();
-        let mut arguments = request.arguments.clone();
+        let mut arguments = row.request.arguments.clone();
         if bool::from(&*FEED)
             && matches!(
                 arguments.first().and_then(|arg| arg.to_str()),
@@ -364,29 +383,34 @@ fn execute(
             arguments.insert(insert_at, OsString::from("--message-format=json"));
         }
         commands.spawn(IoRequest::from((
-            &mut *sequence,
-            entity,
+            &mut *row.sequence,
+            row.entity,
             None,
-            RunProcess::from((&settings.0, checkout.root.as_path(), program, arguments)),
+            RunProcess::from((
+                &row.settings.0,
+                row.checkout.root.as_path(),
+                program,
+                arguments,
+            )),
             (),
         )));
         if matches!(
-            request
+            row.request
                 .arguments
                 .first()
                 .and_then(|argument| argument.to_str()),
             Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
-        ) && settings.0.get("CI") != Some(OsStr::new("true"))
+        ) && row.settings.0.get("CI") != Some(OsStr::new("true"))
         {
             commands.spawn((
-                Name::new(checkout.root.display().to_string()),
-                Cwd(checkout.root.clone()),
+                Name::new(row.checkout.root.display().to_string()),
+                Cwd(row.checkout.root.clone()),
                 Directory,
-                ChildOf(entity),
+                ChildOf(row.entity),
             ));
-            *phase = Phase::Scan;
+            *row.phase = Phase::Scan;
         } else {
-            *phase = Phase::Done;
+            *row.phase = Phase::Done;
         }
         wake.0.wake_by_ref();
     }

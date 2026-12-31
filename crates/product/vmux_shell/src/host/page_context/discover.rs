@@ -7,8 +7,8 @@ use vmux_ecs::{Cwd, OperationBundle, OperationTarget, OperationTargetRevision};
 use crate::tab::LiveTab;
 use crate::worktree::{CancelCheckout, ManagedWorktreeRoot, SelectBranchCheckout};
 use vmux_git::worktree::io::{
-    BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
-    IdentifyOutcome, Inspect, InspectOutcome,
+    BlockingResultData, BlockingResultDataItem, BlockingResultFilter, Canonicalize,
+    CanonicalizeOutcome, Identify, IdentifyOutcome, Inspect, InspectOutcome,
 };
 
 use super::state::{
@@ -107,7 +107,7 @@ fn canonical_project(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -152,7 +152,7 @@ fn validate_project(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -210,7 +210,7 @@ fn choose_checkout(
                 });
                 continue;
             };
-            let Ok((outcome, _failed)) = completed.get(job.0) else {
+            let Ok(BlockingResultDataItem { outcome, .. }) = completed.get(job.0) else {
                 continue;
             };
             if let Some(InspectOutcome(Ok(Some(metadata)))) = outcome
@@ -281,7 +281,7 @@ fn canonical_checkout(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {
@@ -332,7 +332,7 @@ fn checkout_info(
             });
             continue;
         };
-        let Ok((outcome, failed)) = completed.get(job.0) else {
+        let Ok(BlockingResultDataItem { outcome, failed }) = completed.get(job.0) else {
             continue;
         };
         match (outcome, failed) {

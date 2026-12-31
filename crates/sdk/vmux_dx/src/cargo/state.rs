@@ -79,18 +79,18 @@ impl<'a, T: Component> From<(&'a Query<'_, '_, OutputRow, OutputFilter>, Entity)
 {
     fn from((captures, owner): (&'a Query<'_, '_, OutputRow, OutputFilter>, Entity)) -> Self {
         let mut latest = None;
-        for (entity, order, parent, state) in captures {
-            if parent.parent() != owner
-                || *state != OperationState::Succeeded
-                || !entity.contains::<T>()
+        for row in captures {
+            if row.parent.parent() != owner
+                || *row.state != OperationState::Succeeded
+                || !row.entity.contains::<T>()
             {
                 continue;
             }
             if latest
                 .as_ref()
-                .is_none_or(|(_, previous)| order.0 > *previous)
+                .is_none_or(|(_, previous)| row.order.0 > *previous)
             {
-                latest = Some((entity, order.0));
+                latest = Some((row.entity, row.order.0));
             }
         }
         let text = latest

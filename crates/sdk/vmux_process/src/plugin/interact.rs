@@ -140,7 +140,7 @@ fn change_directory(
                 let became_exited =
                     already_exited || poll.poll_entity(entity).is_none_or(|(exited, _)| exited);
                 match (poll.processes.get_mut(entity), poll.meta.get(entity)) {
-                    (Ok(mut process), Ok((_, directory, _, _))) => {
+                    (Ok(mut process), Ok(meta)) => {
                         let (pty, emulator) = (process.pty.0.get(), process.emulator.0.get());
                         let target = Path::new(&request.path);
                         if became_exited
@@ -148,7 +148,7 @@ fn change_directory(
                             || emulator.modes.alt_screen
                         {
                             Err(ProcessRuntimeError::NotAtEmptyShellPrompt)
-                        } else if directory.0 != request.cwd {
+                        } else if meta.directory.0 != request.cwd {
                             Err(ProcessRuntimeError::DirectoryChanged)
                         } else if !target.is_absolute() || !target.is_dir() {
                             Err(ProcessRuntimeError::DirectoryUnavailable)
@@ -169,7 +169,7 @@ fn change_directory(
                                 })
                                 .map(|_| {
                                     let _ = process.updates.0.send(ProcessUpdate::Directory {
-                                        cwd: directory.0.clone(),
+                                        cwd: meta.directory.0.clone(),
                                         ready: bool::from(&process.input.0),
                                     });
                                 })
