@@ -109,12 +109,18 @@ pub mod bevy {
     pub use vmux_ecs::bevy_ecs as ecs;
 }
 
+#[cfg(feature = "desktop")]
+mod features_page;
+#[cfg(feature = "desktop")]
+mod flags_section;
 #[cfg(feature = "git")]
 mod git_page;
 #[cfg(feature = "daemon")]
 mod host_runtime;
 #[cfg(feature = "inspect")]
 mod inspect_probe;
+#[cfg(feature = "desktop")]
+mod inspector_page;
 #[cfg(feature = "desktop")]
 mod knowledge_page;
 #[cfg(feature = "desktop")]

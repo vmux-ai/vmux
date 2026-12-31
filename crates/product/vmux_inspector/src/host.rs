@@ -1,29 +1,25 @@
 use std::marker::PhantomData;
 
+pub use actions::PromptDispatchRequest;
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, MessageWriter, Query, Resource, Single, With};
-pub(crate) use session::InspectorSession;
-use vmux_ecs::page::{HostedUiPlugin, PageHydrationPlugin};
-use vmux_ecs::{
-    PageHydration, PageHydrationCompleted, PageHydrationSet, PageHydrationState, UiIpcEventPlugin,
+use bevy_ecs::prelude::{
+    If, IntoScheduleConfigs, MessageWriter, Query, Resource, Single, SystemSet, With,
 };
-use vmux_manifest::manifest::ManifestPlugin;
+pub use session::Session;
+use vmux_ecs::{
+    FrameSchedulePlugin, FrameSet, PageHydration, PageHydrationCompleted, PageHydrationSet,
+    PageHydrationState,
+};
+use vmux_inspect::InspectProbeUpdateSet;
 
 use crate::{
-    InspectorAgentActionRequest, InspectorEntitiesLoadMoreRequest, InspectorFilterRequest,
-    InspectorLoadSnapshotFileRequest, InspectorOpenSourceRequest, InspectorRefreshRequest,
-    InspectorSelectEntityRequest, InspectorSelectPluginRequest, InspectorSelectResourceRequest,
-    InspectorSelectRuntimeRequest, InspectorSelectSectionRequest, InspectorSelectTraceRequest,
-    InspectorSelectViewRequest, InspectorSnapshotCaptureRequest, InspectorSnapshotDeleteRequest,
-    InspectorSnapshotDiffRequest, InspectorSnapshotPinRequest, InspectorToggleSidebarRequest,
-    InspectorTraceClearRequest, InspectorTraceFilterRequest, InspectorTraceLoadMoreRequest,
-    InspectorTraceStreamFollowRequest, InspectorTraceStreamLevelRequest,
-    InspectorTraceStreamModeRequest, InspectorTraceToggleRequest,
-};
-#[cfg(debug_assertions)]
-use crate::{
-    InspectorMutateComponentRequest, InspectorMutationUnlockRequest,
-    InspectorRollbackMutationRequest,
+    EntitiesLoadMoreRequest, FilterRequest, LoadSnapshotFileRequest, MutateComponentRequest,
+    MutationUnlockRequest, OpenSourceRequest, PromptRequest, RefreshRequest,
+    RollbackMutationRequest, SelectEntityRequest, SelectPluginRequest, SelectResourceRequest,
+    SelectRuntimeRequest, SelectSectionRequest, SelectTraceRequest, SelectViewRequest,
+    SnapshotCaptureRequest, SnapshotDeleteRequest, SnapshotDiffRequest, SnapshotPinRequest,
+    ToggleSidebarRequest, TraceClearRequest, TraceFilterRequest, TraceLoadMoreRequest,
+    TraceStreamFollowRequest, TraceStreamLevelRequest, TraceStreamModeRequest, TraceToggleRequest,
 };
 
 mod actions;
@@ -37,58 +33,65 @@ mod socket_bridge;
 mod socket_jobs;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "tool")]
 mod tool;
 mod trace;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum InspectorStage {
+    Handle,
+    Sync,
+}
 
 #[derive(Resource, Default)]
 pub(super) struct InspectCorrelationSeq(pub(super) u64);
 
-#[vmux_page::page]
 pub struct InspectorPlugin;
 
 impl Plugin for InspectorPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<InspectCorrelationSeq>()
+        app.add_plugins(FrameSchedulePlugin)
+            .init_resource::<InspectCorrelationSeq>()
+            .add_message::<PageHydrationCompleted<InspectorPlugin>>()
+            .add_message::<SelectViewRequest>()
+            .add_message::<SelectSectionRequest>()
+            .add_message::<FilterRequest>()
+            .add_message::<SelectPluginRequest>()
+            .add_message::<SelectEntityRequest>()
+            .add_message::<SelectResourceRequest>()
+            .add_message::<RefreshRequest>()
+            .add_message::<SnapshotCaptureRequest>()
+            .add_message::<SnapshotDeleteRequest>()
+            .add_message::<SnapshotPinRequest>()
+            .add_message::<SnapshotDiffRequest>()
+            .add_message::<OpenSourceRequest>()
+            .add_message::<PromptRequest>()
+            .add_message::<SelectRuntimeRequest>()
+            .add_message::<TraceToggleRequest>()
+            .add_message::<TraceClearRequest>()
+            .add_message::<TraceFilterRequest>()
+            .add_message::<SelectTraceRequest>()
+            .add_message::<TraceLoadMoreRequest>()
+            .add_message::<EntitiesLoadMoreRequest>()
+            .add_message::<LoadSnapshotFileRequest>()
+            .add_message::<ToggleSidebarRequest>()
+            .add_message::<TraceStreamModeRequest>()
+            .add_message::<TraceStreamFollowRequest>()
+            .add_message::<TraceStreamLevelRequest>()
+            .add_message::<MutationUnlockRequest>()
+            .add_message::<MutateComponentRequest>()
+            .add_message::<RollbackMutationRequest>()
+            .configure_sets(
+                Update,
+                (
+                    InspectorStage::Handle
+                        .in_set(FrameSet::Command)
+                        .before(InspectProbeUpdateSet),
+                    InspectorStage::Sync.in_set(FrameSet::Sync),
+                )
+                    .chain(),
+            )
             .add_plugins((
-                ManifestPlugin::new(crate::Feature::MANIFEST),
-                HostedUiPlugin::<InspectorSession>::new(Self::manifest()),
-                PageHydrationPlugin::<InspectorPlugin>::from((
-                    Self::manifest().url,
-                    Self::manifest().owns_subtree,
-                )),
-                UiIpcEventPlugin::<(
-                    InspectorSelectViewRequest,
-                    InspectorSelectSectionRequest,
-                    InspectorFilterRequest,
-                    InspectorSelectPluginRequest,
-                    InspectorSelectEntityRequest,
-                    InspectorSelectResourceRequest,
-                    InspectorRefreshRequest,
-                )>::default(),
-                UiIpcEventPlugin::<(
-                    InspectorSnapshotCaptureRequest,
-                    InspectorSnapshotDeleteRequest,
-                    InspectorSnapshotPinRequest,
-                    InspectorSnapshotDiffRequest,
-                    InspectorOpenSourceRequest,
-                    InspectorAgentActionRequest,
-                    InspectorSelectRuntimeRequest,
-                )>::default(),
-                UiIpcEventPlugin::<(
-                    InspectorTraceToggleRequest,
-                    InspectorTraceClearRequest,
-                    InspectorTraceFilterRequest,
-                    InspectorSelectTraceRequest,
-                    InspectorTraceLoadMoreRequest,
-                    InspectorEntitiesLoadMoreRequest,
-                    InspectorLoadSnapshotFileRequest,
-                )>::default(),
-                UiIpcEventPlugin::<(
-                    InspectorToggleSidebarRequest,
-                    InspectorTraceStreamModeRequest,
-                    InspectorTraceStreamFollowRequest,
-                    InspectorTraceStreamLevelRequest,
-                )>::default(),
                 session::SessionPlugin,
                 trace::TraceHostPlugin,
                 service_bridge::ServiceInspectPlugin,
@@ -96,31 +99,16 @@ impl Plugin for InspectorPlugin {
                 mutation::MutationHostPlugin,
                 snapshot::SnapshotPlugin,
                 actions::ActionsPlugin,
-                tool::InspectToolPlugin,
             ))
-            .add_plugins((
-                crate::flags::FlagToolPlugin,
-                crate::flags::SettingsFlagsPlugin,
-            ));
-        #[cfg(feature = "feature-flags")]
-        if app.is_plugin_added::<vmux_flag::RuntimePlugin>() {
-            app.add_plugins(crate::feature_flags::FeaturePagePlugin);
-        }
-        #[cfg(debug_assertions)]
-        app.add_plugins(UiIpcEventPlugin::<(
-            InspectorMutationUnlockRequest,
-            InspectorMutateComponentRequest,
-            InspectorRollbackMutationRequest,
-        )>::default());
-        #[cfg(feature = "ui")]
-        app.add_plugins(crate::ui::InspectorPage::plugin());
-        app.add_systems(Update, hydrate.in_set(PageHydrationSet::Hydrate));
+            .add_systems(Update, hydrate.in_set(PageHydrationSet::Hydrate));
+        #[cfg(feature = "tool")]
+        app.add_plugins(tool::InspectToolPlugin);
     }
 }
 
 fn hydrate(
-    sessions: Query<(), With<InspectorSession>>,
-    mut hydration: Single<&mut PageHydration<InspectorPlugin>>,
+    sessions: Query<(), With<Session>>,
+    If(mut hydration): If<Single<&mut PageHydration<InspectorPlugin>>>,
     mut completed: MessageWriter<PageHydrationCompleted<InspectorPlugin>>,
 ) {
     match hydration.state {

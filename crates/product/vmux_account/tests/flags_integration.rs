@@ -1,16 +1,16 @@
-#![cfg(feature = "host")]
+#![cfg(all(feature = "settings-flags", feature = "tool"))]
 
-use std::future::Future;
-use std::pin::pin;
 use std::result::Result;
-use std::task::{Context, Waker};
 
 use bevy_app::{App, TaskPoolPlugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
-use dioxus::core::VirtualDom;
-use dioxus::prelude::*;
 use serde_json::{Value, json};
+use vmux_account::settings_flags::{
+    ClearFlagOverrideUiEvent, FlagRowSnapshot, FlagRowSource, FlagRowValue, SetFlagOverrideUiEvent,
+    SettingsFlagsFilterUiEvent, SettingsFlagsHost, SettingsFlagsPlugin, SettingsFlagsUiState,
+};
+use vmux_account::{AccountPlugin, FlagToolPlugin};
 use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
 use vmux_ecs::page::PageReady;
@@ -19,33 +19,9 @@ use vmux_flag::{
     EnvOverrides, FlagPlugin, Index, Key, Kind, LocalOverrides, RegisterFlagRequest, Source, Spec,
     State, Value as FlagValue, ValueChanged,
 };
-use vmux_inspector::flags::{
-    ClearFlagOverrideUiEvent, FlagRowSnapshot, FlagRowSource, FlagRowValue, FlagsSection,
-    SetFlagOverrideUiEvent, SettingsFlagsFilterUiEvent, SettingsFlagsHost, SettingsFlagsPlugin,
-    SettingsFlagsUiState,
-};
-use vmux_inspector::{FlagToolPlugin, InspectorPlugin};
 use vmux_test::{Driver, PageHandle, TestCorePlugins};
 use vmux_tool::{Invocation, QueryCall, QueryRequest, ToolRegistryPlugin};
 use vmux_transport::ServiceRequest;
-use vmux_ui::transport::HostBinding;
-
-#[component]
-fn FlagsHarness(state: SettingsFlagsUiState) -> Element {
-    rsx! { FlagsSection { index: 0, state } }
-}
-
-fn render_html(state: SettingsFlagsUiState) -> String {
-    let mut dom = VirtualDom::new_with_props(FlagsHarness, FlagsHarnessProps { state });
-    dom.provide_root_context(HostBinding::default());
-    dom.rebuild_to_vec();
-    for _ in 0..8 {
-        let mut context = Context::from_waker(Waker::noop());
-        let _ = pin!(dom.wait_for_work()).poll(&mut context);
-        dom.render_immediate_to_vec();
-    }
-    dioxus_ssr::render(&dom)
-}
 
 fn flags_app() -> (App, Entity) {
     let mut app = App::new();
@@ -173,15 +149,6 @@ fn settings_flags_panel_toggles_and_resets_live() {
     assert_eq!(initial.rows[0].source, FlagRowSource::Default);
     assert!(!initial.rows[0].locked_by_env);
 
-    let initial_html = render_html(initial);
-    assert!(initial_html.contains("labs.alpha"));
-    assert!(initial_html.contains("Enable experimental alpha pipeline"));
-    assert!(
-        initial_html.contains("Owner: \u{2068}runtime\u{2069}") || initial_html.contains("runtime")
-    );
-    assert!(initial_html.contains("Default"));
-    assert!(!initial_html.contains(">Reset<"));
-
     app.world_mut().trigger(UiEvent {
         page,
         payload: SetFlagOverrideUiEvent {
@@ -238,12 +205,6 @@ fn settings_flags_panel_toggles_and_resets_live() {
         .unwrap();
     assert_eq!(channel.value, FlagRowValue::String("canary".to_string()));
     assert_eq!(channel.source, FlagRowSource::Local);
-
-    let overridden_html = render_html(overridden);
-    assert!(overridden_html.contains("Local"));
-    assert!(overridden_html.contains("Reset"));
-    assert!(overridden_html.contains("value=\"64\""));
-    assert!(overridden_html.contains("value=\"canary\""));
 
     app.world_mut().trigger(UiEvent {
         page,
@@ -322,16 +283,6 @@ fn env_override_locks_ui_and_beats_local_override() {
     assert_eq!(row.value, FlagRowValue::Bool(true));
     assert_eq!(row.source, FlagRowSource::Env);
     assert!(row.locked_by_env);
-
-    let html = render_html(snapshot);
-    assert!(html.contains("data-flag-locked=\"true\""), "{html}");
-    assert!(html.contains("data-disabled=true"), "{html}");
-    assert!(html.contains("disabled=true"), "{html}");
-    assert!(
-        html.contains("Locked by VMUX_FLAG environment variable"),
-        "{html}"
-    );
-    assert!(!html.contains(">Reset<"), "{html}");
 
     app.world_mut().trigger(UiEvent {
         page,
@@ -522,7 +473,7 @@ fn mcp_flags_tools_list_and_override_reactively() {
 }
 
 #[test]
-fn inspector_plugin_composes_cleanly_with_flag_plugin() {
+fn account_plugin_composes_cleanly_with_flag_plugin() {
     let mut app = App::new();
     app.add_plugins((
         TaskPoolPlugin::default(),
@@ -530,11 +481,16 @@ fn inspector_plugin_composes_cleanly_with_flag_plugin() {
         TestCorePlugins,
         vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
-        vmux_inspect::InspectProbePlugin,
-        FlagPlugin,
-        InspectorPlugin,
+        AccountPlugin {
+            local: false,
+            release_flags: false,
+            cloud: false,
+            profile_binding: false,
+            feature_flags: false,
+        },
     ));
     app.update();
+    assert!(app.is_plugin_added::<FlagPlugin>());
     assert!(app.is_plugin_added::<SettingsFlagsPlugin>());
     assert!(app.is_plugin_added::<FlagToolPlugin>());
 }

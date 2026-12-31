@@ -1,6 +1,10 @@
+use bevy_app::{App, Plugin};
 use dioxus::prelude::Element;
 use dioxus::prelude::*;
+use vmux_account::feature_flags::state::*;
 use vmux_api::address::{AddressOption, PageAddress};
+#[cfg(not(target_os = "ios"))]
+use vmux_ecs::page::{HostedPage, PageManifestPlugin};
 use vmux_ecs::time::{CivilDateTime, EpochSecs, Utc, UtcDateTimeLabel};
 use vmux_flag::flag::{Configuration, LegacyBoolean};
 use vmux_ui::components::manager::{
@@ -14,10 +18,30 @@ use vmux_ui::components::textarea::Textarea;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
-use super::state::*;
-
-#[vmux_page::page(owner=crate::Feature,page="features",component=Page,states = [vmux_ui::theme::ThemeUiState, vmux_api::address::PageAddressUiState, crate::feature_flags::state::FeaturesUiState],subtree)]
+#[vmux_page::page(
+    owner = crate::plugin::Feature,
+    page = "features",
+    component = Page,
+    states = [
+        vmux_ui::theme::ThemeUiState,
+        vmux_api::address::PageAddressUiState,
+        vmux_account::feature_flags::state::FeaturesUiState
+    ],
+    subtree
+)]
 pub(crate) struct FeaturesPage;
+
+pub(crate) struct FeaturesPagePlugin;
+
+impl Plugin for FeaturesPagePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(FeaturesPage::plugin());
+        #[cfg(not(target_os = "ios"))]
+        app.add_plugins(PageManifestPlugin::new(FeaturesPage::manifest()).hosted(
+            HostedPage::subtree(FeaturesPage::url(), FeaturesPage::page().title),
+        ));
+    }
+}
 
 #[component]
 fn Page() -> Element {
@@ -421,6 +445,8 @@ fn FeaturesActions(state: FeaturesUiState) -> Element {
 mod tests {
     use super::*;
     use dioxus::core::{NoOpMutations, ScopeId};
+    use vmux_api::BinEvent;
+    use vmux_api::page::UiPermissionQuery;
     use vmux_ui::i18n::Locale;
 
     struct Fixture {
@@ -600,6 +626,46 @@ mod tests {
         assert!(html_b.contains("override-beta"), "{html_b}");
         assert!(!html_b.contains("config-alpha"), "{html_b}");
         assert!(!html_b.contains("override-alpha"), "{html_b}");
+    }
+
+    #[test]
+    fn the_registered_features_page_permits_its_typed_intents_only_for_its_route() {
+        let mut app = App::new();
+        app.add_plugins(FeaturesPage::plugin());
+        app.update();
+        let mut query = app.world_mut().query::<&vmux_api::UiEventPermissions>();
+        let permissions = query.iter(app.world()).copied().collect::<Vec<_>>();
+        assert!(
+            !permissions.is_empty(),
+            "the production page plugin must register IPC permissions"
+        );
+        for event in [
+            FeaturesOpenRequest::PERMISSION,
+            FeaturesFilterRequest::PERMISSION,
+            FeatureSelectRequest::PERMISSION,
+            DraftEditRequest::PERMISSION,
+            DraftSaveRequest::PERMISSION,
+            DraftReviewRequest::PERMISSION,
+            DraftPublishRequest::PERMISSION,
+            DraftDiscardRequest::PERMISSION,
+            DraftConfigurationEditRequest::PERMISSION,
+            DraftConfigurationInputRequest::PERMISSION,
+            FlagRollbackRequest::PERMISSION,
+            FlagAuditRequest::PERMISSION,
+            FeatureOverrideRequest::PERMISSION,
+            FeatureOverrideInputRequest::PERMISSION,
+            FeatureOverrideClearRequest::PERMISSION,
+            FeatureAssignmentRetireRequest::PERMISSION,
+        ] {
+            assert!(
+                UiPermissionQuery::new("vmux://features/", event).allowed_by(permissions.iter()),
+                "{event}"
+            );
+            assert!(
+                !UiPermissionQuery::new("vmux://settings/", event).allowed_by(permissions.iter()),
+                "{event}"
+            );
+        }
     }
 }
 

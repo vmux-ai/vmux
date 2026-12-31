@@ -1,108 +1,119 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{EntityEvent, MessageWriter, On, Query};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Entity, IntoScheduleConfigs, Message, MessageWriter, PopulatedMessageReader, Query,
+};
 use vmux_api::inspect::{AgentPromptKind, InspectorEffect, InspectorEffectKind};
-use vmux_contract::NewTabRequest;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
+use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 
-use super::InspectorSession;
-use crate::{InspectorAgentActionRequest, InspectorOpenSourceRequest};
+use super::{InspectorStage, Session};
+use crate::{OpenSourceRequest, PromptRequest};
 
 pub(super) struct ActionsPlugin;
 
 impl Plugin for ActionsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PageOpenRequest>()
-            .add_message::<NewTabRequest>()
-            .add_observer(open_source)
-            .add_observer(launch_agent);
+            .add_message::<PromptDispatchRequest>()
+            .add_systems(
+                Update,
+                (open_source, launch_agent).in_set(InspectorStage::Handle),
+            );
     }
 }
 
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct PromptDispatchRequest {
+    pub target: Entity,
+    pub kind: AgentPromptKind,
+    pub target_label: String,
+    pub prompt: String,
+}
+
 fn open_source(
-    event: On<UiEvent<InspectorOpenSourceRequest>>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut requests: PopulatedMessageReader<OpenSourceRequest>,
+    mut sessions: Query<&mut Session>,
     mut opens: MessageWriter<PageOpenRequest>,
 ) {
-    let raw = event.payload.file.trim();
-    if raw.is_empty() {
-        return;
-    }
-    let candidate = PathBuf::from(raw);
-    let path = if candidate.is_absolute() {
-        candidate
-    } else {
-        let manifest_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        match manifest_root.ancestors().nth(3) {
-            Some(workspace_root) => workspace_root.join(&candidate),
-            None => candidate,
+    for request in requests.read() {
+        let raw = request.file.trim();
+        if raw.is_empty() {
+            continue;
         }
-    };
-    let mut url = String::from("file://");
-    for byte in path.to_string_lossy().as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {
-            url.push(*byte as char);
+        let candidate = PathBuf::from(raw);
+        let path = if candidate.is_absolute() {
+            candidate
         } else {
-            let _ = write!(url, "%{byte:02X}");
+            let manifest_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            match manifest_root.ancestors().nth(3) {
+                Some(workspace_root) => workspace_root.join(&candidate),
+                None => candidate,
+            }
+        };
+        let mut url = String::from("file://");
+        for byte in path.to_string_lossy().as_bytes() {
+            if byte.is_ascii_alphanumeric()
+                || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':')
+            {
+                url.push(*byte as char);
+            } else {
+                let _ = write!(url, "%{byte:02X}");
+            }
+        }
+        if let Some(line) = request.line
+            && line > 0
+        {
+            url.push_str(&format!("#L{line}"));
+        }
+        opens.write(PageOpenRequest {
+            target: PageOpenTarget::NewStack,
+            url: url.clone(),
+            request_id: None,
+        });
+        if let Ok(mut session) = sessions.get_mut(request.target) {
+            session.effect = InspectorEffect {
+                revision: session.effect.revision.wrapping_add(1),
+                kind: InspectorEffectKind::OpenedSource,
+                message: url,
+            };
+            session.dirty = true;
         }
     }
-    if let Some(line) = event.payload.line
-        && line > 0
-    {
-        url.push_str(&format!("#L{line}"));
-    }
-    opens.write(PageOpenRequest {
-        target: PageOpenTarget::NewStack,
-        url: url.clone(),
-        request_id: None,
-    });
-    if let Ok(mut session) = sessions.get_mut(event.event_target()) {
+}
+
+fn launch_agent(
+    mut requests: PopulatedMessageReader<PromptRequest>,
+    mut sessions: Query<&mut Session>,
+    mut dispatches: MessageWriter<PromptDispatchRequest>,
+) {
+    for request in requests.read() {
+        let Ok(mut session) = sessions.get_mut(request.target) else {
+            continue;
+        };
+        let dispatch = PromptDispatchRequest::from((&*session, request));
+        dispatches.write(dispatch);
         session.effect = InspectorEffect {
             revision: session.effect.revision.wrapping_add(1),
-            kind: InspectorEffectKind::OpenedSource,
-            message: url,
+            kind: InspectorEffectKind::StartedAgent,
+            message: request.target_label.clone(),
         };
         session.dirty = true;
     }
 }
 
-fn launch_agent(
-    event: On<UiEvent<InspectorAgentActionRequest>>,
-    mut sessions: Query<&mut InspectorSession>,
-    mut tabs: MessageWriter<NewTabRequest>,
-) {
-    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
-        return;
-    };
-    let prompt = ContextPromptBuilder {
-        session: &session,
-        kind: event.payload.kind,
-        target_label: &event.payload.target_label,
-    }
-    .build();
-    tabs.write(NewTabRequest {
-        url: "vmux://sessions/".to_string(),
-        pending_prompt: Some(prompt),
-    });
-    session.effect = InspectorEffect {
-        revision: session.effect.revision.wrapping_add(1),
-        kind: InspectorEffectKind::StartedAgent,
-        message: event.payload.target_label.clone(),
-    };
-    session.dirty = true;
-}
-
-struct ContextPromptBuilder<'a> {
-    session: &'a InspectorSession,
-    kind: AgentPromptKind,
-    target_label: &'a str,
-}
-
-impl ContextPromptBuilder<'_> {
-    fn build(&self) -> String {
-        let verb = match self.kind {
+impl From<(&Session, &PromptRequest)> for PromptDispatchRequest {
+    fn from((session, request): (&Session, &PromptRequest)) -> Self {
+        let truncate = |text: &str, max_bytes: usize| -> String {
+            if text.len() <= max_bytes {
+                return text.to_string();
+            }
+            let end = text.floor_char_boundary(max_bytes);
+            format!("{}…", text.get(..end).unwrap_or_default())
+        };
+        let target_label = request.target_label.as_str();
+        let verb = match request.kind {
             AgentPromptKind::Explain => "Explain the selected Vmux ECS state and plugin ownership.",
             AgentPromptKind::Diagnose => {
                 "Diagnose potential issues, unexpected state, or ownership bugs in this Vmux ECS slice."
@@ -113,90 +124,69 @@ impl ContextPromptBuilder<'_> {
         };
         let mut out = format!(
             "{verb}\n\nRuntime profile: {}\nTarget: {}\n",
-            self.session.graph.profile.target, self.target_label
+            session.graph.profile.target, target_label
         );
-        let selected_plugin = self
-            .session
+        let selected_plugin = session
             .selected_plugin
             .as_deref()
-            .and_then(|id| self.session.graph.plugins.iter().find(|p| p.id == id))
+            .and_then(|id| session.graph.plugins.iter().find(|p| p.id == id))
             .or_else(|| {
-                self.session
+                session
                     .graph
                     .plugins
                     .iter()
-                    .find(|p| p.name == self.target_label || p.id == self.target_label)
+                    .find(|p| p.name == target_label || p.id == target_label)
             });
-        if let Some(plugin) = selected_plugin {
-            let dependents: Vec<&str> = self
-                .session
+        if let Some(p) = selected_plugin {
+            let deps: Vec<&str> = session
                 .graph
                 .plugins
                 .iter()
-                .filter(|other| other.dependencies.iter().any(|dep| dep == &plugin.id))
-                .map(|other| other.id.as_str())
+                .filter(|o| o.dependencies.iter().any(|d| d == &p.id))
+                .map(|o| o.id.as_str())
                 .collect();
             out.push_str(&format!(
                 "\nPlugin: {} ({})\nID: {}\nCrate: {}\nSource: {}:{}\nEnabled: {}\nCapabilities: {:?}\nPermissions: {:?}\nDependencies: {:?}\nDependents: {:?}\nPages: {:?}\nTools: {:?}\nTargets: {:?}\n",
-                plugin.name,
-                plugin.type_name,
-                plugin.id,
-                plugin.crate_name,
-                plugin.source_file,
-                plugin.source_line,
-                plugin.enabled,
-                plugin.capabilities,
-                plugin.permissions,
-                plugin.dependencies,
-                dependents,
-                plugin.pages,
-                plugin.tools,
-                plugin.targets
+                p.name, p.type_name, p.id, p.crate_name, p.source_file, p.source_line,
+                p.enabled, p.capabilities, p.permissions, p.dependencies, deps,
+                p.pages, p.tools, p.targets
             ));
         }
-        if let Some(entity) = &self.session.entity_detail {
+        if let Some(e) = &session.entity_detail {
             out.push_str(&format!(
                 "\nEntity: {} (bits={})\nComponents ({}):\n",
-                entity.name,
-                entity.entity,
-                entity.components.len()
+                e.name,
+                e.entity,
+                e.components.len()
             ));
-            for comp in entity.components.iter().take(16) {
-                let preview = if comp.value_json.is_empty() {
-                    format!("<opaque {}B>", comp.size_bytes)
+            for c in e.components.iter().take(16) {
+                let preview = if c.value_json.is_empty() {
+                    format!("<opaque {}B>", c.size_bytes)
                 } else {
-                    Self::truncate_chars(&comp.value_json, 400)
+                    truncate(&c.value_json, 400)
                 };
-                out.push_str(&format!("- {}: {}\n", comp.short_name, preview));
+                out.push_str(&format!("- {}: {}\n", c.short_name, preview));
             }
         }
-        if let Some(resource) = &self.session.resource_detail {
-            let preview = if resource.value_json.is_empty() {
-                format!("<opaque {}B>", resource.size_bytes)
+        if let Some(r) = &session.resource_detail {
+            let preview = if r.value_json.is_empty() {
+                format!("<opaque {}B>", r.size_bytes)
             } else {
-                Self::truncate_chars(&resource.value_json, 1200)
+                truncate(&r.value_json, 1200)
             };
-            out.push_str(&format!("\nResource: {}\n{}\n", resource.name, preview));
+            out.push_str(&format!("\nResource: {}\n{}\n", r.name, preview));
         }
-        if let Some(diff) = &self.session.diff {
+        if let Some(d) = &session.diff {
             out.push_str(&format!(
                 "\nSnapshot Diff ({} -> {}): +{} added, -{} removed, ~{} modified entities, ~{} modified resources\n",
-                diff.before_id,
-                diff.after_id,
-                diff.added_entities.len(),
-                diff.removed_entities.len(),
-                diff.modified_entities.len(),
-                diff.modified_resources.len()
+                d.before_id, d.after_id, d.added_entities.len(), d.removed_entities.len(), d.modified_entities.len(), d.modified_resources.len()
             ));
         }
-        Self::truncate_chars(&out, 16_000)
-    }
-
-    fn truncate_chars(text: &str, max_bytes: usize) -> String {
-        if text.len() <= max_bytes {
-            return text.to_string();
+        Self {
+            target: request.target,
+            kind: request.kind,
+            target_label: request.target_label.clone(),
+            prompt: truncate(&out, 16_000),
         }
-        let end = text.floor_char_boundary(max_bytes);
-        format!("{}…", text.get(..end).unwrap_or_default())
     }
 }

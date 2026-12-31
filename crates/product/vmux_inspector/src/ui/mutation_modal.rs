@@ -5,10 +5,7 @@ use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dialog::{DialogContent, DialogDescription, DialogRoot, DialogTitle};
 use vmux_ui::components::textarea::Textarea;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-
-use crate::{InspectorMutateComponentRequest, InspectorRollbackMutationRequest};
 
 #[component]
 pub(super) fn ComponentMutationControls(
@@ -16,6 +13,7 @@ pub(super) fn ComponentMutationControls(
     entity_bits: u64,
     entity_name: String,
     comp: ComponentValueRow,
+    on_mutate_component: EventHandler<(u64, String, String, String, MutationActor)>,
 ) -> Element {
     let mut editing = use_signal(|| false);
     let mut confirming = use_signal(|| false);
@@ -126,13 +124,13 @@ pub(super) fn ComponentMutationControls(
                             variant: ButtonVariant::Destructive,
                             size: ButtonSize::Xs,
                             onclick: move |_| {
-                                let _ = send(&InspectorMutateComponentRequest {
-                                    entity: entity_bits,
-                                    component_name: comp_name.clone(),
-                                    field_path: String::new(),
-                                    new_value_json: draft(),
-                                    actor: MutationActor::Human,
-                                });
+                                on_mutate_component.call((
+                                    entity_bits,
+                                    comp_name.clone(),
+                                    String::new(),
+                                    draft(),
+                                    MutationActor::Human,
+                                ));
                                 confirming.set(false);
                                 editing.set(false);
                             },
@@ -146,7 +144,10 @@ pub(super) fn ComponentMutationControls(
 }
 
 #[component]
-pub(super) fn MutationHistoryPanel(mutations: Vec<MutationRecord>) -> Element {
+pub(super) fn MutationHistoryPanel(
+    mutations: Vec<MutationRecord>,
+    on_rollback_mutation: EventHandler<(String, MutationActor)>,
+) -> Element {
     if mutations.is_empty() {
         return rsx! {};
     }
@@ -180,10 +181,10 @@ pub(super) fn MutationHistoryPanel(mutations: Vec<MutationRecord>) -> Element {
                                     variant: ButtonVariant::Secondary,
                                     size: ButtonSize::Xs,
                                     onclick: move |_| {
-                                        let _ = send(&InspectorRollbackMutationRequest {
-                                            mutation_id: mutation_id.clone(),
-                                            actor: MutationActor::Human,
-                                        });
+                                        on_rollback_mutation.call((
+                                            mutation_id.clone(),
+                                            MutationActor::Human,
+                                        ));
                                     },
                                     {translate("inspector-mutation-rollback")}
                                 }

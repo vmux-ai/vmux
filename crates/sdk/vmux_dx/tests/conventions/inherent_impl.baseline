@@ -68,9 +68,6 @@ crates/product/vmux_explorer/src/ui/project_manager.rs|ProjectFilter|4
 crates/product/vmux_explorer/src/ui/project_manager.rs|ProjectPresentation|1
 crates/product/vmux_history/src/ui.rs|HistoryTimeline|3
 crates/product/vmux_history/src/ui.rs|HistoryVirtualPlan|1
-crates/product/vmux_inspector/src/host/actions.rs|ContextPromptBuilder|2
-crates/product/vmux_inspector/src/host/offline_snapshot.rs|OfflineSnapshotProjector|1
-crates/product/vmux_inspector/src/lib.rs|DebugRoute|2
 crates/product/vmux_remote/src/client/connection.rs|ScanTicket|2
 crates/product/vmux_remote/src/client/host.rs|MobileHost|1
 crates/product/vmux_remote/src/client/runtime.rs|RuntimeHandle|4

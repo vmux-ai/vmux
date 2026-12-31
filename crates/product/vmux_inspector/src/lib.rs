@@ -1,21 +1,17 @@
-#[cfg(feature = "feature-flags")]
-pub use feature_flags::FeaturePagePlugin;
-#[cfg(any(feature = "host", feature = "tool"))]
-pub use flags::FlagToolPlugin;
 #[cfg(feature = "host")]
-pub use flags::{SettingsFlagsHost, SettingsFlagsPlugin};
+use bevy_ecs::prelude::{Component, Entity, Message};
 #[cfg(feature = "host")]
-pub use host::InspectorPlugin;
-use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
+pub use host::{InspectorPlugin, PromptDispatchRequest, Session};
+use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
+use serde::{Deserialize, Serialize};
+#[cfg(feature = "host")]
+use vmux_api::inspect::{AgentPromptKind, MutationActor};
 use vmux_api::inspect::{
-    AgentPromptKind, EcsSection, EntityDetail, InspectorEffect, InspectorView, MutationActor,
-    MutationRecord, PluginGraphSnapshot, ResourceDetail, RuntimeTargetRow, SnapshotDiff,
-    SnapshotSummary, TraceBoundary, TracePage, WorldPage,
+    EcsSection, EntityDetail, InspectorEffect, InspectorView, MutationRecord, PluginGraphSnapshot,
+    ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary, TraceBoundary, TracePage,
+    WorldPage,
 };
 
-#[cfg(feature = "feature-flags")]
-pub mod feature_flags;
-pub mod flags;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
@@ -23,93 +19,57 @@ mod platform;
 #[cfg(feature = "ui")]
 pub mod ui;
 
-#[cfg(any(feature = "host", feature = "tool"))]
-#[vmux_manifest::manifest("vmux.ron")]
-pub(crate) struct Feature;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RouteView(pub InspectorView);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DebugRoute {
-    pub view: InspectorView,
-}
-
-impl DebugRoute {
-    pub fn from_url(url: &str) -> Self {
-        let Some(route) = vmux_api::VmuxRoute::parse(url) else {
-            return Self {
-                view: InspectorView::Plugins,
-            };
+impl From<&str> for RouteView {
+    fn from(raw: &str) -> Self {
+        let without_fragment = raw.split('#').next().unwrap_or(raw);
+        let without_query = without_fragment
+            .split('?')
+            .next()
+            .unwrap_or(without_fragment);
+        let path = match without_query.split_once("://") {
+            Some((_, rest)) => rest.split_once('/').map_or("", |(_, tail)| tail),
+            None => without_query,
         };
-        let view = match route.path_segments().next() {
+        let segment = path.split('/').find(|part| !part.is_empty());
+        let view = match segment {
             Some("ecs" | "world") => InspectorView::Ecs,
             Some("timeline") => InspectorView::Timeline,
             Some("snapshots") => InspectorView::Snapshots,
             _ => InspectorView::Plugins,
         };
-        Self { view }
+        Self(view)
     }
+}
 
-    pub fn url(self) -> &'static str {
-        match self.view {
-            InspectorView::Plugins => "vmux://debug/plugins",
-            InspectorView::Ecs => "vmux://debug/ecs",
-            InspectorView::Timeline => "vmux://debug/timeline",
-            InspectorView::Snapshots => "vmux://debug/snapshots",
+impl From<RouteView> for &'static str {
+    fn from(route: RouteView) -> Self {
+        match route.0 {
+            InspectorView::Plugins => "plugins",
+            InspectorView::Ecs => "ecs",
+            InspectorView::Timeline => "timeline",
+            InspectorView::Snapshots => "snapshots",
         }
     }
 }
 
-impl From<DebugRoute> for PageAddress {
-    fn from(route: DebugRoute) -> Self {
-        let views = [
-            (InspectorView::Plugins, "inspector-tab-plugins"),
-            (InspectorView::Ecs, "inspector-tab-ecs"),
-            (InspectorView::Timeline, "inspector-tab-timeline"),
-            (InspectorView::Snapshots, "inspector-tab-snapshots"),
-        ];
-        let options = views
-            .into_iter()
-            .map(|(view, label_key)| AddressOption {
-                label_key: label_key.into(),
-                intent: Some(AddressIntent::Navigate {
-                    url: DebugRoute { view }.url().into(),
-                }),
-                ..Default::default()
-            })
-            .collect();
-        let active_label_key = views
-            .into_iter()
-            .find_map(|(view, key)| (view == route.view).then_some(key))
-            .unwrap_or("inspector-tab-plugins");
-        Self {
-            url: route.url().into(),
-            current: AddressOption {
-                label_key: "inspector-title".into(),
-                icon: Some(vmux_api::BuiltinIcon::Activity),
-                intent: Some(AddressIntent::Navigate {
-                    url: "vmux://debug/".into(),
-                }),
-                ..Default::default()
-            },
-            fixed: vec![AddressCrumb {
-                entry: AddressOption {
-                    label_key: active_label_key.into(),
-                    intent: Some(AddressIntent::Navigate {
-                        url: route.url().into(),
-                    }),
-                    ..Default::default()
-                },
-                options,
-                active: true,
-                ..Default::default()
-            }],
-            ..Default::default()
-        }
-    }
-}
-
-#[vmux_api::ui_state(Default)]
-pub struct InspectorUiState {
-    pub address: PageAddress,
+#[cfg_attr(feature = "host", derive(Component))]
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct Snapshot {
+    pub route_url: Option<String>,
     pub runtimes: Vec<RuntimeTargetRow>,
     pub active_runtime: String,
     pub view: InspectorView,
@@ -152,94 +112,129 @@ pub struct InspectorUiState {
     pub effect: InspectorEffect,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSelectViewRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectViewRequest {
+    pub target: Entity,
     pub view: InspectorView,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSelectSectionRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectSectionRequest {
+    pub target: Entity,
     pub section: EcsSection,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorFilterRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct FilterRequest {
+    pub target: Entity,
     pub search: String,
     pub component_filter: String,
     pub plugin_owner: String,
     pub offset: u32,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSelectPluginRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct SelectPluginRequest {
+    pub target: Entity,
     pub plugin_id: Option<String>,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSelectEntityRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectEntityRequest {
+    pub target: Entity,
     pub entity: Option<u64>,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSelectResourceRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct SelectResourceRequest {
+    pub target: Entity,
     pub resource_name: Option<String>,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorRefreshRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RefreshRequest {
+    pub target: Entity,
     pub force: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSnapshotCaptureRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotCaptureRequest {
+    pub target: Entity,
     pub label: String,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSnapshotDeleteRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotDeleteRequest {
+    pub target: Entity,
     pub id: String,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSnapshotPinRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotPinRequest {
+    pub target: Entity,
     pub id: String,
     pub pinned: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSnapshotDiffRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotDiffRequest {
+    pub target: Entity,
     pub before_id: String,
     pub after_id: Option<String>,
     pub live: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorOpenSourceRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct OpenSourceRequest {
+    pub target: Entity,
     pub file: String,
     pub line: Option<u32>,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorAgentActionRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct PromptRequest {
+    pub target: Entity,
     pub kind: AgentPromptKind,
     pub target_label: String,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSelectRuntimeRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct SelectRuntimeRequest {
+    pub target: Entity,
     pub runtime_id: String,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorTraceToggleRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraceToggleRequest {
+    pub target: Entity,
     pub recording: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorTraceClearRequest;
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraceClearRequest {
+    pub target: Entity,
+}
 
-#[vmux_api::ui_event]
-pub struct InspectorTraceFilterRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct TraceFilterRequest {
+    pub target: Entity,
     pub boundary: Option<TraceBoundary>,
     pub search: String,
     pub entity: Option<u64>,
@@ -247,49 +242,71 @@ pub struct InspectorTraceFilterRequest {
     pub to_seq: Option<u64>,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorSelectTraceRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SelectTraceRequest {
+    pub target: Entity,
     pub sequence: Option<u64>,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorTraceLoadMoreRequest;
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraceLoadMoreRequest {
+    pub target: Entity,
+}
 
-#[vmux_api::ui_event]
-pub struct InspectorToggleSidebarRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToggleSidebarRequest {
+    pub target: Entity,
     pub open: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorTraceStreamModeRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraceStreamModeRequest {
+    pub target: Entity,
     pub stream_mode: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorTraceStreamFollowRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraceStreamFollowRequest {
+    pub target: Entity,
     pub follow_tail: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorTraceStreamLevelRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraceStreamLevelRequest {
+    pub target: Entity,
     pub level_bit: u8,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorEntitiesLoadMoreRequest;
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntitiesLoadMoreRequest {
+    pub target: Entity,
+}
 
-#[vmux_api::ui_event]
-pub struct InspectorLoadSnapshotFileRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct LoadSnapshotFileRequest {
+    pub target: Entity,
     pub path: String,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorMutationUnlockRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MutationUnlockRequest {
+    pub target: Entity,
     pub unlocked: bool,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorMutateComponentRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct MutateComponentRequest {
+    pub target: Entity,
     pub entity: u64,
     pub component_name: String,
     pub field_path: String,
@@ -297,8 +314,10 @@ pub struct InspectorMutateComponentRequest {
     pub actor: MutationActor,
 }
 
-#[vmux_api::ui_event]
-pub struct InspectorRollbackMutationRequest {
+#[cfg(feature = "host")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct RollbackMutationRequest {
+    pub target: Entity,
     pub mutation_id: String,
     pub actor: MutationActor,
 }

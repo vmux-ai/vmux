@@ -8,16 +8,12 @@ use vmux_ui::components::property_grid::{PropertyEntry, PropertyGrid};
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::format::ByteSizeFormat;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
+use super::callbacks::Callbacks;
 use super::structured_payload::StructuredPayloadView;
 use super::trace_stream::TraceStreamLog;
-use crate::{
-    InspectorSelectTraceRequest, InspectorTraceClearRequest, InspectorTraceFilterRequest,
-    InspectorTraceLoadMoreRequest, InspectorTraceStreamModeRequest, InspectorTraceToggleRequest,
-    InspectorUiState,
-};
+use crate::Snapshot;
 
 const TRACE_ROW_HEIGHT: f64 = 36.0;
 
@@ -47,7 +43,7 @@ const TRACE_BOUNDARIES: [(TraceBoundary, &str, &str); 6] = [
 ];
 
 #[component]
-pub(super) fn TimelineView(state: InspectorUiState) -> Element {
+pub(super) fn TimelineView(state: Snapshot, callbacks: Callbacks) -> Element {
     let stream_mode = state.trace_stream_mode;
     let recording = state.trace.recording;
     let active_boundary = state.trace_boundary;
@@ -77,14 +73,20 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
         .collect();
     let search_for_toggle = search.clone();
     let active_mode = if stream_mode { "stream" } else { "entries" }.to_string();
+    let on_trace_toggle = callbacks.on_trace_toggle;
+    let on_trace_clear = callbacks.on_trace_clear;
+    let on_trace_stream_mode = callbacks.on_trace_stream_mode;
+    let on_trace_filter_search = callbacks.on_trace_filter;
+    let on_trace_filter_toggle = callbacks.on_trace_filter;
+    let on_trace_filter_clear = callbacks.on_trace_filter;
+    let on_trace_filter_range = callbacks.on_trace_filter;
+
     let trailing = rsx! {
         Button {
             variant: if recording { ButtonVariant::Destructive } else { ButtonVariant::Primary },
             size: ButtonSize::Xs,
             onclick: move |_| {
-                let _ = send(&InspectorTraceToggleRequest {
-                    recording: !recording,
-                });
+                on_trace_toggle.call(!recording);
             },
             {translate(if recording { "inspector-trace-pause" } else { "inspector-trace-record" })}
         }
@@ -92,7 +94,7 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
             variant: ButtonVariant::Secondary,
             size: ButtonSize::Xs,
             onclick: move |_| {
-                let _ = send(&InspectorTraceClearRequest);
+                on_trace_clear.call(());
             },
             {translate("inspector-trace-clear")}
         }
@@ -116,9 +118,7 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                 },
             ],
             onselect: move |next: String| {
-                let _ = send(&InspectorTraceStreamModeRequest {
-                    stream_mode: next == "stream",
-                });
+                on_trace_stream_mode.call(next == "stream");
             },
         }
     };
@@ -131,13 +131,13 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                 search_query: search.clone(),
                 search_placeholder: translate("inspector-search"),
                 on_search_change: move |next: String| {
-                    let _ = send(&InspectorTraceFilterRequest {
-                        boundary: active_boundary,
-                        search: next,
-                        entity: entity_filter,
+                    on_trace_filter_search.call((
+                        active_boundary,
+                        next,
+                        entity_filter,
                         from_seq,
                         to_seq,
-                    });
+                    ));
                 },
                 filters,
                 on_toggle_filter: move |id: String| {
@@ -150,22 +150,16 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                     } else {
                         clicked
                     };
-                    let _ = send(&InspectorTraceFilterRequest {
-                        boundary: next_boundary,
-                        search: search_for_toggle.clone(),
-                        entity: entity_filter,
+                    on_trace_filter_toggle.call((
+                        next_boundary,
+                        search_for_toggle.clone(),
+                        entity_filter,
                         from_seq,
                         to_seq,
-                    });
+                    ));
                 },
                 on_clear_filters: move |_| {
-                    let _ = send(&InspectorTraceFilterRequest {
-                        boundary: None,
-                        search: String::new(),
-                        entity: None,
-                        from_seq: None,
-                        to_seq: None,
-                    });
+                    on_trace_filter_clear.call((None, String::new(), None, None, None));
                 },
                 visible_count: Some(state.trace.entries.len()),
                 total_count: Some(state.trace.total_recorded as usize),
@@ -181,13 +175,13 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorTraceFilterRequest {
-                                boundary: active_boundary,
-                                search: search.clone(),
-                                entity: None,
-                                from_seq: None,
-                                to_seq: None,
-                            });
+                            on_trace_filter_range.call((
+                                active_boundary,
+                                search.clone(),
+                                None,
+                                None,
+                                None,
+                            ));
                         },
                         {translate("inspector-clear-filter")}
                     }
@@ -206,6 +200,9 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                     follow_tail: !state.trace_stream_unfollow,
                     streaming: recording || state.trace_loading_more,
                     viewport_height: 544.0,
+                    on_trace_filter: Some(callbacks.on_trace_filter),
+                    on_trace_stream_level: Some(callbacks.on_trace_stream_level),
+                    on_trace_stream_follow: Some(callbacks.on_trace_stream_follow),
                 }
             } else if state.trace.entries.is_empty() {
                 section { class: "rounded-xl bg-foreground/[0.025] p-6 text-xs text-muted-foreground",
@@ -219,6 +216,8 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
                         has_more: state.trace_has_more,
                         loading_more: state.trace_loading_more,
                         viewport_height: 544.0,
+                        on_select_trace: Some(callbacks.on_select_trace),
+                        on_load_more: Some(callbacks.on_trace_load_more),
                     }
                     div { class: "rounded-xl bg-foreground/[0.025] p-4 text-xs",
                         if let Some(entry) = selected {
@@ -242,6 +241,8 @@ fn TraceVirtualList(
     has_more: bool,
     loading_more: bool,
     viewport_height: f64,
+    #[props(default)] on_select_trace: Option<EventHandler<Option<u64>>>,
+    #[props(default)] on_load_more: Option<EventHandler<()>>,
 ) -> Element {
     let item_count = entries.len();
     let pinned_indices = selected_trace_seq
@@ -270,7 +271,9 @@ fn TraceVirtualList(
             empty: Some(empty),
             class: "rounded-xl bg-foreground/[0.02]",
             on_load_more: move |_| {
-                let _ = send(&InspectorTraceLoadMoreRequest);
+                if let Some(handler) = on_load_more {
+                    handler.call(());
+                }
             },
             render_row: move |vrow: VirtualListRow| {
                 let Some(entry) = entries.get(vrow.index) else {
@@ -280,6 +283,7 @@ fn TraceVirtualList(
                     TraceRow {
                         entry: entry.clone(),
                         selected: selected_trace_seq == Some(entry.sequence),
+                        on_select_trace,
                     }
                 }
             },
@@ -288,7 +292,11 @@ fn TraceVirtualList(
 }
 
 #[component]
-fn TraceRow(entry: TraceEntry, selected: bool) -> Element {
+fn TraceRow(
+    entry: TraceEntry,
+    selected: bool,
+    on_select_trace: Option<EventHandler<Option<u64>>>,
+) -> Element {
     let seq = entry.sequence;
     let boundary_label = match entry.boundary {
         TraceBoundary::UiToHost => "UI→Host",
@@ -308,9 +316,9 @@ fn TraceRow(entry: TraceEntry, selected: bool) -> Element {
             r#type: "button",
             class: "{cls}",
             onclick: move |_| {
-                let _ = send(&InspectorSelectTraceRequest {
-                    sequence: Some(seq),
-                });
+                if let Some(handler) = on_select_trace {
+                    handler.call(Some(seq));
+                }
             },
             div { class: "flex min-w-0 items-center gap-2",
                 span { class: "font-mono text-[10px] text-muted-foreground", "#{entry.sequence}" }
@@ -420,6 +428,8 @@ mod tests {
                 has_more: true,
                 loading_more: true,
                 viewport_height: 360.0,
+                on_select_trace: None,
+                on_load_more: None,
             },
         );
         dom.rebuild_in_place();

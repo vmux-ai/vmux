@@ -51,6 +51,7 @@ impl PluginGroup for DesktopAppPlugins {
         let builder = builder.add(VmuxRuntimePlugin);
         builder
             .add(vmux_account::AccountPlugin::default())
+            .add(crate::features_page::FeaturesPagePlugin)
             .add(vmux_command::CommandPlugin { command_bar: true })
             .add(vmux_setting::SettingPlugin)
             .add(crate::setting_page::SettingPagePlugin)
@@ -78,6 +79,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_gallery::GalleryPlugin)
             .add(crate::inspect_probe::VmuxInspectPlugin)
             .add(vmux_inspector::InspectorPlugin)
+            .add(crate::inspector_page::InspectorPagePlugin)
             .add(vmux_agent::AcpPlugin)
             .add(vmux_history::HistoryPlugin)
             .add(vmux_container::ContainerPlugin)

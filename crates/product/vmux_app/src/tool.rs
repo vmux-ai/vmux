@@ -26,7 +26,7 @@ impl Plugin for VmuxToolPlugin {
             LayoutToolPlugin,
             vmux_bookmark::BookmarkToolPlugin,
             vmux_agent::SettingToolPlugin,
-            vmux_inspector::FlagToolPlugin,
+            vmux_account::FlagToolPlugin,
             vmux_space::SpaceToolPlugin,
             vmux_terminal::TerminalToolPlugin,
             vmux_simulator::SimulatorToolPlugin,

@@ -23,7 +23,7 @@ mod receipts;
 #[cfg(test)]
 mod tests;
 
-pub(crate) struct FeatureHostPlugin;
+pub struct FeatureHostPlugin;
 
 impl Plugin for FeatureHostPlugin {
     fn build(&self, app: &mut App) {

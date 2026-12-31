@@ -5,17 +5,13 @@ use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::input::Input;
 use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
-use crate::{
-    InspectorAgentActionRequest, InspectorSelectViewRequest, InspectorSnapshotCaptureRequest,
-    InspectorSnapshotDeleteRequest, InspectorSnapshotDiffRequest, InspectorSnapshotPinRequest,
-    InspectorTraceFilterRequest, InspectorUiState,
-};
+use super::callbacks::Callbacks;
+use crate::Snapshot;
 
 #[component]
-pub(super) fn SnapshotsView(state: InspectorUiState) -> Element {
+pub(super) fn SnapshotsView(state: Snapshot, callbacks: Callbacks) -> Element {
     let mut label = use_signal(String::new);
     let before_id = state
         .compare_before
@@ -27,6 +23,9 @@ pub(super) fn SnapshotsView(state: InspectorUiState) -> Element {
     let before_for_live = before_id.clone();
     let before_for_pair = before_id.clone();
     let after_for_pair = after_id.clone();
+    let on_snapshot_capture = callbacks.on_snapshot_capture;
+    let on_snapshot_diff_live = callbacks.on_snapshot_diff;
+    let on_snapshot_diff_pair = callbacks.on_snapshot_diff;
 
     rsx! {
         div { class: "space-y-4",
@@ -42,7 +41,7 @@ pub(super) fn SnapshotsView(state: InspectorUiState) -> Element {
                     variant: ButtonVariant::Primary,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
-                        let _ = send(&InspectorSnapshotCaptureRequest { label: label() });
+                        on_snapshot_capture.call(label());
                         label.set(String::new());
                     },
                     {translate("inspector-capture-snapshot")}
@@ -52,11 +51,7 @@ pub(super) fn SnapshotsView(state: InspectorUiState) -> Element {
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorSnapshotDiffRequest {
-                                before_id: before_for_live.clone(),
-                                after_id: None,
-                                live: true,
-                            });
+                            on_snapshot_diff_live.call((before_for_live.clone(), None, true));
                         },
                         {translate("inspector-compare-live")}
                     }
@@ -65,11 +60,11 @@ pub(super) fn SnapshotsView(state: InspectorUiState) -> Element {
                             variant: ButtonVariant::Secondary,
                             size: ButtonSize::Xs,
                             onclick: move |_| {
-                                let _ = send(&InspectorSnapshotDiffRequest {
-                                    before_id: before_for_pair.clone(),
-                                    after_id: after_for_pair.clone(),
-                                    live: false,
-                                });
+                                on_snapshot_diff_pair.call((
+                                    before_for_pair.clone(),
+                                    after_for_pair.clone(),
+                                    false,
+                                ));
                             },
                             {translate("inspector-compare-selected")}
                         }
@@ -90,6 +85,7 @@ pub(super) fn SnapshotsView(state: InspectorUiState) -> Element {
                             is_before: state.compare_before.as_deref() == Some(snap.id.as_str()),
                             is_after: state.compare_after.as_deref() == Some(snap.id.as_str()),
                             current_before: before_id.clone(),
+                            callbacks: callbacks.clone(),
                         }
                     }
                 }
@@ -101,7 +97,7 @@ pub(super) fn SnapshotsView(state: InspectorUiState) -> Element {
                     Skeleton { class: "h-20 w-full" }
                 }
             } else if let Some(diff) = &state.diff {
-                DiffPanel { diff: diff.clone() }
+                DiffPanel { diff: diff.clone(), callbacks }
             }
         }
     }
@@ -113,11 +109,15 @@ fn SnapshotCard(
     is_before: bool,
     is_after: bool,
     current_before: String,
+    callbacks: Callbacks,
 ) -> Element {
     let pin_id = snap.id.clone();
     let del_id = snap.id.clone();
     let diff_id = snap.id.clone();
     let pinned = snap.pinned;
+    let on_snapshot_diff = callbacks.on_snapshot_diff;
+    let on_snapshot_pin = callbacks.on_snapshot_pin;
+    let on_snapshot_delete = callbacks.on_snapshot_delete;
     rsx! {
         div { class: "space-y-2 rounded-xl bg-foreground/[0.025] p-3 text-xs",
             div { class: "flex items-center justify-between gap-2",
@@ -154,11 +154,8 @@ fn SnapshotCard(
                         } else {
                             Some(diff_id.clone())
                         };
-                        let _ = send(&InspectorSnapshotDiffRequest {
-                            before_id: before,
-                            after_id: after.clone(),
-                            live: after.is_none(),
-                        });
+                        let live = after.is_none();
+                        on_snapshot_diff.call((before, after, live));
                     },
                     {translate("inspector-diff-action")}
                 }
@@ -166,10 +163,7 @@ fn SnapshotCard(
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
-                        let _ = send(&InspectorSnapshotPinRequest {
-                            id: pin_id.clone(),
-                            pinned: !pinned,
-                        });
+                        on_snapshot_pin.call((pin_id.clone(), !pinned));
                     },
                     if pinned { {translate("inspector-unpin")} } else { {translate("inspector-pin")} }
                 }
@@ -177,9 +171,7 @@ fn SnapshotCard(
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
-                        let _ = send(&InspectorSnapshotDeleteRequest {
-                            id: del_id.clone(),
-                        });
+                        on_snapshot_delete.call(del_id.clone());
                     },
                     {translate("common-delete")}
                 }
@@ -189,8 +181,11 @@ fn SnapshotCard(
 }
 
 #[component]
-fn DiffPanel(diff: SnapshotDiff) -> Element {
+fn DiffPanel(diff: SnapshotDiff, callbacks: Callbacks) -> Element {
     let diff_label = format!("{} -> {}", diff.before_id, diff.after_id);
+    let on_trace_filter = callbacks.on_trace_filter;
+    let on_select_view = callbacks.on_select_view;
+    let on_prompt = callbacks.on_prompt;
     rsx! {
         div { class: "space-y-3 rounded-xl bg-foreground/[0.025] p-4 text-xs",
             div { class: "flex flex-wrap items-center justify-between gap-2",
@@ -212,16 +207,14 @@ fn DiffPanel(diff: SnapshotDiff) -> Element {
                             variant: ButtonVariant::Ghost,
                             size: ButtonSize::Xs,
                             onclick: move |_| {
-                                let _ = send(&InspectorTraceFilterRequest {
-                                    boundary: None,
-                                    search: String::new(),
-                                    entity: None,
-                                    from_seq: Some(diff.before_trace_seq.saturating_add(1)),
-                                    to_seq: Some(diff.after_trace_seq),
-                                });
-                                let _ = send(&InspectorSelectViewRequest {
-                                    view: InspectorView::Timeline,
-                                });
+                                on_trace_filter.call((
+                                    None,
+                                    String::new(),
+                                    None,
+                                    Some(diff.before_trace_seq.saturating_add(1)),
+                                    Some(diff.after_trace_seq),
+                                ));
+                                on_select_view.call(InspectorView::Timeline);
                             },
                             {translate("inspector-trace-view-between")}
                         }
@@ -230,10 +223,7 @@ fn DiffPanel(diff: SnapshotDiff) -> Element {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorAgentActionRequest {
-                                kind: AgentPromptKind::Diagnose,
-                                target_label: diff_label.clone(),
-                            });
+                            on_prompt.call((AgentPromptKind::Diagnose, diff_label.clone()));
                         },
                         {translate("inspector-agent-diagnose")}
                     }

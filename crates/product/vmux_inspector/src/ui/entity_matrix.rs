@@ -4,12 +4,7 @@ use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::EntitySummaryRow;
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-
-use crate::{
-    InspectorEntitiesLoadMoreRequest, InspectorFilterRequest, InspectorSelectEntityRequest,
-};
 
 const MAX_MATRIX_COLUMNS: usize = 28;
 const ENTITY_ROW_HEIGHT: f64 = 34.0;
@@ -73,6 +68,9 @@ pub(super) fn EntityMatrixTable(
     #[props(default)] has_more: bool,
     #[props(default)] loading_more: bool,
     #[props(default = 480.0)] viewport_height: f64,
+    #[props(default)] on_filter: Option<EventHandler<(String, String, String, u32)>>,
+    #[props(default)] on_select_entity: Option<EventHandler<Option<u64>>>,
+    #[props(default)] on_load_more: Option<EventHandler<()>>,
 ) -> Element {
     let matrix = EntityMatrix::from((entities.as_slice(), component_filter.as_str()));
     let col_names: Vec<String> = matrix.columns.iter().map(|c| c.name.clone()).collect();
@@ -89,6 +87,7 @@ pub(super) fn EntityMatrixTable(
             hidden_column_count: matrix.hidden_column_count,
             search,
             plugin_owner,
+            on_filter,
         }
     };
 
@@ -109,7 +108,9 @@ pub(super) fn EntityMatrixTable(
                 header: Some(header),
                 class: "min-w-full w-max text-left text-xs",
                 on_load_more: move |_| {
-                    let _ = send(&InspectorEntitiesLoadMoreRequest);
+                    if let Some(handler) = on_load_more {
+                        handler.call(());
+                    }
                 },
                 render_row: move |vrow: VirtualListRow| {
                     let Some(row) = entities.get(vrow.index) else {
@@ -122,6 +123,7 @@ pub(super) fn EntityMatrixTable(
                             columns: col_names.clone(),
                             hidden_columns,
                             selected: is_selected,
+                            on_select_entity,
                         }
                     }
                 },
@@ -137,6 +139,7 @@ fn EntityMatrixHeader(
     hidden_column_count: usize,
     search: String,
     plugin_owner: String,
+    on_filter: Option<EventHandler<(String, String, String, u32)>>,
 ) -> Element {
     rsx! {
         div {
@@ -173,12 +176,14 @@ fn EntityMatrixHeader(
                                 title: "{comp} ({col.count})",
                                 class: "{btn_class}",
                                 onclick: move |_| {
-                                    let _ = send(&InspectorFilterRequest {
-                                        search: s.clone(),
-                                        component_filter: next_filter.clone(),
-                                        plugin_owner: owner.clone(),
-                                        offset: 0,
-                                    });
+                                    if let Some(handler) = on_filter {
+                                        handler.call((
+                                            s.clone(),
+                                            next_filter.clone(),
+                                            owner.clone(),
+                                            0,
+                                        ));
+                                    }
                                 },
                                 span { class: "truncate", "{col.name}" }
                                 span { class: "shrink-0 text-[9px] tabular-nums opacity-65", "{col.count}" }
@@ -204,6 +209,7 @@ fn EntityMatrixRow(
     columns: Vec<String>,
     hidden_columns: bool,
     selected: bool,
+    on_select_entity: Option<EventHandler<Option<u64>>>,
 ) -> Element {
     let entity_bits = row.entity;
     let present: HashSet<&str> = row.components.iter().map(String::as_str).collect();
@@ -229,9 +235,9 @@ fn EntityMatrixRow(
         div {
             class: "group flex h-[34px] items-center border-b border-border/35 {row_class}",
             onclick: move |_| {
-                let _ = send(&InspectorSelectEntityRequest {
-                    entity: Some(entity_bits),
-                });
+                if let Some(handler) = on_select_entity {
+                    handler.call(Some(entity_bits));
+                }
             },
             div {
                 role: "gridcell",
@@ -324,6 +330,9 @@ mod tests {
                 has_more: false,
                 loading_more: false,
                 viewport_height: 340.0,
+                on_filter: None,
+                on_select_entity: None,
+                on_load_more: None,
             },
         );
         dom.rebuild_in_place();
@@ -358,6 +367,9 @@ mod tests {
                 has_more: true,
                 loading_more: true,
                 viewport_height: 340.0,
+                on_filter: None,
+                on_select_entity: None,
+                on_load_more: None,
             },
         );
         dom.rebuild_in_place();

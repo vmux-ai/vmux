@@ -5,9 +5,6 @@ use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::{AdapterRole, PluginDescriptorRow};
 use vmux_ui::components::badge::Badge;
-use vmux_ui::hooks::send;
-
-use crate::InspectorSelectPluginRequest;
 
 pub(super) const NODE_W: f64 = 142.0;
 pub(super) const NODE_H: f64 = 54.0;
@@ -314,6 +311,7 @@ impl From<(&[PluginDescriptorRow], Option<&str>)> for PluginGraphLayout {
 pub(super) fn PluginNodeGraph(
     plugins: Vec<PluginDescriptorRow>,
     selected_id: Option<String>,
+    #[props(default)] on_select_plugin: Option<EventHandler<Option<String>>>,
 ) -> Element {
     let layout = PluginGraphLayout::from((plugins.as_slice(), selected_id.as_deref()));
     let canvas_style = format!("width:{:.0}px;height:{:.0}px;", layout.width, layout.height);
@@ -355,6 +353,7 @@ pub(super) fn PluginNodeGraph(
                     PluginGraphNodeCard {
                         key: "{node.plugin.id}",
                         node,
+                        on_select_plugin,
                     }
                 }
             }
@@ -363,7 +362,10 @@ pub(super) fn PluginNodeGraph(
 }
 
 #[component]
-fn PluginGraphNodeCard(node: GraphNode) -> Element {
+fn PluginGraphNodeCard(
+    node: GraphNode,
+    on_select_plugin: Option<EventHandler<Option<String>>>,
+) -> Element {
     let id = node.plugin.id.clone();
     let role_label = match node.plugin.adapter_role {
         AdapterRole::Core => "core",
@@ -401,9 +403,9 @@ fn PluginGraphNodeCard(node: GraphNode) -> Element {
             style: "{style}",
             class: "group absolute flex overflow-hidden rounded-lg border text-left transition-all duration-150 {card_state}",
             onclick: move |_| {
-                let _ = send(&InspectorSelectPluginRequest {
-                    plugin_id: Some(id.clone()),
-                });
+                if let Some(handler) = on_select_plugin {
+                    handler.call(Some(id.clone()));
+                }
             },
             if node.in_count > 0 {
                 span { class: "pointer-events-none absolute top-1/2 -left-1 h-2 w-2 -translate-y-1/2 rounded-full border border-background bg-foreground/45" }
@@ -490,6 +492,7 @@ mod tests {
             PluginNodeGraphProps {
                 plugins,
                 selected_id: Some("account".into()),
+                on_select_plugin: None,
             },
         );
         dom.rebuild_in_place();

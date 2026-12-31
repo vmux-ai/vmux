@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 use dioxus::prelude::*;
+use vmux_account::settings_flags::{SettingsFlagsHost, SettingsFlagsUiState};
 use vmux_api::BuiltinIcon;
 use vmux_api::address::PageAddressUiState;
 use vmux_api::json::JsonValue;
@@ -12,7 +13,6 @@ use vmux_contract::setting::{
     SettingsRequest, SettingsResetRequest,
 };
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_inspector::flags::{FlagsSection, SettingsFlagsHost, SettingsFlagsUiState};
 use vmux_manifest::command::MappedCommandPlugin;
 use vmux_setting::Settings;
 use vmux_setting::state::SettingsUiState;
@@ -21,6 +21,7 @@ use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::theme::ThemeUiState;
 
+use crate::flags_section::FlagsSection;
 use crate::plugin::Feature as AppFeature;
 
 #[vmux_page::page(

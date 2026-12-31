@@ -8,11 +8,12 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::world::DeferredWorld;
 use vmux_api::inspect::{InspectorEffect, InspectorEffectKind, SnapshotData, SnapshotDiff};
-use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState, OperationTarget, UiEvent};
+use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState, OperationTarget};
 use vmux_inspect::{
     DiffPrepareRequest, DiffPrepared, InspectProbeUpdateSet, RuntimeIdentity,
-    SnapshotCaptureRequest, SnapshotCaptured, SnapshotDeleteRequest, SnapshotDeleted,
-    SnapshotPinRequest, SnapshotPinned, diff,
+    SnapshotCaptureRequest as ProbeSnapshotCaptureRequest, SnapshotCaptured,
+    SnapshotDeleteRequest as ProbeSnapshotDeleteRequest, SnapshotDeleted,
+    SnapshotPinRequest as ProbeSnapshotPinRequest, SnapshotPinned, diff,
 };
 use vmux_job::{
     JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
@@ -20,12 +21,9 @@ use vmux_job::{
 };
 
 use super::socket_bridge::RuntimeTarget;
-use super::{InspectCorrelationSeq, InspectorSession};
+use super::{InspectCorrelationSeq, InspectorStage, Session};
 use crate::{
-    InspectorSnapshotCaptureRequest as UiSnapshotCaptureRequest,
-    InspectorSnapshotDeleteRequest as UiSnapshotDeleteRequest,
-    InspectorSnapshotDiffRequest as UiSnapshotDiffRequest,
-    InspectorSnapshotPinRequest as UiSnapshotPinRequest,
+    SnapshotCaptureRequest, SnapshotDeleteRequest, SnapshotDiffRequest, SnapshotPinRequest,
 };
 
 pub(super) struct SnapshotPlugin;
@@ -34,10 +32,11 @@ impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InspectCorrelationSeq>()
             .add_plugins(WorkerTaskPlugin::<SnapshotDiffOutcome>::default())
-            .add_observer(on_capture)
-            .add_observer(on_delete)
-            .add_observer(on_pin)
-            .add_observer(on_diff)
+            .add_observer(on_error)
+            .add_systems(
+                Update,
+                (capture, delete, pin, diff).in_set(InspectorStage::Handle),
+            )
             .add_systems(Update, submit_diff_jobs.in_set(JobSet::Submit))
             .add_systems(
                 Update,
@@ -147,172 +146,173 @@ fn submit_diff_jobs(
 
 const LOCAL_ONLY_ERROR: &str = "Snapshots are only supported for the local runtime";
 
-fn on_capture(
-    event: On<UiEvent<UiSnapshotCaptureRequest>>,
-    targets: Query<&RuntimeTarget>,
-    local: Query<&RuntimeIdentity>,
-    mut sessions: Query<&mut InspectorSession>,
-    mut seq: ResMut<InspectCorrelationSeq>,
-    mut commands: Commands,
-    mut writer: MessageWriter<SnapshotCaptureRequest>,
-) {
-    let page = event.event_target();
-    if let Ok(mut session) = sessions.get_mut(page)
-        && !session.active_runtime.is_empty()
-        && (targets.iter().any(|t| t.0.id == session.active_runtime)
-            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
-    {
-        session.status_error = Some(LOCAL_ONLY_ERROR.into());
-        session.effect = InspectorEffect {
-            revision: session.effect.revision.wrapping_add(1),
-            kind: InspectorEffectKind::Error,
-            message: LOCAL_ONLY_ERROR.into(),
-        };
-        session.dirty = true;
+#[derive(EntityEvent)]
+struct SnapshotError(#[event_target] Entity, String);
+
+fn on_error(trigger: On<SnapshotError>, mut sessions: Query<&mut Session>) {
+    let Ok(mut session) = sessions.get_mut(trigger.0) else {
         return;
-    }
-    seq.0 = seq.0.wrapping_add(1);
-    commands.spawn((
-        PendingPageCapture,
-        PendingPageSnapshot {
-            correlation_id: seq.0,
-            page,
-        },
-    ));
-    writer.write(SnapshotCaptureRequest {
-        correlation_id: seq.0,
-        label: Some(event.payload.label.clone()),
-    });
+    };
+    session.status_error = Some(trigger.1.clone());
+    session.effect = InspectorEffect {
+        revision: session.effect.revision.wrapping_add(1),
+        kind: InspectorEffectKind::Error,
+        message: trigger.1.clone(),
+    };
+    session.dirty = true;
 }
 
-fn on_delete(
-    event: On<UiEvent<UiSnapshotDeleteRequest>>,
+fn capture(
+    mut requests: PopulatedMessageReader<SnapshotCaptureRequest>,
     targets: Query<&RuntimeTarget>,
     local: Query<&RuntimeIdentity>,
-    mut sessions: Query<&mut InspectorSession>,
+    sessions: Query<&Session>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut writer: MessageWriter<SnapshotDeleteRequest>,
+    mut writer: MessageWriter<ProbeSnapshotCaptureRequest>,
 ) {
-    let page = event.event_target();
-    if let Ok(mut session) = sessions.get_mut(page)
-        && !session.active_runtime.is_empty()
-        && (targets.iter().any(|t| t.0.id == session.active_runtime)
-            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
-    {
-        session.status_error = Some(LOCAL_ONLY_ERROR.into());
-        session.effect = InspectorEffect {
-            revision: session.effect.revision.wrapping_add(1),
-            kind: InspectorEffectKind::Error,
-            message: LOCAL_ONLY_ERROR.into(),
-        };
-        session.dirty = true;
-        return;
-    }
-    seq.0 = seq.0.wrapping_add(1);
-    commands.spawn((
-        PendingPageDelete,
-        PendingPageSnapshot {
+    for request in requests.read() {
+        let page = request.target;
+        if let Ok(session) = sessions.get(page)
+            && !session.active_runtime.is_empty()
+            && (targets.iter().any(|t| t.0.id == session.active_runtime)
+                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
+        {
+            commands.trigger(SnapshotError(page, LOCAL_ONLY_ERROR.into()));
+            continue;
+        }
+        seq.0 = seq.0.wrapping_add(1);
+        commands.spawn((
+            PendingPageCapture,
+            PendingPageSnapshot {
+                correlation_id: seq.0,
+                page,
+            },
+        ));
+        writer.write(ProbeSnapshotCaptureRequest {
             correlation_id: seq.0,
-            page,
-        },
-    ));
-    writer.write(SnapshotDeleteRequest {
-        correlation_id: seq.0,
-        id: event.payload.id.clone(),
-    });
+            label: Some(request.label.clone()),
+        });
+    }
 }
 
-fn on_pin(
-    event: On<UiEvent<UiSnapshotPinRequest>>,
+fn delete(
+    mut requests: PopulatedMessageReader<SnapshotDeleteRequest>,
     targets: Query<&RuntimeTarget>,
     local: Query<&RuntimeIdentity>,
-    mut sessions: Query<&mut InspectorSession>,
+    sessions: Query<&Session>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
-    mut writer: MessageWriter<SnapshotPinRequest>,
+    mut writer: MessageWriter<ProbeSnapshotDeleteRequest>,
 ) {
-    let page = event.event_target();
-    if let Ok(mut session) = sessions.get_mut(page)
-        && !session.active_runtime.is_empty()
-        && (targets.iter().any(|t| t.0.id == session.active_runtime)
-            || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
-    {
-        session.status_error = Some(LOCAL_ONLY_ERROR.into());
-        session.effect = InspectorEffect {
-            revision: session.effect.revision.wrapping_add(1),
-            kind: InspectorEffectKind::Error,
-            message: LOCAL_ONLY_ERROR.into(),
-        };
-        session.dirty = true;
-        return;
-    }
-    seq.0 = seq.0.wrapping_add(1);
-    commands.spawn((
-        PendingPagePin,
-        PendingPageSnapshot {
+    for request in requests.read() {
+        let page = request.target;
+        if let Ok(session) = sessions.get(page)
+            && !session.active_runtime.is_empty()
+            && (targets.iter().any(|t| t.0.id == session.active_runtime)
+                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
+        {
+            commands.trigger(SnapshotError(page, LOCAL_ONLY_ERROR.into()));
+            continue;
+        }
+        seq.0 = seq.0.wrapping_add(1);
+        commands.spawn((
+            PendingPageDelete,
+            PendingPageSnapshot {
+                correlation_id: seq.0,
+                page,
+            },
+        ));
+        writer.write(ProbeSnapshotDeleteRequest {
             correlation_id: seq.0,
-            page,
-        },
-    ));
-    writer.write(SnapshotPinRequest {
-        correlation_id: seq.0,
-        id: event.payload.id.clone(),
-        pinned: event.payload.pinned,
-    });
+            id: request.id.clone(),
+        });
+    }
 }
 
-fn on_diff(
-    event: On<UiEvent<UiSnapshotDiffRequest>>,
+fn pin(
+    mut requests: PopulatedMessageReader<SnapshotPinRequest>,
     targets: Query<&RuntimeTarget>,
     local: Query<&RuntimeIdentity>,
-    mut sessions: Query<&mut InspectorSession>,
+    sessions: Query<&Session>,
+    mut seq: ResMut<InspectCorrelationSeq>,
+    mut commands: Commands,
+    mut writer: MessageWriter<ProbeSnapshotPinRequest>,
+) {
+    for request in requests.read() {
+        let page = request.target;
+        if let Ok(session) = sessions.get(page)
+            && !session.active_runtime.is_empty()
+            && (targets.iter().any(|t| t.0.id == session.active_runtime)
+                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
+        {
+            commands.trigger(SnapshotError(page, LOCAL_ONLY_ERROR.into()));
+            continue;
+        }
+        seq.0 = seq.0.wrapping_add(1);
+        commands.spawn((
+            PendingPagePin,
+            PendingPageSnapshot {
+                correlation_id: seq.0,
+                page,
+            },
+        ));
+        writer.write(ProbeSnapshotPinRequest {
+            correlation_id: seq.0,
+            id: request.id.clone(),
+            pinned: request.pinned,
+        });
+    }
+}
+
+fn diff(
+    mut requests: PopulatedMessageReader<SnapshotDiffRequest>,
+    targets: Query<&RuntimeTarget>,
+    local: Query<&RuntimeIdentity>,
+    mut sessions: Query<&mut Session>,
     mut seq: ResMut<InspectCorrelationSeq>,
     mut commands: Commands,
     mut writer: MessageWriter<DiffPrepareRequest>,
 ) {
-    let page = event.event_target();
-    let (mut runtime_generation, mut diff_generation) = (0, 0);
-    if let Ok(mut session) = sessions.get_mut(page) {
-        if !session.active_runtime.is_empty()
-            && (targets.iter().any(|t| t.0.id == session.active_runtime)
-                || (!local.is_empty() && !local.iter().any(|id| id.id == session.active_runtime)))
-        {
-            session.status_error = Some(LOCAL_ONLY_ERROR.into());
-            session.effect = InspectorEffect {
-                revision: session.effect.revision.wrapping_add(1),
-                kind: InspectorEffectKind::Error,
-                message: LOCAL_ONLY_ERROR.into(),
-            };
-            session.dirty = true;
-            return;
+    for request in requests.read() {
+        let page = request.target;
+        let (mut runtime_generation, mut diff_generation) = (0, 0);
+        if let Ok(mut session) = sessions.get_mut(page) {
+            if !session.active_runtime.is_empty()
+                && (targets.iter().any(|t| t.0.id == session.active_runtime)
+                    || (!local.is_empty()
+                        && !local.iter().any(|id| id.id == session.active_runtime)))
+            {
+                commands.trigger(SnapshotError(page, LOCAL_ONLY_ERROR.into()));
+                continue;
+            }
+            runtime_generation = session.runtime_generation;
+            session.diff_generation = session.diff_generation.wrapping_add(1).max(1);
+            diff_generation = session.diff_generation;
         }
-        runtime_generation = session.runtime_generation;
-        session.diff_generation = session.diff_generation.wrapping_add(1).max(1);
-        diff_generation = session.diff_generation;
+        seq.0 = seq.0.wrapping_add(1);
+        commands.spawn(PendingPageDiff {
+            correlation_id: seq.0,
+            page,
+            runtime_generation,
+            diff_generation,
+            before_id: request.before_id.clone(),
+            after_id: request.after_id.clone(),
+            live: request.live,
+        });
+        writer.write(DiffPrepareRequest {
+            correlation_id: seq.0,
+            before_id: request.before_id.clone(),
+            after_id: request.after_id.clone(),
+            live: request.live,
+        });
     }
-    seq.0 = seq.0.wrapping_add(1);
-    commands.spawn(PendingPageDiff {
-        correlation_id: seq.0,
-        page,
-        runtime_generation,
-        diff_generation,
-        before_id: event.payload.before_id.clone(),
-        after_id: event.payload.after_id.clone(),
-        live: event.payload.live,
-    });
-    writer.write(DiffPrepareRequest {
-        correlation_id: seq.0,
-        before_id: event.payload.before_id.clone(),
-        after_id: event.payload.after_id.clone(),
-        live: event.payload.live,
-    });
 }
 
 fn collect_captures(
     mut captured: PopulatedMessageReader<SnapshotCaptured>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPageCapture>>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     mut commands: Commands,
 ) {
     for event in captured.read() {
@@ -344,13 +344,7 @@ fn collect_captures(
                 session.dirty = true;
             }
             Err(error) => {
-                session.status_error = Some(error.clone());
-                session.effect = InspectorEffect {
-                    revision: session.effect.revision.wrapping_add(1),
-                    kind: InspectorEffectKind::Error,
-                    message: error.clone(),
-                };
-                session.dirty = true;
+                commands.trigger(SnapshotError(page, error.clone()));
             }
         }
     }
@@ -359,7 +353,7 @@ fn collect_captures(
 fn collect_deletes(
     mut deleted: PopulatedMessageReader<SnapshotDeleted>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPageDelete>>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     mut commands: Commands,
 ) {
     for event in deleted.read() {
@@ -387,7 +381,7 @@ fn collect_deletes(
 fn collect_pins(
     mut pinned: PopulatedMessageReader<SnapshotPinned>,
     pending: Query<(Entity, &PendingPageSnapshot), With<PendingPagePin>>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     mut commands: Commands,
 ) {
     for event in pinned.read() {
@@ -403,13 +397,7 @@ fn collect_pins(
             continue;
         };
         if let Err(error) = &event.result {
-            session.status_error = Some(error.clone());
-            session.effect = InspectorEffect {
-                revision: session.effect.revision.wrapping_add(1),
-                kind: InspectorEffectKind::Error,
-                message: error.clone(),
-            };
-            session.dirty = true;
+            commands.trigger(SnapshotError(page, error.clone()));
         } else {
             session.status_error = None;
             session.dirty = true;
@@ -420,7 +408,7 @@ fn collect_pins(
 fn collect_prepared_diffs(
     mut prepared: PopulatedMessageReader<DiffPrepared>,
     pending: Query<(Entity, &PendingPageDiff)>,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     mut commands: Commands,
 ) {
     for event in prepared.read() {
@@ -492,7 +480,7 @@ fn collect_diff_jobs(
             With<WorkerTaskFailed<SnapshotDiffOutcome>>,
         )>,
     >,
-    mut sessions: Query<&mut InspectorSession>,
+    mut sessions: Query<&mut Session>,
     mut commands: Commands,
 ) {
     for (entity, target, generation, outcome, failed) in &jobs {

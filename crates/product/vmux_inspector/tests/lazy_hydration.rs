@@ -2,10 +2,9 @@
 
 use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
-use vmux_ecs::page::HostsPage;
 use vmux_ecs::{Operation, PageHydration, PageHydrationState, PageMetadata};
 use vmux_inspect::{InspectProbePlugin, Watchers};
-use vmux_inspector::InspectorPlugin;
+use vmux_inspector::{InspectorPlugin, Session};
 use vmux_job::JobsPlugin;
 use vmux_manifest::RegistryPlugin;
 use vmux_test::TestCorePlugins;
@@ -22,15 +21,14 @@ fn dormant_inspector_skips_socket_and_service_probes_until_first_open() {
         InspectProbePlugin,
         InspectorPlugin,
     ));
+    app.world_mut()
+        .spawn(PageHydration::<InspectorPlugin>::default());
 
-    app.world_mut().spawn((
-        HostsPage,
-        PageMetadata {
-            url: "vmux://start/".into(),
-            title: "Start".into(),
-            ..Default::default()
-        },
-    ));
+    app.world_mut().spawn(PageMetadata {
+        url: "app://start/".into(),
+        title: "Start".into(),
+        ..Default::default()
+    });
     for _ in 0..5 {
         app.update();
     }
@@ -67,12 +65,12 @@ fn dormant_inspector_skips_socket_and_service_probes_until_first_open() {
     );
 
     app.world_mut().spawn((
-        HostsPage,
         PageMetadata {
-            url: "vmux://debug/ecs".into(),
+            url: "app://inspect/ecs".into(),
             title: "Debug".into(),
             ..Default::default()
         },
+        Session::default(),
     ));
     app.update();
     app.update();
