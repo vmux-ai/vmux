@@ -343,8 +343,8 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
 #[test]
 fn dormant_startup_defers_settings_inspection_and_inventory_until_first_open() {
     let directory = TempDir::new("vc-lazy").unwrap();
-    let settings = Settings::new(directory.path(), directory.path());
-    let settings = EngineClient::new(settings).configure().unwrap();
+    let settings = Settings::from((directory.path(), directory.path()));
+    let settings = EngineStartup::try_from(&settings).unwrap().0;
     let config_path = settings.directory.join("settings.ron");
     fs::write(
         directory.join("inventory.json"),

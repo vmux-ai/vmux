@@ -11,7 +11,7 @@ keywords = ["workflow", "dag", "ci", "bevy", "vmux"]
 categories = ["development-tools", "asynchronous"]
 
 [features]
-default = []
+default = ["host"]
 host = [
     "dep:bevy_app",
     "dep:bevy_ecs",
