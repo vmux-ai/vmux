@@ -318,6 +318,7 @@ fn complete(mut in_flight: Populated<(Entity, &mut FaviconInFlight)>, mut comman
 mod tests {
     use std::fs;
     use std::process;
+    use std::thread;
 
     use super::*;
 
@@ -344,7 +345,7 @@ mod tests {
                 out = Some(response);
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         let _ = fs::remove_file(&cache);
         out.unwrap()
@@ -492,7 +493,7 @@ mod tests {
             if r1.is_some() && r2.is_some() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(r1.unwrap().status_code, 404);
         assert_eq!(r2.unwrap().status_code, 404);

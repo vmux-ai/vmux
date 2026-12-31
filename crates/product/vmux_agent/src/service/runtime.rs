@@ -224,10 +224,15 @@ impl ProcessQuery {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::time::{Duration, Instant};
+
     use super::*;
     use crate::acp::{AcpSessionRuntime, AcpSessionWake, AcpWake};
     use bevy_app::{App, TaskPoolPlugin};
+    use tokio::io;
     use tokio::runtime::Handle;
+    use tokio::task;
     use vmux_transport::service::{
         ServiceClientRead, ServiceClientWrite, ServiceCodec, ServiceMessageRead,
         ServiceMessageWrite,
@@ -263,14 +268,14 @@ mod tests {
         let (outbound, mut received) = mpsc::unbounded_channel();
         let mut connection = AcpServiceConnection::new(service, outbound);
         let request_id = AgentRequestId::new();
-        let (mut client, mut server) = tokio::io::duplex(4096);
+        let (mut client, mut server) = io::duplex(4096);
         ServiceClientWrite {
             codec: ServiceCodec::default(),
             writer: &mut client,
             message: &ClientMessage::RebindAcpWorkspaceWithReply {
                 request_id,
                 sid: "missing-session".into(),
-                cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+                cwd: env::temp_dir().to_string_lossy().into_owned(),
             },
         }
         .await
@@ -285,7 +290,7 @@ mod tests {
         let task = tokio::spawn(async move {
             connection.dispatch(request).await.unwrap();
         });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             app.update();
             if let Ok(message) = received.try_recv() {
@@ -318,10 +323,10 @@ mod tests {
                 break;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "native rebind did not return its failure"
             );
-            tokio::task::yield_now().await;
+            task::yield_now().await;
         }
         task.await.unwrap();
     }

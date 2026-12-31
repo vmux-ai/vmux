@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process;
+use std::result;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -56,7 +58,7 @@ pub(crate) struct PendingDemoUtility {
 }
 
 #[derive(Component, Clone, Debug)]
-pub(crate) struct DemoUtilityOutcome(pub(crate) std::result::Result<(), String>);
+pub(crate) struct DemoUtilityOutcome(pub(crate) result::Result<(), String>);
 
 #[derive(Clone, Debug)]
 pub(crate) struct DemoLoadedCatalog {
@@ -76,7 +78,7 @@ pub(crate) struct PendingDemoLoad {
 }
 
 #[derive(Component, Clone, Debug)]
-pub(crate) struct DemoLoadOutcome(pub(crate) std::result::Result<DemoLoadedCatalog, String>);
+pub(crate) struct DemoLoadOutcome(pub(crate) result::Result<DemoLoadedCatalog, String>);
 
 #[derive(Component, Clone, Debug)]
 pub(crate) struct PendingDemoCaptureShot {
@@ -90,7 +92,7 @@ pub(crate) struct PendingDemoCaptureShot {
 }
 
 #[derive(Component, Clone, Debug)]
-pub(crate) struct DemoCaptureShotOutcome(pub(crate) std::result::Result<String, String>);
+pub(crate) struct DemoCaptureShotOutcome(pub(crate) result::Result<String, String>);
 
 #[derive(Component, Clone, Debug)]
 pub(crate) struct PendingDemoRecordVideo {
@@ -104,7 +106,7 @@ pub(crate) struct PendingDemoRecordVideo {
 }
 
 #[derive(Component, Clone, Debug)]
-pub(crate) struct DemoRecordVideoOutcome(pub(crate) std::result::Result<RecordedDemo, String>);
+pub(crate) struct DemoRecordVideoOutcome(pub(crate) result::Result<RecordedDemo, String>);
 
 #[derive(Component, Clone, Debug)]
 pub(crate) struct PendingDemoFinalizeManifest {
@@ -113,7 +115,7 @@ pub(crate) struct PendingDemoFinalizeManifest {
 }
 
 #[derive(Component, Clone, Debug)]
-pub(crate) struct DemoFinalizeManifestOutcome(pub(crate) std::result::Result<(), String>);
+pub(crate) struct DemoFinalizeManifestOutcome(pub(crate) result::Result<(), String>);
 
 fn submit_utility(
     pending: Query<
@@ -181,7 +183,7 @@ fn submit_load(
             entity,
             Lane::Process,
             move |_| {
-                let result = (|| -> std::result::Result<DemoLoadedCatalog, String> {
+                let result = (|| -> result::Result<DemoLoadedCatalog, String> {
                     let spec_path = PathBuf::from(ResolvedDemoPath(&job.root, &job.spec));
                     let demos_ron_path = PathBuf::from(ResolvedDemoPath(&job.root, &job.demos_ron));
                     let catalog =
@@ -291,7 +293,7 @@ fn submit_capture_shot(
                 let demo_app = PathBuf::from(format!(
                     "/tmp/Vmux (demo-batch-{}-{}).app",
                     job.batch_id,
-                    std::process::id()
+                    process::id()
                 ));
                 let result = match <()>::try_from(BundleStager {
                     root: &job.root,
@@ -354,13 +356,13 @@ fn submit_record_video(
             entity,
             Lane::Process,
             move |_| {
-                let result = (|| -> std::result::Result<RecordedDemo, String> {
+                let result = (|| -> result::Result<RecordedDemo, String> {
                     let raw_dir = job.out_dir.join("raw");
                     fs::create_dir_all(&raw_dir).map_err(|e| e.to_string())?;
                     let demo_app = PathBuf::from(format!(
                         "/tmp/Vmux (demo-vid-{}-{}).app",
                         job.demo.slug,
-                        std::process::id()
+                        process::id()
                     ));
                     <()>::try_from(BundleStager {
                         root: &job.root,
@@ -445,7 +447,7 @@ fn submit_finalize_manifest(
         }
         let job = job.clone();
         if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Process, move |_| {
-            let result = (|| -> std::result::Result<(), String> {
+            let result = (|| -> result::Result<(), String> {
                 let manifest_path = job.out_dir.join("manifest.json");
                 let mut merged: BTreeMap<String, RecordedDemo> = BTreeMap::new();
                 if manifest_path.is_file()

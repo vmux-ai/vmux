@@ -1,22 +1,34 @@
+use std::env;
+#[cfg(unix)]
+use std::ffi::CString;
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs as unix_fs;
+use std::path::{Path, PathBuf};
+use std::process;
+
+#[cfg(unix)]
+use bevy_asset::io::embedded::EmbeddedAssetRegistry;
+#[cfg(unix)]
+use bevy_ecs::prelude::Command;
+use bevy_ecs::{prelude::World, system::RunSystemOnce};
+
 use super::*;
 use crate::channel::wire::{
     BuiltinIcon, CanonicalRouteUrl, PageIcon, RouteMatch, RouteSpecificity,
 };
-#[cfg(unix)]
-use bevy_ecs::prelude::Command;
-use bevy_ecs::{prelude::World, system::RunSystemOnce};
-use std::path::{Path, PathBuf};
 
 mod page_ready_tests {
+    use rkyv::rancor::Error;
+
     use super::super::*;
 
     #[test]
     fn page_ready_self_rkyv_roundtrip() {
         let original = PageReady {};
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("ser");
+        let bytes = rkyv::to_bytes::<Error>(&original).expect("ser");
         println!("PageReady self archive byte length: {}", bytes.len());
-        let _decoded =
-            rkyv::from_bytes::<PageReady, rkyv::rancor::Error>(&bytes).expect("self decode");
+        let _decoded = rkyv::from_bytes::<PageReady, Error>(&bytes).expect("self decode");
     }
 }
 
@@ -295,27 +307,24 @@ fn an_exact_prewarm_does_not_claim_descendant_routes() {
 
 #[test]
 fn packaged_page_root_uses_resources_webview_host_dir() {
-    let root = std::env::temp_dir().join(format!("vmux-webview-app-test-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("vmux-webview-app-test-{}", process::id()));
     let host_dir = root.join("webview-apps").join("terminal");
-    std::fs::create_dir_all(&host_dir).unwrap();
+    fs::create_dir_all(&host_dir).unwrap();
 
     let found = assets::EmbedPageAssets::packaged_root(Some(&root), "terminal");
 
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&root);
     assert_eq!(found, Some(host_dir));
 }
 
 #[test]
 fn packaged_page_root_ignores_missing_host_dir() {
-    let root = std::env::temp_dir().join(format!(
-        "vmux-webview-app-missing-test-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = env::temp_dir().join(format!("vmux-webview-app-missing-test-{}", process::id()));
+    fs::create_dir_all(&root).unwrap();
 
     let found = assets::EmbedPageAssets::packaged_root(Some(&root), "terminal");
 
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&root);
     assert_eq!(found, None);
 }
 
@@ -387,16 +396,13 @@ fn registered_hosts_fall_back_to_the_stylesheet_bundle() {
 
 #[test]
 fn packaged_page_root_falls_back_to_shared_webview_dist() {
-    let root = std::env::temp_dir().join(format!(
-        "vmux-webview-app-shared-test-{}",
-        std::process::id()
-    ));
+    let root = env::temp_dir().join(format!("vmux-webview-app-shared-test-{}", process::id()));
     let shared = root.join("webview-apps").join("_shared");
-    std::fs::create_dir_all(&shared).unwrap();
+    fs::create_dir_all(&shared).unwrap();
 
     let found = assets::EmbedPageAssets::packaged_root(Some(&root), "history");
 
-    let _ = std::fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&root);
     assert_eq!(found, Some(shared));
 }
 
@@ -418,16 +424,16 @@ fn embed_skips_symlink_loops_external_symlinks_and_fifos() {
     let dir = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     let secret = outside.path().join("secret.txt");
-    std::fs::write(&secret, b"secret").unwrap();
-    std::fs::write(dir.path().join("index.html"), b"<html>ok</html>").unwrap();
-    std::os::unix::fs::symlink(dir.path(), dir.path().join("loop")).unwrap();
-    std::os::unix::fs::symlink(&secret, dir.path().join("leak.txt")).unwrap();
+    fs::write(&secret, b"secret").unwrap();
+    fs::write(dir.path().join("index.html"), b"<html>ok</html>").unwrap();
+    unix_fs::symlink(dir.path(), dir.path().join("loop")).unwrap();
+    unix_fs::symlink(&secret, dir.path().join("leak.txt")).unwrap();
     let fifo = dir.path().join("pipe.txt");
-    let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+    let cname = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
 
     let mut world = World::new();
-    world.insert_resource(bevy_asset::io::embedded::EmbeddedAssetRegistry::default());
+    world.insert_resource(EmbeddedAssetRegistry::default());
     Command::apply(
         assets::EmbedPageAssets {
             asset_host: "test",

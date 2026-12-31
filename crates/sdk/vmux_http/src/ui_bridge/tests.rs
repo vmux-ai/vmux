@@ -3,9 +3,10 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::prelude::{ChildOf, On, ResMut, Resource};
 use bevy_ecs::system::RunSystemOnce;
+use http::header;
 use tokio::sync::oneshot;
 use vmux_ecs::channel::wire::{BinEvent, PageReady};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, TimePlugin};
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
 use super::ops::TOKEN_HEADER;
@@ -72,16 +73,13 @@ fn send_http(
 
 fn authed_headers(token: &str, origin: Option<&str>) -> http::HeaderMap {
     let mut headers = http::HeaderMap::new();
-    headers.insert(
-        http::header::HOST,
-        HeaderValue::from_static("127.0.0.1:3030"),
-    );
+    headers.insert(header::HOST, HeaderValue::from_static("127.0.0.1:3030"));
     headers.insert(
         HeaderName::from_static(TOKEN_HEADER),
         HeaderValue::from_str(token).unwrap(),
     );
     if let Some(origin) = origin {
-        headers.insert(http::header::ORIGIN, HeaderValue::from_str(origin).unwrap());
+        headers.insert(header::ORIGIN, HeaderValue::from_str(origin).unwrap());
     }
     headers
 }
@@ -92,7 +90,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     app.add_plugins((
         AsyncRuntimePlugin::default(),
         HttpServerPlugin,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebSessionPlugin,
@@ -126,10 +124,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     app.update();
 
     let mut no_token = http::HeaderMap::new();
-    no_token.insert(
-        http::header::HOST,
-        HeaderValue::from_static("127.0.0.1:3030"),
-    );
+    no_token.insert(header::HOST, HeaderValue::from_static("127.0.0.1:3030"));
     let unauth = send_http(
         &mut app,
         Method::GET,
@@ -150,15 +145,12 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     assert!(
         evil_origin
             .headers
-            .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .is_none()
     );
 
     let mut rebind_headers = authed_headers(&token, None);
-    rebind_headers.insert(
-        http::header::HOST,
-        HeaderValue::from_static("evil.example:3030"),
-    );
+    rebind_headers.insert(header::HOST, HeaderValue::from_static("evil.example:3030"));
     let rebind = send_http(
         &mut app,
         Method::GET,
@@ -179,12 +171,12 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     assert_eq!(
         poll1
             .headers
-            .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .unwrap(),
         "http://localhost:5173"
     );
     assert_eq!(
-        poll1.headers.get(http::header::CACHE_CONTROL).unwrap(),
+        poll1.headers.get(header::CACHE_CONTROL).unwrap(),
         "no-store"
     );
     let parsed1: serde_json::Value = serde_json::from_slice(poll1.body.as_ref()).unwrap();
@@ -216,7 +208,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     assert!(
         poll2
             .headers
-            .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .is_none()
     );
     let parsed2: serde_json::Value = serde_json::from_slice(poll2.body.as_ref()).unwrap();
@@ -264,7 +256,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     app.add_plugins((
         AsyncRuntimePlugin::default(),
         HttpServerPlugin,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebSessionPlugin,
@@ -336,7 +328,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
     app.add_plugins((
         AsyncRuntimePlugin::default(),
         HttpServerPlugin,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebSessionPlugin,
@@ -362,7 +354,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
 
     for bad_host in ["[::1].evil.com", "localhost:80@evil.com", "127.0.0.1:99999"] {
         let mut headers = authed_headers(&token, None);
-        headers.insert(http::header::HOST, HeaderValue::from_str(bad_host).unwrap());
+        headers.insert(header::HOST, HeaderValue::from_str(bad_host).unwrap());
         let resp = send_http(
             &mut app,
             Method::GET,
@@ -412,7 +404,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
         .push("https://trusted.example".into());
     let mut evil_headers = authed_headers(&token, Some("https://attacker.example:3030"));
     evil_headers.insert(
-        http::header::HOST,
+        header::HOST,
         HeaderValue::from_static("attacker.example:3030"),
     );
     let cors_denied = send_http(
@@ -432,7 +424,7 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
         .add_plugins((
             AsyncRuntimePlugin::default(),
             HttpServerPlugin,
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::UiIpcPlugin,
             UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
             WebSessionPlugin,

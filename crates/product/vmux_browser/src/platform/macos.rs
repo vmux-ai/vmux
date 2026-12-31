@@ -10,6 +10,8 @@ use bevy_winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_cef::prelude::{Browsers, CefPlugin, windowed_view_matches_window};
+use vmux_contract::layout::{NativeSelectionCommitted, NativeSurfaceReused};
+use vmux_contract::overlay::PopupDismissRequest;
 use vmux_ecs::PageOpenSet;
 use vmux_ecs::channel::ChannelSender;
 use vmux_page::webview::mailbox::{
@@ -17,6 +19,7 @@ use vmux_page::webview::mailbox::{
     PageMetadataReceiver, PageMetadataSender,
 };
 use vmux_page::{WryWebViewPlugin, WryWebViewSet};
+use vmux_profile::safe_storage::SafeStorage;
 
 use super::{ConfiguredCefPlugin, ExternalOpenCommand, WindowedViewWindowMatch};
 pub(crate) use host_focus::HostFocusPlatformPlugin;
@@ -89,8 +92,7 @@ impl TryFrom<LoopbackHttpRequest> for Vec<u8> {
 impl From<&mut CefPlugin> for ConfiguredCefPlugin {
     fn from(plugin: &mut CefPlugin) -> Self {
         plugin.os_crypt_key_provider = Some(|| {
-            let key = vmux_profile::safe_storage::SafeStorage::browser_key()
-                .map_err(|error| error.to_string())?;
+            let key = SafeStorage::browser_key().map_err(|error| error.to_string())?;
             Ok(vmux_cef::OsCryptKey::new(*key.as_bytes()))
         });
         Self(())
@@ -168,9 +170,9 @@ impl Plugin for MacosBrowserPlugin {
                 .chain()
                 .after(PageOpenSet::HandleKnownPages),
         )
-        .add_message::<vmux_contract::layout::NativeSurfaceReused>()
-        .add_message::<vmux_contract::overlay::PopupDismissRequest>()
-        .add_message::<vmux_contract::layout::NativeSelectionCommitted>()
+        .add_message::<NativeSurfaceReused>()
+        .add_message::<PopupDismissRequest>()
+        .add_message::<NativeSelectionCommitted>()
         .add_plugins((
             WryWebViewPlugin,
             NativeFocusPlugin,

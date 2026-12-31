@@ -51,7 +51,7 @@ pub use ssg::{
 #[cfg(feature = "server")]
 use tokio::runtime::Handle;
 #[cfg(feature = "server")]
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 #[cfg(feature = "ui-bridge")]
 pub use ui_bridge::{
     AllowedWebHost, WebSession, WebSessionConfig, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
@@ -275,11 +275,7 @@ fn flush_outbound(
 #[cfg(feature = "server")]
 fn reap_responded(requests: Populated<(Entity, &Responder)>, mut commands: Commands) {
     for (entity, responder) in &requests {
-        if responder
-            .tx
-            .as_ref()
-            .is_none_or(tokio::sync::oneshot::Sender::is_closed)
-        {
+        if responder.tx.as_ref().is_none_or(oneshot::Sender::is_closed) {
             commands.entity(entity).try_despawn();
         }
     }
@@ -310,10 +306,7 @@ fn begin_shutdown(
         commands.entity(entity).remove::<ServerBound>();
         let has_pending_requests = requests.iter().any(|(parent, responder)| {
             parent.parent() == entity
-                && !responder
-                    .tx
-                    .as_ref()
-                    .is_none_or(tokio::sync::oneshot::Sender::is_closed)
+                && !responder.tx.as_ref().is_none_or(oneshot::Sender::is_closed)
         });
         if has_pending_requests || runtime.active_connections.load(Ordering::Acquire) > 0 {
             commands.entity(entity).insert(ShutdownBarrier);
@@ -330,10 +323,7 @@ fn sync_shutdown_barriers(
     for (entity, runtime) in &servers {
         let has_pending_requests = requests.iter().any(|(parent, responder)| {
             parent.parent() == entity
-                && !responder
-                    .tx
-                    .as_ref()
-                    .is_none_or(tokio::sync::oneshot::Sender::is_closed)
+                && !responder.tx.as_ref().is_none_or(oneshot::Sender::is_closed)
         });
         if !has_pending_requests && runtime.active_connections.load(Ordering::Acquire) == 0 {
             commands.entity(entity).remove::<ShutdownBarrier>();

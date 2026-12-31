@@ -1,3 +1,4 @@
+use std::env;
 use std::sync::{Arc, atomic::AtomicBool};
 
 pub use crate::channel::wire::PageReady;
@@ -143,7 +144,7 @@ fn mark_webview_ready(trigger: On<UiPageReady>, mut commands: Commands) {
 }
 
 fn embed_static_assets(manifests: Query<&PageManifest>, mut commands: Commands) {
-    let resources_dir = std::env::current_exe()
+    let resources_dir = env::current_exe()
         .ok()
         .and_then(|exe| assets::EmbedPageAssets::resources_from_exe(&exe));
     for manifest in &manifests {

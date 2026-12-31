@@ -1,5 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::marker::PhantomData;
+use std::mem;
 
 use crate::channel::wire::{CanonicalRouteUrl, UiState as UiStateContract};
 use bevy_ecs::prelude::{Component, Entity, EntityEvent, Query, ResMut, Resource, World};
@@ -147,7 +148,7 @@ impl<S: UiStateContract> UiStateStore<'_, '_, S> {
         let previous_key = target.key.take();
         let mut navigation_seed = None;
         if let Some(previous_key) = previous_key.as_ref() {
-            let pending = std::mem::take(&mut target.updates);
+            let pending = mem::take(&mut target.updates);
             let retained = if pending.is_empty() {
                 target.retained.take()
             } else {

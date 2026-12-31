@@ -1,11 +1,19 @@
+use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(test)]
+use std::thread;
+#[cfg(test)]
+use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::media::MediaKind;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{JobSet, WorkerTaskFailed, WorkerTaskRunning};
 
 use super::edit::highlight_cache::HighlightCache;
+#[cfg(test)]
+use super::editor::Edit;
 use super::editor::{Editor, EditorBundle, FileDocumentRevision, FileView};
 use super::explorer::OutlineRows;
 pub(super) use super::file_jobs::FileLoadTask;
@@ -56,7 +64,7 @@ impl Plugin for FileLoadingPlugin {
 #[cfg(test)]
 impl FileLoadTask {
     pub(super) fn settle(app: &mut App, entity: Entity) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             app.update();
             let world = app.world();
@@ -64,15 +72,12 @@ impl FileLoadTask {
                 && (world.get::<FileBuffer>(entity).is_some()
                     || world.get::<FileDir>(entity).is_some()
                     || world.get::<FileMedia>(entity).is_some()
-                    || crate::host::editor::Edit::read(world, entity).is_some());
+                    || Edit::read(world, entity).is_some());
             if loaded {
                 return;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "file load did not settle"
-            );
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline, "file load did not settle");
+            thread::yield_now();
         }
     }
 }
@@ -219,8 +224,7 @@ fn inspected(
             (None, None) => continue,
         };
         commands.entity(op).insert(Metadata(metadata));
-        if matches!(row.outcome, Some(InspectOutcome(Err(e))) if e.kind() == std::io::ErrorKind::NotFound)
-        {
+        if matches!(row.outcome, Some(InspectOutcome(Err(e))) if e.kind() == ErrorKind::NotFound) {
             commands.entity(op).insert(Missing);
         }
     }
@@ -251,9 +255,9 @@ fn classify(
                 let _ = catch_unwind(AssertUnwindSafe(|| wake.0.wake_by_ref()));
             }
         } else if metadata.0.as_ref().is_ok_and(|m| m.is_file())
-            && let Some(kind) = vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
+            && let Some(kind) = MediaKind::from_path(&path.to_string_lossy())
         {
-            let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
+            let mime = MediaKind::mime(&path.to_string_lossy())
                 .unwrap_or("application/octet-stream")
                 .to_string();
             commands
@@ -390,7 +394,7 @@ fn read(
         let bytes = match bytes {
             Ok(bytes) => bytes,
             Err(error) => {
-                let missing = matches!(row.outcome, Some(BytesOutcome(Err(e))) if e.kind() == std::io::ErrorKind::NotFound);
+                let missing = matches!(row.outcome, Some(BytesOutcome(Err(e))) if e.kind() == ErrorKind::NotFound);
                 let msg = format!("cannot read {}: {error}", path.display());
                 failures.write(Failed(op, LoadFailure::Fatal, msg, missing));
                 continue;

@@ -11,6 +11,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_winit::{EventLoopProxy, WINIT_WINDOWS, WinitUserEvent};
 use tracing::error;
 use vmux_ecs::{UiReceiveRaw, UiWireFormat};
+use wry::dpi::{LogicalPosition, LogicalSize};
 
 use crate::host::{PageAppearance, PageBounds};
 use crate::platform::DirectoryFile;
@@ -58,12 +59,9 @@ impl Default for NativeRenderer {
 impl From<PageBounds> for wry::Rect {
     fn from(bounds: PageBounds) -> Self {
         Self {
-            position: wry::dpi::LogicalPosition::new(bounds.left as f64, bounds.top as f64).into(),
-            size: wry::dpi::LogicalSize::new(
-                bounds.width.max(1.0) as f64,
-                bounds.height.max(1.0) as f64,
-            )
-            .into(),
+            position: LogicalPosition::new(bounds.left as f64, bounds.top as f64).into(),
+            size: LogicalSize::new(bounds.width.max(1.0) as f64, bounds.height.max(1.0) as f64)
+                .into(),
         }
     }
 }
@@ -424,6 +422,11 @@ impl From<ChannelOutbox> for Outbox {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs as unix_fs;
+
     use vmux_test::TempDir;
 
     use super::*;
@@ -485,7 +488,7 @@ mod tests {
             let outside_dir = TempDir::new("vmux-page-outside").unwrap();
             let outside = outside_dir.write_file("outside.txt", b"secret").unwrap();
             let link = asset_dir.join("escape.txt");
-            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            unix_fs::symlink(&outside, &link).unwrap();
             assert!(
                 ResolvedAsset::from((&assets, "app://counter/assets/escape.txt"))
                     .0
@@ -493,7 +496,7 @@ mod tests {
             );
 
             let fifo = asset_dir.join("pipe.txt");
-            let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+            let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
             assert!(
                 ResolvedAsset::from((&assets, "app://counter/assets/pipe.txt"))

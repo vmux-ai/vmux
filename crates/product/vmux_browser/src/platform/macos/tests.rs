@@ -1,4 +1,9 @@
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
 use bevy_app::prelude::{App, Update};
+use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query, With};
 use bevy_ecs::schedule::Schedules;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
@@ -7,7 +12,14 @@ use vmux_contract::layout::surface::{
     SurfaceInteractionRestore, SurfacePresentationReady, SurfaceTransitionReady,
 };
 use vmux_contract::layout::tab::Layer as PresentationLayer;
+use vmux_contract::overlay::PopupDismissRequest;
+use vmux_ecs::channel::ChannelSender;
+use vmux_ecs::time::{Clock, Deadline, DeadlineScheduler, TimePlugin};
+use vmux_page::webview::mailbox::{
+    PageConsoleSender, PageLifecycleReceiver, PageMetadataReceiver, PageMetadataSender,
+};
 use vmux_page::{PagePlacement, SiblingOrder};
+use wry::dpi::{LogicalPosition, LogicalSize};
 
 use super::MacosBrowserPlugin;
 use super::embedder::{PageOutbox, PageRenderDirty, PageRenderDirtySender, PageWaker};
@@ -21,10 +33,6 @@ use super::surface_state::{
     SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,
 };
 use crate::present::PaneFrame;
-use vmux_ecs::channel::ChannelSender;
-use vmux_page::webview::mailbox::{
-    PageConsoleSender, PageLifecycleReceiver, PageMetadataReceiver, PageMetadataSender,
-};
 
 #[test]
 fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds() {
@@ -48,8 +56,8 @@ fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds(
         order: Some(SiblingOrder::Front),
     };
     let bounds = wry::Rect {
-        position: wry::dpi::LogicalPosition::new(10.0, 20.0).into(),
-        size: wry::dpi::LogicalSize::new(200.0, 100.0).into(),
+        position: LogicalPosition::new(10.0, 20.0).into(),
+        size: LogicalSize::new(200.0, 100.0).into(),
     };
 
     assert!(cached == (4, 7, visible, Some(bounds)));
@@ -67,8 +75,8 @@ fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds(
     };
     assert!(cached != (4, 7, transparent, Some(bounds)));
     let stale_bounds = wry::Rect {
-        position: wry::dpi::LogicalPosition::new(10.0, 20.0).into(),
-        size: wry::dpi::LogicalSize::new(160.0, 100.0).into(),
+        position: LogicalPosition::new(10.0, 20.0).into(),
+        size: LogicalSize::new(160.0, 100.0).into(),
     };
     assert!(cached != (4, 7, visible, Some(stale_bounds)));
     let resized = SurfacePresentation::Visible {
@@ -120,7 +128,7 @@ fn interaction_restore_ignores_an_already_despawned_surface() {
 fn update_schedule_accepts_page_renderer_accesses() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         crate::native_history::NativeHistoryPlugin,
         MacosBrowserPlugin,
     ));
@@ -139,12 +147,12 @@ fn pane_frame_rejects_a_surface_positioned_from_a_stale_parent_size() {
         height: 1083.0,
     };
     let stale = wry::Rect {
-        position: wry::dpi::LogicalPosition::new(0.0, -282.0).into(),
-        size: wry::dpi::LogicalSize::new(1728.0, 1083.0).into(),
+        position: LogicalPosition::new(0.0, -282.0).into(),
+        size: LogicalSize::new(1728.0, 1083.0).into(),
     };
     let settled = wry::Rect {
-        position: wry::dpi::LogicalPosition::new(0.0, 0.0).into(),
-        size: wry::dpi::LogicalSize::new(1728.0, 1083.0).into(),
+        position: LogicalPosition::new(0.0, 0.0).into(),
+        size: LogicalSize::new(1728.0, 1083.0).into(),
     };
 
     assert!(frame != stale);
@@ -155,12 +163,12 @@ fn pane_frame_rejects_a_surface_positioned_from_a_stale_parent_size() {
 fn surface_settle_deadlines_are_independent_and_restart_for_new_targets() {
     let mut first = SurfaceHistory::default();
     let mut second = SurfaceHistory::default();
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let later = started + SURFACE_SETTLE_TIMEOUT;
     let should_retry = |attempt: &mut Option<SurfaceSettleAttempt>,
                         generation: u64,
                         presentation: SurfacePresentation,
-                        now: std::time::Instant| {
+                        now: Instant| {
         match attempt.as_mut() {
             Some(current)
                 if current.generation == generation && current.presentation == presentation =>
@@ -214,22 +222,22 @@ fn surface_settle_deadline_is_canceled_on_surface_teardown() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         SurfacePresentationPlugin,
     ));
     app.world_mut().spawn(LayoutSettings::default());
-    let clock = app.world().resource::<vmux_ecs::time::Clock>().clone();
+    let clock = app.world().resource::<Clock>().clone();
     let entity = app
         .world_mut()
-        .spawn(vmux_ecs::time::Deadline::<SurfaceSettleDeadline>::after(
+        .spawn(Deadline::<SurfaceSettleDeadline>::after(
             &clock,
-            std::time::Duration::from_secs(60),
+            Duration::from_secs(60),
         ))
         .id();
     assert_eq!(
         app.world()
             .iter_entities()
-            .find_map(|entity| entity.get::<vmux_ecs::time::DeadlineScheduler>())
+            .find_map(|entity| entity.get::<DeadlineScheduler>())
             .expect("deadline scheduler")
             .pending_count(),
         1
@@ -238,7 +246,7 @@ fn surface_settle_deadline_is_canceled_on_surface_teardown() {
     assert_eq!(
         app.world()
             .iter_entities()
-            .find_map(|entity| entity.get::<vmux_ecs::time::DeadlineScheduler>())
+            .find_map(|entity| entity.get::<DeadlineScheduler>())
             .expect("deadline scheduler")
             .pending_count(),
         0
@@ -255,7 +263,7 @@ impl HistoryFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             SurfacePresentationPlugin,
         ));
         app.world_mut().spawn(LayoutSettings::default());
@@ -278,7 +286,7 @@ impl HistoryFixture {
         Self { app, surface }
     }
 
-    fn retry(&mut self, now: std::time::Instant) -> bool {
+    fn retry(&mut self, now: Instant) -> bool {
         let mut history = self
             .app
             .world_mut()
@@ -360,7 +368,7 @@ impl HistoryFixture {
 #[test]
 fn native_surface_reattachment_retires_its_settle_deadline() {
     let mut fixture = HistoryFixture::new();
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     assert!(fixture.retry(started));
     let generation = fixture
         .app
@@ -495,9 +503,9 @@ fn a_navigated_page_emits_from_its_new_url() {
         bin_ipc: tx,
         webview: Entity::PLACEHOLDER,
         generation: 3,
-        page_url: std::rc::Rc::new(std::cell::RefCell::new("vmux://start/".to_string())),
-        navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),
-        ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
+        page_url: Rc::new(RefCell::new("vmux://start/".to_string())),
+        navigation_revision: Rc::new(Cell::new(1)),
+        ipc_epoch: Rc::new(Cell::new(1)),
         metadata: PageMetadataSender(metadata_tx),
         console: PageConsoleSender(ChannelSender::unbounded().0),
         waker: PageWaker::from((None, None)),
@@ -543,9 +551,9 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
         bin_ipc: ChannelSender::unbounded().0,
         webview: page,
         generation: 4,
-        page_url: std::rc::Rc::new(std::cell::RefCell::new("vmux://history/".to_string())),
-        navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),
-        ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
+        page_url: Rc::new(RefCell::new("vmux://history/".to_string())),
+        navigation_revision: Rc::new(Cell::new(1)),
+        ipc_epoch: Rc::new(Cell::new(1)),
         metadata: PageMetadataSender(metadata_tx),
         console: PageConsoleSender(ChannelSender::unbounded().0),
         waker: PageWaker::from((None, None)),
@@ -649,7 +657,7 @@ fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
         super::native_focus::NativeFocusPlugin,
         PageRendererPlugin,
     ))
-    .add_message::<vmux_contract::overlay::PopupDismissRequest>()
+    .add_message::<PopupDismissRequest>()
     .init_non_send::<vmux_page::WryWebViews>();
     app.world_mut().spawn(vmux_contract::ResolvedColorScheme(
         vmux_contract::ResolvedScheme::Light,
@@ -666,9 +674,7 @@ fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
     waker_b.task.wake_by_ref();
     app.update();
 
-    let messages = app
-        .world()
-        .resource::<bevy_ecs::message::Messages<PageRenderDirty>>();
+    let messages = app.world().resource::<Messages<PageRenderDirty>>();
     let mut cursor = messages.get_cursor();
     let drained: Vec<_> = cursor.read(messages).map(|dirty| dirty.0).collect();
     assert_eq!(drained, vec![page_a, page_b]);

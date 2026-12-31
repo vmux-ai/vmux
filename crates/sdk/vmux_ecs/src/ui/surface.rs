@@ -1,5 +1,8 @@
+use std::fmt;
 use std::marker::PhantomData;
+use std::mem;
 use std::ops::{Deref, DerefMut};
+use std::str;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -9,9 +12,12 @@ use crate::channel::wire::{
 };
 use bevy_ecs::prelude::{Bundle, Component, Entity, EntityEvent, Message, ReflectComponent};
 use bevy_reflect::Reflect;
-use rkyv::api::high::HighSerializer;
+use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
+use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor::Error;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
+use serde::de::DeserializeOwned;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
@@ -120,8 +126,8 @@ pub struct UiEmitEvent {
     pub receipt: UiEmitReceipt,
 }
 
-impl std::fmt::Debug for UiEmitEvent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for UiEmitEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("UiEmitEvent")
             .field("target", &self.target)
             .field("id", &self.id)
@@ -138,11 +144,9 @@ impl UiEmitEvent {
     pub fn from_event<C, P>(target: Entity, authority: (u64, u64, u64), value: &P) -> Self
     where
         C: HostEvent,
-        P: for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
+        P: for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, Error>>,
     {
-        let payload = rkyv::to_bytes::<rkyv::rancor::Error>(value)
+        let payload = rkyv::to_bytes::<Error>(value)
             .unwrap_or_else(|error| panic!("failed to serialize host event {}: {error:?}", C::id()))
             .into_vec();
         let (generation, navigation_revision, ipc_epoch) = authority;
@@ -164,9 +168,7 @@ impl UiEmitEvent {
         P: Send
             + Sync
             + 'static
-            + for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
+            + for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, Error>>,
     {
         let (generation, navigation_revision, ipc_epoch) = authority;
         Self {
@@ -229,11 +231,9 @@ impl UiReceiveRaw {
     ) -> Self
     where
         E: UiEventContract
-            + for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
+            + for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, Error>>,
     {
-        let payload = rkyv::to_bytes::<rkyv::rancor::Error>(value)
+        let payload = rkyv::to_bytes::<Error>(value)
             .unwrap_or_else(|error| panic!("failed to serialize UI event {}: {error:?}", E::id()))
             .into_vec();
         let (generation, navigation_revision, ipc_epoch) = authority;
@@ -279,27 +279,25 @@ pub struct UiEvent<M: Send + Sync + 'static> {
 
 impl<E> TryFrom<&UiReceiveRaw> for UiEvent<E>
 where
-    E: serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
-    E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-        + for<'b> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'b, rkyv::rancor::Error>>,
+    E: DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
+    E::Archived: rkyv::Deserialize<E, HighDeserializer<Error>>
+        + for<'b> CheckBytes<HighValidator<'b, Error>>,
 {
     type Error = ();
 
     fn try_from(raw: &UiReceiveRaw) -> Result<Self, Self::Error> {
         let payload = match raw.format {
             UiWireFormat::Binary => {
-                if (raw.payload.as_ptr() as usize)
-                    .is_multiple_of(std::mem::align_of::<E::Archived>())
-                {
-                    rkyv::from_bytes::<E, rkyv::rancor::Error>(&raw.payload).ok()
+                if (raw.payload.as_ptr() as usize).is_multiple_of(mem::align_of::<E::Archived>()) {
+                    rkyv::from_bytes::<E, Error>(&raw.payload).ok()
                 } else {
                     let mut aligned = AlignedVec::<16>::with_capacity(raw.payload.len());
                     aligned.extend_from_slice(&raw.payload);
-                    rkyv::from_bytes::<E, rkyv::rancor::Error>(&aligned).ok()
+                    rkyv::from_bytes::<E, Error>(&aligned).ok()
                 }
             }
             UiWireFormat::Json => {
-                let text = std::str::from_utf8(&raw.payload).map_err(|_| ())?;
+                let text = str::from_utf8(&raw.payload).map_err(|_| ())?;
                 match serde_json::from_str::<E>(text) {
                     Ok(value) => Some(value),
                     Err(_) if matches!(text.trim(), "" | "{}") => {

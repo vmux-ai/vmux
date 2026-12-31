@@ -6,7 +6,10 @@ use crate::channel::wire::{
 };
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, In, Query, With};
+use rkyv::api::high::{HighDeserializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor::Error;
+use serde::de::DeserializeOwned;
 
 use super::{
     RegisteredUiPermissions, UiEvent, UiEventDispatchers, UiIpcBlocked, UiIpcEpoch,
@@ -39,9 +42,9 @@ struct EventAppRegistrar<'a>(&'a mut App);
 impl UiEventRegistrar for EventAppRegistrar<'_> {
     fn register<E>(&mut self)
     where
-        E: UiEventContract + serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
-        E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+        E: UiEventContract + DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
+        E::Archived: rkyv::Deserialize<E, HighDeserializer<Error>>
+            + for<'a> CheckBytes<HighValidator<'a, Error>>,
     {
         let existing = self
             .0
@@ -79,9 +82,9 @@ fn deliver<E>(
     permissions: Query<&UiEventPermissions>,
     mut commands: Commands,
 ) where
-    E: UiEventContract + serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
-    E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-        + for<'a> CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+    E: UiEventContract + DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
+    E::Archived: rkyv::Deserialize<E, HighDeserializer<Error>>
+        + for<'a> CheckBytes<HighValidator<'a, Error>>,
 {
     if event.id != PageReady::id() && blocked.contains(event.page) {
         return;

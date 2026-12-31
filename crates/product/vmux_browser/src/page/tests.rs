@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use super::resolve::PageResolvePlugin;
 use super::*;
 use vmux_cef::core::prelude::WebviewRendererTerminatedEvent;
@@ -6,6 +8,7 @@ use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack, S
 use vmux_contract::layout::surface::{Browser, Current, SurfaceBlocked};
 use vmux_contract::layout::tab::Retiring;
 use vmux_ecs::channel::ChannelSender;
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageOpenId, PageOpenTarget};
 
 #[test]
@@ -188,7 +191,7 @@ fn page_open_snapshot_waits_for_its_requested_surface() {
             },
             PageOpenHandled,
             PageOpenAwaitSnapshot {
-                started: std::time::Duration::ZERO,
+                started: Duration::ZERO,
             },
         ))
         .id();
@@ -207,23 +210,23 @@ fn page_open_snapshot_waits_for_its_requested_surface() {
 
 #[test]
 fn renderer_recovery_uses_bounded_exponential_backoff() {
-    let now = std::time::Instant::now();
+    let now = Instant::now();
     let first = RendererRecovery::from((None, now));
     assert_eq!(
         first.retry_at.unwrap().duration_since(now),
-        std::time::Duration::from_millis(250)
+        Duration::from_millis(250)
     );
 
     let second = RendererRecovery::from((Some(&first), now));
     assert_eq!(
         second.retry_at.unwrap().duration_since(now),
-        std::time::Duration::from_millis(500)
+        Duration::from_millis(500)
     );
 
     let third = RendererRecovery::from((Some(&second), now));
     assert_eq!(
         third.retry_at.unwrap().duration_since(now),
-        std::time::Duration::from_secs(1)
+        Duration::from_secs(1)
     );
 
     let exhausted = RendererRecovery::from((Some(&third), now));
@@ -233,7 +236,7 @@ fn renderer_recovery_uses_bounded_exponential_backoff() {
 
 #[test]
 fn renderer_recovery_resets_after_a_stable_window() {
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let previous = RendererRecovery::from((None, started));
     let recovered =
         RendererRecovery::from((Some(&previous), started + RendererRecovery::RESET_AFTER));
@@ -248,7 +251,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         PagePlugin,
     ))
     .insert_resource(WebviewRendererTerminatedReceiver(rx.0));
@@ -295,7 +298,7 @@ fn cef_attach_request_for_despawned_stack_does_not_panic_or_spawn_browser() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         PagePlugin,
     ));
 

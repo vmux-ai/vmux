@@ -5,6 +5,7 @@ use vmux_contract::launcher::StartInlineTransition;
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_contract::session::event::ChatRetrySession;
 use vmux_contract::session::mutation::{Mutation, Request as SessionMutationRequest};
+use vmux_contract::session::preferences;
 use vmux_contract::session::surface::{SessionView, SetupTarget, SetupView};
 use vmux_contract::session::{
     AgentConversationTitle, QueuedPrompts, Route, Session, SessionId, SessionManagerRoute,
@@ -21,9 +22,11 @@ use super::resolve::{ResolvedSessionAgent, ResolvedSessionCwd, ResolvedSessionOp
 use super::surface::{AcquireSessionSurface, AcquireStaticSurface, SurfacePlugin};
 use super::transition::{AwaitingAgentTransitionPaint, InlineTransitionSnapshot};
 use super::{NavigationPhase, OpenPhase, PreparingAgentChatView, ReadyPageOpen};
+use crate::host::acp::{AcpLaunchStarted, AcpSpawnQueued};
 use crate::host::attach::AcpAgentAttachment;
 use crate::host::attachment::DeferredAttachmentPrompt;
 use crate::host::page_opener::RetryRequested;
+use crate::host::runtime::PreferencesBlocked;
 
 pub(super) struct OpenPlugin;
 
@@ -49,7 +52,7 @@ fn retry(
     setup_views: Query<(), With<SetupView>>,
     sessions: Query<&SessionId, With<Session>>,
     mut opens: MessageWriter<vmux_ecs::PageOpenRequest>,
-    mut preferences: MessageWriter<vmux_contract::session::preferences::RetryPreferences>,
+    mut preferences: MessageWriter<preferences::RetryPreferences>,
     mut commands: Commands,
 ) {
     let Ok(parent) = views.get(trigger.event_target()) else {
@@ -61,19 +64,12 @@ fn retry(
     let Ok(id) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
         return;
     };
-    for kind in [
-        vmux_contract::session::preferences::Kind::Models,
-        vmux_contract::session::preferences::Kind::Modes,
-    ] {
-        preferences.write(vmux_contract::session::preferences::RetryPreferences { kind });
+    for kind in [preferences::Kind::Models, preferences::Kind::Modes] {
+        preferences.write(preferences::RetryPreferences { kind });
     }
     commands
         .entity(vmux_ecs::EntityTargetOps(*target).entity())
-        .remove::<(
-            crate::host::acp::AcpLaunchStarted,
-            crate::host::acp::AcpSpawnQueued,
-            crate::host::runtime::PreferencesBlocked,
-        )>()
+        .remove::<(AcpLaunchStarted, AcpSpawnQueued, PreferencesBlocked)>()
         .insert(RetryRequested);
     opens.write(vmux_ecs::PageOpenRequest {
         target: vmux_ecs::PageOpenTarget::Stack(parent.parent()),
@@ -400,6 +396,10 @@ fn cold_sessions(
 
 #[cfg(test)]
 mod tests {
+    use vmux_api::protocol::AgentAttachment;
+    use vmux_contract::layout::tab::TabDirDecided;
+    use vmux_contract::session::AgentId;
+    use vmux_contract::space::SpaceWorkspaces;
     use vmux_contract::{PendingPrompt, PendingPromptAttachments};
 
     use super::*;
@@ -415,8 +415,7 @@ mod tests {
                 (OpenPhase::Static, OpenPhase::Resolve, OpenPhase::Session).chain(),
             )
             .add_plugins((ResolvePlugin, OpenPlugin));
-        app.world_mut()
-            .spawn(vmux_contract::space::SpaceWorkspaces::default());
+        app.world_mut().spawn(SpaceWorkspaces::default());
         app.world_mut().spawn(crate::AgentSettings {
             acp: vec![crate::AcpAgentConfig {
                 id: "claude-acp".into(),
@@ -429,7 +428,7 @@ mod tests {
             }],
             ..Default::default()
         });
-        let attachment = vmux_api::protocol::AgentAttachment {
+        let attachment = AgentAttachment {
             path: "/tmp/image.png".into(),
             name: "image.png".into(),
             mime_type: "image/png".into(),
@@ -440,16 +439,16 @@ mod tests {
             SessionId("s1".into()),
             Name::new("Session 1"),
             vmux_ecs::Cwd("/tmp".into()),
-            vmux_contract::session::AgentId("claude-acp".into()),
+            AgentId("claude-acp".into()),
         ));
         let tab = app
             .world_mut()
             .spawn((
-                vmux_contract::layout::tab::Tab {
+                Tab {
                     startup_dir: Some("/tmp".into()),
                     ..Default::default()
                 },
-                vmux_contract::layout::tab::TabDirDecided,
+                TabDirDecided,
             ))
             .id();
         let nav = vmux_ecs::PageOpenId::new();
