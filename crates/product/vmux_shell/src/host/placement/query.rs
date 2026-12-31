@@ -8,7 +8,7 @@ use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::{PageNavigation, PageOpenTask};
 use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis};
-use vmux_ecs::{EntityTarget, EntityTargetOps, OperationState, PageMetadata};
+use vmux_ecs::{EntityTarget, OperationState, PageMetadata};
 use vmux_flex::ComputedNode;
 
 use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection, SpawnSeq};
@@ -139,7 +139,7 @@ fn validate(
     let Ok((origin, expected, state, open_intent, stack_target)) = operations.get(operation) else {
         return;
     };
-    let anchor = EntityTargetOps(*origin).entity();
+    let anchor = Entity::from(*origin);
     let scope = if nodes.get(anchor).is_ok_and(|n| n.pane) {
         let mut scope = Scope::default();
         let mut current = anchor;
@@ -183,7 +183,7 @@ fn validate(
             return;
         }
     } else if let Some(target) = stack_target {
-        let stack = EntityTargetOps(*target).entity();
+        let stack = Entity::from(*target);
         let stack_node = nodes.get(stack).ok();
         let unadmitted = stack_node
             .as_ref()
@@ -240,13 +240,11 @@ fn resolve_reuse(
         };
         let fresh = routed
             .iter()
-            .any(|(t, _, c)| c && EntityTargetOps(*t).entity() == entity);
+            .any(|(t, _, c)| c && Entity::from(*t) == entity);
         if node.stack && !node.unplaced && (include_pending || !fresh) {
             let current = routed
                 .iter()
-                .find_map(|(t, i, _)| {
-                    (EntityTargetOps(*t).entity() == entity).then_some(i.url.as_str())
-                })
+                .find_map(|(t, i, _)| (Entity::from(*t) == entity).then_some(i.url.as_str()))
                 .or_else(|| {
                     tasks
                         .iter()
@@ -309,7 +307,7 @@ fn resolve_leaves(
                         let stack_url = routed
                             .iter()
                             .find_map(|(t, i)| {
-                                (EntityTargetOps(*t).entity() == child).then_some(i.url.as_str())
+                                (Entity::from(*t) == child).then_some(i.url.as_str())
                             })
                             .or_else(|| {
                                 tasks

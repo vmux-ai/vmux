@@ -3,10 +3,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 pub use crate::channel::wire::PageReady;
 use bevy_app::{App, Plugin, Startup};
-use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, With,
-};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::{Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query};
 
 use crate::ui::{UiIpcEventPlugin, UiPageReady};
 
@@ -24,8 +21,6 @@ pub use manifest::{
     StartupPage,
 };
 pub use route::PageRoutePlugin;
-
-use crate::KeyboardOwner;
 
 mod assets;
 mod history;
@@ -102,22 +97,6 @@ pub struct PrewarmedPage;
 impl PageActivated {
     pub fn new(webview: Entity) -> Self {
         Self { webview }
-    }
-}
-
-#[derive(SystemParam)]
-pub struct Activity<'w, 's, M: Component> {
-    present: Query<'w, 's, (), (With<M>, With<PageReady>)>,
-    active: Query<'w, 's, (), (With<M>, With<PageReady>, With<KeyboardOwner>)>,
-}
-
-impl<M: Component> Activity<'_, '_, M> {
-    pub fn present(activity: Activity<M>) -> bool {
-        !activity.present.is_empty()
-    }
-
-    pub fn active(activity: Activity<M>) -> bool {
-        !activity.active.is_empty()
     }
 }
 

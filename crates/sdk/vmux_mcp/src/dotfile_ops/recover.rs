@@ -10,8 +10,8 @@ use super::{
     Reverting, Rollback, Saved, Source, Stage, Target, Unlinking,
 };
 use vmux_tool::io::{
-    CleanupPath, CleanupPathOutcome, LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps,
-    UnlinkPath, UnlinkPathOutcome,
+    CleanupPath, CleanupPathOutcome, LinkPath, LinkPathOutcome, PathReceipt, PathReceiptCommit,
+    PathReceiptStatus, UnlinkPath, UnlinkPathOutcome,
 };
 use vmux_tool::storage::{ManifestOnly, ReadSpec, WriteOutcome, WriteSpec};
 
@@ -106,7 +106,9 @@ fn rollback(
             if owner.parent() != entity || !changed || reverted {
                 continue;
             }
-            if reverting || receipt.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending()) {
+            if reverting
+                || receipt.is_some_and(|receipt| PathReceiptStatus::from(&receipt.0).pending)
+            {
                 active = true;
                 break;
             }
@@ -284,8 +286,8 @@ fn paths(
                 continue;
             }
             if !failed && saved {
-                PathReceiptOps(&receipt.0).commit();
-                if !PathReceiptOps(&receipt.0).pending() {
+                let _ = PathReceiptCommit::from(&receipt.0);
+                if !PathReceiptStatus::from(&receipt.0).pending {
                     continue;
                 }
             }
@@ -294,9 +296,9 @@ fn paths(
             }
             if let Some(reverse) = reverse {
                 if reverted {
-                    PathReceiptOps(&reverse.0).commit();
+                    let _ = PathReceiptCommit::from(&reverse.0);
                 }
-                if PathReceiptOps(&reverse.0).pending() {
+                if PathReceiptStatus::from(&reverse.0).pending {
                     commands.entity(file).insert((
                         CleaningPaths,
                         CleaningReversePaths,
@@ -310,7 +312,7 @@ fn paths(
                 commands.entity(file).remove::<ReverseReceipt>();
             }
             if failed && changed && !reverted
-                || !PathReceiptOps(&receipt.0).pending()
+                || !PathReceiptStatus::from(&receipt.0).pending
                 || captures.iter().any(|capture| capture.entity() == file)
             {
                 continue;
@@ -426,12 +428,12 @@ fn mutation_completed(
             count += usize::from(changed);
             pending |= if failed {
                 changed && !reverted
-                    || receipt.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending())
-                    || reverse.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending())
+                    || receipt.is_some_and(|receipt| PathReceiptStatus::from(&receipt.0).pending)
+                    || reverse.is_some_and(|receipt| PathReceiptStatus::from(&receipt.0).pending)
             } else {
                 !done
-                    || receipt.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending())
-                    || reverse.is_some_and(|receipt| PathReceiptOps(&receipt.0).pending())
+                    || receipt.is_some_and(|receipt| PathReceiptStatus::from(&receipt.0).pending)
+                    || reverse.is_some_and(|receipt| PathReceiptStatus::from(&receipt.0).pending)
             };
         }
         if !pending {

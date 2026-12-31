@@ -2,12 +2,14 @@ use std::mem;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{
+    EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget, Selected,
+};
 use vmux_manifest::manifest::FeatureManifest;
 
 use super::{
     ImportSink, Manifest, Observed, PendingToolOperation, Registry, Scan, ScanProvider,
-    ScanSnapshot, Selected, Stage,
+    ScanSnapshot, Stage,
 };
 use crate::catalog::{Catalog, Received};
 use crate::state::{Provider, ProviderMetadata, ToolsSnapshot};
@@ -163,7 +165,7 @@ fn select(
             &ChildOf,
             &ScanProvider,
             Has<crate::observation::Observation>,
-            Has<Selected>,
+            Has<Selected<Scan>>,
         ),
         Without<Observed>,
     >,
@@ -192,19 +194,22 @@ fn select(
             }
         }
         if !busy && let Some((child, _)) = selected {
-            commands.entity(child).insert(Selected);
+            commands.entity(child).insert(Selected::<Scan>::default());
         }
     }
 }
 
 fn start(
-    selected: Query<(Entity, &ChildOf, Option<&ToolProviderTarget>, &ScanProvider), With<Selected>>,
+    selected: Query<
+        (Entity, &ChildOf, Option<&ToolProviderTarget>, &ScanProvider),
+        With<Selected<Scan>>,
+    >,
     scans: Query<(&Scan, &OperationState)>,
     providers: Query<&ProviderId, With<crate::observation::Handler>>,
     mut commands: Commands,
 ) {
     for (child, parent, target, accepted) in &selected {
-        commands.entity(child).remove::<Selected>();
+        commands.entity(child).remove::<Selected<Scan>>();
         let Ok((scan, state)) = scans.get(parent.parent()) else {
             commands.entity(child).despawn();
             continue;
@@ -221,7 +226,7 @@ fn start(
         ));
         let Some(target) = target.filter(|target| {
             providers
-                .get(vmux_ecs::EntityTargetOps(**target).entity())
+                .get(Entity::from(**target))
                 .is_ok_and(|provider| provider.0 == accepted.id)
         }) else {
             commands.entity(child).insert(crate::observation::Finished {
@@ -230,7 +235,7 @@ fn start(
             continue;
         };
         commands.trigger(crate::observation::ObserveProviderRequest {
-            entity: vmux_ecs::EntityTargetOps(*target).entity(),
+            entity: Entity::from(*target),
             observation: child,
             refresh_catalogs: scan.refresh_catalogs,
         });
@@ -273,10 +278,7 @@ fn commit(
                 && (!observed
                     || native.iter().any(|t| {
                         let owner = t.entity();
-                        owner == child
-                            || owners
-                                .get(owner)
-                                .is_ok_and(|o| vmux_ecs::EntityTargetOps(*o).entity() == child)
+                        owner == child || owners.get(owner).is_ok_and(|o| Entity::from(*o) == child)
                     }))
         }) {
             continue;
@@ -296,11 +298,7 @@ fn commit(
             || pending.iter().any(|(_, parent, provider, target, _)| {
                 parent.parent() == entity
                     && target
-                        .and_then(|target| {
-                            providers
-                                .get(vmux_ecs::EntityTargetOps(*target).entity())
-                                .ok()
-                        })
+                        .and_then(|target| providers.get(Entity::from(*target)).ok())
                         .is_none_or(|current| current.0 != provider.id)
             })
         {
@@ -361,11 +359,7 @@ fn finish_commits(
             || observed.iter().any(|(parent, provider, target)| {
                 parent.parent() == entity
                     && target
-                        .and_then(|target| {
-                            providers
-                                .get(vmux_ecs::EntityTargetOps(*target).entity())
-                                .ok()
-                        })
+                        .and_then(|target| providers.get(Entity::from(*target)).ok())
                         .is_none_or(|current| current.0 != provider.id)
             })
         {

@@ -52,7 +52,7 @@ fn present(
         let request = pending.0;
         let Some(source_stack) = stacks
             .iter()
-            .find(|(_, target)| vmux_ecs::EntityTargetOps(**target).entity() == request.owner)
+            .find(|(_, target)| Entity::from(**target) == request.owner)
             .map(|(stack, _)| stack)
         else {
             continue;
@@ -109,9 +109,9 @@ fn presentation_placed(
     };
     let source_valid = panes.contains(pending.source_pane)
         && sessions.contains(pending.request.owner)
-        && sources.get(pending.source_stack).is_ok_and(|target| {
-            vmux_ecs::EntityTargetOps(*target).entity() == pending.request.owner
-        });
+        && sources
+            .get(pending.source_stack)
+            .is_ok_and(|target| Entity::from(*target) == pending.request.owner);
     if event.stack != pending.stack || event.result.is_err() || !source_valid {
         if !parents.contains(pending.stack)
             && children
@@ -142,9 +142,9 @@ fn validate_presentation(
         return;
     };
     if !sessions.contains(pending.request.owner)
-        || !sources.get(pending.source_stack).is_ok_and(|target| {
-            vmux_ecs::EntityTargetOps(*target).entity() == pending.request.owner
-        })
+        || !sources
+            .get(pending.source_stack)
+            .is_ok_and(|target| Entity::from(*target) == pending.request.owner)
     {
         commands
             .entity(event.operation)

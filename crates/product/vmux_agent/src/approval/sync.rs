@@ -194,7 +194,7 @@ fn finish(
         if parent.map(ChildOf::parent) != owner.0 {
             continue;
         }
-        let Ok(file) = files.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+        let Ok(file) = files.get(Entity::from(*target)) else {
             commands.entity(operation).despawn();
             continue;
         };
@@ -217,7 +217,7 @@ fn finish(
                 fingerprint,
             }) if is_read => {
                 loaded.write(Loaded {
-                    file: vmux_ecs::EntityTargetOps(*target).entity(),
+                    file: Entity::from(*target),
                     operation,
                     fingerprint,
                     result: Ok(records),
@@ -225,7 +225,7 @@ fn finish(
             }
             Ok(Content::Written(fingerprint)) if is_write => {
                 saved.write(Saved {
-                    file: vmux_ecs::EntityTargetOps(*target).entity(),
+                    file: Entity::from(*target),
                     operation,
                     revision: revision.0,
                     fingerprint: Some(fingerprint),
@@ -236,14 +236,14 @@ fn finish(
                 warn!("approval file IO failed: {error}");
                 if is_read {
                     loaded.write(Loaded {
-                        file: vmux_ecs::EntityTargetOps(*target).entity(),
+                        file: Entity::from(*target),
                         operation,
                         fingerprint: None,
                         result: Err(error),
                     });
                 } else {
                     saved.write(Saved {
-                        file: vmux_ecs::EntityTargetOps(*target).entity(),
+                        file: Entity::from(*target),
                         operation,
                         revision: revision.0,
                         fingerprint: None,

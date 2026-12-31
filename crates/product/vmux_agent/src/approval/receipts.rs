@@ -33,7 +33,7 @@ fn load(
     let receipt = receipt.event_mut();
     if !targets
         .get(receipt.operation)
-        .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == receipt.file)
+        .is_ok_and(|target| Entity::from(*target) == receipt.file)
     {
         return;
     }
@@ -314,8 +314,7 @@ fn saved(
         .p0()
         .get(receipt.operation)
         .is_ok_and(|(target, base)| {
-            vmux_ecs::EntityTargetOps(*target).entity() == receipt.file
-                && base.0 == receipt.revision
+            Entity::from(*target) == receipt.file && base.0 == receipt.revision
         });
     if !accepted {
         return;

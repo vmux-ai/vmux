@@ -1,41 +1,10 @@
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::platform::{NofollowNonblockApplied, NonblockApplied};
 
-pub struct LocalFs<'a>(pub &'a Path);
-
-impl LocalFs<'_> {
-    pub const MAX_CONFIG_READ_BYTES: u64 = 2 * 1024 * 1024;
-
-    pub fn read(&self) -> io::Result<Vec<u8>> {
-        vmux_path::BoundedFile::read_regular(self.0, Self::MAX_CONFIG_READ_BYTES)
-    }
-
-    pub fn read_bounded_regular_to_string(&self, max_bytes: u64) -> io::Result<String> {
-        vmux_path::BoundedFile::read_following_symlinks_to_string(self.0, max_bytes)
-    }
-
-    pub fn read_to_string(&self) -> io::Result<String> {
-        vmux_path::BoundedFile::read_regular_to_string(self.0, Self::MAX_CONFIG_READ_BYTES)
-    }
-
-    pub fn symlink_metadata(&self) -> io::Result<Metadata> {
-        fs::symlink_metadata(self.0)
-    }
-
-    pub fn remove_file(&self) -> io::Result<()> {
-        fs::remove_file(self.0)
-    }
-
-    pub fn write_private(&self, bytes: &[u8]) -> io::Result<()> {
-        self.0
-            .parent()
-            .ok_or_else(|| io::Error::other("MCP credential path has no parent"))?;
-        vmux_path::AtomicFile::write_private(self.0, bytes)
-    }
-}
+pub const MAX_CONFIG_READ_BYTES: u64 = 2 * 1024 * 1024;
 
 pub(crate) struct IoFs {
     pub(crate) path: PathBuf,
@@ -77,23 +46,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let regular = dir.path().join("creds.json");
         fs::write(&regular, b"{}").unwrap();
-        assert_eq!(LocalFs(&regular).read().unwrap(), b"{}");
+        assert_eq!(
+            vmux_path::BoundedFile::read_regular(&regular, MAX_CONFIG_READ_BYTES).unwrap(),
+            b"{}"
+        );
 
         let link = dir.path().join("link.json");
         symlink(&regular, &link).unwrap();
-        assert!(LocalFs(&link).read().is_err());
+        assert!(vmux_path::BoundedFile::read_regular(&link, MAX_CONFIG_READ_BYTES).is_err());
 
         let fifo = dir.path().join("pipe.json");
         let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        assert!(LocalFs(&fifo).read().is_err());
+        assert!(vmux_path::BoundedFile::read_regular(&fifo, MAX_CONFIG_READ_BYTES).is_err());
 
         let oversized = dir.path().join("huge.json");
-        fs::write(
-            &oversized,
-            vec![b'a'; LocalFs::MAX_CONFIG_READ_BYTES as usize + 1],
-        )
-        .unwrap();
-        assert!(LocalFs(&oversized).read().is_err());
+        fs::write(&oversized, vec![b'a'; MAX_CONFIG_READ_BYTES as usize + 1]).unwrap();
+        assert!(vmux_path::BoundedFile::read_regular(&oversized, MAX_CONFIG_READ_BYTES).is_err());
     }
 }

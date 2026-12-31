@@ -110,7 +110,7 @@ fn route(
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let Ok(store) = stores.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+        let Ok(store) = stores.get(Entity::from(*target)) else {
             continue;
         };
         let mut order = 0;
@@ -148,7 +148,7 @@ fn route(
                 OperationRetained,
                 OperationState::Running,
                 Apply {
-                    store: vmux_ecs::EntityTargetOps(*target).entity(),
+                    store: Entity::from(*target),
                     captured: store.clone(),
                     release: !retained,
                     installed: 0,

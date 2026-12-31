@@ -218,8 +218,7 @@ fn request_user_choice(
             .iter()
             .find_map(|(e, pid, parent)| (*pid == request.payload.anchor).then_some((e, parent)))
             .and_then(|(agent, parent)| {
-                let session =
-                    vmux_ecs::EntityTargetOps(*targets.get(parent.parent()).ok()?).entity();
+                let session = Entity::from(*targets.get(parent.parent()).ok()?);
                 session_roots.contains(session).then_some((agent, session))
             });
         let result = match resolved {
@@ -262,9 +261,7 @@ fn set_title(
         let session = anchors
             .iter()
             .find_map(|(pid, parent)| (*pid == request.payload.anchor).then_some(parent))
-            .and_then(|parent| {
-                Some(vmux_ecs::EntityTargetOps(*targets.get(parent.parent()).ok()?).entity())
-            });
+            .and_then(|parent| Some(Entity::from(*targets.get(parent.parent()).ok()?)));
         let result = match session {
             Some(session) => match sessions.get(session) {
                 Ok(session_id) => {

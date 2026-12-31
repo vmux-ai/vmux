@@ -7,7 +7,7 @@ use vmux_contract::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
 use vmux_contract::session::{Session, SessionId};
-use vmux_ecs::{Cwd, EntityTarget, EntityTargetOps};
+use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::{GeneratedTabName, TabWorktreeReady};
 use vmux_transport::{ServiceConnected, ServiceRequest};
 
@@ -85,7 +85,7 @@ fn begin(
                 break None;
             };
             if let Some(target) = target {
-                break Some(EntityTargetOps(*target).entity());
+                break Some(Entity::from(*target));
             }
             let Some(parent) = parent else {
                 break None;

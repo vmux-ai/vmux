@@ -18,7 +18,7 @@ use vmux_contract::{
     PendingPromptAttachments, team,
 };
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{EntityTarget, EntityTargetOps, Loading, PageMetadata, ProcessAnchor};
+use vmux_ecs::{EntityTarget, Loading, PageMetadata, ProcessAnchor};
 use vmux_flex::Visibility;
 use vmux_i18n::{TranslationValue, translate_with};
 
@@ -68,7 +68,7 @@ impl Command for PrepareAttachment {
         };
         let open_id = ent
             .get::<EntityTarget<PageOpenTask>>()
-            .map(|t| EntityTargetOps(*t).entity());
+            .map(|t| Entity::from(*t));
         let navigation = ent.get::<PageNavigation>().copied();
         let (session_name, agent_name, sid, cwd, icon) = (
             sn.0.clone(),
@@ -273,7 +273,7 @@ impl Command for AttachSessionView {
         let (session_name, icon) = (sn.0.clone(), ic.0.clone());
         let webview = op
             .get::<EntityTarget<SessionView>>()
-            .map(|w| EntityTargetOps(*w).entity());
+            .map(|w| Entity::from(*w));
         let navigation = op.get::<PageNavigation>().copied();
         let view = if let Some(view) = webview {
             if let Some(children) = world.get::<Children>(stack) {

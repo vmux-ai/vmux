@@ -367,14 +367,13 @@ fn stopping_setup_keeps_its_explicit_conversation_and_retry_target() {
     setup.app.update();
     assert!(setup.app.world().get::<Draft>(setup.owner).unwrap().paused);
     assert_eq!(
-        vmux_ecs::EntityTargetOps(
+        Entity::from(
             *setup
                 .app
                 .world()
                 .get::<vmux_ecs::EntityTarget<crate::Session>>(setup.stack)
                 .unwrap()
-        )
-        .entity(),
+        ),
         setup.session
     );
     assert!(
@@ -477,14 +476,13 @@ fn a_ready_saved_setup_is_bound_before_its_url_becomes_a_work_session() {
         crate::Route::Setup.url("vmux")
     );
     assert_eq!(
-        vmux_ecs::EntityTargetOps(
+        Entity::from(
             *setup
                 .app
                 .world()
                 .get::<vmux_ecs::EntityTarget<crate::Session>>(setup.stack)
                 .unwrap()
-        )
-        .entity(),
+        ),
         setup.session
     );
     assert!(

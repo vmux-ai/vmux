@@ -263,7 +263,7 @@ fn accept(
                     && id == &read.session
                     && kind == &read.source.kind
                     && provider == &read.source.id
-                    && vmux_ecs::EntityTargetOps(*pending).entity() == request.operation
+                    && Entity::from(*pending) == request.operation
                     && (!read.failed || matches!(state, Some(RunState::Errored)))
             });
         if !valid || versions.fingerprint(session) != read.fingerprint {

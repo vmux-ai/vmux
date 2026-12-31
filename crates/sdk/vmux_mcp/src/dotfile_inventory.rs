@@ -272,7 +272,7 @@ fn directories(
         let Ok((root, mut count)) = packages.get_mut(directory.package) else {
             continue;
         };
-        let Ok(paths) = paths.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+        let Ok(paths) = paths.get(Entity::from(*target)) else {
             continue;
         };
         let entries = match (outcome, failed) {
@@ -313,7 +313,7 @@ fn directories(
                 commands.spawn((
                     Name::new("Dotfile directory"),
                     ChildOf(directory.package),
-                    EntityTarget::<Observation>::new(vmux_ecs::EntityTargetOps(*target).entity()),
+                    EntityTarget::<Observation>::new(Entity::from(*target)),
                     OperationRetained,
                     OperationBundle::named("tool.dotfiles.directory").running(),
                     Directory {
@@ -333,7 +333,7 @@ fn directories(
                     Name::new("Dotfile link"),
                     Link,
                     ChildOf(directory.package),
-                    EntityTarget::<Observation>::new(vmux_ecs::EntityTargetOps(*target).entity()),
+                    EntityTarget::<Observation>::new(Entity::from(*target)),
                     OperationRetained,
                     OperationBundle::named("tool.dotfiles.link").running(),
                     InspectLink {

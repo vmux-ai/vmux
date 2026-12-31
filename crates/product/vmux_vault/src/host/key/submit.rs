@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTarget, EntityTargetOps, Generation};
+use vmux_ecs::{EntityTarget, Generation};
 use zeroize::Zeroizing;
 
 use super::call::{GenerateTask, NativeCall, ObserveTask, ReadTask, StoreTask};
@@ -73,11 +73,9 @@ fn read(
                                         || (is_store && perms.store))
                             })
                         && target.is_none_or(|t| {
-                            owners
-                                .get(EntityTargetOps(*t).entity())
-                                .is_ok_and(|(_, c)| {
-                                    !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
-                                })
+                            owners.get(Entity::from(*t)).is_ok_and(|(_, c)| {
+                                !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
+                            })
                         })
                 },
             );
@@ -138,11 +136,9 @@ fn observe(
                                         || (is_store && perms.store))
                             })
                         && target.is_none_or(|t| {
-                            owners
-                                .get(EntityTargetOps(*t).entity())
-                                .is_ok_and(|(_, c)| {
-                                    !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
-                                })
+                            owners.get(Entity::from(*t)).is_ok_and(|(_, c)| {
+                                !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
+                            })
                         })
                 },
             );
@@ -199,11 +195,9 @@ fn generate(
                                     && ((is_create && perms.create) || (is_store && perms.store))
                             })
                         && target.is_none_or(|t| {
-                            owners
-                                .get(EntityTargetOps(*t).entity())
-                                .is_ok_and(|(_, c)| {
-                                    !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
-                                })
+                            owners.get(Entity::from(*t)).is_ok_and(|(_, c)| {
+                                !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
+                            })
                         })
                 });
         if !accepted {
@@ -259,11 +253,9 @@ fn store(
                                     && ((is_create && perms.create) || (is_store && perms.store))
                             })
                         && target.is_none_or(|t| {
-                            owners
-                                .get(EntityTargetOps(*t).entity())
-                                .is_ok_and(|(_, c)| {
-                                    !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
-                                })
+                            owners.get(Entity::from(*t)).is_ok_and(|(_, c)| {
+                                !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
+                            })
                         })
                 });
         if !accepted {

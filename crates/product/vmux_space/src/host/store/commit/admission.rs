@@ -7,7 +7,7 @@ use vmux_contract::store::{
     WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
     WorkspaceStored,
 };
-use vmux_ecs::{EntityTarget, EntityTargetOps, OperationBundle, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
 use vmux_store::{AutoSave, Phase, Save, State, StorePath};
 
@@ -100,10 +100,7 @@ fn admit(
                 let (Some(owner), Some(restore)) = (owner, restore) else {
                     continue;
                 };
-                if !is_auto
-                    || path.0 != request.path
-                    || EntityTargetOps(*owner).entity() != request.profile
-                {
+                if !is_auto || path.0 != request.path || Entity::from(*owner) != request.profile {
                     continue;
                 }
                 if matching.is_some() {

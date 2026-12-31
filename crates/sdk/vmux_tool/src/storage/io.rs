@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use bevy_ecs::prelude::*;
-use vmux_path::AtomicPublication;
+use vmux_path::{AtomicPublication, BoundedFile};
 
-use super::local_fs::LocalFs;
+use super::local_fs::MAX_CONFIG_READ_BYTES;
 use super::write::ManifestReceipt;
 use crate::Store;
 
@@ -29,7 +29,10 @@ impl TryFrom<&Paths> for ManifestBytes {
     type Error = String;
 
     fn try_from(paths: &Paths) -> Result<Self, Self::Error> {
-        match LocalFs(&paths.config_dir.join("tools.ron")).read_to_string() {
+        match BoundedFile::read_regular_to_string(
+            paths.config_dir.join("tools.ron"),
+            MAX_CONFIG_READ_BYTES,
+        ) {
             Ok(source) => Ok(Self(Some(source))),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(error.to_string()),
@@ -45,8 +48,7 @@ impl TryFrom<&Paths> for Brewfile {
         Ok(Self {
             exists: path.exists(),
             is_file: path.is_file(),
-            source: LocalFs(&path)
-                .read_to_string()
+            source: BoundedFile::read_regular_to_string(&path, MAX_CONFIG_READ_BYTES)
                 .map_err(|error| error.to_string()),
         })
     }

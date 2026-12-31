@@ -9,7 +9,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::media::MediaKind;
 use vmux_api::protocol::{SharedFailure, SharedResponse};
-use vmux_ecs::{EntityTarget, EntityTargetOps, OperationTarget, Uuid};
+use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::files::{FileFacts, Home};
 use super::{CollectPhase, DetailsIo, Media, MediaPhase, PreviewIo, SubmitPhase};
@@ -58,7 +58,7 @@ fn submit_details(
                 RemoteBlockingTask::from((
                     loan,
                     Accepted {
-                        owner: EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     move || {
@@ -170,7 +170,7 @@ fn submit_thumbnails(
                     RemoteBlockingTask::from((
                         loan,
                         Accepted {
-                            owner: EntityTargetOps(*owner).entity(),
+                            owner: Entity::from(*owner),
                             uuid: uuid.clone(),
                         },
                         move || String::from(MediaThumbnailReader(&path)),

@@ -114,9 +114,7 @@ fn begin(
                 .single()
                 .ok()
                 .filter(|(owner, _, _)| request.owner == *owner),
-            servers
-                .get(vmux_ecs::EntityTargetOps(*server).entity())
-                .ok(),
+            servers.get(Entity::from(*server)).ok(),
         ) {
             (None, _) => Err("MCP source Profile changed"),
             (_, None) => Err("MCP server is no longer available"),

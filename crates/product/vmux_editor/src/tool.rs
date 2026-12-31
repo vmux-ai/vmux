@@ -1,20 +1,22 @@
-use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Commands;
+use std::env;
+use std::future::IntoFuture;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
-use std::env;
-use std::path::PathBuf;
-use std::time::Duration;
 use url::Url;
-use vmux_api::protocol::{AgentPayload, AgentRequest};
+use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_contract::{AgentOpenBeside, AgentPaneDirection};
-use vmux_ecs::{ProcessAnchor, ToolCallSet};
+use vmux_ecs::cli::CliWake;
+use vmux_ecs::{AsyncRuntime, ProcessAnchor, ToolCallSet};
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
-    AgentWorkingDirectory, CommandCall, CommandOutput, ExecutionContext, Executor, ToolInputPlugin,
+    AgentWorkingDirectory, AsyncToolExecution, CommandCall, CommandOutput, ExecutionContext,
+    ToolExecutionFuture, ToolInputPlugin,
 };
 use vmux_transport::service::{ServiceRpc, ServiceRpcCommand, ServiceRpcQuery};
 
@@ -67,7 +69,8 @@ struct OpenFileTool {
 
 fn open_file_protocol(
     mut commands: Commands,
-    executor: Executor,
+    runtime: Option<Res<AsyncRuntime>>,
+    wake: Option<Res<CliWake>>,
     requests: Populated<
         (
             Entity,
@@ -113,24 +116,59 @@ fn open_file_protocol(
             }
         };
         let direction = args.direction.map(AgentPaneDirection::from);
-        let focus = args.focus;
-        let profile = context.profile.clone();
-        commands.entity(entity).insert(executor.spawn(async move {
-            let scope = if resolved_anchor.is_none() && target.is_none() {
+        let execution = AsyncToolExecution::try_from((
+            runtime.as_deref(),
+            wake.as_deref(),
+            OpenFileRpc {
+                anchor: resolved_anchor,
+                target,
+                requested,
+                direction,
+                focus: args.focus,
+                profile: context.profile.clone(),
+            }
+            .into_future(),
+        ));
+        match execution {
+            Ok(execution) => {
+                commands.entity(entity).insert(execution);
+            }
+            Err(error) => {
+                commands.entity(entity).insert(CommandCall(Err(error)));
+            }
+        }
+    }
+}
+
+struct OpenFileRpc {
+    anchor: Option<ProcessId>,
+    target: Option<String>,
+    requested: PathBuf,
+    direction: Option<AgentPaneDirection>,
+    focus: bool,
+    profile: Option<String>,
+}
+
+impl IntoFuture for OpenFileRpc {
+    type Output = Result<Value, String>;
+    type IntoFuture = ToolExecutionFuture;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let scope = if self.anchor.is_none() && self.target.is_none() {
                 env::current_dir()
                     .and_then(|path| path.canonicalize())
                     .map_err(|error| format!("cannot resolve current directory: {error}"))?
             } else {
-                let socket = vmux_profile::ServicePaths::from(profile.as_deref()).socket();
                 let rpc = ServiceRpc {
-                    socket,
+                    socket: vmux_profile::ServicePaths::from(self.profile.as_deref()).socket(),
                     timeout: Duration::from_secs(60),
                 };
                 let result = ServiceRpcQuery {
                     rpc: &rpc,
                     query: AgentRequest::try_from(AgentPayload(&AgentWorkingDirectory {
-                        anchor: resolved_anchor,
-                        target: target.clone(),
+                        anchor: self.anchor,
+                        target: self.target.clone(),
                     }))?,
                 }
                 .await
@@ -142,7 +180,8 @@ fn open_file_protocol(
                     .canonicalize()
                     .map_err(|error| format!("cannot resolve agent working directory: {error}"))?
             };
-            let canonical = requested
+            let canonical = self
+                .requested
                 .canonicalize()
                 .ok()
                 .filter(|path| path.starts_with(&scope))
@@ -153,26 +192,25 @@ fn open_file_protocol(
                 .map(String::from)
                 .map_err(|()| "open_file.path must be an absolute path".to_string())?;
             let command = AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
-                anchor: resolved_anchor,
-                target,
-                direction,
+                anchor: self.anchor,
+                target: self.target,
+                direction: self.direction,
                 url,
-                focus,
+                focus: self.focus,
             }))?;
-            let socket = vmux_profile::ServicePaths::from(profile.as_deref()).socket();
             let rpc = ServiceRpc {
-                socket,
+                socket: vmux_profile::ServicePaths::from(self.profile.as_deref()).socket(),
                 timeout: Duration::from_secs(60),
             };
             let result = ServiceRpcCommand {
                 rpc: &rpc,
                 request: command,
-                anchor: resolved_anchor,
+                anchor: self.anchor,
             }
             .await
             .map_err(|error| error.to_string())?;
             Value::try_from(CommandOutput(result))
-        }));
+        })
     }
 }
 

@@ -126,7 +126,7 @@ fn route<R: Clone + Send + Sync + 'static>(
             continue;
         }
         let key = OperationKey::from(request.0.clone());
-        let Ok(id) = providers.get(vmux_ecs::EntityTargetOps(*provider).entity()) else {
+        let Ok(id) = providers.get(Entity::from(*provider)) else {
             continue;
         };
         let native = matches!(
@@ -139,7 +139,7 @@ fn route<R: Clone + Send + Sync + 'static>(
         {
             continue;
         }
-        let Ok(captured) = stores.get(vmux_ecs::EntityTargetOps(*store).entity()) else {
+        let Ok(captured) = stores.get(Entity::from(*store)) else {
             continue;
         };
         let item = key.item_id.trim();
@@ -185,14 +185,14 @@ fn route<R: Clone + Send + Sync + 'static>(
                 Name::new(format!("Change package {item}")),
                 OperationBundle::named("tool.package.change"),
                 OperationRetained,
-                OperationTarget::new(vmux_ecs::EntityTargetOps(*store).entity()),
+                OperationTarget::new(Entity::from(*store)),
                 captured.clone(),
                 Accepted::<R>(PhantomData),
                 PackageRequester(entity),
                 Change {
                     release_requester: !retained,
-                    store: vmux_ecs::EntityTargetOps(*store).entity(),
-                    provider: vmux_ecs::EntityTargetOps(*provider).entity(),
+                    store: Entity::from(*store),
+                    provider: Entity::from(*provider),
                     id: id.0.clone(),
                     item: item.into(),
                     enabled,

@@ -15,10 +15,7 @@ use vmux_contract::layout::tab::TabHierarchy;
 use vmux_contract::layout::target::LayoutTargets;
 use vmux_contract::session::Session;
 use vmux_contract::space::WorkspaceCwd;
-use vmux_ecs::{
-    Cwd, EntityTarget, EntityTargetOps, LayoutSet, OperationBundle, OperationRetained,
-    OperationState,
-};
+use vmux_ecs::{Cwd, EntityTarget, LayoutSet, OperationBundle, OperationRetained, OperationState};
 use vmux_manifest::settings::SettingsDocument;
 
 use super::allocation::PendingAgentPlacement;
@@ -382,7 +379,7 @@ fn resolve_implicit_run(
             let mut current = owner;
             while let Ok((_, _, parent, _, target)) = nodes.get(current) {
                 if let Some(target) = target
-                    && let Ok(cwd) = sessions.get(EntityTargetOps(*target).entity())
+                    && let Ok(cwd) = sessions.get(Entity::from(*target))
                 {
                     agent_cwd = Some(cwd.0.to_string_lossy().into_owned());
                     break;

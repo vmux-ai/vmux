@@ -2,8 +2,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
 use vmux_contract::agent::AgentReply;
 use vmux_ecs::{
-    EntityTarget, EntityTargetOps, LastActivatedAt, PageMetadata, PageOpenId, PageOpenRequest,
-    PageOpenTarget,
+    EntityTarget, LastActivatedAt, PageMetadata, PageOpenId, PageOpenRequest, PageOpenTarget,
 };
 
 use crate::pane::{
@@ -204,7 +203,7 @@ impl Command for RouteOpen {
             .query_filtered::<(Entity, &EntityTarget<Stack>), With<Routed>>()
             .iter(world)
             .filter_map(|(previous, target)| {
-                (previous != self.operation && EntityTargetOps(*target).entity() == self.stack)
+                (previous != self.operation && Entity::from(*target) == self.stack)
                     .then_some(previous)
             })
             .collect();

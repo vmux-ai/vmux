@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{AtGeneration, EntityTarget, EntityTargetOps, Generation};
+use vmux_ecs::{AtGeneration, EntityTarget, Generation};
 
 use super::super::{VaultRegistry, VaultStatusProjection};
 use super::{
@@ -41,7 +41,7 @@ fn lock(
         let Ok((target, mut generation, existing_cutoff)) = owners.get_mut(*owner) else {
             continue;
         };
-        let namespace = EntityTargetOps(*target).entity();
+        let namespace = Entity::from(*target);
         let admission = if let Ok((admission, registry)) = namespaces.get_mut(namespace) {
             if let Some(mut registry) = registry {
                 registry.dirty = true;
@@ -86,14 +86,14 @@ fn namespaces(
             continue;
         }
         for (entity, target, vault_id, _) in &keys {
-            if EntityTargetOps(*target).entity() == namespace && vault_id.0 != manifest.0 {
+            if Entity::from(*target) == namespace && vault_id.0 != manifest.0 {
                 commands.entity(entity).despawn();
             }
         }
     }
     for (entity, target, _, accepted) in &keys {
         let alive = namespaces
-            .get(EntityTargetOps(*target).entity())
+            .get(Entity::from(*target))
             .is_ok_and(|(_, _, generation)| accepted.value == generation.value);
         if !alive {
             commands.entity(entity).despawn();
@@ -148,7 +148,7 @@ fn requests(
             });
         let target_ok = target.is_none_or(|target| {
             owners
-                .get(EntityTargetOps(*target).entity())
+                .get(Entity::from(*target))
                 .is_ok_and(|cutoff| !cutoff.is_some_and(|cutoff| origin.admission <= cutoff.0))
         });
         if !port_ok || !target_ok {

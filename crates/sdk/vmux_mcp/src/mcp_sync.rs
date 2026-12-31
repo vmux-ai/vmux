@@ -4,7 +4,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
-use vmux_tool::io::LocalFs;
+use vmux_path::BoundedFile;
+use vmux_tool::io::MAX_CONFIG_READ_BYTES;
 
 use crate::mcp_config::{AuthSpec, ResolvedServer, ServerSpec};
 use crate::mcp_oauth::{OauthFlow, OauthStatus};
@@ -32,7 +33,8 @@ impl From<(&Path, &[ResolvedServer], &[String], Option<&OauthFlow>)> for Doctor 
             ".mcp.json",
         ] {
             let path = home.join(relative);
-            let Ok(source) = LocalFs(&path).read_to_string() else {
+            let Ok(source) = BoundedFile::read_regular_to_string(&path, MAX_CONFIG_READ_BYTES)
+            else {
                 continue;
             };
             let Ok(document) = ConfigDocument::try_from(source.as_str()) else {

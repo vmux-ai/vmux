@@ -4,9 +4,9 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 
 use crate::{
-    Active, Busy, Collapsed, CollectionView, ContentDigest, ContextMenuAnchor, Cwd, Description,
-    Disabled, Failure, FilePath, FilterQuery, FrameSchedulePlugin, Icon, Loading, Order, Pin,
-    PipelinePlugin, Progress, Ready, Retired, TextDraft, TimestampPlugin, Uuid,
+    Active, Archived, Busy, Collapsed, CollectionView, ContentDigest, ContextMenuAnchor, Cwd,
+    Description, Disabled, Failure, FilePath, FilterQuery, FrameSchedulePlugin, Icon, Loading,
+    Order, Pin, PipelinePlugin, Progress, Ready, Retired, TextDraft, TimestampPlugin, Uuid,
 };
 
 #[derive(Resource)]
@@ -33,6 +33,7 @@ impl Plugin for PrimitivesPlugin {
             .register_type::<CollectionView>()
             .register_type::<Order>()
             .register_type::<Active>()
+            .register_type::<Archived>()
             .register_type::<Pin>()
             .register_type::<Collapsed>()
             .register_type::<Disabled>()

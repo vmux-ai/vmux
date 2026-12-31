@@ -223,7 +223,7 @@ fn finish(
             continue;
         }
         let Ok((parent, current_kind, mut file, revision, mut saved, ready)) =
-            files.get_mut(vmux_ecs::EntityTargetOps(*target).entity())
+            files.get_mut(Entity::from(*target))
         else {
             *state = OperationState::Canceled;
             continue;
@@ -253,18 +253,18 @@ fn finish(
                 saved.0 = captured.0;
                 *state = OperationState::Succeeded;
                 commands
-                    .entity(vmux_ecs::EntityTargetOps(*target).entity())
+                    .entity(Entity::from(*target))
                     .try_remove::<Unavailable>();
             }
             Ok(content) => {
                 *state = OperationState::Succeeded;
                 if roots.contains(parent.parent()) && revision.0 == captured.0 {
                     commands.trigger(Loaded {
-                        file: vmux_ecs::EntityTargetOps(*target).entity(),
+                        file: Entity::from(*target),
                         content,
                     });
                     commands
-                        .entity(vmux_ecs::EntityTargetOps(*target).entity())
+                        .entity(Entity::from(*target))
                         .try_remove::<(Unavailable, OperationError)>();
                 }
             }
@@ -275,13 +275,9 @@ fn finish(
                     commands.entity(operation).insert(failure);
                 }
                 if !ready {
-                    commands
-                        .entity(vmux_ecs::EntityTargetOps(*target).entity())
-                        .insert(Unavailable);
+                    commands.entity(Entity::from(*target)).insert(Unavailable);
                     if let Ok(failure) = OperationError::try_from(error.clone()) {
-                        commands
-                            .entity(vmux_ecs::EntityTargetOps(*target).entity())
-                            .insert(failure);
+                        commands.entity(Entity::from(*target)).insert(failure);
                     }
                 }
                 tracing::warn!("preference file IO failed: {error}");

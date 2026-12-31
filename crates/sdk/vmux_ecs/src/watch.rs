@@ -8,11 +8,12 @@ use crate::watch_runtime::{WatchCoalesceState, WatchCoalesceWake, WatchRuntimePl
 use bevy_app::App;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
 use notify::event::{ModifyKind, RenameMode};
 use vmux_path::PathIdentity;
-use vmux_time::{Clock, Deadline, Instant};
+#[cfg(test)]
+use vmux_time::Clock;
+use vmux_time::{Deadline, Instant};
 
 #[vmux_macro::plugin(requires(vmux_time::TimePlugin, WatchRuntimePlugin), non_unique)]
 pub struct FileWatchPlugin;
@@ -178,49 +179,6 @@ pub struct WatchSuppression {
     pub expires_at: Instant,
     pub content_hash: Option<WatchContentHash>,
     pub author: Option<Entity>,
-}
-
-#[derive(SystemParam)]
-pub struct WatchSuppressions<'w, 's> {
-    clock: Option<Res<'w, Clock>>,
-    suppressions: Query<'w, 's, &'static WatchSuppression>,
-}
-
-impl WatchSuppressions<'_, '_> {
-    pub fn is_suppressed(&self, path: &Path) -> bool {
-        let Some(clock) = self.clock.as_deref() else {
-            return false;
-        };
-        let now = clock.now();
-        let resolved = PathBuf::from(PathIdentity::resolve(path));
-        self.suppressions
-            .iter()
-            .any(|entry| entry.path == resolved && entry.expires_at > now && entry.author.is_none())
-    }
-
-    pub fn is_suppressed_for(&self, viewer: Entity, path: &Path) -> bool {
-        let Some(clock) = self.clock.as_deref() else {
-            return false;
-        };
-        let now = clock.now();
-        let resolved = PathBuf::from(PathIdentity::resolve(path));
-        self.suppressions.iter().any(|entry| {
-            entry.path == resolved
-                && entry.expires_at > now
-                && (entry.author.is_none() || entry.author == Some(viewer))
-        })
-    }
-
-    pub fn matches_content(&self, path: &Path, hash: WatchContentHash) -> bool {
-        let Some(clock) = self.clock.as_deref() else {
-            return false;
-        };
-        let now = clock.now();
-        let resolved = PathBuf::from(PathIdentity::resolve(path));
-        self.suppressions.iter().any(|entry| {
-            entry.path == resolved && entry.expires_at > now && entry.content_hash == Some(hash)
-        })
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

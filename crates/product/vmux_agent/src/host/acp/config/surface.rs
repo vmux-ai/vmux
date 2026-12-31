@@ -138,7 +138,7 @@ fn project_model_state(
         return;
     }
     for (target, children) in &stacks {
-        if vmux_ecs::EntityTargetOps(*target).entity() != session {
+        if Entity::from(*target) != session {
             continue;
         }
         for webview in children
@@ -192,7 +192,7 @@ fn project_mode_state(
         return;
     }
     for (target, children) in &stacks {
-        if vmux_ecs::EntityTargetOps(*target).entity() != session {
+        if Entity::from(*target) != session {
             continue;
         }
         for webview in children

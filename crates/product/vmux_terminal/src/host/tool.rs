@@ -7,10 +7,13 @@ use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentReadProcessOutput, AgentRequest, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_api::terminal_keys::SendKeysInput;
-use vmux_ecs::{HostShell, ProcessAnchor, ToolCallSet};
+use vmux_ecs::cli::CliWake;
+use vmux_ecs::{AsyncRuntime, HostShell, ProcessAnchor, ToolCallSet};
 use vmux_manifest::manifest::ManifestPlugin;
 
-use vmux_tool::{AddedTool, CommandCall, ExecutionContext, Executor, QueryCall, ToolInputPlugin};
+use vmux_tool::{
+    AddedTool, AsyncToolExecution, CommandCall, ExecutionContext, QueryCall, ToolInputPlugin,
+};
 
 use super::blocking_run::BlockingRun;
 use super::cli::TerminalCliPlugin;
@@ -29,7 +32,15 @@ impl Plugin for TerminalToolPlugin {
             ToolInputPlugin::<ReadTerminal>::default(),
             ToolInputPlugin::<TerminalSend>::default(),
         ))
-        .add_systems(Update, (run, read, dispatch).in_set(ToolCallSet::Dispatch));
+        .add_systems(
+            Update,
+            (
+                (prepare_run, ApplyDeferred, start_run).chain(),
+                read,
+                dispatch,
+            )
+                .in_set(ToolCallSet::Dispatch),
+        );
     }
 }
 
@@ -123,9 +134,8 @@ struct TerminalSend {
     raw_bytes: Option<Vec<u8>>,
 }
 
-fn run(
+fn prepare_run(
     mut commands: Commands,
-    executor: Executor,
     requests: Query<
         (
             Entity,
@@ -136,9 +146,69 @@ fn run(
         ),
         Added<Run>,
     >,
-    protocol_requests: Query<&ExecutionContext>,
 ) {
     for (entity, name, anchor, host_shell, args) in &requests {
+        match PreparedRun::try_from((name, anchor, host_shell, args)) {
+            Ok(prepared) => {
+                commands.entity(entity).insert(prepared);
+            }
+            Err(message) => {
+                commands.entity(entity).insert(CommandCall(Err(message)));
+            }
+        }
+    }
+}
+
+fn start_run(
+    mut commands: Commands,
+    runtime: Option<Res<AsyncRuntime>>,
+    wake: Option<Res<CliWake>>,
+    prepared: Populated<(Entity, &PreparedRun), Added<PreparedRun>>,
+    protocol_requests: Query<&ExecutionContext>,
+) {
+    for (entity, prepared) in &prepared {
+        commands.entity(entity).remove::<PreparedRun>();
+        let run = prepared.run.clone();
+        let placement_override = prepared.placement_override;
+        if let Ok(request) = protocol_requests.get(entity) {
+            let future = BlockingRun {
+                run,
+                placement_override,
+                run_block_timeout: request.run_block_timeout,
+                profile: request.profile.clone(),
+            }
+            .into_future();
+            match AsyncToolExecution::try_from((runtime.as_deref(), wake.as_deref(), future)) {
+                Ok(execution) => {
+                    commands.entity(entity).insert(execution);
+                }
+                Err(error) => {
+                    commands.entity(entity).insert(CommandCall(Err(error)));
+                }
+            }
+        } else {
+            let request = if placement_override {
+                AgentRequest::try_from(AgentPayload(&AgentRunWithPlacementOverride(run)))
+            } else {
+                AgentRequest::try_from(AgentPayload(&run))
+            };
+            commands.entity(entity).insert(CommandCall(request));
+        }
+    }
+}
+
+#[derive(Component)]
+struct PreparedRun {
+    run: AgentRun,
+    placement_override: bool,
+}
+
+impl TryFrom<(&Name, Option<&ProcessAnchor>, Option<&HostShell>, &Run)> for PreparedRun {
+    type Error = String;
+
+    fn try_from(
+        (name, anchor, host_shell, args): (&Name, Option<&ProcessAnchor>, Option<&HostShell>, &Run),
+    ) -> Result<Self, Self::Error> {
         let parse_target = |value: Option<String>, field: &str, kind: &str| {
             value
                 .filter(|v| !v.is_empty())
@@ -148,91 +218,62 @@ fn run(
                 })
                 .transpose()
         };
-        let command = (|| -> Result<(AgentRun, bool), String> {
-            let target = args
-                .target
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
-            let terminal = parse_target(args.terminal.clone(), "run.terminal", "terminal")?;
-            if terminal.is_some() && target.is_some() {
-                return Err("run accepts either terminal or target, not both".to_string());
-            }
-            if let Some(raw_target) = target.as_deref() {
-                TargetSpec::try_from(raw_target).map_err(|error| error.to_string())?;
-            }
-            let anchor = if terminal.is_some() || target.is_some() {
-                anchor.map(|anchor| anchor.0)
-            } else {
-                Some(
-                    ProcessAnchor::required(anchor, name.as_str())
-                        .map_err(|error| error.to_string())?,
-                )
-            };
-            let placement_override =
-                args.mode.is_some() || args.direction.is_some() || args.beside.is_some();
-            let mut command = args.command.clone();
-            if command.trim().is_empty() {
-                return Err("run.command is empty".to_string());
-            }
-            if let Some(interpreter) = args.shell.as_ref().filter(|v| !v.trim().is_empty()) {
-                let host_shell = host_shell.map_or("", |s| s.0.as_str());
-                command = String::try_from(HostQuote {
-                    host_shell,
-                    interpreter,
-                    script: &command,
-                })?;
-            }
-            let direction = args.direction.map_or(AgentPaneDirection::Right, Into::into);
-            let beside = parse_target(
-                args.beside.clone().filter(|v| v != "self"),
-                "run.beside",
-                "page",
-            )?;
-            let mode = args.mode.map_or(PlacementMode::Auto, Into::into);
-            Ok((
-                AgentRun {
-                    anchor,
-                    command,
-                    direction,
-                    focus: args.focus,
-                    beside,
-                    mode,
-                    terminal,
-                    target,
-                    done_marker: None,
-                },
-                placement_override,
-            ))
-        })();
-        match command {
-            Ok((run, placement_override)) => {
-                if let Ok(request) = protocol_requests.get(entity) {
-                    commands.entity(entity).insert(
-                        executor.spawn(
-                            BlockingRun {
-                                run,
-                                placement_override,
-                                run_block_timeout: request.run_block_timeout,
-                                profile: request.profile.clone(),
-                            }
-                            .into_future(),
-                        ),
-                    );
-                } else {
-                    let request = if placement_override {
-                        AgentRequest::try_from(AgentPayload(&AgentRunWithPlacementOverride(run)))
-                    } else {
-                        AgentRequest::try_from(AgentPayload(&run))
-                    };
-                    commands.entity(entity).insert(CommandCall(request));
-                }
-            }
-            Err(message) => {
-                commands.entity(entity).insert(CommandCall(Err(message)));
-            }
+        let target = args
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let terminal = parse_target(args.terminal.clone(), "run.terminal", "terminal")?;
+        if terminal.is_some() && target.is_some() {
+            return Err("run accepts either terminal or target, not both".to_string());
         }
+        if let Some(raw_target) = target.as_deref() {
+            TargetSpec::try_from(raw_target).map_err(|error| error.to_string())?;
+        }
+        let anchor = if terminal.is_some() || target.is_some() {
+            anchor.map(|anchor| anchor.0)
+        } else {
+            Some(
+                ProcessAnchor::required(anchor, name.as_str())
+                    .map_err(|error| error.to_string())?,
+            )
+        };
+        let placement_override =
+            args.mode.is_some() || args.direction.is_some() || args.beside.is_some();
+        let mut command = args.command.clone();
+        if command.trim().is_empty() {
+            return Err("run.command is empty".to_string());
+        }
+        if let Some(interpreter) = args.shell.as_ref().filter(|v| !v.trim().is_empty()) {
+            let host_shell = host_shell.map_or("", |s| s.0.as_str());
+            command = String::try_from(HostQuote {
+                host_shell,
+                interpreter,
+                script: &command,
+            })?;
+        }
+        let direction = args.direction.map_or(AgentPaneDirection::Right, Into::into);
+        let beside = parse_target(
+            args.beside.clone().filter(|v| v != "self"),
+            "run.beside",
+            "page",
+        )?;
+        let mode = args.mode.map_or(PlacementMode::Auto, Into::into);
+        Ok(Self {
+            run: AgentRun {
+                anchor,
+                command,
+                direction,
+                focus: args.focus,
+                beside,
+                mode,
+                terminal,
+                target,
+                done_marker: None,
+            },
+            placement_override,
+        })
     }
 }
 

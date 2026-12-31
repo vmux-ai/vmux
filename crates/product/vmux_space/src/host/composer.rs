@@ -23,8 +23,8 @@ use vmux_contract::space::SpaceSelectorProjects;
 use vmux_ecs::IdentityIndexPlugin;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
-    Cwd, EntityTarget, EntityTargetOps, IdentityIndex, IdentityIndexSet, KeyboardOwner,
-    PageMetadata, ProcessAnchor, UiState, UiStateWrite,
+    Cwd, EntityTarget, IdentityIndex, IdentityIndexSet, KeyboardOwner, PageMetadata, ProcessAnchor,
+    UiState, UiStateWrite,
 };
 use vmux_git::worktree::{BranchHolder, CheckoutInfo, RepoInfo};
 use vmux_git::{GitTask, RepoInfoCache, RepoInfoLeaseReleased, RepoInfoSnapshot, Runtime};
@@ -121,7 +121,7 @@ fn push_context_to_page(
                 let Ok((_, Some(target), ..)) = ancestors.get(stack) else {
                     continue;
                 };
-                EntityTargetOps(*target).entity()
+                Entity::from(*target)
             }
         };
         let Ok((cwd, policy)) = sessions.get(session) else {
@@ -376,7 +376,7 @@ fn chat_go_to_branch(
     let Ok(target) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok(anchor) = sessions.get(EntityTargetOps(*target).entity()) else {
+    let Ok(anchor) = sessions.get(Entity::from(*target)) else {
         return;
     };
     let checkout = evt.checkout.trim();
@@ -421,7 +421,7 @@ fn chat_select_workspace(
     let Ok(target) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok(anchor) = sessions.get(EntityTargetOps(*target).entity()) else {
+    let Ok(anchor) = sessions.get(Entity::from(*target)) else {
         return;
     };
     let Ok(request) =

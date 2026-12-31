@@ -15,7 +15,7 @@ use vmux_ecs::host_spawn::{HostSpawnRoute, HostSpawnRouteKind};
 #[cfg(host)]
 use vmux_ecs::page::{PageManifestPlugin, PrewarmPage};
 #[cfg(host)]
-use vmux_ecs::{EntityTarget, EntityTargetOps, PageMetadata};
+use vmux_ecs::{EntityTarget, PageMetadata};
 #[cfg(host)]
 use vmux_manifest::manifest::ManifestPlugin;
 #[cfg(host)]
@@ -184,7 +184,7 @@ fn project_views(
     mut metadata: Query<&mut PageMetadata>,
 ) {
     for (view, target, children) in &views {
-        let Ok((id, name)) = sessions.get(EntityTargetOps(*target).entity()) else {
+        let Ok((id, name)) = sessions.get(Entity::from(*target)) else {
             continue;
         };
         if !target.is_added() && !target.is_changed() && !name.is_changed() {

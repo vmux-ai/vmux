@@ -74,7 +74,7 @@ fn project(
     for (session, scope) in &sessions {
         let state = SessionMcpScopeState::from(scope);
         for (target, children) in &stacks {
-            if vmux_ecs::EntityTargetOps(*target).entity() != session {
+            if Entity::from(*target) != session {
                 continue;
             }
             for webview in children.iter().filter(|entity| views.contains(*entity)) {

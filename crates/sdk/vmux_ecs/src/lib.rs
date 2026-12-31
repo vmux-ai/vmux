@@ -27,9 +27,9 @@ pub use bevy_ecs::error::{
 };
 pub use cascade_remove::CascadeRemovePlugin;
 pub use component::{
-    Active, BypassKeymap, CheckUpdatesRequest, Collapsed, CollectionView, CommandCaller, Cwd,
-    Description, EntityTarget, EntityTargetOps, HostShell, JsonArguments, KeyboardOwner,
-    PagePresented, Pin, RegistrationOrder, Uuid, WindowFullscreen, WindowFullscreenSet,
+    Active, Archived, BypassKeymap, CheckUpdatesRequest, Collapsed, CollectionView, CommandCaller,
+    Cwd, Description, EntityTarget, HostShell, JsonArguments, KeyboardOwner, PagePresented, Pin,
+    RegistrationOrder, Uuid, WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "contracts")]
 pub use component::{ProcessAnchor, ProcessAnchorError};

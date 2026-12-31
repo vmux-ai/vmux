@@ -14,7 +14,7 @@ use vmux_contract::session::{
     SourceUpdatedAt,
 };
 use vmux_ecs::channel::ChannelSender;
-use vmux_ecs::page::{Activity, PageReady};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::watch::{FileWatchBatch, FileWatchEventKind};
 use vmux_ecs::{EntityTarget, JobWake};
 
@@ -59,7 +59,7 @@ struct ActivationPlan {
 }
 
 fn plan_activation(
-    manager_activity: Activity<SessionManagerView>,
+    manager_views: Query<(), (With<SessionManagerView>, With<PageReady>)>,
     acp: ProviderEntries,
     view_targets: SessionViews,
     views: Query<(Entity, Has<PageReady>), With<SessionView>>,
@@ -81,7 +81,7 @@ fn plan_activation(
         return;
     }
     dirty.0 = false;
-    let manager = Activity::present(manager_activity);
+    let manager = !manager_views.is_empty();
     let session = views.iter().any(|(_, ready)| ready);
     let available = SourceKind::ALL
         .into_iter()

@@ -8,7 +8,7 @@ use vmux_contract::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
 use vmux_contract::session::Session;
-use vmux_ecs::{Cwd, EntityTarget, EntityTargetOps};
+use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::{
     CheckoutTargetRevision, GeneratedTabName, PreparedCheckout, ReleaseCheckout, TabWorktreeReady,
 };
@@ -286,7 +286,7 @@ fn commit_rebind(
             Ok((mut current, exec)) => {
                 while let Ok((parent, target)) = ancestors.get(current) {
                     if let Some(target) = target {
-                        if let Ok(mut cwd) = sessions.get_mut(EntityTargetOps(*target).entity()) {
+                        if let Ok(mut cwd) = sessions.get_mut(Entity::from(*target)) {
                             cwd.0 = exec;
                         }
                         break;

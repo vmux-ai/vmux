@@ -91,7 +91,7 @@ fn prepare_parent(
         if *phase != Phase::Publishing {
             continue;
         }
-        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
+        if !windows.contains(Entity::from(source.window)) {
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -129,7 +129,7 @@ fn publish_mp4(
         if *phase != Phase::Publishing {
             continue;
         }
-        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
+        if !windows.contains(Entity::from(source.window)) {
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -166,7 +166,7 @@ fn publish_gif(
         if *phase != Phase::Publishing {
             continue;
         }
-        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
+        if !windows.contains(Entity::from(source.window)) {
             let _ = FileRemoved::try_from(paths.mp4.as_path());
             *phase = Phase::Canceled;
             commands
@@ -219,7 +219,7 @@ fn measure(
         if *phase != Phase::Publishing {
             continue;
         }
-        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
+        if !windows.contains(Entity::from(source.window)) {
             let _ = FileRemoved::try_from(paths.mp4.as_path());
             if let Some(gif) = &paths.gif {
                 let _ = FileRemoved::try_from(gif.as_path());
@@ -348,11 +348,10 @@ fn retire(
     receipts: Query<&StopReceipt>,
     mut commands: Commands,
 ) {
-    let current = current.single().ok().and_then(|current| {
-        current
-            .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
-    });
+    let current = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(Entity::from));
     for (entity, phase) in &attempts {
         if matches!(phase, Phase::Complete | Phase::Failed)
             && Some(entity) != current

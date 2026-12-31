@@ -257,13 +257,13 @@ fn private_directory_drop_defers_native_removal_until_cleanup_acknowledges_it() 
         .0;
     drop(slot);
     assert!(path.is_dir());
-    assert!(PathReceiptOps(&receipt).pending());
+    assert!(PathReceiptStatus::from(&receipt).pending);
     run_cleanup_path(CleanupPath {
         receipt: receipt.clone(),
     })
     .unwrap();
     assert!(!path.exists());
-    assert!(!PathReceiptOps(&receipt).pending());
+    assert!(!PathReceiptStatus::from(&receipt).pending);
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
         })
         .is_err()
     );
-    assert!(PathReceiptOps(&receipt).pending());
+    assert!(PathReceiptStatus::from(&receipt).pending);
     assert_eq!(fs::read(path.join("sentinel")).unwrap(), b"foreign content");
     fs::remove_file(path.join("sentinel")).unwrap();
     run_cleanup_path(CleanupPath {
@@ -291,7 +291,7 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
     })
     .unwrap();
     assert!(!path.exists());
-    assert!(!PathReceiptOps(&receipt).pending());
+    assert!(!PathReceiptStatus::from(&receipt).pending);
 }
 
 #[test]
@@ -344,7 +344,7 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
     );
     assert!(exhausted);
     assert!(result.is_err());
-    assert!(PathReceiptOps(&receipt).pending());
+    assert!(PathReceiptStatus::from(&receipt).pending);
     let entries: Vec<_> = fs::read_dir(directory.path())
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -364,7 +364,7 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
         fs::read(entries[0].join("sentinel")).unwrap(),
         b"foreign replacement"
     );
-    assert!(PathReceiptOps(&receipt).pending());
+    assert!(PathReceiptStatus::from(&receipt).pending);
     fs::remove_file(entries[0].join("sentinel")).unwrap();
     fs::remove_dir(&entries[0]).unwrap();
     assert!(
@@ -373,7 +373,7 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
         })
         .is_ok()
     );
-    assert!(!PathReceiptOps(&receipt).pending());
+    assert!(!PathReceiptStatus::from(&receipt).pending);
     assert!(retained.is_dir());
 }
 
@@ -462,7 +462,7 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
     let link = fixture.link();
     let receipt = link.receipt.clone();
     run_link_path(link, &CancelToken::none()).unwrap();
-    PathReceiptOps(&receipt).commit();
+    let _ = PathReceiptCommit::from(&receipt);
     let unlink = fixture.unlink();
     let pair = LinkPaths::try_from((
         unlink.source.clone(),
@@ -583,7 +583,7 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
     assert_eq!(fs::read(&retained).unwrap(), b"first foreign");
     assert_eq!(fs::read(&fixture.target).unwrap(), b"second foreign");
     fs::remove_file(&fixture.target).unwrap();
-    PathReceiptOps(&receipt).commit();
+    let _ = PathReceiptCommit::from(&receipt);
     run_cleanup_path(CleanupPath { receipt }).unwrap();
     assert_eq!(fs::read(&fixture.target).unwrap(), b"first foreign");
     assert!(!retained.exists());

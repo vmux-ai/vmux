@@ -256,7 +256,7 @@ fn directories(
             }
             (None, None) => continue,
         };
-        let Ok((name, root)) = packages.get(vmux_ecs::EntityTargetOps(*package).entity()) else {
+        let Ok((name, root)) = packages.get(Entity::from(*package)) else {
             continue;
         };
         if !entries.exists || !entries.is_directory {
@@ -283,7 +283,7 @@ fn directories(
                     OperationBundle::named("tool.dotfile.directory").running(),
                     OperationRetained,
                     ChildOf(owner.parent()),
-                    EntityTarget::<Package>::new(vmux_ecs::EntityTargetOps(*package).entity()),
+                    EntityTarget::<Package>::new(Entity::from(*package)),
                     Directory {
                         depth: directory.depth + 1,
                     },
@@ -303,7 +303,7 @@ fn directories(
                     Source(entry.path.clone()),
                     Target(target.clone()),
                     ChildOf(owner.parent()),
-                    EntityTarget::<Package>::new(vmux_ecs::EntityTargetOps(*package).entity()),
+                    EntityTarget::<Package>::new(Entity::from(*package)),
                     OperationBundle::named("tool.dotfile.link.observe").running(),
                     OperationRetained,
                     InspectLink {

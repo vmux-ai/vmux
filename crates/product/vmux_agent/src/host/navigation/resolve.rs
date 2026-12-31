@@ -293,8 +293,7 @@ fn match_session_route(
                 let Ok(target) = setup_targets.get(task.stack) else {
                     continue;
                 };
-                let Ok((_, id, _)) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity())
-                else {
+                let Ok((_, id, _)) = sessions.get(Entity::from(*target)) else {
                     continue;
                 };
                 (id.clone(), true)

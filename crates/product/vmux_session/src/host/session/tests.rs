@@ -860,8 +860,7 @@ fn setup_opens_a_session_without_creating_user_content() {
     assert_eq!(opens.len(), 1);
     assert_eq!(opens[0].url, Route::Setup.url("vmux"));
     assert_eq!(
-        vmux_ecs::EntityTargetOps(*app.world().get::<EntityTarget<Session>>(stack).unwrap())
-            .entity(),
+        Entity::from(*app.world().get::<EntityTarget<Session>>(stack).unwrap()),
         session
     );
     assert!(

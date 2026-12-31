@@ -125,7 +125,7 @@ fn sync_stack_fallback(
     let (target, work_dir, fallback) = stacks.get(stack).unwrap_or((None, None, None));
     if event.manager_route {
         let captured = target.map(|t| SessionManagerFallback {
-            session: vmux_ecs::EntityTargetOps(*t).entity(),
+            session: Entity::from(*t),
             work_dir: work_dir.map(|work_dir| work_dir.0.clone()),
         });
         let mut entity = commands.entity(stack);
@@ -284,9 +284,10 @@ fn rename(
         return;
     }
     if let Some((target, pid)) = binding {
-        if !current.as_ref().is_some_and(|p| {
-            p.entity == vmux_ecs::EntityTargetOps(*target).entity() && p.profile.0.id() == pid.0
-        }) {
+        if !current
+            .as_ref()
+            .is_some_and(|p| p.entity == Entity::from(*target) && p.profile.0.id() == pid.0)
+        {
             return;
         }
     } else if is_manager {
@@ -343,9 +344,10 @@ fn update_description(
         return;
     }
     if let Some((target, pid)) = binding {
-        if !current.as_ref().is_some_and(|p| {
-            p.entity == vmux_ecs::EntityTargetOps(*target).entity() && p.profile.0.id() == pid.0
-        }) {
+        if !current
+            .as_ref()
+            .is_some_and(|p| p.entity == Entity::from(*target) && p.profile.0.id() == pid.0)
+        {
             return;
         }
     } else if is_manager {

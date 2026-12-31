@@ -7,8 +7,8 @@ use vmux_api::session::{AgentSetupRoute, SetupReadinessUiState};
 pub use vmux_contract::session::surface::{SetupTarget, SetupView};
 use vmux_ecs::page::{HostsPage, PrewarmedPage};
 use vmux_ecs::{
-    EntityTarget, EntityTargetOps, PageMetadata, PageOpenRequest, PageOpenTarget, ProcessAnchor,
-    UiEvent, UiStateWrite, UiStateWriter,
+    EntityTarget, PageMetadata, PageOpenRequest, PageOpenTarget, ProcessAnchor, UiEvent,
+    UiStateWrite, UiStateWriter,
 };
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
@@ -143,7 +143,7 @@ fn sync_targets(
             .get(stack)
             .ok()
             .filter(|(_, s)| *s)
-            .map(|(t, _)| EntityTargetOps(*t).entity());
+            .map(|(t, _)| Entity::from(*t));
         let desired = desired.filter(|(s, ..)| {
             draft.is_some_and(|d| !d.paused) || (session_view && bound_target == Some(*s))
         });
@@ -310,7 +310,7 @@ fn publish(
                 .get(parent.parent())
                 .ok()
                 .and_then(|(target, _)| {
-                    let id = sessions.get(EntityTargetOps(*target).entity()).ok()?;
+                    let id = sessions.get(Entity::from(*target)).ok()?;
                     (id.0 == draft.session_id).then(|| id.0.clone())
                 })
                 .unwrap_or_default()

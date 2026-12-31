@@ -18,11 +18,9 @@ use super::{
 };
 use crate::dotfiles::DotfileLinkState;
 use vmux_tool::io::{
-    LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps, UnlinkPath, UnlinkPathOutcome,
+    LinkPath, LinkPathOutcome, PathReceipt, PathReceiptStatus, UnlinkPath, UnlinkPathOutcome,
 };
-use vmux_tool::storage::{
-    ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteSpec,
-};
+use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
 use vmux_tool::{OperationFailed, OperationFinished};
 
 pub(super) struct ApplyPlugin;
@@ -307,7 +305,7 @@ fn link_effects(
             Linking,
         )>()
         .insert(EffectDone);
-        if PathReceiptOps(&receipt.0).changed() {
+        if PathReceiptStatus::from(&receipt.0).changed {
             file.insert(Changed);
         }
     }
@@ -361,7 +359,7 @@ fn unlink_effects(
             Unlinking,
         )>()
         .insert(EffectDone);
-        if PathReceiptOps(&receipt.0).changed() {
+        if PathReceiptStatus::from(&receipt.0).changed {
             file.insert(Changed);
         }
     }
@@ -423,7 +421,7 @@ fn saved(
 ) {
     for (entity, result, receipt) in &work {
         commands.entity(entity).remove::<(Saving, WriteOutcome)>();
-        if receipt.is_some_and(|receipt| ManifestReceiptOps(receipt).published()) {
+        if receipt.is_some_and(bool::from) {
             commands.entity(entity).insert(ConfigPublished);
         }
         match &result.0 {

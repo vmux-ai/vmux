@@ -60,7 +60,7 @@ fn route(
 ) {
     for (entity, operation, provider) in &requests {
         if !providers
-            .get(vmux_ecs::EntityTargetOps(*provider).entity())
+            .get(Entity::from(*provider))
             .is_ok_and(|id| matches!(id.0.id(), "homebrew-formula" | "homebrew-cask"))
         {
             continue;
@@ -139,7 +139,7 @@ fn import(
         }) {
             continue;
         }
-        let Ok(store) = stores.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+        let Ok(store) = stores.get(Entity::from(*target)) else {
             commands.entity(entity).insert((
                 OperationFinished,
                 OperationFailed("tool store entity is unavailable".into()),

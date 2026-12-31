@@ -10,6 +10,9 @@ use bevy_ecs::prelude::Component;
 use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use vmux_path::BoundedFile;
+
+use crate::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DotfilesManifest {
@@ -119,13 +122,12 @@ impl ToolsManifest {
         if path.file_name().and_then(|name| name.to_str()) == Some("tools.ron")
             && let Some(config_dir) = path.parent()
         {
-            crate::storage::LegacyToolsMigration(config_dir).migrate()?;
+            LegacyToolsMigration(config_dir).migrate()?;
         }
         if !path.is_file() {
             return Ok(Self::default());
         }
-        let source = crate::storage::LocalFs(path)
-            .read_to_string()
+        let source = BoundedFile::read_regular_to_string(path, MAX_CONFIG_READ_BYTES)
             .map_err(|error| ToolsManifestError::Io(error.to_string()))?;
         Self::try_from(source.as_str())
     }

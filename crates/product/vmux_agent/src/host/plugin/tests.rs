@@ -78,7 +78,7 @@ fn acp_attach_gives_profile_agent_and_icon() {
     assert_eq!(meta.title, "Task");
     assert_eq!(meta.icon.as_ref(), "https://cdn.example/vibe.svg");
     assert_eq!(
-        EntityTargetOps(*world.get::<EntityTarget<Session>>(stack).unwrap()).entity(),
+        Entity::from(*world.get::<EntityTarget<Session>>(stack).unwrap()),
         session
     );
 }

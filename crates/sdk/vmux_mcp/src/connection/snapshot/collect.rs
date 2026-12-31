@@ -239,13 +239,11 @@ fn poll_credentials(
 ) {
     for (entity, parent, request) in &requests {
         let current = servers.get(entity).is_ok_and(|target| {
-            catalog
-                .get(vmux_ecs::EntityTargetOps(*target).entity())
-                .is_ok_and(|server| {
-                    server.id == request.id && server.last_changed() == request.source_tick
-                })
+            catalog.get(Entity::from(*target)).is_ok_and(|server| {
+                server.id == request.id && server.last_changed() == request.source_tick
+            })
         });
-        if !snapshots.contains(vmux_ecs::EntityTargetOps(*parent).entity()) || !current {
+        if !snapshots.contains(Entity::from(*parent)) || !current {
             commands
                 .entity(entity)
                 .remove::<PendingCredentialRead>()

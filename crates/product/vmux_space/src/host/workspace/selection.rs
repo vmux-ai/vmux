@@ -11,7 +11,7 @@ use vmux_contract::layout::tab::{
 use vmux_contract::session::event::ChatChoiceSelected;
 use vmux_contract::session::surface::{ChatSynced, PendingAgentChoice, SessionView};
 use vmux_contract::session::{Session, SessionId};
-use vmux_ecs::{Cwd, DomainSet, EntityTarget, EntityTargetOps, OperationState, PipelinePlugin};
+use vmux_ecs::{Cwd, DomainSet, EntityTarget, OperationState, PipelinePlugin};
 use vmux_git::worktree::{CheckoutInfo, GeneratedTabName, TabWorktreeReady};
 use vmux_manifest::command::ResolvedLocale;
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
@@ -237,7 +237,7 @@ fn apply_picker(
         let mut current = picker.agent_entity;
         while let Ok((parent, target)) = ancestors.get(current) {
             if let Some(target) = target {
-                if let Ok((sid, mut cwd)) = sessions.get_mut(EntityTargetOps(*target).entity()) {
+                if let Ok((sid, mut cwd)) = sessions.get_mut(Entity::from(*target)) {
                     cwd.0 = selected.clone();
                     service_requests.write(ServiceRequest(ClientMessage::RebindAcpWorkspace {
                         sid: sid.0.clone(),

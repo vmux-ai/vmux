@@ -443,7 +443,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use super::super::links::PathReceiptOps;
+    use super::super::links::PathReceiptStatus;
     use super::*;
 
     struct Fixture {
@@ -553,7 +553,7 @@ mod tests {
                 .0
                 .is_err()
         );
-        assert!(!PathReceiptOps(&receipt).changed());
+        assert!(!PathReceiptStatus::from(&receipt).changed);
         assert_eq!(fs::read(&target).unwrap(), b"foreign");
         fs::remove_file(&target).unwrap();
         fs::rename(&source, fixture.directory.path().join("held")).unwrap();

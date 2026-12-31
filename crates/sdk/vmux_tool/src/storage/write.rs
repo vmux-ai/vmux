@@ -60,11 +60,9 @@ pub struct ManifestOnly;
 #[derive(Component, Clone, Default)]
 pub struct ManifestReceipt(pub(super) Arc<AtomicBool>);
 
-pub struct ManifestReceiptOps<'a>(pub &'a ManifestReceipt);
-
-impl ManifestReceiptOps<'_> {
-    pub fn published(&self) -> bool {
-        self.0.0.load(Ordering::Acquire)
+impl From<&ManifestReceipt> for bool {
+    fn from(receipt: &ManifestReceipt) -> Self {
+        receipt.0.load(Ordering::Acquire)
     }
 }
 
@@ -74,8 +72,6 @@ pub struct WriteOutcome(pub Result<(), String>);
 #[derive(Component)]
 pub struct BrewfileTemplate(pub String);
 
-#[derive(Component)]
-struct Active;
 #[derive(Component)]
 struct Acquire;
 #[derive(Component)]
@@ -91,7 +87,7 @@ struct Done;
 
 fn cancel(
     requests: Query<
-        (Entity, &vmux_ecs::OperationState, Has<Active>),
+        (Entity, &vmux_ecs::OperationState, Has<Writing>),
         (With<WriteSpec>, Idle, Without<PendingMigration>),
     >,
     mut commands: Commands,
@@ -119,7 +115,7 @@ fn cancel(
 fn begin(
     requests: Query<
         (Entity, &Store, Has<vmux_ecs::OperationRetained>),
-        (With<WriteSpec>, Without<Active>, Without<super::ReadSpec>),
+        (With<WriteSpec>, Without<Writing>, Without<super::ReadSpec>),
     >,
     mut commands: Commands,
 ) {
@@ -133,7 +129,6 @@ fn begin(
             .entity(entity)
             .remove::<(WriteOutcome, Failure)>()
             .insert((
-                Active,
                 Writing,
                 Acquire,
                 Paths::from(store),
@@ -150,7 +145,7 @@ fn lease(
             Option<&StoreLease>,
             Option<&TaskError<StoreLease>>,
         ),
-        (With<Active>, With<Acquire>, Idle),
+        (With<Writing>, With<Acquire>, Idle),
     >,
     mut commands: Commands,
 ) {
@@ -187,7 +182,7 @@ fn lease(
 }
 
 fn migrate(
-    requests: Query<(Entity, &MigrationOutcome), (With<Active>, With<Migrate>, Idle)>,
+    requests: Query<(Entity, &MigrationOutcome), (With<Writing>, With<Migrate>, Idle)>,
     mut commands: Commands,
 ) {
     for (entity, result) in &requests {
@@ -218,7 +213,7 @@ fn manifest(
             Option<&ManifestWritten>,
             Option<&TaskError<ManifestWritten>>,
         ),
-        (With<Active>, With<WriteManifest>, Idle),
+        (With<Writing>, With<WriteManifest>, Idle),
     >,
     mut commands: Commands,
 ) {
@@ -259,7 +254,7 @@ fn manifest(
 }
 
 fn brewfile(
-    requests: Query<(Entity, &Paths), (With<Active>, With<ReadBrewfile>, Idle, Without<Brewfile>)>,
+    requests: Query<(Entity, &Paths), (With<Writing>, With<ReadBrewfile>, Idle, Without<Brewfile>)>,
     mut commands: Commands,
 ) {
     for (entity, paths) in &requests {
@@ -282,7 +277,7 @@ fn write(
             Option<&BrewfileTemplate>,
         ),
         (
-            With<Active>,
+            With<Writing>,
             Idle,
             Or<(With<ReadBrewfile>, With<WriteBrewfile>)>,
         ),
@@ -353,7 +348,7 @@ fn write(
 fn finish(
     requests: Query<
         (Entity, &WriteSpec, Option<&Failure>, Has<AcquiredLease>),
-        (With<Active>, With<Done>, Idle),
+        (With<Writing>, With<Done>, Idle),
     >,
     mut commands: Commands,
     retained: Query<(), With<RetainedHere>>,
@@ -374,7 +369,6 @@ fn finish(
             .entity(entity)
             .insert(WriteOutcome(result))
             .remove::<(
-                Active,
                 Writing,
                 WriteSpec,
                 Done,

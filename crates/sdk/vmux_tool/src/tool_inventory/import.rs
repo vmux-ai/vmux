@@ -1,10 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use vmux_ecs::{
-    EntityTarget, EntityTargetOps, OperationBundle, OperationRetained, OperationState,
-    OperationTarget,
-};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use super::{
     ImportOutcome, ImportRejected, ImportSink, ImportWaiting, Manifest, Observed, PendingImport,
@@ -56,9 +53,7 @@ fn route(
     mut commands: Commands,
 ) {
     for (entity, request, target) in &requests {
-        if request.0.value.trim().is_empty()
-            && providers.contains(EntityTargetOps(*target).entity())
-        {
+        if request.0.value.trim().is_empty() && providers.contains(Entity::from(*target)) {
             commands
                 .entity(entity)
                 .insert((StoreOperation, PendingImport))
@@ -92,15 +87,12 @@ fn start(
         let accepted = match (store_target, provider_target) {
             (Some(store), Some(provider)) => {
                 match (
-                    stores.get(EntityTargetOps(*store).entity()),
-                    providers.get(EntityTargetOps(*provider).entity()),
+                    stores.get(Entity::from(*store)),
+                    providers.get(Entity::from(*provider)),
                 ) {
-                    (Ok(captured), Ok(id)) => Some((
-                        EntityTargetOps(*store).entity(),
-                        EntityTargetOps(*provider).entity(),
-                        captured,
-                        id,
-                    )),
+                    (Ok(captured), Ok(id)) => {
+                        Some((Entity::from(*store), Entity::from(*provider), captured, id))
+                    }
                     _ => None,
                 }
             }
@@ -183,12 +175,10 @@ fn retire(
             *req.state == OperationState::Running
                 && !req.finished
                 && req.waiting.scan == entity
-                && req
-                    .store
-                    .is_some_and(|s| EntityTargetOps(*s).entity() == sink.store)
+                && req.store.is_some_and(|s| Entity::from(*s) == sink.store)
                 && req
                     .provider
-                    .is_some_and(|p| EntityTargetOps(*p).entity() == sink.provider)
+                    .is_some_and(|p| Entity::from(*p) == sink.provider)
                 && target.is_some_and(|t| t.entity() == sink.store)
                 && stores.get(sink.store).ok() == Some(store)
                 && providers.get(sink.provider).is_ok_and(|p| p.0 == sink.id)
@@ -234,12 +224,10 @@ fn commit(
                 *req.state == OperationState::Running
                     && !req.finished
                     && req.waiting.scan == entity
-                    && req
-                        .store
-                        .is_some_and(|s| EntityTargetOps(*s).entity() == sink.store)
+                    && req.store.is_some_and(|s| Entity::from(*s) == sink.store)
                     && req
                         .provider
-                        .is_some_and(|p| EntityTargetOps(*p).entity() == sink.provider)
+                        .is_some_and(|p| Entity::from(*p) == sink.provider)
                     && target.is_some_and(|t| t.entity() == sink.store)
                     && stores.get(sink.store).ok() == Some(store)
                     && providers.get(sink.provider).is_ok_and(|p| p.0 == sink.id)
@@ -251,9 +239,7 @@ fn commit(
                         || native.iter().any(|t| {
                             let owner = t.entity();
                             owner == child
-                                || owners
-                                    .get(owner)
-                                    .is_ok_and(|o| EntityTargetOps(*o).entity() == child)
+                                || owners.get(owner).is_ok_and(|o| Entity::from(*o) == child)
                         }))
             })
         {
@@ -328,7 +314,7 @@ fn drain(
                                     .get(owner)
                                     .ok()
                                     .and_then(|(_, o)| o)
-                                    .is_some_and(|o| EntityTargetOps(*o).entity() == child)
+                                    .is_some_and(|o| Entity::from(*o) == child)
                         })
                     }))
         });
@@ -340,12 +326,10 @@ fn drain(
                 *req.state == OperationState::Running
                     && !req.finished
                     && req.waiting.scan == entity
-                    && req
-                        .store
-                        .is_some_and(|s| EntityTargetOps(*s).entity() == sink.store)
+                    && req.store.is_some_and(|s| Entity::from(*s) == sink.store)
                     && req
                         .provider
-                        .is_some_and(|p| EntityTargetOps(*p).entity() == sink.provider)
+                        .is_some_and(|p| Entity::from(*p) == sink.provider)
                     && target.is_some_and(|t| t.entity() == sink.store)
                     && stores.get(sink.store).ok().map(|(s, _)| s) == Some(store)
                     && providers.get(sink.provider).is_ok_and(|p| p.0 == sink.id)

@@ -214,7 +214,7 @@ fn refuse_unsupported<R: Clone + Send + Sync + 'static>(
             continue;
         }
         let operation = OperationKey::from(request.0.clone());
-        let message = if stores.contains(vmux_ecs::EntityTargetOps(*target).entity()) {
+        let message = if stores.contains(Entity::from(*target)) {
             format!(
                 "{} does not support this operation",
                 operation.provider.id()

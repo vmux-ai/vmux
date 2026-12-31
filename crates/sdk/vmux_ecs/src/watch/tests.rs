@@ -539,16 +539,28 @@ fn author_scoped_suppression_isolates_author_watcher_and_exposes_query() {
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].watcher, other_watcher);
 
-    let check_path = file.clone();
+    let check_path = PathBuf::from(PathIdentity::resolve(&file));
     let (for_author, for_other) = fixture
         .app
         .world_mut()
-        .run_system_once(move |suppressions: WatchSuppressions| {
-            (
-                suppressions.is_suppressed_for(author_watcher, &check_path),
-                suppressions.is_suppressed_for(other_watcher, &check_path),
-            )
-        })
+        .run_system_once(
+            move |clock: Option<Res<Clock>>, suppressions: Query<&WatchSuppression>| {
+                let is_suppressed_for = |viewer: Entity| {
+                    clock.as_deref().is_some_and(|clock| {
+                        let now = clock.now();
+                        suppressions.iter().any(|entry| {
+                            entry.path == check_path
+                                && entry.expires_at > now
+                                && (entry.author.is_none() || entry.author == Some(viewer))
+                        })
+                    })
+                };
+                (
+                    is_suppressed_for(author_watcher),
+                    is_suppressed_for(other_watcher),
+                )
+            },
+        )
         .unwrap();
     assert!(for_author);
     assert!(!for_other);

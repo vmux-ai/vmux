@@ -88,8 +88,7 @@ fn stage(
         };
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
-                p.entity == vmux_ecs::EntityTargetOps(*profile).entity()
-                    && p.profile.0.id() == profile_id.0
+                p.entity == Entity::from(*profile) && p.profile.0.id() == profile_id.0
             });
         if !profile_ok {
             commands
@@ -114,9 +113,7 @@ fn stage(
             commands.write_message(request);
         } else if let (Some(source), Some(kind), Some(id)) = (source, kind, provider_id) {
             let valid = providers.record(target.entity()).is_some_and(|record| {
-                record.source == vmux_ecs::EntityTargetOps(*source).entity()
-                    && record.kind == kind
-                    && record.id == id
+                record.source == Entity::from(*source) && record.kind == kind && record.id == id
             });
             if !valid {
                 commands
@@ -194,8 +191,7 @@ fn archive(
         };
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
-                p.entity == vmux_ecs::EntityTargetOps(*profile).entity()
-                    && p.profile.0.id() == profile_id.0
+                p.entity == Entity::from(*profile) && p.profile.0.id() == profile_id.0
             });
         if !profile_ok {
             commands
@@ -220,9 +216,7 @@ fn archive(
             commands.write_message(request);
         } else if let (Some(source), Some(kind), Some(id)) = (source, kind, provider_id) {
             let valid = providers.record(target.entity()).is_some_and(|record| {
-                record.source == vmux_ecs::EntityTargetOps(*source).entity()
-                    && record.kind == kind
-                    && record.id == id
+                record.source == Entity::from(*source) && record.kind == kind && record.id == id
             });
             if !valid {
                 commands
@@ -281,17 +275,14 @@ fn cleanup(
             (target, source, kind, id)
         {
             providers.record(target.entity()).is_some_and(|record| {
-                record.source == vmux_ecs::EntityTargetOps(*source).entity()
-                    && record.kind == kind
-                    && record.id == id
+                record.source == Entity::from(*source) && record.kind == kind && record.id == id
             })
         } else {
             false
         };
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
-                p.entity == vmux_ecs::EntityTargetOps(*profile).entity()
-                    && p.profile.0.id() == profile_id.0
+                p.entity == Entity::from(*profile) && p.profile.0.id() == profile_id.0
             });
         if !target_ok || !profile_ok {
             commands
@@ -346,12 +337,9 @@ fn restore(
     for (entity, target, kind, id, profile, profile_id, context) in &operations {
         let profile_ok = *context == active_context
             && current.as_ref().is_some_and(|p| {
-                p.entity == vmux_ecs::EntityTargetOps(*profile).entity()
-                    && p.profile.0.id() == profile_id.0
+                p.entity == Entity::from(*profile) && p.profile.0.id() == profile_id.0
             });
-        if tombstones.get(vmux_ecs::EntityTargetOps(*target).entity()) != Ok((kind, id))
-            || !profile_ok
-        {
+        if tombstones.get(Entity::from(*target)) != Ok((kind, id)) || !profile_ok {
             commands
                 .entity(entity)
                 .insert((Dispatched, OperationState::Canceled))

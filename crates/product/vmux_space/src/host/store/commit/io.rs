@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::ReflectComponent;
 use bevy_ecs::resource::IsResource;
 use vmux_contract::store::{WorkspaceRestore, WorkspaceStore, WorkspaceStored};
-use vmux_ecs::{EntityTargetOps, OperationState};
+use vmux_ecs::OperationState;
 use vmux_profile::ActiveProfileQuery;
 use vmux_store::{AutoSave, Phase, Save, State};
 
@@ -48,7 +48,7 @@ fn capture(
         return;
     };
     let active_profile = profiles.single().ok();
-    let target_entity = EntityTargetOps(captured.target).entity();
+    let target_entity = Entity::from(captured.target);
     let ready = stores.get_mut(target_entity).is_ok_and(|(state, restore)| {
         state.phase == Phase::Ready && state.saving == Some(captured.revision) && restore.complete
     });
@@ -148,7 +148,7 @@ fn receive_written(
     mut commands: Commands,
 ) {
     for (entity, commit, flight, retired) in &commits {
-        if commit.store != EntityTargetOps(written.target).entity()
+        if commit.store != Entity::from(written.target)
             || commit.request.path != written.path
             || flight.revision != written.revision
             || flight.capture != written.capture

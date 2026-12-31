@@ -170,7 +170,7 @@ fn cancel(
                 current_sid == &read.session
                     && current_kind == &read.source.kind
                     && current_provider == &read.source.id
-                    && vmux_ecs::EntityTargetOps(*pending).entity() == operation
+                    && Entity::from(*pending) == operation
             },
         );
         if !matches {

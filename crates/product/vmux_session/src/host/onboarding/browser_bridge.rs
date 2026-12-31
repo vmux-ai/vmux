@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_contract::agent::AgentRequestApplySet;
 use vmux_contract::browser::{BrowserAuthDismissed, BrowserAuthTarget, BrowserSource};
-use vmux_ecs::{EntityTarget, EntityTargetOps, UiEvent};
+use vmux_ecs::{EntityTarget, UiEvent};
 
 use super::super::{SessionView, SessionViews};
 use crate::{RunState, Session, SessionId, SetupPending};
@@ -35,7 +35,7 @@ fn sync_browser_sources(
 ) {
     for (entity, target, current) in &targets {
         let next = target.and_then(|target| {
-            let session = EntityTargetOps(*target).entity();
+            let session = Entity::from(*target);
             let (id, auth_pending) = sessions.get(session).ok()?;
             Some(BrowserSource {
                 entity: session,

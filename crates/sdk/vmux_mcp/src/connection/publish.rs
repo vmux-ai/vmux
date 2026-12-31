@@ -52,9 +52,7 @@ fn authorization(
         let Ok((mut state, binding)) = states.get_mut(page) else {
             continue;
         };
-        if state.generation != url.generation
-            || vmux_ecs::EntityTargetOps(*binding).entity() != entity
-        {
+        if state.generation != url.generation || Entity::from(*binding) != entity {
             continue;
         }
         if !ready.contains(page) {
@@ -87,14 +85,14 @@ fn retire(
     mut commands: Commands,
 ) {
     for (entity, result, target, server) in &done {
-        if let Ok(mut claim) = servers.get_mut(vmux_ecs::EntityTargetOps(*server).entity())
+        if let Ok(mut claim) = servers.get_mut(Entity::from(*server))
             && claim.operation == Some(entity)
         {
             claim.operation = None;
         }
         if let Some(target) = target
             && let Ok((mut state, binding)) = states.get_mut(target.entity())
-            && vmux_ecs::EntityTargetOps(*binding).entity() == entity
+            && Entity::from(*binding) == entity
         {
             commands
                 .entity(target.entity())
@@ -188,7 +186,7 @@ fn connections(
             }
         }
         let mut pending = binding
-            .and_then(|b| operations.get(vmux_ecs::EntityTargetOps(*b).entity()).ok())
+            .and_then(|b| operations.get(Entity::from(*b)).ok())
             .and_then(|(req, task)| {
                 req.map(|r| (&r.id, r.disconnect))
                     .or_else(|| task.map(|t| (&t.id, t.disconnect)))

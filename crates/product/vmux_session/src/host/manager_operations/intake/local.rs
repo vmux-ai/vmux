@@ -102,9 +102,8 @@ fn stage(
         return;
     };
     if vctx.is_some_and(|c| *c != context)
-        || binding.is_some_and(|(t, pid)| {
-            profile_entity != vmux_ecs::EntityTargetOps(*t).entity() || profile_id.0 != pid.0
-        })
+        || binding
+            .is_some_and(|(t, pid)| profile_entity != Entity::from(*t) || profile_id.0 != pid.0)
         || (binding.is_none() && is_mgr)
         || !(is_mgr
             || (is_chat
@@ -191,9 +190,8 @@ fn archive(
         return;
     };
     if vctx.is_some_and(|c| *c != context)
-        || binding.is_some_and(|(t, pid)| {
-            profile_entity != vmux_ecs::EntityTargetOps(*t).entity() || profile_id.0 != pid.0
-        })
+        || binding
+            .is_some_and(|(t, pid)| profile_entity != Entity::from(*t) || profile_id.0 != pid.0)
         || (binding.is_none() && is_mgr)
     {
         return;
@@ -356,9 +354,8 @@ fn cleanup(
         return;
     };
     if vctx.is_some_and(|c| *c != context)
-        || binding.is_some_and(|(t, pid)| {
-            profile_entity != vmux_ecs::EntityTargetOps(*t).entity() || profile_id.0 != pid.0
-        })
+        || binding
+            .is_some_and(|(t, pid)| profile_entity != Entity::from(*t) || profile_id.0 != pid.0)
         || (binding.is_none() && is_mgr)
     {
         return;
@@ -444,7 +441,7 @@ fn restore(
         return;
     };
     if vctx.is_some_and(|c| *c != context)
-        || profile_entity != vmux_ecs::EntityTargetOps(*target).entity()
+        || profile_entity != Entity::from(*target)
         || profile_id.0 != pid.0
     {
         return;
@@ -455,9 +452,7 @@ fn restore(
             .sessions
             .iter()
             .any(|key| key.kind == kind.0 && key.sid == id.0)
-            || pending
-                .iter()
-                .any(|target| vmux_ecs::EntityTargetOps(*target).entity() == entity)
+            || pending.iter().any(|target| Entity::from(*target) == entity)
         {
             continue;
         }

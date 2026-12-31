@@ -131,7 +131,7 @@ fn sync_launch_eligibility(
         .as_ref()
         .and_then(|focused| focused.stack)
         .and_then(|stack| targets.get(stack).ok())
-        .map(|target| vmux_ecs::EntityTargetOps(*target).entity());
+        .map(|target| Entity::from(*target));
     for (entity, is_background, eligible) in &sessions {
         let allowed = is_background || !queues.empty(entity) || focused_session == Some(entity);
         if allowed && !eligible {
@@ -173,7 +173,7 @@ fn gate_offline(
     for (entity, agent_id, offline_blocked, run_state) in &mut sessions {
         let offline = targets
             .iter()
-            .find(|(_, target)| vmux_ecs::EntityTargetOps(**target).entity() == entity)
+            .find(|(_, target)| Entity::from(**target) == entity)
             .map(|(stack, _)| spaces.offline_only(stack))
             .unwrap_or_else(|| focused_space.offline_only());
         let config = settings.acp.iter().find(|cfg| cfg.id == agent_id.0);
@@ -344,7 +344,7 @@ fn invalidate_requests(
     let mut swapping = HashSet::new();
     for request in swaps.read() {
         if let Ok(target) = targets.get(request.stack) {
-            swapping.insert(vmux_ecs::EntityTargetOps(*target).entity());
+            swapping.insert(Entity::from(*target));
         }
     }
     let active = profiles
@@ -390,7 +390,7 @@ fn invalidate_waiters(
     let mut swapping = HashSet::new();
     for request in swaps.read() {
         if let Ok(target) = targets.get(request.stack) {
-            swapping.insert(vmux_ecs::EntityTargetOps(*target).entity());
+            swapping.insert(Entity::from(*target));
         }
     }
     let active = profiles

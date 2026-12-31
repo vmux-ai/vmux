@@ -5,9 +5,7 @@ use bevy_math::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_contract::{PageNavigation, PageOpenTask};
 use vmux_ecs::page::{PageManifest, PagePlacement};
-use vmux_ecs::{
-    EntityTarget, EntityTargetOps, LastActivatedAt, LayoutProjectionSet, LayoutSet, Order,
-};
+use vmux_ecs::{EntityTarget, LastActivatedAt, LayoutProjectionSet, LayoutSet, Order};
 use vmux_flex::LogicalComputedNode;
 
 use crate::host::command::LayoutRequestSet;
@@ -253,7 +251,7 @@ fn open_reused(
         .map_or(validated.anchor, ChildOf::parent);
     let current = routed
         .iter()
-        .find_map(|(t, i, _)| (EntityTargetOps(*t).entity() == stack).then_some(i.url.as_str()))
+        .find_map(|(t, i, _)| (Entity::from(*t) == stack).then_some(i.url.as_str()))
         .or_else(|| {
             tasks
                 .iter()
@@ -292,7 +290,7 @@ fn open_reused(
     }
     let created = routed
         .iter()
-        .any(|(t, _, c)| c && EntityTargetOps(*t).entity() == stack);
+        .any(|(t, _, c)| c && Entity::from(*t) == stack);
     let previous_navigation = nodes
         .get(stack)
         .ok()
@@ -399,7 +397,7 @@ fn place(
     let Ok((validated, target, intent, planned, split)) = operations.get(operation) else {
         return;
     };
-    let stack = EntityTargetOps(*target).entity();
+    let stack = Entity::from(*target);
     let mut pane = planned.pane;
     if let Some(split) = split {
         let stacks = nodes
@@ -481,7 +479,7 @@ fn retire(
     mut commands: Commands,
 ) {
     for (operation, target, intent, previous) in &routed {
-        let stack = EntityTargetOps(*target).entity();
+        let stack = Entity::from(*target);
         let accepted = stacks
             .get(stack)
             .is_ok_and(|navigation| navigation.map(|navigation| navigation.0) != previous.0)

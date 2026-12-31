@@ -4,8 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use vmux_ecs::{
-    EntityTargetOps, JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget,
-    ToolOperationSet,
+    JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
 };
 use vmux_job::JobSet;
 use vmux_profile::ActiveProfileQuery;
@@ -74,7 +73,7 @@ fn install<R: Clone + Send + Sync + 'static>(
     OperationKey: From<R>,
 {
     for req in &requests {
-        let provider_entity = EntityTargetOps(*req.provider).entity();
+        let provider_entity = Entity::from(*req.provider);
         if !matches!(req.state, OperationState::Pending | OperationState::Running)
             || !providers
                 .get(provider_entity)
@@ -119,7 +118,7 @@ fn install<R: Clone + Send + Sync + 'static>(
             ));
             continue;
         };
-        let store_entity = EntityTargetOps(*req.store).entity();
+        let store_entity = Entity::from(*req.store);
         let Ok(current) = stores.get(store_entity) else {
             continue;
         };
@@ -172,7 +171,7 @@ fn uninstall(
     mut commands: Commands,
 ) {
     for req in &requests {
-        let provider_entity = EntityTargetOps(*req.provider).entity();
+        let provider_entity = Entity::from(*req.provider);
         if !matches!(req.state, OperationState::Pending | OperationState::Running)
             || !providers
                 .get(provider_entity)
@@ -207,7 +206,7 @@ fn uninstall(
         };
         let profile = current_profile.entity;
         let packages = current_profile.directories.0.lsp();
-        let store_entity = EntityTargetOps(*req.store).entity();
+        let store_entity = Entity::from(*req.store);
         let Ok(current) = stores.get(store_entity) else {
             continue;
         };

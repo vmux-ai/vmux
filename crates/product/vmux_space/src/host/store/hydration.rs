@@ -95,7 +95,7 @@ fn decoded_snapshot(
     mut commands: Commands,
 ) {
     let request = request.event_mut();
-    if !stores.contains(vmux_ecs::EntityTargetOps(request.target).entity()) {
+    if !stores.contains(Entity::from(request.target)) {
         return;
     }
     let Some(result) = request.snapshot.take() else {
@@ -105,7 +105,7 @@ fn decoded_snapshot(
         Ok(snapshot) => snapshot,
         Err(error) => {
             commands.trigger(WorkspaceRestoreFailed {
-                store: vmux_ecs::EntityTargetOps(request.target).entity(),
+                store: Entity::from(request.target),
                 path: request.path.clone(),
                 error,
             });
@@ -116,7 +116,7 @@ fn decoded_snapshot(
     for validator in &validators {
         if let Err(error) = ValidatedRestore::try_from((*validator, &snapshot, &*registry)) {
             commands.trigger(WorkspaceRestoreFailed {
-                store: vmux_ecs::EntityTargetOps(request.target).entity(),
+                store: Entity::from(request.target),
                 path: request.path.clone(),
                 error: format!("{}: {error}", validator.name),
             });
@@ -206,7 +206,7 @@ struct Materialized {
 fn materialized(request: On<Materialized>, mut commands: Commands) {
     if let Err(error) = &request.result {
         commands.trigger(WorkspaceRestoreFailed {
-            store: vmux_ecs::EntityTargetOps(request.target).entity(),
+            store: Entity::from(request.target),
             path: request.path.clone(),
             error: error.clone(),
         });

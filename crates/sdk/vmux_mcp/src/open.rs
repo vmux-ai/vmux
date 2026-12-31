@@ -17,6 +17,7 @@ use vmux_job::{
 
 use crate::presentation::State;
 use crate::route::ToolRoute;
+use crate::storage::{CreateDirectory, NewFile};
 use vmux_tool::Store;
 use vmux_tool::io::PathChanged;
 use vmux_tool::state::OpenRequest;
@@ -228,12 +229,11 @@ fn submit_create_empty_file(
                         return Err("file creation requires an absolute path".into());
                     }
                     let parent = job.path.parent().ok_or("file path has no parent")?;
-                    <()>::try_from(crate::storage::LocalFs(parent))
-                        .map_err(|error| error.to_string())?;
+                    <()>::try_from(CreateDirectory(parent)).map_err(|error| error.to_string())?;
                     if cancel.is_canceled() {
                         return Err("file creation canceled".into());
                     }
-                    match File::try_from(crate::storage::LocalFs(&job.path)) {
+                    match File::try_from(NewFile(&job.path)) {
                         Ok(mut file) => {
                             if !job.initial.is_empty() {
                                 file.write_all(&job.initial)

@@ -400,7 +400,7 @@ fn choose_agent(
     let Ok(target) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok((id, agent)) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+    let Ok((id, agent)) = sessions.get(Entity::from(*target)) else {
         return;
     };
     if draft.session_id != id.0 || draft.agent_id != agent.0 {

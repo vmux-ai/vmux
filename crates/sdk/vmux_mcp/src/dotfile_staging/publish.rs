@@ -5,11 +5,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::WorkerTaskFailed;
 use vmux_tool::io::{
-    FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome, PathReceiptOps,
+    FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome, PathReceiptStatus,
 };
-use vmux_tool::storage::{
-    ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteSpec,
-};
+use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
 
 use super::{
     Activated, Activating, Before, Committed, ConfigurationPublished, CopiesComplete, Destination,
@@ -217,7 +215,7 @@ fn activated(
             MovePathOutcome,
             WorkerTaskFailed<MovePathOutcome>,
         )>();
-        if PathReceiptOps(&receipt.0).changed() {
+        if PathReceiptStatus::from(&receipt.0).changed {
             commands.entity(entity).insert(Activated);
         }
         match (outcome, failed) {
@@ -293,7 +291,7 @@ fn saved(
 ) {
     for (entity, result, receipt, failed) in &work {
         commands.entity(entity).remove::<(Saving, WriteOutcome)>();
-        if receipt.is_some_and(|receipt| ManifestReceiptOps(receipt).published()) {
+        if receipt.is_some_and(bool::from) {
             commands.entity(entity).insert(ConfigurationPublished);
         }
         match &result.0 {

@@ -134,7 +134,7 @@ fn parse(
     mut commands: Commands,
 ) {
     for (request, name, arguments, target) in &calls {
-        let Ok(tool_name) = tools.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+        let Ok(tool_name) = tools.get(Entity::from(*target)) else {
             commands.entity(request).insert(ToolDispatchError(format!(
                 "tool {} has no registered input parser",
                 name.as_str()

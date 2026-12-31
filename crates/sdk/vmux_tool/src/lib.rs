@@ -5,9 +5,7 @@ pub use cli_bridge::{
     CliEnvAnchor, CliFail, CliPrepareError, CliPreparedCall, CliRenderedOutput, CliToolCall,
     CliToolCompleted, CliToolSet, CliToolSpawn, CompletedCliTool,
 };
-pub use execution::{
-    AsyncToolExecution, CommandOutput, ExecutionContext, Executor, ToolExecutionFuture,
-};
+pub use execution::{AsyncToolExecution, CommandOutput, ExecutionContext, ToolExecutionFuture};
 #[cfg(feature = "host")]
 pub use homebrew::{BrewfileImport, HomebrewToolPlugin, ImportBrewfile, ImportedBrewfile};
 pub use input::ToolInputPlugin;

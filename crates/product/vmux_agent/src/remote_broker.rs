@@ -9,7 +9,7 @@ use vmux_api::protocol::{
 };
 use vmux_api::session::ClientOpId;
 use vmux_contract::service::Operations;
-use vmux_ecs::{EntityTarget, EntityTargetOps, OperationTarget, Uuid};
+use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::remote::{Live, RemoteSet, Response, Waiting};
 use super::service::broker::DispatchCommand;
@@ -120,7 +120,7 @@ fn claim(
                 .insert(Response(SharedResponse::Failed(SharedFailure::Invalid)));
             continue;
         }
-        let Ok(store) = stores.get(EntityTargetOps(*owner).entity()) else {
+        let Ok(store) = stores.get(Entity::from(*owner)) else {
             continue;
         };
         let lease = ClaimLease { id: id.clone() };
@@ -132,7 +132,7 @@ fn claim(
                 RemoteNativeTask::from((
                     loan,
                     Accepted {
-                        owner: EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     async move { store.claim(id).await },
@@ -164,7 +164,7 @@ fn submit<T>(
     T: vmux_api::AgentRequestContract + serde::Serialize + Send + Sync + 'static,
 {
     for (entity, request, owner, uuid, loan, lease, operations) in &requests {
-        let Ok(service) = services.get(EntityTargetOps(*owner).entity()) else {
+        let Ok(service) = services.get(Entity::from(*owner)) else {
             continue;
         };
         let request = match AgentRequest::try_from(AgentPayload(&request.0)) {
@@ -182,7 +182,7 @@ fn submit<T>(
                 RemoteNativeTask::from((
                     loan,
                     Accepted {
-                        owner: EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     DispatchCommand {
@@ -371,7 +371,7 @@ fn release(
                 RemoteNativeTask::from((
                     loan,
                     Accepted {
-                        owner: EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     async move { store.release(id).await },

@@ -55,8 +55,6 @@ pub struct ReadSpec {
 pub struct ReadOutcome(pub Result<ToolsManifest, String>);
 
 #[derive(Component)]
-struct Active;
-#[derive(Component)]
 struct Acquire;
 #[derive(Component)]
 struct Migrate;
@@ -73,7 +71,7 @@ struct Manifest(ToolsManifest);
 
 fn cancel(
     requests: Query<
-        (Entity, &vmux_ecs::OperationState, Has<Active>),
+        (Entity, &vmux_ecs::OperationState, Has<Reading>),
         (With<ReadSpec>, Idle, Without<PendingMigration>),
     >,
     mut commands: Commands,
@@ -101,7 +99,7 @@ fn cancel(
 fn begin(
     requests: Query<
         (Entity, &Store, Has<vmux_ecs::OperationRetained>),
-        (With<ReadSpec>, Without<Active>, Without<super::WriteSpec>),
+        (With<ReadSpec>, Without<Reading>, Without<super::WriteSpec>),
     >,
     mut commands: Commands,
 ) {
@@ -114,7 +112,7 @@ fn begin(
         commands
             .entity(entity)
             .remove::<(ReadOutcome, Failure)>()
-            .insert((Active, Reading, Acquire, Paths::from(store)));
+            .insert((Reading, Acquire, Paths::from(store)));
     }
 }
 
@@ -126,7 +124,7 @@ fn lease(
             Option<&StoreLease>,
             Option<&TaskError<StoreLease>>,
         ),
-        (With<Active>, With<Acquire>, Idle),
+        (With<Reading>, With<Acquire>, Idle),
     >,
     mut commands: Commands,
 ) {
@@ -163,7 +161,7 @@ fn lease(
 }
 
 fn migrate(
-    requests: Query<(Entity, &MigrationOutcome), (With<Active>, With<Migrate>, Idle)>,
+    requests: Query<(Entity, &MigrationOutcome), (With<Reading>, With<Migrate>, Idle)>,
     mut commands: Commands,
 ) {
     for (entity, result) in &requests {
@@ -187,7 +185,7 @@ fn read(
     requests: Query<
         (Entity, &Paths),
         (
-            With<Active>,
+            With<Reading>,
             With<Read>,
             Idle,
             Without<ManifestBytes>,
@@ -213,7 +211,7 @@ fn decode(
             Option<&ManifestBytes>,
             Option<&TaskError<ManifestBytes>>,
         ),
-        (With<Active>, With<Read>, Idle),
+        (With<Reading>, With<Read>, Idle),
     >,
     mut commands: Commands,
 ) {
@@ -257,7 +255,7 @@ fn decode(
 }
 
 fn brewfile(
-    requests: Query<(Entity, &Paths), (With<Active>, With<ReadBrewfile>, Idle, Without<Brewfile>)>,
+    requests: Query<(Entity, &Paths), (With<Reading>, With<ReadBrewfile>, Idle, Without<Brewfile>)>,
     mut commands: Commands,
 ) {
     for (entity, paths) in &requests {
@@ -271,7 +269,7 @@ fn brewfile(
 fn reconcile(
     mut requests: Query<
         (Entity, &Brewfile, &mut Manifest),
-        (With<Active>, With<ReadBrewfile>, Idle),
+        (With<Reading>, With<ReadBrewfile>, Idle),
     >,
     mut commands: Commands,
 ) {
@@ -316,7 +314,7 @@ fn write(
             Option<&BrewfileWritten>,
             Option<&TaskError<BrewfileWritten>>,
         ),
-        (With<Active>, With<WriteBrewfile>, Idle),
+        (With<Reading>, With<WriteBrewfile>, Idle),
     >,
     mut commands: Commands,
 ) {
@@ -378,7 +376,7 @@ fn finish(
             Option<&Failure>,
             Has<AcquiredLease>,
         ),
-        (With<Active>, With<Done>, Idle),
+        (With<Reading>, With<Done>, Idle),
     >,
     mut commands: Commands,
     retained: Query<(), With<RetainedHere>>,
@@ -401,7 +399,6 @@ fn finish(
             .entity(entity)
             .insert(ReadOutcome(result))
             .remove::<(
-                Active,
                 Reading,
                 ReadSpec,
                 Done,

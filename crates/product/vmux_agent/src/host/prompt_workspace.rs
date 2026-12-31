@@ -135,7 +135,7 @@ fn sync_state(
     for (session, existing) in &sessions {
         let state = session_views
             .iter()
-            .find(|(_, target)| vmux_ecs::EntityTargetOps(**target).entity() == session)
+            .find(|(_, target)| Entity::from(**target) == session)
             .and_then(|(mut current, _)| {
                 loop {
                     if let Ok((tab, has_workspace, pending, needs_worktree)) = tabs.get(current) {
@@ -248,7 +248,7 @@ fn gate_offline_input(
     for (entity, agent_id, mut state) in &mut q {
         let offline = targets
             .iter()
-            .find(|(_, target)| vmux_ecs::EntityTargetOps(**target).entity() == entity)
+            .find(|(_, target)| Entity::from(**target) == entity)
             .map(|(stack, _)| spaces.offline_only(stack))
             .unwrap_or_else(|| focused_space.offline_only());
         if !offline {
