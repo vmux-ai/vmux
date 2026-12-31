@@ -57,9 +57,8 @@ impl TryFrom<(&GitChanges, &[&str])> for GitCommandOutput {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((git, args): (&GitChanges, &[&str])) -> Result<Self> {
-        let mut command = git.env.command("git", &git.root);
+        let mut command = GitEnv::from(git.env.command("git", &git.root)).0;
         command.args(args);
-        GitEnv::scrub(&mut command);
         Ok(Self(Output::try_from(Execution::from(command))?))
     }
 }

@@ -17,6 +17,7 @@ pub mod review;
 mod scheduler;
 pub(crate) mod session;
 pub(crate) mod spec;
+pub(crate) mod split;
 pub(crate) mod stage;
 pub(crate) mod stale;
 pub(crate) mod steps;

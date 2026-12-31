@@ -11,7 +11,7 @@ use vmux_process::LoginShellEnvironment;
 use vmux_tool::io::{WriteFile, WriteFileOutcome};
 
 use super::AcpLaunch;
-use super::environment::AcpEnvironment;
+use super::environment::CatalogEnvironment;
 use super::installed::{Checked, InstalledAgent, InstalledLaunch, InstalledSet};
 use super::package::Lease;
 
@@ -312,12 +312,12 @@ fn completed(
             (Some(LoginEnvironmentOutcome(Ok(environment))), _) => Ok(AcpLaunch {
                 command: prepared.agent.command.clone(),
                 args: prepared.agent.args.clone(),
-                env: AcpEnvironment::catalog(
+                env: CatalogEnvironment::from((
                     prepared.agent.env.clone(),
-                    environment,
+                    environment.as_slice(),
                     prepared.agent.path_prepend.clone(),
-                )
-                .into(),
+                ))
+                .0,
             }),
             (Some(LoginEnvironmentOutcome(Err(error))), _) => Err(error.clone()),
             (None, Some(failed)) => Err(failed.error.to_string()),

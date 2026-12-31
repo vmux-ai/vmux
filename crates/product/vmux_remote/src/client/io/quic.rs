@@ -13,7 +13,8 @@ use tokio::sync::Mutex;
 use tokio::time;
 use vmux_api::protocol::{SharedEvent, SharedFailure};
 use vmux_transport::framing::{
-    Frame, FrameBody, FrameStream, FrameStreamNext, FrameStreamRoundTrip, RoundTripError,
+    Frame, FrameBody, FrameStream, FrameStreamAccept, FrameStreamNext, FrameStreamRoundTrip,
+    RoundTripError,
 };
 use vmux_transport::quic::endpoint::{QuicAddress, QuicClientEndpoint, Trust};
 use vmux_transport::quic::tunnel::{RelayedPeerAddr, TunnelSocket};
@@ -242,7 +243,7 @@ impl<'a> From<Handshake<'a>> for DialFuture<'a> {
                 let (connection, inner_endpoint) = match inner {
                     Ok(pair) => pair,
                     Err(error) => {
-                        control.close(CloseCode::Normal.as_u32().into(), b"dial-failed");
+                        control.close(u32::from(CloseCode::Normal).into(), b"dial-failed");
                         return Err(error);
                     }
                 };
@@ -307,10 +308,10 @@ impl From<&QuicSession> for bool {
         {
             dialled
                 .connection
-                .close(CloseCode::Normal.as_u32().into(), b"replaced");
+                .close(u32::from(CloseCode::Normal).into(), b"replaced");
             dialled
                 .control
-                .close(CloseCode::Normal.as_u32().into(), b"replaced");
+                .close(u32::from(CloseCode::Normal).into(), b"replaced");
             return true;
         }
         false
@@ -326,10 +327,10 @@ impl<'a> From<&'a QuicSession> for ConnectedFuture<'a> {
             let close_dialled = |dialled: Dialled, reason: &[u8]| {
                 dialled
                     .connection
-                    .close(CloseCode::Normal.as_u32().into(), reason);
+                    .close(u32::from(CloseCode::Normal).into(), reason);
                 dialled
                     .control
-                    .close(CloseCode::Normal.as_u32().into(), reason);
+                    .close(u32::from(CloseCode::Normal).into(), reason);
             };
             if session.sealed.load(Ordering::Acquire) {
                 return Err(QuicError::Closed);
@@ -393,7 +394,7 @@ impl From<&mut Subscription> for bool {
     fn from(subscription: &mut Subscription) -> Self {
         subscription
             .recv
-            .stop(CloseCode::Normal.as_u32().into())
+            .stop(u32::from(CloseCode::Normal).into())
             .is_ok()
     }
 }
@@ -422,7 +423,12 @@ impl<'a> From<&'a mut Subscription> for NextFrameFuture<'a> {
                 }
             } else {
                 subscription.opened = true;
-                match FrameStream::CONTROL.accept(&mut subscription.recv).await {
+                match (FrameStreamAccept {
+                    stream: FrameStream::CONTROL,
+                    reader: &mut subscription.recv,
+                })
+                .await
+                {
                     Ok(frame) => frame,
                     Err(_) => {
                         return if subscription.connection.close_reason().is_some() {
@@ -449,11 +455,11 @@ mod tests {
     #[test]
     fn every_close_code_maps_to_its_own_error() {
         assert!(matches!(
-            QuicError::from(CloseCode::Unauthorized.as_u32() as u64),
+            QuicError::from(u32::from(CloseCode::Unauthorized) as u64),
             QuicError::Unauthorized
         ));
         assert!(matches!(
-            QuicError::from(CloseCode::RemoteDisabled.as_u32() as u64),
+            QuicError::from(u32::from(CloseCode::RemoteDisabled) as u64),
             QuicError::RemoteDisabled
         ));
         assert!(matches!(QuicError::from(9999), QuicError::Transport(_)));
@@ -495,10 +501,10 @@ mod tests {
                 if let Some(dialled) = drain_session.connection.lock().await.take() {
                     dialled
                         .connection
-                        .close(CloseCode::Normal.as_u32().into(), b"replaced");
+                        .close(u32::from(CloseCode::Normal).into(), b"replaced");
                     dialled
                         .control
-                        .close(CloseCode::Normal.as_u32().into(), b"replaced");
+                        .close(u32::from(CloseCode::Normal).into(), b"replaced");
                 }
             });
             task::yield_now().await;
@@ -517,13 +523,19 @@ mod tests {
 
     #[test]
     fn malformed_session_event_frame_is_distinct_from_clean_end() {
-        let wrong_type = Frame::new(MessageType::CONTROL_RESPONSE, vec![1, 2, 3]);
+        let wrong_type = Frame {
+            message_type: MessageType::CONTROL_RESPONSE,
+            body: vec![1, 2, 3],
+        };
         assert!(matches!(
             StreamFrame::from(&wrong_type),
             StreamFrame::Malformed
         ));
 
-        let invalid_payload = Frame::new(MessageType::SESSION_EVENT, vec![0xff, 0x00, 0x13]);
+        let invalid_payload = Frame {
+            message_type: MessageType::SESSION_EVENT,
+            body: vec![0xff, 0x00, 0x13],
+        };
         assert!(matches!(
             StreamFrame::from(&invalid_payload),
             StreamFrame::Malformed

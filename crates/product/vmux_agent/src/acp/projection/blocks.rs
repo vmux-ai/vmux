@@ -73,12 +73,14 @@ fn apply_text_chunks(
                     });
                 }
                 if !replay.active {
-                    shared
-                        .0
-                        .emit(ServiceMessage::Shared(SharedEvent::AgentDelta {
-                            sid: sid.0.clone(),
-                            text: text.text.clone(),
-                        }));
+                    let _ =
+                        shared
+                            .0
+                            .stream_tx
+                            .send(ServiceMessage::Shared(SharedEvent::AgentDelta {
+                                sid: sid.0.clone(),
+                                text: text.text.clone(),
+                            }));
                     commands.trigger(EmitTranscriptSnapshot { session });
                 }
             }
@@ -214,13 +216,16 @@ fn apply_plan_update(
             ));
         }
     }
-    shared.0.emit(ServiceMessage::AcpSessionPlanUpdated {
-        sid: shared.0.sid.clone(),
-        generation: shared.0.events.runtime_generation,
-        provider: "acp".to_string(),
-        conversation_id: shared.0.sid.clone(),
-        entries: plan_entries,
-    });
+    let _ = shared
+        .0
+        .stream_tx
+        .send(ServiceMessage::AcpSessionPlanUpdated {
+            sid: shared.0.sid.clone(),
+            generation: shared.0.events.runtime_generation,
+            provider: "acp".to_string(),
+            conversation_id: shared.0.sid.clone(),
+            entries: plan_entries,
+        });
     if !replay.active {
         commands.trigger(EmitTranscriptSnapshot { session });
     }

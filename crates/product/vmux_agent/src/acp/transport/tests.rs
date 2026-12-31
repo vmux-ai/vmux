@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Waker;
 use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
@@ -35,6 +36,7 @@ use super::protocol::{
     AcpAgentInfo, AcpFileContents, AcpFsScope, AcpPermissionOptions, AcpStderrTail,
     PromptCompletion,
 };
+use super::shared::{PromptBegin, PromptFinish, StartupExit, StartupFailure};
 use super::terminal::{AcpTerminalExit, TerminalCleanupGuard};
 use super::*;
 use crate::acp::projection::{AcpMessage, AcpProjectionOrder, AcpTranscriptEntry, AcpTranscripts};
@@ -53,14 +55,13 @@ struct ProjectionHarness {
 #[test]
 fn startup_exit_preserves_the_specific_resume_failure() {
     let mut harness = ProjectionHarness::new(4);
-    harness
-        .shared
-        .startup
-        .fail(&harness.shared.projection, "thread_active_writer".into());
-    harness
-        .shared
-        .startup
-        .report_exit(&harness.shared.projection);
+    let () = StartupFailure(
+        &harness.shared.startup,
+        &harness.shared.projection,
+        "thread_active_writer".into(),
+    )
+    .into();
+    let () = StartupExit(&harness.shared.startup, &harness.shared.projection).into();
     harness.app.update();
     assert!(
         matches!(harness.stream.try_recv(), Ok(ServiceMessage::Shared(SharedEvent::AgentRunStatusChanged { status: AgentRunStatus::Errored(error), .. })) if error == "thread_active_writer")
@@ -74,7 +75,7 @@ impl ProjectionHarness {
         let (wake, _) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = Runtime::new(wake.clone());
         let (projection, projection_inboxes) =
-            AcpProjectionSenders::open_with_waker(crate::acp::AcpWake::waker(wake));
+            AcpProjectionSenders::open_with_waker(Waker::from(crate::acp::AcpWake(wake)));
         let shared = Arc::new(AcpShared::from((
             "s1".into(),
             PathBuf::from("/tmp"),
@@ -120,7 +121,7 @@ impl ProjectionHarness {
                 move |transcripts: Query<
                     (&ChildOf, &Order, &AcpMessage),
                     With<AcpTranscriptEntry>,
-                >| { AcpTranscripts(&transcripts).messages(entity) },
+                >| { Vec::from(AcpTranscripts(&transcripts, entity)) },
             )
             .unwrap()
     }
@@ -229,27 +230,24 @@ fn sandbox_classify_exit_ignores_zero_exit_code() {
 #[test]
 fn prompt_completion_cancel_wins() {
     assert_eq!(
-        PromptCompletion {
+        AgentRunStatus::from(PromptCompletion {
             cancelled: false,
             error: None,
-        }
-        .status(),
+        }),
         AgentRunStatus::Idle
     );
     assert_eq!(
-        PromptCompletion {
+        AgentRunStatus::from(PromptCompletion {
             cancelled: false,
             error: Some("boom".into()),
-        }
-        .status(),
+        }),
         AgentRunStatus::Errored("boom".into())
     );
     assert_eq!(
-        PromptCompletion {
+        AgentRunStatus::from(PromptCompletion {
             cancelled: true,
             error: Some("boom".into()),
-        }
-        .status(),
+        }),
         AgentRunStatus::Interrupted
     );
 }
@@ -336,9 +334,15 @@ fn file_contents_honor_line_and_limit() {
 #[test]
 fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
     let mut harness = ProjectionHarness::new(16);
-    let gen1 = harness.shared.prompt.begin(&harness.shared.projection);
+    let gen1 = u64::from(PromptBegin(
+        &harness.shared.prompt,
+        &harness.shared.projection,
+    ));
     harness.update();
-    let gen2 = harness.shared.prompt.begin(&harness.shared.projection);
+    let gen2 = u64::from(PromptBegin(
+        &harness.shared.prompt,
+        &harness.shared.projection,
+    ));
     harness.update();
     assert_eq!(gen1 + 1, gen2);
 
@@ -359,11 +363,12 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
         .cancel_requested
         .store(true, Ordering::SeqCst);
 
-    assert!(!harness.shared.prompt.finish(
+    assert!(!bool::from(PromptFinish(
+        &harness.shared.prompt,
         &harness.shared.projection,
         gen1,
-        Some("stale error".into())
-    ));
+        Some("stale error".into()),
+    )));
     harness.update();
 
     assert!(
@@ -395,12 +400,12 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
     );
     assert!(harness.stream.try_recv().is_err());
 
-    assert!(
-        harness
-            .shared
-            .prompt
-            .finish(&harness.shared.projection, gen2, None)
-    );
+    assert!(bool::from(PromptFinish(
+        &harness.shared.prompt,
+        &harness.shared.projection,
+        gen2,
+        None,
+    )));
     harness.update();
 
     assert!(
@@ -504,7 +509,7 @@ async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session
             closes,
         },
     };
-    let run = tokio::spawn(transport.run());
+    let run = tokio::spawn(transport.into_future());
     time::timeout(Duration::from_secs(5), async {
         while !marker.exists() {
             time::sleep(Duration::from_millis(10)).await;

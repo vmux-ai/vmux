@@ -113,13 +113,10 @@ impl Plugin for ExtensionHostPlugin {
         let prepared = match initial
             .and_then(|idx| LoadedPreparedRuntimes::try_from(PreparedRuntimeLoader(&idx)))
         {
-            Ok(LoadedPreparedRuntimes {
-                extensions: prepared,
-                evidence,
-            }) => {
-                world.entity_mut(root).insert(evidence);
+            Ok(loaded) => {
+                world.entity_mut(root).insert(loaded.evidence);
                 world.run_schedule(ExtensionSchedule);
-                prepared
+                loaded.extensions
             }
             Err(error) => {
                 bevy_log::error!(%error, "failed to prepare extensions; starting without them");
@@ -127,21 +124,23 @@ impl Plugin for ExtensionHostPlugin {
                 PreparedExtensions::default()
             }
         };
-        let (ids, registrations): (Vec<_>, Vec<_>) = prepared
-            .0
-            .iter()
-            .map(|rt| {
-                (
-                    rt.extension_id.clone(),
-                    bridge::BridgeRegistration::from((rt, conformance.as_deref())),
-                )
-            })
-            .unzip();
-        let retry = BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60));
+        let mut ids = Vec::with_capacity(prepared.0.len());
+        let mut registrations = Vec::with_capacity(prepared.0.len());
+        for rt in &prepared.0 {
+            ids.push(rt.extension_id.clone());
+            registrations.push(bridge::BridgeRegistration::from((
+                rt,
+                conformance.as_deref(),
+            )));
+        }
+        let policy = AutoSavePolicy {
+            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60)),
+            ..AutoSavePolicy::IMMEDIATE
+        };
         world.entity_mut(root).insert((
             AutoSave::<CatalogStore>::default(),
-            StorePath::new(root_path),
-            AutoSavePolicy::immediate().with_retry(retry),
+            StorePath(root_path),
+            policy,
             RuntimeIds(ids),
             RuntimeGeneration(generation),
             ProfileId(profile.clone()),

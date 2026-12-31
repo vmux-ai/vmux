@@ -10,7 +10,7 @@ use vmux_api::protocol::{
 use vmux_profile::ServicePaths;
 use vmux_tool::Definition;
 use vmux_transport::service::{
-    ServiceConnection, ServiceRpcConnectionCommand, ServiceRpcConnectionQuery, ServiceRpcError,
+    ServiceConnect, ServiceRpcConnectionCommand, ServiceRpcConnectionQuery, ServiceRpcError,
 };
 
 use crate::protocol::Response;
@@ -31,7 +31,7 @@ impl IntoFuture for BridgeCommand {
         Box::pin(async move {
             let socket = ServicePaths::from(self.profile.as_deref()).socket();
             let result = time::timeout(BRIDGE_RPC_TIMEOUT, async {
-                let connection = ServiceConnection::connect(&socket)
+                let connection = ServiceConnect(&socket)
                     .await
                     .map_err(|error| ServiceRpcError::Connect(error.to_string()))?;
                 ServiceRpcConnectionCommand {
@@ -65,7 +65,7 @@ impl IntoFuture for BridgeQuery {
         Box::pin(async move {
             let socket = ServicePaths::from(self.profile.as_deref()).socket();
             let result = time::timeout(BRIDGE_RPC_TIMEOUT, async {
-                let connection = ServiceConnection::connect(&socket)
+                let connection = ServiceConnect(&socket)
                     .await
                     .map_err(|error| ServiceRpcError::Connect(error.to_string()))?;
                 ServiceRpcConnectionQuery {
@@ -96,7 +96,7 @@ impl IntoFuture for MergedLiveCommands {
         Box::pin(async move {
             let mut definitions = self.definitions;
             let socket = ServicePaths::from(self.profile.as_deref()).socket();
-            if let Ok(connection) = ServiceConnection::connect(&socket).await
+            if let Ok(connection) = ServiceConnect(&socket).await
                 && let Ok(result) = (ServiceRpcConnectionQuery {
                     connection: &connection,
                     query: AgentRequest::try_from(AgentPayload(&AgentListCommands))?,

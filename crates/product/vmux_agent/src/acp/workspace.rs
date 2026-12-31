@@ -10,12 +10,11 @@ pub(crate) struct WorkspaceLocation {
     pub(crate) project_directory: PathBuf,
 }
 
-impl WorkspaceLocation {
-    pub(crate) fn new(
-        name: String,
-        revision: String,
-        working_directory: impl Into<PathBuf>,
-        project_directory: impl Into<PathBuf>,
+impl TryFrom<(String, String, PathBuf, PathBuf)> for WorkspaceLocation {
+    type Error = String;
+
+    fn try_from(
+        (name, revision, working_directory, project_directory): (String, String, PathBuf, PathBuf),
     ) -> Result<Self, String> {
         if name.trim().is_empty() {
             return Err("workspace name is empty".to_string());
@@ -27,28 +26,32 @@ impl WorkspaceLocation {
             name,
             revision,
             working_directory: PathBuf::try_from(DirectoryPath {
-                path: working_directory.into(),
+                path: working_directory,
                 role: "working",
             })?,
             project_directory: PathBuf::try_from(DirectoryPath {
-                path: project_directory.into(),
+                path: project_directory,
                 role: "project",
             })?,
         })
     }
+}
 
-    pub(crate) fn allowed_from(&self, current_cwd: &Path) -> bool {
+pub(crate) struct WorkspaceAllowed<'a>(pub(crate) &'a WorkspaceLocation, pub(crate) &'a Path);
+
+impl From<WorkspaceAllowed<'_>> for bool {
+    fn from(WorkspaceAllowed(location, current_cwd): WorkspaceAllowed<'_>) -> Self {
         let Ok(current) = current_cwd.canonicalize() else {
             return false;
         };
-        if self.working_directory.starts_with(&current) {
+        if location.working_directory.starts_with(&current) {
             return true;
         }
         let Some(current_common) = Option::<PathBuf>::from(WorkspaceProbe(&current)) else {
             return false;
         };
-        bool::from(WorktreeVerifier {
-            target: &self.working_directory,
+        Self::from(WorktreeVerifier {
+            target: &location.working_directory,
             current_common: &current_common,
         })
     }
@@ -89,12 +92,12 @@ mod tests {
         let working = project.path().join("working");
         fs::create_dir(&working).unwrap();
 
-        let location = WorkspaceLocation::new(
+        let location = WorkspaceLocation::try_from((
             "workspace".to_string(),
             "feature/workspace".to_string(),
-            &working,
-            project.path(),
-        )
+            working.clone(),
+            project.path().to_path_buf(),
+        ))
         .unwrap();
 
         assert_eq!(location.working_directory, working.canonicalize().unwrap());
@@ -109,12 +112,12 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
 
         assert!(
-            WorkspaceLocation::new(
+            WorkspaceLocation::try_from((
                 "workspace".to_string(),
                 "feature/workspace".to_string(),
                 project.path().join("missing"),
-                project.path(),
-            )
+                project.path().to_path_buf(),
+            ))
             .is_err()
         );
     }

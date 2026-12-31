@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -30,12 +31,12 @@ fn restoration_blocks_saves_until_runtime_resolution_commits() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::new("/tmp/restoring-notes.ron"),
-            AutoSavePolicy::new(
-                Duration::ZERO,
-                None,
-                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
-            ),
+            StorePath::from("/tmp/restoring-notes.ron"),
+            AutoSavePolicy {
+                debounce: Duration::ZERO,
+                periodic: None,
+                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+            },
         ))
         .id();
     app.world_mut().get_mut::<State>(store).unwrap().phase = Phase::Materialize;
@@ -68,7 +69,7 @@ fn restore_ownership_rejects_cycles_and_missing_owners_but_allows_runtime_roots(
     let root = Entity::from_bits(1);
     let child = Entity::from_bits(2);
     let runtime = Entity::from_bits(3);
-    let validator = RestoreValidator::ownership::<Root>();
+    let validator = RestoreValidator::from(PhantomData::<Root>);
     let mut snapshot = DynamicWorld {
         resources: Vec::new(),
         entities: vec![
@@ -108,7 +109,7 @@ struct UniqueKey(String);
 fn restore_unique_validator_rejects_duplicates_and_malformed_dynamic_values() {
     let mut registry = TypeRegistry::default();
     registry.register::<UniqueKey>();
-    let validator = RestoreValidator::unique::<UniqueKey>("UniqueKey");
+    let validator = RestoreValidator::from((PhantomData::<UniqueKey>, "UniqueKey"));
     let duplicate_snapshot = DynamicWorld {
         resources: Vec::new(),
         entities: vec![
@@ -302,12 +303,12 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::new("/tmp/notes.ron"),
-            AutoSavePolicy::new(
-                Duration::from_millis(500),
-                Some(Duration::from_secs(2)),
-                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
-            ),
+            StorePath::from("/tmp/notes.ron"),
+            AutoSavePolicy {
+                debounce: Duration::from_millis(500),
+                periodic: Some(Duration::from_secs(2)),
+                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+            },
         ))
         .id();
 
@@ -340,7 +341,11 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
 
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::ok(store, first_rev + 99));
+        .trigger(StoreWriteResult::<NoteStore>::from((
+            store,
+            first_rev + 99,
+            Ok(()),
+        )));
     app.update();
     assert_eq!(
         app.world().get::<State>(store).unwrap().saving,
@@ -348,7 +353,11 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     );
 
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::ok(store, first_rev));
+        .trigger(StoreWriteResult::<NoteStore>::from((
+            store,
+            first_rev,
+            Ok(()),
+        )));
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
 
@@ -358,7 +367,11 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     let second_rev = app.world().resource::<RecordedWrites>().0[1].2;
     assert!(second_rev > first_rev);
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::ok(store, second_rev));
+        .trigger(StoreWriteResult::<NoteStore>::from((
+            store,
+            second_rev,
+            Ok(()),
+        )));
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_none());
 
@@ -389,15 +402,15 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::new("/tmp/retry-notes.ron"),
-            AutoSavePolicy::new(
-                Duration::from_millis(100),
-                None,
-                BackoffPolicy {
+            StorePath::from("/tmp/retry-notes.ron"),
+            AutoSavePolicy {
+                debounce: Duration::from_millis(100),
+                periodic: None,
+                retry: BackoffPolicy {
                     max_attempts: Some(2),
                     ..BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
                 },
-            ),
+            },
         ))
         .id();
 
@@ -409,7 +422,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     let rev = app.world().resource::<RecordedWrites>().0[0].2;
 
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "disk full"));
+        .trigger(StoreWriteResult::<NoteStore>::from((
+            store,
+            rev,
+            Err("disk full".into()),
+        )));
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert_eq!(
@@ -426,7 +443,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
 
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "still full"));
+        .trigger(StoreWriteResult::<NoteStore>::from((
+            store,
+            rev,
+            Err("still full".into()),
+        )));
     app.update();
 
     clock.advance(Duration::from_secs(1));
@@ -438,7 +459,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 3);
 
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "exhausted"));
+        .trigger(StoreWriteResult::<NoteStore>::from((
+            store,
+            rev,
+            Err("exhausted".into()),
+        )));
     app.update();
 
     clock.advance(Duration::from_secs(10));
@@ -466,12 +491,12 @@ fn periodic_save_runs_when_mutation_occurs_on_periodic_deadline_frame() {
 
     app.world_mut().spawn((
         AutoSave::<NoteStore>::default(),
-        StorePath::new("/tmp/periodic-same-frame.ron"),
-        AutoSavePolicy::new(
-            Duration::from_millis(500),
-            Some(Duration::from_secs(2)),
-            BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
-        ),
+        StorePath::from("/tmp/periodic-same-frame.ron"),
+        AutoSavePolicy {
+            debounce: Duration::from_millis(500),
+            periodic: Some(Duration::from_secs(2)),
+            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+        },
     ));
 
     let note = app.world_mut().spawn((Note, NoteBody("v0".into()))).id();
@@ -507,15 +532,15 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::new("/tmp/retry-same-frame.ron"),
-            AutoSavePolicy::new(
-                Duration::from_millis(500),
-                None,
-                BackoffPolicy {
+            StorePath::from("/tmp/retry-same-frame.ron"),
+            AutoSavePolicy {
+                debounce: Duration::from_millis(500),
+                periodic: None,
+                retry: BackoffPolicy {
                     max_attempts: Some(1),
                     ..BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
                 },
-            ),
+            },
         ))
         .id();
 
@@ -527,7 +552,11 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
     let rev = app.world().resource::<RecordedWrites>().0[0].2;
 
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::err(store, rev, "disk full"));
+        .trigger(StoreWriteResult::<NoteStore>::from((
+            store,
+            rev,
+            Err("disk full".into()),
+        )));
     app.update();
 
     clock.advance(Duration::from_secs(1));
@@ -552,12 +581,12 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::new("/tmp/exit-during-inflight.ron"),
-            AutoSavePolicy::new(
-                Duration::from_millis(500),
-                None,
-                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
-            ),
+            StorePath::from("/tmp/exit-during-inflight.ron"),
+            AutoSavePolicy {
+                debounce: Duration::from_millis(500),
+                periodic: None,
+                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+            },
         ))
         .id();
 
@@ -607,8 +636,8 @@ fn store_plugin_composes_schema_and_autosave_and_raw_reexports_plumbing() {
 
     app.world_mut().spawn((
         raw::AutoSave::<NoteStore>::default(),
-        raw::StorePath::new("/tmp/store-plugin-notes.ron"),
-        raw::AutoSavePolicy::immediate(),
+        raw::StorePath::from("/tmp/store-plugin-notes.ron"),
+        raw::AutoSavePolicy::IMMEDIATE,
     ));
     app.world_mut()
         .spawn((Note, NoteBody("via-store-plugin".into())));

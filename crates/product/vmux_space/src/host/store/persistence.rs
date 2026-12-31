@@ -260,11 +260,11 @@ fn write_completed(
         return;
     }
     let matches = state.saving == Some(request.revision);
-    commands.trigger(StoreWriteResult::<WorkspaceStore>::new(
+    commands.trigger(StoreWriteResult::<WorkspaceStore>::from((
         Entity::from(request.target),
         request.revision,
         request.result.clone(),
-    ));
+    )));
     if matches && request.result.is_ok() {
         commands.trigger(Written);
     }

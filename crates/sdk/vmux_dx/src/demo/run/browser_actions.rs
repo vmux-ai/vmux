@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::Result;
 
 use super::quality::{PngSurface, SegmentKind};
-use super::session::{DemoPageActions, DemoSession};
+use super::session::{DemoPageActions, DemoSession, DemoSettleWait, DemoToolCall};
 use super::spec::{DemoSpec, StepSpec};
 
 pub(crate) struct SnapshotNodePicker<'a> {
@@ -94,6 +94,7 @@ impl TryFrom<(DemoBrowserActions<'_>, Duration)> for SegmentKind {
 
     fn try_from((actions, hold): (DemoBrowserActions<'_>, Duration)) -> Result<Self> {
         let DemoBrowserActions { session, step } = actions;
+        let call = |s: &mut DemoSession, n, a| <(bool, String)>::try_from(DemoToolCall(s, n, a));
         match step.action.as_str() {
             "browser_fill" => {
                 let value = step
@@ -103,7 +104,7 @@ impl TryFrom<(DemoBrowserActions<'_>, Duration)> for SegmentKind {
                     .ok_or("browser_fill step requires non-empty value")?;
                 let mut target_ref = None;
                 for _ in 0..30 {
-                    if let Ok((false, txt)) = session.call("browser_snapshot", json!({}))
+                    if let Ok((false, txt)) = call(session, "browser_snapshot", json!({}))
                         && let Ok(snap) = serde_json::from_str::<Value>(&txt)
                         && let Some(found) = Option::<u64>::from(SnapshotNodePicker {
                             snap: &snap,
@@ -118,14 +119,12 @@ impl TryFrom<(DemoBrowserActions<'_>, Duration)> for SegmentKind {
                 }
                 let node_ref =
                     target_ref.ok_or("browser_fill could not find an input in snapshot")?;
-                let (err, txt) = session.call(
-                    "browser_fill",
-                    json!({ "ref": node_ref, "value": value, "submit": step.submit }),
-                )?;
+                let args = json!({ "ref": node_ref, "value": value, "submit": step.submit });
+                let (err, txt) = call(session, "browser_fill", args)?;
                 if err {
                     return Err(format!("browser_fill failed: {txt}").into());
                 }
-                let _ = session.wait_settled(10.0);
+                let _ = Option::<Value>::from(DemoSettleWait(session, 10.0));
                 thread::sleep(hold);
                 Ok(Self::Action)
             }
@@ -137,7 +136,7 @@ impl TryFrom<(DemoBrowserActions<'_>, Duration)> for SegmentKind {
                     .ok_or("browser_click step requires non-empty match_text")?;
                 let mut target_ref = None;
                 for _ in 0..32 {
-                    if let Ok((false, txt)) = session.call("browser_snapshot", json!({}))
+                    if let Ok((false, txt)) = call(session, "browser_snapshot", json!({}))
                         && let Ok(snap) = serde_json::from_str::<Value>(&txt)
                         && let Some((found, in_viewport)) =
                             Option::<(u64, bool)>::from(SnapshotNodePicker {
@@ -150,7 +149,7 @@ impl TryFrom<(DemoBrowserActions<'_>, Duration)> for SegmentKind {
                             target_ref = Some(found);
                             break;
                         }
-                        let _ = session.call("browser_scroll", json!({ "delta": 380 }));
+                        let _ = call(session, "browser_scroll", json!({ "delta": 380 }));
                     }
                     thread::sleep(Duration::from_millis(450));
                 }
@@ -159,12 +158,12 @@ impl TryFrom<(DemoBrowserActions<'_>, Duration)> for SegmentKind {
                         "browser_click could not find element matching '{match_text}' in snapshot"
                     )
                 })?;
-                let (err, txt) = session.call("browser_click", json!({ "ref": node_ref }))?;
+                let (err, txt) = call(session, "browser_click", json!({ "ref": node_ref }))?;
                 if err {
                     return Err(format!("browser_click failed: {txt}").into());
                 }
                 thread::sleep(Duration::from_millis(900));
-                let _ = session.wait_settled(14.0);
+                let _ = Option::<Value>::from(DemoSettleWait(session, 14.0));
                 let _ = <(Vec<u8>, PngSurface)>::try_from(DemoPageActions {
                     session,
                     region: (0.20, 0.14, 0.98, 0.95),
@@ -198,7 +197,8 @@ impl TryFrom<(DemoKeyAction<'_>, Duration)> for SegmentKind {
             } else {
                 return Err("browser_scroll step requires scroll_delta or scroll_to".into());
             };
-            let (err, txt) = action.session.call("browser_scroll", args)?;
+            let (err, txt) =
+                <(bool, String)>::try_from(DemoToolCall(action.session, "browser_scroll", args))?;
             if err {
                 return Err(format!("browser_scroll failed: {txt}").into());
             }
@@ -211,11 +211,15 @@ impl TryFrom<(DemoKeyAction<'_>, Duration)> for SegmentKind {
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .ok_or("browser_key step requires non-empty key")?;
-        let (err, txt) = action.session.call("browser_key", json!({ "key": key }))?;
+        let (err, txt) = <(bool, String)>::try_from(DemoToolCall(
+            action.session,
+            "browser_key",
+            json!({ "key": key }),
+        ))?;
         if err {
             return Err(format!("browser_key failed: {txt}").into());
         }
-        let _ = action.session.wait_settled(8.0);
+        let _ = Option::<Value>::from(DemoSettleWait(action.session, 8.0));
         thread::sleep(hold);
         Ok(Self::Action)
     }

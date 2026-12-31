@@ -7,14 +7,14 @@ use std::task::Waker;
 
 use agent_client_protocol::schema::v1::EnvVariable;
 use tokio::sync::{broadcast, oneshot, watch};
-use vmux_api::protocol::{AgentRunStatus, ApprovalDecision, ServiceMessage, SharedEvent};
-use vmux_api::session::Message;
+use vmux_api::protocol::{AgentRunStatus, ApprovalDecision, ServiceMessage};
 use vmux_ecs::ProcessId;
 use vmux_path::Executable;
 use vmux_process::Runtime;
 
 use super::protocol::{AcpProjectionSenders, AcpStderrTail, PromptCompletion};
 use super::terminal::AcpTerminals;
+use crate::acp::AcpProjectionEvent;
 use crate::platform::PathSeparator;
 
 pub(crate) type AcpProcesses = Runtime;
@@ -23,52 +23,80 @@ static NEXT_RUNTIME_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
 pub(super) struct AcpStartupState {
-    ready: AtomicBool,
-    error: Mutex<Option<String>>,
+    pub(super) ready: AtomicBool,
+    pub(super) error: Mutex<Option<String>>,
     pub(super) stderr_tail: AcpStderrTail,
 }
 
-impl AcpStartupState {
-    pub(super) fn mark_ready(&self, sid: &str, projection: &AcpProjectionSenders) {
+impl From<&AcpStartupState> for bool {
+    fn from(startup: &AcpStartupState) -> Self {
+        startup.ready.load(Ordering::SeqCst)
+    }
+}
+
+pub(super) struct StartupReady<'a>(
+    pub(super) &'a AcpStartupState,
+    pub(super) &'a str,
+    pub(super) &'a AcpProjectionSenders,
+);
+
+impl From<StartupReady<'_>> for () {
+    fn from(StartupReady(startup, sid, projection): StartupReady<'_>) {
         tracing::info!(target: "acp", sid = %sid, "session established");
-        self.ready.store(true, Ordering::SeqCst);
-        projection.startup_ready();
-        projection.status(AgentRunStatus::Idle);
+        startup.ready.store(true, Ordering::SeqCst);
+        let _ = projection.events.send(AcpProjectionEvent::Startup(true));
+        let _ = projection
+            .events
+            .send(AcpProjectionEvent::Status(AgentRunStatus::Idle));
     }
+}
 
-    pub(super) fn is_ready(&self) -> bool {
-        self.ready.load(Ordering::SeqCst)
-    }
+pub(super) struct StartupFailure<'a>(
+    pub(super) &'a AcpStartupState,
+    pub(super) &'a AcpProjectionSenders,
+    pub(super) String,
+);
 
-    pub(super) fn fail(&self, projection: &AcpProjectionSenders, error: String) {
-        let mut failure = self
+impl From<StartupFailure<'_>> for () {
+    fn from(StartupFailure(startup, projection, error): StartupFailure<'_>) {
+        let mut failure = startup
             .error
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *failure = Some(error.clone());
-        projection.startup_failed();
-        projection.status(AgentRunStatus::Errored(error));
+        let _ = projection.events.send(AcpProjectionEvent::Startup(false));
+        let _ = projection
+            .events
+            .send(AcpProjectionEvent::Status(AgentRunStatus::Errored(error)));
     }
+}
 
-    pub(super) fn report_exit(&self, projection: &AcpProjectionSenders) {
-        if self.is_ready() {
+pub(super) struct StartupExit<'a>(
+    pub(super) &'a AcpStartupState,
+    pub(super) &'a AcpProjectionSenders,
+);
+
+impl From<StartupExit<'_>> for () {
+    fn from(StartupExit(startup, projection): StartupExit<'_>) {
+        if bool::from(startup) {
             return;
         }
-        let mut failure = self
+        let mut failure = startup
             .error
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if failure.is_some() {
             return;
         }
-        let error = format!("agent exited during startup{}", self.stderr_detail());
+        let error = format!(
+            "agent exited during startup{}",
+            String::from(&startup.stderr_tail)
+        );
         *failure = Some(error.clone());
-        projection.startup_failed();
-        projection.status(AgentRunStatus::Errored(error));
-    }
-
-    pub(super) fn stderr_detail(&self) -> String {
-        self.stderr_tail.detail(AcpStderrTail::SHOWN)
+        let _ = projection.events.send(AcpProjectionEvent::Startup(false));
+        let _ = projection
+            .events
+            .send(AcpProjectionEvent::Status(AgentRunStatus::Errored(error)));
     }
 }
 
@@ -78,54 +106,57 @@ pub(super) struct AcpPromptState {
     pub(super) cancel_requested: AtomicBool,
 }
 
-impl AcpPromptState {
-    pub(super) fn begin(&self, projection: &AcpProjectionSenders) -> u64 {
-        let generation = self.active_gen.fetch_add(1, Ordering::SeqCst) + 1;
-        self.cancel_requested.store(false, Ordering::SeqCst);
-        projection.status(AgentRunStatus::Streaming);
+pub(super) struct PromptBegin<'a>(
+    pub(super) &'a AcpPromptState,
+    pub(super) &'a AcpProjectionSenders,
+);
+
+impl From<PromptBegin<'_>> for u64 {
+    fn from(PromptBegin(prompt, projection): PromptBegin<'_>) -> Self {
+        let generation = prompt.active_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        prompt.cancel_requested.store(false, Ordering::SeqCst);
+        let _ = projection
+            .events
+            .send(AcpProjectionEvent::Status(AgentRunStatus::Streaming));
         generation
     }
+}
 
-    pub(super) fn finish(
-        &self,
-        projection: &AcpProjectionSenders,
-        generation: u64,
-        error: Option<String>,
-    ) -> bool {
-        if self.active_gen.load(Ordering::SeqCst) != generation {
+pub(super) struct PromptFinish<'a>(
+    pub(super) &'a AcpPromptState,
+    pub(super) &'a AcpProjectionSenders,
+    pub(super) u64,
+    pub(super) Option<String>,
+);
+
+impl From<PromptFinish<'_>> for bool {
+    fn from(PromptFinish(prompt, projection, generation, error): PromptFinish<'_>) -> Self {
+        if prompt.active_gen.load(Ordering::SeqCst) != generation {
             return false;
         }
-        let cancelled = self.cancel_requested.swap(false, Ordering::SeqCst);
-        projection.request_snapshot();
-        projection.status(PromptCompletion { cancelled, error }.status());
+        let cancelled = prompt.cancel_requested.swap(false, Ordering::SeqCst);
+        let _ = projection.events.send(AcpProjectionEvent::RequestSnapshot);
+        let _ = projection
+            .events
+            .send(AcpProjectionEvent::Status(AgentRunStatus::from(
+                PromptCompletion { cancelled, error },
+            )));
         true
     }
 }
 
-pub(super) struct AcpEnvState {
-    pub(super) cwd: Mutex<PathBuf>,
+pub(crate) struct AcpEnvState {
+    pub(crate) cwd: Mutex<PathBuf>,
     pub(super) profile: Mutex<Option<String>>,
     pub(super) sidecar_dir: Mutex<Option<PathBuf>>,
     pub(super) anchor: ProcessId,
 }
 
-impl AcpEnvState {
-    pub(super) fn set_profile(&self, profile: Option<String>) {
-        *self
-            .profile
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = profile;
-    }
+pub(super) struct TerminalEnv<'a>(pub(super) &'a AcpEnvState, pub(super) Vec<EnvVariable>);
 
-    pub(super) fn set_sidecar_dir(&self, dir: Option<PathBuf>) {
-        *self
-            .sidecar_dir
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = dir;
-    }
-
-    pub(super) fn terminal_env(&self, requested: Vec<EnvVariable>) -> Vec<(String, String)> {
-        let mut env: Vec<(String, String)> = requested
+impl From<TerminalEnv<'_>> for Vec<(String, String)> {
+    fn from(TerminalEnv(state, requested): TerminalEnv<'_>) -> Self {
+        let mut env: Self = requested
             .into_iter()
             .filter(|var| {
                 let upper = var.name.to_ascii_uppercase();
@@ -145,8 +176,8 @@ impl AcpEnvState {
             })
             .map(|var| (var.name, var.value))
             .collect();
-        env.push(("VMUX_ANCHOR".to_string(), self.anchor.to_string()));
-        if let Some(profile) = self
+        env.push(("VMUX_ANCHOR".to_string(), state.anchor.to_string()));
+        if let Some(profile) = state
             .profile
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -155,7 +186,7 @@ impl AcpEnvState {
             env.push(("VMUX_PROFILE".to_string(), profile));
         }
         if !env.iter().any(|(key, _)| key.eq_ignore_ascii_case("PATH"))
-            && let Some(dir) = self
+            && let Some(dir) = state
                 .sidecar_dir
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -189,30 +220,10 @@ pub(crate) struct AcpEventPublisher {
     pub(crate) stream_tx: broadcast::Sender<ServiceMessage>,
 }
 
-impl AcpEventPublisher {
-    pub(super) fn publish_config_selection_result(
-        &self,
-        request_id: u64,
-        config_id: Option<&str>,
-        value: &str,
-        succeeded: bool,
-    ) {
-        let _ = self
-            .stream_tx
-            .send(ServiceMessage::AcpSessionConfigSelectionResult {
-                sid: self.sid.clone(),
-                request_id,
-                config_id: config_id.map(str::to_string),
-                value: value.to_string(),
-                succeeded,
-            });
-    }
-}
-
 pub(crate) struct AcpShared {
     pub sid: String,
     pub anchor: ProcessId,
-    pub(super) env: AcpEnvState,
+    pub(crate) env: AcpEnvState,
     pub stream_tx: broadcast::Sender<ServiceMessage>,
     pub(crate) events: AcpEventPublisher,
     pub(super) projection: AcpProjectionSenders,
@@ -273,8 +284,19 @@ impl
     }
 }
 
+impl From<&AcpShared> for PathBuf {
+    fn from(shared: &AcpShared) -> Self {
+        shared
+            .env
+            .cwd
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+#[cfg(test)]
 impl AcpShared {
-    #[cfg(test)]
     pub(crate) fn new(
         sid: String,
         cwd: PathBuf,
@@ -284,32 +306,5 @@ impl AcpShared {
     ) -> Self {
         let (projection, _) = AcpProjectionSenders::open_with_waker(Waker::noop().clone());
         Self::from((sid, cwd, anchor, stream_tx, processes.into(), projection))
-    }
-
-    pub(crate) fn cwd(&self) -> PathBuf {
-        self.env
-            .cwd
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-    }
-
-    pub(crate) fn set_cwd(&self, cwd: PathBuf) {
-        *self
-            .env
-            .cwd
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = cwd;
-    }
-
-    pub(crate) fn snapshot_message(&self, messages: &[Message]) -> ServiceMessage {
-        ServiceMessage::Shared(SharedEvent::AgentMessagesSnapshot {
-            sid: self.sid.clone(),
-            messages: messages.to_vec(),
-        })
-    }
-
-    pub(crate) fn emit(&self, msg: ServiceMessage) {
-        let _ = self.stream_tx.send(msg);
     }
 }

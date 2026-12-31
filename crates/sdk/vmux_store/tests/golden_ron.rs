@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::marker::PhantomData;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -319,7 +320,7 @@ fn frozen_v1_workspace_ron_hydrates_canonical_ecs_entities_and_round_trips_lossl
         .build();
     assert!(
         ValidatedRestore::try_from((
-            RestoreValidator::ownership::<WorkspaceRoot>(),
+            RestoreValidator::from(PhantomData::<WorkspaceRoot>),
             &snapshot,
             &*registry,
         ))
@@ -327,7 +328,7 @@ fn frozen_v1_workspace_ron_hydrates_canonical_ecs_entities_and_round_trips_lossl
     );
     assert!(
         ValidatedRestore::try_from((
-            RestoreValidator::unique::<PaneKey>("PaneKey"),
+            RestoreValidator::from((PhantomData::<PaneKey>, "PaneKey")),
             &snapshot,
             &*registry,
         ))

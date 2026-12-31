@@ -36,8 +36,22 @@ impl From<&Distribution> for bool {
     }
 }
 
+impl From<&Distribution> for Runtime {
+    fn from(distribution: &Distribution) -> Self {
+        if Option::<&BinaryTarget>::from(distribution).is_some() {
+            Self::None
+        } else if distribution.npx.is_some() {
+            Self::Node
+        } else if distribution.uvx.is_some() {
+            Self::Uv
+        } else {
+            Self::None
+        }
+    }
+}
+
+#[cfg(test)]
 impl Distribution {
-    #[cfg(test)]
     pub fn host_target() -> Option<&'static str> {
         match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => Some("darwin-aarch64"),
@@ -47,18 +61,6 @@ impl Distribution {
             ("windows", "aarch64") => Some("windows-aarch64"),
             ("windows", "x86_64") => Some("windows-x86_64"),
             _ => None,
-        }
-    }
-
-    pub fn preferred_runtime(&self) -> Runtime {
-        if Option::<&BinaryTarget>::from(self).is_some() {
-            Runtime::None
-        } else if self.npx.is_some() {
-            Runtime::Node
-        } else if self.uvx.is_some() {
-            Runtime::Uv
-        } else {
-            Runtime::None
         }
     }
 }

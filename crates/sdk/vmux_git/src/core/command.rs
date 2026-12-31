@@ -46,10 +46,10 @@ impl GitCommand {
 
 impl From<&Path> for GitCommand {
     fn from(root: &Path) -> Self {
-        let mut command = LocalCommand::from(GitExecutable::from(PlatformQuery(())).0).0;
+        let mut command =
+            GitEnv::from(LocalCommand::from(GitExecutable::from(PlatformQuery(())).0).0).0;
         let _ = ConfiguredCommand::from(&mut command);
         command.current_dir(root).args(DEFAULT_GIT_ARGS);
-        GitEnv::scrub(&mut command);
         for variable in LocalEnvVars::default().0 {
             command.env_remove(variable);
         }

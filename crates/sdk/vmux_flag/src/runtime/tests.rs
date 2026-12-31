@@ -129,7 +129,7 @@ impl Fixture {
             .id();
         let provider = app
             .world_mut()
-            .spawn(ProviderBundle::new("production"))
+            .spawn(ProviderBundle::from("production"))
             .id();
         let flag = app
             .world_mut()

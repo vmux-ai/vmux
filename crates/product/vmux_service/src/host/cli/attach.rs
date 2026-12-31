@@ -12,7 +12,7 @@ use vmux_api::terminal::{
     FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH, FLAG_UNDERLINE, TermColor,
     TermCursor, TermLine,
 };
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::{ServiceConnect, ServiceConnectionRecv, ServiceConnectionSend};
 
 use crate::platform::{EnteredRawStdin, RawStdinGuard, RawStdinRead};
 
@@ -64,7 +64,7 @@ impl IntoFuture for AttachSession {
             let stdin = AttachStdin::try_from(())?;
             let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
             let conn = Arc::new(
-                time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
+                time::timeout(Duration::from_secs(15), ServiceConnect(&socket))
                     .await
                     .map_err(|_| "timed out connecting to vmux_service".to_string())?
                     .map_err(|e| format!("cannot connect to vmux_service: {e}"))?,
@@ -78,14 +78,17 @@ impl IntoFuture for AttachSession {
                 },
                 ClientMessage::RequestSnapshot { process_id },
             ] {
-                conn.send(&message)
-                    .await
-                    .map_err(|e| format!("cannot attach session: {e}"))?;
+                ServiceConnectionSend {
+                    connection: &conn,
+                    message: &message,
+                }
+                .await
+                .map_err(|e| format!("cannot attach session: {e}"))?;
             }
             let (msg_tx, mut msg_rx) = mpsc::unbounded_channel();
             let recv_conn = Arc::clone(&conn);
             let recv_task = tokio::spawn(async move {
-                while let Ok(Some(message)) = recv_conn.recv().await {
+                while let Ok(Some(message)) = ServiceConnectionRecv(&recv_conn).await {
                     if msg_tx.send(message).is_err() {
                         break;
                     }
@@ -116,13 +119,26 @@ impl IntoFuture for AttachSession {
                         let FilteredAttachInput { forward, detach } =
                             FilteredAttachInput::from((&mut filter, bytes.as_slice()));
                         if !forward.is_empty()
-                            && conn.send(&ClientMessage::ProcessInput { process_id, data: forward }).await.is_err()
+                            && (ServiceConnectionSend {
+                                connection: &conn,
+                                message: &ClientMessage::ProcessInput { process_id, data: forward },
+                            })
+                            .await
+                            .is_err()
                         {
                             break;
                         }
                         if detach {
-                            let _ = conn.send(&ClientMessage::SubscribeProcessOutput { process_id, enabled: false }).await;
-                            let _ = conn.send(&ClientMessage::DetachProcess { process_id }).await;
+                            let _ = ServiceConnectionSend {
+                                connection: &conn,
+                                message: &ClientMessage::SubscribeProcessOutput { process_id, enabled: false },
+                            }
+                            .await;
+                            let _ = ServiceConnectionSend {
+                                connection: &conn,
+                                message: &ClientMessage::DetachProcess { process_id },
+                            }
+                            .await;
                             break;
                         }
                     }

@@ -10,7 +10,9 @@ use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_profile::ServicePaths;
-use vmux_transport::service::ServiceCodec;
+use vmux_transport::service::{
+    ServiceClientBlockingWrite, ServiceCodec, ServiceMessageBlockingRead,
+};
 
 use crate::platform::{
     CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
@@ -168,9 +170,14 @@ impl From<()> for ServiceStartWait {
                 ConnectedLocalStream::try_from(ServicePaths::current().socket().as_path())?.0;
             let _ = LocalReadTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
             let _ = LocalWriteTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
-            ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Status)?;
+            let _ = ServiceClientBlockingWrite::try_from((
+                ServiceCodec::default(),
+                &mut stream,
+                &ClientMessage::Status,
+            ))?;
             let mut reader = io::BufReader::new(&mut stream);
-            ServiceCodec::default().read_service_blocking(&mut reader)
+            ServiceMessageBlockingRead::try_from((ServiceCodec::default(), &mut reader))
+                .map(|read| read.0)
         })();
         Self(match result {
             Ok(Some(ServiceMessage::StatusResponse {

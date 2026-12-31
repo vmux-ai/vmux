@@ -108,78 +108,39 @@ impl From<BoundLocalProtocol<'_>> for ServiceProtocolHandle {
     }
 }
 
-struct RemoteDriverInner {
-    dispatch: Box<DispatchRemoteFn>,
-    subscribe: Box<SubscribeRemoteFn>,
-    resolve: Box<ResolveRemoteFn>,
-    snapshot: Box<SnapshotRemoteFn>,
+#[derive(Clone)]
+pub struct RemoteDriverHandle {
+    pub dispatch: Arc<DispatchRemoteFn>,
+    pub subscribe: Arc<SubscribeRemoteFn>,
+    pub resolve: Arc<ResolveRemoteFn>,
+    pub snapshot: Arc<SnapshotRemoteFn>,
 }
 
-#[derive(Clone)]
-pub struct RemoteDriverHandle(Arc<RemoteDriverInner>);
-
-impl RemoteDriverHandle {
-    pub fn new(
-        dispatch: impl Fn(SharedMessage) -> RemoteFuture<'static, SharedResponse>
-        + Send
-        + Sync
-        + 'static,
-        subscribe: impl Fn(String) -> RemoteFuture<'static, Option<broadcast::Receiver<ServiceMessage>>>
-        + Send
-        + Sync
-        + 'static,
-        resolve: impl Fn(String, SharedEvent) -> RemoteFuture<'static, Option<SharedEvent>>
-        + Send
-        + Sync
-        + 'static,
-        snapshot: impl Fn(String) -> RemoteFuture<'static, Option<SharedEvent>> + Send + Sync + 'static,
-    ) -> Self {
-        Self(Arc::new(RemoteDriverInner {
-            dispatch: Box::new(dispatch),
-            subscribe: Box::new(subscribe),
-            resolve: Box::new(resolve),
-            snapshot: Box::new(snapshot),
-        }))
-    }
-
-    pub async fn dispatch(&self, request: SharedMessage) -> SharedResponse {
-        (self.0.dispatch)(request).await
-    }
-
-    pub fn subscription(&self, request: &SharedMessage) -> Option<String> {
-        let SharedMessage::AgentAttach { sid } = request else {
-            return None;
-        };
-        Some(sid.clone())
-    }
-
-    pub async fn subscribe(&self, sid: String) -> Option<broadcast::Receiver<ServiceMessage>> {
-        (self.0.subscribe)(sid).await
-    }
-
-    pub async fn resolve(&self, sid: String, event: SharedEvent) -> Option<SharedEvent> {
-        (self.0.resolve)(sid, event).await
-    }
-
-    pub async fn snapshot(&self, sid: String) -> Option<SharedEvent> {
-        (self.0.snapshot)(sid).await
+impl<D, FD, S, FS, R, FR, P, FP> From<(D, S, R, P)> for RemoteDriverHandle
+where
+    D: Fn(SharedMessage) -> FD + Send + Sync + 'static,
+    FD: Future<Output = SharedResponse> + Send + 'static,
+    S: Fn(String) -> FS + Send + Sync + 'static,
+    FS: Future<Output = Option<broadcast::Receiver<ServiceMessage>>> + Send + 'static,
+    R: Fn(String, SharedEvent) -> FR + Send + Sync + 'static,
+    FR: Future<Output = Option<SharedEvent>> + Send + 'static,
+    P: Fn(String) -> FP + Send + Sync + 'static,
+    FP: Future<Output = Option<SharedEvent>> + Send + 'static,
+{
+    fn from((dispatch, subscribe, resolve, snapshot): (D, S, R, P)) -> Self {
+        Self {
+            dispatch: Arc::new(move |request| Box::pin(dispatch(request))),
+            subscribe: Arc::new(move |sid| Box::pin(subscribe(sid))),
+            resolve: Arc::new(move |sid, event| Box::pin(resolve(sid, event))),
+            snapshot: Arc::new(move |sid| Box::pin(snapshot(sid))),
+        }
     }
 }
 
 #[derive(Clone)]
 pub struct RemoteOperationHandle {
-    claim: Arc<ClaimOpFn>,
-    release: Arc<ReleaseOpFn>,
-}
-
-impl RemoteOperationHandle {
-    pub async fn claim(&self, id: ClientOpId) -> bool {
-        (self.claim)(id).await
-    }
-
-    pub async fn release(&self, id: ClientOpId) {
-        (self.release)(id).await;
-    }
+    pub claim: Arc<ClaimOpFn>,
+    pub release: Arc<ReleaseOpFn>,
 }
 
 impl<C, FC, R, FR> From<(C, R)> for RemoteOperationHandle
@@ -233,28 +194,77 @@ impl<'a> IntoFuture for CheckedServiceConnect<'a> {
     }
 }
 
-impl ServiceConnection {
-    pub async fn connect(path: &Path) -> io::Result<Self> {
-        let stream = SocketConnectFuture::from(path).0.await?;
-        let peer = LocalPeer::try_from((&stream, None))?;
-        if CurrentEuid::from(PlatformQuery(()))
-            .0
-            .is_some_and(|euid| peer.uid != euid)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "local service peer UID mismatch",
-            ));
-        }
-        let SplitLocalSocket(reader, writer) = SplitLocalSocket::from(stream);
-        Ok(Self {
-            peer,
-            reader: Mutex::new(BufReader::new(reader)),
-            writer: Mutex::new(writer),
+pub struct ServiceConnect<'a>(pub &'a Path);
+
+impl<'a> IntoFuture for ServiceConnect<'a> {
+    type Output = io::Result<ServiceConnection>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let stream = SocketConnectFuture::from(self.0).0.await?;
+            let peer = LocalPeer::try_from((&stream, None))?;
+            if CurrentEuid::from(PlatformQuery(()))
+                .0
+                .is_some_and(|euid| peer.uid != euid)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "local service peer UID mismatch",
+                ));
+            }
+            let SplitLocalSocket(reader, writer) = SplitLocalSocket::from(stream);
+            Ok(ServiceConnection {
+                peer,
+                reader: Mutex::new(BufReader::new(reader)),
+                writer: Mutex::new(writer),
+            })
         })
     }
+}
 
-    #[cfg(test)]
+pub struct ServiceConnectionSend<'a> {
+    pub connection: &'a ServiceConnection,
+    pub message: &'a ClientMessage,
+}
+
+impl<'a> IntoFuture for ServiceConnectionSend<'a> {
+    type Output = io::Result<()>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let mut writer = self.connection.writer.lock().await;
+            ServiceClientWrite {
+                codec: ServiceCodec::default(),
+                writer: &mut *writer,
+                message: self.message,
+            }
+            .await
+        })
+    }
+}
+
+pub struct ServiceConnectionRecv<'a>(pub &'a ServiceConnection);
+
+impl<'a> IntoFuture for ServiceConnectionRecv<'a> {
+    type Output = io::Result<Option<ServiceMessage>>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let mut reader = self.0.reader.lock().await;
+            ServiceMessageRead {
+                codec: ServiceCodec::default(),
+                reader: &mut *reader,
+            }
+            .await
+        })
+    }
+}
+
+#[cfg(test)]
+impl ServiceConnection {
     pub(crate) fn from_parts(
         peer: LocalPeer,
         reader: LocalReadHalf,
@@ -265,25 +275,6 @@ impl ServiceConnection {
             reader: Mutex::new(BufReader::new(reader)),
             writer: Mutex::new(writer),
         }
-    }
-
-    pub async fn send(&self, message: &ClientMessage) -> io::Result<()> {
-        let mut writer = self.writer.lock().await;
-        ServiceClientWrite {
-            codec: ServiceCodec::default(),
-            writer: &mut *writer,
-            message,
-        }
-        .await
-    }
-
-    pub async fn recv(&self) -> io::Result<Option<ServiceMessage>> {
-        let mut reader = self.reader.lock().await;
-        ServiceMessageRead {
-            codec: ServiceCodec::default(),
-            reader: &mut *reader,
-        }
-        .await
     }
 }
 
@@ -308,7 +299,7 @@ mod peer_tests {
         let path = directory.join("service.sock");
         let _ = fs::remove_file(&path);
         let listener = UnixListener::bind(&path).unwrap();
-        let expected = CodeRequirement::for_binary(&env::current_exe().unwrap()).unwrap();
+        let expected = CodeRequirement::try_from(env::current_exe().unwrap().as_path()).unwrap();
         let (release, held) = oneshot::channel();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
@@ -332,7 +323,7 @@ mod peer_tests {
         } else {
             "/bin/sh"
         };
-        let foreign = CodeRequirement::for_binary(Path::new(foreign_path)).unwrap();
+        let foreign = CodeRequirement::try_from(Path::new(foreign_path)).unwrap();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             time::sleep(Duration::from_millis(20)).await;
@@ -489,6 +480,36 @@ impl<'a, R: AsyncRead + Unpin + Send> IntoFuture for ServiceMessageRead<'a, R> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct ServiceClientBlockingWrite;
+
+impl<W: Write> TryFrom<(ServiceCodec, &mut W, &ClientMessage)> for ServiceClientBlockingWrite {
+    type Error = io::Error;
+
+    fn try_from(
+        (codec, writer, message): (ServiceCodec, &mut W, &ClientMessage),
+    ) -> io::Result<Self> {
+        let mut bytes = EncodedFrame::default();
+        high::to_bytes_in::<_, rancor::Error>(message, &mut bytes)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        let _ = LengthPrefixedBlockingWrite::try_from((codec.framing, writer, bytes.0.as_slice()))?;
+        Ok(Self)
+    }
+}
+
+pub struct ServiceMessageBlockingRead(pub Option<ServiceMessage>);
+
+impl<R: Read> TryFrom<(ServiceCodec, &mut R)> for ServiceMessageBlockingRead {
+    type Error = io::Error;
+
+    fn try_from((codec, reader): (ServiceCodec, &mut R)) -> io::Result<Self> {
+        let Some(bytes) = LengthPrefixedBlockingRead::try_from((codec.framing, reader))?.0 else {
+            return Ok(Self(None));
+        };
+        DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Self(Some(decoded.0)))
+    }
+}
+
 impl ServiceCodec {
     const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
     pub const DEFAULT: Self = Self {
@@ -496,28 +517,6 @@ impl ServiceCodec {
             max_frame_bytes: Self::MAX_FRAME_BYTES,
         },
     };
-
-    pub fn write_client_blocking<W: Write>(
-        &self,
-        writer: &mut W,
-        message: &ClientMessage,
-    ) -> io::Result<()> {
-        let mut bytes = EncodedFrame::default();
-        high::to_bytes_in::<_, rancor::Error>(message, &mut bytes)
-            .map_err(|error| io::Error::other(error.to_string()))?;
-        let _ = LengthPrefixedBlockingWrite::try_from((self.framing, writer, bytes.0.as_slice()))?;
-        Ok(())
-    }
-
-    pub fn read_service_blocking<R: Read>(
-        &self,
-        reader: &mut R,
-    ) -> io::Result<Option<ServiceMessage>> {
-        let Some(bytes) = LengthPrefixedBlockingRead::try_from((self.framing, reader))?.0 else {
-            return Ok(None);
-        };
-        DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
-    }
 }
 
 #[derive(Default)]

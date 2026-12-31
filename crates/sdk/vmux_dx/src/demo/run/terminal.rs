@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::Result;
 
-use super::session::DemoSession;
+use super::session::{DemoSession, DemoToolCall};
 use super::stage::StageLayout;
 
 pub(crate) struct DemoTerminalRunner<'a> {
@@ -21,7 +21,8 @@ impl TryFrom<DemoTerminalRunner<'_>> for () {
         let DemoTerminalRunner { session, command } = runner;
         let mut found_term: Option<(Value, Option<String>, Value)> = None;
         for _ in 0..16 {
-            if let Ok((false, txt)) = session.call("read_layout", json!({}))
+            if let Ok((false, txt)) =
+                <(bool, String)>::try_from(DemoToolCall(session, "read_layout", json!({})))
                 && let Ok(snap) = serde_json::from_str::<Value>(&txt)
                 && let Some(tabs) = snap.get("tabs").and_then(Value::as_array)
             {
@@ -53,10 +54,11 @@ impl TryFrom<DemoTerminalRunner<'_>> for () {
             )
         {
             let focused = json!({ "pane": pid_str, "stack": sid_str });
-            let _ = session.call(
+            let _ = <(bool, String)>::try_from(DemoToolCall(
+                session,
                 "update_layout",
                 json!({ "tabs": snap["tabs"], "focused": focused }),
-            );
+            ));
         }
         let _ = String::from(TerminalLineRunner {
             session,
@@ -69,7 +71,7 @@ impl TryFrom<DemoTerminalRunner<'_>> for () {
             Some(id) => json!({ "terminal": id, "text": clear_text, "enter": true }),
             None => json!({ "text": clear_text, "enter": true }),
         };
-        let _ = session.call("terminal_send", clear_args);
+        let _ = <(bool, String)>::try_from(DemoToolCall(session, "terminal_send", clear_args));
         thread::sleep(Duration::from_millis(350));
         let baseline = String::from(TerminalLineRunner {
             session,
@@ -85,10 +87,11 @@ impl TryFrom<DemoTerminalRunner<'_>> for () {
         })?;
         if pid.is_none() {
             thread::sleep(Duration::from_millis(1600));
-            let _ = session.call(
+            let _ = <(bool, String)>::try_from(DemoToolCall(
+                session,
                 "update_layout",
                 json!({ "tabs": snap["tabs"], "focused": saved_focused }),
-            );
+            ));
         }
         Ok(())
     }
@@ -109,8 +112,11 @@ impl From<TerminalLineRunner<'_>> for String {
         };
         let mut text = String::new();
         for _ in 0..16 {
-            if let Ok((false, out)) = req.session.call("read_terminal", json!({ "terminal": id }))
-                && !out.trim().is_empty()
+            if let Ok((false, out)) = <(bool, String)>::try_from(DemoToolCall(
+                req.session,
+                "read_terminal",
+                json!({ "terminal": id }),
+            )) && !out.trim().is_empty()
             {
                 text = out;
                 break;
@@ -138,7 +144,8 @@ impl TryFrom<TerminalLineRunner<'_>> for () {
                 Some(id) => json!({ "terminal": id, "text": line, "enter": true }),
                 None => json!({ "text": line, "enter": true }),
             };
-            let (serr, stxt) = req.session.call("terminal_send", args)?;
+            let (serr, stxt) =
+                <(bool, String)>::try_from(DemoToolCall(req.session, "terminal_send", args))?;
             if serr {
                 return Err(format!("terminal_send failed: {stxt}").into());
             }
@@ -146,9 +153,11 @@ impl TryFrom<TerminalLineRunner<'_>> for () {
                 let baseline_trimmed = baseline.trim();
                 let (mut prev, mut stable) = (String::new(), 0u8);
                 for _ in 0..30 {
-                    if let Ok((false, out)) =
-                        req.session.call("read_terminal", json!({ "terminal": id }))
-                        && out.trim() != baseline_trimmed
+                    if let Ok((false, out)) = <(bool, String)>::try_from(DemoToolCall(
+                        req.session,
+                        "read_terminal",
+                        json!({ "terminal": id }),
+                    )) && out.trim() != baseline_trimmed
                         && out.lines().filter(|l| !l.trim().is_empty()).count() >= 2
                     {
                         stable = if out == prev { stable + 1 } else { 0 };

@@ -1,9 +1,9 @@
 use std::array;
 use std::future::{Future, IntoFuture};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use agent_client_protocol::schema::v1::{
@@ -35,7 +35,11 @@ use self::protocol::{
 };
 use self::session::SessionLoop;
 pub(crate) use self::shared::AcpShared;
-use self::terminal::{AcpTerminalController, AcpTerminalLauncher, TerminalCleanupGuard};
+use self::shared::{StartupExit, StartupFailure};
+use self::terminal::{
+    CreateTerminal, KillTerminal, ReleaseAllTerminals, ReleaseTerminal, TerminalCleanupGuard,
+    TerminalOutput, WaitTerminalExit,
+};
 use crate::acp::AcpProjectionEvent;
 use crate::acp::agent_process::AgentProcess;
 use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
@@ -70,75 +74,77 @@ pub(crate) struct AcpTransport {
     pub(crate) inputs: AcpTransportInputs,
 }
 
-impl AcpTransport {
-    pub(crate) async fn run(mut self) {
-        self.shared.env.set_profile(self.profile);
-        let sidecar_dir = self
-            .mcp_servers
-            .proxy_command
-            .as_deref()
-            .map(Path::new)
-            .filter(|path| path.is_absolute())
-            .and_then(Path::parent)
-            .map(Path::to_path_buf);
-        self.shared.env.set_sidecar_dir(sidecar_dir);
-        let mut child = match AgentProcess::try_from(&mut self.launch) {
-            Ok(child) => child,
-            Err(err) => {
-                self.shared
-                    .startup
-                    .fail(&self.shared.projection, format!("acp spawn failed: {err}"));
+impl IntoFuture for AcpTransport {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(mut self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let env = &self.shared.env;
+            *env.profile.lock().unwrap_or_else(PoisonError::into_inner) = self.profile;
+            let sidecar_dir = self
+                .mcp_servers
+                .proxy_command
+                .as_deref()
+                .map(Path::new)
+                .filter(|path| path.is_absolute())
+                .and_then(Path::parent)
+                .map(Path::to_path_buf);
+            *env.sidecar_dir
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = sidecar_dir;
+            let mut child = match AgentProcess::try_from(&mut self.launch) {
+                Ok(child) => child,
+                Err(err) => {
+                    let msg = format!("acp spawn failed: {err}");
+                    let () =
+                        StartupFailure(&self.shared.startup, &self.shared.projection, msg).into();
+                    return;
+                }
+            };
+            let (Some(stdin), Some(stdout)) = (child.child.stdin.take(), child.child.stdout.take())
+            else {
+                let msg = "acp spawn missing piped stdio".to_string();
+                let () = StartupFailure(&self.shared.startup, &self.shared.projection, msg).into();
+                let _ = <()>::try_from(&child.group);
+                let _ = child.child.kill().await;
                 return;
+            };
+            let stdin = stdin.compat_write();
+            let stdout = stdout.compat();
+            if let Some(stderr) = child.child.stderr.take() {
+                tokio::spawn(AcpStderrDrain(self.shared.clone(), stderr).into_future());
             }
-        };
-        let (Some(stdin), Some(stdout)) = (child.child.stdin.take(), child.child.stdout.take())
-        else {
-            self.shared.startup.fail(
-                &self.shared.projection,
-                "acp spawn missing piped stdio".to_string(),
-            );
+            let transport = agent_client_protocol::ByteStreams::new(stdin, stdout);
+            let _terminal_cleanup = TerminalCleanupGuard(self.shared.clone());
+            let result = AcpClientConnection {
+                mcp_servers: self.mcp_servers,
+                resume: self.resume,
+                shared: self.shared.clone(),
+                inputs: self.inputs,
+                transport,
+            }
+            .await;
+            if let Err(err) = result {
+                let message = format!(
+                    "acp connection ended: {err}{}",
+                    String::from(&self.shared.startup.stderr_tail)
+                );
+                if !bool::from(&self.shared.startup) {
+                    let () = StartupFailure(&self.shared.startup, &self.shared.projection, message)
+                        .into();
+                } else {
+                    let _ = self
+                        .shared
+                        .projection
+                        .events
+                        .send(AcpProjectionEvent::Status(AgentRunStatus::Errored(message)));
+                }
+            }
+            ReleaseAllTerminals(self.shared.clone()).await;
             let _ = <()>::try_from(&child.group);
             let _ = child.child.kill().await;
-            return;
-        };
-        let stdin = stdin.compat_write();
-        let stdout = stdout.compat();
-        if let Some(stderr) = child.child.stderr.take() {
-            tokio::spawn(AcpStderrDrain(self.shared.clone(), stderr).into_future());
-        }
-        let transport = agent_client_protocol::ByteStreams::new(stdin, stdout);
-        let _terminal_cleanup = TerminalCleanupGuard(self.shared.clone());
-        let result = AcpClientConnection {
-            mcp_servers: self.mcp_servers,
-            resume: self.resume,
-            shared: self.shared.clone(),
-            inputs: self.inputs,
-            transport,
-        }
-        .await;
-        if let Err(err) = result {
-            if !self.shared.startup.is_ready() {
-                self.shared.startup.fail(
-                    &self.shared.projection,
-                    format!(
-                        "acp connection ended: {err}{}",
-                        self.shared.startup.stderr_detail()
-                    ),
-                );
-            } else {
-                self.shared
-                    .projection
-                    .status(AgentRunStatus::Errored(format!(
-                        "acp connection ended: {err}{}",
-                        self.shared.startup.stderr_detail()
-                    )));
-            }
-        }
-        AcpTerminalController::new(self.shared.clone())
-            .release_all()
-            .await;
-        let _ = <()>::try_from(&child.group);
-        let _ = child.child.kill().await;
+        })
     }
 }
 
@@ -184,40 +190,46 @@ impl IntoFuture for AcpClientConnection {
                 )
                 .on_receive_request(
                     async move |req: CreateTerminalRequest, responder, cx| {
-                        let l = AcpTerminalLauncher::new(Arc::clone(&create));
-                        cx.spawn(
-                            async move { <()>::try_from(AcpReply(responder, l.create(req).await)) },
-                        )
+                        let shared = Arc::clone(&create);
+                        cx.spawn(async move {
+                            <()>::try_from(AcpReply(
+                                responder,
+                                CreateTerminal { shared, req }.await,
+                            ))
+                        })
                     },
                     agent_client_protocol::on_receive_request!(),
                 )
                 .on_receive_request(
                     async move |req: TerminalOutputRequest, responder, _cx| {
-                        let c = AcpTerminalController::new(Arc::clone(&output));
-                        <()>::try_from(AcpReply(responder, c.output(req).await))
+                        let shared = Arc::clone(&output);
+                        <()>::try_from(AcpReply(responder, TerminalOutput { shared, req }.await))
                     },
                     agent_client_protocol::on_receive_request!(),
                 )
                 .on_receive_request(
                     async move |req: WaitForTerminalExitRequest, responder, cx| {
-                        let c = AcpTerminalController::new(Arc::clone(&wait));
+                        let shared = Arc::clone(&wait);
                         cx.spawn(async move {
-                            <()>::try_from(AcpReply(responder, c.wait_for_exit(req).await))
+                            <()>::try_from(AcpReply(
+                                responder,
+                                WaitTerminalExit { shared, req }.await,
+                            ))
                         })
                     },
                     agent_client_protocol::on_receive_request!(),
                 )
                 .on_receive_request(
                     async move |req: KillTerminalRequest, responder, _cx| {
-                        let c = AcpTerminalController::new(Arc::clone(&kill));
-                        <()>::try_from(AcpReply(responder, c.kill(req).await))
+                        let shared = Arc::clone(&kill);
+                        <()>::try_from(AcpReply(responder, KillTerminal { shared, req }.await))
                     },
                     agent_client_protocol::on_receive_request!(),
                 )
                 .on_receive_request(
                     async move |req: ReleaseTerminalRequest, responder, _cx| {
-                        let c = AcpTerminalController::new(Arc::clone(&release));
-                        <()>::try_from(AcpReply(responder, c.release(req).await))
+                        let shared = Arc::clone(&release);
+                        <()>::try_from(AcpReply(responder, ReleaseTerminal { shared, req }.await))
                     },
                     agent_client_protocol::on_receive_request!(),
                 )
@@ -272,7 +284,9 @@ impl IntoFuture for AcpFileRead {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let Self(shared, req, responder) = self;
-            let scope = AcpFsScope { cwd: shared.cwd() };
+            let scope = AcpFsScope {
+                cwd: PathBuf::from(shared.as_ref()),
+            };
             let result =
                 task::spawn_blocking(move || String::try_from(AcpReadTextFile(&scope, &req)))
                     .await
@@ -297,7 +311,9 @@ impl IntoFuture for AcpFileWrite {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let Self(shared, req, responder) = self;
-            let scope = AcpFsScope { cwd: shared.cwd() };
+            let scope = AcpFsScope {
+                cwd: PathBuf::from(shared.as_ref()),
+            };
             let result =
                 task::spawn_blocking(move || <()>::try_from(AcpWriteTextFile(&scope, &req)))
                     .await
@@ -481,7 +497,7 @@ impl IntoFuture for AcpStderrDrain {
                     Err(_) => break,
                 }
             }
-            shared.startup.report_exit(&shared.projection);
+            let () = StartupExit(&shared.startup, &shared.projection).into();
         })
     }
 }

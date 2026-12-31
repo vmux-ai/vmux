@@ -9,7 +9,9 @@ use rustls::crypto::ring::default_provider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::version::TLS13;
 use tokio::time::timeout;
-use vmux_transport::framing::{Frame, FrameStream, FrameStreamRoundTrip};
+use vmux_transport::framing::{
+    Frame, FrameStream, FrameStreamAccept, FrameStreamOpen, FrameStreamRoundTrip, JsonFrame,
+};
 use vmux_transport::quic::endpoint::{
     QuicClientEndpoint, QuicProbe, QuicServerEndpoint, SelfSignedIdentity, Trust,
 };
@@ -207,16 +209,24 @@ async fn frame_stream_round_trip_json_exchanges_account_messages() {
         let incoming = endpoint.accept().await.expect("incoming");
         let connection = incoming.await.expect("connect");
         let (mut send, mut recv) = connection.accept_bi().await.expect("bi");
-        let frame = FrameStream::SETUP.accept(&mut recv).await.expect("accept");
-        let request: RelaySetup = frame
-            .read_json(MessageType::ACCOUNT_REQUEST)
-            .expect("decode request");
+        let frame = FrameStreamAccept {
+            stream: FrameStream::SETUP,
+            reader: &mut recv,
+        }
+        .await
+        .expect("accept");
+        let request = JsonFrame::<RelaySetup>::try_from((&frame, MessageType::ACCOUNT_REQUEST))
+            .expect("decode request")
+            .0;
         assert_eq!(request.device_id, DeviceId::from("acct-dev"));
-        let reply = Frame::json(MessageType::ACCOUNT_RESPONSE, &Accepted::default()).unwrap();
-        FrameStream::SETUP
-            .open(&mut send, &reply)
-            .await
-            .expect("write reply");
+        let reply = Frame::try_from((MessageType::ACCOUNT_RESPONSE, &Accepted::default())).unwrap();
+        FrameStreamOpen {
+            stream: FrameStream::SETUP,
+            writer: &mut send,
+            frame: &reply,
+        }
+        .await
+        .expect("write reply");
         send.finish().expect("finish");
         endpoint.wait_idle().await;
     });

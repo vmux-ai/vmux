@@ -88,8 +88,11 @@ fn read(
         for (entity, sid, shared, _, _, _, replay, _) in &sessions {
             if sid.0 == request.sid {
                 if !replay.active {
-                    let messages = AcpTranscripts(&transcripts).messages(entity);
-                    result = Some(shared.0.snapshot_message(&messages));
+                    let messages = Vec::from(AcpTranscripts(&transcripts, entity));
+                    result = Some(ServiceMessage::Shared(SharedEvent::AgentMessagesSnapshot {
+                        sid: shared.0.sid.clone(),
+                        messages,
+                    }));
                 }
                 break;
             }
@@ -180,7 +183,7 @@ fn list(
         let mut result = Vec::new();
         for (entity, sid, cwd, agent, created_at, name, configs, status, approval) in &sessions {
             let name = name.0.clone().unwrap_or_else(|| agent.0.clone());
-            let messages = AcpTranscripts(&transcripts).messages(entity);
+            let messages = Vec::from(AcpTranscripts(&transcripts, entity));
             result.push(RemoteSession {
                 id: sid.clone(),
                 url: format!("{}{}", vmux_api::VmuxRoute::SESSIONS_ROOT, sid.0),
@@ -210,7 +213,7 @@ fn list(
         for (entity, sid, cwd, agent, created_at, name, configs, status, approval) in &sessions {
             if sid.0 == request.sid {
                 let name = name.0.clone().unwrap_or_else(|| agent.0.clone());
-                let messages = AcpTranscripts(&transcripts).messages(entity);
+                let messages = Vec::from(AcpTranscripts(&transcripts, entity));
                 result = Some(RemoteSession {
                     id: sid.clone(),
                     url: format!("{}{}", vmux_api::VmuxRoute::SESSIONS_ROOT, sid.0),
@@ -254,7 +257,12 @@ fn rebind(
                 {
                     Ok(canonical) if canonical.is_dir() => {
                         session_cwd.0 = canonical.clone();
-                        shared.0.set_cwd(canonical.clone());
+                        *shared
+                            .0
+                            .env
+                            .cwd
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = canonical.clone();
                         Ok(canonical)
                     }
                     Ok(_) => Err("workspace path is not a directory".to_string()),

@@ -109,9 +109,12 @@ fn explicit_workspace_rebind_updates_host_file_scope() {
         ProcessHarness::inactive(),
     ));
 
-    shared.set_cwd(target.path().canonicalize().unwrap());
+    *shared.env.cwd.lock().unwrap() = target.path().canonicalize().unwrap();
 
-    assert_eq!(shared.cwd(), target.path().canonicalize().unwrap());
+    assert_eq!(
+        PathBuf::from(shared.as_ref()),
+        target.path().canonicalize().unwrap()
+    );
 }
 
 #[test]
@@ -168,25 +171,29 @@ fn workspace_change_rebinds_runtime_file_operations() {
         ProcessHarness::inactive(),
     );
 
-    let workspace = WorkspaceLocation::new(
+    let workspace = WorkspaceLocation::try_from((
         "quiet-amber-wolf".to_string(),
         "vibe/quiet-amber-wolf".to_string(),
-        &worktree,
-        original.path(),
-    )
+        worktree.clone(),
+        original.path().to_path_buf(),
+    ))
     .unwrap();
-    shared.set_cwd(workspace.working_directory.clone());
-    shared.emit(ServiceMessage::Shared(SharedEvent::AcpWorkspaceChanged {
-        sid: shared.sid.clone(),
-        name: workspace.name.clone(),
-        branch: workspace.revision.clone(),
-        cwd: workspace.working_directory.to_string_lossy().into_owned(),
-        workspace_cwd: workspace.project_directory.to_string_lossy().into_owned(),
-    }));
+    *shared.env.cwd.lock().unwrap() = workspace.working_directory.clone();
+    let _ = shared
+        .stream_tx
+        .send(ServiceMessage::Shared(SharedEvent::AcpWorkspaceChanged {
+            sid: shared.sid.clone(),
+            name: workspace.name.clone(),
+            branch: workspace.revision.clone(),
+            cwd: workspace.working_directory.to_string_lossy().into_owned(),
+            workspace_cwd: workspace.project_directory.to_string_lossy().into_owned(),
+        }));
 
     let worktree = worktree.canonicalize().unwrap();
-    assert_eq!(shared.cwd(), worktree);
-    let scope = AcpFsScope { cwd: shared.cwd() };
+    assert_eq!(PathBuf::from(&shared), worktree);
+    let scope = AcpFsScope {
+        cwd: PathBuf::from(&shared),
+    };
     assert_eq!(
         scope.read(&ReadTextFileRequest::new("s1", &worktree_file)),
         Ok("worktree".into())

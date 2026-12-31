@@ -177,7 +177,7 @@ fn invalidate_packages(
         }
         changed.insert(inspection.id.clone());
         for (_, agent, _) in &definitions {
-            let runtime = match agent.distribution.preferred_runtime() {
+            let runtime = match Runtime::from(&agent.distribution) {
                 Runtime::None => None,
                 Runtime::Node => Some("node"),
                 Runtime::Uv => Some("uv"),
@@ -293,7 +293,7 @@ fn queue(
             continue;
         };
         let mut scopes = vec![PackageDir::from((&store, &name)).0];
-        let runtime = match agent.distribution.preferred_runtime() {
+        let runtime = match Runtime::from(&agent.distribution) {
             Runtime::None => None,
             Runtime::Node => Some("node"),
             Runtime::Uv => Some("uv"),
@@ -395,7 +395,7 @@ fn receipt(
             Some(receipt) if receipt.name.as_ref() == agent.id => {
                 let mut entity = commands.entity(entity);
                 entity.insert(receipt);
-                match agent.distribution.preferred_runtime() {
+                match Runtime::from(&agent.distribution) {
                     Runtime::None => {
                         entity.insert(Binary);
                     }

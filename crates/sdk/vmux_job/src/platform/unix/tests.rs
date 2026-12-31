@@ -168,7 +168,7 @@ fn exited_child_is_reaped_instead_of_remaining_a_zombie() {
         .spawn()
         .unwrap();
     let pid = child.id() as libc::pid_t;
-    Reaper::start(child).unwrap();
+    <()>::try_from(Reaper(child)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     while ProcessAlive::from(pid).0 {
         assert!(Instant::now() < deadline, "child was not reaped");

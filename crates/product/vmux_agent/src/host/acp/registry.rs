@@ -157,19 +157,13 @@ mod tests {
     #[test]
     fn preferred_runtime_prefers_binary_then_node_then_uv() {
         let reg: Registry = SAMPLE.parse().unwrap();
-        assert_eq!(
-            reg.agents[0].distribution.preferred_runtime(),
-            Runtime::Node
-        );
-        assert_eq!(reg.agents[2].distribution.preferred_runtime(), Runtime::Uv);
+        assert_eq!(Runtime::from(&reg.agents[0].distribution), Runtime::Node);
+        assert_eq!(Runtime::from(&reg.agents[2].distribution), Runtime::Uv);
         #[cfg(any(
             all(target_os = "macos", target_arch = "aarch64"),
             all(target_os = "linux", target_arch = "x86_64")
         ))]
-        assert_eq!(
-            reg.agents[1].distribution.preferred_runtime(),
-            Runtime::None
-        );
+        assert_eq!(Runtime::from(&reg.agents[1].distribution), Runtime::None);
     }
 
     #[test]

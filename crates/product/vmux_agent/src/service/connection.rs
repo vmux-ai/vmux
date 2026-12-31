@@ -4,79 +4,20 @@ use std::pin::Pin;
 
 use tokio::sync::mpsc;
 use vmux_api::protocol::{
-    AcpSpawnWithMcp, AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId,
-    ClientMessage, ServiceMessage, SharedMessage,
+    AcpSpawnWithMcp, AgentCommandResult, AgentQueryResult, AgentRequestId, ClientMessage,
+    ServiceMessage, SharedMessage,
 };
 
 use super::AgentContent;
-use super::broker::{DispatchCommand, ResolveCommand, ResolveQuery, ResolveTool};
+use super::broker::{ResolveCommand, ResolveQuery, ResolveTool};
 use super::forwarders::{
-    AbortHandle, AttachSession, CatalogListTask, CatalogTasks, DetachSession, RebindWithReply,
-    SessionForwarders, SessionLauncher, SpawnWithMcp, SubscribeCommands,
+    AbortHandle, AttachSession, CatalogListTask, CatalogTasks, DetachSession, ForwardQuery,
+    ForwardRequest, RebindWithReply, SessionForwarders, SessionLauncher, SpawnWithMcp,
+    SubscribeCommands,
 };
 use super::remote::{AuthenticateSession, RebindSessionCwd};
-use super::runtime::{AcpService, ProcessQuery};
-
-struct ForwardRequest {
-    service: AcpService,
-    outbound: mpsc::UnboundedSender<ServiceMessage>,
-    request_id: AgentRequestId,
-    anchor: Option<vmux_ecs::ProcessId>,
-    request: AgentRequest,
-}
-
-impl IntoFuture for ForwardRequest {
-    type Output = ();
-    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
-
-    fn into_future(self) -> Self::IntoFuture {
-        Box::pin(async move {
-            let message = match (DispatchCommand {
-                broker: self.service.broker,
-                request_id: self.request_id,
-                anchor: self.anchor,
-                request: self.request,
-            })
-            .await
-            {
-                Ok(result) => ServiceMessage::AgentCommandResult {
-                    request_id: self.request_id,
-                    result,
-                },
-                Err(message) => ServiceMessage::Error { message },
-            };
-            let _ = self.outbound.send(message);
-        })
-    }
-}
-
-struct ForwardQuery {
-    service: AcpService,
-    outbound: mpsc::UnboundedSender<ServiceMessage>,
-    request_id: AgentRequestId,
-    query: AgentRequest,
-}
-
-impl IntoFuture for ForwardQuery {
-    type Output = ();
-    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
-
-    fn into_future(self) -> Self::IntoFuture {
-        Box::pin(async move {
-            let process_query =
-                ProcessQuery::new(self.service.broker.clone(), self.service.processes);
-            let message = match process_query.execute(self.request_id, &self.query).await {
-                Ok(Some(message)) => message,
-                Ok(None) => match self.service.broker.query(self.request_id, self.query).await {
-                    Ok(message) => message,
-                    Err(message) => ServiceMessage::Error { message },
-                },
-                Err(message) => ServiceMessage::Error { message },
-            };
-            let _ = self.outbound.send(message);
-        })
-    }
-}
+use super::runtime::AcpService;
+use crate::acp::{AcpApproveTool, AcpCancelSession, AcpCloseSession, AcpSendPrompt, AcpSetConfig};
 
 struct ResolveAgentQuery<'a> {
     service: &'a AcpService,
@@ -181,20 +122,34 @@ impl<'a> IntoFuture for SharedCommand<'a> {
                     attachments,
                     preferred_mode,
                 } => {
-                    self.service
-                        .sessions
-                        .send_prompt(sid, text, context, attachments, preferred_mode)
-                        .await;
+                    let sessions = self.service.sessions.clone();
+                    AcpSendPrompt {
+                        sessions,
+                        sid,
+                        text,
+                        context,
+                        attachments,
+                        preferred_mode,
+                    }
+                    .await;
                 }
                 SharedMessage::AgentCancel { sid } => {
-                    self.service.sessions.cancel(sid).await;
+                    let sessions = self.service.sessions.clone();
+                    AcpCancelSession { sessions, sid }.await;
                 }
                 SharedMessage::AgentApprove {
                     sid,
                     call_id,
                     decision,
                 } => {
-                    self.service.sessions.approve(sid, call_id, decision).await;
+                    let sessions = self.service.sessions.clone();
+                    AcpApproveTool {
+                        sessions,
+                        sid,
+                        call_id,
+                        decision,
+                    }
+                    .await;
                 }
             }
         })
@@ -332,10 +287,15 @@ impl<'a> IntoFuture for SessionControlDispatch<'a> {
                     config_id,
                     value,
                 } => {
-                    self.service
-                        .sessions
-                        .set_config(sid, request_id, config_id, value)
-                        .await;
+                    let sessions = self.service.sessions.clone();
+                    AcpSetConfig {
+                        sessions,
+                        sid,
+                        request_id,
+                        config_id,
+                        value,
+                    }
+                    .await;
                 }
                 ClientMessage::AuthenticateAcpAgent { sid, method_id } => {
                     AuthenticateSession {
@@ -346,7 +306,11 @@ impl<'a> IntoFuture for SessionControlDispatch<'a> {
                     .await;
                 }
                 ClientMessage::CloseAgentSession { sid } => {
-                    self.service.sessions.close(sid.clone()).await;
+                    AcpCloseSession {
+                        sessions: self.service.sessions.clone(),
+                        sid: sid.clone(),
+                    }
+                    .await;
                     DetachSession {
                         streams: self.streams,
                         service: self.service,
@@ -394,11 +358,8 @@ pub(super) struct AcpServiceConnection {
     catalog: CatalogTasks,
 }
 
-impl AcpServiceConnection {
-    pub(super) fn new(
-        service: AcpService,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Self {
+impl From<(AcpService, mpsc::UnboundedSender<ServiceMessage>)> for AcpServiceConnection {
+    fn from((service, outbound): (AcpService, mpsc::UnboundedSender<ServiceMessage>)) -> Self {
         Self {
             launcher: SessionLauncher {
                 service: service.clone(),
@@ -410,85 +371,101 @@ impl AcpServiceConnection {
             service,
         }
     }
+}
 
-    pub(super) async fn dispatch(&mut self, message: ClientMessage) -> Result<(), ClientMessage> {
-        self.catalog.tasks.retain(|_, task| !task.0.is_finished());
-        match message {
-            ClientMessage::SpawnAcpAgentWithMcp(spawn) => {
-                SpawnWithMcp {
-                    launcher: &self.launcher,
-                    streams: &mut self.streams,
-                    spawn: *spawn,
+pub(super) struct DispatchServiceMessage<'a> {
+    pub(super) connection: &'a mut AcpServiceConnection,
+    pub(super) message: ClientMessage,
+}
+
+impl<'a> IntoFuture for DispatchServiceMessage<'a> {
+    type Output = Result<(), ClientMessage>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let connection = self.connection;
+            connection
+                .catalog
+                .tasks
+                .retain(|_, task| !task.0.is_finished());
+            match self.message {
+                ClientMessage::SpawnAcpAgentWithMcp(spawn) => {
+                    SpawnWithMcp {
+                        launcher: &connection.launcher,
+                        streams: &mut connection.streams,
+                        spawn: *spawn,
+                    }
+                    .await;
+                    Ok(())
                 }
-                .await;
-                Ok(())
-            }
-            ClientMessage::SpawnAcpAgent {
-                sid,
-                agent_id,
-                command,
-                args,
-                env,
-                cwd,
-                anchor,
-                mcp_command,
-                mcp_args,
-                resume_acp_session_id,
-            } => {
-                SpawnWithMcp {
-                    launcher: &self.launcher,
-                    streams: &mut self.streams,
-                    spawn: AcpSpawnWithMcp {
-                        sid,
-                        agent_id,
-                        command,
-                        args,
-                        env,
-                        cwd,
-                        anchor,
-                        mcp_command,
-                        mcp_args,
-                        managed_mcp_servers: Vec::new(),
-                        resume_acp_session_id,
-                    },
+                ClientMessage::SpawnAcpAgent {
+                    sid,
+                    agent_id,
+                    command,
+                    args,
+                    env,
+                    cwd,
+                    anchor,
+                    mcp_command,
+                    mcp_args,
+                    resume_acp_session_id,
+                } => {
+                    SpawnWithMcp {
+                        launcher: &connection.launcher,
+                        streams: &mut connection.streams,
+                        spawn: AcpSpawnWithMcp {
+                            sid,
+                            agent_id,
+                            command,
+                            args,
+                            env,
+                            cwd,
+                            anchor,
+                            mcp_command,
+                            mcp_args,
+                            managed_mcp_servers: Vec::new(),
+                            resume_acp_session_id,
+                        },
+                    }
+                    .await;
+                    Ok(())
                 }
-                .await;
-                Ok(())
-            }
-            ClientMessage::RebindAcpWorkspaceWithReply {
-                request_id,
-                sid,
-                cwd,
-            } => {
-                RebindWithReply {
-                    launcher: &self.launcher,
+                ClientMessage::RebindAcpWorkspaceWithReply {
                     request_id,
                     sid,
                     cwd,
+                } => {
+                    RebindWithReply {
+                        launcher: &connection.launcher,
+                        request_id,
+                        sid,
+                        cwd,
+                    }
+                    .await;
+                    Ok(())
                 }
-                .await;
-                Ok(())
-            }
-            message => {
-                let Err(message) = (AgentControlDispatch {
-                    service: &self.service,
-                    outbound: &self.outbound,
-                    streams: &mut self.streams,
-                    message,
-                })
-                .await
-                else {
-                    return Ok(());
-                };
-                SessionControlDispatch {
-                    service: &self.service,
-                    outbound: &self.outbound,
-                    streams: &mut self.streams,
-                    catalog: &mut self.catalog,
-                    message,
+                message => {
+                    let Err(message) = (AgentControlDispatch {
+                        service: &connection.service,
+                        outbound: &connection.outbound,
+                        streams: &mut connection.streams,
+                        message,
+                    })
+                    .await
+                    else {
+                        return Ok(());
+                    };
+                    SessionControlDispatch {
+                        service: &connection.service,
+                        outbound: &connection.outbound,
+                        streams: &mut connection.streams,
+                        catalog: &mut connection.catalog,
+                        message,
+                    }
+                    .await
                 }
-                .await
             }
-        }
+        })
     }
 }

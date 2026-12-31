@@ -141,14 +141,14 @@ mod tests {
             let provider = app
                 .world_mut()
                 .spawn((
-                    vmux_flag::ProviderBundle::new("production"),
+                    vmux_flag::ProviderBundle::from("production"),
                     ReleaseProvider,
                 ))
                 .id();
             app.world_mut().spawn((
                 Name::new("Installation"),
                 InstallationScope,
-                Context::installation("host-a"),
+                Context::from("host-a"),
             ));
             if let Some(path) = path {
                 app.add_plugins((JobsPlugin, CachePlugin));
@@ -290,7 +290,7 @@ mod tests {
         let other = fixture
             .app
             .world_mut()
-            .spawn(vmux_flag::ProviderBundle::new("other"))
+            .spawn(vmux_flag::ProviderBundle::from("other"))
             .id();
         fixture.app.world_mut().write_message(Receive {
             receipt: None,

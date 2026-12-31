@@ -6,15 +6,90 @@ use std::pin::Pin;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use vmux_api::protocol::{AcpSpawnWithMcp, AgentRequestId, ServiceMessage};
+use vmux_api::protocol::{AcpSpawnWithMcp, AgentRequest, AgentRequestId, ServiceMessage};
 
-use super::broker::{AttachBrowser, DetachBrowser, SubscribeBrowser};
+use super::broker::{
+    AttachBrowser, DetachBrowser, DispatchCommand, DispatchQuery, SubscribeBrowser,
+};
 use super::catalog::CatalogRequest;
 use super::remote::{
     AgentInfoSession, ConfigStateSession, RebindSessionCwd, SnapshotSession, StatusSession,
     SubscribeSession,
 };
-use super::runtime::AcpService;
+use super::runtime::{AcpService, ProcessQuery};
+use crate::acp::AcpSpawnSession;
+
+pub(super) struct ForwardRequest {
+    pub(super) service: AcpService,
+    pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
+    pub(super) request_id: AgentRequestId,
+    pub(super) anchor: Option<vmux_ecs::ProcessId>,
+    pub(super) request: AgentRequest,
+}
+
+impl IntoFuture for ForwardRequest {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let message = match (DispatchCommand {
+                broker: self.service.broker,
+                request_id: self.request_id,
+                anchor: self.anchor,
+                request: self.request,
+            })
+            .await
+            {
+                Ok(result) => ServiceMessage::AgentCommandResult {
+                    request_id: self.request_id,
+                    result,
+                },
+                Err(message) => ServiceMessage::Error { message },
+            };
+            let _ = self.outbound.send(message);
+        })
+    }
+}
+
+pub(super) struct ForwardQuery {
+    pub(super) service: AcpService,
+    pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
+    pub(super) request_id: AgentRequestId,
+    pub(super) query: AgentRequest,
+}
+
+impl IntoFuture for ForwardQuery {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let message = match (ProcessQuery {
+                broker: self.service.broker.clone(),
+                processes: self.service.processes,
+                request_id: self.request_id,
+                request: &self.query,
+            })
+            .await
+            {
+                Ok(Some(message)) => message,
+                Ok(None) => match (DispatchQuery {
+                    broker: self.service.broker,
+                    request_id: self.request_id,
+                    query: self.query,
+                })
+                .await
+                {
+                    Ok(message) => message,
+                    Err(message) => ServiceMessage::Error { message },
+                },
+                Err(message) => ServiceMessage::Error { message },
+            };
+            let _ = self.outbound.send(message);
+        })
+    }
+}
 
 pub(super) struct AbortHandle(pub(super) JoinHandle<()>);
 
@@ -217,12 +292,12 @@ impl<'a> IntoFuture for SpawnWithMcp<'a> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let sid = self.spawn.sid.clone();
-            let result = self
-                .launcher
-                .service
-                .sessions
-                .spawn_with_mcp(self.spawn, self.launcher.service.processes.clone())
-                .await;
+            let result = AcpSpawnSession {
+                sessions: self.launcher.service.sessions.clone(),
+                spawn: self.spawn,
+                processes: self.launcher.service.processes.clone(),
+            }
+            .await;
             match result {
                 Ok(()) => {
                     AttachSession {

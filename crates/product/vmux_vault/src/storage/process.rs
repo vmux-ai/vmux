@@ -35,8 +35,7 @@ impl TryFrom<VaultGitExec> for Output {
     type Error = String;
 
     fn try_from(exec: VaultGitExec) -> Result<Self, String> {
-        let mut cmd = Command::new("git");
-        GitEnv::scrub(&mut cmd);
+        let mut cmd = GitEnv::from(Command::new("git")).0;
         cmd.args(GIT_PROTO_ARGS);
         if let Some(dir) = exec.dir {
             cmd.current_dir(dir);
@@ -104,8 +103,7 @@ impl TryFrom<BareFolderInit<'_>> for Output {
 
     fn try_from(init: BareFolderInit<'_>) -> Result<Self, String> {
         fs::create_dir_all(init.folder).map_err(|error| error.to_string())?;
-        let mut command = Command::new("git");
-        GitEnv::scrub(&mut command);
+        let mut command = GitEnv::from(Command::new("git")).0;
         command
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(GIT_PROTO_ARGS)
@@ -152,8 +150,7 @@ impl TryFrom<VaultTextMerge<'_>> for Vec<u8> {
                 let mut file = options.open(path).map_err(|error| error.to_string())?;
                 file.write_all(bytes).map_err(|error| error.to_string())?;
             }
-            let mut command = Command::new("git");
-            GitEnv::scrub(&mut command);
+            let mut command = GitEnv::from(Command::new("git")).0;
             let output = command
                 .args(["merge-file", merge.flag, "--stdout"])
                 .args([&local_path, &baseline_path, &remote_path])

@@ -237,7 +237,7 @@ fn read(
                         continue;
                     }
                 };
-                let mut context = Context::installation(&identity.to_string());
+                let mut context = Context::from(identity.to_string().as_str());
                 context.generation =
                     existing.map_or(1, |current| current.generation.saturating_add(1));
                 if let Some(existing) = existing {
@@ -318,7 +318,7 @@ fn created(
         commands.entity(entity).despawn();
         match result {
             Ok(true) => {
-                let mut context = Context::installation(&candidate.0);
+                let mut context = Context::from(candidate.0.as_str());
                 context.generation =
                     existing.map_or(1, |current| current.generation.saturating_add(1));
                 if let Some(existing) = existing {

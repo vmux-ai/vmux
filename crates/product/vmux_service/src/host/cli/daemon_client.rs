@@ -6,7 +6,9 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::time;
 use vmux_api::protocol::{ClientMessage, ProcessId, ProcessInfo, ServiceMessage};
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::{
+    ServiceConnect, ServiceConnection, ServiceConnectionRecv, ServiceConnectionSend,
+};
 
 pub(super) struct DaemonConnect {
     pub(super) profile: Option<String>,
@@ -19,7 +21,7 @@ impl IntoFuture for DaemonConnect {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
-            time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
+            time::timeout(Duration::from_secs(15), ServiceConnect(&socket))
                 .await
                 .map_err(|_| "timed out connecting to vmux_service".to_string())?
                 .map_err(|error| format!("cannot connect to vmux_service: {error}"))
@@ -42,12 +44,18 @@ impl IntoFuture for DaemonProcessList {
             }
             .await?;
             let timeout = Duration::from_secs(15);
-            time::timeout(timeout, conn.send(&ClientMessage::ListProcesses))
-                .await
-                .map_err(|_| "timed out sending ListProcesses".to_string())?
-                .map_err(|error| format!("cannot send ListProcesses: {error}"))?;
+            time::timeout(
+                timeout,
+                ServiceConnectionSend {
+                    connection: &conn,
+                    message: &ClientMessage::ListProcesses,
+                },
+            )
+            .await
+            .map_err(|_| "timed out sending ListProcesses".to_string())?
+            .map_err(|error| format!("cannot send ListProcesses: {error}"))?;
             loop {
-                let msg = time::timeout(timeout, conn.recv())
+                let msg = time::timeout(timeout, ServiceConnectionRecv(&conn))
                     .await
                     .map_err(|_| "timed out waiting for daemon session list".to_string())?
                     .map_err(|error| format!("cannot read daemon session list: {error}"))?
@@ -79,12 +87,18 @@ impl IntoFuture for DaemonProcessCreate {
             }
             .await?;
             let timeout = Duration::from_secs(15);
-            time::timeout(timeout, conn.send(&self.request))
-                .await
-                .map_err(|_| "timed out sending CreateProcess".to_string())?
-                .map_err(|error| format!("cannot send CreateProcess: {error}"))?;
+            time::timeout(
+                timeout,
+                ServiceConnectionSend {
+                    connection: &conn,
+                    message: &self.request,
+                },
+            )
+            .await
+            .map_err(|_| "timed out sending CreateProcess".to_string())?
+            .map_err(|error| format!("cannot send CreateProcess: {error}"))?;
             let pid = loop {
-                let msg = time::timeout(timeout, conn.recv())
+                let msg = time::timeout(timeout, ServiceConnectionRecv(&conn))
                     .await
                     .map_err(|_| "timed out waiting for ProcessCreated".to_string())?
                     .map_err(|error| format!("cannot read ProcessCreated: {error}"))?
@@ -102,13 +116,19 @@ impl IntoFuture for DaemonProcessCreate {
                     _ => {}
                 }
             };
-            let _ = conn
-                .send(&ClientMessage::DetachProcess {
+            let _ = ServiceConnectionSend {
+                connection: &conn,
+                message: &ClientMessage::DetachProcess {
                     process_id: self.process_id,
-                })
-                .await;
-            let _ = conn.send(&ClientMessage::ListProcesses).await;
-            let _ = time::timeout(Duration::from_secs(2), conn.recv()).await;
+                },
+            }
+            .await;
+            let _ = ServiceConnectionSend {
+                connection: &conn,
+                message: &ClientMessage::ListProcesses,
+            }
+            .await;
+            let _ = time::timeout(Duration::from_secs(2), ServiceConnectionRecv(&conn)).await;
             Ok(pid)
         })
     }

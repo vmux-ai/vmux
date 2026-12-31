@@ -181,7 +181,7 @@ impl TryFrom<(&Settings, Child, io::Result<Status>)> for ReadinessWait {
             }
             let _ = child.wait();
             let _ = EngineLocks::try_from((settings.directory.as_path(), Duration::from_secs(65)));
-        } else if let Err(error) = Reaper::start(child) {
+        } else if let Err(error) = <()>::try_from(Reaper(child)) {
             let _ = StopCommandSent::try_from((
                 SettingsPaths::from(settings).control_socket.as_path(),
                 "VM refused shutdown",

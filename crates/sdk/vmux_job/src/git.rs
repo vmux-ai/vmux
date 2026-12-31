@@ -27,12 +27,13 @@ pub const GIT_ISOLATED_ENV_VARS: &[&str] = &[
 
 pub struct GitEnv(pub Command);
 
-impl GitEnv {
-    pub fn scrub(command: &mut Command) {
+impl From<Command> for GitEnv {
+    fn from(mut command: Command) -> Self {
         for variable in GIT_ISOLATED_ENV_VARS {
             command.env_remove(variable);
         }
         command.env("GIT_TERMINAL_PROMPT", "0");
+        Self(command)
     }
 }
 
@@ -49,7 +50,7 @@ mod tests {
         for variable in GIT_ISOLATED_ENV_VARS {
             command.env(variable, "leaked");
         }
-        GitEnv::scrub(&mut command);
+        let command = GitEnv::from(command).0;
         let envs: BTreeMap<_, _> = command.get_envs().collect();
         for variable in GIT_ISOLATED_ENV_VARS {
             assert_eq!(
@@ -69,7 +70,7 @@ mod tests {
             for variable in GIT_ISOLATED_ENV_VARS {
                 command.env(variable, "leaked");
             }
-            GitEnv::scrub(&mut command);
+            let mut command = GitEnv::from(command).0;
             let output = command.output().unwrap();
             assert!(output.status.success());
             let text = String::from_utf8_lossy(&output.stdout);

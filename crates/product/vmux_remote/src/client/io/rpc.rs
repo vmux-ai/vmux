@@ -8,7 +8,7 @@ use rkyv::util::AlignedVec;
 use tokio::time;
 use vmux_api::protocol::{SharedFailure, SharedMessage, SharedResponse};
 use vmux_api::session::{ClientOpId, CreatedChatReceipt, RemoteMediaEntry, SessionId};
-use vmux_transport::framing::{Frame, FrameBody, FrameStream};
+use vmux_transport::framing::{Frame, FrameBody, FrameStream, FrameStreamAccept, FrameStreamOpen};
 use vmux_transport::quic::MessageType;
 use vmux_ui::i18n::translate;
 
@@ -62,17 +62,25 @@ impl From<QuicRpc> for RpcRequestFn {
                         .map_err(|error| QuicError::Transport(error.to_string()))?;
                     let body = rkyv::to_bytes::<rancor::Error>(&message)
                         .map_err(|error| QuicError::Transport(error.to_string()))?;
-                    let frame = Frame::new(MessageType::CONTROL_REQUEST, body.to_vec());
-                    FrameStream::CONTROL
-                        .open(&mut send, &frame)
-                        .await
-                        .map_err(|error| QuicError::Transport(error.to_string()))?;
+                    let frame = Frame {
+                        message_type: MessageType::CONTROL_REQUEST,
+                        body: body.to_vec(),
+                    };
+                    FrameStreamOpen {
+                        stream: FrameStream::CONTROL,
+                        writer: &mut send,
+                        frame: &frame,
+                    }
+                    .await
+                    .map_err(|error| QuicError::Transport(error.to_string()))?;
                     send.finish()
                         .map_err(|error| QuicError::Transport(error.to_string()))?;
-                    let answer = FrameStream::CONTROL
-                        .accept(&mut recv)
-                        .await
-                        .map_err(|_| QuicError::from(&connection))?;
+                    let answer = FrameStreamAccept {
+                        stream: FrameStream::CONTROL,
+                        reader: &mut recv,
+                    }
+                    .await
+                    .map_err(|_| QuicError::from(&connection))?;
                     let FrameBody(body) =
                         FrameBody::try_from((&answer, MessageType::CONTROL_RESPONSE))
                             .map_err(|_| QuicError::from(&connection))?;

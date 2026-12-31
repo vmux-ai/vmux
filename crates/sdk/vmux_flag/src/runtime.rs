@@ -80,8 +80,8 @@ pub struct ProviderBundle {
     pub name: Name,
 }
 
-impl ProviderBundle {
-    pub fn new(environment: &str) -> Self {
+impl From<&str> for ProviderBundle {
+    fn from(environment: &str) -> Self {
         Self {
             provider: Provider,
             name: Name::new(environment.to_string()),

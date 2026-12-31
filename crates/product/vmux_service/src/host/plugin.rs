@@ -83,7 +83,7 @@ impl Default for Lifetime {
 impl Drop for Lifetime {
     fn drop(&mut self) {
         if let Some(child) = self.child.take() {
-            let _ = Reaper::start(child);
+            let _ = <()>::try_from(Reaper(child));
         }
     }
 }

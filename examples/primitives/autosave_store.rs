@@ -135,12 +135,12 @@ fn AutoSaveView() -> Element {
 fn seed_store(bootstrap: Res<StoreBootstrap>, mut commands: Commands) {
     commands.spawn((
         AutoSave::<NoteStore>::default(),
-        StorePath::new(bootstrap.path.clone()),
-        AutoSavePolicy::new(
-            Duration::from_millis(500),
-            Some(Duration::from_secs(2)),
-            BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
-        ),
+        StorePath(bootstrap.path.clone()),
+        AutoSavePolicy {
+            debounce: Duration::from_millis(500),
+            periodic: Some(Duration::from_secs(2)),
+            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+        },
     ));
     commands.spawn((Note, Title("Initial draft".into())));
 }
@@ -154,10 +154,12 @@ fn handle_write(
     lines.sort();
     let payload = lines.join("\n");
     let result = match std::fs::write(&request.path, payload) {
-        Ok(()) => StoreWriteResult::<NoteStore>::ok(request.entity, request.revision),
-        Err(error) => {
-            StoreWriteResult::<NoteStore>::err(request.entity, request.revision, error.to_string())
-        }
+        Ok(()) => StoreWriteResult::<NoteStore>::from((request.entity, request.revision, Ok(()))),
+        Err(error) => StoreWriteResult::<NoteStore>::from((
+            request.entity,
+            request.revision,
+            Err(error.to_string()),
+        )),
     };
     commands.trigger(result);
 }

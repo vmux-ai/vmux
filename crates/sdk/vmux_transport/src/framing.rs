@@ -258,20 +258,26 @@ impl<'a> TryFrom<(&'a Frame, MessageType)> for FrameBody<'a> {
     }
 }
 
-impl Frame {
-    pub fn new(message_type: MessageType, body: Vec<u8>) -> Self {
-        Self { message_type, body }
-    }
+impl<T: serde::Serialize> TryFrom<(MessageType, &T)> for Frame {
+    type Error = serde_json::Error;
 
-    pub fn json<T: serde::Serialize>(
-        message_type: MessageType,
-        value: &T,
-    ) -> Result<Self, serde_json::Error> {
-        Ok(Self::new(message_type, serde_json::to_vec(value)?))
+    fn try_from((message_type, value): (MessageType, &T)) -> Result<Self, Self::Error> {
+        Ok(Self {
+            message_type,
+            body: serde_json::to_vec(value)?,
+        })
     }
+}
 
-    pub fn read_json<T: DeserializeOwned>(&self, want: MessageType) -> Result<T, FrameError> {
-        serde_json::from_slice(FrameBody::try_from((self, want))?.0)
+#[derive(Debug)]
+pub struct JsonFrame<T>(pub T);
+
+impl<T: DeserializeOwned> TryFrom<(&Frame, MessageType)> for JsonFrame<T> {
+    type Error = FrameError;
+
+    fn try_from((frame, want): (&Frame, MessageType)) -> Result<Self, Self::Error> {
+        serde_json::from_slice(FrameBody::try_from((frame, want))?.0)
+            .map(Self)
             .map_err(|_| FrameError::Malformed)
     }
 }
@@ -365,19 +371,25 @@ impl<'a, Req: serde::Serialize + Sync, Resp: DeserializeOwned + Send + 'static> 
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let frame = Frame::json(self.request_type, self.request)?;
+            let frame = Frame::try_from((self.request_type, self.request))?;
             let (len, max) = (frame.body.len(), self.stream.codec.max_frame_bytes);
             if len > max {
                 return Err(RoundTripError::FrameTooLarge { len, max });
             }
             let (mut send, mut recv) = self.connection.open_bi().await?;
-            self.stream.open(&mut send, &frame).await?;
+            FrameStreamOpen {
+                stream: self.stream,
+                writer: &mut send,
+                frame: &frame,
+            }
+            .await?;
             send.finish()?;
-            Ok(self
-                .stream
-                .accept(&mut recv)
-                .await?
-                .read_json(self.response_type)?)
+            let response = FrameStreamAccept {
+                stream: self.stream,
+                reader: &mut recv,
+            }
+            .await?;
+            Ok(JsonFrame::try_from((&response, self.response_type))?.0)
         })
     }
 }
@@ -410,10 +422,113 @@ impl<'a, R: AsyncReadExt + Unpin + Send> IntoFuture for FrameStreamNext<'a, R> {
             }
             .await?
             .ok_or(FrameError::Truncated)?;
-            Ok(Some(Frame::new(
-                MessageType(u16::from_le_bytes(message_type)),
+            Ok(Some(Frame {
+                message_type: MessageType(u16::from_le_bytes(message_type)),
                 body,
-            )))
+            }))
+        })
+    }
+}
+
+pub struct FrameStreamOpen<'a, W> {
+    pub stream: FrameStream,
+    pub writer: &'a mut W,
+    pub frame: &'a Frame,
+}
+
+impl<'a, W: AsyncWriteExt + Unpin + Send> IntoFuture for FrameStreamOpen<'a, W> {
+    type Output = io::Result<()>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            FramePrefix::try_from((
+                FrameLimit(self.stream.codec.max_frame_bytes),
+                self.frame.body.len(),
+            ))?;
+            loop {
+                match self.writer.write(&[FRAME_VERSION]).await {
+                    Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "short write")),
+                    Ok(_) => break,
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            FrameStreamSend {
+                stream: self.stream,
+                writer: self.writer,
+                frame: self.frame,
+            }
+            .await
+        })
+    }
+}
+
+pub struct FrameStreamSend<'a, W> {
+    pub stream: FrameStream,
+    pub writer: &'a mut W,
+    pub frame: &'a Frame,
+}
+
+impl<'a, W: AsyncWriteExt + Unpin + Send> IntoFuture for FrameStreamSend<'a, W> {
+    type Output = io::Result<()>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            FramePrefix::try_from((
+                FrameLimit(self.stream.codec.max_frame_bytes),
+                self.frame.body.len(),
+            ))?;
+            let tag = self.frame.message_type.0.to_le_bytes();
+            let mut slice = tag.as_slice();
+            while !slice.is_empty() {
+                match self.writer.write(slice).await {
+                    Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "short write")),
+                    Ok(n) => slice = &slice[n..],
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            LengthPrefixedWrite {
+                codec: self.stream.codec,
+                writer: self.writer,
+                body: &self.frame.body,
+            }
+            .await
+        })
+    }
+}
+
+pub struct FrameStreamAccept<'a, R> {
+    pub stream: FrameStream,
+    pub reader: &'a mut R,
+}
+
+impl<'a, R: AsyncReadExt + Unpin + Send> IntoFuture for FrameStreamAccept<'a, R> {
+    type Output = Result<Frame, FrameError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let mut version = [0u8; 1];
+            loop {
+                match self.reader.read(&mut version).await {
+                    Ok(0) => return Err(FrameError::Truncated),
+                    Ok(_) => break,
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(FrameError::from(e)),
+                }
+            }
+            if version[0] != FRAME_VERSION {
+                return Err(FrameError::UnsupportedVersion(version[0]));
+            }
+            FrameStreamNext {
+                stream: self.stream,
+                reader: self.reader,
+            }
+            .await?
+            .ok_or(FrameError::Truncated)
         })
     }
 }
@@ -429,71 +544,6 @@ impl FrameStream {
             max_frame_bytes: RECEIVE_WINDOW as usize,
         },
     };
-
-    pub async fn open<W: AsyncWriteExt + Unpin + Send>(
-        self,
-        writer: &mut W,
-        frame: &Frame,
-    ) -> io::Result<()> {
-        FramePrefix::try_from((FrameLimit(self.codec.max_frame_bytes), frame.body.len()))?;
-        loop {
-            match writer.write(&[FRAME_VERSION]).await {
-                Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "short write")),
-                Ok(_) => break,
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        self.send(writer, frame).await
-    }
-
-    pub async fn send<W: AsyncWriteExt + Unpin + Send>(
-        self,
-        writer: &mut W,
-        frame: &Frame,
-    ) -> io::Result<()> {
-        FramePrefix::try_from((FrameLimit(self.codec.max_frame_bytes), frame.body.len()))?;
-        let tag = frame.message_type.0.to_le_bytes();
-        let mut slice = tag.as_slice();
-        while !slice.is_empty() {
-            match writer.write(slice).await {
-                Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "short write")),
-                Ok(n) => slice = &slice[n..],
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        LengthPrefixedWrite {
-            codec: self.codec,
-            writer,
-            body: &frame.body,
-        }
-        .await
-    }
-
-    pub async fn accept<R: AsyncReadExt + Unpin + Send>(
-        self,
-        reader: &mut R,
-    ) -> Result<Frame, FrameError> {
-        let mut version = [0u8; 1];
-        loop {
-            match reader.read(&mut version).await {
-                Ok(0) => return Err(FrameError::Truncated),
-                Ok(_) => break,
-                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(FrameError::from(e)),
-            }
-        }
-        if version[0] != FRAME_VERSION {
-            return Err(FrameError::UnsupportedVersion(version[0]));
-        }
-        FrameStreamNext {
-            stream: self,
-            reader,
-        }
-        .await?
-        .ok_or(FrameError::Truncated)
-    }
 }
 
 #[cfg(test)]

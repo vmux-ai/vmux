@@ -140,12 +140,14 @@ pub(crate) struct AcpMcpServers {
     cwd: Option<PathBuf>,
 }
 
-impl AcpMcpServers {
-    pub(crate) fn from_sources(
-        mcp_command: Option<String>,
-        mcp_args: Vec<String>,
-        managed_mcp_servers: Vec<ManagedMcpServer>,
-        cwd: PathBuf,
+impl From<(Option<String>, Vec<String>, Vec<ManagedMcpServer>, PathBuf)> for AcpMcpServers {
+    fn from(
+        (mcp_command, mcp_args, managed_mcp_servers, cwd): (
+            Option<String>,
+            Vec<String>,
+            Vec<ManagedMcpServer>,
+            PathBuf,
+        ),
     ) -> Self {
         let subcommand_index = mcp_args
             .iter()
@@ -184,8 +186,19 @@ impl AcpMcpServers {
             cwd: Some(cwd),
         }
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl AcpMcpServers {
+    pub(crate) fn from_sources(
+        mcp_command: Option<String>,
+        mcp_args: Vec<String>,
+        managed_mcp_servers: Vec<ManagedMcpServer>,
+        cwd: PathBuf,
+    ) -> Self {
+        Self::from((mcp_command, mcp_args, managed_mcp_servers, cwd))
+    }
+
     pub(crate) fn for_capabilities(&self, capabilities: &McpCapabilities) -> Vec<McpServer> {
         Vec::from(ResolvedMcpServers(self, capabilities))
     }

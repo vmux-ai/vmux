@@ -12,7 +12,10 @@ use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_flag::clock::ClockPlugin;
 use vmux_flag::flag::{Details, Reason, Source};
 use vmux_test::TempDir;
-use vmux_transport::service::{CheckedServiceConnect, RemoteDriverHandle, ServiceConnection};
+use vmux_transport::service::{
+    CheckedServiceConnect, RemoteDriverHandle, ServiceConnection, ServiceConnectionRecv,
+    ServiceConnectionSend,
+};
 use vmux_transport::service_peer::CodeRequirement;
 
 use super::*;
@@ -66,7 +69,7 @@ impl Fixture {
             app.world().get::<ObservationSource>(root).is_some(),
             "fixture must register a real remote runtime before connecting"
         );
-        let requirement = CodeRequirement::for_binary(&binary).unwrap();
+        let requirement = CodeRequirement::try_from(binary.as_path()).unwrap();
         let connection = CheckedServiceConnect {
             path: &socket,
             requirement: &requirement,
@@ -85,7 +88,8 @@ impl Fixture {
 
     async fn receive(&mut self) -> ServiceMessage {
         let connection = self.connection.clone();
-        let received = tokio::spawn(async move { connection.recv().await.unwrap().unwrap() });
+        let received =
+            tokio::spawn(async move { ServiceConnectionRecv(&connection).await.unwrap().unwrap() });
         let until = Instant::now() + Duration::from_secs(5);
         while !received.is_finished() {
             self.app.update();
@@ -99,10 +103,12 @@ impl Fixture {
     }
 
     async fn stop(mut self) {
-        self.connection
-            .send(&ClientMessage::Shutdown)
-            .await
-            .unwrap();
+        ServiceConnectionSend {
+            connection: &self.connection,
+            message: &ClientMessage::Shutdown,
+        }
+        .await
+        .unwrap();
         loop {
             if matches!(self.receive().await, ServiceMessage::ProcessList { .. }) {
                 break;
@@ -136,11 +142,12 @@ async fn an_observed_stop_waits_for_owned_io_and_preserves_unrelated_local_work(
         ))
         .id();
     fixture.app.update();
-    fixture
-        .connection
-        .send(&ClientMessage::SubscribeRemoteObservations)
-        .await
-        .unwrap();
+    ServiceConnectionSend {
+        connection: &fixture.connection,
+        message: &ClientMessage::SubscribeRemoteObservations,
+    }
+    .await
+    .unwrap();
     let ServiceMessage::RemoteObserved(stopping) = fixture.receive().await else {
         panic!("native stopping observation required")
     };
@@ -252,11 +259,12 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
         time::sleep(Duration::from_millis(1)).await;
     }
     fixture.app.update();
-    fixture
-        .connection
-        .send(&ClientMessage::SubscribeRemoteObservations)
-        .await
-        .unwrap();
+    ServiceConnectionSend {
+        connection: &fixture.connection,
+        message: &ClientMessage::SubscribeRemoteObservations,
+    }
+    .await
+    .unwrap();
     let ServiceMessage::RemoteObserved(observed) = fixture.receive().await else {
         panic!("native unentitled observation required")
     };

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fs;
+use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use bevy_asset::AssetPlugin;
@@ -52,12 +53,18 @@ impl WorkspaceRestoreFixture {
             WorkspaceStoredPlugin::<PaneId>::default(),
             WorkspaceStoredPlugin::<SessionId>::default(),
         ));
-        app.world_mut()
-            .spawn(WorkspaceRestoreValidator::unique::<SpaceId>("Space ID"));
-        app.world_mut()
-            .spawn(WorkspaceRestoreValidator::unique::<PaneId>("Pane ID"));
-        app.world_mut()
-            .spawn(WorkspaceRestoreValidator::unique::<SessionId>("Session ID"));
+        app.world_mut().spawn(WorkspaceRestoreValidator::from((
+            PhantomData::<SpaceId>,
+            "Space ID",
+        )));
+        app.world_mut().spawn(WorkspaceRestoreValidator::from((
+            PhantomData::<PaneId>,
+            "Pane ID",
+        )));
+        app.world_mut().spawn(WorkspaceRestoreValidator::from((
+            PhantomData::<SessionId>,
+            "Session ID",
+        )));
         app.update();
         let store = app
             .world_mut()

@@ -10,7 +10,7 @@ use tokio::time;
 use vmux_api::protocol::{AgentNewChat, SharedMessage, SharedResponse};
 use vmux_api::session::{ClientOpId, RemoteAgent, RemoteEvent, RemoteSession, SessionId};
 use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
-use vmux_transport::framing::{Frame, FrameStream};
+use vmux_transport::framing::{Frame, FrameStream, FrameStreamOpen};
 use vmux_transport::quic::MessageType;
 use vmux_ui::i18n::translate;
 
@@ -299,11 +299,17 @@ fn submit_open_stream(
                 let request = SharedMessage::AgentAttach { sid };
                 let body = rkyv::to_bytes::<rancor::Error>(&request)
                     .map_err(|error| QuicError::Transport(error.to_string()))?;
-                let frame = Frame::new(MessageType::SESSION_EVENTS, body.to_vec());
-                FrameStream::CONTROL
-                    .open(&mut send, &frame)
-                    .await
-                    .map_err(|error| QuicError::Transport(error.to_string()))?;
+                let frame = Frame {
+                    message_type: MessageType::SESSION_EVENTS,
+                    body: body.to_vec(),
+                };
+                FrameStreamOpen {
+                    stream: FrameStream::CONTROL,
+                    writer: &mut send,
+                    frame: &frame,
+                }
+                .await
+                .map_err(|error| QuicError::Transport(error.to_string()))?;
                 send.finish()
                     .map_err(|error| QuicError::Transport(error.to_string()))?;
                 Ok::<_, QuicError>(Subscription {

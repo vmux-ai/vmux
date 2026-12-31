@@ -127,10 +127,10 @@ fn submit_close_connection(
                 if let Some(dialled) = session.connection.lock().await.take() {
                     dialled
                         .connection
-                        .close(CloseCode::Normal.as_u32().into(), b"replaced");
+                        .close(u32::from(CloseCode::Normal).into(), b"replaced");
                     dialled
                         .control
-                        .close(CloseCode::Normal.as_u32().into(), b"replaced");
+                        .close(u32::from(CloseCode::Normal).into(), b"replaced");
                 }
             }
         }));
@@ -179,10 +179,10 @@ fn submit_reset_connection(
             {
                 dialled
                     .connection
-                    .close(CloseCode::Normal.as_u32().into(), b"suspended");
+                    .close(u32::from(CloseCode::Normal).into(), b"suspended");
                 dialled
                     .control
-                    .close(CloseCode::Normal.as_u32().into(), b"suspended");
+                    .close(u32::from(CloseCode::Normal).into(), b"suspended");
             }
         }));
         commands

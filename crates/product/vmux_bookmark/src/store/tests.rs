@@ -63,11 +63,11 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
         .world_mut()
         .spawn((
             AutoSave::<BookmarkStore>::default(),
-            StorePath::new(path.clone()),
-            AutoSavePolicy::immediate().with_retry(BackoffPolicy::exponential(
-                Duration::from_secs(60),
-                Duration::from_secs(60),
-            )),
+            StorePath(path.clone()),
+            AutoSavePolicy {
+                retry: BackoffPolicy::exponential(Duration::from_secs(60), Duration::from_secs(60)),
+                ..AutoSavePolicy::IMMEDIATE
+            },
         ))
         .id();
     app.world_mut().spawn((
@@ -610,8 +610,8 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         .world_mut()
         .spawn((
             AutoSave::<BookmarkStore>::default(),
-            StorePath::new(path.clone()),
-            AutoSavePolicy::immediate(),
+            StorePath(path.clone()),
+            AutoSavePolicy::IMMEDIATE,
             Loading,
         ))
         .id();
@@ -664,8 +664,8 @@ fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
         .world_mut()
         .spawn((
             AutoSave::<BookmarkStore>::default(),
-            StorePath::new(path.clone()),
-            AutoSavePolicy::immediate(),
+            StorePath(path.clone()),
+            AutoSavePolicy::IMMEDIATE,
             AutoSavePaused,
         ))
         .id();

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::Result;
 use crate::demo::storage::mcp::DemoMcp;
 
-use super::session::DemoSession;
+use super::session::{DemoSession, DemoSettleWait, DemoToolCall};
 use super::spec::{BookmarkSeed, ScenarioCatalog, ScreenshotSpec};
 use super::stage::StagePaneLookup;
 
@@ -212,7 +212,7 @@ impl TryFrom<DemoSessionConnector<'_>> for DemoSession {
             )) {
                 Ok(DemoMcp(wire)) => {
                     let mut session = Self::from(wire);
-                    if let Some(snap) = session.wait_settled(4.0)
+                    if let Some(snap) = Option::<Value>::from(DemoSettleWait(&mut session, 4.0))
                         && snap
                             .pointer("/focused/stack")
                             .and_then(Value::as_str)
@@ -250,7 +250,9 @@ impl From<SplitLayoutStager<'_>> for bool {
             direction,
             weights,
         } = stager;
-        let Ok((false, txt)) = session.call("read_layout", json!({})) else {
+        let Ok((false, txt)) =
+            <(bool, String)>::try_from(DemoToolCall(session, "read_layout", json!({})))
+        else {
             return false;
         };
         let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
@@ -287,23 +289,26 @@ impl From<SplitLayoutStager<'_>> for bool {
             vec![1.0, 1.0]
         };
         tabs[idx]["root"] = json!({ "kind": "split", "direction": split_dir, "flex_weights": flex_weights, "children": [anchor, rhs] });
-        let _ = session.call(
+        let _ = <(bool, String)>::try_from(DemoToolCall(
+            session,
             "update_layout",
             json!({ "tabs": tabs, "focused": snap["focused"] }),
-        );
+        ));
         if kind == "editor" {
             thread::sleep(Duration::from_millis(800));
-            if let Ok((false, next_txt)) = session.call("read_layout", json!({}))
+            if let Ok((false, next_txt)) =
+                <(bool, String)>::try_from(DemoToolCall(session, "read_layout", json!({})))
                 && let Ok(mut next_snap) = serde_json::from_str::<Value>(&next_txt)
                 && let Some(next_tabs) = next_snap.get_mut("tabs").and_then(Value::as_array_mut)
                 && let Some(tab) = next_tabs.get_mut(idx)
                 && let Some(root) = tab.get_mut("root")
             {
                 root["flex_weights"] = json!([0.96, 1.04]);
-                let _ = session.call(
+                let _ = <(bool, String)>::try_from(DemoToolCall(
+                    session,
                     "update_layout",
                     json!({ "tabs": next_tabs, "focused": next_snap["focused"] }),
-                );
+                ));
             }
         }
         true
@@ -323,11 +328,12 @@ impl From<ScreenshotBookmarkSeeder<'_>> for usize {
             folders,
             items,
         } = seeder;
+        let call = |s: &mut DemoSession, n, a| <(bool, String)>::try_from(DemoToolCall(s, n, a));
         let mut folder_ids = BTreeMap::<String, String>::new();
         let mut ordered_ids = Vec::new();
         for spec in folders {
             if !spec.contains('/') {
-                let _ = session.call("bookmark_folder_create", json!({ "name": spec }));
+                let _ = call(session, "bookmark_folder_create", json!({ "name": spec }));
             }
         }
         if !folders.is_empty() {
@@ -335,7 +341,7 @@ impl From<ScreenshotBookmarkSeeder<'_>> for usize {
                 thread::sleep(Duration::from_millis(350));
                 folder_ids.clear();
                 ordered_ids.clear();
-                if let Ok((false, txt)) = session.call("bookmark_list", json!({}))
+                if let Ok((false, txt)) = call(session, "bookmark_list", json!({}))
                     && let Ok(val) = serde_json::from_str::<Value>(&txt)
                     && let Some(roots) = val.get("roots").and_then(Value::as_array)
                 {
@@ -371,10 +377,8 @@ impl From<ScreenshotBookmarkSeeder<'_>> for usize {
                         if let Some((parent_path, child_name)) = spec.rsplit_once('/')
                             && let Some(parent_uuid) = folder_ids.get(parent_path).cloned()
                         {
-                            let _ = session.call(
-                                "bookmark_folder_create",
-                                json!({ "name": child_name, "parent": parent_uuid }),
-                            );
+                            let args = json!({ "name": child_name, "parent": parent_uuid });
+                            let _ = call(session, "bookmark_folder_create", args);
                             created_nested = true;
                         }
                     }
@@ -387,7 +391,8 @@ impl From<ScreenshotBookmarkSeeder<'_>> for usize {
         let mut fallback_idx = 0usize;
         for bm in items {
             if bm.pinned {
-                let _ = session.call("bookmark_pin", json!({ "url": bm.url, "title": bm.title }));
+                let args = json!({ "url": bm.url, "title": bm.title });
+                let _ = call(session, "bookmark_pin", args);
             } else {
                 let mut args = json!({ "url": bm.url, "title": bm.title });
                 let target_folder = bm
@@ -406,7 +411,7 @@ impl From<ScreenshotBookmarkSeeder<'_>> for usize {
                 if let Some(fid) = target_folder {
                     args["folder"] = json!(fid);
                 }
-                let _ = session.call("bookmark_add", args);
+                let _ = call(session, "bookmark_add", args);
             }
         }
         items.len()

@@ -20,7 +20,7 @@ impl TryFrom<&Path> for TrustedDesktop {
 
     fn try_from(path: &Path) -> io::Result<Self> {
         Ok(Self {
-            requirement: Some(CodeRequirement::for_binary(path)?),
+            requirement: Some(CodeRequirement::try_from(path)?),
             uid: EffectiveUid::from(()).0,
         })
     }
@@ -48,7 +48,7 @@ impl Default for TrustedDesktop {
             return policy;
         };
         let desktop = BundleExecutable::from(application).0;
-        if let Ok(requirement) = CodeRequirement::for_binary(&desktop) {
+        if let Ok(requirement) = CodeRequirement::try_from(desktop.as_path()) {
             policy.requirement = Some(requirement);
         }
         policy

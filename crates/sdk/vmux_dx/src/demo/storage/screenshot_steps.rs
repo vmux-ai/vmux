@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::publish::DemoEnvConfig;
 use super::runner::ConfigSeeder;
@@ -14,7 +14,9 @@ use crate::demo::run::batch::SplitLayoutStager;
 use crate::demo::run::browser_actions::DemoBrowserActions;
 use crate::demo::run::qa::{DemoExpectVerifier, PngDiffReport};
 use crate::demo::run::quality::{PngSurface, SegmentKind};
-use crate::demo::run::session::{DemoPageActions, DemoSession, SinglePaneNav};
+use crate::demo::run::session::{
+    CheckedDemoToolCall, DemoPageActions, DemoSession, DemoSettleWait, SinglePaneNav,
+};
 use crate::demo::run::spec::{ScenarioCatalog, ScreenshotSpec, StepSpec};
 use crate::demo::run::stage::ResolvedDemoPath;
 use crate::demo::run::steps::DemoTerminalRunner;
@@ -117,13 +119,21 @@ impl TryFrom<ScreenshotFrameSink<'_>> for () {
         match sink {
             ScreenshotFrameSink::CommandBar { session, mode } => {
                 if mode == "edit" {
-                    session.call_checked("command_bar_edit_page", json!({}))?;
+                    String::try_from(CheckedDemoToolCall(
+                        session,
+                        "command_bar_edit_page",
+                        json!({}),
+                    ))?;
                 } else {
                     let normalized = match mode {
                         "commands" | "path" => mode,
                         _ => "default",
                     };
-                    session.call_checked("open_command_bar", json!({ "mode": normalized }))?;
+                    String::try_from(CheckedDemoToolCall(
+                        session,
+                        "open_command_bar",
+                        json!({ "mode": normalized }),
+                    ))?;
                 }
                 thread::sleep(Duration::from_millis(600));
                 Ok(())
@@ -198,13 +208,13 @@ impl TryFrom<ScreenshotStepRunner<'_>> for () {
         };
         match step.action.as_str() {
             "verify_state" => {
-                let _ = session.wait_settled(10.0);
+                let _ = Option::<Value>::from(DemoSettleWait(session, 10.0));
                 thread::sleep(hold);
             }
             "navigate" => {
                 let url = step.url.as_deref().ok_or("navigate step requires url")?;
                 Self::try_from(SinglePaneNav { session, url })?;
-                let _ = session.wait_settled(12.0);
+                let _ = Option::<Value>::from(DemoSettleWait(session, 12.0));
                 if let Some(cmd) = step.terminal_command.as_deref() {
                     let resolved_cmd = resolve(cmd);
                     Self::try_from(DemoTerminalRunner {
@@ -227,7 +237,7 @@ impl TryFrom<ScreenshotStepRunner<'_>> for () {
                     direction: step.direction.as_deref(),
                     weights: &step.weights,
                 });
-                let _ = session.wait_settled(10.0);
+                let _ = Option::<Value>::from(DemoSettleWait(session, 10.0));
                 if let Some(cmd) = step.terminal_command.as_deref() {
                     let resolved_cmd = resolve(cmd);
                     Self::try_from(DemoTerminalRunner {

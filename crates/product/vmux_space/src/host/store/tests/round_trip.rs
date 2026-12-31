@@ -17,7 +17,7 @@ use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PaneStep, SplitAxis};
 use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
 use vmux_ecs::{CreatedAt, LastVisitedAt};
-use vmux_store::LoadWorldSnapshot;
+use vmux_store::{LoadWorldSnapshot, Schema};
 use vmux_test::{TempDir, TestCorePlugins};
 
 use super::super::commit::SnapshotCaptured;

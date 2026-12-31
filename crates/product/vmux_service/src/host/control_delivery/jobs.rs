@@ -17,7 +17,9 @@ use vmux_job::{
     JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_transport::SingleWorkerRuntime;
-use vmux_transport::service::{CheckedServiceConnect, ServiceConnection};
+use vmux_transport::service::{
+    CheckedServiceConnect, ServiceConnection, ServiceConnectionRecv, ServiceConnectionSend,
+};
 use vmux_transport::service_peer::CodeRequirement;
 
 pub(super) struct ControlDeliveryJobsPlugin;
@@ -168,10 +170,12 @@ fn submit_hello(
                 let message = ClientMessage::ControlHello(Box::new(job.request));
                 let response = job.connection.runtime.block_on(async {
                     time::timeout(job.timeout, async {
-                        job.connection.service.send(&message).await?;
-                        job.connection
-                            .service
-                            .recv()
+                        ServiceConnectionSend {
+                            connection: &job.connection.service,
+                            message: &message,
+                        }
+                        .await?;
+                        ServiceConnectionRecv(&job.connection.service)
                             .await?
                             .ok_or_else(|| io::Error::other("Control service disconnected"))
                     })
@@ -221,10 +225,12 @@ fn submit_offer(
                 let message = ClientMessage::CredentialOffer(Box::new(job.request));
                 let response = job.connection.runtime.block_on(async {
                     time::timeout(job.timeout, async {
-                        job.connection.service.send(&message).await?;
-                        job.connection
-                            .service
-                            .recv()
+                        ServiceConnectionSend {
+                            connection: &job.connection.service,
+                            message: &message,
+                        }
+                        .await?;
+                        ServiceConnectionRecv(&job.connection.service)
                             .await?
                             .ok_or_else(|| io::Error::other("Control service disconnected"))
                     })
@@ -274,10 +280,12 @@ fn submit_withdraw(
                 let message = ClientMessage::CredentialWithdraw(Box::new(job.request));
                 let response = job.connection.runtime.block_on(async {
                     time::timeout(job.timeout, async {
-                        job.connection.service.send(&message).await?;
-                        job.connection
-                            .service
-                            .recv()
+                        ServiceConnectionSend {
+                            connection: &job.connection.service,
+                            message: &message,
+                        }
+                        .await?;
+                        ServiceConnectionRecv(&job.connection.service)
                             .await?
                             .ok_or_else(|| io::Error::other("Control service disconnected"))
                     })

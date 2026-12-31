@@ -162,12 +162,21 @@ pub struct AgentBroker {
     browsers: BrowserClients,
 }
 
-impl AgentBroker {
-    pub fn new(
-        outbound: broadcast::Sender<ServiceMessage>,
-        commands: AgentCommandResponses,
-        queries: AgentQueryResponses,
-        tools: AgentToolResponses,
+impl
+    From<(
+        broadcast::Sender<ServiceMessage>,
+        AgentCommandResponses,
+        AgentQueryResponses,
+        AgentToolResponses,
+    )> for AgentBroker
+{
+    fn from(
+        (outbound, commands, queries, tools): (
+            broadcast::Sender<ServiceMessage>,
+            AgentCommandResponses,
+            AgentQueryResponses,
+            AgentToolResponses,
+        ),
     ) -> Self {
         Self {
             outbound,
@@ -177,21 +186,31 @@ impl AgentBroker {
             browsers: BrowserClients::default(),
         }
     }
+}
 
-    pub async fn query(
-        &self,
-        request_id: AgentRequestId,
-        query: AgentRequest,
-    ) -> Result<ServiceMessage, String> {
+pub(super) struct DispatchQuery {
+    pub(super) broker: AgentBroker,
+    pub(super) request_id: AgentRequestId,
+    pub(super) query: AgentRequest,
+}
+
+impl IntoFuture for DispatchQuery {
+    type Output = Result<ServiceMessage, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
         BroadcastRequest {
-            pending: self.queries.clone(),
-            outbound: self.outbound.clone(),
-            id: request_id,
+            pending: self.broker.queries,
+            outbound: self.broker.outbound,
+            id: self.request_id,
             timeout: AGENT_QUERY_TIMEOUT,
-            message: ServiceMessage::AgentQuery { request_id, query },
+            message: ServiceMessage::AgentQuery {
+                request_id: self.request_id,
+                query: self.query,
+            },
             timed_out: "agent query timed out",
         }
-        .await
+        .into_future()
     }
 }
 
@@ -417,12 +436,12 @@ mod tests {
     impl AgentBroker {
         fn start() -> Self {
             let (outbound, _) = broadcast::channel(16);
-            Self::new(
+            Self::from((
                 outbound,
                 Default::default(),
                 Default::default(),
                 Default::default(),
-            )
+            ))
         }
     }
 

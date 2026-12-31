@@ -48,16 +48,17 @@ fn handle_write(
     }
     if log.fail_remaining > 0 {
         log.fail_remaining -= 1;
-        commands.trigger(StoreWriteResult::<EntryStore>::err(
+        commands.trigger(StoreWriteResult::<EntryStore>::from((
             request.entity,
             request.revision,
-            "simulated disk error",
-        ));
+            Err("simulated disk error".into()),
+        )));
     } else {
-        commands.trigger(StoreWriteResult::<EntryStore>::ok(
+        commands.trigger(StoreWriteResult::<EntryStore>::from((
             request.entity,
             request.revision,
-        ));
+            Ok(()),
+        )));
     }
 }
 
@@ -82,12 +83,12 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
         .world_mut()
         .spawn((
             AutoSave::<EntryStore>::default(),
-            StorePath::new("/tmp/consumer-entries.ron"),
-            AutoSavePolicy::new(
-                Duration::from_millis(500),
-                Some(Duration::from_secs(2)),
-                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
-            ),
+            StorePath::from("/tmp/consumer-entries.ron"),
+            AutoSavePolicy {
+                debounce: Duration::from_millis(500),
+                periodic: Some(Duration::from_secs(2)),
+                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+            },
         ))
         .id();
 
@@ -119,7 +120,11 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
 
     app.world_mut()
-        .trigger(StoreWriteResult::<EntryStore>::ok(store, first_rev + 10));
+        .trigger(StoreWriteResult::<EntryStore>::from((
+            store,
+            first_rev + 10,
+            Ok(()),
+        )));
     app.update();
     assert_eq!(
         app.world().get::<State>(store).unwrap().saving,
@@ -127,7 +132,11 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     );
 
     app.world_mut()
-        .trigger(StoreWriteResult::<EntryStore>::ok(store, first_rev));
+        .trigger(StoreWriteResult::<EntryStore>::from((
+            store,
+            first_rev,
+            Ok(()),
+        )));
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert_eq!(
@@ -141,7 +150,11 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     let second_rev = app.world().resource::<WriteLog>().requests[1].2;
     assert!(second_rev > first_rev);
     app.world_mut()
-        .trigger(StoreWriteResult::<EntryStore>::ok(store, second_rev));
+        .trigger(StoreWriteResult::<EntryStore>::from((
+            store,
+            second_rev,
+            Ok(()),
+        )));
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_none());
 
@@ -179,12 +192,12 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
         .world_mut()
         .spawn((
             AutoSave::<EntryStore>::default(),
-            StorePath::new("/tmp/consumer-retry.ron"),
-            AutoSavePolicy::new(
-                Duration::from_millis(100),
-                None,
-                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
-            ),
+            StorePath::from("/tmp/consumer-retry.ron"),
+            AutoSavePolicy {
+                debounce: Duration::from_millis(100),
+                periodic: None,
+                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+            },
         ))
         .id();
 
@@ -242,9 +255,8 @@ fn handle_standalone_write(
         request.revision,
         request.flush,
     ));
-    commands.trigger(vmux_app::store::StoreWriteResult::<StandaloneStore>::ok(
-        request.entity,
-        request.revision,
+    commands.trigger(vmux_app::store::StoreWriteResult::<StandaloneStore>::from(
+        (request.entity, request.revision, Ok(())),
     ));
 }
 
@@ -264,8 +276,8 @@ fn standalone_vmux_store_macro_and_autosave_work_without_vmux_ecs_store() {
         .world_mut()
         .spawn((
             vmux_app::store::AutoSave::<StandaloneStore>::default(),
-            vmux_app::store::StorePath::new("/tmp/standalone.ron"),
-            vmux_app::store::AutoSavePolicy::immediate(),
+            vmux_app::store::StorePath::from("/tmp/standalone.ron"),
+            vmux_app::store::AutoSavePolicy::IMMEDIATE,
         ))
         .id();
 

@@ -74,8 +74,10 @@ impl Error for ProcessError {}
 
 pub struct Reaper(pub Child);
 
-impl Reaper {
-    pub fn start(mut child: Child) -> io::Result<()> {
+impl TryFrom<Reaper> for () {
+    type Error = io::Error;
+
+    fn try_from(Reaper(mut child): Reaper) -> io::Result<Self> {
         IoTaskPool::get_or_init(TaskPool::new)
             .spawn(async move {
                 let _ = child.wait();

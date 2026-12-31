@@ -11,7 +11,9 @@ use vmux_api::protocol::{
     ServiceMessage,
 };
 
-use crate::service::ServiceConnection;
+use crate::service::{
+    ServiceConnect, ServiceConnection, ServiceConnectionRecv, ServiceConnectionSend,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServiceRpcError {
@@ -68,7 +70,7 @@ impl<'a> IntoFuture for ServiceRpcCommand<'a> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             time::timeout(self.rpc.timeout, async {
-                let conn = ServiceConnection::connect(&self.rpc.socket)
+                let conn = ServiceConnect(&self.rpc.socket)
                     .await
                     .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
                 ServiceRpcConnectionCommand {
@@ -97,7 +99,7 @@ impl<'a> IntoFuture for ServiceRpcQuery<'a> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             time::timeout(self.rpc.timeout, async {
-                let conn = ServiceConnection::connect(&self.rpc.socket)
+                let conn = ServiceConnect(&self.rpc.socket)
                     .await
                     .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
                 ServiceRpcConnectionQuery {
@@ -133,14 +135,14 @@ impl<'a> IntoFuture for ServiceRpcConnectionCommand<'a> {
                 request: self.request,
             };
             time::timeout(self.timeout, async {
-                self.connection
-                    .send(&msg)
-                    .await
-                    .map_err(|e| ServiceRpcError::SendCommand(e.to_string()))?;
+                ServiceConnectionSend {
+                    connection: self.connection,
+                    message: &msg,
+                }
+                .await
+                .map_err(|e| ServiceRpcError::SendCommand(e.to_string()))?;
                 loop {
-                    let message = self
-                        .connection
-                        .recv()
+                    let message = ServiceConnectionRecv(self.connection)
                         .await
                         .map_err(|e| ServiceRpcError::RecvCommand(e.to_string()))?
                         .ok_or(ServiceRpcError::Disconnected)?;
@@ -180,14 +182,14 @@ impl<'a> IntoFuture for ServiceRpcConnectionQuery<'a> {
                 query: self.query,
             };
             time::timeout(self.timeout, async {
-                self.connection
-                    .send(&msg)
-                    .await
-                    .map_err(|e| ServiceRpcError::SendQuery(e.to_string()))?;
+                ServiceConnectionSend {
+                    connection: self.connection,
+                    message: &msg,
+                }
+                .await
+                .map_err(|e| ServiceRpcError::SendQuery(e.to_string()))?;
                 loop {
-                    let message = self
-                        .connection
-                        .recv()
+                    let message = ServiceConnectionRecv(self.connection)
                         .await
                         .map_err(|e| ServiceRpcError::RecvQuery(e.to_string()))?
                         .ok_or(ServiceRpcError::Disconnected)?;

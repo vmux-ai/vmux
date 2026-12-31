@@ -66,7 +66,7 @@ fn select(
             pct: None,
             message: vmux_i18n::translate("agent-preparing"),
         });
-        match request.agent.distribution.preferred_runtime() {
+        match Runtime::from(&request.agent.distribution) {
             Runtime::None => {
                 entity.insert(Binary);
             }

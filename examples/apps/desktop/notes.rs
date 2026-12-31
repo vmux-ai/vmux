@@ -98,12 +98,12 @@ fn seed_notes(mut bootstrap: ResMut<NotesBootstrap>, mut commands: Commands) {
     }
     commands.spawn((
         AutoSave::<NotesStore>::default(),
-        AutoSavePolicy::new(
-            Duration::from_millis(500),
-            Some(Duration::from_secs(2)),
-            BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
-        ),
-        StorePath::new(bootstrap.store_path.clone()),
+        AutoSavePolicy {
+            debounce: Duration::from_millis(500),
+            periodic: Some(Duration::from_secs(2)),
+            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+        },
+        StorePath(bootstrap.store_path.clone()),
     ));
 }
 
@@ -131,15 +131,21 @@ fn write_notes(
     let result = if let Some(parent) = request.path.parent()
         && let Err(error) = std::fs::create_dir_all(parent)
     {
-        StoreWriteResult::<NotesStore>::err(request.entity, request.revision, error.to_string())
+        StoreWriteResult::<NotesStore>::from((
+            request.entity,
+            request.revision,
+            Err(error.to_string()),
+        ))
     } else {
         match std::fs::write(&request.path, payload) {
-            Ok(()) => StoreWriteResult::<NotesStore>::ok(request.entity, request.revision),
-            Err(error) => StoreWriteResult::<NotesStore>::err(
+            Ok(()) => {
+                StoreWriteResult::<NotesStore>::from((request.entity, request.revision, Ok(())))
+            }
+            Err(error) => StoreWriteResult::<NotesStore>::from((
                 request.entity,
                 request.revision,
-                error.to_string(),
-            ),
+                Err(error.to_string()),
+            )),
         }
     };
     commands.trigger(result);

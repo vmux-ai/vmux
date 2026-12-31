@@ -78,7 +78,7 @@ impl TryFrom<(PathBuf, &Path)> for ControlDeliveryTarget {
     fn try_from((socket, binary): (PathBuf, &Path)) -> Result<Self, String> {
         Ok(Self {
             socket,
-            requirement: CodeRequirement::for_binary(binary).map_err(|error| error.to_string())?,
+            requirement: CodeRequirement::try_from(binary).map_err(|error| error.to_string())?,
             uid: EffectiveUid::from(()).0,
         })
     }

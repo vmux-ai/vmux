@@ -234,9 +234,8 @@ impl TryFrom<GitRepository> for String {
     type Error = String;
 
     fn try_from(repo: GitRepository) -> Result<Self, String> {
-        let mut command = Command::new("git");
+        let mut command = GitEnv::from(Command::new("git")).0;
         command.current_dir(&repo.root);
-        GitEnv::scrub(&mut command);
         if let Ok(cli) = GitHubCli::try_from(()) {
             let executable = cli.executable.to_string_lossy();
             let quoted = format!("'{}'", executable.replace('\'', "'\\''"));

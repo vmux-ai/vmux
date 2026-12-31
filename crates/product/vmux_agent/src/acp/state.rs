@@ -34,11 +34,11 @@ pub(crate) struct AcpSelectionSnapshot {
     pub(crate) configs: Vec<AcpSessionConfig>,
 }
 
-pub(crate) struct AcpWake(mpsc::UnboundedSender<()>);
+pub(crate) struct AcpWake(pub(crate) mpsc::UnboundedSender<()>);
 
-impl AcpWake {
-    pub(crate) fn waker(wake: mpsc::UnboundedSender<()>) -> Waker {
-        Waker::from(Arc::new(Self(wake)))
+impl From<AcpWake> for Waker {
+    fn from(wake: AcpWake) -> Self {
+        Self::from(Arc::new(wake))
     }
 }
 
@@ -115,15 +115,19 @@ fn project_config(
     };
     match event {
         AcpProjectionEvent::ConfigState(input) => {
-            let next = AcpSessionConfigs::from_acp(&input.config_options, input.modes.as_ref());
+            let next =
+                AcpSessionConfigs::from((input.config_options.as_slice(), input.modes.as_ref()));
             if *configs == next {
                 return;
             }
             *configs = next;
-            shared.0.emit(ServiceMessage::AcpSessionConfigState {
-                sid: sid.0.clone(),
-                configs: configs.0.clone(),
-            });
+            let _ = shared
+                .0
+                .stream_tx
+                .send(ServiceMessage::AcpSessionConfigState {
+                    sid: sid.0.clone(),
+                    configs: configs.0.clone(),
+                });
         }
         AcpProjectionEvent::SelectedConfig(input) => {
             let mut changed = false;
@@ -133,7 +137,7 @@ fn project_config(
                     .iter()
                     .find(|config| config.config_id.is_none())
                     .cloned();
-                let mut next = AcpSessionConfigs::from_acp(&input.config_options, None);
+                let mut next = AcpSessionConfigs::from((input.config_options.as_slice(), None));
                 if !next
                     .0
                     .iter()
@@ -163,10 +167,13 @@ fn project_config(
             if !changed {
                 return;
             }
-            shared.0.emit(ServiceMessage::AcpSessionConfigState {
-                sid: sid.0.clone(),
-                configs: configs.0.clone(),
-            });
+            let _ = shared
+                .0
+                .stream_tx
+                .send(ServiceMessage::AcpSessionConfigState {
+                    sid: sid.0.clone(),
+                    configs: configs.0.clone(),
+                });
         }
         AcpProjectionEvent::SelectionSnapshot(response) => {
             let _ = response.send(AcpSelectionSnapshot {
@@ -224,9 +231,10 @@ fn project_status(
     match event {
         AcpProjectionEvent::AgentInfo(name) => {
             agent_name.0 = Some(name.clone());
-            shared
+            let _ = shared
                 .0
-                .emit(ServiceMessage::Shared(SharedEvent::AcpAgentInfo {
+                .stream_tx
+                .send(ServiceMessage::Shared(SharedEvent::AcpAgentInfo {
                     sid: sid.0.clone(),
                     name,
                 }));
@@ -240,12 +248,12 @@ fn project_status(
                 approval.1.clear();
             }
             run_state.0 = status.clone();
-            shared
-                .0
-                .emit(ServiceMessage::Shared(SharedEvent::AgentRunStatusChanged {
+            let _ = shared.0.stream_tx.send(ServiceMessage::Shared(
+                SharedEvent::AgentRunStatusChanged {
                     sid: sid.0.clone(),
                     status,
-                }));
+                },
+            ));
         }
         _ => {}
     }
@@ -273,14 +281,14 @@ fn project_approval(
         AcpProjectionEvent::ApprovalRequested(next) => {
             if approval.0.is_none() {
                 approval.0 = Some(next.clone());
-                shared
-                    .0
-                    .emit(ServiceMessage::Shared(SharedEvent::AgentAwaitingApproval {
+                let _ = shared.0.stream_tx.send(ServiceMessage::Shared(
+                    SharedEvent::AgentAwaitingApproval {
                         sid: sid.0.clone(),
                         call_id: next.call_id,
                         name: next.name,
                         args: next.args,
-                    }));
+                    },
+                ));
             } else {
                 approval.1.push_back(next);
             }
@@ -292,30 +300,30 @@ fn project_approval(
                 .is_some_and(|pending| pending.call_id == call_id)
             {
                 approval.0 = approval.1.pop_front();
-                shared
-                    .0
-                    .emit(ServiceMessage::Shared(SharedEvent::AgentApprovalResolved {
+                let _ = shared.0.stream_tx.send(ServiceMessage::Shared(
+                    SharedEvent::AgentApprovalResolved {
                         sid: sid.0.clone(),
                         call_id,
-                    }));
+                    },
+                ));
                 if let Some(next) = approval.0.clone() {
-                    shared
-                        .0
-                        .emit(ServiceMessage::Shared(SharedEvent::AgentAwaitingApproval {
+                    let _ = shared.0.stream_tx.send(ServiceMessage::Shared(
+                        SharedEvent::AgentAwaitingApproval {
                             sid: sid.0.clone(),
                             call_id: next.call_id,
                             name: next.name,
                             args: next.args,
-                        }));
+                        },
+                    ));
                 }
             } else if let Some(pos) = approval.1.iter().position(|item| item.call_id == call_id) {
                 approval.1.remove(pos);
-                shared
-                    .0
-                    .emit(ServiceMessage::Shared(SharedEvent::AgentApprovalResolved {
+                let _ = shared.0.stream_tx.send(ServiceMessage::Shared(
+                    SharedEvent::AgentApprovalResolved {
                         sid: sid.0.clone(),
                         call_id,
-                    }));
+                    },
+                ));
             }
         }
         _ => {}

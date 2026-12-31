@@ -90,7 +90,7 @@ fn configure_endpoints(
         tracing::error!("static public flag administration endpoint rejected");
         return;
     };
-    let Ok(snapshot) = Endpoint::new("https://api.vmux.ai/v1/flags/snapshot") else {
+    let Ok(snapshot) = Endpoint::try_from("https://api.vmux.ai/v1/flags/snapshot") else {
         tracing::error!("static public flag snapshot endpoint rejected");
         return;
     };
@@ -107,7 +107,7 @@ fn configure_endpoints(
         }
         None => {
             commands.spawn((
-                vmux_flag::ProviderBundle::new("production"),
+                vmux_flag::ProviderBundle::from("production"),
                 public,
                 snapshot,
             ));
@@ -138,7 +138,7 @@ fn configure_endpoints(
         }
     };
     let snapshot_url = format!("{}/v1/flags/snapshot", url.trim_end_matches('/'));
-    let snapshot = match Endpoint::new(&snapshot_url) {
+    let snapshot = match Endpoint::try_from(snapshot_url.as_str()) {
         Ok(endpoint) => endpoint,
         Err(_) => {
             tracing::warn!("local flag snapshot endpoint rejected");
@@ -157,7 +157,7 @@ fn configure_endpoints(
         return;
     }
     commands.spawn((
-        vmux_flag::ProviderBundle::new(&environment),
+        vmux_flag::ProviderBundle::from(environment.as_str()),
         endpoint,
         snapshot,
     ));

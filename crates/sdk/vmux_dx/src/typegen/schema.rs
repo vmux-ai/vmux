@@ -45,20 +45,6 @@ pub struct SourceBatch {
     pub units: Vec<SourceUnit>,
 }
 
-impl SourceBatch {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn with_source(mut self, name: impl Into<String>, source: impl Into<String>) -> Self {
-        self.units.push(SourceUnit {
-            name: name.into(),
-            source: source.into(),
-        });
-        self
-    }
-}
-
 impl From<Vec<SourceUnit>> for SourceBatch {
     fn from(units: Vec<SourceUnit>) -> Self {
         Self { units }
@@ -70,12 +56,6 @@ pub struct ContractSchema {
     pub types: BTreeMap<String, ContractType>,
     pub ui_events: BTreeMap<String, UiEventEntry>,
     pub ui_states: BTreeMap<String, UiStateEntry>,
-}
-
-impl ContractSchema {
-    pub fn emit_typescript(&self) -> String {
-        TypeScriptModule::from(self).content
-    }
 }
 
 impl TryFrom<&str> for ContractSchema {

@@ -10,7 +10,7 @@ use bevy_app::TaskPoolPlugin;
 use bevy_asset::AssetPlugin;
 use bevy_ecs::reflect::AppTypeRegistry;
 use vmux_contract::store::{WorkspaceStored, WorkspaceStoredPlugin};
-use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot};
+use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot, Schema};
 
 struct Fixture {
     app: App,

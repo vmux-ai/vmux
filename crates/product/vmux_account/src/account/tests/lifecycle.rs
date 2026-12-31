@@ -222,14 +222,14 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
         .app
         .world_mut()
         .spawn((
-            vmux_flag::ProviderBundle::new("production"),
+            vmux_flag::ProviderBundle::from("production"),
             vmux_flag::ReleaseProvider,
         ))
         .id();
     fixture.app.world_mut().spawn((
         Name::new("Installation flags"),
         vmux_flag::InstallationScope,
-        Context::installation("device-a"),
+        Context::from("device-a"),
     ));
     fixture.app.world_mut().write_message(vmux_flag::Tick(1000));
     fixture.app.world_mut().write_message(vmux_flag::Receive {

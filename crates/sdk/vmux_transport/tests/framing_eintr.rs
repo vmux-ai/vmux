@@ -5,8 +5,9 @@ use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::runtime::Builder;
 use vmux_transport::framing::{
-    Frame, FrameError, FrameStream, FrameStreamNext, LengthPrefixed, LengthPrefixedRead,
-    LengthPrefixedReadInto, LengthPrefixedWrite,
+    Frame, FrameError, FrameStream, FrameStreamAccept, FrameStreamNext, FrameStreamOpen,
+    FrameStreamSend, LengthPrefixed, LengthPrefixedRead, LengthPrefixedReadInto,
+    LengthPrefixedWrite,
 };
 use vmux_transport::quic::{FRAME_VERSION, MessageType};
 
@@ -130,14 +131,40 @@ fn length_prefixed_and_frame_stream_retry_eintr_across_headers_bodies_and_writes
         assert_eq!(reuse, b"hello world");
 
         let stream = FrameStream::SETUP;
-        let first = Frame::new(MessageType(7), b"alpha".to_vec());
-        let second = Frame::new(MessageType(9), b"beta".to_vec());
+        let first = Frame {
+            message_type: MessageType(7),
+            body: b"alpha".to_vec(),
+        };
+        let second = Frame {
+            message_type: MessageType(9),
+            body: b"beta".to_vec(),
+        };
         let mut frame_writer = InterruptingWriter::new();
-        stream.open(&mut frame_writer, &first).await.unwrap();
-        stream.send(&mut frame_writer, &second).await.unwrap();
+        FrameStreamOpen {
+            stream,
+            writer: &mut frame_writer,
+            frame: &first,
+        }
+        .await
+        .unwrap();
+        FrameStreamSend {
+            stream,
+            writer: &mut frame_writer,
+            frame: &second,
+        }
+        .await
+        .unwrap();
 
         let mut frame_reader = InterruptingReader::new(frame_writer.data);
-        assert_eq!(stream.accept(&mut frame_reader).await.unwrap(), first);
+        assert_eq!(
+            FrameStreamAccept {
+                stream,
+                reader: &mut frame_reader,
+            }
+            .await
+            .unwrap(),
+            first
+        );
         assert_eq!(
             FrameStreamNext {
                 stream,
@@ -170,7 +197,11 @@ fn length_prefixed_and_frame_stream_retry_eintr_across_headers_bodies_and_writes
 
         let mut bad_stream = InterruptingReader::new(vec![FRAME_VERSION, 7]);
         assert!(matches!(
-            stream.accept(&mut bad_stream).await,
+            FrameStreamAccept {
+                stream,
+                reader: &mut bad_stream,
+            }
+            .await,
             Err(FrameError::Truncated)
         ));
     });

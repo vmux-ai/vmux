@@ -271,11 +271,11 @@ fn spawn(profiles: Query<vmux_profile::ActiveProfileQuery>, mut commands: Comman
     let mut store = commands.spawn((
         Name::new("Bookmark store"),
         AutoSave::<BookmarkStore>::default(),
-        StorePath::new(path),
-        AutoSavePolicy::immediate().with_retry(BackoffPolicy::exponential(
-            Duration::from_secs(60),
-            Duration::from_secs(60),
-        )),
+        StorePath(path),
+        AutoSavePolicy {
+            retry: BackoffPolicy::exponential(Duration::from_secs(60), Duration::from_secs(60)),
+            ..AutoSavePolicy::IMMEDIATE
+        },
     ));
     if SessionEnvironment::from(()).test {
         store.insert(AutoSavePaused);
@@ -434,10 +434,11 @@ fn write_snapshot(
         return;
     };
     if SessionEnvironment::from(()).test {
-        commands.trigger(StoreWriteResult::<BookmarkStore>::ok(
+        commands.trigger(StoreWriteResult::<BookmarkStore>::from((
             request.entity,
             request.revision,
-        ));
+            Ok(()),
+        )));
         return;
     }
     let save =
@@ -467,10 +468,10 @@ impl Command for WriteSnapshot {
         if let Err(error) = &result {
             error!(%error, "bookmark write failed; retrying with backoff");
         }
-        world.trigger(StoreWriteResult::<BookmarkStore>::new(
+        world.trigger(StoreWriteResult::<BookmarkStore>::from((
             self.store,
             self.revision,
             result,
-        ));
+        )));
     }
 }
