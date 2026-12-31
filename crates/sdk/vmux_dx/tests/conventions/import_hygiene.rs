@@ -4,10 +4,6 @@ use std::path::Path;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Block, File, Item, ItemExternCrate, ItemUse, Stmt, UseTree};
 
-use super::support::ratchet::{
-    assert_count_baseline_not_grown_vs_merge_base, evaluate_count_baseline_growth,
-    parse_sorted_counts, read_baseline_file,
-};
 use super::support::workspace_index;
 
 const DEEP_PATHS_BASELINE_REL_PATH: &str =
@@ -89,30 +85,23 @@ fn inline_paths_do_not_reference_prelude() {
 }
 
 #[test]
-fn deep_inline_qualified_paths_do_not_grow() {
-    let baseline = parse_sorted_counts(
-        &read_baseline_file(DEEP_PATHS_BASELINE_REL_PATH),
-        false,
-        validate_deep_path,
-    )
-    .expect("valid inline_qualified_paths.baseline");
+fn workspace_has_zero_deep_inline_qualified_paths() {
+    let baseline_path = workspace_index().root().join(DEEP_PATHS_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; deep inline qualified paths (`a::b::Item`, >= 2 named module segments) are permanently locked at 0 (VMX-1047)",
+        baseline_path.display()
+    );
     let current = collect_workspace_deep_inline_paths();
-    let violations = evaluate_deep_paths_ratchet(&current, &baseline);
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, paths)| format!("{rel}: {} ({})", paths.len(), paths.join(", ")))
+        .collect();
 
     assert!(
         violations.is_empty(),
-        "do not add deep inline qualified paths (`a::b::Item`, >= 2 named module segments) above {DEEP_PATHS_BASELINE_REL_PATH}; import the item or its immediate parent module at module top:\n{}",
+        "deep inline qualified paths (`a::b::Item`, >= 2 named module segments) are permanently locked at 0 (VMX-1047); import the item or its immediate parent module at module top:\n{}",
         violations.join("\n")
-    );
-}
-
-#[test]
-fn inline_qualified_paths_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_count_baseline_not_grown_vs_merge_base(
-        DEEP_PATHS_BASELINE_REL_PATH,
-        false,
-        true,
-        validate_deep_path,
     );
 }
 
@@ -217,50 +206,6 @@ fn deep_inline_qualified_path_detection_matches_named_module_segment_rule() {
             "super::a::b::Qux",
         ]
     );
-}
-
-#[test]
-fn deep_inline_qualified_paths_ratchet_rejects_growth_and_allows_shrink() {
-    let base = parse_deep_paths_baseline("crates/product/vmux_a/src/f.rs|2\nwebsite/src/g.rs|1\n")
-        .expect("valid baseline");
-    assert!(evaluate_deep_paths_ratchet(&base, &base).is_empty());
-
-    let grown = BTreeMap::from([
-        ("crates/product/vmux_a/src/f.rs".to_string(), 3),
-        ("crates/sdk/vmux_b/src/h.rs".to_string(), 1),
-        ("website/src/g.rs".to_string(), 1),
-    ]);
-    assert_eq!(evaluate_deep_paths_ratchet(&grown, &base).len(), 2);
-
-    let shrunk = BTreeMap::from([("crates/product/vmux_a/src/f.rs".to_string(), 1)]);
-    assert!(evaluate_deep_paths_ratchet(&shrunk, &base).is_empty());
-
-    let shrunk_base = parse_deep_paths_baseline("crates/product/vmux_a/src/f.rs|1\n").unwrap();
-    assert!(evaluate_deep_paths_ratchet(&shrunk, &shrunk_base).is_empty());
-    assert!(evaluate_deep_paths_baseline_growth(&shrunk_base, &base).is_empty());
-
-    let grown_base = parse_deep_paths_baseline(
-        "crates/product/vmux_a/src/f.rs|3\ncrates/sdk/vmux_b/src/h.rs|1\nwebsite/src/g.rs|1\n",
-    )
-    .unwrap();
-    assert_eq!(
-        evaluate_deep_paths_baseline_growth(&grown_base, &base).len(),
-        2
-    );
-
-    let promoted =
-        parse_deep_paths_baseline("crates/sdk/vmux_a/src/f.rs|2\nwebsite/src/g.rs|1\n").unwrap();
-    assert!(evaluate_deep_paths_baseline_growth(&promoted, &base).is_empty());
-
-    for invalid in [
-        "website/src/a.rs|1\ncrates/sdk/vmux_a/src/a.rs|1\n",
-        "crates/sdk/vmux_a/src/a.rs|1\ncrates/sdk/vmux_a/src/a.rs|1\n",
-        "crates/sdk/vmux_a/src/a.rs|0\n",
-        "scripts/a.rs|1\n",
-        "crates/sdk/vmux_a/src/a.rs\n",
-    ] {
-        assert!(parse_deep_paths_baseline(invalid).is_err(), "{invalid}");
-    }
 }
 
 fn audit_import_placement(path: &Path, items: &[Item], scope: &str, violations: &mut Vec<String>) {
@@ -457,18 +402,18 @@ fn references_prelude(path: &syn::Path) -> bool {
         .any(|segment| segment.ident == "prelude")
 }
 
-fn collect_workspace_deep_inline_paths() -> BTreeMap<String, usize> {
+fn collect_workspace_deep_inline_paths() -> BTreeMap<String, Vec<String>> {
     workspace_index().with_parsed_files(|workspace| {
-        let mut counts = BTreeMap::new();
+        let mut found = BTreeMap::new();
         for entry in workspace.walk_files() {
             if let Ok(file) = entry.parsed {
-                let count = collect_deep_inline_paths(file).len();
-                if count > 0 {
-                    counts.insert(entry.meta.rel_path.clone(), count);
+                let paths = collect_deep_inline_paths(file);
+                if !paths.is_empty() {
+                    found.insert(entry.meta.rel_path.clone(), paths);
                 }
             }
         }
-        counts
+        found
     })
 }
 
@@ -533,41 +478,4 @@ fn format_path(path: &syn::Path) -> String {
         .map(|segment| segment.ident.to_string())
         .collect::<Vec<_>>()
         .join("::")
-}
-
-fn evaluate_deep_paths_ratchet(
-    current: &BTreeMap<String, usize>,
-    baseline: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &actual) in current {
-        match baseline.get(rel).copied() {
-            None => violations.push(format!(
-                "{rel}: {actual} deep inline qualified path(s) (not in {DEEP_PATHS_BASELINE_REL_PATH})"
-            )),
-            Some(allowed) if actual > allowed => violations.push(format!(
-                "{rel}: deep inline qualified paths grew from {allowed} to {actual}"
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
-}
-
-fn evaluate_deep_paths_baseline_growth(
-    current: &BTreeMap<String, usize>,
-    base: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    evaluate_count_baseline_growth(current, base, true)
-}
-
-fn validate_deep_path(path: &str) -> Result<(), String> {
-    if !(path.starts_with("crates/") || path.starts_with("website/")) || !path.ends_with(".rs") {
-        return Err(format!("invalid baseline path `{path}`"));
-    }
-    Ok(())
-}
-
-fn parse_deep_paths_baseline(content: &str) -> Result<BTreeMap<String, usize>, String> {
-    parse_sorted_counts(content, false, validate_deep_path)
 }

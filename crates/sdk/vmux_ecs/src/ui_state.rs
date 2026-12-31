@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::mem;
 
 use crate::channel::wire::{
     UiEventPermissions, UiPermissionAllowed, UiState as UiStateContract, UiStateFrame,
@@ -10,6 +11,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::system::{Command, SystemParam};
 use rkyv::api::high::HighSerializer;
+use rkyv::rancor::Error;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 
@@ -106,9 +108,8 @@ impl UiStateRegistrar for StateAppRegistrar<'_> {
     where
         S: UiStateContract + serde::Serialize,
         S::Update: serde::Serialize,
-        UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
+        UiStateFrame<S, S::Update>:
+            for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, Error>>,
     {
         if !self.app.world().contains_resource::<UiStateCache<S>>() {
             self.app
@@ -419,7 +420,7 @@ fn cache_removed<S: UiStateContract>(
     let Some(key) = state.key.take() else {
         return;
     };
-    let pending = std::mem::take(&mut state.updates);
+    let pending = mem::take(&mut state.updates);
     let retained = if pending.is_empty() {
         state.retained.take()
     } else {

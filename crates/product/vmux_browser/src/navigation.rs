@@ -423,6 +423,7 @@ fn navigate(
 #[cfg(test)]
 mod visit_tests {
     use super::*;
+    use vmux_contract::layout::surface::Current;
     use vmux_ecs::channel::ChannelSender;
 
     struct Visits {
@@ -452,12 +453,10 @@ mod visit_tests {
                 .world_mut()
                 .spawn((Browser, PageMetadata::default(), ChildOf(stack)))
                 .id();
-            app.world_mut()
-                .entity_mut(stack)
-                .insert(vmux_contract::layout::surface::Current {
-                    surface: Some(page),
-                    metadata: PageMetadata::default(),
-                });
+            app.world_mut().entity_mut(stack).insert(Current {
+                surface: Some(page),
+                metadata: PageMetadata::default(),
+            });
             Self { app, stack, page }
         }
 
@@ -517,12 +516,14 @@ mod visit_tests {
             .world_mut()
             .spawn((Browser, ChildOf(visits.stack)))
             .id();
-        visits.app.world_mut().entity_mut(visits.stack).insert(
-            vmux_contract::layout::surface::Current {
+        visits
+            .app
+            .world_mut()
+            .entity_mut(visits.stack)
+            .insert(Current {
                 surface: Some(visits.page),
                 metadata: PageMetadata::default(),
-            },
-        );
+            });
         visits.navigate("https://a.example/", "A reopened");
         assert_eq!(visits.urls(), ["https://a.example/", "https://a.example/"]);
     }
@@ -530,6 +531,8 @@ mod visit_tests {
 
 #[cfg(test)]
 mod committed_navigation_tests {
+    use std::time::Instant;
+
     use super::*;
     use vmux_cef::core::prelude::{
         TransitionCore, TransitionQualifiers, WebviewCommittedNavigationEvent,
@@ -563,7 +566,7 @@ mod committed_navigation_tests {
         for webview in [infrastructure, visible] {
             sender
                 .send(WebviewCommittedNavigationEvent {
-                    at: std::time::Instant::now(),
+                    at: Instant::now(),
                     webview,
                     url: "https://example.com".into(),
                     is_main_frame: true,
@@ -582,6 +585,8 @@ mod committed_navigation_tests {
 
 #[cfg(test)]
 mod command_definition_tests {
+    use vmux_api::protocol::AgentCommandTool;
+
     use super::*;
 
     #[test]
@@ -606,9 +611,7 @@ mod command_definition_tests {
                         .iter()
                         .any(|alias| alias == "browser_open_history")
             })
-            .filter_map(|definition| {
-                vmux_api::protocol::AgentCommandTool::try_from(definition).ok()
-            })
+            .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
             .collect::<Vec<_>>();
         assert_eq!(
             tools

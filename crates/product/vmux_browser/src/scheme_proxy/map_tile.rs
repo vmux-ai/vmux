@@ -235,6 +235,8 @@ fn complete(mut in_flight: Populated<(Entity, &mut MapTileInFlight)>, mut comman
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
 
     #[test]
@@ -300,7 +302,7 @@ mod tests {
                 response = Some(received);
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         let response = response.unwrap();
         assert_eq!(response.status_code, 200);

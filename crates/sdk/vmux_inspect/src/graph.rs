@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::process;
 
 use bevy_app::{App, Last, Plugin, Update};
+use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use vmux_api::inspect::{
     AdapterRole, CompositionProfileView, PluginDescriptorRow, PluginGraphSnapshot, RuntimeTargetRow,
@@ -100,11 +103,11 @@ impl Command for GraphProbe {
 
     fn apply(self, world: &mut World) {
         let runtime_reqs: Vec<RuntimesRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<RuntimesRequest>>()
+            .resource_mut::<Messages<RuntimesRequest>>()
             .drain()
             .collect();
         let graph_reqs: Vec<GraphRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<GraphRequest>>()
+            .resource_mut::<Messages<GraphRequest>>()
             .drain()
             .collect();
         let active_watchers = self.0
@@ -160,7 +163,7 @@ impl Command for GraphProbe {
 struct ReadRuntimes;
 
 impl Command for ReadRuntimes {
-    type Out = Result<Vec<RuntimeTargetRow>, std::convert::Infallible>;
+    type Out = Result<Vec<RuntimeTargetRow>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut query = world.query::<&RuntimeIdentity>();
@@ -173,14 +176,14 @@ struct ReadGraph {
 }
 
 impl Command for ReadGraph {
-    type Out = Result<PluginGraphSnapshot, std::convert::Infallible>;
+    type Out = Result<PluginGraphSnapshot, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let runtime_id = self
             .runtimes
             .first()
             .map(|row| row.id.clone())
-            .unwrap_or_else(|| format!("desktop-{}", std::process::id()));
+            .unwrap_or_else(|| format!("desktop-{}", process::id()));
         let Ok(profile) = FindProfile.apply(world);
         let Ok(manifests) = CollectManifests.apply(world);
         let catalog = world
@@ -228,7 +231,7 @@ impl Command for ReadGraph {
 struct FindProfile;
 
 impl Command for FindProfile {
-    type Out = Result<CompositionProfileView, std::convert::Infallible>;
+    type Out = Result<CompositionProfileView, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let allow_mutate = crate::MUTATION_BUILD_ENABLED
@@ -265,7 +268,7 @@ impl Command for FindProfile {
 struct CollectManifests;
 
 impl Command for CollectManifests {
-    type Out = Result<Vec<(String, FeatureManifest)>, std::convert::Infallible>;
+    type Out = Result<Vec<(String, FeatureManifest)>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut manifests = Vec::new();

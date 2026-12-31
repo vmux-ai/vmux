@@ -20,11 +20,10 @@ fn record_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<Recorded>) {
         return;
     }
     trigger.event().receipt.mark_delivered();
-    let frame =
-        rkyv::from_bytes::<UiStateFrame<CounterUiState, CounterUiState>, rkyv::rancor::Error>(
-            trigger.event().payload.as_ref(),
-        )
-        .unwrap();
+    let frame = rkyv::from_bytes::<UiStateFrame<CounterUiState, CounterUiState>, RkyvError>(
+        trigger.event().payload.as_ref(),
+    )
+    .unwrap();
     recorded.frames.push(frame);
 }
 
@@ -206,10 +205,9 @@ fn record_toggle_emit(trigger: On<UiEmitEvent>, mut state: ResMut<ToggleDelivery
     state.attempts += 1;
     if state.accept {
         trigger.event().receipt.mark_delivered();
-        let frame = rkyv::from_bytes::<
-            UiStateFrame<CounterUiState, CounterUiState>,
-            rkyv::rancor::Error,
-        >(trigger.event().payload.as_ref())
+        let frame = rkyv::from_bytes::<UiStateFrame<CounterUiState, CounterUiState>, RkyvError>(
+            trigger.event().payload.as_ref(),
+        )
         .unwrap();
         state.delivered.push(frame);
     }

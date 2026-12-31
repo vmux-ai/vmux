@@ -1,5 +1,8 @@
+use std::mem;
+
 pub use bevy_app::{PostUpdate, Update};
 pub use bevy_ecs::prelude::{IntoScheduleConfigs, Res, Resource, With};
+use rkyv::rancor::Error;
 
 pub(in crate::ui_state) use super::super::state::{CacheStore, UiStateStore};
 pub use super::super::*;
@@ -219,13 +222,12 @@ fn record_file(trigger: On<UiEmitEvent>, mut emitted: ResMut<Emitted>) {
         return;
     }
     trigger.event().receipt.mark_delivered();
-    let frame = rkyv::from_bytes::<DocFrame, rkyv::rancor::Error>(trigger.event().payload.as_ref())
-        .unwrap();
+    let frame = rkyv::from_bytes::<DocFrame, Error>(trigger.event().payload.as_ref()).unwrap();
     match &frame {
         UiStateFrame::Snapshot(state) => emitted.state = state.clone(),
         UiStateFrame::Updates(updates) => {
             emitted.state =
-                DocUiState::from_updates(Some(std::mem::take(&mut emitted.state)), updates.clone());
+                DocUiState::from_updates(Some(mem::take(&mut emitted.state)), updates.clone());
         }
     }
     emitted.frames.push(frame);
@@ -240,18 +242,15 @@ fn record_snapshot(trigger: On<UiEmitEvent>, mut emitted: ResMut<SnapshotEmitted
         return;
     }
     trigger.event().receipt.mark_delivered();
-    let frame =
-        rkyv::from_bytes::<UiStateFrame<SnapshotState, SnapshotState>, rkyv::rancor::Error>(
-            trigger.event().payload.as_ref(),
-        )
-        .unwrap();
+    let frame = rkyv::from_bytes::<UiStateFrame<SnapshotState, SnapshotState>, Error>(
+        trigger.event().payload.as_ref(),
+    )
+    .unwrap();
     match &frame {
         UiStateFrame::Snapshot(state) => emitted.state = state.clone(),
         UiStateFrame::Updates(updates) => {
-            emitted.state = SnapshotState::from_updates(
-                Some(std::mem::take(&mut emitted.state)),
-                updates.clone(),
-            );
+            emitted.state =
+                SnapshotState::from_updates(Some(mem::take(&mut emitted.state)), updates.clone());
         }
     }
     emitted.frames.push(frame);
@@ -262,7 +261,7 @@ fn record_patch(trigger: On<UiEmitEvent>, mut emitted: ResMut<PatchEmitted>) {
         return;
     }
     trigger.event().receipt.mark_delivered();
-    let frame = rkyv::from_bytes::<UiStateFrame<PatchState, PatchStatePatch>, rkyv::rancor::Error>(
+    let frame = rkyv::from_bytes::<UiStateFrame<PatchState, PatchStatePatch>, Error>(
         trigger.event().payload.as_ref(),
     )
     .unwrap();
@@ -284,10 +283,9 @@ fn record_transient(trigger: On<UiEmitEvent>, mut delivery: ResMut<TransientDeli
     if trigger.event().id != TransientState::id() {
         return;
     }
-    let frame = rkyv::from_bytes::<
-        UiStateFrame<TransientState, TransientStatePatch>,
-        rkyv::rancor::Error,
-    >(trigger.event().payload.as_ref())
+    let frame = rkyv::from_bytes::<UiStateFrame<TransientState, TransientStatePatch>, Error>(
+        trigger.event().payload.as_ref(),
+    )
     .unwrap();
     if delivery.accept {
         trigger.event().receipt.mark_delivered();

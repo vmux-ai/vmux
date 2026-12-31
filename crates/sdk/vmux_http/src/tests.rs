@@ -1,19 +1,21 @@
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
+use std::thread;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream as TokioTcpStream;
-use tokio::runtime::Runtime as AsyncRuntime;
+use tokio::runtime::{Builder, Runtime as AsyncRuntime};
 use tokio::sync::oneshot;
+use tokio::time;
 use vmux_ecs::HeadlessTokioRunner;
 use vmux_ecs::ShutdownRequest;
 
 use super::*;
 
 fn test_runtime() -> AsyncRuntime {
-    tokio::runtime::Builder::new_multi_thread()
+    Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
@@ -51,7 +53,7 @@ fn wait_port_closed(addr: SocketAddr) {
             Instant::now() < deadline,
             "port {addr} stayed open after server despawn"
         );
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -113,7 +115,7 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
         .expect("server bound")
         .0;
 
-    let get_handle = std::thread::spawn(move || {
+    let get_handle = thread::spawn(move || {
         send_raw_http(
             addr,
             "GET /hello?name=vmux HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
@@ -123,7 +125,7 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
     while !get_handle.is_finished() {
         assert!(Instant::now() < deadline, "timed out waiting for GET");
         app.update();
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     let get_response = get_handle.join().unwrap();
     assert!(
@@ -145,12 +147,12 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
         body.len(),
         body
     );
-    let post_handle = std::thread::spawn(move || send_raw_http(addr, &post_request));
+    let post_handle = thread::spawn(move || send_raw_http(addr, &post_request));
     let deadline = Instant::now() + Duration::from_secs(5);
     while !post_handle.is_finished() {
         assert!(Instant::now() < deadline, "timed out waiting for POST");
         app.update();
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     let post_response = post_handle.join().unwrap();
     assert!(
@@ -184,7 +186,7 @@ fn despawn_unhandled_requests(requests: Query<Entity, With<Call>>, mut commands:
 #[test]
 fn despawning_unhandled_request_sends_500_instead_of_hanging() {
     let runtime = test_runtime();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
 
     let mut app = App::new();
@@ -203,7 +205,7 @@ fn despawning_unhandled_request_sends_500_instead_of_hanging() {
     app.update();
     assert_eq!(app.world().get::<ServerBound>(server).unwrap().0, addr);
 
-    let client = std::thread::spawn(move || {
+    let client = thread::spawn(move || {
         send_raw_http(
             addr,
             "GET /drop HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
@@ -213,7 +215,7 @@ fn despawning_unhandled_request_sends_500_instead_of_hanging() {
     while !client.is_finished() {
         assert!(Instant::now() < deadline, "client hung on dropped request");
         app.update();
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     let response = client.join().unwrap();
     assert!(
@@ -291,7 +293,7 @@ fn graceful_shutdown_drains_in_flight_request_and_closes_port() {
         let addr = addr_rx.await.unwrap();
         let release_handle = handle.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(30)).await;
+            time::sleep(Duration::from_millis(30)).await;
             let _ = release_tx.send(());
             release_handle.wake();
         });
@@ -478,7 +480,7 @@ async fn max_connections_rejects_excess_and_recovers_after_close() {
                 Instant::now() < deadline,
                 "connection slot never recovered after first connection closed"
             );
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            time::sleep(Duration::from_millis(10)).await;
         };
         assert!(recovered.starts_with("HTTP/1.1 200 OK\r\n"), "{recovered}");
         assert!(recovered.ends_with("\r\n\r\npong"), "{recovered}");

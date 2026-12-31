@@ -19,6 +19,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener as TokioTcpListener, TcpStream};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
+use tokio::time::{self, Instant as TokioInstant};
 use vmux_ecs::channel::{ChannelWake, SpawnQueue, SpawnSender};
 use vmux_ecs::{AsyncRuntime, AsyncTaskHandle};
 use vmux_ecs::{ShutdownPhase, ShutdownState};
@@ -203,7 +204,7 @@ impl IntoFuture for AcceptLoop {
                             }
                             Err(error) => {
                                 tracing::warn!(%error, "HTTP accept failed");
-                                tokio::time::sleep(Duration::from_millis(10)).await;
+                                time::sleep(Duration::from_millis(10)).await;
                             }
                         }
                     }
@@ -266,7 +267,7 @@ impl IntoFuture for ConnectionTask {
                         let drain_timeout = self
                             .header_read_timeout
                             .unwrap_or(Duration::from_secs(5));
-                        match tokio::time::timeout(drain_timeout, conn).await {
+                        match time::timeout(drain_timeout, conn).await {
                             Ok(Err(error)) => {
                                 tracing::debug!(%error, %peer_addr, "HTTP connection ended during shutdown");
                             }
@@ -300,10 +301,10 @@ impl IntoFuture for RequestTask {
             let (parts, body) = self.request.into_parts();
             let deadline = self
                 .request_timeout
-                .and_then(|timeout| tokio::time::Instant::now().checked_add(timeout));
+                .and_then(|timeout| TokioInstant::now().checked_add(timeout));
             let read_body = Limited::new(body, self.max_body_bytes).collect();
             let body_result = match deadline {
-                Some(deadline) => match tokio::time::timeout_at(deadline, read_body).await {
+                Some(deadline) => match time::timeout_at(deadline, read_body).await {
                     Ok(result) => result,
                     Err(_) => {
                         return Response::from((
@@ -352,7 +353,7 @@ impl IntoFuture for RequestTask {
                     .into();
             }
             let response = match deadline {
-                Some(deadline) => match tokio::time::timeout_at(deadline, rx).await {
+                Some(deadline) => match time::timeout_at(deadline, rx).await {
                     Ok(result) => result,
                     Err(_) => {
                         return Response::from((StatusCode::GATEWAY_TIMEOUT, "request timed out"))

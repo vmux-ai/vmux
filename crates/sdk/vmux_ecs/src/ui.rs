@@ -124,6 +124,7 @@ fn deliver_page_ready(
 mod tests {
     use super::*;
     use bevy_ecs::prelude::{Commands, Entity, On, ResMut, Resource};
+    use rkyv::rancor::Error;
 
     #[vmux_macro::host_event]
     struct HostSample {
@@ -219,8 +220,8 @@ mod tests {
         );
         event.receipt.mark_delivered();
         assert!(receipt.delivered());
-        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload.as_ref())
-            .expect("decode");
+        let decoded =
+            rkyv::from_bytes::<HostSample, Error>(event.payload.as_ref()).expect("decode");
         assert_eq!(decoded, original);
     }
 
@@ -239,8 +240,8 @@ mod tests {
             .and_then(|(value, _)| value.downcast_ref::<HostSample>())
             .expect("typed payload");
         assert_eq!(*typed, original);
-        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload.as_ref())
-            .expect("decode");
+        let decoded =
+            rkyv::from_bytes::<HostSample, Error>(event.payload.as_ref()).expect("decode");
         assert_eq!(decoded, original);
     }
 

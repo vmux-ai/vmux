@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::mem;
 
 use crate::channel::wire::{
     UiEventPermissions, UiPermissionAllowed, UiState as UiStateContract, UiStateFrame,
@@ -9,6 +10,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use rkyv::api::high::HighSerializer;
+use rkyv::rancor::Error;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 
@@ -36,7 +38,7 @@ impl<S> UiStateEmitPlugin<S> {
     where
         S: UiStateContract,
     {
-        let pending = std::mem::take(&mut updates.updates);
+        let pending = mem::take(&mut updates.updates);
         let send_snapshot = updates.replay || !updates.synced;
         if pending.is_empty() {
             let (true, Some(retained)) = (send_snapshot, updates.retained.as_ref()) else {
@@ -93,7 +95,7 @@ where
     S: UiStateContract + serde::Serialize,
     S::Update: serde::Serialize,
     UiStateFrame<S, S::Update>:
-        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>>,
+        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, Error>>,
 {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<RegisteredUiStateEmit<S>>() {
@@ -149,7 +151,7 @@ fn prepare<S>(
     S: UiStateContract + serde::Serialize,
     S::Update: serde::Serialize,
     UiStateFrame<S, S::Update>:
-        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>>,
+        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, Error>>,
 {
     for (entity, mut updates) in &mut updates {
         if !updates.dirty {
