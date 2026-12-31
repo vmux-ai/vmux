@@ -379,7 +379,7 @@ fn directory_read(
             }
             (None, None) => continue,
         };
-        let Ok(source) = packages.get(vmux_ecs::EntityTargetOps(*package).entity()) else {
+        let Ok(source) = packages.get(Entity::from(*package)) else {
             continue;
         };
         for entry in &entries.entries {
@@ -399,7 +399,7 @@ fn directory_read(
                     OperationBundle::named("tool.import.directory").running(),
                     OperationRetained,
                     ChildOf(owner.parent()),
-                    EntityTarget::<Package>::new(vmux_ecs::EntityTargetOps(*package).entity()),
+                    EntityTarget::<Package>::new(Entity::from(*package)),
                     Directory(depth.0 + 1),
                     Source(entry.path.clone()),
                     Relative(relative.to_path_buf()),
@@ -414,7 +414,7 @@ fn directory_read(
                     OperationBundle::named("tool.import.file").running(),
                     OperationRetained,
                     ChildOf(owner.parent()),
-                    EntityTarget::<Package>::new(vmux_ecs::EntityTargetOps(*package).entity()),
+                    EntityTarget::<Package>::new(Entity::from(*package)),
                     File,
                     Source(entry.path.clone()),
                     Relative(relative.to_path_buf()),

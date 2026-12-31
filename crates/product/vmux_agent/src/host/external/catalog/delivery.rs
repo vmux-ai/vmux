@@ -97,7 +97,7 @@ fn send(
         }
         if !sources
             .get(parent.parent())
-            .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == operation)
+            .is_ok_and(|target| Entity::from(*target) == operation)
         {
             continue;
         }
@@ -169,7 +169,7 @@ fn receive(
         if *origin != CatalogOrigin::Acp
             || agent.0 != received.agent_id
             || generation.0 != read.generation
-            || vmux_ecs::EntityTargetOps(*target).entity() != operation
+            || Entity::from(*target) != operation
             || *status != vmux_ecs::OperationState::Running
         {
             continue;

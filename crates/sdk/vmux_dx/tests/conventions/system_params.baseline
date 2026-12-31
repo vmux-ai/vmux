@@ -44,10 +44,8 @@ crates/product/vmux_shell/src/host/state_source.rs|LayoutProjection
 crates/sdk/vmux_dx/src/debug/queries.rs|Facts
 crates/sdk/vmux_dx/src/host_steps.rs|NativeRunner
 crates/sdk/vmux_dx/src/tui/control.rs|TerminalIo
-crates/sdk/vmux_ecs/src/page.rs|Activity
 crates/sdk/vmux_ecs/src/ui_state.rs|UiStateWriter
 crates/sdk/vmux_ecs/src/ui_state/state.rs|UiStateStore
-crates/sdk/vmux_ecs/src/watch.rs|WatchSuppressions
 crates/sdk/vmux_ecs/src/watch_runtime/pipeline.rs|SuppressionStore
 crates/sdk/vmux_ecs/src/watch_runtime/pipeline.rs|WatchRouter
 crates/sdk/vmux_http/src/server.rs|ServerLauncher
@@ -57,4 +55,3 @@ crates/sdk/vmux_page/src/host/native.rs|NativePages
 crates/sdk/vmux_process/src/plugin/poll.rs|ProcessPoll
 crates/sdk/vmux_query/src/infinite/types.rs|InfiniteQueryClient
 crates/sdk/vmux_query/src/query/types.rs|Client
-crates/sdk/vmux_tool/src/execution.rs|Executor

@@ -8,7 +8,8 @@ use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::media::MediaKind;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::*;
-use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppressions};
+use vmux_ecs::time::Clock;
+use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppression};
 use vmux_ecs::{Dirty, UiPageReady};
 
 use super::directory::DirectoryPath;
@@ -191,7 +192,8 @@ fn drain_file_changes(
     mut batches: MessageReader<FileWatchBatch>,
     mut reconciled: MessageReader<FileWatchReconciled>,
     editor_watches: Query<(), With<EditorWatch>>,
-    suppressions: WatchSuppressions,
+    clock: Option<Res<Clock>>,
+    suppressions: Query<&WatchSuppression>,
     views: Query<(Entity, &FileView, Has<MissingFileView>)>,
     mut explorer_dirs: MessageWriter<ExplorerDirsChanged>,
     mut commands: Commands,
@@ -212,9 +214,16 @@ fn drain_file_changes(
     if changed.is_empty() && reconciled_dirs.is_empty() {
         return;
     }
+    let now = clock.as_deref().map(|clock| clock.now());
     for (entity, file, missing) in &views {
         let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
-        let self_written = suppressions.is_suppressed_for(entity, &path);
+        let self_written = now.is_some_and(|now| {
+            suppressions.iter().any(|entry| {
+                entry.path == path
+                    && entry.expires_at > now
+                    && (entry.author.is_none() || entry.author == Some(entity))
+            })
+        });
         let ancestor_changed = missing
             && (changed.iter().any(|changed| path.starts_with(changed))
                 || reconciled_dirs

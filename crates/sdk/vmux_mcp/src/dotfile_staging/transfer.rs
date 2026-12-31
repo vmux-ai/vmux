@@ -179,7 +179,7 @@ fn copy(
         let Some((entry, _, package, source, relative, identity, directory)) = next else {
             continue;
         };
-        let Ok(name) = packages.get(vmux_ecs::EntityTargetOps(*package).entity()) else {
+        let Ok(name) = packages.get(Entity::from(*package)) else {
             continue;
         };
         let target = staging.0.path.join(name.as_str()).join(&relative.0);

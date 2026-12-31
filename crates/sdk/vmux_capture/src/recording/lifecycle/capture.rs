@@ -118,15 +118,11 @@ fn start(
     for request in requests.read() {
         let error = if exiting {
             Some("application is exiting".into())
-        } else if current
-            .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
-            .is_some_and(|entity| {
-                !attempts
-                    .get(entity)
-                    .is_ok_and(|phase| matches!(phase, Phase::Complete | Phase::Failed))
-            })
-        {
+        } else if current.0.map(Entity::from).is_some_and(|entity| {
+            !attempts
+                .get(entity)
+                .is_ok_and(|phase| matches!(phase, Phase::Complete | Phase::Failed))
+        }) {
             Some("a recording is already in progress; stop it first".into())
         } else {
             None
@@ -176,7 +172,7 @@ fn prepare_open(
         return;
     }
     for (entity, attempt, source, paths) in &requests {
-        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
+        if !windows.contains(Entity::from(source.window)) {
             let error = "recording source was retired".to_string();
             responses.write(RecordingStartResponse {
                 request_id: attempt.0.request_id,
@@ -213,7 +209,7 @@ fn prepare_open(
         }
         let request = OpenRequest {
             attempt: entity,
-            window: vmux_ecs::EntityTargetOps(source.window).entity(),
+            window: Entity::from(source.window),
             width: source.width,
             height: source.height,
             crop: source.crop,
@@ -353,11 +349,10 @@ fn stop(
     mut responses: MessageWriter<RecordingStopResponse>,
     mut commands: Commands,
 ) {
-    let entity = current.single().ok().and_then(|current| {
-        current
-            .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
-    });
+    let entity = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(Entity::from));
     let mut accepted = false;
     for request in requests.read() {
         let Some(entity) = entity else {
@@ -427,7 +422,7 @@ fn expire(
         if matches!(*phase, Phase::Complete | Phase::Failed) {
             continue;
         }
-        let owner = windows.contains(vmux_ecs::EntityTargetOps(source.window).entity());
+        let owner = windows.contains(Entity::from(source.window));
         let expired = timed_out || deadline.is_some_and(|deadline| clock.now() >= deadline.at);
         if !owner || *operation == OperationState::Canceled || expired && *phase == Phase::Preparing
         {

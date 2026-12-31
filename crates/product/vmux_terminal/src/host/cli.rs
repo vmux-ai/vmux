@@ -8,11 +8,11 @@ use serde_json::{Map, Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_api::target::TargetSpec;
 use vmux_api::terminal_keys::SendKeysInput;
-use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
+use vmux_ecs::cli::{CliInvocation, CliToolSet, CliWake};
+use vmux_ecs::{AsyncRuntime, HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{
-    CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall, CliToolCompleted,
-    CliToolSpawn, CompletedCliTool, ExecutionContext, Executor, Invocation,
+    AsyncToolExecution, CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall,
+    CliToolCompleted, CliToolSpawn, CompletedCliTool, ExecutionContext, Invocation,
 };
 
 use super::daemon_send::DaemonTerminalSend;
@@ -303,7 +303,8 @@ fn route_read(
 
 fn route_send(
     invocations: Populated<(Entity, &CliInvocation, &CliSend), Added<CliSend>>,
-    executor: Executor,
+    runtime: Option<Res<AsyncRuntime>>,
+    wake: Option<Res<CliWake>>,
     env_anchor: Option<Res<CliEnvAnchor>>,
     mut commands: Commands,
 ) {
@@ -326,18 +327,64 @@ fn route_send(
                 continue;
             }
         };
-        let daemon_execution = if let Some(raw_target) = command.target.as_deref() {
-            let spec = match TargetSpec::try_from(raw_target) {
-                Ok(spec) => spec,
-                Err(error) => {
-                    commands.queue(CliFail {
-                        invocation: entity,
-                        json: prepared.json,
-                        error: error.to_string(),
-                    });
-                    continue;
+        let daemon_execution = match DaemonTerminalSend::try_from((command, &payload, &prepared)) {
+            Ok(execution) => Some(execution),
+            Err(None) => None,
+            Err(Some(error)) => {
+                commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error,
+                });
+                continue;
+            }
+        };
+        if let Some(execution) = daemon_execution {
+            let task = AsyncToolExecution::try_from((
+                runtime.as_deref(),
+                wake.as_deref(),
+                execution.into_future(),
+            ));
+            match task {
+                Ok(task) => {
+                    commands.spawn((
+                        CliToolCall {
+                            invocation: entity,
+                            command: invocation.command.clone(),
+                            json: prepared.json,
+                            profile: prepared.profile,
+                            out_path: None,
+                        },
+                        task,
+                    ));
                 }
-            };
+                Err(error) => commands.queue(CliFail {
+                    invocation: entity,
+                    json: prepared.json,
+                    error,
+                }),
+            }
+            continue;
+        }
+        commands.queue(CliToolSpawn {
+            invocation: entity,
+            command: invocation.command.clone(),
+            prepared,
+            tool: "terminal_send".into(),
+            arguments: Value::from(payload),
+            fallback: false,
+        });
+    }
+}
+
+impl TryFrom<(&CliSend, &TerminalSendPayload, &CliPreparedCall)> for DaemonTerminalSend {
+    type Error = Option<String>;
+
+    fn try_from(
+        (command, payload, prepared): (&CliSend, &TerminalSendPayload, &CliPreparedCall),
+    ) -> Result<Self, Self::Error> {
+        let execution = if let Some(raw_target) = command.target.as_deref() {
+            let spec = TargetSpec::try_from(raw_target).map_err(|error| Some(error.to_string()))?;
             Option::<ProcessId>::from(&spec)
                 .map(|pid| pid.to_string())
                 .or_else(|| {
@@ -345,7 +392,7 @@ fn route_send(
                         .then(|| spec.session.clone())
                         .flatten()
                 })
-                .map(|daemon_query| DaemonTerminalSend {
+                .map(|daemon_query| Self {
                     bytes: payload.bytes.clone(),
                     terminal: None,
                     target: Some(raw_target.to_string()),
@@ -360,7 +407,7 @@ fn route_send(
                 .and_then(|raw| raw.parse::<ProcessId>().ok())
                 .map(|pid| {
                     let pid_str = pid.to_string();
-                    DaemonTerminalSend {
+                    Self {
                         bytes: payload.bytes.clone(),
                         terminal: Some(pid_str.clone()),
                         target: None,
@@ -370,27 +417,7 @@ fn route_send(
                     }
                 })
         };
-        if let Some(execution) = daemon_execution {
-            commands.spawn((
-                CliToolCall {
-                    invocation: entity,
-                    command: invocation.command.clone(),
-                    json: prepared.json,
-                    profile: prepared.profile,
-                    out_path: None,
-                },
-                executor.spawn(execution.into_future()),
-            ));
-            continue;
-        }
-        commands.queue(CliToolSpawn {
-            invocation: entity,
-            command: invocation.command.clone(),
-            prepared,
-            tool: "terminal_send".into(),
-            arguments: Value::from(payload),
-            fallback: false,
-        });
+        execution.ok_or(None)
     }
 }
 

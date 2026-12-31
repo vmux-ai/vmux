@@ -321,7 +321,7 @@ fn project(
     for (current, mut status) in &mut current {
         *status = match current
             .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
+            .map(Entity::from)
             .and_then(|entity| attempts.get(entity).ok())
         {
             Some(Phase::Capturing) => RecordingStatus::Recording,

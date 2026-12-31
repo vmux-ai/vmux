@@ -15,7 +15,7 @@ use vmux_contract::session::provider::{
 };
 use vmux_contract::session::surface::{SessionManagerView, SessionView};
 use vmux_contract::session::{AgentFamily, AgentId, ProviderSession, Route};
-use vmux_ecs::page::{Activity, PageReady};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{EntityTarget, SessionSet};
 use vmux_profile::ActiveProfileQuery;
@@ -261,7 +261,7 @@ fn register(
 }
 
 fn refresh(
-    activity: Activity<SessionManagerView>,
+    manager_views: Query<(), (With<SessionManagerView>, With<PageReady>)>,
     provider_pages: Query<
         &vmux_ecs::PageMetadata,
         (
@@ -277,7 +277,7 @@ fn refresh(
     mut tools: MessageReader<InventoryChanged>,
     mut state: Single<&mut CatalogControl>,
 ) {
-    let present = Activity::present(activity)
+    let present = !manager_views.is_empty()
         || provider_pages
             .iter()
             .any(|page| matches!(Route::parse(&page.url), Some(Route::Provider { .. })));
@@ -409,7 +409,7 @@ fn cancel(
             state.refresh = true;
         }
         if let Ok((target, _)) = sources.get(parent.parent())
-            && target.is_some_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == entity)
+            && target.is_some_and(|target| Entity::from(*target) == entity)
         {
             commands
                 .entity(parent.parent())

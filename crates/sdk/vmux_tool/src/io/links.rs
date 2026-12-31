@@ -102,37 +102,42 @@ impl TryFrom<&Receipt> for () {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct PathReceiptOps<'a>(pub &'a PathReceipt);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathReceiptStatus {
+    pub changed: bool,
+    pub pending: bool,
+}
 
-impl PathReceiptOps<'_> {
-    pub fn changed(self) -> bool {
-        self.0
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .changed
-    }
-
-    pub fn pending(self) -> bool {
-        let receipt = self.0.0.lock().unwrap_or_else(PoisonError::into_inner);
-        !receipt.directories.is_empty()
+impl From<&PathReceipt> for PathReceiptStatus {
+    fn from(receipt: &PathReceipt) -> Self {
+        let receipt = receipt.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let pending = !receipt.directories.is_empty()
             || !receipt.displaced.is_empty()
             || !receipt.unverified.is_empty()
             || !receipt
                 .private
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .is_empty()
+                .is_empty();
+        Self {
+            changed: receipt.changed,
+            pending,
+        }
     }
+}
 
-    pub fn commit(self) {
-        self.0
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PathReceiptCommit;
+
+impl From<&PathReceipt> for PathReceiptCommit {
+    fn from(receipt: &PathReceipt) -> Self {
+        receipt
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .directories
             .clear();
+        Self
     }
 }
 

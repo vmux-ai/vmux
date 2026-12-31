@@ -4,9 +4,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use vmux_contract::store::{
     WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
 };
-use vmux_ecs::{
-    EntityTarget, EntityTargetOps, OperationCompleted, OperationRetained, OperationState, Uuid,
-};
+use vmux_ecs::{EntityTarget, OperationCompleted, OperationRetained, OperationState, Uuid};
 use vmux_profile::{ActiveProfile, ActiveProfileQuery};
 use vmux_store::{AutoSave, Phase, State, StorePath};
 
@@ -135,7 +133,7 @@ fn retire(
             .get(commit.store)
             .is_ok_and(|(path, source, state, restore)| {
                 path.0 == commit.request.path
-                    && EntityTargetOps(*source).entity() == commit.request.profile
+                    && Entity::from(*source) == commit.request.profile
                     && state.phase == Phase::Ready
                     && restore.complete
             })
@@ -228,7 +226,7 @@ fn settle(
             .get(commit.store)
             .is_ok_and(|(path, profile, state, restore)| {
                 path.0 == commit.request.path
-                    && EntityTargetOps(*profile).entity() == commit.request.profile
+                    && Entity::from(*profile) == commit.request.profile
                     && state.phase == Phase::Ready
                     && restore.complete
             });

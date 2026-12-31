@@ -7,6 +7,7 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
+pub use vmux_ecs::Archived;
 use vmux_ecs::{Cwd, EntityTarget, Revision};
 
 use crate::{ProjectId, Snapshot};
@@ -30,11 +31,6 @@ pub struct Registered;
 #[require(Disabled)]
 #[component(on_remove = clear_disabled)]
 pub struct Hidden;
-
-#[derive(Component)]
-#[require(Disabled)]
-#[component(on_remove = clear_disabled)]
-pub struct Archived;
 
 fn clear_disabled(mut world: DeferredWorld, context: HookContext) {
     let entity = context.entity;

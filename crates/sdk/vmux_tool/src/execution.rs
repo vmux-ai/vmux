@@ -3,7 +3,6 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
@@ -23,23 +22,20 @@ pub struct AsyncToolExecution {
     pub receiver: ChannelReceiver<Result<Value, String>>,
 }
 
-#[derive(SystemParam)]
-pub struct Executor<'w> {
-    runtime: Option<Res<'w, vmux_ecs::AsyncRuntime>>,
-    wake: Option<Res<'w, CliWake>>,
-}
+impl<F> TryFrom<(Option<&vmux_ecs::AsyncRuntime>, Option<&CliWake>, F)> for AsyncToolExecution
+where
+    F: Future<Output = Result<Value, String>> + Send + 'static,
+{
+    type Error = String;
 
-impl Executor<'_> {
-    pub fn spawn(
-        &self,
-        future: impl Future<Output = Result<Value, String>> + Send + 'static,
-    ) -> AsyncToolExecution {
-        let runtime = self
-            .runtime
-            .as_deref()
-            .expect("AsyncRuntime resource is required for AsyncToolExecution");
+    fn try_from(
+        (runtime, wake, future): (Option<&vmux_ecs::AsyncRuntime>, Option<&CliWake>, F),
+    ) -> Result<Self, Self::Error> {
+        let Some(runtime) = runtime else {
+            return Err("async runtime unavailable".into());
+        };
         let (sender, receiver) = ChannelSender::unbounded();
-        let wake = self.wake.as_deref().cloned();
+        let wake = wake.cloned();
         let task = vmux_ecs::AsyncTaskHandle::from(runtime.spawn(async move {
             let result = future.await;
             let _ = sender.send(result);
@@ -47,10 +43,10 @@ impl Executor<'_> {
                 wake.0.unpark();
             }
         }));
-        AsyncToolExecution {
+        Ok(Self {
             task,
             receiver: receiver.0,
-        }
+        })
     }
 }
 

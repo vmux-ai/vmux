@@ -297,7 +297,7 @@ fn swap(
             tracing::warn!("swap: stack has no Session target");
             continue;
         };
-        let session_entity = vmux_ecs::EntityTargetOps(*target).entity();
+        let session_entity = Entity::from(*target);
         let Ok((session_id, session_name, cwd)) = sessions.get(session_entity) else {
             tracing::warn!("swap: Session target is unavailable");
             continue;
@@ -404,7 +404,7 @@ fn cleanup(
         PromptQueue,
     )>();
     for (stack, target) in &stacks {
-        if vmux_ecs::EntityTargetOps(*target).entity() == session {
+        if Entity::from(*target) == session {
             opens.write(vmux_ecs::PageOpenRequest {
                 target: vmux_ecs::PageOpenTarget::Stack(stack),
                 url: Route::Manager.url("vmux"),

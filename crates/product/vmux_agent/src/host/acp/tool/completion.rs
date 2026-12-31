@@ -70,11 +70,9 @@ fn validate_selections(
         if *state != OperationState::Running {
             continue;
         }
-        let base_valid = store.is_some_and(|store| {
-            vmux_ecs::EntityTargetOps(*store).entity() == selection.store_entity
-        }) && provider.is_some_and(|provider| {
-            vmux_ecs::EntityTargetOps(*provider).entity() == selection.provider
-        }) && stores.get(selection.store_entity).ok() == Some(&selection.store)
+        let base_valid = store.is_some_and(|store| Entity::from(*store) == selection.store_entity)
+            && provider.is_some_and(|provider| Entity::from(*provider) == selection.provider)
+            && stores.get(selection.store_entity).ok() == Some(&selection.store)
             && providers
                 .get(selection.provider)
                 .is_ok_and(|provider| provider.0.id() == "acp")

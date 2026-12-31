@@ -184,9 +184,6 @@ pub struct Sequence(pub u64);
 #[derive(Component, Default)]
 pub struct PendingToolOperation;
 
-#[derive(Component)]
-struct Selected;
-
 fn observation_wake(
     changes: Query<Entity, Or<(Added<Observed>, Added<crate::observation::Finished>)>>,
     wake: Option<Res<vmux_ecs::JobWake>>,

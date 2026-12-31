@@ -135,9 +135,7 @@ fn member_focus_request(
     let current_space = current_spaces.iter().next();
     let target = stacks
         .iter()
-        .filter(|(_, session_target)| {
-            vmux_ecs::EntityTargetOps(**session_target).entity() == entity
-        })
+        .filter(|(_, session_target)| Entity::from(**session_target) == entity)
         .max_by_key(|(stack, _)| current_space.is_some() && spaces.get(*stack) == current_space)
         .map(|(stack, _)| stack)
         .unwrap_or(entity);

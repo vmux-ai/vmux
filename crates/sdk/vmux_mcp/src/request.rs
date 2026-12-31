@@ -1,16 +1,72 @@
+use std::error::Error;
+use std::fmt;
 use std::io::{self, BufRead, Read};
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
-use vmux_api::protocol::ProcessId;
+use vmux_api::protocol::{AgentCommandResult, ProcessId, ServiceMessage};
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
-use vmux_tool::{AcpSessionContext, AcpTerminalContext, CatalogQuery, CommandFallback, Invocation};
+use vmux_tool::{
+    AcpSessionContext, AcpTerminalContext, CatalogQuery, CommandFallback, CommandOutput, Invocation,
+};
 
 use crate::disclosure::ToolDisclosureMode;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpCommandError {
+    Failed(String),
+}
+
+impl fmt::Display for McpCommandError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl Error for McpCommandError {}
+
+pub struct Response(pub Value);
+
+impl From<&str> for Response {
+    fn from(message: &str) -> Self {
+        Self(json!({ "isError": true, "content": [{ "type": "text", "text": message }] }))
+    }
+}
+
+impl TryFrom<AgentCommandResult> for Response {
+    type Error = McpCommandError;
+
+    fn try_from(result: AgentCommandResult) -> Result<Self, Self::Error> {
+        Value::try_from(CommandOutput(result))
+            .map(Self)
+            .map_err(McpCommandError::Failed)
+    }
+}
+
+impl From<ServiceMessage> for Response {
+    fn from(response: ServiceMessage) -> Self {
+        let ServiceMessage::AgentQueryResult(result) = response else {
+            return Self::from("unexpected agent query response");
+        };
+        if result.is_error {
+            return Self::from(result.content.as_str());
+        }
+        let mut content = vec![json!({"type": "text", "text": result.content})];
+        if let Some(image) = result.image {
+            let data = STANDARD.encode(&image.png);
+            content.push(json!({ "type": "image", "data": data, "mimeType": "image/png" }));
+        }
+        Self(json!({"content": content}))
+    }
+}
 
 #[derive(Component, Clone)]
 pub(crate) struct McpConfig {

@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Command, Commands as WorldCommands};
-use vmux_ecs::{Cwd, EntityTargetOps, OperationCompleted, OperationState, Revision};
+use vmux_ecs::{Cwd, OperationCompleted, OperationState, Revision};
 
 use super::WritePhase;
 use super::model::{
@@ -260,7 +260,7 @@ fn finish(
             operation: writing.operation,
             requester: prepared.requester,
             id: proposal.requested.0.clone(),
-            target: proposal.target.map(|t| EntityTargetOps(*t).entity()),
+            target: proposal.target.map(|t| Entity::from(*t)),
             save,
             remove: proposal.remove,
             archive: proposal.archive.map(|a| a.0),

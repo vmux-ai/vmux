@@ -120,9 +120,7 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
             .zip(entity_ref.get::<StoreLease>())
             .map(|(shared, lease)| (shared.store.clone(), lease.clone()));
         let store = match target {
-            Some(target) => world
-                .get::<Store>(vmux_ecs::EntityTargetOps(target).entity())
-                .cloned(),
+            Some(target) => world.get::<Store>(Entity::from(target)).cloned(),
             None => direct,
         };
         let Some(store) = store else {
@@ -160,7 +158,7 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
             OperationTarget::new(self.entity),
             Work {
                 requester: self.entity,
-                store: target.map(|target| vmux_ecs::EntityTargetOps(target).entity()),
+                store: target.map(Entity::from),
                 retained,
             },
             store,
@@ -214,9 +212,10 @@ impl Command for CancelDotfile {
                     matches!(state, OperationState::Pending | OperationState::Running)
                 }) && match self.expected_store {
                     Some(expected) => {
-                        source.get::<ToolStoreTarget>().is_some_and(|target| {
-                            vmux_ecs::EntityTargetOps(*target).entity() == expected
-                        }) && world.get::<Store>(expected) == Some(&self.store)
+                        source
+                            .get::<ToolStoreTarget>()
+                            .is_some_and(|target| Entity::from(*target) == expected)
+                            && world.get::<Store>(expected) == Some(&self.store)
                     }
                     None => {
                         source.get::<ToolStoreTarget>().is_none()

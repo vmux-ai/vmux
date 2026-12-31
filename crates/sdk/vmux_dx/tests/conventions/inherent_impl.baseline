@@ -161,7 +161,6 @@ crates/sdk/vmux_ecs/src/channel/queue.rs|RawSender|3
 crates/sdk/vmux_ecs/src/channel/spawn.rs|SpawnQueue|7
 crates/sdk/vmux_ecs/src/cli.rs|CliWake|1
 crates/sdk/vmux_ecs/src/component.rs|EntityTarget|1
-crates/sdk/vmux_ecs/src/component.rs|EntityTargetOps|1
 crates/sdk/vmux_ecs/src/component.rs|ProcessAnchor|1
 crates/sdk/vmux_ecs/src/identity.rs|IdentityMap|3
 crates/sdk/vmux_ecs/src/job_wake.rs|TaskPoll|1
@@ -288,7 +287,6 @@ crates/sdk/vmux_time/src/throttle.rs|ThrottleDecision|1
 crates/sdk/vmux_time/src/throttle.rs|ThrottlePolicy|2
 crates/sdk/vmux_tool/src/homebrew.rs|ImportBrewfile|1
 crates/sdk/vmux_tool/src/io/files.rs|FileIdentity|1
-crates/sdk/vmux_tool/src/io/links.rs|PathReceiptOps|3
 crates/sdk/vmux_tool/src/manifest.rs|Store|2
 crates/sdk/vmux_tool/src/manifest.rs|StoreExecution|5
 crates/sdk/vmux_tool/src/manifest.rs|StorePaths|7
@@ -302,8 +300,6 @@ crates/sdk/vmux_tool/src/state.rs|OperationKey|1
 crates/sdk/vmux_tool/src/state.rs|Provider|2
 crates/sdk/vmux_tool/src/state.rs|ToolsSnapshot|1
 crates/sdk/vmux_tool/src/storage/legacy.rs|LegacyToolsMigration|1
-crates/sdk/vmux_tool/src/storage/local_fs.rs|LocalFs|6
-crates/sdk/vmux_tool/src/storage/write.rs|ManifestReceiptOps|1
 crates/sdk/vmux_transport/src/framing.rs|Frame|3
 crates/sdk/vmux_transport/src/framing.rs|FrameStream|3
 crates/sdk/vmux_transport/src/quic.rs|CloseCode|1

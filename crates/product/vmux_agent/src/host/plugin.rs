@@ -12,7 +12,7 @@ use vmux_contract::store::WorkspaceStoredPlugin;
 #[cfg(test)]
 use vmux_contract::{PageNavigation, PageOpenDeferred, PageOpenHandled, PageOpenTask};
 #[cfg(test)]
-use vmux_ecs::{EntityTarget, EntityTargetOps, PageMetadata};
+use vmux_ecs::{EntityTarget, PageMetadata};
 use vmux_ecs::{PageOpenRequest, PageOpenSet};
 
 use super::acp::environment::{AcpEnvConfig, ProcessAcpEnv};

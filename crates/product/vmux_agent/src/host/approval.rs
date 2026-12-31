@@ -51,7 +51,7 @@ fn receive(
         return;
     };
     commands.trigger(AgentApprovalReply {
-        session: vmux_ecs::EntityTargetOps(*target).entity(),
+        session: Entity::from(*target),
         call_id: trigger.event().payload.call_id.clone(),
         decision: trigger.event().payload.decision,
     });

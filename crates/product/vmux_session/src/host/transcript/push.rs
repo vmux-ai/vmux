@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_contract::team::{Profile, User};
 use vmux_ecs::time::{Clock, Deadline};
-use vmux_ecs::{CreatedAt, EntityTarget, EntityTargetOps, PageMetadata, UiIpcBlocked};
+use vmux_ecs::{CreatedAt, EntityTarget, PageMetadata, UiIpcBlocked};
 use vmux_session::{ConversationEvent, EventIdentity, MessageContent, RunState, Session};
 
 use super::context::{ProjectChatView, SessionProjectRow};
@@ -124,7 +124,7 @@ fn emit(
         }
         let mut target_views = Vec::new();
         for (stack, target, children, _) in &stacks {
-            if EntityTargetOps(*target).entity() == sid {
+            if Entity::from(*target) == sid {
                 for entity in children.iter().filter(|e| views.contains(*e)) {
                     target_views.push((entity, stack));
                 }
@@ -157,7 +157,7 @@ fn emit(
             ];
             let init = bindings
                 .iter()
-                .any(|(p, t)| p.parent() == webview && EntityTargetOps(*t).entity() == sid);
+                .any(|(p, t)| p.parent() == webview && Entity::from(*t) == sid);
             let state_changed = ctx_changed
                 || conv_changed
                 || page_meta.as_ref().is_some_and(Ref::is_changed)
@@ -207,8 +207,7 @@ fn schedule_flush(
     let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
     for (session, push, has_deadline) in &sessions {
         let has_views = stacks.iter().any(|(target, children)| {
-            EntityTargetOps(*target).entity() == session
-                && children.iter().any(|entity| views.contains(entity))
+            Entity::from(*target) == session && children.iter().any(|entity| views.contains(entity))
         });
         if push.pending && has_views {
             if let Some(clock) = clock.as_deref()

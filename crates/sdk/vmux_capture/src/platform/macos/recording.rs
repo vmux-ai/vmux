@@ -154,7 +154,7 @@ define_class!(
             let Some(state) = state.upgrade() else {
                 return;
             };
-            if vmux_ecs::EntityTargetOps(*owner).entity() != state.attempt {
+            if Entity::from(*owner) != state.attempt {
                 return;
             }
             state

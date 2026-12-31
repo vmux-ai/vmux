@@ -5,7 +5,7 @@ use vmux_ecs::{Operation, OperationAdmitted, OperationPolicy, OperationState};
 use vmux_job::{JobSet, WorkerTaskRunning};
 
 pub use crate::process::{Execute, ExecuteOutcome, ProcessIoPlugin};
-pub use crate::storage::LocalFs;
+pub use crate::storage::MAX_CONFIG_READ_BYTES;
 pub use files::{
     BytesCopied, CopyFile, CopyFileOutcome, CreateDirectory, CreateDirectoryOutcome,
     DirectoryCreated, FileIdentity, FileIdentityError, MovePath, MovePathOutcome, ObservePath,
@@ -18,7 +18,7 @@ pub use fs::{
 };
 pub use links::{
     CleanupPath, CleanupPathOutcome, LinkPath, LinkPathOutcome, PathChanged, PathReceipt,
-    PathReceiptOps, UnlinkPath, UnlinkPathOutcome,
+    PathReceiptCommit, PathReceiptStatus, UnlinkPath, UnlinkPathOutcome,
 };
 
 mod files;

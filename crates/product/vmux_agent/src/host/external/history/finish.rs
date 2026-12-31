@@ -7,7 +7,7 @@ use vmux_contract::session::history::{
     Committed as HistoryCommitted, MoreRequest, Page, Read as HistoryRead,
     Received as HistoryReceived, Versions as HistoryVersions, Window,
 };
-use vmux_ecs::{EntityTarget, EntityTargetOps, Loading, PipelinePlugin, PresentSet};
+use vmux_ecs::{EntityTarget, Loading, PipelinePlugin, PresentSet};
 use vmux_job::WorkerTaskFailed;
 
 use super::HistoryPhase;
@@ -110,8 +110,7 @@ fn commit_pages(
             commands.entity(operation).despawn();
             continue;
         };
-        let current =
-            pending.is_some_and(|pending| EntityTargetOps(*pending).entity() == operation);
+        let current = pending.is_some_and(|pending| Entity::from(*pending) == operation);
         if let Some(mut window) = window {
             let owns = window.generation == page.generation && window.request_id == page.request_id;
             if (current || pending.is_none()) && owns {
@@ -177,8 +176,7 @@ fn commit(
             commands.entity(operation).despawn();
             continue;
         };
-        let current =
-            pending.is_some_and(|pending| EntityTargetOps(*pending).entity() == operation);
+        let current = pending.is_some_and(|pending| Entity::from(*pending) == operation);
         if !current {
             commands.entity(operation).despawn();
             continue;

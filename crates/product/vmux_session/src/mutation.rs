@@ -214,7 +214,7 @@ fn verify_lease(
             let source = parent.parent();
             sources.get(source).is_ok_and(|g| g.0 == import.generation)
                 && entries
-                    .get(vmux_ecs::EntityTargetOps(*target).entity())
+                    .get(Entity::from(*target))
                     .is_ok_and(|(ep, ek, eid, agent)| {
                         ep.parent() == source
                             && kind == ek

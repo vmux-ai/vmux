@@ -1,9 +1,5 @@
-use std::error::Error;
-use std::fmt;
 use std::future::IntoFuture;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
@@ -11,13 +7,12 @@ use bevy_ecs::schedule::ApplyDeferred;
 use bevy_state::condition::in_state;
 use serde_json::{Value, json};
 use tokio::task;
-use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
-use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliWake;
+use vmux_ecs::{AsyncRuntime, ProcessAnchor};
 use vmux_tool::{
-    AsyncToolExecution, Call, Catalog, CatalogQuery, CommandCall, CommandOutput, DispatchFlush,
-    ExecutionContext, Executor, Invocation, QueryCall, ToolDispatchError, ToolDispatchSet,
-    ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
+    AsyncToolExecution, Call, Catalog, CatalogQuery, CommandCall, DispatchFlush, ExecutionContext,
+    Invocation, QueryCall, ToolDispatchError, ToolDispatchSet, ToolRequestSet, ToolResolveSet,
+    UnclaimedToolInvocation,
 };
 
 use crate::ExternalListOutcome;
@@ -32,60 +27,11 @@ pub(crate) use crate::request::{
     McpParams, McpProtocolError, McpRequestId, McpRequestSequence, McpRouted, McpRuntime,
     ParsedCallTool,
 };
+pub use crate::request::{McpCommandError, Response};
 pub use vmux_tool::{
     AsyncToolExecution as McpExecution, ExecutionContext as McpRequest,
     ToolExecutionFuture as McpFuture,
 };
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum McpCommandError {
-    Failed(String),
-}
-
-impl fmt::Display for McpCommandError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Failed(message) => formatter.write_str(message),
-        }
-    }
-}
-
-impl Error for McpCommandError {}
-
-pub struct Response(pub Value);
-
-impl From<&str> for Response {
-    fn from(message: &str) -> Self {
-        Self(json!({ "isError": true, "content": [{ "type": "text", "text": message }] }))
-    }
-}
-
-impl TryFrom<AgentCommandResult> for Response {
-    type Error = McpCommandError;
-
-    fn try_from(result: AgentCommandResult) -> Result<Self, Self::Error> {
-        Value::try_from(CommandOutput(result))
-            .map(Self)
-            .map_err(McpCommandError::Failed)
-    }
-}
-
-impl From<ServiceMessage> for Response {
-    fn from(response: ServiceMessage) -> Self {
-        let ServiceMessage::AgentQueryResult(result) = response else {
-            return Self::from("unexpected agent query response");
-        };
-        if result.is_error {
-            return Self::from(result.content.as_str());
-        }
-        let mut content = vec![json!({"type": "text", "text": result.content})];
-        if let Some(image) = result.image {
-            let data = STANDARD.encode(&image.png);
-            content.push(json!({ "type": "image", "data": data, "mimeType": "image/png" }));
-        }
-        Self(json!({"content": content}))
-    }
-}
 
 pub struct McpPlugin;
 
@@ -184,7 +130,7 @@ fn receive_requests(
 fn route_request(
     mut commands: Commands,
     configs: Query<&McpConfig>,
-    executor: Executor,
+    runtime: Option<Res<AsyncRuntime>>,
     requests: Populated<
         (Entity, &McpMethod, &McpParams, &McpRequestSequence),
         (With<ExecutionContext>, Without<McpRouted>),
@@ -200,7 +146,7 @@ fn route_request(
         return;
     };
     if requests.iter().count() > 1
-        && let Some(wake) = wake
+        && let Some(wake) = wake.as_deref()
     {
         wake.0.unpark();
     }
@@ -242,14 +188,23 @@ fn route_request(
                     if let Some(gateway) = config.gateway.clone() {
                         let call =
                             move || ExternalToolOutput::try_from((&gateway, name, arguments));
-                        commands.entity(entity).insert(executor.spawn(async move {
-                            task::spawn_blocking(call)
-                                .await
-                                .map_err(|error| error.to_string())?
-                                .map(|output| output.0)
-                                .map_err(|error| error.to_string())
-                        }));
-                        None
+                        match AsyncToolExecution::try_from((
+                            runtime.as_deref(),
+                            wake.as_deref(),
+                            async move {
+                                task::spawn_blocking(call)
+                                    .await
+                                    .map_err(|error| error.to_string())?
+                                    .map(|output| output.0)
+                                    .map_err(|error| error.to_string())
+                            },
+                        )) {
+                            Ok(execution) => {
+                                commands.entity(entity).insert(execution);
+                                None
+                            }
+                            Err(error) => Some(error),
+                        }
                     } else {
                         Some(format!("external MCP gateway unavailable for tool: {name}"))
                     }
@@ -348,7 +303,8 @@ fn start_list_tools_compact(
 
 fn start_list_tools_full(
     mut commands: Commands,
-    executor: Executor,
+    runtime: Option<Res<AsyncRuntime>>,
+    wake: Option<Res<CliWake>>,
     configs: Query<&McpConfig>,
     requests: Populated<
         (Entity, &Catalog),
@@ -366,41 +322,43 @@ fn start_list_tools_full(
         let definitions = request.0.clone();
         let profile = config.as_ref().and_then(|cfg| cfg.profile.clone());
         let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
-        commands
-            .entity(entity)
-            .remove::<CatalogQuery>()
-            .remove::<Catalog>()
-            .insert((
-                ListToolsResponse,
-                executor.spawn(async move {
-                    let mut definitions = if external_only {
-                        Vec::new()
-                    } else {
-                        let mut merged = MergedLiveCommands {
-                            profile,
-                            definitions,
-                        }
-                        .await?;
-                        merged.retain(|definition| definition.group != "meta");
-                        merged
-                    };
-                    if let Some(gateway) = gateway {
-                        let external = task::spawn_blocking(move || {
-                            ExternalListOutcome::from((&gateway, None))
-                        })
+        let mut entity = commands.entity(entity);
+        entity.remove::<CatalogQuery>().remove::<Catalog>();
+        match AsyncToolExecution::try_from((runtime.as_deref(), wake.as_deref(), async move {
+            let mut definitions = if external_only {
+                Vec::new()
+            } else {
+                let mut merged = MergedLiveCommands {
+                    profile,
+                    definitions,
+                }
+                .await?;
+                merged.retain(|definition| definition.group != "meta");
+                merged
+            };
+            if let Some(gateway) = gateway {
+                let external =
+                    task::spawn_blocking(move || ExternalListOutcome::from((&gateway, None)))
                         .await
                         .unwrap_or_default();
-                        definitions.extend(Vec::from(ExternalCatalog(&external)));
-                    }
-                    Ok(json!({ "tools": definitions }))
-                }),
-            ));
+                definitions.extend(Vec::from(ExternalCatalog(&external)));
+            }
+            Ok(json!({ "tools": definitions }))
+        })) {
+            Ok(execution) => {
+                entity.insert((ListToolsResponse, execution));
+            }
+            Err(error) => {
+                entity.insert(McpOutcome(Err(error)));
+            }
+        }
     }
 }
 
 fn start_tool_commands(
     mut commands: Commands,
-    executor: Executor,
+    runtime: Option<Res<AsyncRuntime>>,
+    wake: Option<Res<CliWake>>,
     requests: Query<
         (
             Entity,
@@ -415,18 +373,23 @@ fn start_tool_commands(
         let mut request = commands.entity(entity);
         request.remove::<(Invocation, Call, CommandCall)>();
         match result.0.clone() {
-            Ok(command) => {
-                request.insert(
-                    executor.spawn(
-                        BridgeCommand {
-                            profile: execution_context.profile.clone(),
-                            request: command,
-                            anchor: anchor.map(|anchor| anchor.0),
-                        }
-                        .into_future(),
-                    ),
-                );
-            }
+            Ok(command) => match AsyncToolExecution::try_from((
+                runtime.as_deref(),
+                wake.as_deref(),
+                BridgeCommand {
+                    profile: execution_context.profile.clone(),
+                    request: command,
+                    anchor: anchor.map(|anchor| anchor.0),
+                }
+                .into_future(),
+            )) {
+                Ok(execution) => {
+                    request.insert(execution);
+                }
+                Err(error) => {
+                    request.insert(McpOutcome(Err(error)));
+                }
+            },
             Err(message) => {
                 request.insert(McpOutcome(Err(message)));
             }
@@ -436,7 +399,8 @@ fn start_tool_commands(
 
 fn start_tool_queries(
     mut commands: Commands,
-    executor: Executor,
+    runtime: Option<Res<AsyncRuntime>>,
+    wake: Option<Res<CliWake>>,
     requests: Query<
         (Entity, &ExecutionContext, &QueryCall),
         (Added<QueryCall>, With<McpRequestId>),
@@ -446,17 +410,22 @@ fn start_tool_queries(
         let mut request = commands.entity(entity);
         request.remove::<(Invocation, Call, QueryCall)>();
         match result.0.clone() {
-            Ok(query) => {
-                request.insert(
-                    executor.spawn(
-                        BridgeQuery {
-                            profile: execution_context.profile.clone(),
-                            query,
-                        }
-                        .into_future(),
-                    ),
-                );
-            }
+            Ok(query) => match AsyncToolExecution::try_from((
+                runtime.as_deref(),
+                wake.as_deref(),
+                BridgeQuery {
+                    profile: execution_context.profile.clone(),
+                    query,
+                }
+                .into_future(),
+            )) {
+                Ok(execution) => {
+                    request.insert(execution);
+                }
+                Err(error) => {
+                    request.insert(McpOutcome(Err(error)));
+                }
+            },
             Err(message) => {
                 request.insert(McpOutcome(Err(message)));
             }
@@ -529,7 +498,7 @@ mod tests {
     use std::io::BufRead;
 
     use super::*;
-    use vmux_api::protocol::{AgentImage, AgentQueryResult, AgentRequestId};
+    use vmux_api::protocol::{AgentImage, AgentQueryResult, AgentRequestId, ServiceMessage};
 
     #[test]
     fn newline_framing_reads_single_json_message() {

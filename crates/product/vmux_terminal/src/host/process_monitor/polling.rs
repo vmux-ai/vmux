@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_time::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{ProcessEntry, ProcessUsageUiState, ProcessesUiState};
-use vmux_ecs::page::{Activity, PageReady};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{Dirty, KeyboardOwner, Order, UiStateWrite};
 use vmux_manifest::command::ResolvedLocale;
@@ -35,11 +35,24 @@ impl Plugin for MonitorPollingPlugin {
                     broadcast_to_monitors,
                 )
                     .chain()
-                    .run_if(Activity::<ProcessMonitorView>::active)
+                    .run_if(monitor_active)
                     .after(MonitorReconcileSet)
                     .after(ServiceMessageSet),
             );
     }
+}
+
+fn monitor_active(
+    active: Query<
+        (),
+        (
+            With<ProcessMonitorView>,
+            With<PageReady>,
+            With<KeyboardOwner>,
+        ),
+    >,
+) -> bool {
+    !active.is_empty()
 }
 
 fn request_process_list(

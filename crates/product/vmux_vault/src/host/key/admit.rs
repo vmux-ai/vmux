@@ -5,8 +5,8 @@ use std::sync::atomic::Ordering;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    AtGeneration, Cwd, EntityTarget, EntityTargetOps, Generation, OperationBundle,
-    OperationRetained, OperationTarget,
+    AtGeneration, Cwd, EntityTarget, Generation, OperationBundle, OperationRetained,
+    OperationTarget,
 };
 use zeroize::Zeroizing;
 
@@ -130,7 +130,7 @@ fn materialize(
             continue;
         }
         let existing = existing_owners.iter().find(|(_, id, target, _)| {
-            id.0 == vault_id.0 && EntityTargetOps(**target).entity() == origin.namespace
+            id.0 == vault_id.0 && Entity::from(**target) == origin.namespace
         });
         let (owner, cutoff) = match existing {
             Some((owner, _, _, cutoff)) => (owner, cutoff.map(|c| c.0)),
@@ -211,7 +211,7 @@ fn reads(
     let mut spawned_jobs: BTreeMap<Entity, Entity> = BTreeMap::new();
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target, observing) in &requests {
-        let owner = EntityTargetOps(*target).entity();
+        let owner = Entity::from(*target);
         let Ok((vault_id, generation, unlocked, locked, loading)) = owners.get(owner) else {
             continue;
         };
@@ -303,7 +303,7 @@ fn creates(
     let mut spawned_jobs: BTreeMap<Entity, Entity> = BTreeMap::new();
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target) in &requests {
-        let owner = EntityTargetOps(*target).entity();
+        let owner = Entity::from(*target);
         if let Some(&job) = spawned_jobs.get(&owner) {
             commands.entity(entity).insert(KeyWaiting(job));
             continue;
@@ -378,7 +378,7 @@ fn stores(
 ) {
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target, store_key) in &requests {
-        let owner = EntityTargetOps(*target).entity();
+        let owner = Entity::from(*target);
         let origin = requester.0;
         let Ok(access) = namespaces.get(origin.namespace) else {
             continue;

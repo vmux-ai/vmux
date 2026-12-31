@@ -42,11 +42,11 @@ fn cancel(
     }) else {
         return;
     };
-    let Some(entity) = current.single().ok().and_then(|current| {
-        current
-            .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
-    }) else {
+    let Some(entity) = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(Entity::from))
+    else {
         return;
     };
     let Ok((attempt, mut phase, responded)) = attempts.get_mut(entity) else {
@@ -78,11 +78,11 @@ fn pause(
     if requests.read().count() == 0 {
         return;
     }
-    let Some(entity) = current.single().ok().and_then(|current| {
-        current
-            .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
-    }) else {
+    let Some(entity) = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(Entity::from))
+    else {
         return;
     };
     let Ok((mut phase, handle)) = attempts.get_mut(entity) else {
@@ -105,11 +105,11 @@ fn resume(
     if requests.read().count() == 0 {
         return;
     }
-    let Some(entity) = current.single().ok().and_then(|current| {
-        current
-            .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
-    }) else {
+    let Some(entity) = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(Entity::from))
+    else {
         return;
     };
     let Ok((mut phase, handle)) = attempts.get_mut(entity) else {
@@ -132,11 +132,11 @@ fn request_finish(
     if requests.read().count() == 0 {
         return;
     }
-    let Some(entity) = current.single().ok().and_then(|current| {
-        current
-            .0
-            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
-    }) else {
+    let Some(entity) = current
+        .single()
+        .ok()
+        .and_then(|current| current.0.map(Entity::from))
+    else {
         return;
     };
     let Ok((phase, intent)) = attempts.get(entity) else {

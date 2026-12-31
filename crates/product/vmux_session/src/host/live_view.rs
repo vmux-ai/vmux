@@ -59,7 +59,7 @@ fn project(
     for (session, policy) in &sessions {
         let state = LiveViewState::from(*policy);
         for (target, children) in &stacks {
-            if vmux_ecs::EntityTargetOps(*target).entity() != session {
+            if Entity::from(*target) != session {
                 continue;
             }
             for webview in children.iter().filter(|entity| views.contains(*entity)) {

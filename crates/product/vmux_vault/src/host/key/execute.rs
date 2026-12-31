@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTarget, EntityTargetOps, Generation};
+use vmux_ecs::{EntityTarget, Generation};
 use zeroize::Zeroizing;
 
 use super::call::{GenerateTask, ObserveTask, ReadTask, StoreTask};
@@ -206,11 +206,9 @@ fn adopt_jobs(
                                         || (is_store && perms.store))
                             })
                         && target.is_none_or(|t| {
-                            owners
-                                .get(EntityTargetOps(*t).entity())
-                                .is_ok_and(|(_, c, _)| {
-                                    !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
-                                })
+                            owners.get(Entity::from(*t)).is_ok_and(|(_, c, _)| {
+                                !c.is_some_and(|cutoff| req.0.admission <= cutoff.0)
+                            })
                         })
                 },
             );
@@ -303,7 +301,7 @@ fn deliver_replies(
             })
             && target.is_none_or(|t| {
                 owners
-                    .get(EntityTargetOps(*t).entity())
+                    .get(Entity::from(*t))
                     .is_ok_and(|(_, cutoff)| !cutoff.is_some_and(|c| origin.admission <= c.0))
             });
         let outcome = if valid {
@@ -318,7 +316,7 @@ fn deliver_replies(
             let _ = reply.0.send(outcome);
             commands.entity(entity).despawn();
         } else if ecs_request {
-            let owner = target.map(|t| EntityTargetOps(*t).entity());
+            let owner = target.map(|t| Entity::from(*t));
             let generation = owner.and_then(|o| owners.get(o).ok().map(|(g, _)| g.value));
             commands
                 .entity(entity)

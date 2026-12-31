@@ -7,7 +7,7 @@ use vmux_api::session::{Message, SessionId, SessionRoute};
 
 #[cfg(feature = "ui")]
 use vmux_ecs::UiState;
-use vmux_ecs::{EntityTarget, EntityTargetOps, Order, PageMetadata, PageOpenTarget};
+use vmux_ecs::{EntityTarget, Order, PageMetadata, PageOpenTarget};
 
 use super::AgentConversationTitle;
 use super::conversation::MessageContent;
@@ -70,7 +70,7 @@ impl SessionViews<'_, '_> {
         self.targets
             .get(stack)
             .ok()
-            .map(|target| EntityTargetOps(*target).entity())
+            .map(|target| Entity::from(*target))
     }
 }
 

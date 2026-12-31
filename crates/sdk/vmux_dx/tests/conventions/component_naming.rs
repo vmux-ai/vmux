@@ -12,10 +12,6 @@ use super::support::ast::{
     cfg_requires_test, has_test_attr, impl_item_attrs, is_test_only_cfg, item_attrs,
     trait_item_attrs,
 };
-use super::support::ratchet::{
-    assert_set_baseline_not_grown_vs_merge_base, evaluate_set_baseline_growth,
-    parse_sorted_entries, read_baseline_file,
-};
 use super::support::workspace_index;
 
 const VMUX_UI_SRC_PREFIX: &str = "crates/sdk/vmux_ui/src/";
@@ -93,35 +89,34 @@ fn vmux_ui_has_no_new_product_domain_components() {
 }
 
 #[test]
-fn duplicate_ecs_markers_do_not_exceed_baseline() {
-    let baseline = parse_sorted_entries(
-        &read_baseline_file(DUPLICATE_ECS_MARKERS_BASELINE_REL_PATH),
-        false,
-        validate_duplicate_ecs_marker_entry,
-    )
-    .expect("valid duplicate_ecs_markers.baseline");
-    let current = collect_workspace_duplicate_ecs_markers();
-    let (added, stale) = evaluate_duplicate_ecs_marker_ratchet(&current, &baseline);
+fn production_sources_have_zero_duplicate_ecs_markers() {
+    let baseline_path = workspace_index()
+        .root()
+        .join(DUPLICATE_ECS_MARKERS_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; duplicate ECS marker unit structs and `struct LocalFs` wrappers are permanently locked at 0 (VMX-1047)",
+        baseline_path.display()
+    );
+    let violations: Vec<String> = collect_workspace_duplicate_ecs_markers()
+        .into_iter()
+        .collect();
 
     assert!(
-        added.is_empty(),
-        "new duplicate ECS marker unit structs (Active*/Selected*/Archived*/Pinned*/Collapsed*/*Dirty) or `struct LocalFs` wrappers are banned; reuse canonical `vmux_ecs::{{Active, Selected, Archived, Pinned, Collapsed, Order, Dirty<Tag>}}` and shared storage helpers instead (shrink-only baseline in {DUPLICATE_ECS_MARKERS_BASELINE_REL_PATH}):\n{}",
-        added.join("\n")
-    );
-    assert!(
-        stale.is_empty(),
-        "stale entries in {DUPLICATE_ECS_MARKERS_BASELINE_REL_PATH}; remove deleted/migrated markers so the shrink-only baseline strictly shrinks:\n{}",
-        stale.join("\n")
+        violations.is_empty(),
+        "duplicate ECS marker unit structs (Active*/Selected*/Archived*/Pinned*/Collapsed*/*Dirty) or `struct LocalFs` wrappers are permanently banned (VMX-1047); reuse canonical `vmux_ecs::{{Active, Selected, Archived, Pinned, Collapsed, Order, Dirty<Tag>}}` and shared storage helpers instead:\n{}",
+        violations.join("\n")
     );
 }
 
 #[test]
-fn duplicate_ecs_markers_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_set_baseline_not_grown_vs_merge_base(
-        DUPLICATE_ECS_MARKERS_BASELINE_REL_PATH,
-        false,
-        true,
-        validate_duplicate_ecs_marker_entry,
+fn duplicate_ecs_markers_baseline_is_permanently_retired() {
+    let baseline_path = workspace_index()
+        .root()
+        .join(DUPLICATE_ECS_MARKERS_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "duplicate_ecs_markers debt is permanently retired; do not restore {DUPLICATE_ECS_MARKERS_BASELINE_REL_PATH}"
     );
 }
 
@@ -193,22 +188,6 @@ fn duplicate_ecs_markers_rejects_feature_clones_and_local_fs_and_allows_canonica
         collect_file_duplicate_ecs_markers("crates/sdk/vmux_ecs/src/component.rs", &canonical)
             .is_empty()
     );
-
-    let baseline = parse_sorted_entries(
-        "crates/product/vmux_demo/src/lib.rs|ActiveFoo\ncrates/product/vmux_demo/src/lib.rs|OldDirty\n",
-        false,
-        validate_duplicate_ecs_marker_entry,
-    )
-    .expect("valid baseline");
-    let current = BTreeSet::from(["crates/product/vmux_demo/src/lib.rs|ActiveFoo".to_string()]);
-    let (added, stale) = evaluate_duplicate_ecs_marker_ratchet(&current, &baseline);
-    assert!(added.is_empty());
-    assert_eq!(
-        stale,
-        vec!["crates/product/vmux_demo/src/lib.rs|OldDirty".to_string()]
-    );
-    assert!(evaluate_set_baseline_growth(&current, &baseline, true).is_empty());
-    assert!(!evaluate_set_baseline_growth(&found, &baseline, true).is_empty());
 }
 
 #[test]
@@ -371,35 +350,6 @@ fn collect_file_duplicate_ecs_markers(rel_path: &str, file: &File) -> BTreeSet<S
     };
     visitor.visit_file(file);
     visitor.entries
-}
-
-fn evaluate_duplicate_ecs_marker_ratchet(
-    current: &BTreeSet<String>,
-    baseline: &BTreeSet<String>,
-) -> (Vec<String>, Vec<String>) {
-    let added = current.difference(baseline).cloned().collect();
-    let stale = baseline.difference(current).cloned().collect();
-    (added, stale)
-}
-
-fn validate_duplicate_ecs_marker_entry(entry: &str) -> Result<(), String> {
-    let Some((rel, type_name)) = entry.split_once('|') else {
-        return Err(format!(
-            "invalid duplicate ECS marker entry `{entry}` (expected `<rel_path>|<TypeName>`)"
-        ));
-    };
-    if !rel.starts_with("crates/") || !rel.ends_with(".rs") {
-        return Err(format!(
-            "invalid duplicate ECS marker path `{rel}` (expected `crates/**/*.rs`)"
-        ));
-    }
-    if type_name.is_empty() || type_name.contains('|') || type_name.chars().any(char::is_whitespace)
-    {
-        return Err(format!(
-            "invalid duplicate ECS marker type `{type_name}` in `{entry}`"
-        ));
-    }
-    Ok(())
 }
 
 struct DuplicateEcsMarkerVisitor<'a> {

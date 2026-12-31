@@ -237,7 +237,7 @@ fn maintain(
         let source = parent.parent();
         let active = sources.get(source).is_ok_and(|g| g.0 == import.generation)
             && entries
-                .get(vmux_ecs::EntityTargetOps(*target).entity())
+                .get(Entity::from(*target))
                 .is_ok_and(|(ep, ek, eid, agent)| {
                     ep.parent() == source
                         && kind == ek
@@ -312,9 +312,7 @@ fn finish(
         if !sources.get(source).is_ok_and(|g| g.0 == import.generation) {
             continue;
         }
-        let Ok((ep, ek, eid, agent, title, name)) =
-            entries.get(vmux_ecs::EntityTargetOps(*target).entity())
-        else {
+        let Ok((ep, ek, eid, agent, title, name)) = entries.get(Entity::from(*target)) else {
             continue;
         };
         if ep.parent() != source

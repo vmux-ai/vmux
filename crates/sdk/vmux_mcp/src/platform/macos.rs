@@ -1,7 +1,6 @@
+use std::fs;
 use std::path::Path;
 use std::process::Command;
-
-use vmux_tool::io::LocalFs;
 
 use super::{ClearedFallbackOauthCredentials, OpenedExternalUrl};
 
@@ -22,7 +21,7 @@ impl TryFrom<&str> for OpenedExternalUrl {
 
 impl From<&Path> for ClearedFallbackOauthCredentials {
     fn from(path: &Path) -> Self {
-        let _ = LocalFs(path).remove_file();
+        let _ = fs::remove_file(path);
         Self(())
     }
 }

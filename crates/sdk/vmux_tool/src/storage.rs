@@ -4,15 +4,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, JobWake, TaskError};
+use vmux_path::BoundedFile;
 
 use crate::{Store, ToolsManifest};
 pub use legacy::{LegacyMigrationError, LegacyToolsMigration};
 pub(crate) use local_fs::IoFs;
-pub use local_fs::LocalFs;
+pub use local_fs::MAX_CONFIG_READ_BYTES;
 pub use read::{ReadOutcome, ReadSpec};
-pub use write::{
-    BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteSpec,
-};
+pub use write::{BrewfileTemplate, ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
 
 mod io;
 mod legacy;
@@ -197,8 +196,7 @@ fn read_file(
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
-                    LocalFs(&path)
-                        .read_bounded_regular_to_string(LocalFs::MAX_CONFIG_READ_BYTES)
+                    BoundedFile::read_following_symlinks_to_string(&path, MAX_CONFIG_READ_BYTES)
                         .map(FileBytes)
                         .map_err(|error| error.to_string())
                 }));

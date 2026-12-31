@@ -62,14 +62,11 @@ fn drain(
             CredentialReadOutcome,
             OperationRetained,
         )>();
-        let Ok((manifest, refused)) = snapshots.get(vmux_ecs::EntityTargetOps(*parent).entity())
-        else {
+        let Ok((manifest, refused)) = snapshots.get(Entity::from(*parent)) else {
             commands.entity(entity).despawn();
             continue;
         };
-        let server = catalog
-            .get(vmux_ecs::EntityTargetOps(*server_entity).entity())
-            .ok();
+        let server = catalog.get(Entity::from(*server_entity)).ok();
         let current = request.is_some_and(|request| {
             server.as_ref().is_some_and(|server| {
                 request.source_tick == server.last_changed() && request.id == server.id
@@ -86,7 +83,7 @@ fn drain(
         });
         if !current && !refused {
             commands
-                .entity(vmux_ecs::EntityTargetOps(*parent).entity())
+                .entity(Entity::from(*parent))
                 .insert(Refused("MCP catalog server was replaced".into()));
         }
         let Some(server) = server else {
@@ -165,9 +162,10 @@ fn materialize(
         if refused || manifest.0.is_err() {
             continue;
         }
-        if reads.iter().any(|(parent, _, facts, _)| {
-            vmux_ecs::EntityTargetOps(*parent).entity() == entity && facts.is_none()
-        }) {
+        if reads
+            .iter()
+            .any(|(parent, _, facts, _)| Entity::from(*parent) == entity && facts.is_none())
+        {
             continue;
         }
         let base = versions.get(snapshot.owner).map_or(0, |v| v.current);
@@ -175,9 +173,10 @@ fn materialize(
         *entry = (*entry).max(snapshot.sequence);
     }
     for (entity, snapshot, manifest, refused) in &snapshots {
-        if reads.iter().any(|(parent, _, facts, _)| {
-            vmux_ecs::EntityTargetOps(*parent).entity() == entity && facts.is_none()
-        }) {
+        if reads
+            .iter()
+            .any(|(parent, _, facts, _)| Entity::from(*parent) == entity && facts.is_none())
+        {
             continue;
         }
         commands.entity(entity).remove::<Reading>().insert(Ready);
@@ -191,8 +190,8 @@ fn materialize(
         let mut complete = true;
         for (server, source) in &catalog {
             if !reads.iter().any(|(parent, target, facts, _)| {
-                vmux_ecs::EntityTargetOps(*parent).entity() == entity
-                    && vmux_ecs::EntityTargetOps(*target).entity() == server
+                Entity::from(*parent) == entity
+                    && Entity::from(*target) == server
                     && facts.is_some_and(|facts| facts.source_tick == source.last_changed())
             }) {
                 complete = false;
@@ -206,12 +205,10 @@ fn materialize(
             continue;
         }
         for (parent, server, _, facts) in &reads {
-            if vmux_ecs::EntityTargetOps(*parent).entity() == entity
+            if Entity::from(*parent) == entity
                 && let Some(facts) = facts
             {
-                commands
-                    .entity(vmux_ecs::EntityTargetOps(*server).entity())
-                    .insert(facts.clone());
+                commands.entity(Entity::from(*server)).insert(facts.clone());
             }
         }
         for old in &extras {
@@ -277,9 +274,10 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, snapshot, manifest, refused, target) in &snapshots {
-        if reads.iter().any(|(_, parent, task, pending)| {
-            vmux_ecs::EntityTargetOps(*parent).entity() == entity && (task || pending)
-        }) {
+        if reads
+            .iter()
+            .any(|(_, parent, task, pending)| Entity::from(*parent) == entity && (task || pending))
+        {
             continue;
         }
         let result = match (refused, manifest) {
@@ -332,7 +330,7 @@ fn finish(
             }
         }
         for (read, parent, _, _) in &reads {
-            if vmux_ecs::EntityTargetOps(*parent).entity() == entity {
+            if Entity::from(*parent) == entity {
                 commands.entity(read).despawn();
             }
         }

@@ -105,7 +105,7 @@ fn report_tab_identity(
     mut commands: Commands,
 ) {
     for (target, children) in &stacks {
-        let session_entity = vmux_ecs::EntityTargetOps(*target).entity();
+        let session_entity = Entity::from(*target);
         let Ok((_, title, id)) = sessions.get(session_entity) else {
             continue;
         };
@@ -226,7 +226,7 @@ fn project_active_task(
         commands.entity(entity).remove::<ActiveTaskProjection>();
     }
     for (stack, target, current) in &stacks {
-        let session = vmux_ecs::EntityTargetOps(*target).entity();
+        let session = Entity::from(*target);
         let Ok((name, description, stage, runtime)) = sessions.get(session) else {
             if current.is_some() {
                 commands.entity(stack).remove::<ActiveTaskProjection>();

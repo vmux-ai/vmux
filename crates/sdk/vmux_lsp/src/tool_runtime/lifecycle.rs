@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use vmux_ecs::{EntityTargetOps, OperationRetained, OperationState, ToolOperationSet};
+use vmux_ecs::{OperationRetained, OperationState, ToolOperationSet};
 use vmux_job::JobSet;
 use vmux_profile::ActiveProfileQuery;
 use vmux_tool::state::{
@@ -105,9 +105,8 @@ fn cancel<R: Clone + Send + Sync + 'static>(
                             .catalog_path
             })
         });
-        let accepted = store
-            .is_some_and(|s| EntityTargetOps(*s).entity() == selection.store_entity)
-            && provider.is_some_and(|p| EntityTargetOps(*p).entity() == selection.provider)
+        let accepted = store.is_some_and(|s| Entity::from(*s) == selection.store_entity)
+            && provider.is_some_and(|p| Entity::from(*p) == selection.provider)
             && stores.get(selection.store_entity).ok() == Some(&selection.store)
             && providers
                 .get(selection.provider)
@@ -199,10 +198,10 @@ fn prepared(
         });
         let accepted = op
             .store
-            .is_some_and(|s| EntityTargetOps(*s).entity() == sel.store_entity)
+            .is_some_and(|s| Entity::from(*s) == sel.store_entity)
             && op
                 .provider
-                .is_some_and(|p| EntityTargetOps(*p).entity() == sel.provider)
+                .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
             && providers.get(sel.provider).is_ok_and(|p| p.0.id() == "lsp")
             && current
@@ -280,10 +279,10 @@ fn removed(
         });
         let accepted = op
             .store
-            .is_some_and(|s| EntityTargetOps(*s).entity() == sel.store_entity)
+            .is_some_and(|s| Entity::from(*s) == sel.store_entity)
             && op
                 .provider
-                .is_some_and(|p| EntityTargetOps(*p).entity() == sel.provider)
+                .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
             && providers.get(sel.provider).is_ok_and(|p| p.0.id() == "lsp")
             && current
@@ -373,10 +372,10 @@ fn configured(
         });
         let accepted = op
             .store
-            .is_some_and(|s| EntityTargetOps(*s).entity() == sel.store_entity)
+            .is_some_and(|s| Entity::from(*s) == sel.store_entity)
             && op
                 .provider
-                .is_some_and(|p| EntityTargetOps(*p).entity() == sel.provider)
+                .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
             && providers.get(sel.provider).is_ok_and(|p| p.0.id() == "lsp")
             && current

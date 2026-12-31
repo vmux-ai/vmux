@@ -82,37 +82,32 @@ fn production_sources_have_zero_single_field_system_params() {
 }
 
 #[test]
-fn thin_system_params_do_not_exceed_baseline() {
-    let baseline = parse_sorted_entries(
-        &read_baseline_file(THIN_BASELINE_REL_PATH),
-        false,
-        validate_struct_entry,
-    )
-    .expect("valid thin_system_param.baseline");
-    let current = &collect_workspace_system_params().thin;
-
-    let added: Vec<String> = current.difference(&baseline).cloned().collect();
+fn production_sources_have_zero_thin_system_params() {
+    let baseline_path = workspace_index().root().join(THIN_BASELINE_REL_PATH);
     assert!(
-        added.is_empty(),
-        "new 2-field `#[derive(SystemParam)]` wrapper(s) detected (== {THIN_FIELD_COUNT} non-PhantomData fields); inline the parameters directly into the system signature or extract a cohesive multi-field SystemParam (shrink-only baseline in {THIN_BASELINE_REL_PATH}):\n{}",
-        added.join("\n")
+        !baseline_path.exists(),
+        "{} must remain deleted; production sources are permanently locked at 0 thin 2-field `#[derive(SystemParam)]` structs (VMX-1047)",
+        baseline_path.display()
     );
+    let violations: Vec<String> = collect_workspace_system_params()
+        .thin
+        .iter()
+        .cloned()
+        .collect();
 
-    let stale: Vec<String> = baseline.difference(current).cloned().collect();
     assert!(
-        stale.is_empty(),
-        "stale entries in {THIN_BASELINE_REL_PATH}; remove retired entries so the shrink-only baseline strictly shrinks:\n{}",
-        stale.join("\n")
+        violations.is_empty(),
+        "production sources in crates/**/src/ are permanently locked at 0 thin 2-field `#[derive(SystemParam)]` structs (== {THIN_FIELD_COUNT} non-PhantomData fields, VMX-1047); inline the parameters directly into the system signature or extract a cohesive multi-field SystemParam:\n{}",
+        violations.join("\n")
     );
 }
 
 #[test]
-fn thin_system_param_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_set_baseline_not_grown_vs_merge_base(
-        THIN_BASELINE_REL_PATH,
-        false,
-        true,
-        validate_struct_entry,
+fn thin_system_param_baseline_is_permanently_retired() {
+    let baseline_path = workspace_index().root().join(THIN_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "thin_system_param debt is permanently retired; do not restore {THIN_BASELINE_REL_PATH}"
     );
 }
 
@@ -557,24 +552,6 @@ fn validate_pipe_struct_entry(line: &str) -> Result<(), String> {
     {
         return Err(format!(
             "invalid baseline entry `{line}` (expected `<relative_path>|<StructName>`)"
-        ));
-    }
-    Ok(())
-}
-
-fn validate_struct_entry(line: &str) -> Result<(), String> {
-    let Some((path, struct_name)) = line.split_once("::") else {
-        return Err(format!(
-            "invalid baseline entry `{line}` (expected `<relative_path>::<StructName>`)"
-        ));
-    };
-    if path.is_empty()
-        || !path.ends_with(".rs")
-        || struct_name.is_empty()
-        || struct_name.contains("::")
-    {
-        return Err(format!(
-            "invalid baseline entry `{line}` (expected `<relative_path>::<StructName>`)"
         ));
     }
     Ok(())

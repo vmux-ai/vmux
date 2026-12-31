@@ -61,14 +61,14 @@ fn retry(
     let Ok((target, setup_target)) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok(id) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+    let Ok(id) = sessions.get(Entity::from(*target)) else {
         return;
     };
     for kind in [preferences::Kind::Models, preferences::Kind::Modes] {
         preferences.write(preferences::RetryPreferences { kind });
     }
     commands
-        .entity(vmux_ecs::EntityTargetOps(*target).entity())
+        .entity(Entity::from(*target))
         .remove::<(AcpLaunchStarted, AcpSpawnQueued, PreferencesBlocked)>()
         .insert(RetryRequested);
     opens.write(vmux_ecs::PageOpenRequest {
@@ -120,7 +120,7 @@ fn static_pages(
                 if setup_targets
                     .get(task.stack)
                     .ok()
-                    .is_some_and(|t| sessions.contains(vmux_ecs::EntityTargetOps(*t).entity()))
+                    .is_some_and(|t| sessions.contains(Entity::from(*t)))
                 {
                     continue;
                 }

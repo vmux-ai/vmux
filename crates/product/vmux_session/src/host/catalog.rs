@@ -6,7 +6,7 @@ use vmux_ecs::UiIpcEventPlugin;
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_contract::git_url::BuiltGitPageUrl;
-use vmux_ecs::page::Activity;
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     CascadeRemovePlugin, KeyboardOwner, OperationBundle, OperationState, OperationTarget,
     PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget, UiStatePlugin, UiStateWrite,
@@ -85,7 +85,7 @@ impl Plugin for CatalogPlugin {
             .add_systems(
                 PostUpdate,
                 observe_repositories
-                    .run_if(Activity::<SessionCatalogView>::active)
+                    .run_if(has_active_view)
                     .in_set(RepositoriesSet),
             );
         let world = app.world_mut();
@@ -116,6 +116,19 @@ struct DirectoryRevision(u64);
 #[derive(Component)]
 struct PendingDirectoryPicker {
     webview: Entity,
+}
+
+fn has_active_view(
+    active: Query<
+        (),
+        (
+            With<SessionCatalogView>,
+            With<PageReady>,
+            With<KeyboardOwner>,
+        ),
+    >,
+) -> bool {
+    !active.is_empty()
 }
 
 struct DirectoryPicker<'a> {

@@ -56,7 +56,7 @@ fn route(
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
-        if !providers.contains(vmux_ecs::EntityTargetOps(*provider).entity()) {
+        if !providers.contains(Entity::from(*provider)) {
             continue;
         }
         let request = &operation.0;
@@ -135,7 +135,7 @@ fn import(
         }) {
             continue;
         }
-        let Ok(store) = stores.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+        let Ok(store) = stores.get(Entity::from(*target)) else {
             commands.entity(entity).insert((
                 OperationFinished,
                 OperationFailed("tool store entity is unavailable".into()),

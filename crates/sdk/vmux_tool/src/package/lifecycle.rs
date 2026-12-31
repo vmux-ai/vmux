@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTargetOps, JobWake, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{JobWake, OperationRetained, OperationState, OperationTarget};
 
 use super::{
     Accepted, Change, Manifest, Outcome, PackageRequester, Published, Stage, Started, Waiting,
@@ -117,8 +117,8 @@ fn retire<R: Clone + Send + Sync + 'static>(
                     && !finished
                     && matches!(state, OperationState::Pending | OperationState::Running)
                     && target.is_some_and(|target| target.entity() == change.store)
-                    && store.is_some_and(|s| EntityTargetOps(*s).entity() == change.store)
-                    && provider.is_some_and(|p| EntityTargetOps(*p).entity() == change.provider)
+                    && store.is_some_and(|s| Entity::from(*s) == change.store)
+                    && provider.is_some_and(|p| Entity::from(*p) == change.provider)
                     && stores.get(change.store).ok() == Some(captured)
                     && providers
                         .get(change.provider)
@@ -197,8 +197,8 @@ fn finish<R: Clone + Send + Sync + 'static>(
         let valid = *state == OperationState::Running
             && requester.is_some_and(|(_, state, request, target, provider)| {
                 *state == OperationState::Running
-                    && target.is_some_and(|s| EntityTargetOps(*s).entity() == change.store)
-                    && provider.is_some_and(|p| EntityTargetOps(*p).entity() == change.provider)
+                    && target.is_some_and(|s| Entity::from(*s) == change.store)
+                    && provider.is_some_and(|p| Entity::from(*p) == change.provider)
                     && stores.get(change.store).ok().map(|(s, _)| s) == Some(store)
                     && providers
                         .get(change.provider)

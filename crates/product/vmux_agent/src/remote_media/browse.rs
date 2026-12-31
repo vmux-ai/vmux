@@ -71,7 +71,7 @@ fn submit_file(
                 RemoteBlockingTask::from((
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     move || FileFacts::from(path),
@@ -166,7 +166,7 @@ fn submit_directory(
                 RemoteBlockingTask::from((
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     move || -> Result<Directory, String> {
@@ -251,7 +251,7 @@ fn submit_batch(
                 RemoteBlockingTask::from((
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     move || DirectoryBatch::try_from((directory.as_ref(), 256)),

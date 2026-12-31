@@ -83,19 +83,15 @@ impl<T: Send + Sync + 'static> EntityTarget<T> {
     }
 }
 
-pub struct EntityTargetOps<T: Send + Sync + 'static>(pub EntityTarget<T>);
-
-impl<T: Send + Sync + 'static> Clone for EntityTargetOps<T> {
-    fn clone(&self) -> Self {
-        *self
+impl<T: Send + Sync + 'static> From<EntityTarget<T>> for Entity {
+    fn from(target: EntityTarget<T>) -> Self {
+        target.entity
     }
 }
 
-impl<T: Send + Sync + 'static> Copy for EntityTargetOps<T> {}
-
-impl<T: Send + Sync + 'static> EntityTargetOps<T> {
-    pub const fn entity(self) -> Entity {
-        self.0.entity
+impl<T: Send + Sync + 'static> From<&EntityTarget<T>> for Entity {
+    fn from(target: &EntityTarget<T>) -> Self {
+        target.entity
     }
 }
 
@@ -157,6 +153,10 @@ pub struct RegistrationOrder(pub u32);
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 #[component(storage = "SparseSet")]
 pub struct Active;
+
+#[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
+#[component(storage = "SparseSet")]
+pub struct Archived;
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, copy)]
 pub struct Pin;

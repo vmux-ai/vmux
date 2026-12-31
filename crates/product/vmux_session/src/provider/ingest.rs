@@ -6,8 +6,7 @@ use std::time::Instant;
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    ArchivedAt, CreatedAt, Cwd, Description, EntityTarget, EntityTargetOps, OperationError,
-    OperationState,
+    ArchivedAt, CreatedAt, Cwd, Description, EntityTarget, OperationError, OperationState,
 };
 use vmux_store::Save;
 
@@ -183,7 +182,7 @@ fn read(
         *state = OperationState::Canceled;
         return;
     };
-    let targeted = target.is_some_and(|t| EntityTargetOps(*t).entity() == receipt.operation);
+    let targeted = target.is_some_and(|t| Entity::from(*t) == receipt.operation);
     if !targeted || !found.is_some_and(|g| g.0 == read.generation) {
         *state = OperationState::Canceled;
         if targeted {
@@ -304,7 +303,7 @@ fn archive(
     commands
         .entity(receipt.operation)
         .remove::<vmux_ecs::OperationRetained>();
-    let source = EntityTargetOps(*parent).entity();
+    let source = Entity::from(*parent);
     let source_target = sources
         .get(source)
         .ok()
@@ -325,9 +324,7 @@ fn archive(
         })
     {
         *state = OperationState::Canceled;
-        if source_target
-            .is_some_and(|target| EntityTargetOps(*target).entity() == receipt.operation)
-        {
+        if source_target.is_some_and(|target| Entity::from(*target) == receipt.operation) {
             commands
                 .entity(source)
                 .remove::<EntityTarget<ArchiveRead>>();
@@ -336,13 +333,11 @@ fn archive(
     }
     let current_archive = sources.get(source).is_ok_and(|(found, _, _, target)| {
         found.is_some_and(|found| found.0 == read.generation)
-            && target.is_some_and(|t| EntityTargetOps(*t).entity() == receipt.operation)
+            && target.is_some_and(|t| Entity::from(*t) == receipt.operation)
     });
     if !current_archive {
         *state = OperationState::Canceled;
-        if source_target
-            .is_some_and(|target| EntityTargetOps(*target).entity() == receipt.operation)
-        {
+        if source_target.is_some_and(|target| Entity::from(*target) == receipt.operation) {
             commands
                 .entity(source)
                 .remove::<EntityTarget<ArchiveRead>>();
@@ -438,7 +433,7 @@ fn written(
             .remove::<vmux_ecs::OperationRetained>();
         return;
     }
-    let source = EntityTargetOps(*parent).entity();
+    let source = Entity::from(*parent);
     let family = AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0));
     let Ok((origin, Some(agent))) = sources.get(source) else {
         return;

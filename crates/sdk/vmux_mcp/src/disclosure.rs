@@ -8,13 +8,15 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::task;
 use vmux_api::JsonSchema;
+use vmux_ecs::AsyncRuntime;
+use vmux_ecs::cli::CliWake;
 use vmux_manifest::manifest::ToolDisclosure;
-use vmux_tool::{Catalog, CatalogQuery, Definition, Executor};
+use vmux_tool::{AsyncToolExecution, Catalog, CatalogQuery, Definition};
 
 use crate::ExternalListOutcome;
 use crate::bridge::MergedLiveCommands;
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
-use crate::protocol::{McpConfig, McpRequestId, McpSet};
+use crate::protocol::{McpConfig, McpOutcome, McpRequestId, McpSet};
 
 #[cfg(test)]
 mod tests;
@@ -367,7 +369,8 @@ impl From<ExternalCatalog<'_>> for Vec<Definition> {
 
 fn start_discovery_list(
     mut commands: Commands,
-    executor: Executor,
+    runtime: Option<Res<AsyncRuntime>>,
+    wake: Option<Res<CliWake>>,
     configs: Query<&McpConfig>,
     requests: Query<(Entity, &Catalog, &ListToolsQuery), (Added<Catalog>, With<McpRequestId>)>,
 ) {
@@ -379,80 +382,85 @@ fn start_discovery_list(
         let profile = config.as_ref().and_then(|cfg| cfg.profile.clone());
         let gateway = config.as_ref().and_then(|cfg| cfg.gateway.clone());
         let group_filter = query.group.clone();
-        commands
-            .entity(entity)
+        let mut request = commands.entity(entity);
+        request
             .remove::<CatalogQuery>()
             .remove::<Catalog>()
-            .remove::<ListToolsQuery>()
-            .insert(executor.spawn(async move {
-                let mut definitions = if external_only {
-                    Vec::new()
-                } else {
-                    MergedLiveCommands {
-                        profile,
-                        definitions,
-                    }
-                    .await?
-                };
-                definitions.retain(|definition| definition.group != "meta");
-                let external = if let Some(gateway) = gateway {
-                    task::spawn_blocking(move || {
-                        ExternalListOutcome::from((&gateway, group_filter))
-                    })
+            .remove::<ListToolsQuery>();
+        match AsyncToolExecution::try_from((runtime.as_deref(), wake.as_deref(), async move {
+            let mut definitions = if external_only {
+                Vec::new()
+            } else {
+                MergedLiveCommands {
+                    profile,
+                    definitions,
+                }
+                .await?
+            };
+            definitions.retain(|definition| definition.group != "meta");
+            let external = if let Some(gateway) = gateway {
+                task::spawn_blocking(move || ExternalListOutcome::from((&gateway, group_filter)))
                     .await
                     .unwrap_or_default()
-                } else {
-                    ExternalListOutcome::default()
-                };
-                let catalog = ExternalCatalog(&external);
-                definitions.extend(Vec::<Definition>::from(catalog));
-                let mut response = Value::from(ListToolsRenderer {
-                    query: &query,
-                    definitions: &definitions,
-                });
-                if (!external.configured_servers.is_empty() || !external.server_errors.is_empty())
-                    && let Some(text) = response
-                        .get("content")
+            } else {
+                ExternalListOutcome::default()
+            };
+            let catalog = ExternalCatalog(&external);
+            definitions.extend(Vec::<Definition>::from(catalog));
+            let mut response = Value::from(ListToolsRenderer {
+                query: &query,
+                definitions: &definitions,
+            });
+            if (!external.configured_servers.is_empty() || !external.server_errors.is_empty())
+                && let Some(text) = response
+                    .get("content")
+                    .and_then(Value::as_array)
+                    .and_then(|items| items.first())
+                    .and_then(|item| item.get("text"))
+                    .and_then(Value::as_str)
+                && let Ok(mut payload) = serde_json::from_str::<Value>(text)
+            {
+                if let Some(object) = payload.as_object_mut() {
+                    let mut groups: BTreeSet<String> = object
+                        .get("available_groups")
                         .and_then(Value::as_array)
-                        .and_then(|items| items.first())
-                        .and_then(|item| item.get("text"))
-                        .and_then(Value::as_str)
-                    && let Ok(mut payload) = serde_json::from_str::<Value>(text)
-                {
-                    if let Some(object) = payload.as_object_mut() {
-                        let mut groups: BTreeSet<String> = object
-                            .get("available_groups")
-                            .and_then(Value::as_array)
-                            .map(|items| {
-                                items
-                                    .iter()
-                                    .filter_map(Value::as_str)
-                                    .map(str::to_string)
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        for server in &external.configured_servers {
-                            groups.insert(server.clone());
-                        }
-                        object.insert(
-                            "available_groups".to_string(),
-                            json!(groups.into_iter().collect::<Vec<_>>()),
-                        );
-                        if !external.server_errors.is_empty() {
-                            object
-                                .insert("server_errors".to_string(), json!(external.server_errors));
-                        }
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    for server in &external.configured_servers {
+                        groups.insert(server.clone());
                     }
-                    response["content"][0]["text"] = Value::String(payload.to_string());
+                    object.insert(
+                        "available_groups".to_string(),
+                        json!(groups.into_iter().collect::<Vec<_>>()),
+                    );
+                    if !external.server_errors.is_empty() {
+                        object.insert("server_errors".to_string(), json!(external.server_errors));
+                    }
                 }
-                Ok(response)
-            }));
+                response["content"][0]["text"] = Value::String(payload.to_string());
+            }
+            Ok(response)
+        })) {
+            Ok(execution) => {
+                request.insert(execution);
+            }
+            Err(error) => {
+                request.insert(McpOutcome(Err(error)));
+            }
+        }
     }
 }
 
 fn start_discovery_describe(
     mut commands: Commands,
-    executor: Executor,
+    runtime: Option<Res<AsyncRuntime>>,
+    wake: Option<Res<CliWake>>,
     configs: Query<&McpConfig>,
     requests: Query<(Entity, &Catalog, &DescribeToolsQuery), (Added<Catalog>, With<McpRequestId>)>,
 ) {
@@ -475,37 +483,45 @@ fn start_discovery_describe(
             }
         }
         let external_servers: Vec<String> = external_servers.into_iter().collect();
-        commands
-            .entity(entity)
+        let mut request = commands.entity(entity);
+        request
             .remove::<CatalogQuery>()
             .remove::<Catalog>()
-            .remove::<DescribeToolsQuery>()
-            .insert(executor.spawn(async move {
-                let definitions = if external_only || !needs_builtin {
-                    Vec::new()
-                } else {
-                    MergedLiveCommands {
-                        profile,
-                        definitions,
-                    }
-                    .await?
-                };
-                let external = if !external_servers.is_empty()
-                    && let Some(gateway) = gateway
-                {
-                    task::spawn_blocking(move || {
-                        ExternalListOutcome::from((&gateway, external_servers))
-                    })
-                    .await
-                    .unwrap_or_default()
-                } else {
-                    ExternalListOutcome::default()
-                };
-                Value::try_from(DescribeToolsRenderer {
-                    query,
+            .remove::<DescribeToolsQuery>();
+        let future = async move {
+            let definitions = if external_only || !needs_builtin {
+                Vec::new()
+            } else {
+                MergedLiveCommands {
+                    profile,
                     definitions,
-                    external,
+                }
+                .await?
+            };
+            let external = if !external_servers.is_empty()
+                && let Some(gateway) = gateway
+            {
+                task::spawn_blocking(move || {
+                    ExternalListOutcome::from((&gateway, external_servers))
                 })
-            }));
+                .await
+                .unwrap_or_default()
+            } else {
+                ExternalListOutcome::default()
+            };
+            Value::try_from(DescribeToolsRenderer {
+                query,
+                definitions,
+                external,
+            })
+        };
+        match AsyncToolExecution::try_from((runtime.as_deref(), wake.as_deref(), future)) {
+            Ok(execution) => {
+                request.insert(execution);
+            }
+            Err(error) => {
+                request.insert(McpOutcome(Err(error)));
+            }
+        }
     }
 }

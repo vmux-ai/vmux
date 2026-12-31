@@ -50,9 +50,7 @@ fn defer_adopt(
 ) {
     let entity = trigger.event_target();
     if let Ok(target) = requests.get(entity) {
-        delivery
-            .0
-            .push((entity, vmux_ecs::EntityTargetOps(*target).entity()));
+        delivery.0.push((entity, Entity::from(*target)));
         commands.entity(entity).remove::<ToolStoreTarget>();
     }
 }
@@ -65,9 +63,7 @@ fn defer_forget(
 ) {
     let entity = trigger.event_target();
     if let Ok(target) = requests.get(entity) {
-        delivery
-            .0
-            .push((entity, vmux_ecs::EntityTargetOps(*target).entity()));
+        delivery.0.push((entity, Entity::from(*target)));
         commands.entity(entity).remove::<ToolStoreTarget>();
     }
 }

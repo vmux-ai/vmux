@@ -19,12 +19,43 @@ pub(super) struct RegistrationLoadPlugin;
 
 impl Plugin for RegistrationLoadPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (cancel, reset, load, restore)
-                .chain()
-                .in_set(StoreSet::Load),
-        );
+        app.add_observer(disable_archived)
+            .add_observer(enable_unarchived)
+            .add_systems(
+                Update,
+                (cancel, reset, load, restore)
+                    .chain()
+                    .in_set(StoreSet::Load),
+            );
+    }
+}
+
+fn disable_archived(
+    trigger: On<Add<Archived>>,
+    projects: Query<(), (With<Project>, Allow<Disabled>)>,
+    mut commands: WorldCommands,
+) {
+    let entity = trigger.entity;
+    if projects.contains(entity) {
+        commands.entity(entity).insert(Disabled);
+    }
+}
+
+fn enable_unarchived(
+    trigger: On<Remove<Archived>>,
+    projects: Query<(), (With<Project>, Allow<Disabled>)>,
+    mut commands: WorldCommands,
+) {
+    let entity = trigger.entity;
+    if projects.contains(entity) {
+        commands.queue(move |world: &mut World| {
+            if let Ok(mut entity) = world.get_entity_mut(entity)
+                && !entity.contains::<Archived>()
+                && !entity.contains::<Hidden>()
+            {
+                entity.remove::<Disabled>();
+            }
+        });
     }
 }
 

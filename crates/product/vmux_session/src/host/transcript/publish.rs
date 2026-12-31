@@ -275,7 +275,7 @@ fn send_ready(
         return;
     };
     let already_bound = bindings.iter().any(|(_, parent, target)| {
-        parent.parent() == webview && vmux_ecs::EntityTargetOps(*target).entity() == session_entity
+        parent.parent() == webview && Entity::from(*target) == session_entity
     });
     if already_bound {
         let _ = MergedTranscriptTail::from((&mut *transcript, next_transcript));

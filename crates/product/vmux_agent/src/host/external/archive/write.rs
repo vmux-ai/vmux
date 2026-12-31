@@ -157,7 +157,7 @@ fn start_queued(
     let mut next = None;
     for item in &queued {
         if *item.state != vmux_ecs::OperationState::Pending
-            || !sources.contains(vmux_ecs::EntityTargetOps(*item.parent).entity())
+            || !sources.contains(Entity::from(*item.parent))
         {
             continue;
         }
@@ -218,7 +218,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, source, request, kind, id, state, running, retry, drained) in &requests {
-        if vmux_ecs::EntityTargetOps(*source).entity() != event.entity
+        if Entity::from(*source) != event.entity
             || !matches!(
                 state,
                 vmux_ecs::OperationState::Pending | vmux_ecs::OperationState::Running
@@ -278,7 +278,7 @@ fn retire_contexts(
         ) {
             continue;
         }
-        if sources.contains(vmux_ecs::EntityTargetOps(*source).entity())
+        if sources.contains(Entity::from(*source))
             && context.is_none_or(|context| {
                 *context
                     == NativeContext::capture(
@@ -361,7 +361,7 @@ fn finish(
             ArchiveWriteOutcome,
             WorkerTaskFailed<ArchiveWriteOutcome>,
         )>();
-        let source = vmux_ecs::EntityTargetOps(*item.parent).entity();
+        let source = Entity::from(*item.parent);
         let current = !item.retired
             && sources.contains(source)
             && item.context.is_none_or(|context| {
@@ -402,7 +402,7 @@ fn finish(
                 Ok(state) => {
                     observations.write(ArchiveWritten { operation, state });
                     commands
-                        .entity(vmux_ecs::EntityTargetOps(*item.parent).entity())
+                        .entity(Entity::from(*item.parent))
                         .insert(RefreshRequested);
                 }
                 Err(error) => {

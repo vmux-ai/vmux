@@ -214,9 +214,7 @@ fn queue_file_preview(
             .or_else(|| {
                 let (_, term_co) = agent_terms.iter().find(|(pid, _)| **pid == anchor)?;
                 let target = session_targets.get(term_co.parent()).ok()?;
-                let (policy, id) = live_views
-                    .get(vmux_ecs::EntityTargetOps(*target).entity())
-                    .ok()?;
+                let (policy, id) = live_views.get(Entity::from(*target)).ok()?;
                 Some((policy.editor, id))
             });
         let allow_follow = matched

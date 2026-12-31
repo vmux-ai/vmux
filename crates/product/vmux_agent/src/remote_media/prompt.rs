@@ -73,7 +73,7 @@ fn submit_file(
                 RemoteBlockingTask::from((
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     move || FileFacts::from(path),
@@ -155,7 +155,7 @@ fn submit_input(
         if !matches!(prompt.phase, PromptPhase::Input) {
             continue;
         }
-        let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
+        let Ok(service) = services.get(Entity::from(*owner)) else {
             continue;
         };
         let sessions = service.sessions.clone();
@@ -169,7 +169,7 @@ fn submit_input(
                 RemoteNativeTask::from((
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     async move {

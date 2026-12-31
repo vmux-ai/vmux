@@ -62,12 +62,12 @@ fn submit_simple(
     mut commands: Commands,
 ) {
     for (entity, owner, uuid, loan, sid, sessions, attach, cancel, approve, media) in &requests {
-        let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
+        let Ok(service) = services.get(Entity::from(*owner)) else {
             continue;
         };
         let sessions_api = service.sessions.clone();
         let accepted = Accepted {
-            owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+            owner: Entity::from(*owner),
             uuid: uuid.clone(),
         };
         if sessions {
@@ -271,7 +271,7 @@ fn submit_home(
                 RemoteBlockingTask::from((
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: Entity::from(*owner),
                         uuid: uuid.clone(),
                     },
                     || Home::try_from(()),

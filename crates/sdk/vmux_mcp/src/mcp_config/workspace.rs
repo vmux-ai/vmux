@@ -1,7 +1,9 @@
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 use vmux_path::GitCheckoutRoot;
-use vmux_tool::io::LocalFs;
+
+use crate::storage::SymlinkTarget;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceRoot {
@@ -22,7 +24,7 @@ impl From<&Path> for ResolvedWorkspaceRoot {
         };
         loop {
             let dot_git = current.join(".git");
-            if LocalFs(&dot_git).symlink_metadata().is_ok() {
+            if Metadata::try_from(SymlinkTarget(&dot_git)).is_ok() {
                 let checkout_root = current
                     .canonicalize()
                     .unwrap_or_else(|_| current.to_path_buf());

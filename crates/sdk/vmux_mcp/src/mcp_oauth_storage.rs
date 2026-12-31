@@ -1,14 +1,16 @@
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 
+use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::mcp_credentials::{
     McpCredentialStorage, McpCredentialStorageError, McpCredentialsLoaded, McpCredentialsRemoved,
     McpCredentialsStored, McpOauthCredentials,
 };
 use vmux_profile::safe_storage::{SafeStorageError, SafeStorageName};
 use vmux_profile::{Paths, Profile};
-use vmux_tool::io::LocalFs;
+use vmux_tool::io::MAX_CONFIG_READ_BYTES;
 
 use crate::platform::ClearedFallbackOauthCredentials;
+use crate::storage::RemovedFile;
 
 pub(crate) struct McpOauthStorage {
     profile: Profile,
@@ -44,13 +46,14 @@ impl TryFrom<(&McpOauthStorage, &str)> for LoadedOauthCredentials {
                     SafeStorageName::from(account.as_str()).0
                 ))
         };
-        let read_fallback = || match LocalFs(&fallback_path()).read() {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map(|value| Self(Some(value)))
-                .map_err(|err| err.to_string()),
-            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self(None)),
-            Err(err) => Err(err.to_string()),
-        };
+        let read_fallback =
+            || match BoundedFile::read_regular(fallback_path(), MAX_CONFIG_READ_BYTES) {
+                Ok(bytes) => serde_json::from_slice(&bytes)
+                    .map(|value| Self(Some(value)))
+                    .map_err(|err| err.to_string()),
+                Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self(None)),
+                Err(err) => Err(err.to_string()),
+            };
         match McpCredentialsLoaded::try_from((&storage.storage, server_id)) {
             Ok(McpCredentialsLoaded(Some(value))) => Ok(Self(Some(value))),
             Ok(McpCredentialsLoaded(None)) => read_fallback(),
@@ -88,8 +91,10 @@ impl TryFrom<(&McpOauthStorage, &str, &McpOauthCredentials)> for OauthStorageOut
                 SafeStorageError::DesktopProcessRequired,
             )) => {
                 let bytes = serde_json::to_vec(credentials).map_err(|err| err.to_string())?;
-                LocalFs(&fallback)
-                    .write_private(&bytes)
+                fallback
+                    .parent()
+                    .ok_or_else(|| io::Error::other("MCP credential path has no parent"))
+                    .and_then(|_| AtomicFile::write_private(&fallback, &bytes))
                     .map_err(|err| err.to_string())?;
                 Ok(Self)
             }
@@ -118,7 +123,7 @@ impl TryFrom<(&McpOauthStorage, &str)> for OauthStorageOutcome {
             )) => Ok(()),
             Err(error) => Err(error.to_string()),
         };
-        let fallback = match LocalFs(&fallback_path).remove_file() {
+        let fallback = match <()>::try_from(RemovedFile(&fallback_path)) {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
             Err(err) => Err(err.to_string()),

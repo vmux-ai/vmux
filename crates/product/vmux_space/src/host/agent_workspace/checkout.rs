@@ -8,8 +8,8 @@ use vmux_contract::agent::AgentRequestGate;
 use vmux_contract::layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktreeUnavailable};
 use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::{
-    Cwd, EntityTarget, EntityTargetOps, OperationBundle, OperationRetained, OperationState,
-    OperationTarget, OperationTargetRevision,
+    Cwd, EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget,
+    OperationTargetRevision,
 };
 use vmux_git::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
@@ -210,7 +210,7 @@ fn start_rebind(
                 break None;
             };
             if let Some(target) = target {
-                break Some(EntityTargetOps(*target).entity());
+                break Some(Entity::from(*target));
             }
             let Some(parent) = parent else {
                 break None;

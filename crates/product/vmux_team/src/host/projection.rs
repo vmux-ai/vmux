@@ -106,15 +106,14 @@ fn sync_space_members(
         for (entity, profile, agent, run, done) in &agents {
             let belongs = space_hierarchy.get(entity) == Some(space)
                 || session_views.iter().any(|(stack, target)| {
-                    vmux_ecs::EntityTargetOps(*target).entity() == entity
-                        && space_hierarchy.get(stack) == Some(space)
+                    Entity::from(*target) == entity && space_hierarchy.get(stack) == Some(space)
                 });
             if !belongs {
                 continue;
             }
             let mut candidates = vec![entity];
             for (stack, target) in &session_views {
-                if vmux_ecs::EntityTargetOps(*target).entity() != entity {
+                if Entity::from(*target) != entity {
                     continue;
                 }
                 candidates.push(stack);
@@ -204,7 +203,7 @@ fn list(
             for (entity, profile, agent, run, done) in &agents {
                 let belongs = space_hierarchy.get(entity) == Some(active_space)
                     || session_views.iter().any(|(stack, target)| {
-                        vmux_ecs::EntityTargetOps(*target).entity() == entity
+                        Entity::from(*target) == entity
                             && space_hierarchy.get(stack) == Some(active_space)
                     });
                 if !belongs {
@@ -212,7 +211,7 @@ fn list(
                 }
                 let mut candidates = vec![entity];
                 for (stack, target) in &session_views {
-                    if vmux_ecs::EntityTargetOps(*target).entity() != entity {
+                    if Entity::from(*target) != entity {
                         continue;
                     }
                     candidates.push(stack);
