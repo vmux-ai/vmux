@@ -2,7 +2,7 @@ use crate::native_history::{HistoryClaimRequest, HistoryInvalidate};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, NonSend, Or,
-    Populated, PopulatedMessageReader, Query, Res, With, Without,
+    Populated, PopulatedMessageReader, Query, Res, SystemSet, With, Without,
 };
 use vmux_cef::core::prelude::{
     HistorySwipeDirection, HistorySwipeRaw, WebviewCommittedNavigationEvent,
@@ -14,6 +14,12 @@ use vmux_page::HistorySwipe;
 
 use crate::{NavigationOperation, WebviewLoadCompleted};
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum HistorySwipePhase {
+    Prepare,
+    Sync,
+}
+
 pub(crate) struct HistorySwipePlugin;
 
 impl Plugin for HistorySwipePlugin {
@@ -23,13 +29,25 @@ impl Plugin for HistorySwipePlugin {
             CascadeRemovePlugin::<Browser, Installation>::default(),
         ))
         .add_message::<HistorySwipeRaw>()
-        .add_systems(
+        .configure_sets(
             Update,
-            (initialize, receive, invalidate, install, dispatch)
+            (HistorySwipePhase::Prepare, HistorySwipePhase::Sync)
                 .chain()
                 .after(crate::BrowserLoadSet)
                 .after(crate::native_history::NativeHistoryReceiveSet)
                 .before(DomainSet::Domain),
+        )
+        .add_systems(
+            Update,
+            (initialize, receive)
+                .chain()
+                .in_set(HistorySwipePhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (invalidate, install, dispatch)
+                .chain()
+                .in_set(HistorySwipePhase::Sync),
         );
     }
 }

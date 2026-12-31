@@ -45,6 +45,7 @@ impl Plugin for CorePlugin {
                 ExtensionSchedule,
                 (
                     ResolvePhase::Prepare,
+                    ResolvePhase::Complete,
                     ResolvePhase::Reconcile,
                     ResolvePhase::Evidence,
                     ResolvePhase::Snapshot,
@@ -71,6 +72,7 @@ impl Plugin for CorePlugin {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ResolvePhase {
     Prepare,
+    Complete,
     Reconcile,
     Evidence,
     Snapshot,

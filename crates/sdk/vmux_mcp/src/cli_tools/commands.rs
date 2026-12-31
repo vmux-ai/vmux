@@ -19,6 +19,12 @@ use vmux_tool::{
     Store, ToolStoreTarget,
 };
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum CompletePhase {
+    Dotfiles,
+    Imports,
+}
+
 pub(super) struct CommandCliPlugin;
 
 impl Plugin for CommandCliPlugin {
@@ -29,6 +35,12 @@ impl Plugin for CommandCliPlugin {
             .add_observer(execute_dotfile_import)
             .add_observer(execute_adopt)
             .add_observer(execute_unlink)
+            .configure_sets(
+                Update,
+                (CompletePhase::Dotfiles, CompletePhase::Imports)
+                    .chain()
+                    .in_set(Stage::CompleteCommands),
+            )
             .add_systems(
                 Update,
                 (
@@ -36,11 +48,11 @@ impl Plugin for CommandCliPlugin {
                     complete_available,
                     complete_adoption,
                     complete_physical,
-                    complete_imports,
                 )
                     .chain()
-                    .in_set(Stage::CompleteCommands),
-            );
+                    .in_set(CompletePhase::Dotfiles),
+            )
+            .add_systems(Update, complete_imports.in_set(CompletePhase::Imports));
     }
 }
 

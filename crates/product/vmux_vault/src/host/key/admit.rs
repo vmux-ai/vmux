@@ -21,16 +21,35 @@ use super::{
     StoreKeyPending, StoreReady, UnlockedKey, VaultId, VaultKey, VaultNamespace,
 };
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum AdmitPhase {
+    Ingress,
+    Schedule,
+}
+
 pub(super) struct AdmitPlugin;
 
 impl Plugin for AdmitPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (AdmitPhase::Ingress, AdmitPhase::Schedule)
+                .chain()
+                .in_set(KeyPhase::Admit),
+        )
+        .add_systems(
             Update,
             (
                 receive_load,
                 receive_observe,
                 materialize.run_if(any_with_component::<KeyRequester>),
+            )
+                .chain()
+                .in_set(AdmitPhase::Ingress),
+        )
+        .add_systems(
+            Update,
+            (
                 reads.run_if(
                     any_with_component::<LoadKey>.or_else(any_with_component::<ObserveKey>),
                 ),
@@ -38,7 +57,7 @@ impl Plugin for AdmitPlugin {
                 stores.run_if(any_with_component::<StoreKey>),
             )
                 .chain()
-                .in_set(KeyPhase::Admit),
+                .in_set(AdmitPhase::Schedule),
         );
     }
 }

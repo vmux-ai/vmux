@@ -20,23 +20,33 @@ use crate::ci::runtime::io::Owner;
 use crate::ci::runtime::io::fs::{Bytes, Location, Print, Publish, ReadFile, Written};
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TransferPhase {
+    Prepare,
+    Execute,
+}
+
 pub(super) struct TransferPlugin;
 
 impl bevy_app::Plugin for TransferPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                publish_start,
-                install_start,
-                identity,
-                publish,
-                install,
-                finish,
-                flags,
-            )
+            (TransferPhase::Prepare, TransferPhase::Execute)
                 .chain()
                 .in_set(ArtifactStep::Transfer),
+        )
+        .add_systems(
+            Update,
+            (publish_start, install_start, identity)
+                .chain()
+                .in_set(TransferPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (publish, install, finish, flags)
+                .chain()
+                .in_set(TransferPhase::Execute),
         );
     }
 }

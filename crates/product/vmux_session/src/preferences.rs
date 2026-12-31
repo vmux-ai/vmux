@@ -22,12 +22,24 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum SelectionPhase {
+    Enqueue,
+    Consume,
+}
+
 pub struct PreferencesPlugin;
 
 impl BevyPlugin for PreferencesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((SyncPlugin, ApplyPlugin))
             .configure_sets(Update, ModelSelectionSet.in_set(SessionSet::ModelSelection))
+            .configure_sets(
+                Update,
+                (SelectionPhase::Enqueue, SelectionPhase::Consume)
+                    .chain()
+                    .in_set(ModelSelectionSet),
+            )
             .add_message::<ProfileRequested>()
             .add_message::<RememberModel>()
             .add_message::<RememberMode>()
@@ -44,11 +56,11 @@ impl BevyPlugin for PreferencesPlugin {
                     enqueue::<RememberMode, true>,
                     enqueue::<RememberModels, false>,
                     enqueue::<RememberModes, true>,
-                    consume,
                 )
                     .chain()
-                    .in_set(ModelSelectionSet),
-            );
+                    .in_set(SelectionPhase::Enqueue),
+            )
+            .add_systems(Update, consume.in_set(SelectionPhase::Consume));
     }
 }
 

@@ -11,21 +11,33 @@ use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum AcquirePhase {
+    Lock,
+    Load,
+}
+
 pub(super) struct AcquirePlugin;
 
 impl Plugin for AcquirePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                store_lock,
-                credential_lock,
-                read_manifest,
-                read_credential,
-                prepare,
-            )
+            (AcquirePhase::Lock, AcquirePhase::Load)
                 .chain()
                 .in_set(Stage::Acquire),
+        )
+        .add_systems(
+            Update,
+            (store_lock, credential_lock)
+                .chain()
+                .in_set(AcquirePhase::Lock),
+        )
+        .add_systems(
+            Update,
+            (read_manifest, read_credential, prepare)
+                .chain()
+                .in_set(AcquirePhase::Load),
         );
     }
 }

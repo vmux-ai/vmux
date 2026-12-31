@@ -11,15 +11,31 @@ use crate::oauth::{
 };
 use vmux_tool::Store;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum DiscoverPhase {
+    Setup,
+    Metadata,
+}
+
 pub(super) struct DiscoverPlugin;
 
 impl Plugin for DiscoverPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (inspect, bind, client, protected, authorization, register)
+            (DiscoverPhase::Setup, DiscoverPhase::Metadata)
                 .chain()
                 .in_set(Stage::Discover),
+        )
+        .add_systems(
+            Update,
+            (inspect, bind, client).chain().in_set(DiscoverPhase::Setup),
+        )
+        .add_systems(
+            Update,
+            (protected, authorization, register)
+                .chain()
+                .in_set(DiscoverPhase::Metadata),
         );
     }
 }

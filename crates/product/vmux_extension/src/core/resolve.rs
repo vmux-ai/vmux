@@ -30,11 +30,15 @@ impl Plugin for ResolvePlugin {
                 cancel.run_if(
                     any_with_component::<Pending>.or_else(any_with_component::<PendingInstall>),
                 ),
-                restore,
-                finish.run_if(any_with_component::<Writing>),
             )
                 .chain()
                 .in_set(ResolvePhase::Prepare),
+        )
+        .add_systems(
+            ExtensionSchedule,
+            (restore, finish.run_if(any_with_component::<Writing>))
+                .chain()
+                .in_set(ResolvePhase::Complete),
         )
         .add_systems(
             ExtensionSchedule,

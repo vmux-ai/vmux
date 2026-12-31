@@ -29,11 +29,15 @@ impl BevyPlugin for ApprovalPlugin {
             .add_message::<Saved>()
             .add_message::<PreparedGrant>()
             .add_systems(PreStartup, spawn_default_file)
+            .configure_sets(Reconcile, (Prepare, Resolve).chain())
+            .add_systems(Reconcile, (initialize, remember).chain().in_set(Prepare))
             .add_systems(
                 Reconcile,
-                (initialize, remember, receive, materialize, receive_saves).chain(),
+                (receive, materialize, receive_saves)
+                    .chain()
+                    .in_set(Resolve),
             )
-            .add_systems(Reconcile, sync_session_grants.after(receive_saves))
+            .add_systems(Reconcile, sync_session_grants.after(Resolve))
             .configure_sets(Update, (Prepare, Resolve).chain())
             .add_systems(
                 Update,
