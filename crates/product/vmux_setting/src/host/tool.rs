@@ -22,6 +22,7 @@ impl Plugin for SettingToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             ManifestPlugin::new(crate::Feature::MANIFEST),
+            super::capture::CaptureToolPlugin,
             super::flag_tool::FlagToolPlugin,
             ToolInputPlugin::<GetSettingsTool>::default(),
             ToolInputPlugin::<UpdateSettingsTool>::default(),

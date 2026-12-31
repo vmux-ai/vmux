@@ -37,7 +37,7 @@ pub(crate) const X11_MOD1_MASK: u32 = 1 << 3;
 pub(crate) const X11_MOD4_MASK: u32 = 1 << 6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum InputDisplayBackend {
+pub enum DisplayBackend {
     #[default]
     Unknown,
     AppKit,
@@ -47,12 +47,12 @@ pub enum InputDisplayBackend {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InputKeyboardLayout {
+pub struct KeyboardLayout {
     pub layout: String,
     pub variant: Option<String>,
     pub options: Vec<String>,
     pub input_method: Option<String>,
-    pub backend: InputDisplayBackend,
+    pub backend: DisplayBackend,
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
@@ -86,7 +86,7 @@ impl From<Win32KeyStateSample> for KeyModifiers {
 pub(crate) struct Win32KeyboardLayoutHandle(pub(crate) usize);
 
 #[cfg(any(target_os = "windows", test))]
-impl From<Win32KeyboardLayoutHandle> for InputKeyboardLayout {
+impl From<Win32KeyboardLayoutHandle> for KeyboardLayout {
     fn from(handle: Win32KeyboardLayoutHandle) -> Self {
         let lang_id = (handle.0 & 0xFFFF) as u16;
         let (layout, input_method) = match lang_id {
@@ -110,7 +110,7 @@ impl From<Win32KeyboardLayoutHandle> for InputKeyboardLayout {
             variant: None,
             options: Vec::new(),
             input_method,
-            backend: InputDisplayBackend::Win32,
+            backend: DisplayBackend::Win32,
         }
     }
 }
@@ -232,7 +232,7 @@ pub(crate) struct LinuxInputEnv {
 }
 
 #[cfg(any(target_os = "linux", test))]
-impl From<&LinuxInputEnv> for InputKeyboardLayout {
+impl From<&LinuxInputEnv> for KeyboardLayout {
     fn from(env: &LinuxInputEnv) -> Self {
         let session = env
             .xdg_session_type
@@ -248,11 +248,11 @@ impl From<&LinuxInputEnv> for InputKeyboardLayout {
             .as_deref()
             .is_some_and(|value| !value.trim().is_empty());
         let backend = if session.eq_ignore_ascii_case("wayland") || has_wayland {
-            InputDisplayBackend::Wayland
+            DisplayBackend::Wayland
         } else if session.eq_ignore_ascii_case("x11") || has_x11 {
-            InputDisplayBackend::X11
+            DisplayBackend::X11
         } else {
-            InputDisplayBackend::Unknown
+            DisplayBackend::Unknown
         };
 
         let layout = env
@@ -410,16 +410,16 @@ mod tests {
 
     #[test]
     fn win32_keyboard_layout_maps_lcids_and_ime_presence() {
-        let us = InputKeyboardLayout::from(Win32KeyboardLayoutHandle(0x0409_0409));
+        let us = KeyboardLayout::from(Win32KeyboardLayoutHandle(0x0409_0409));
         assert_eq!(us.layout, "us");
         assert_eq!(us.input_method, None);
-        assert_eq!(us.backend, InputDisplayBackend::Win32);
+        assert_eq!(us.backend, DisplayBackend::Win32);
 
-        let jp = InputKeyboardLayout::from(Win32KeyboardLayoutHandle(0xE001_0411));
+        let jp = KeyboardLayout::from(Win32KeyboardLayoutHandle(0xE001_0411));
         assert_eq!(jp.layout, "jp");
         assert_eq!(jp.input_method.as_deref(), Some("ms-ime"));
 
-        let custom = InputKeyboardLayout::from(Win32KeyboardLayoutHandle(0x0000_0415));
+        let custom = KeyboardLayout::from(Win32KeyboardLayoutHandle(0x0000_0415));
         assert_eq!(custom.layout, "lcid-0415");
     }
 
@@ -473,8 +473,8 @@ mod tests {
             xmodifiers: Some("@im=fcitx".to_string()),
             lang: Some("en_US.UTF-8".to_string()),
         };
-        let resolved = InputKeyboardLayout::from(&env);
-        assert_eq!(resolved.backend, InputDisplayBackend::Wayland);
+        let resolved = KeyboardLayout::from(&env);
+        assert_eq!(resolved.backend, DisplayBackend::Wayland);
         assert_eq!(resolved.layout, "us");
         assert_eq!(resolved.variant.as_deref(), Some("colemak"));
         assert_eq!(
@@ -495,8 +495,8 @@ mod tests {
             gtk_im_module: Some("ibus".to_string()),
             ..Default::default()
         };
-        let resolved = InputKeyboardLayout::from(&env);
-        assert_eq!(resolved.backend, InputDisplayBackend::X11);
+        let resolved = KeyboardLayout::from(&env);
+        assert_eq!(resolved.backend, DisplayBackend::X11);
         assert_eq!(resolved.layout, "jp");
         assert_eq!(resolved.input_method.as_deref(), Some("ibus"));
     }

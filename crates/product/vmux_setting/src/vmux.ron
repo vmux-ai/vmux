@@ -27,6 +27,12 @@
                 root_path: "appearance",
                 order: 10,
             ),
+            (
+                id: "recording",
+                title: "schema-recording",
+                root_path: "recording",
+                order: 80,
+            ),
         ],
         fields: [
             (
@@ -93,6 +99,14 @@
                 hint: "schema-language-detail",
                 widget: Select,
                 options_source: Locale,
+            ),
+            (
+                path: "recording",
+                order: ["output_dir"],
+            ),
+            (
+                path: "recording.output_dir",
+                label: "schema-output-directory",
             ),
         ],
     ),
@@ -200,6 +214,64 @@
                     },
                 ),
             ),
+            (
+                name: "screenshot",
+                description: r#"Capture the vmux window as a PNG and return it inline so you can SEE the current UI (use it to verify your own UI changes). Captures the whole window exactly as it appears on screen - all visible panes (browser, terminal, editor) and layout UI. Optionally pass `target` (a pane:<id> or stack:<id> from read_layout) to crop to just that region. The full-resolution image is saved under the active vmux profile's recording directory and a downscaled copy is returned inline. macOS only; the first call may prompt for Screen Recording permission - grant it in System Settings > Privacy & Security > Screen Recording, then call again."#,
+                group: "capture",
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "target": (
+                            type: String,
+                            description: "Optional pane:<id> or stack:<id> to crop to; whole window if omitted.",
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "record_start",
+                description: r#"Start recording the vmux window to an mp4 video (optionally also a GIF). Returns immediately so you can drive the UI with other tools to demonstrate a feature, then call record_stop. Record in ONE live take: start, perform the few actions you want to show, then stop. Do NOT rehearse, build elaborate layouts, or take screenshots to verify - just capture the live interaction in a single pass. Auto-stops after `max_secs` (default 600) as a safety cap. Only one recording at a time. macOS only; the first call may prompt for Screen Recording permission - grant it in System Settings > Privacy & Security > Screen Recording, then call again."#,
+                group: "capture",
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "gif": (
+                            type: Boolean,
+                            description: "Also emit a GIF next to the mp4 (default false).",
+                        ),
+                        "max_secs": (
+                            type: Integer,
+                            description: "Auto-stop cap in seconds (default 600).",
+                        ),
+                        "target": (
+                            type: String,
+                            description: "Optional pane:<id> or stack:<id> to crop to; whole window if omitted.",
+                        ),
+                        "show_cursor": (
+                            type: Boolean,
+                            description: "Include the macOS mouse cursor in the recording (default true; pass false for clean automated demos).",
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "record_stop",
+                description: r#"Stop the active recording and write the file(s). Returns the mp4 path, duration, and size (plus the GIF path if one was requested). By default saves to the active vmux profile's recording directory; pass `dir` (absolute) and `name` (basename, no extension) to save elsewhere - e.g. dir=<repo>/docs/recording, name=<feature> to drop a demo straight into the repo."#,
+                group: "capture",
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "dir": (
+                            type: String,
+                            description: "Absolute output directory (default: active vmux profile recording directory).",
+                        ),
+                        "name": (
+                            type: String,
+                            description: "Output basename without extension (default vmux-<timestamp>).",
+                        ),
+                    },
+                ),
+            ),
     ],
     commands: [
             (
@@ -257,6 +329,53 @@
                             (id: "path", index: 1, required: true, value_name: "PATH"),
                             (id: "value", index: 2, required: true, allow_hyphen_values: true, value_name: "VALUE", transform: JsonOrString),
                             (id: "string", long: "string", flag: true, help: "Treat VALUE as a raw string instead of JSON", transform: RawStringFlag),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.screenshot",
+                name: "screenshot",
+                about: "Capture the Vmux window or a pane as PNG",
+                tool: "screenshot",
+                arguments: [
+                    (id: "json", long: "json", flag: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                    (id: "target", long: "target", value_name: "PANE_OR_STACK"),
+                    (id: "out", long: "out", short: 'o', value_name: "PATH", transform: OutFilePath),
+                ],
+            ),
+            (
+                id: "agent.record",
+                name: "record",
+                about: "Record the Vmux window to video",
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: "json", flag: true, global: true, help: "Output machine-readable JSON"),
+                    (id: "anchor", long: "anchor", value_name: "PROCESS_ID", global: true, help: "Agent anchor process ID (defaults to VMUX_ANCHOR)"),
+                    (id: "profile", long: "profile", value_name: "PROFILE", global: true, help: "Vmux profile name (defaults to VMUX_PROFILE)"),
+                ],
+                commands: [
+                    (
+                        id: "agent.record.start",
+                        name: "start",
+                        about: "Start recording the Vmux window",
+                        tool: "record_start",
+                        arguments: [
+                            (id: "target", long: "target", value_name: "PANE_OR_STACK"),
+                            (id: "gif", long: "gif", flag: true, arg_type: Flag),
+                            (id: "max_secs", long: "max-secs", arg_type: Uint, value_name: "SECONDS"),
+                        ],
+                    ),
+                    (
+                        id: "agent.record.stop",
+                        name: "stop",
+                        about: "Stop the active recording and write output files",
+                        tool: "record_stop",
+                        arguments: [
+                            (id: "dir", long: "dir", value_name: "DIRECTORY", transform: AbsPath),
+                            (id: "name", long: "name", value_name: "BASENAME"),
                         ],
                     ),
                 ],

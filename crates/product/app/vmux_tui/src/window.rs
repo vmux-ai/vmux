@@ -12,6 +12,7 @@ use vmux_contract::TuiWindow;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_ecs::input::BypassKeymap;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
 use crate::grid::AnsiApplied;
@@ -135,6 +136,7 @@ fn open_windows(
                     ..Default::default()
                 },
                 TuiWindow,
+                BypassKeymap,
                 metrics,
                 TuiFramebuffer {
                     pixels: Vec::new(),

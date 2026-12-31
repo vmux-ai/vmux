@@ -199,7 +199,8 @@ mod tests {
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 bevy_input::InputPlugin,
-                vmux_input::PointerPlugin,
+                vmux_ecs::UiIpcPlugin,
+                vmux_input::InputPlugin,
                 WindowInputPlugin,
             ))
             .add_message::<bevy_window::CursorMoved>()

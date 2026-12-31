@@ -1,6 +1,10 @@
 pub use appearance::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme, SystemAppearance};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+pub use capture::{
+    CaptureToolPlugin, RecordStartRequest, RecordStartResponse, RecordStopRequest,
+    RecordStopResponse, RecordingInfo, ScreenshotImage, ScreenshotRequest, ScreenshotResponse,
+};
 pub use flag_tool::FlagToolPlugin;
 pub use flags::SettingsFlagsPlugin;
 pub use state::Settings;
@@ -14,6 +18,7 @@ pub(crate) use crate::runtime::{
 
 mod agent;
 mod appearance;
+mod capture;
 mod flag_tool;
 mod flags;
 mod projection;

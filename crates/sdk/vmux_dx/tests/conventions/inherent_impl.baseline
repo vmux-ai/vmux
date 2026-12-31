@@ -69,9 +69,6 @@ crates/product/vmux_explorer/src/ui/project_manager.rs|ProjectFilter|4
 crates/product/vmux_explorer/src/ui/project_manager.rs|ProjectPresentation|1
 crates/product/vmux_history/src/ui.rs|HistoryTimeline|3
 crates/product/vmux_history/src/ui.rs|HistoryVirtualPlan|1
-crates/product/vmux_input/src/pointer/inbox.rs|PointerMailbox|7
-crates/product/vmux_input/src/pointer/inbox.rs|PointerOrigin|1
-crates/product/vmux_input/src/wheel.rs|WheelQueue|1
 crates/product/vmux_inspector/src/host/actions.rs|ContextPromptBuilder|2
 crates/product/vmux_inspector/src/host/offline_snapshot.rs|OfflineSnapshotProjector|1
 crates/product/vmux_inspector/src/lib.rs|DebugRoute|2
@@ -295,6 +292,9 @@ crates/sdk/vmux_http/src/client.rs|ClientRequest|5
 crates/sdk/vmux_http/src/client.rs|ClientResponse|2
 crates/sdk/vmux_http/src/lib.rs|Server|1
 crates/sdk/vmux_i18n/src/lib.rs|Locale|13
+crates/sdk/vmux_input/src/pointer/inbox.rs|PointerMailbox|7
+crates/sdk/vmux_input/src/pointer/inbox.rs|PointerOrigin|1
+crates/sdk/vmux_input/src/wheel.rs|WheelQueue|1
 crates/sdk/vmux_inspect/src/detail.rs|TypeName|1
 crates/sdk/vmux_inspect/src/lib.rs|RuntimeIdentity|2
 crates/sdk/vmux_job/src/git.rs|GitEnv|1

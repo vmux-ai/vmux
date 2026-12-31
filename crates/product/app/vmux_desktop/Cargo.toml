@@ -62,7 +62,7 @@ vmux_manifest = { version = "=0.0.35", path = "../../../sdk/vmux_manifest", defa
 vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag" }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex" }
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"] }
-vmux_input = { version = "=0.0.35", path = "../../vmux_input" }
+vmux_input = { version = "=0.0.35", path = "../../../sdk/vmux_input" }
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect" }
 vmux_layout = { version = "=0.0.35", path = "../../vmux_layout", features = ["host"] }
 vmux_os = { version = "=0.0.35", path = "../../../sdk/vmux_os", default-features = false, features = ["acl", "autostart", "crash", "notify", "power", "shell", "update"] }

@@ -7,12 +7,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 #[cfg(any(not(feature = "screenshots"), not(feature = "recording")))]
 use vmux_command::WriteCommandRequests;
-#[cfg(not(feature = "recording"))]
-use vmux_input::{RecordStartRequest, RecordStartResponse, RecordStopRequest, RecordStopResponse};
-#[cfg(not(feature = "screenshots"))]
-use vmux_input::{ScreenshotRequest, ScreenshotResponse};
 #[cfg(not(feature = "updater"))]
 use vmux_setting::event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus};
+#[cfg(not(feature = "recording"))]
+use vmux_setting::{
+    RecordStartRequest, RecordStartResponse, RecordStopRequest, RecordStopResponse,
+};
+#[cfg(not(feature = "screenshots"))]
+use vmux_setting::{ScreenshotRequest, ScreenshotResponse};
 
 pub(crate) struct DisabledFeaturesPlugin;
 

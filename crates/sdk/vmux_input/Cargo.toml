@@ -1,13 +1,15 @@
 [package]
 name = "vmux_input"
-description = "Pointer, keyboard, and capture input feature for Vmux"
+description = "Cross-platform native keyboard, pointer, and wheel input routing for Bevy ECS"
 version.workspace = true
 edition.workspace = true
-license = "GPL-3.0-or-later"
+license = "MIT OR Apache-2.0"
 homepage.workspace = true
 repository.workspace = true
-keywords = ["input", "capture", "bevy", "ecs", "vmux"]
+readme = "README.md"
+keywords = ["input", "keyboard", "pointer", "bevy", "ecs"]
 categories = ["gui"]
+
 [features]
 default = ["host"]
 host = [
@@ -21,31 +23,26 @@ host = [
     "dep:objc2",
     "dep:objc2-app-kit",
     "dep:raw-window-handle",
-    "vmux_manifest/command",
+    "dep:serde",
+    "dep:vmux_api",
     "dep:vmux_ecs",
-    "dep:vmux_contract",
-    "dep:vmux_tool",
-    "dep:vmux_transport",
+    "dep:vmux_manifest",
 ]
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
-vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_input = { workspace = true, optional = true }
 bevy_math = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
-rkyv = { workspace = true }
-serde = { workspace = true }
-vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
-vmux_contract = { version = "=0.0.35", path = "../vmux_contract", features = ["host", "product"], optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"], optional = true }
-vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true }
-vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", features = ["ecs"], optional = true }
+serde = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["host"], optional = true }
+vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["ecs", "command"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true, optional = true }
@@ -55,6 +52,7 @@ objc2-app-kit = { workspace = true, optional = true, features = [
     "std",
     "NSApplication",
     "NSEvent",
+    "NSResponder",
     "NSView",
     "NSWindow",
 ] }
@@ -62,7 +60,6 @@ raw-window-handle = { workspace = true, optional = true }
 
 [dev-dependencies]
 bevy_time = { workspace = true }
-serde_json = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-app-kit = { workspace = true, features = ["NSGraphicsContext"] }

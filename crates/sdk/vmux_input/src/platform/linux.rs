@@ -15,14 +15,13 @@ use vmux_ecs::UnixMillis;
 use vmux_ecs::time::Clock;
 
 use super::codec::{
-    ClampedDoubleClickMs, InputKeyboardLayout, LinuxDoubleClickEnv, LinuxInputEnv,
-    LinuxModifierMask,
+    ClampedDoubleClickMs, KeyboardLayout, LinuxDoubleClickEnv, LinuxInputEnv, LinuxModifierMask,
 };
 use crate::keyboard::{
     KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
     KeyboardStream, KeyboardSuppression,
 };
-use crate::{InputEnvironment, NativeKey, NativeKeyInput};
+use crate::{Environment, NativeKey, NativeKeyInput};
 
 const RTLD_LAZY: c_int = 1;
 
@@ -151,7 +150,7 @@ impl From<&LinuxEnvSnapshot> for LinuxCurrentModifiers {
         let Some(raw_state) = X11ModifierQuery::from(&snapshot.input).0 else {
             return Self(KeyModifiers::default());
         };
-        let layout = InputKeyboardLayout::from(&snapshot.input);
+        let layout = KeyboardLayout::from(&snapshot.input);
         Self(KeyModifiers::from(&LinuxModifierMask {
             raw_state,
             xkb_options: layout.options,
@@ -159,11 +158,11 @@ impl From<&LinuxEnvSnapshot> for LinuxCurrentModifiers {
     }
 }
 
-impl From<()> for InputEnvironment {
+impl From<()> for Environment {
     fn from((): ()) -> Self {
         let snapshot = LinuxEnvSnapshot::default();
         let modifiers = LinuxCurrentModifiers::from(&snapshot).0;
-        let layout = InputKeyboardLayout::from(&snapshot.input);
+        let layout = KeyboardLayout::from(&snapshot.input);
         let env = LinuxDoubleClickEnv(snapshot.double_click_time);
         Self {
             layout,

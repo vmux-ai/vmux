@@ -5,12 +5,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::prelude::*;
 use vmux_api::input::KeyModifiers;
-use vmux_contract::team::User;
 use vmux_ecs::Active;
 use vmux_manifest::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, Shortcut};
 
 use crate::{
-    ConsumesNativeKey, KeyboardContext, NativeKey, NativeKeyCapture, NativeKeyInput,
+    CommandCaller, ConsumesNativeKey, KeyboardContext, NativeKey, NativeKeyCapture, NativeKeyInput,
     PassesNativeKey,
 };
 
@@ -78,14 +77,14 @@ fn resolve_bindings(
     mut streams: Query<(&ChildOf, &mut NativeChord), With<KeyboardStream>>,
     maps: Query<&Keymap>,
     contexts: Query<&KeyboardContext>,
-    user: Query<Entity, With<User>>,
+    callers: Query<Entity, With<CommandCaller>>,
     mut invocations: MessageWriter<CommandInvocation>,
     mut effects: MessageWriter<KeyboardEffect>,
 ) {
     let text_entry = contexts
         .single()
         .is_ok_and(|context| context.text_entry_owns_keys);
-    let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
+    let caller = callers.single().unwrap_or(Entity::PLACEHOLDER);
     for press in presses.read() {
         let Ok((parent, mut chord)) = streams.get_mut(press.stream) else {
             continue;

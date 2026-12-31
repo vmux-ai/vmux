@@ -297,7 +297,6 @@ mod projection_tests {
             include_str!("../vmux.ron"),
             include_str!("../../../vmux_agent/src/vmux.ron"),
             include_str!("../../../vmux_editor/src/vmux.ron"),
-            include_str!("../../../vmux_input/src/vmux.ron"),
             include_str!("../../../vmux_layout/src/vmux.ron"),
             include_str!("../../../vmux_shortcut/src/vmux.ron"),
             include_str!("../../../vmux_space/src/vmux.ron"),

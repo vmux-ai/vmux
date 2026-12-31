@@ -1,8 +1,8 @@
 use super::route_keymap::KeyboardKeymapPlugin;
 use super::{KeyboardEffect, KeyboardPress, KeyboardRouteSet, KeyboardStream};
 use crate::{
-    ConsumesNativeKey, KeyboardContext, KeyboardContextSet, NativeKey, NativeKeyCapture,
-    NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet, PassesNativeKey,
+    BypassKeymap, ConsumesNativeKey, KeyboardContext, KeyboardContextSet, NativeKey,
+    NativeKeyCapture, NativeKeyClaimSet, NativeKeyInput, NativeKeyInputSet, PassesNativeKey,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -10,7 +10,6 @@ use bevy_input::prelude::*;
 use bevy_window::prelude::*;
 use std::time::Instant;
 use vmux_api::input::KeyModifiers;
-use vmux_contract::TuiWindow;
 use vmux_ecs::{Active, DomainSet, PipelinePlugin};
 use vmux_manifest::command::Keymap;
 
@@ -115,7 +114,7 @@ fn filter_presses(
     mut packets: PopulatedMessageReader<KeyboardPress>,
     streams: Query<(Entity, &ChildOf), With<KeyboardStream>>,
     maps: Query<(), With<Keymap>>,
-    windows: Query<(Entity, &Window, Has<Active>, Has<TuiWindow>)>,
+    windows: Query<(Entity, &Window, Has<Active>, Has<BypassKeymap>)>,
     captures: Query<(), With<NativeKeyCapture>>,
     mut inputs: MessageWriter<NativeKeyInput>,
     mut effects: MessageWriter<KeyboardEffect>,
@@ -159,7 +158,7 @@ fn filter_presses(
         if packet.window.is_some_and(|w| {
             windows
                 .get(w)
-                .is_ok_and(|(_, win, _, tui)| tui && win.focused)
+                .is_ok_and(|(_, win, _, bypass)| bypass && win.focused)
         }) {
             emit_routed(stream, packet, true);
             emit_effect(stream, packet.token, true);

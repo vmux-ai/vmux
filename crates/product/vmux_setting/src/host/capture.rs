@@ -1,14 +1,10 @@
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use std::result::Result;
 use vmux_api::protocol::{
     AgentImage, AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
 };
 use vmux_ecs::ToolCallSet;
-use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
 
@@ -31,12 +27,11 @@ struct AgentRecordStop {
     name: Option<String>,
 }
 
-pub struct CapturePlugin;
+pub struct CaptureToolPlugin;
 
-impl Plugin for CapturePlugin {
+impl Plugin for CaptureToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<ScreenshotTool>::default(),
             ToolInputPlugin::<RecordStartTool>::default(),
             ToolInputPlugin::<RecordStopTool>::default(),
@@ -356,6 +351,7 @@ fn forward_record_stop_responses(
 mod tests {
     use super::*;
     use vmux_ecs::JsonArguments;
+    use vmux_manifest::manifest::ManifestPlugin;
     use vmux_tool::{Catalog, CatalogQuery, Invocation, ToolDispatchError, ToolRegistryPlugin};
 
     struct CaptureFixture;
@@ -363,7 +359,11 @@ mod tests {
     impl CaptureFixture {
         fn app() -> App {
             let mut app = App::new();
-            app.add_plugins((ToolRegistryPlugin, CapturePlugin));
+            app.add_plugins((
+                ToolRegistryPlugin,
+                ManifestPlugin::new(crate::Feature::MANIFEST),
+                CaptureToolPlugin,
+            ));
             app.update();
             app
         }
@@ -407,10 +407,13 @@ mod tests {
 
     #[test]
     fn manifest_registers_capture_tools() {
-        assert_eq!(
-            CaptureFixture::definitions(),
-            ["screenshot", "record_start", "record_stop"]
-        );
+        let definitions = CaptureFixture::definitions();
+        for expected in ["screenshot", "record_start", "record_stop"] {
+            assert!(
+                definitions.iter().any(|name| name == expected),
+                "expected {expected} in {definitions:?}"
+            );
+        }
     }
 
     #[test]

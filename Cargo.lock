@@ -9666,15 +9666,10 @@ dependencies = [
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "raw-window-handle 0.6.2",
- "rkyv",
  "serde",
- "serde_json",
  "vmux_api",
- "vmux_contract",
  "vmux_ecs",
  "vmux_manifest",
- "vmux_tool",
- "vmux_transport",
 ]
 
 [[package]]
