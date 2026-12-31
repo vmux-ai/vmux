@@ -26,9 +26,9 @@ pub use bevy_ecs::error::{
 };
 pub use cascade_remove::CascadeRemovePlugin;
 pub use component::{
-    Active, CheckUpdatesRequest, Collapsed, CollectionView, Cwd, Description, EntityTarget,
-    EntityTargetOps, HostShell, JsonArguments, KeyboardOwner, PagePresented, Pin,
-    RegistrationOrder, Uuid, WindowFullscreen, WindowFullscreenSet,
+    Active, BypassKeymap, CheckUpdatesRequest, Collapsed, CollectionView, CommandCaller, Cwd,
+    Description, EntityTarget, EntityTargetOps, HostShell, JsonArguments, KeyboardOwner,
+    PagePresented, Pin, RegistrationOrder, Uuid, WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "contracts")]
 pub use component::{ProcessAnchor, ProcessAnchorError};
@@ -120,13 +120,14 @@ pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
 #[cfg(feature = "ui")]
 pub use ui::{
     RegisteredUiPermissions, UiEmitEvent, UiEmitJsonEvent, UiEmitPayload, UiEmitReceipt, UiEvent,
-    UiEventPlugin, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated, UiPageReady,
-    UiReceiveRaw, UiSurface, UiWireFormat,
+    UiEventMessagePlugin, UiEventPlugin, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin,
+    UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated,
+    UiPageReady, UiReceiveRaw, UiSurface, UiWireFormat,
 };
 #[cfg(feature = "ui")]
 pub use ui_state::{
-    UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
+    UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStateMapPlugin, UiStatePlugin,
+    UiStateWrite, UiStateWriter,
 };
 pub use undo::{
     ClearUndo, DismissUndoToast, RecordUndo, RedoApplied, RedoRequest, UndoApplied, UndoConfig,

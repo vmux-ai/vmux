@@ -6,13 +6,11 @@ use bevy_input::keyboard::{KeyCode, KeyboardInput};
 use bevy_input::{ButtonInput, ButtonState};
 use bevy_window::Window;
 use vmux_api::input::KeyModifiers;
-use vmux_contract::TuiWindow;
-use vmux_contract::team::User;
 use vmux_ecs::input::{
     ConsumesNativeKey, KeyboardContext, NativeKey, NativeKeyCapture, PassesNativeKey,
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_ecs::{Active, CascadeRemovePlugin, DomainSet};
+use vmux_ecs::{Active, BypassKeymap, CascadeRemovePlugin, CommandCaller, DomainSet};
 use vmux_manifest::command::{
     ChordLookup, ChordMatch, CommandInvocation, KeyCombo, Keymap, Modifiers,
 };
@@ -153,7 +151,7 @@ fn sync_prefix_deadline(
 
 fn sync_prefix_window(
     mut bindings: Single<(Ref<Keymap>, &mut PendingPrefix)>,
-    windows: Query<(Entity, &Window, Has<Active>, Has<TuiWindow>)>,
+    windows: Query<(Entity, &Window, Has<Active>, Has<BypassKeymap>)>,
     contexts: Query<&KeyboardContext>,
     capture: Query<(), With<NativeKeyCapture>>,
     clock: Option<Res<Clock>>,
@@ -161,7 +159,7 @@ fn sync_prefix_window(
     let (keymap, pending) = &mut *bindings;
     if windows
         .iter()
-        .any(|(_, window, _, is_tui)| is_tui && window.focused)
+        .any(|(_, window, _, suppressed)| suppressed && window.focused)
     {
         if pending.accepted.is_some() || pending.repeating {
             pending.accepted = None;
@@ -172,7 +170,7 @@ fn sync_prefix_window(
     }
     let window = windows
         .iter()
-        .find_map(|(entity, _, active, is_tui)| (active && !is_tui).then_some(entity));
+        .find_map(|(entity, _, active, suppressed)| (active && !suppressed).then_some(entity));
     let blurred = window.is_some_and(|w| windows.get(w).is_ok_and(|(_, win, _, _)| !win.focused));
     let text_entry = contexts
         .single()
@@ -296,10 +294,10 @@ fn emit_pending(
     mut bindings: Single<(&Keymap, &mut PendingPrefix)>,
     mut invocations: MessageWriter<CommandInvocation>,
     mut unmatched: MessageWriter<UnmatchedCombos>,
-    user: Query<Entity, With<User>>,
+    callers: Query<Entity, With<CommandCaller>>,
     clock: Option<Res<Clock>>,
 ) {
-    let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
+    let caller = callers.single().unwrap_or(Entity::PLACEHOLDER);
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
@@ -376,11 +374,11 @@ fn emit_direct(
     mut incoming: PopulatedMessageReader<UnmatchedCombos>,
     mut bindings: Single<(&Keymap, &mut PendingPrefix)>,
     mut invocations: MessageWriter<CommandInvocation>,
-    user: Query<Entity, With<User>>,
+    callers: Query<Entity, With<CommandCaller>>,
     clock: Option<Res<Clock>>,
     claims: Query<&NativeKey, Or<(With<ConsumesNativeKey>, With<PassesNativeKey>)>>,
 ) {
-    let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
+    let caller = callers.single().unwrap_or(Entity::PLACEHOLDER);
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());

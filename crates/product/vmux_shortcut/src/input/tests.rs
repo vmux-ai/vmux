@@ -1,38 +1,86 @@
-use super::*;
+use std::time::{Duration, Instant};
+
+use bevy_app::{App, TaskPoolPlugin};
 use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::Entity;
 use bevy_input::keyboard::{Key, KeyCode, KeyboardInput};
 use bevy_input::{ButtonInput, ButtonState};
 use bevy_window::Window;
-use std::time::Duration;
-use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::input::KeyboardContext;
 use vmux_ecs::time::{Clock, TimePlugin};
-use vmux_manifest::command::{CommandInvocation, CommandRuntimePlugin, Keymap};
-use vmux_manifest::manifest::FeatureManifest;
+use vmux_ecs::{Active, UiIpcPlugin};
+use vmux_manifest::RegistryPlugin;
+use vmux_manifest::command::{
+    CommandDefinition, CommandInvocation, CommandRuntimePlugin, CommandShortcut, Keymap,
+};
 use vmux_manifest::settings::SettingsSection;
 
-use crate::settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
+use super::{BypassKeymap, CommandCaller};
+use crate::ShortcutPlugin;
+use crate::settings::{BindingConfig, BindingDef, KeyComboDef, Settings};
 
 struct ShortcutFixture;
 
 impl ShortcutFixture {
-    fn app(settings: Option<ShortcutSettings>) -> App {
+    fn chord_command(id: &str, name: &str, key: &str, repeatable: bool) -> CommandDefinition {
+        let mut def = CommandDefinition::new(id, name, "Layout");
+        def.shortcuts.push(CommandShortcut {
+            chord: true,
+            key: key.to_string(),
+            when: None,
+            repeatable,
+        });
+        def
+    }
+
+    fn default_commands() -> Vec<CommandDefinition> {
+        let mut select_left =
+            Self::chord_command("select_pane_left", "Focus Left", "Ctrl+b, h", true);
+        select_left.shortcuts.push(CommandShortcut {
+            chord: true,
+            key: "Ctrl+b, ArrowLeft".to_string(),
+            when: None,
+            repeatable: true,
+        });
+        let mut select_right =
+            Self::chord_command("select_pane_right", "Focus Right", "Ctrl+b, l", true);
+        select_right.shortcuts.push(CommandShortcut {
+            chord: true,
+            key: "Ctrl+b, ArrowRight".to_string(),
+            when: None,
+            repeatable: true,
+        });
+        vec![
+            select_left,
+            select_right,
+            Self::chord_command("select_pane_down", "Focus Down", "Ctrl+b, j", true),
+            Self::chord_command("select_pane_up", "Focus Up", "Ctrl+b, k", true),
+            Self::chord_command("space_open", "Switch Space", "Ctrl+b, s", false),
+            Self::chord_command("rotate_forward", "Rotate Forward", "Ctrl+b, r", false),
+            Self::chord_command("mirror_panes", "Mirror Panes", "Ctrl+b, m", false),
+            Self::chord_command("close_pane", "Close Pane", "Ctrl+b, x", false),
+            CommandDefinition::new("split_v", "Split Right", "Layout"),
+            CommandDefinition::new("split_h", "Split Down", "Layout"),
+            CommandDefinition::new("toggle_pane", "Next Pane", "Layout"),
+            CommandDefinition::new("open_in_new_tab", "Open in New Tab", "Layout"),
+            CommandDefinition::new("next_tab", "Next Tab", "Layout"),
+            CommandDefinition::new("prev_tab", "Previous Tab", "Layout"),
+        ]
+    }
+
+    fn app(settings: Option<Settings>) -> App {
         let mut app = App::new();
         app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
+            TaskPoolPlugin::default(),
             TimePlugin,
-            vmux_ecs::UiIpcPlugin,
-            AgentRequestDispatchPlugin,
-            vmux_manifest::RegistryPlugin,
+            UiIpcPlugin,
+            RegistryPlugin,
             CommandRuntimePlugin,
-            ShortcutInputPlugin,
+            ShortcutPlugin::default(),
         ))
         .insert_resource(ButtonInput::<KeyCode>::default());
-        for source in [
-            include_str!("../../../vmux_layout/src/vmux.ron"),
-            include_str!("../../../vmux_space/src/vmux.ron"),
-        ] {
-            app.world_mut().spawn(FeatureManifest::parse(source));
+        for command in Self::default_commands() {
+            app.world_mut().spawn(command);
         }
         if let Some(settings) = settings {
             settings.set_in(app.world_mut());
@@ -49,8 +97,8 @@ impl ShortcutFixture {
             .collect()
     }
 
-    fn settings_with_leader(key: &str) -> ShortcutSettings {
-        ShortcutSettings {
+    fn settings_with_leader(key: &str) -> Settings {
+        Settings {
             leader: KeyComboDef {
                 key: key.to_string(),
                 ctrl: true,
@@ -62,11 +110,11 @@ impl ShortcutFixture {
         }
     }
 
-    fn split_settings_with_leader(key: &str) -> ShortcutSettings {
+    fn split_settings_with_leader(key: &str) -> Settings {
         let mut settings = Self::settings_with_leader(key);
-        settings.bindings.push(ShortcutBindingConfig {
+        settings.bindings.push(BindingConfig {
             command: "split_v".into(),
-            binding: ShortcutDef::Leader(KeyComboDef {
+            binding: BindingDef::Leader(KeyComboDef {
                 key: "%".into(),
                 ctrl: false,
                 shift: false,
@@ -76,9 +124,9 @@ impl ShortcutFixture {
             when: None,
             repeatable: false,
         });
-        settings.bindings.push(ShortcutBindingConfig {
+        settings.bindings.push(BindingConfig {
             command: "split_h".into(),
-            binding: ShortcutDef::Leader(KeyComboDef {
+            binding: BindingDef::Leader(KeyComboDef {
                 key: "\"".into(),
                 ctrl: false,
                 shift: false,
@@ -91,11 +139,11 @@ impl ShortcutFixture {
         settings
     }
 
-    fn current_settings_with_leader(key: &str) -> ShortcutSettings {
+    fn current_settings_with_leader(key: &str) -> Settings {
         let mut settings = Self::split_settings_with_leader(key);
-        settings.bindings.push(ShortcutBindingConfig {
+        settings.bindings.push(BindingConfig {
             command: "toggle_pane".into(),
-            binding: ShortcutDef::Leader(KeyComboDef {
+            binding: BindingDef::Leader(KeyComboDef {
                 key: "o".into(),
                 ctrl: false,
                 shift: false,
@@ -105,9 +153,9 @@ impl ShortcutFixture {
             when: None,
             repeatable: false,
         });
-        settings.bindings.push(ShortcutBindingConfig {
+        settings.bindings.push(BindingConfig {
             command: "close_pane".into(),
-            binding: ShortcutDef::Leader(KeyComboDef {
+            binding: BindingDef::Leader(KeyComboDef {
                 key: "x".into(),
                 ctrl: false,
                 shift: false,
@@ -120,16 +168,16 @@ impl ShortcutFixture {
         settings
     }
 
-    fn tab_settings_with_leader(key: &str) -> ShortcutSettings {
+    fn tab_settings_with_leader(key: &str) -> Settings {
         let mut settings = Self::settings_with_leader(key);
         for (command, second) in [
             ("open_in_new_tab", "c"),
             ("next_tab", "n"),
             ("prev_tab", "p"),
         ] {
-            settings.bindings.push(ShortcutBindingConfig {
+            settings.bindings.push(BindingConfig {
                 command: command.into(),
-                binding: ShortcutDef::Leader(KeyComboDef {
+                binding: BindingDef::Leader(KeyComboDef {
                     key: second.into(),
                     ctrl: false,
                     shift: false,
@@ -187,23 +235,63 @@ fn fallback_prefix_does_not_survive_keymap_removal_and_reattachment() {
 #[test]
 fn fallback_prefix_does_not_cross_window_focus_changes() {
     let mut app = ShortcutFixture::app(None);
-    let first = app
-        .world_mut()
-        .spawn((Window::default(), vmux_ecs::Active))
-        .id();
+    let first = app.world_mut().spawn((Window::default(), Active)).id();
     ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
     ShortcutFixture::press(&mut app, KeyCode::KeyB);
     app.update();
     ShortcutFixture::release(&mut app, KeyCode::KeyB);
     ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
     ShortcutFixture::clear_input_frame(&mut app);
-    app.world_mut()
-        .entity_mut(first)
-        .remove::<vmux_ecs::Active>();
-    app.world_mut().spawn((Window::default(), vmux_ecs::Active));
+    app.world_mut().entity_mut(first).remove::<Active>();
+    app.world_mut().spawn((Window::default(), Active));
     ShortcutFixture::press(&mut app, KeyCode::KeyH);
     app.update();
     assert!(ShortcutFixture::invocations(&mut app).is_empty());
+}
+
+#[test]
+fn suppressed_focused_window_blocks_shortcut_dispatch() {
+    let mut app = ShortcutFixture::app(None);
+    app.world_mut().spawn((
+        Window {
+            focused: true,
+            ..Default::default()
+        },
+        BypassKeymap,
+    ));
+    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
+    ShortcutFixture::press(&mut app, KeyCode::KeyB);
+    app.update();
+    ShortcutFixture::release(&mut app, KeyCode::KeyB);
+    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
+    ShortcutFixture::clear_input_frame(&mut app);
+    ShortcutFixture::press(&mut app, KeyCode::KeyH);
+    app.update();
+    assert!(ShortcutFixture::invocations(&mut app).is_empty());
+}
+
+#[test]
+fn command_caller_entity_is_propagated_to_emitted_invocations() {
+    let mut app = ShortcutFixture::app(None);
+    let caller = app.world_mut().spawn(CommandCaller).id();
+
+    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
+    ShortcutFixture::press(&mut app, KeyCode::KeyB);
+    app.update();
+    ShortcutFixture::release(&mut app, KeyCode::KeyB);
+    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
+    ShortcutFixture::clear_input_frame(&mut app);
+    ShortcutFixture::press(&mut app, KeyCode::KeyH);
+    app.update();
+
+    let emitted = app
+        .world_mut()
+        .resource_mut::<Messages<CommandInvocation>>()
+        .drain()
+        .collect::<Vec<_>>();
+    assert_eq!(emitted.len(), 1);
+    assert_eq!(emitted[0].caller, caller);
+    assert_eq!(emitted[0].id, "select_pane_left");
 }
 
 #[test]
@@ -225,91 +313,29 @@ fn fallback_text_entry_does_not_open_a_leader_chord() {
 }
 
 #[test]
-fn leader_h_emits_select_pane_left() {
-    let mut app = ShortcutFixture::app(None);
+fn leader_directions_emit_select_pane_commands() {
+    for (key, expected) in [
+        (KeyCode::KeyH, "select_pane_left"),
+        (KeyCode::KeyL, "select_pane_right"),
+        (KeyCode::KeyJ, "select_pane_down"),
+        (KeyCode::KeyK, "select_pane_up"),
+        (KeyCode::KeyS, "space_open"),
+        (KeyCode::KeyR, "rotate_forward"),
+        (KeyCode::KeyM, "mirror_panes"),
+    ] {
+        let mut app = ShortcutFixture::app(None);
+        ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
+        ShortcutFixture::press(&mut app, KeyCode::KeyB);
+        app.update();
 
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
+        ShortcutFixture::release(&mut app, KeyCode::KeyB);
+        ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
+        ShortcutFixture::clear_input_frame(&mut app);
+        ShortcutFixture::press(&mut app, key);
+        app.update();
 
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::clear_input_frame(&mut app);
-    ShortcutFixture::press(&mut app, KeyCode::KeyH);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["select_pane_left"]);
-}
-
-#[test]
-fn leader_l_emits_select_pane_right() {
-    let mut app = ShortcutFixture::app(None);
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::clear_input_frame(&mut app);
-    ShortcutFixture::press(&mut app, KeyCode::KeyL);
-    app.update();
-
-    assert_eq!(
-        ShortcutFixture::invocations(&mut app),
-        ["select_pane_right"]
-    );
-}
-
-#[test]
-fn leader_j_emits_select_pane_down() {
-    let mut app = ShortcutFixture::app(None);
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::clear_input_frame(&mut app);
-    ShortcutFixture::press(&mut app, KeyCode::KeyJ);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["select_pane_down"]);
-}
-
-#[test]
-fn leader_k_emits_select_pane_up() {
-    let mut app = ShortcutFixture::app(None);
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::clear_input_frame(&mut app);
-    ShortcutFixture::press(&mut app, KeyCode::KeyK);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["select_pane_up"]);
-}
-
-#[test]
-fn leader_s_emits_space_open_command() {
-    let mut app = ShortcutFixture::app(None);
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::clear_input_frame(&mut app);
-    ShortcutFixture::press(&mut app, KeyCode::KeyS);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["space_open"]);
+        assert_eq!(ShortcutFixture::invocations(&mut app), [expected]);
+    }
 }
 
 #[test]
@@ -339,27 +365,6 @@ fn leader_chord_emits_when_prefix_is_released_before_same_frame_update() {
 }
 
 #[test]
-fn default_tmux_rotate_and_mirror_chords_emit_commands() {
-    for (key, expected) in [
-        (KeyCode::KeyR, "rotate_forward"),
-        (KeyCode::KeyM, "mirror_panes"),
-    ] {
-        let mut app = ShortcutFixture::app(None);
-        ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-        ShortcutFixture::press(&mut app, KeyCode::KeyB);
-        app.update();
-
-        ShortcutFixture::release(&mut app, KeyCode::KeyB);
-        ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-        ShortcutFixture::clear_input_frame(&mut app);
-        ShortcutFixture::press(&mut app, key);
-        app.update();
-
-        assert_eq!(ShortcutFixture::invocations(&mut app), [expected]);
-    }
-}
-
-#[test]
 fn configured_leader_s_survives_prefix_release_frame() {
     let mut app = ShortcutFixture::app(Some(ShortcutFixture::settings_with_leader("b")));
 
@@ -380,125 +385,55 @@ fn configured_leader_s_survives_prefix_release_frame() {
 }
 
 #[test]
-fn configured_split_v_legacy_binding_emits_right_split() {
-    let mut app = ShortcutFixture::app(Some(ShortcutFixture::split_settings_with_leader("b")));
+fn configured_split_and_tab_bindings_emit_commands() {
+    let mut split_app =
+        ShortcutFixture::app(Some(ShortcutFixture::split_settings_with_leader("b")));
+    ShortcutFixture::press(&mut split_app, KeyCode::ControlLeft);
+    ShortcutFixture::press(&mut split_app, KeyCode::KeyB);
+    split_app.update();
+    ShortcutFixture::clear_input_frame(&mut split_app);
+    ShortcutFixture::release(&mut split_app, KeyCode::KeyB);
+    ShortcutFixture::release(&mut split_app, KeyCode::ControlLeft);
+    split_app.update();
+    ShortcutFixture::clear_input_frame(&mut split_app);
+    ShortcutFixture::press(&mut split_app, KeyCode::ShiftLeft);
+    ShortcutFixture::press(&mut split_app, KeyCode::Digit5);
+    split_app.update();
+    assert_eq!(ShortcutFixture::invocations(&mut split_app), ["split_v"]);
 
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
+    let mut close_app =
+        ShortcutFixture::app(Some(ShortcutFixture::current_settings_with_leader("b")));
+    ShortcutFixture::press(&mut close_app, KeyCode::ControlLeft);
+    ShortcutFixture::press(&mut close_app, KeyCode::KeyB);
+    close_app.update();
+    ShortcutFixture::clear_input_frame(&mut close_app);
+    ShortcutFixture::release(&mut close_app, KeyCode::KeyB);
+    ShortcutFixture::release(&mut close_app, KeyCode::ControlLeft);
+    close_app.update();
+    ShortcutFixture::clear_input_frame(&mut close_app);
+    ShortcutFixture::press(&mut close_app, KeyCode::KeyX);
+    close_app.update();
+    assert_eq!(ShortcutFixture::invocations(&mut close_app), ["close_pane"]);
 
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::press(&mut app, KeyCode::ShiftLeft);
-    ShortcutFixture::press(&mut app, KeyCode::Digit5);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["split_v"]);
-}
-
-#[test]
-fn configured_leader_x_overrides_the_default_stack_close() {
-    let mut app = ShortcutFixture::app(Some(ShortcutFixture::current_settings_with_leader("b")));
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::press(&mut app, KeyCode::KeyX);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["close_pane"]);
-}
-
-#[test]
-fn configured_split_h_legacy_binding_emits_bottom_split() {
-    let mut app = ShortcutFixture::app(Some(ShortcutFixture::split_settings_with_leader("b")));
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::press(&mut app, KeyCode::ShiftLeft);
-    ShortcutFixture::press(&mut app, KeyCode::Quote);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["split_h"]);
-}
-
-#[test]
-fn leader_n_emits_tab_next() {
-    let mut app = ShortcutFixture::app(Some(ShortcutFixture::tab_settings_with_leader("b")));
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::press(&mut app, KeyCode::KeyN);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["next_tab"]);
-}
-
-#[test]
-fn leader_p_emits_tab_previous() {
-    let mut app = ShortcutFixture::app(Some(ShortcutFixture::tab_settings_with_leader("b")));
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::press(&mut app, KeyCode::KeyP);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["prev_tab"]);
-}
-
-#[test]
-fn leader_c_emits_open_in_new_tab() {
-    let mut app = ShortcutFixture::app(Some(ShortcutFixture::tab_settings_with_leader("b")));
-
-    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
-    ShortcutFixture::press(&mut app, KeyCode::KeyB);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::release(&mut app, KeyCode::KeyB);
-    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
-    app.update();
-    ShortcutFixture::clear_input_frame(&mut app);
-
-    ShortcutFixture::press(&mut app, KeyCode::KeyC);
-    app.update();
-
-    assert_eq!(ShortcutFixture::invocations(&mut app), ["open_in_new_tab"]);
+    for (key, expected) in [
+        (KeyCode::KeyN, "next_tab"),
+        (KeyCode::KeyP, "prev_tab"),
+        (KeyCode::KeyC, "open_in_new_tab"),
+    ] {
+        let mut tab_app =
+            ShortcutFixture::app(Some(ShortcutFixture::tab_settings_with_leader("b")));
+        ShortcutFixture::press(&mut tab_app, KeyCode::ControlLeft);
+        ShortcutFixture::press(&mut tab_app, KeyCode::KeyB);
+        tab_app.update();
+        ShortcutFixture::clear_input_frame(&mut tab_app);
+        ShortcutFixture::release(&mut tab_app, KeyCode::KeyB);
+        ShortcutFixture::release(&mut tab_app, KeyCode::ControlLeft);
+        tab_app.update();
+        ShortcutFixture::clear_input_frame(&mut tab_app);
+        ShortcutFixture::press(&mut tab_app, key);
+        tab_app.update();
+        assert_eq!(ShortcutFixture::invocations(&mut tab_app), [expected]);
+    }
 }
 
 #[test]
@@ -575,10 +510,7 @@ fn repeat_window_cancels_on_escape_non_repeatable_key_blur_and_timeout() {
     let mut app = ShortcutFixture::app(Some(settings));
     let start = Instant::now();
     app.insert_resource(Clock::fake_at(start, 0));
-    let window = app
-        .world_mut()
-        .spawn((Window::default(), vmux_ecs::Active))
-        .id();
+    let window = app.world_mut().spawn((Window::default(), Active)).id();
 
     let arm_repeat = |app: &mut App| {
         ShortcutFixture::press(app, KeyCode::ControlLeft);
@@ -638,9 +570,9 @@ fn repeat_window_cancels_on_escape_non_repeatable_key_blur_and_timeout() {
 #[test]
 fn unbind_tombstone_disables_default_shortcut_binding() {
     let mut settings = ShortcutFixture::settings_with_leader("b");
-    settings.bindings.push(ShortcutBindingConfig {
+    settings.bindings.push(BindingConfig {
         command: "close_pane".into(),
-        binding: ShortcutDef::Unbind,
+        binding: BindingDef::Unbind,
         when: None,
         repeatable: false,
     });

@@ -1,10 +1,6 @@
 #![allow(non_snake_case)]
 
-use crate::{
-    RebindShortcutRequest, ResetAllShortcutsRequest, ShortcutCollectionViewRequest,
-    ShortcutProbePressRequest, ShortcutProbeStatus, ShortcutRebindTargetRequest, ShortcutStroke,
-    ShortcutUiState,
-};
+use crate::{CatalogSnapshot, ProbeStatus, RebindTarget, Stroke};
 use dioxus::prelude::*;
 use probe::ShortcutProbeBar;
 use row::ShortcutEntryView;
@@ -14,7 +10,7 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::collection_toolbar::CollectionToolbar;
 use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::page::{PageContent, PageShell};
-use vmux_ui::hooks::{send, use_theme, use_ui_state};
+use vmux_ui::hooks::use_theme;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::primitives::{Column, Divider, Row, ScrollView, Text};
 use vmux_ui::surface::{
@@ -24,18 +20,19 @@ use vmux_ui::surface::{
 mod probe;
 mod row;
 
-#[cfg(feature = "host")]
-#[vmux_page::page(
-    component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::ShortcutUiState]
-)]
-pub(crate) struct ShortcutPage;
-
 #[component]
-pub fn Page() -> Element {
+pub fn Page(
+    state: CatalogSnapshot,
+    on_probe_press: EventHandler<Stroke>,
+    on_probe_clear: EventHandler<()>,
+    on_collection_view: EventHandler<CollectionView>,
+    on_rebind: EventHandler<(String, Vec<Stroke>, Option<String>)>,
+    on_clear: EventHandler<(String, Option<String>)>,
+    on_reset: EventHandler<(String, Option<String>)>,
+    on_reset_all: EventHandler<()>,
+    on_rebind_target: EventHandler<Option<RebindTarget>>,
+) -> Element {
     use_theme();
-    let state = use_ui_state::<ShortcutUiState>().state;
-    let state = state();
     let collection_view = state.collection_view;
     let probe_sequence = state.probe_sequence;
     let probe_status = state.probe_status;
@@ -78,7 +75,7 @@ pub fn Page() -> Element {
                 variant: ButtonVariant::Secondary,
                 size: ButtonSize::Xs,
                 on_press: move |()| {
-                    let _ = send(&ResetAllShortcutsRequest);
+                    on_reset_all.call(());
                 },
                 {translate("shortcuts-reset-all")}
             }
@@ -89,9 +86,7 @@ pub fn Page() -> Element {
             size: ButtonSize::Xs,
             active: collection_view == CollectionView::List,
             on_press: move |()| {
-                let _ = send(&ShortcutCollectionViewRequest {
-                    view: CollectionView::List,
-                });
+                on_collection_view.call(CollectionView::List);
             },
             {translate("tools-view-list")}
         }
@@ -101,9 +96,7 @@ pub fn Page() -> Element {
             size: ButtonSize::Xs,
             active: collection_view == CollectionView::Grid,
             on_press: move |()| {
-                let _ = send(&ShortcutCollectionViewRequest {
-                    view: CollectionView::Grid,
-                });
+                on_collection_view.call(CollectionView::Grid);
             },
             {translate("tools-view-grid")}
         }
@@ -124,7 +117,7 @@ pub fn Page() -> Element {
                 if event.repeat {
                     return;
                 }
-                let Ok(stroke) = ShortcutStroke::try_from(&event) else {
+                let Ok(stroke) = Stroke::try_from(&event) else {
                     return;
                 };
                 if let Some(target) = keydown_target.clone() {
@@ -134,17 +127,13 @@ pub fn Page() -> Element {
                         && !stroke.alt
                         && !stroke.super_key
                     {
-                        let _ = send(&ShortcutRebindTargetRequest { target: None });
+                        on_rebind_target.call(None);
                         return;
                     }
-                    let _ = send(&RebindShortcutRequest {
-                        command_id: target.command_id,
-                        strokes: vec![stroke],
-                        scope: target.scope,
-                    });
+                    on_rebind.call((target.command_id, vec![stroke], target.scope));
                     return;
                 }
-                let _ = send(&ShortcutProbePressRequest { stroke });
+                on_probe_press.call(stroke);
             },
             CollectionToolbar {
                 toolbar_label: translate("shortcuts-title"),
@@ -159,6 +148,7 @@ pub fn Page() -> Element {
                     ShortcutProbeBar {
                         probe_sequence,
                         probe_status: probe_status.clone(),
+                        on_clear: on_probe_clear,
                     }
                     ScrollView {
                         id: Some("shortcuts-list".to_string()),
@@ -168,7 +158,7 @@ pub fn Page() -> Element {
                         role: SurfaceRole::Surface,
                         if groups.is_empty() {
                             EmptyState {
-                                title: if matches!(probe_status, ShortcutProbeStatus::Miss) {
+                                title: if matches!(probe_status, ProbeStatus::Miss) {
                                     translate("shortcuts-no-match")
                                 } else {
                                     translate("shortcuts-empty")
@@ -204,6 +194,9 @@ pub fn Page() -> Element {
                                             key: "{entry.id}",
                                             entry,
                                             recording_target: recording_target.clone(),
+                                            on_rebind_target,
+                                            on_clear,
+                                            on_reset,
                                         }
                                     }
                                 }
@@ -216,7 +209,7 @@ pub fn Page() -> Element {
     }
 }
 
-impl TryFrom<&SurfaceKeyEvent> for ShortcutStroke {
+impl TryFrom<&SurfaceKeyEvent> for Stroke {
     type Error = ();
 
     fn try_from(event: &SurfaceKeyEvent) -> Result<Self, Self::Error> {

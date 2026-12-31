@@ -15,6 +15,7 @@ use rkyv::util::AlignedVec;
 
 pub use bundle::UiPlugin;
 use emit::UiStateEmitPlugin;
+pub use map::UiStateMapPlugin;
 use state::{CacheStore, UiStateCache, UiStateStore};
 pub use state::{UiState, UiStateWrite};
 
@@ -24,6 +25,7 @@ use crate::ui::{
 
 mod bundle;
 mod emit;
+mod map;
 mod state;
 mod sync;
 #[cfg(test)]

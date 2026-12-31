@@ -13,6 +13,12 @@ use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 pub struct KeyboardOwner;
 
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BypassKeymap;
+
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CommandCaller;
+
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct PagePresented;
 

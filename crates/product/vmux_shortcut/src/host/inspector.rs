@@ -1,22 +1,32 @@
 use std::slice;
 use std::time::Duration;
 
-use crate::overrides::ShortcutOverridesDocument;
-use crate::{
-    ShortcutProbeClearRequest, ShortcutProbePress, ShortcutProbePressRequest, ShortcutStroke,
-};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_ecs::{UiEvent, UnixMillis};
+use vmux_ecs::{UiIpcSet, UnixMillis};
 use vmux_i18n::Locale;
 use vmux_manifest::command::{CommandDefinition, KeyContext, Keymap, ResolvedLocale};
 
+use super::CatalogView;
 use super::projection::ProjectedCatalog;
-use super::{GroupResolver, Shortcuts};
+use crate::overrides::OverridesDocument;
+use crate::{BindingView, Group, ProbePress, Stroke};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ProbeExpireSet;
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ProbePressRequest {
+    pub target: Entity,
+    pub stroke: Stroke,
+    pub pressed_at_ms: Option<i64>,
+}
+
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProbeClearRequest {
+    pub target: Entity,
+}
 
 struct ProbeExpireDeadline;
 
@@ -25,94 +35,23 @@ pub(super) struct ShortcutProbePlugin;
 impl Plugin for ShortcutProbePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<ProbeExpireDeadline>::default())
-            .add_observer(probe_press_request)
-            .add_observer(probe_clear_request)
+            .add_message::<ProbePressRequest>()
+            .add_message::<ProbeClearRequest>()
             .add_observer(probe_press)
             .add_observer(on_probe_deadline)
+            .add_systems(
+                Update,
+                (apply_probe_press_request, apply_probe_clear_request)
+                    .chain()
+                    .after(UiIpcSet::Dispatch)
+                    .before(ProbeExpireSet),
+            )
             .add_systems(Update, expire_probe.in_set(ProbeExpireSet));
     }
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct ProbeSequence(pub(super) Vec<ShortcutStroke>);
-
-pub(super) struct ProbeEval<'a>(pub(super) &'a [ShortcutStroke]);
-
-impl ProbeEval<'_> {
-    fn same_press(left: &ShortcutStroke, right: &ShortcutStroke) -> bool {
-        left.code == right.code
-            && left.ctrl == right.ctrl
-            && left.shift == right.shift
-            && left.alt == right.alt
-            && left.super_key == right.super_key
-    }
-
-    fn after_prefix(stroke: &ShortcutStroke, prefix: &ShortcutStroke) -> ShortcutStroke {
-        let mut next = stroke.clone();
-        next.ctrl &= !prefix.ctrl;
-        next.alt &= !prefix.alt;
-        next.super_key &= !prefix.super_key;
-        next
-    }
-
-    pub(super) fn starts_with(&self, sequence: &[ShortcutStroke]) -> bool {
-        sequence.len() <= self.0.len()
-            && self
-                .0
-                .iter()
-                .zip(sequence)
-                .all(|(expected, actual)| Self::same_press(expected, actual))
-    }
-
-    pub(super) fn matches(&self, sequence: &[ShortcutStroke]) -> bool {
-        self.0.len() == sequence.len() && self.starts_with(sequence)
-    }
-
-    fn is_plain_escape(stroke: &ShortcutStroke) -> bool {
-        stroke.code == "Escape" && !stroke.ctrl && !stroke.shift && !stroke.alt && !stroke.super_key
-    }
-
-    pub(super) fn accepts(&self, phase: ProbeMatch, shortcut: &crate::ShortcutBinding) -> bool {
-        if self.0.is_empty() {
-            return true;
-        }
-        if phase == ProbeMatch::Missed {
-            return false;
-        }
-        if !Self::is_contextual(phase) && !shortcut.resolves {
-            return false;
-        }
-        let target = ProbeEval(&shortcut.strokes);
-        if Self::is_pending(phase) {
-            target.starts_with(self.0)
-        } else {
-            target.matches(self.0)
-        }
-    }
-
-    pub(super) fn is_pending(phase: ProbeMatch) -> bool {
-        matches!(phase, ProbeMatch::Pending | ProbeMatch::PendingContextual)
-    }
-
-    pub(super) fn is_contextual(phase: ProbeMatch) -> bool {
-        matches!(
-            phase,
-            ProbeMatch::PendingContextual | ProbeMatch::Contextual
-        )
-    }
-
-    fn expired(pending_at: ProbePendingAt, now: i64, timeout_ms: u64) -> bool {
-        pending_at.0.is_some_and(|started| {
-            now >= started.saturating_add(timeout_ms.min(i64::MAX as u64) as i64)
-        })
-    }
-
-    fn exceeded(pending_at: ProbePendingAt, pressed_at_ms: i64, timeout_ms: u64) -> bool {
-        pending_at.0.is_some_and(|started| {
-            pressed_at_ms > started.saturating_add(timeout_ms.min(i64::MAX as u64) as i64)
-        })
-    }
-}
+pub(super) struct ProbeSequence(pub(super) Vec<Stroke>);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum ProbeMatch {
@@ -128,41 +67,174 @@ pub(super) enum ProbeMatch {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct ProbePendingAt(pub(super) Option<i64>);
 
-fn probe_press_request(
-    trigger: On<UiEvent<ShortcutProbePressRequest>>,
-    views: Query<(), With<Shortcuts>>,
-    mut commands: Commands,
-) {
-    let webview = trigger.event_target();
-    if !views.contains(webview) {
-        return;
+struct SamePress<'a>(&'a Stroke, &'a Stroke);
+
+impl From<SamePress<'_>> for bool {
+    fn from(SamePress(left, right): SamePress<'_>) -> Self {
+        left.code == right.code
+            && left.ctrl == right.ctrl
+            && left.shift == right.shift
+            && left.alt == right.alt
+            && left.super_key == right.super_key
     }
-    commands.trigger(ShortcutProbePress {
-        target: webview,
-        stroke: trigger.event().payload.stroke.clone(),
-        pressed_at_ms: UnixMillis::now().0,
-    });
 }
 
-fn probe_clear_request(
-    trigger: On<UiEvent<ShortcutProbeClearRequest>>,
-    mut views: Query<(&mut ProbeSequence, &mut ProbeMatch, &mut ProbePendingAt), With<Shortcuts>>,
+struct StrippedStroke<'a>(&'a Stroke, &'a Stroke);
+
+impl From<StrippedStroke<'_>> for Stroke {
+    fn from(StrippedStroke(stroke, prefix): StrippedStroke<'_>) -> Self {
+        let mut next = stroke.clone();
+        next.ctrl &= !prefix.ctrl;
+        next.alt &= !prefix.alt;
+        next.super_key &= !prefix.super_key;
+        next
+    }
+}
+
+pub(super) struct SequenceStartsWith<'a>(pub(super) &'a [Stroke], pub(super) &'a [Stroke]);
+
+impl From<SequenceStartsWith<'_>> for bool {
+    fn from(SequenceStartsWith(target, sequence): SequenceStartsWith<'_>) -> Self {
+        sequence.len() <= target.len()
+            && target
+                .iter()
+                .zip(sequence)
+                .all(|(expected, actual)| bool::from(SamePress(expected, actual)))
+    }
+}
+
+pub(super) struct SequenceMatches<'a>(pub(super) &'a [Stroke], pub(super) &'a [Stroke]);
+
+impl From<SequenceMatches<'_>> for bool {
+    fn from(SequenceMatches(target, sequence): SequenceMatches<'_>) -> Self {
+        target.len() == sequence.len() && bool::from(SequenceStartsWith(target, sequence))
+    }
+}
+
+pub(super) struct ProbeAccepts<'a>(
+    pub(super) &'a [Stroke],
+    pub(super) ProbeMatch,
+    pub(super) &'a BindingView,
+);
+
+impl From<ProbeAccepts<'_>> for bool {
+    fn from(ProbeAccepts(sequence, phase, shortcut): ProbeAccepts<'_>) -> Self {
+        if sequence.is_empty() {
+            return true;
+        }
+        if phase == ProbeMatch::Missed {
+            return false;
+        }
+        let contextual = matches!(
+            phase,
+            ProbeMatch::PendingContextual | ProbeMatch::Contextual
+        );
+        if !contextual && !shortcut.resolves {
+            return false;
+        }
+        let pending = matches!(phase, ProbeMatch::Pending | ProbeMatch::PendingContextual);
+        if pending {
+            bool::from(SequenceStartsWith(&shortcut.strokes, sequence))
+        } else {
+            bool::from(SequenceMatches(&shortcut.strokes, sequence))
+        }
+    }
+}
+
+struct ProbeResolution<'a>(&'a [Group], &'a [Stroke]);
+
+impl From<ProbeResolution<'_>> for Option<(Vec<Stroke>, ProbeMatch)> {
+    fn from(ProbeResolution(groups, sequence): ProbeResolution<'_>) -> Self {
+        for group in groups {
+            for entry in &group.entries {
+                for shortcut in &entry.shortcuts {
+                    if shortcut.resolves
+                        && shortcut.strokes.len() > sequence.len()
+                        && bool::from(SequenceStartsWith(&shortcut.strokes, sequence))
+                    {
+                        return Some((
+                            shortcut.strokes[..sequence.len()].to_vec(),
+                            ProbeMatch::Pending,
+                        ));
+                    }
+                }
+            }
+        }
+        for group in groups {
+            for entry in &group.entries {
+                for shortcut in &entry.shortcuts {
+                    if shortcut.resolves && bool::from(SequenceMatches(&shortcut.strokes, sequence))
+                    {
+                        return Some((shortcut.strokes.clone(), ProbeMatch::Direct));
+                    }
+                }
+            }
+        }
+        for group in groups {
+            for entry in &group.entries {
+                for shortcut in &entry.shortcuts {
+                    if shortcut.strokes.len() > sequence.len()
+                        && bool::from(SequenceStartsWith(&shortcut.strokes, sequence))
+                    {
+                        return Some((
+                            shortcut.strokes[..sequence.len()].to_vec(),
+                            ProbeMatch::PendingContextual,
+                        ));
+                    }
+                }
+            }
+        }
+        for group in groups {
+            for entry in &group.entries {
+                for shortcut in &entry.shortcuts {
+                    if bool::from(SequenceMatches(&shortcut.strokes, sequence)) {
+                        return Some((shortcut.strokes.clone(), ProbeMatch::Contextual));
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+fn apply_probe_press_request(
+    mut requests: PopulatedMessageReader<ProbePressRequest>,
+    views: Query<(), With<CatalogView>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event_target();
-    let Ok((mut sequence, mut phase, mut pending_at)) = views.get_mut(entity) else {
-        return;
-    };
-    sequence.0.clear();
-    *phase = ProbeMatch::Idle;
-    pending_at.0 = None;
-    commands
-        .entity(entity)
-        .remove::<Deadline<ProbeExpireDeadline>>();
+    let now = UnixMillis::now().0;
+    for request in requests.read() {
+        if !views.contains(request.target) {
+            continue;
+        }
+        commands.trigger(ProbePress {
+            target: request.target,
+            stroke: request.stroke.clone(),
+            pressed_at_ms: request.pressed_at_ms.unwrap_or(now),
+        });
+    }
+}
+
+fn apply_probe_clear_request(
+    mut requests: PopulatedMessageReader<ProbeClearRequest>,
+    mut views: Query<(&mut ProbeSequence, &mut ProbeMatch, &mut ProbePendingAt), With<CatalogView>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let Ok((mut sequence, mut phase, mut pending_at)) = views.get_mut(request.target) else {
+            continue;
+        };
+        sequence.0.clear();
+        *phase = ProbeMatch::Idle;
+        pending_at.0 = None;
+        commands
+            .entity(request.target)
+            .remove::<Deadline<ProbeExpireDeadline>>();
+    }
 }
 
 fn probe_press(
-    trigger: On<ShortcutProbePress>,
+    trigger: On<ProbePress>,
     mut views: Query<
         (
             &mut ProbeSequence,
@@ -170,12 +242,12 @@ fn probe_press(
             &mut ProbePendingAt,
             Option<&KeyContext>,
         ),
-        With<Shortcuts>,
+        With<CatalogView>,
     >,
     keymaps: Query<Ref<Keymap>>,
     definitions: Query<Ref<CommandDefinition>>,
     locales: Query<Ref<ResolvedLocale>>,
-    overrides: Query<Ref<ShortcutOverridesDocument>>,
+    overrides: Query<Ref<OverridesDocument>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -185,7 +257,12 @@ fn probe_press(
     };
     let stroke = &trigger.event().stroke;
     let pressed_at_ms = trigger.event().pressed_at_ms;
-    if ProbeEval::is_plain_escape(stroke) {
+    let is_plain_escape = stroke.code == "Escape"
+        && !stroke.ctrl
+        && !stroke.shift
+        && !stroke.alt
+        && !stroke.super_key;
+    if is_plain_escape {
         sequence.0.clear();
         *phase = ProbeMatch::Idle;
         pending_at.0 = None;
@@ -198,14 +275,16 @@ fn probe_press(
         .single()
         .map(|keymap| keymap.chord_timeout_ms)
         .unwrap_or_default();
-    if ProbeEval::is_pending(*phase) && ProbeEval::exceeded(*pending_at, pressed_at_ms, timeout_ms)
-    {
+    let exceeded = pending_at.0.is_some_and(|started| {
+        pressed_at_ms > started.saturating_add(timeout_ms.min(i64::MAX as u64) as i64)
+    });
+    if matches!(*phase, ProbeMatch::Pending | ProbeMatch::PendingContextual) && exceeded {
         sequence.0.clear();
         *phase = ProbeMatch::Idle;
         pending_at.0 = None;
     }
     let context = context.unwrap_or(KeyContext::NONE);
-    let was_pending = ProbeEval::is_pending(*phase);
+    let was_pending = matches!(*phase, ProbeMatch::Pending | ProbeMatch::PendingContextual);
     let groups = match keymaps.single() {
         Ok(keymap) => {
             let locale = locales
@@ -226,24 +305,25 @@ fn probe_press(
         }
         Err(_) => Vec::new(),
     };
-    let resolver = GroupResolver(&groups);
-    let resolved_outcome = if was_pending {
+    let resolved_outcome: Option<(Vec<Stroke>, ProbeMatch)> = if was_pending {
         let exact = vec![sequence.0[0].clone(), stroke.clone()];
         let stripped = vec![
             sequence.0[0].clone(),
-            ProbeEval::after_prefix(stroke, &sequence.0[0]),
+            Stroke::from(StrippedStroke(stroke, &sequence.0[0])),
         ];
-        resolver
-            .resolve(&exact)
-            .or_else(|| resolver.resolve(&stripped))
-            .or_else(|| resolver.resolve(slice::from_ref(stroke)))
+        Option::from(ProbeResolution(groups.as_slice(), exact.as_slice()))
+            .or_else(|| Option::from(ProbeResolution(groups.as_slice(), stripped.as_slice())))
+            .or_else(|| Option::from(ProbeResolution(groups.as_slice(), slice::from_ref(stroke))))
     } else {
-        resolver.resolve(slice::from_ref(stroke))
+        Option::from(ProbeResolution(groups.as_slice(), slice::from_ref(stroke)))
     };
     if let Some((resolved, next_phase)) = resolved_outcome {
         sequence.0 = resolved;
         *phase = next_phase;
-        let is_pending = ProbeEval::is_pending(next_phase);
+        let is_pending = matches!(
+            next_phase,
+            ProbeMatch::Pending | ProbeMatch::PendingContextual
+        );
         pending_at.0 = is_pending.then_some(pressed_at_ms);
         if is_pending {
             if let Some(clock) = clock.as_deref() {
@@ -271,12 +351,12 @@ fn probe_press(
 
 fn on_probe_deadline(
     trigger: On<DeadlineReached<ProbeExpireDeadline>>,
-    mut views: Query<(&mut ProbeSequence, &mut ProbeMatch, &mut ProbePendingAt), With<Shortcuts>>,
+    mut views: Query<(&mut ProbeSequence, &mut ProbeMatch, &mut ProbePendingAt), With<CatalogView>>,
 ) {
     let Ok((mut sequence, mut phase, mut pending_at)) = views.get_mut(trigger.entity) else {
         return;
     };
-    if !ProbeEval::is_pending(*phase) {
+    if !matches!(*phase, ProbeMatch::Pending | ProbeMatch::PendingContextual) {
         return;
     }
     sequence.0.clear();
@@ -292,7 +372,7 @@ fn expire_probe(
             &mut ProbeMatch,
             &mut ProbePendingAt,
         ),
-        With<Shortcuts>,
+        With<CatalogView>,
     >,
     keymaps: Query<&Keymap>,
     mut commands: Commands,
@@ -303,7 +383,10 @@ fn expire_probe(
         .map(|keymap| keymap.chord_timeout_ms)
         .unwrap_or_default();
     for (entity, mut sequence, mut phase, mut pending_at) in &mut views {
-        if !ProbeEval::is_pending(*phase) || !ProbeEval::expired(*pending_at, now, timeout_ms) {
+        let expired = pending_at.0.is_some_and(|started| {
+            now >= started.saturating_add(timeout_ms.min(i64::MAX as u64) as i64)
+        });
+        if !matches!(*phase, ProbeMatch::Pending | ProbeMatch::PendingContextual) || !expired {
             continue;
         }
         sequence.0.clear();

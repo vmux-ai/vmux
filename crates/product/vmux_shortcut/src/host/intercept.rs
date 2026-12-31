@@ -1,74 +1,48 @@
-use crate::{RebindShortcutRequest, ShortcutProbePress};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
-use bevy_window::Window;
-use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest, FocusedStack};
-use vmux_contract::layout::window::WindowHierarchy;
-use vmux_contract::workspace::ComputeFocusSet;
-use vmux_ecs::input::{NativeKeyCapture, NativeKeyInput};
-use vmux_ecs::{DomainSet, JobWake, PipelinePlugin, UiEvent};
+use vmux_ecs::input::{
+    CaptureFocus, CloseViewRequest, KeyCaptureSet, NativeKeyCapture, NativeKeyInput,
+};
+use vmux_ecs::{DomainSet, PipelinePlugin};
 
+use super::RebindCapture;
 use super::inspector::{ProbeMatch, ProbePendingAt, ProbeSequence};
-use super::{RebindCapture, Shortcuts};
+use crate::overrides::RebindRequest;
+use crate::{ProbePress, Stroke};
+
+pub use vmux_ecs::input::KeyCaptureSet as ShortcutCaptureSet;
+
+const CLOSE_ARM_WINDOW_MS: i64 = 1_000;
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct CloseArm(Option<i64>);
 
 pub(super) struct ShortcutInterceptPlugin;
 
 impl Plugin for ShortcutInterceptPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
-            .add_systems(
-                Update,
-                sync_capture
-                    .in_set(ShortcutCaptureSet)
-                    .after(ComputeFocusSet),
-            )
+            .add_message::<CloseViewRequest>()
+            .add_systems(Update, sync_capture.in_set(KeyCaptureSet))
             .add_systems(Update, capture_native_keys.in_set(DomainSet::Domain));
     }
 }
 
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct CloseArm(Option<i64>);
-
-const CLOSE_ARM_WINDOW_MS: i64 = 1_000;
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct ShortcutCapture {
-    released: bool,
-}
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ShortcutCaptureSet;
-
 fn sync_capture(
-    views: Query<(Entity, &ChildOf), With<Shortcuts>>,
-    hierarchy: WindowHierarchy,
-    windows: Query<&Window>,
-    focus: FocusedStack,
     mut captures: Populated<(
         Entity,
         Has<NativeKeyCapture>,
-        &mut ShortcutCapture,
+        &mut CaptureFocus,
         &mut CloseArm,
     )>,
     mut commands: Commands,
 ) {
-    let next = views.iter().find_map(|(webview, parent)| {
-        if focus.stack != Some(parent.parent()) {
-            return None;
-        }
-        let window = hierarchy.get(webview)?;
-        windows
-            .get(window)
-            .is_ok_and(|window| window.visible && window.focused)
-            .then_some(webview)
-    });
     for (entity, active, mut capture, mut close_arm) in &mut captures {
-        let focused = next == Some(entity);
-        if !focused {
+        if !capture.focused {
             capture.released = false;
         }
-        let should_capture = focused && !capture.released;
+        let should_capture = capture.focused && !capture.released;
         if active == should_capture {
             continue;
         }
@@ -86,18 +60,17 @@ fn capture_native_keys(
     mut captures: Query<
         (
             Entity,
-            &mut ShortcutCapture,
+            &mut CaptureFocus,
             &mut CloseArm,
             &mut ProbeSequence,
             &mut ProbeMatch,
             &mut ProbePendingAt,
             &mut RebindCapture,
-            &ChildOf,
         ),
         With<NativeKeyCapture>,
     >,
-    mut close_requests: MessageWriter<CloseStackRequest>,
-    wake: Option<Res<JobWake>>,
+    mut rebinds: MessageWriter<RebindRequest>,
+    mut close_requests: MessageWriter<CloseViewRequest>,
     mut commands: Commands,
 ) {
     let Some((
@@ -108,7 +81,6 @@ fn capture_native_keys(
         mut phase,
         mut pending_at,
         mut rebind,
-        parent,
     )) = captures.iter_mut().next()
     else {
         inputs.clear();
@@ -126,13 +98,11 @@ fn capture_native_keys(
                 && !input.modifiers.alt
                 && !input.modifiers.super_key;
             if !is_escape {
-                commands.trigger(UiEvent {
-                    page: target,
-                    payload: RebindShortcutRequest {
-                        command_id: rebind_target.command_id,
-                        strokes: vec![crate::ShortcutStroke::from(input)],
-                        scope: rebind_target.scope,
-                    },
+                rebinds.write(RebindRequest {
+                    target: Some(target),
+                    command_id: rebind_target.command_id,
+                    strokes: vec![Stroke::from(input)],
+                    scope: rebind_target.scope,
                 });
             }
             continue;
@@ -167,18 +137,12 @@ fn capture_native_keys(
             sequence.0.clear();
             *phase = ProbeMatch::Idle;
             pending_at.0 = None;
-            close_requests.write(CloseStackRequest {
-                stack: parent.parent(),
-                reason: CloseStackReason::ByUser,
-            });
-            if let Some(wake) = wake.as_deref() {
-                wake.0.wake_by_ref();
-            }
+            close_requests.write(CloseViewRequest { target });
             continue;
         }
-        commands.trigger(ShortcutProbePress {
+        commands.trigger(ProbePress {
             target,
-            stroke: crate::ShortcutStroke::from(input),
+            stroke: Stroke::from(input),
             pressed_at_ms: input.pressed_at_ms,
         });
     }

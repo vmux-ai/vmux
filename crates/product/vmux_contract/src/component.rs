@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::std_traits::ReflectDefault;
 #[cfg(feature = "contracts")]
 use vmux_api::protocol::AgentAttachment;
+use vmux_ecs::BypassKeymap;
 
 #[derive(Component, Clone, Debug)]
 pub struct PendingPrompt(pub String);
@@ -14,6 +15,7 @@ pub struct PendingPromptAttachments(pub Vec<AgentAttachment>);
 pub struct Terminal;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[require(BypassKeymap)]
 pub struct TuiWindow;
 
 #[vmux_ecs::component(reflect = "vmux_history", default, copy)]

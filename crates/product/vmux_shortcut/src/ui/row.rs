@@ -1,14 +1,10 @@
 #![allow(non_snake_case)]
 
-use crate::{
-    ClearShortcutRequest, ResetShortcutRequest, ShortcutEntry, ShortcutRebindTarget,
-    ShortcutRebindTargetRequest,
-};
+use crate::{Entry, RebindTarget};
 use dioxus::prelude::*;
 use vmux_ui::components::badge::{Badge, BadgeSize, BadgeTone};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::list_item::ListItem;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::primitives::{Row, Text};
 use vmux_ui::surface::SemanticTone;
@@ -17,8 +13,11 @@ use super::probe::ShortcutKeycaps;
 
 #[component]
 pub(super) fn ShortcutEntryView(
-    entry: ShortcutEntry,
-    recording_target: Option<ShortcutRebindTarget>,
+    entry: Entry,
+    recording_target: Option<RebindTarget>,
+    on_rebind_target: EventHandler<Option<RebindTarget>>,
+    on_clear: EventHandler<(String, Option<String>)>,
+    on_reset: EventHandler<(String, Option<String>)>,
 ) -> Element {
     let selected = entry.shortcuts.iter().any(|shortcut| shortcut.emphasized);
     let primary_scope = entry
@@ -76,7 +75,7 @@ pub(super) fn ShortcutEntryView(
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Xs,
                     on_press: move |()| {
-                        let _ = send(&ShortcutRebindTargetRequest { target: None });
+                        on_rebind_target.call(None);
                     },
                     {translate("shortcuts-cancel")}
                 }
@@ -113,12 +112,10 @@ pub(super) fn ShortcutEntryView(
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Xs,
                     on_press: move |()| {
-                        let _ = send(&ShortcutRebindTargetRequest {
-                            target: Some(ShortcutRebindTarget {
-                                command_id: command_id_rebind.clone(),
-                                scope: scope_rebind.clone(),
-                            }),
-                        });
+                        on_rebind_target.call(Some(RebindTarget {
+                            command_id: command_id_rebind.clone(),
+                            scope: scope_rebind.clone(),
+                        }));
                     },
                     {translate("shortcuts-rebind")}
                 }
@@ -128,10 +125,7 @@ pub(super) fn ShortcutEntryView(
                         variant: ButtonVariant::Destructive,
                         size: ButtonSize::Xs,
                         on_press: move |()| {
-                            let _ = send(&ClearShortcutRequest {
-                                command_id: command_id_clear.clone(),
-                                scope: scope_clear.clone(),
-                            });
+                            on_clear.call((command_id_clear.clone(), scope_clear.clone()));
                         },
                         {translate("shortcuts-unbind")}
                     }
@@ -142,10 +136,7 @@ pub(super) fn ShortcutEntryView(
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         on_press: move |()| {
-                            let _ = send(&ResetShortcutRequest {
-                                command_id: command_id_reset.clone(),
-                                scope: scope_reset.clone(),
-                            });
+                            on_reset.call((command_id_reset.clone(), scope_reset.clone()));
                         },
                         {translate("shortcuts-reset")}
                     }

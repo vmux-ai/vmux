@@ -17,6 +17,8 @@ use vmux_manifest::settings::SettingsSection;
 pub use crate::pane::{PANE_GAP_PX, PaneSplitDirection};
 
 #[cfg(feature = "host")]
+pub use capture_bridge::ViewCaptureBridgePlugin;
+#[cfg(feature = "host")]
 pub use contract::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
     CloseRequiresConfirmation, LayoutContractPlugin, LayoutGeometryRevision,
@@ -68,6 +70,8 @@ pub use window::{
     WindowScope,
 };
 
+#[cfg(feature = "host")]
+mod capture_bridge;
 #[cfg(feature = "host")]
 mod contract;
 #[cfg(feature = "host")]

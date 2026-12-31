@@ -1,5 +1,6 @@
 use bevy_ecs::prelude::{Component, Message};
 use vmux_api::team::{TeamMemberRow, TeamUiState};
+use vmux_ecs::CommandCaller;
 
 pub use vmux_api::avatar::AvatarSpec;
 
@@ -18,6 +19,7 @@ pub struct Profile {
 }
 
 #[derive(Component, Clone, Copy, Debug)]
+#[require(CommandCaller)]
 pub struct User;
 
 #[derive(Component, Clone, Copy, Debug)]

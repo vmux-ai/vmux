@@ -1,33 +1,44 @@
 #[cfg(feature = "host")]
-use bevy_ecs::prelude::Entity;
+use bevy_ecs::prelude::{Component, Entity, EntityEvent};
 #[cfg(feature = "host")]
-pub use host::{ShortcutCaptureSet, ShortcutPlugin};
+pub use claim::KeyContextUpdate;
 #[cfg(feature = "host")]
-pub use input::{
-    GLOBAL_HOTKEY_SCOPE, GlobalHotkeyBinding, GlobalHotkeyBindings, PendingPrefix,
-    ShortcutInputPlugin, ShortcutSyncSet,
+pub use host::{
+    CaptureFocus, CatalogView, CloseViewRequest, CollectionViewRequest, ProbeClearRequest,
+    ProbePressRequest, RebindTargetRequest, ShortcutCaptureSet, ShortcutPlugin, ShortcutProjectSet,
 };
 #[cfg(feature = "host")]
-pub use overrides::{ShortcutOverrideEntry, ShortcutOverrideRecord, ShortcutOverridesDocument};
+pub use input::{
+    BypassKeymap, CommandCaller, GLOBAL_HOTKEY_SCOPE, GlobalHotkeyBinding, GlobalHotkeyBindings,
+    PendingPrefix, ShortcutSyncSet,
+};
 #[cfg(feature = "host")]
-pub use settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
+pub use overrides::{
+    ClearRequest, OverrideEntry, OverrideRecord, OverridesDocument, RebindRequest, ResetAllRequest,
+    ResetRequest,
+};
+use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
+use serde::{Deserialize, Serialize};
+#[cfg(feature = "host")]
+pub use settings::{BindingConfig, BindingDef, KeyComboDef, Settings};
+use vmux_ecs::CollectionView;
 
 #[cfg(feature = "host")]
 #[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]
-#[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
-pub struct ShortcutProbePress {
+#[derive(EntityEvent, Clone, Debug)]
+pub struct ProbePress {
     #[event_target]
     pub target: Entity,
-    pub stroke: ShortcutStroke,
+    pub stroke: Stroke,
     pub pressed_at_ms: i64,
 }
 
 #[cfg(feature = "host")]
-impl From<(Entity, ShortcutStroke, i64)> for ShortcutProbePress {
-    fn from((target, stroke, pressed_at_ms): (Entity, ShortcutStroke, i64)) -> Self {
+impl From<(Entity, Stroke, i64)> for ProbePress {
+    fn from((target, stroke, pressed_at_ms): (Entity, Stroke, i64)) -> Self {
         Self {
             target,
             stroke,
@@ -36,58 +47,37 @@ impl From<(Entity, ShortcutStroke, i64)> for ShortcutProbePress {
     }
 }
 
-#[vmux_api::ui_event(Eq)]
-pub struct ShortcutProbePressRequest {
-    pub stroke: ShortcutStroke,
-}
-
-#[vmux_api::ui_event]
-pub struct ShortcutProbeClearRequest;
-
-#[vmux_api::ui_event(Copy, Eq)]
-pub struct ShortcutCollectionViewRequest {
-    pub view: vmux_ecs::CollectionView,
-}
-
-#[vmux_api::ui_event(Eq)]
-pub struct RebindShortcutRequest {
-    pub command_id: String,
-    pub strokes: Vec<ShortcutStroke>,
-    #[serde(default)]
-    pub scope: Option<String>,
-}
-
-#[vmux_api::ui_event(Eq)]
-pub struct ClearShortcutRequest {
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct RebindTarget {
     pub command_id: String,
     #[serde(default)]
     pub scope: Option<String>,
 }
 
-#[vmux_api::ui_event(Eq)]
-pub struct ResetShortcutRequest {
-    pub command_id: String,
-    #[serde(default)]
-    pub scope: Option<String>,
-}
-
-#[vmux_api::ui_event]
-pub struct ResetAllShortcutsRequest;
-
-#[vmux_api::contract(Default, Eq)]
-pub struct ShortcutRebindTarget {
-    pub command_id: String,
-    #[serde(default)]
-    pub scope: Option<String>,
-}
-
-#[vmux_api::ui_event(Eq)]
-pub struct ShortcutRebindTargetRequest {
-    pub target: Option<ShortcutRebindTarget>,
-}
-
-#[vmux_api::contract(Default, Eq)]
-pub enum ShortcutProbeStatus {
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub enum ProbeStatus {
     #[default]
     Idle,
     Pending,
@@ -96,60 +86,128 @@ pub enum ShortcutProbeStatus {
     Miss,
 }
 
-#[vmux_api::contract(Default, Eq)]
-pub struct ShortcutConflict {
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct Conflict {
     pub command_id: String,
     pub chord: String,
     #[serde(default)]
     pub scope: Option<String>,
 }
 
-#[vmux_api::ui_state(Default)]
-pub struct ShortcutUiState {
-    pub groups: Vec<ShortcutGroup>,
-    pub probe_sequence: Vec<ShortcutStroke>,
-    pub probe_status: ShortcutProbeStatus,
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+#[cfg_attr(feature = "host", derive(Component))]
+pub struct CatalogSnapshot {
+    pub groups: Vec<Group>,
+    pub probe_sequence: Vec<Stroke>,
+    pub probe_status: ProbeStatus,
     pub shortcut_count: u32,
-    pub collection_view: vmux_ecs::CollectionView,
+    pub collection_view: CollectionView,
     #[serde(default)]
-    pub conflicts: Vec<ShortcutConflict>,
+    pub conflicts: Vec<Conflict>,
     #[serde(default)]
     pub customized_count: u32,
     #[serde(default)]
-    pub recording_target: Option<ShortcutRebindTarget>,
+    pub recording_target: Option<RebindTarget>,
 }
 
-#[vmux_api::contract(Default, Eq)]
-pub struct ShortcutGroup {
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct Group {
     pub name: String,
-    pub entries: Vec<ShortcutEntry>,
+    pub entries: Vec<Entry>,
 }
 
-#[vmux_api::contract(Default, Eq)]
-pub struct ShortcutEntry {
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct Entry {
     pub id: String,
     pub name: String,
-    pub shortcuts: Vec<ShortcutBinding>,
+    pub shortcuts: Vec<BindingView>,
     #[serde(default)]
     pub is_customized: bool,
     #[serde(default)]
     pub default_chord: Option<String>,
     #[serde(default)]
-    pub conflicts: Vec<ShortcutConflict>,
+    pub conflicts: Vec<Conflict>,
 }
 
-#[vmux_api::contract(Default, Eq)]
-pub struct ShortcutBinding {
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct BindingView {
     pub label: String,
-    pub strokes: Vec<ShortcutStroke>,
+    pub strokes: Vec<Stroke>,
     pub resolves: bool,
     pub contexts: Vec<String>,
     #[serde(default)]
     pub emphasized: bool,
 }
 
-#[vmux_api::contract(Default, Eq, Hash)]
-pub struct ShortcutStroke {
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    Archive,
+    RkyvSerialize,
+    RkyvDeserialize,
+)]
+pub struct Stroke {
     pub code: String,
     pub label: String,
     pub ctrl: bool,
@@ -178,18 +236,18 @@ mod tests {
     use rkyv::rancor;
 
     #[test]
-    fn ui_state_round_trips_projected_shortcuts() {
-        let state = ShortcutUiState {
-            probe_sequence: vec![ShortcutStroke {
+    fn catalog_snapshot_round_trips_projected_shortcuts() {
+        let state = CatalogSnapshot {
+            probe_sequence: vec![Stroke {
                 code: "KeyK".to_string(),
                 label: "K".to_string(),
                 ctrl: true,
                 ..Default::default()
             }],
-            probe_status: ShortcutProbeStatus::Pending,
+            probe_status: ProbeStatus::Pending,
             shortcut_count: 3,
             customized_count: 1,
-            conflicts: vec![ShortcutConflict {
+            conflicts: vec![Conflict {
                 command_id: "close_pane".to_string(),
                 chord: "⌃K".to_string(),
                 scope: None,
@@ -198,12 +256,12 @@ mod tests {
         };
 
         let bytes = rkyv::to_bytes::<rancor::Error>(&state).unwrap();
-        let decoded = rkyv::from_bytes::<ShortcutUiState, rancor::Error>(&bytes).unwrap();
+        let decoded = rkyv::from_bytes::<CatalogSnapshot, rancor::Error>(&bytes).unwrap();
 
         assert_eq!(decoded.shortcut_count, 3);
         assert_eq!(decoded.customized_count, 1);
         assert_eq!(decoded.conflicts.len(), 1);
         assert_eq!(decoded.probe_sequence[0].code, "KeyK");
-        assert_eq!(decoded.probe_status, ShortcutProbeStatus::Pending);
+        assert_eq!(decoded.probe_status, ProbeStatus::Pending);
     }
 }

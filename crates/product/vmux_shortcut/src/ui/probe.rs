@@ -1,10 +1,9 @@
 #![allow(non_snake_case)]
 
-use crate::{ShortcutProbeClearRequest, ShortcutProbeStatus, ShortcutStroke};
+use crate::{ProbeStatus, Stroke};
 use dioxus::prelude::*;
 use vmux_ui::components::badge::{Badge, BadgeSize, BadgeTone};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::primitives::{KeyHint, Row, Text};
 use vmux_ui::surface::{
@@ -13,8 +12,9 @@ use vmux_ui::surface::{
 
 #[component]
 pub(super) fn ShortcutProbeBar(
-    probe_sequence: Vec<ShortcutStroke>,
-    probe_status: ShortcutProbeStatus,
+    probe_sequence: Vec<Stroke>,
+    probe_status: ProbeStatus,
+    on_clear: EventHandler<()>,
 ) -> Element {
     rsx! {
         Row {
@@ -51,7 +51,7 @@ pub(super) fn ShortcutProbeBar(
                     variant: ButtonVariant::Ghost,
                     size: ButtonSize::Xs,
                     on_press: move |()| {
-                        let _ = send(&ShortcutProbeClearRequest);
+                        on_clear.call(());
                     },
                     {translate("shortcuts-clear")}
                 }
@@ -61,11 +61,11 @@ pub(super) fn ShortcutProbeBar(
 }
 
 #[component]
-fn ShortcutProbeLabel(status: ShortcutProbeStatus) -> Element {
+fn ShortcutProbeLabel(status: ProbeStatus) -> Element {
     let (label, tone) = match status {
-        ShortcutProbeStatus::Idle => (translate("shortcuts-try-hint"), SemanticTone::Muted),
-        ShortcutProbeStatus::Pending => (translate("shortcuts-waiting"), SemanticTone::Muted),
-        ShortcutProbeStatus::Match(names) => {
+        ProbeStatus::Idle => (translate("shortcuts-try-hint"), SemanticTone::Muted),
+        ProbeStatus::Pending => (translate("shortcuts-waiting"), SemanticTone::Muted),
+        ProbeStatus::Match(names) => {
             let commands = names.join(", ");
             (
                 translate_with(
@@ -75,8 +75,8 @@ fn ShortcutProbeLabel(status: ShortcutProbeStatus) -> Element {
                 SemanticTone::Success,
             )
         }
-        ShortcutProbeStatus::Contextual(labels) => (labels.join(", "), SemanticTone::Info),
-        ShortcutProbeStatus::Miss => (translate("shortcuts-no-match"), SemanticTone::Destructive),
+        ProbeStatus::Contextual(labels) => (labels.join(", "), SemanticTone::Info),
+        ProbeStatus::Miss => (translate("shortcuts-no-match"), SemanticTone::Destructive),
     };
     rsx! {
         Text {
@@ -88,7 +88,7 @@ fn ShortcutProbeLabel(status: ShortcutProbeStatus) -> Element {
 }
 
 #[component]
-fn ShortcutSequence(strokes: Vec<ShortcutStroke>) -> Element {
+fn ShortcutSequence(strokes: Vec<Stroke>) -> Element {
     rsx! {
         Row {
             gap: 1,
@@ -110,7 +110,7 @@ fn ShortcutSequence(strokes: Vec<ShortcutStroke>) -> Element {
 }
 
 #[component]
-pub(super) fn ShortcutKeycaps(stroke: ShortcutStroke, emphasized: bool) -> Element {
+pub(super) fn ShortcutKeycaps(stroke: Stroke, emphasized: bool) -> Element {
     let mut parts = Vec::new();
     if stroke.ctrl {
         parts.push("⌃".to_string());

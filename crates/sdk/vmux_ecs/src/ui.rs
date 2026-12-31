@@ -11,6 +11,7 @@ use bevy_ecs::system::SystemId;
 use crate::FrameSet;
 
 pub use event::UiEventPlugin;
+pub use forward::UiEventMessagePlugin;
 pub use registry::UiIpcEventPlugin;
 pub use surface::{
     UiEmitEvent, UiEmitJsonEvent, UiEmitPayload, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
@@ -19,6 +20,7 @@ pub use surface::{
 };
 
 mod event;
+mod forward;
 mod registry;
 mod surface;
 
