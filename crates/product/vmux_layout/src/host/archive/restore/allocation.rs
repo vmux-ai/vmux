@@ -33,7 +33,7 @@ impl Command for GroupAllocation {
         let tab = world
             .spawn((
                 crate::tab::TabBundle::default(),
-                vmux_ecs::LastActivatedAt::now(),
+                vmux_ecs::LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(intent.space),
                 ScaffoldOwner(operation),
             ))
@@ -162,7 +162,7 @@ impl Command for SingleAllocation {
                             .spawn((
                                 crate::tab::TabBundle::default(),
                                 ChildOf(intent.space),
-                                vmux_ecs::LastActivatedAt::now(),
+                                vmux_ecs::LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                                 ScaffoldOwner(operation),
                             ))
                             .id();

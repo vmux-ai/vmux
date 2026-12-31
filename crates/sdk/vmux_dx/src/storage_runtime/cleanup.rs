@@ -104,7 +104,7 @@ fn evict(
                 }
                 commands
                     .entity(row)
-                    .insert(Selected::<StorageRuntimePlugin>::new());
+                    .insert(Selected::<StorageRuntimePlugin>::default());
                 total = total.saturating_sub(size);
             }
             if total > storage.policy.incremental_limit {
@@ -242,7 +242,7 @@ fn collect_deps(
             if pruning {
                 for (path, metadata) in PrunableDeps::from(batch.entries.as_slice()).0 {
                     commands.spawn((
-                        Selected::<StorageRuntimePlugin>::new(),
+                        Selected::<StorageRuntimePlugin>::default(),
                         DepFile,
                         Root(entity),
                         Cwd(path),
@@ -284,7 +284,7 @@ fn collect_deps(
                     commands.entity(entity).insert(DepsUsage(remaining));
                     for (path, metadata) in stale {
                         commands.spawn((
-                            Selected::<StorageRuntimePlugin>::new(),
+                            Selected::<StorageRuntimePlugin>::default(),
                             DepFile,
                             Root(entity),
                             Cwd(path),
@@ -360,7 +360,7 @@ fn select_caches(
                 } else {
                     commands
                         .entity(cache)
-                        .insert(Selected::<StorageRuntimePlugin>::new());
+                        .insert(Selected::<StorageRuntimePlugin>::default());
                 }
             }
         } else if deps_usage.is_some_and(|usage| usage.0 > storage.policy.deps_limit) {
@@ -463,7 +463,7 @@ fn retain_apps(
                 if !retained.contains(&artifact) {
                     commands
                         .entity(artifact)
-                        .insert(Selected::<StorageRuntimePlugin>::new());
+                        .insert(Selected::<StorageRuntimePlugin>::default());
                 }
             }
         }

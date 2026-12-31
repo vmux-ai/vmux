@@ -89,7 +89,7 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
                 },
                 &clock,
             )),
-            ExpiresAt::after(&clock, Duration::from_secs(10)),
+            ExpiresAt::from((&clock, Duration::from_secs(10))),
         ))
         .id();
     assert_eq!(
@@ -114,7 +114,10 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
         .get_mut::<Debounce<Autosave>>(child)
         .unwrap();
     debounce.due_at = Some(clock.deadline(debounce.window));
-    app.world_mut().trigger(Touch::with_ancestors(child));
+    app.world_mut().trigger(Touch {
+        entity: child,
+        propagate: true,
+    });
     app.world_mut().trigger(ArchiveRequest { entity: child });
     app.update();
 

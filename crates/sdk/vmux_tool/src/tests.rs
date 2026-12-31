@@ -55,7 +55,7 @@ impl TaskFixture {
                     value: String::new(),
                 }),
                 ToolStoreTarget::new(self.store),
-                AsyncTask::new(task),
+                AsyncTask::from(task),
             ))
             .id();
         self.app.world_mut().flush();
@@ -120,7 +120,7 @@ impl TaskFixture {
                     value: String::new(),
                 }),
                 ToolStoreTarget::new(self.store),
-                AsyncTask::new(task),
+                AsyncTask::from(task),
             ))
             .id();
         self.app.world_mut().flush();

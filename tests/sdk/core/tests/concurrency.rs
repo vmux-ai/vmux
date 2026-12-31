@@ -1,10 +1,9 @@
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
-    AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationOps, GenerationPlugin,
-    GlobalSequence, LeaseGranted, LeaseMode, LeasePlugin, OperationBundle, OperationState,
-    OperationTarget, PendingLease, SelectRequest, Selected, SelectionPlugin, SequenceCounter,
-    Stale,
+    AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationPlugin, GlobalSequence,
+    LeaseGranted, LeaseMode, LeasePlugin, OperationBundle, OperationState, OperationTarget,
+    PendingLease, SelectRequest, Selected, SelectionPlugin, SequenceCounter, Stale,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -45,19 +44,31 @@ fn sdk_consumer_leases_arbitrate_shared_and_exclusive_waiters_in_fifo_order() {
 
     let writer_a = app
         .world_mut()
-        .spawn(PendingLease::exclusive(FileKey("a.rs")))
+        .spawn(PendingLease {
+            key: FileKey("a.rs"),
+            mode: LeaseMode::Exclusive,
+        })
         .id();
     let reader_a = app
         .world_mut()
-        .spawn(PendingLease::shared(FileKey("a.rs")))
+        .spawn(PendingLease {
+            key: FileKey("a.rs"),
+            mode: LeaseMode::Shared,
+        })
         .id();
     let reader_b = app
         .world_mut()
-        .spawn(PendingLease::shared(FileKey("a.rs")))
+        .spawn(PendingLease {
+            key: FileKey("a.rs"),
+            mode: LeaseMode::Shared,
+        })
         .id();
     let writer_b = app
         .world_mut()
-        .spawn(PendingLease::exclusive(FileKey("a.rs")))
+        .spawn(PendingLease {
+            key: FileKey("a.rs"),
+            mode: LeaseMode::Exclusive,
+        })
         .id();
 
     app.update();
@@ -125,8 +136,8 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
     let owner = app
         .world_mut()
         .spawn((
-            Generation::<DocumentEpoch>::new(1),
-            SequenceCounter::<DocumentEpoch>::starting_at(100),
+            Generation::<DocumentEpoch>::from(1),
+            SequenceCounter::<DocumentEpoch>::from(100),
         ))
         .id();
     let seq = {
@@ -141,8 +152,8 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
     assert_eq!(seq, 100);
 
     let snapshot =
-        GenerationOps(*app.world().get::<Generation<DocumentEpoch>>(owner).unwrap()).snapshot();
-    assert_eq!(snapshot, AtGeneration::<DocumentEpoch>::new(1));
+        AtGeneration::from(*app.world().get::<Generation<DocumentEpoch>>(owner).unwrap());
+    assert_eq!(snapshot, AtGeneration::<DocumentEpoch>::from(1));
 
     let child_work = app
         .world_mut()
@@ -225,7 +236,7 @@ fn sdk_consumer_dirty_projections_and_scoped_selection_work_through_vmux_app_ecs
             ChildOf(list),
             Title("alpha"),
             OutlineEntry::default(),
-            Dirty::<OutlineView>::new(),
+            Dirty::<OutlineView>::default(),
         ))
         .id();
     let second = app
@@ -234,7 +245,7 @@ fn sdk_consumer_dirty_projections_and_scoped_selection_work_through_vmux_app_ecs
         .id();
 
     app.world_mut()
-        .write_message(SelectRequest::<ListScope>::select(first));
+        .write_message(SelectRequest::<ListScope>::from(first));
     app.update();
 
     assert_eq!(app.world().get::<OutlineEntry>(first).unwrap().0, "ALPHA");
@@ -244,7 +255,7 @@ fn sdk_consumer_dirty_projections_and_scoped_selection_work_through_vmux_app_ecs
     assert!(app.world().get::<Selected<ListScope>>(second).is_none());
 
     app.world_mut()
-        .write_message(SelectRequest::<ListScope>::select(second));
+        .write_message(SelectRequest::<ListScope>::from(second));
     app.update();
 
     assert_eq!(app.world().resource::<ProjectionPasses>().0, 1);

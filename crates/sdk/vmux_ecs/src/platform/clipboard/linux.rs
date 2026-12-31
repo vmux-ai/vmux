@@ -1,188 +1,32 @@
-use std::path::Path;
-use std::str;
 #[cfg(target_os = "linux")]
 use std::{
     env,
     ffi::OsStr,
     io::{ErrorKind, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
 #[cfg(target_os = "linux")]
 use tracing::{debug, warn};
 
-use super::Clipboard;
 #[cfg(target_os = "linux")]
 use super::{
     ClipboardHasImage, ClipboardHtmlRead, ClipboardHtmlWrite, ClipboardImageFilePath,
     ClipboardImagePng, ClipboardQuery, ClipboardTextRead, ClipboardTextWrite,
 };
+#[cfg(any(target_os = "linux", test))]
+use mime::{MimeOfferings, UriListImagePath};
+use plan::{AvailableTools, ClipboardOperation, CommandPlan, SessionEnv};
+#[cfg(test)]
+use plan::{ClipboardTool, CommandSpec, DisplaySession};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DisplaySession {
-    Wayland,
-    WaylandWithX11,
-    X11,
-    Headless,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ClipboardTool {
-    WlClipboard,
-    Xclip,
-    Xsel,
-}
-
-type Op = ClipboardOperation;
-
-const WL: ClipboardTool = ClipboardTool::WlClipboard;
-const XC: ClipboardTool = ClipboardTool::Xclip;
-const XS: ClipboardTool = ClipboardTool::Xsel;
-const SPECS: &[(ClipboardTool, ClipboardOperation, &str, &[&str])] = &[
-    (
-        WL,
-        Op::WriteText,
-        "wl-copy",
-        &["--type", "text/plain;charset=utf-8"],
-    ),
-    (
-        WL,
-        Op::ReadText,
-        "wl-paste",
-        &["--no-newline", "--type", "text/plain;charset=utf-8"],
-    ),
-    (WL, Op::ReadText, "wl-paste", &["--no-newline"]),
-    (WL, Op::WriteHtml, "wl-copy", &["--type", "text/html"]),
-    (
-        WL,
-        Op::ReadHtml,
-        "wl-paste",
-        &["--no-newline", "--type", "text/html"],
-    ),
-    (WL, Op::ListTypes, "wl-paste", &["--list-types"]),
-    (WL, Op::ReadImagePng, "wl-paste", &["--type", "image/png"]),
-    (
-        WL,
-        Op::ReadUriList,
-        "wl-paste",
-        &["--no-newline", "--type", "text/uri-list"],
-    ),
-    (
-        XC,
-        Op::WriteText,
-        "xclip",
-        &["-selection", "clipboard", "-in"],
-    ),
-    (
-        XC,
-        Op::ReadText,
-        "xclip",
-        &["-selection", "clipboard", "-target", "UTF8_STRING", "-out"],
-    ),
-    (
-        XC,
-        Op::ReadText,
-        "xclip",
-        &["-selection", "clipboard", "-out"],
-    ),
-    (
-        XC,
-        Op::WriteHtml,
-        "xclip",
-        &["-selection", "clipboard", "-target", "text/html", "-in"],
-    ),
-    (
-        XC,
-        Op::ReadHtml,
-        "xclip",
-        &["-selection", "clipboard", "-target", "text/html", "-out"],
-    ),
-    (
-        XC,
-        Op::ListTypes,
-        "xclip",
-        &["-selection", "clipboard", "-target", "TARGETS", "-out"],
-    ),
-    (
-        XC,
-        Op::ReadImagePng,
-        "xclip",
-        &["-selection", "clipboard", "-target", "image/png", "-out"],
-    ),
-    (
-        XC,
-        Op::ReadUriList,
-        "xclip",
-        &[
-            "-selection",
-            "clipboard",
-            "-target",
-            "text/uri-list",
-            "-out",
-        ],
-    ),
-    (XS, Op::WriteText, "xsel", &["--clipboard", "--input"]),
-    (XS, Op::ReadText, "xsel", &["--clipboard", "--output"]),
-];
-
-impl ClipboardTool {
-    fn push_specs(self, operation: ClipboardOperation, out: &mut Vec<CommandSpec>) {
-        for &(tool, op, program, args) in SPECS {
-            if tool == self && op == operation {
-                out.push(CommandSpec {
-                    tool,
-                    program,
-                    args,
-                });
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ClipboardOperation {
-    WriteText,
-    ReadText,
-    WriteHtml,
-    ReadHtml,
-    ListTypes,
-    ReadImagePng,
-    ReadUriList,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct SessionEnv<'a> {
-    pub(super) wayland_display: Option<&'a str>,
-    pub(super) display: Option<&'a str>,
-}
-
-impl From<SessionEnv<'_>> for DisplaySession {
-    fn from(env: SessionEnv<'_>) -> Self {
-        let has_wayland = env
-            .wayland_display
-            .is_some_and(|value| !value.trim().is_empty());
-        let has_x11 = env.display.is_some_and(|value| !value.trim().is_empty());
-        match (has_wayland, has_x11) {
-            (true, true) => Self::WaylandWithX11,
-            (true, false) => Self::Wayland,
-            (false, true) => Self::X11,
-            (false, false) => Self::Headless,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct AvailableTools {
-    pub(super) wl_copy: bool,
-    pub(super) wl_paste: bool,
-    pub(super) xclip: bool,
-    pub(super) xsel: bool,
-}
+mod mime;
+mod plan;
 
 #[cfg(target_os = "linux")]
-impl AvailableTools {
-    fn detect(path: Option<&OsStr>) -> Self {
+impl From<Option<&OsStr>> for AvailableTools {
+    fn from(path: Option<&OsStr>) -> Self {
         let dirs: Vec<PathBuf> = path
             .map(|raw| env::split_paths(raw).collect())
             .unwrap_or_else(|| vec![PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
@@ -199,162 +43,9 @@ impl AvailableTools {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct CommandSpec {
-    pub(super) tool: ClipboardTool,
-    pub(super) program: &'static str,
-    pub(super) args: &'static [&'static str],
-}
-
-impl CommandSpec {
-    #[cfg(test)]
-    const fn new(
-        tool: ClipboardTool,
-        program: &'static str,
-        args: &'static [&'static str],
-    ) -> Self {
-        Self {
-            tool,
-            program,
-            args,
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    fn write_stdin(&self, bytes: &[u8]) -> bool {
-        let spawn = |program: &Path| {
-            Command::new(program)
-                .args(self.args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-        };
-        let spawned = spawn(Path::new(self.program)).or_else(|error| {
-            if error.kind() == ErrorKind::NotFound {
-                spawn(&Path::new("/usr/bin").join(self.program))
-            } else {
-                Err(error)
-            }
-        });
-        match spawned {
-            Ok(mut child) => {
-                if let Some(mut stdin) = child.stdin.take()
-                    && stdin.write_all(bytes).is_err()
-                {
-                    let _ = child.wait();
-                    return false;
-                }
-                if child.wait().is_ok_and(|status| status.success()) {
-                    return true;
-                }
-                warn!(
-                    tool = ?self.tool,
-                    program = self.program,
-                    "clipboard helper exited with non-zero status"
-                );
-                false
-            }
-            Err(error) => {
-                warn!(
-                    tool = ?self.tool,
-                    program = self.program,
-                    "clipboard helper failed to spawn: {error}"
-                );
-                false
-            }
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    fn read_stdout(&self) -> Option<Vec<u8>> {
-        let run = |program: &Path| {
-            Command::new(program)
-                .args(self.args)
-                .stdin(Stdio::null())
-                .output()
-        };
-        let output = run(Path::new(self.program))
-            .or_else(|error| {
-                if error.kind() == ErrorKind::NotFound {
-                    run(&Path::new("/usr/bin").join(self.program))
-                } else {
-                    Err(error)
-                }
-            })
-            .ok()?;
-        if !output.status.success() {
-            debug!(
-                tool = ?self.tool,
-                program = self.program,
-                "clipboard helper read exited with non-zero status"
-            );
-            return None;
-        }
-        Some(output.stdout)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct CommandPlan {
-    pub(super) session: DisplaySession,
-    pub(super) commands: Vec<CommandSpec>,
-    pub(super) diagnostic: Option<&'static str>,
-}
-
-impl CommandPlan {
-    pub(super) fn from_env(env: SessionEnv<'_>, tools: AvailableTools, operation: Op) -> Self {
-        let session = DisplaySession::from(env);
-        let mut commands = Vec::new();
-        let is_write = matches!(operation, Op::WriteText | Op::WriteHtml);
-        let is_text = matches!(operation, Op::WriteText | Op::ReadText);
-        let allow_wayland = matches!(
-            session,
-            DisplaySession::Wayland | DisplaySession::WaylandWithX11
-        );
-        let allow_x11 = matches!(
-            session,
-            DisplaySession::X11 | DisplaySession::WaylandWithX11
-        );
-
-        if allow_wayland && ((is_write && tools.wl_copy) || (!is_write && tools.wl_paste)) {
-            WL.push_specs(operation, &mut commands);
-        }
-        if allow_x11 && tools.xclip {
-            XC.push_specs(operation, &mut commands);
-        }
-        if allow_x11 && tools.xsel && is_text {
-            XS.push_specs(operation, &mut commands);
-        }
-
-        let diagnostic = commands.is_empty().then_some(match (session, is_text) {
-            (DisplaySession::Headless, _) => {
-                "no Linux display server detected (neither WAYLAND_DISPLAY nor DISPLAY is set)"
-            }
-            (DisplaySession::Wayland, _) => {
-                "Wayland clipboard helper missing (install wl-clipboard for wl-copy/wl-paste)"
-            }
-            (DisplaySession::WaylandWithX11, true) => {
-                "no clipboard helper found for Wayland/X11 (install wl-clipboard, xclip, or xsel)"
-            }
-            (DisplaySession::WaylandWithX11, false) => {
-                "no MIME-capable clipboard helper found for Wayland/X11 (install wl-clipboard or xclip)"
-            }
-            (DisplaySession::X11, true) => "no X11 clipboard helper found (install xclip or xsel)",
-            (DisplaySession::X11, false) => {
-                "no MIME-capable X11 clipboard helper found (install xclip; xsel supports plain text only)"
-            }
-        });
-
-        Self {
-            session,
-            commands,
-            diagnostic,
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    fn detect(operation: ClipboardOperation) -> Self {
+#[cfg(target_os = "linux")]
+impl From<ClipboardOperation> for CommandPlan {
+    fn from(operation: ClipboardOperation) -> Self {
         let mut wayland = None;
         let mut display = None;
         let mut path = None;
@@ -367,172 +58,279 @@ impl CommandPlan {
                 path = Some(value);
             }
         }
-        Self::from_env(
+        Self::from((
             SessionEnv {
                 wayland_display: wayland.as_deref(),
                 display: display.as_deref(),
             },
-            AvailableTools::detect(path.as_deref()),
+            AvailableTools::from(path.as_deref()),
             operation,
-        )
+        ))
     }
+}
 
-    #[cfg(target_os = "linux")]
-    fn write_bytes(&self, bytes: &[u8]) -> bool {
-        if let Some(diagnostic) = self.diagnostic {
-            warn!(session = ?self.session, "{diagnostic}");
-            return false;
+#[cfg(target_os = "linux")]
+impl From<(&CommandPlan, &[u8])> for ClipboardTextWrite {
+    fn from((plan, bytes): (&CommandPlan, &[u8])) -> Self {
+        if let Some(diagnostic) = plan.diagnostic {
+            warn!(session = ?plan.session, "{diagnostic}");
+            return Self(false);
         }
-        self.commands.iter().any(|spec| spec.write_stdin(bytes))
-    }
-
-    #[cfg(target_os = "linux")]
-    fn read_bytes(&self) -> Option<Vec<u8>> {
-        if let Some(diagnostic) = self.diagnostic {
-            debug!(session = ?self.session, "{diagnostic}");
-            return None;
-        }
-        self.commands.iter().find_map(CommandSpec::read_stdout)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct MimeOfferings(pub(super) String);
-
-impl From<Vec<u8>> for MimeOfferings {
-    fn from(bytes: Vec<u8>) -> Self {
-        Self(String::from_utf8_lossy(&bytes).into_owned())
-    }
-}
-
-impl MimeOfferings {
-    pub(super) fn has_mime(&self, target: &str) -> bool {
-        self.0
-            .lines()
-            .map(str::trim)
-            .any(|line| line.eq_ignore_ascii_case(target))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct UriListImagePath(pub(super) String);
-
-impl TryFrom<&str> for UriListImagePath {
-    type Error = ();
-
-    fn try_from(uri_list: &str) -> Result<Self, Self::Error> {
-        for raw_line in uri_list.lines() {
-            let line = raw_line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let raw_path = if let Some(rest) = line.strip_prefix("file://localhost/") {
-                format!("/{rest}")
-            } else if let Some(rest) = line.strip_prefix("file://") {
-                if !rest.starts_with('/') {
-                    continue;
-                }
-                rest.to_owned()
-            } else {
-                continue;
+        for spec in &plan.commands {
+            let spawn = |program: &Path| {
+                Command::new(program)
+                    .args(spec.args)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
             };
-            let bytes = raw_path.as_bytes();
-            let mut decoded = Vec::with_capacity(bytes.len());
-            let mut index = 0;
-            while index < bytes.len() {
-                if bytes[index] == b'%'
-                    && index + 2 < bytes.len()
-                    && let Ok(hex) = str::from_utf8(&bytes[index + 1..index + 3])
-                    && let Ok(value) = u8::from_str_radix(hex, 16)
-                {
-                    decoded.push(value);
-                    index += 3;
-                    continue;
+            let spawned = spawn(Path::new(spec.program)).or_else(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    spawn(&Path::new("/usr/bin").join(spec.program))
+                } else {
+                    Err(error)
                 }
-                decoded.push(bytes[index]);
-                index += 1;
-            }
-            let Ok(path_str) = String::from_utf8(decoded) else {
-                continue;
-            };
-            if Clipboard::is_image_path(Path::new(&path_str)) {
-                return Ok(Self(path_str));
+            });
+            match spawned {
+                Ok(mut child) => {
+                    if let Some(mut stdin) = child.stdin.take()
+                        && stdin.write_all(bytes).is_err()
+                    {
+                        let _ = child.wait();
+                        continue;
+                    }
+                    if child.wait().is_ok_and(|status| status.success()) {
+                        return Self(true);
+                    }
+                    warn!(
+                        tool = ?spec.tool,
+                        program = spec.program,
+                        "clipboard helper exited with non-zero status"
+                    );
+                }
+                Err(error) => {
+                    warn!(
+                        tool = ?spec.tool,
+                        program = spec.program,
+                        "clipboard helper failed to spawn: {error}"
+                    );
+                }
             }
         }
-        Err(())
+        Self(false)
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<&str> for ClipboardTextWrite {
     fn from(text: &str) -> Self {
-        Self(CommandPlan::detect(Op::WriteText).write_bytes(text.as_bytes()))
+        let plan = CommandPlan::from(ClipboardOperation::WriteText);
+        Self::from((&plan, text.as_bytes()))
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<ClipboardQuery> for ClipboardTextRead {
     fn from(_: ClipboardQuery) -> Self {
-        Self(
-            CommandPlan::detect(Op::ReadText)
-                .read_bytes()
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
-        )
+        let plan = CommandPlan::from(ClipboardOperation::ReadText);
+        if let Some(diagnostic) = plan.diagnostic {
+            debug!(session = ?plan.session, "{diagnostic}");
+            return Self(None);
+        }
+        for spec in &plan.commands {
+            let run = |program: &Path| {
+                Command::new(program)
+                    .args(spec.args)
+                    .stdin(Stdio::null())
+                    .output()
+            };
+            let Ok(output) = run(Path::new(spec.program)).or_else(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    run(&Path::new("/usr/bin").join(spec.program))
+                } else {
+                    Err(error)
+                }
+            }) else {
+                continue;
+            };
+            if output.status.success() {
+                return Self(Some(String::from_utf8_lossy(&output.stdout).into_owned()));
+            }
+            debug!(
+                tool = ?spec.tool,
+                program = spec.program,
+                "clipboard helper read exited with non-zero status"
+            );
+        }
+        Self(None)
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<&str> for ClipboardHtmlWrite {
     fn from(html: &str) -> Self {
-        Self(CommandPlan::detect(Op::WriteHtml).write_bytes(html.as_bytes()))
+        let plan = CommandPlan::from(ClipboardOperation::WriteHtml);
+        Self(ClipboardTextWrite::from((&plan, html.as_bytes())).0)
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<ClipboardQuery> for ClipboardHtmlRead {
     fn from(_: ClipboardQuery) -> Self {
-        Self(
-            CommandPlan::detect(Op::ReadHtml)
-                .read_bytes()
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
-        )
+        let plan = CommandPlan::from(ClipboardOperation::ReadHtml);
+        if let Some(diagnostic) = plan.diagnostic {
+            debug!(session = ?plan.session, "{diagnostic}");
+            return Self(None);
+        }
+        for spec in &plan.commands {
+            let run = |program: &Path| {
+                Command::new(program)
+                    .args(spec.args)
+                    .stdin(Stdio::null())
+                    .output()
+            };
+            let Ok(output) = run(Path::new(spec.program)).or_else(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    run(&Path::new("/usr/bin").join(spec.program))
+                } else {
+                    Err(error)
+                }
+            }) else {
+                continue;
+            };
+            if output.status.success() {
+                return Self(Some(String::from_utf8_lossy(&output.stdout).into_owned()));
+            }
+            debug!(
+                tool = ?spec.tool,
+                program = spec.program,
+                "clipboard helper read exited with non-zero status"
+            );
+        }
+        Self(None)
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<ClipboardQuery> for ClipboardHasImage {
     fn from(_: ClipboardQuery) -> Self {
-        Self(
-            CommandPlan::detect(Op::ListTypes)
-                .read_bytes()
-                .is_some_and(|bytes| MimeOfferings::from(bytes).has_mime("image/png")),
-        )
+        let plan = CommandPlan::from(ClipboardOperation::ListTypes);
+        if let Some(diagnostic) = plan.diagnostic {
+            debug!(session = ?plan.session, "{diagnostic}");
+            return Self(false);
+        }
+        for spec in &plan.commands {
+            let run = |program: &Path| {
+                Command::new(program)
+                    .args(spec.args)
+                    .stdin(Stdio::null())
+                    .output()
+            };
+            let Ok(output) = run(Path::new(spec.program)).or_else(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    run(&Path::new("/usr/bin").join(spec.program))
+                } else {
+                    Err(error)
+                }
+            }) else {
+                continue;
+            };
+            if output.status.success() {
+                let offerings = MimeOfferings::from(output.stdout);
+                return Self(
+                    offerings
+                        .0
+                        .lines()
+                        .map(str::trim)
+                        .any(|line| line.eq_ignore_ascii_case("image/png")),
+                );
+            }
+            debug!(
+                tool = ?spec.tool,
+                program = spec.program,
+                "clipboard helper read exited with non-zero status"
+            );
+        }
+        Self(false)
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<ClipboardQuery> for ClipboardImagePng {
     fn from(_: ClipboardQuery) -> Self {
-        Self(
-            CommandPlan::detect(Op::ReadImagePng)
-                .read_bytes()
-                .filter(|bytes| !bytes.is_empty()),
-        )
+        let plan = CommandPlan::from(ClipboardOperation::ReadImagePng);
+        if let Some(diagnostic) = plan.diagnostic {
+            debug!(session = ?plan.session, "{diagnostic}");
+            return Self(None);
+        }
+        for spec in &plan.commands {
+            let run = |program: &Path| {
+                Command::new(program)
+                    .args(spec.args)
+                    .stdin(Stdio::null())
+                    .output()
+            };
+            let Ok(output) = run(Path::new(spec.program)).or_else(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    run(&Path::new("/usr/bin").join(spec.program))
+                } else {
+                    Err(error)
+                }
+            }) else {
+                continue;
+            };
+            if output.status.success() {
+                return Self((!output.stdout.is_empty()).then_some(output.stdout));
+            }
+            debug!(
+                tool = ?spec.tool,
+                program = spec.program,
+                "clipboard helper read exited with non-zero status"
+            );
+        }
+        Self(None)
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<ClipboardQuery> for ClipboardImageFilePath {
     fn from(_: ClipboardQuery) -> Self {
-        Self(
-            CommandPlan::detect(Op::ReadUriList)
-                .read_bytes()
-                .and_then(|bytes| {
-                    UriListImagePath::try_from(String::from_utf8_lossy(&bytes).as_ref())
+        let plan = CommandPlan::from(ClipboardOperation::ReadUriList);
+        if let Some(diagnostic) = plan.diagnostic {
+            debug!(session = ?plan.session, "{diagnostic}");
+            return Self(None);
+        }
+        for spec in &plan.commands {
+            let run = |program: &Path| {
+                Command::new(program)
+                    .args(spec.args)
+                    .stdin(Stdio::null())
+                    .output()
+            };
+            let Ok(output) = run(Path::new(spec.program)).or_else(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    run(&Path::new("/usr/bin").join(spec.program))
+                } else {
+                    Err(error)
+                }
+            }) else {
+                continue;
+            };
+            if output.status.success() {
+                return Self(
+                    UriListImagePath::try_from(String::from_utf8_lossy(&output.stdout).as_ref())
                         .ok()
-                        .map(|path| path.0)
-                }),
-        )
+                        .map(|path| path.0),
+                );
+            }
+            debug!(
+                tool = ?spec.tool,
+                program = spec.program,
+                "clipboard helper read exited with non-zero status"
+            );
+        }
+        Self(None)
     }
 }
 
@@ -587,7 +385,7 @@ mod tests {
             wayland_display: Some("wayland-0"),
             display: None,
         };
-        let write_text = CommandPlan::from_env(env, all_tools(), ClipboardOperation::WriteText);
+        let write_text = CommandPlan::from((env, all_tools(), ClipboardOperation::WriteText));
         assert_eq!(write_text.session, DisplaySession::Wayland);
         assert_eq!(write_text.diagnostic, None);
         assert_eq!(
@@ -599,7 +397,7 @@ mod tests {
             )]
         );
 
-        let write_html = CommandPlan::from_env(env, all_tools(), ClipboardOperation::WriteHtml);
+        let write_html = CommandPlan::from((env, all_tools(), ClipboardOperation::WriteHtml));
         assert_eq!(
             write_html.commands,
             vec![CommandSpec::new(
@@ -609,7 +407,7 @@ mod tests {
             )]
         );
 
-        let read_png = CommandPlan::from_env(env, all_tools(), ClipboardOperation::ReadImagePng);
+        let read_png = CommandPlan::from((env, all_tools(), ClipboardOperation::ReadImagePng));
         assert_eq!(
             read_png.commands,
             vec![CommandSpec::new(
@@ -619,7 +417,7 @@ mod tests {
             )]
         );
 
-        let list_types = CommandPlan::from_env(env, all_tools(), ClipboardOperation::ListTypes);
+        let list_types = CommandPlan::from((env, all_tools(), ClipboardOperation::ListTypes));
         assert_eq!(
             list_types.commands,
             vec![CommandSpec::new(
@@ -636,7 +434,7 @@ mod tests {
             wayland_display: Some("wayland-1"),
             display: Some(":0"),
         };
-        let read_text = CommandPlan::from_env(env, all_tools(), ClipboardOperation::ReadText);
+        let read_text = CommandPlan::from((env, all_tools(), ClipboardOperation::ReadText));
         assert_eq!(read_text.session, DisplaySession::WaylandWithX11);
         assert_eq!(read_text.diagnostic, None);
         let tools: Vec<ClipboardTool> = read_text.commands.iter().map(|c| c.tool).collect();
@@ -657,8 +455,7 @@ mod tests {
             xclip: true,
             xsel: true,
         };
-        let fallback_html =
-            CommandPlan::from_env(env, x11_only_tools, ClipboardOperation::ReadHtml);
+        let fallback_html = CommandPlan::from((env, x11_only_tools, ClipboardOperation::ReadHtml));
         assert_eq!(
             fallback_html.commands,
             vec![CommandSpec::new(
@@ -681,7 +478,7 @@ mod tests {
             xclip: false,
             xsel: true,
         };
-        let text_write = CommandPlan::from_env(env, xsel_only, ClipboardOperation::WriteText);
+        let text_write = CommandPlan::from((env, xsel_only, ClipboardOperation::WriteText));
         assert_eq!(
             text_write.commands,
             vec![CommandSpec::new(
@@ -691,7 +488,7 @@ mod tests {
             )]
         );
 
-        let png_read = CommandPlan::from_env(env, xsel_only, ClipboardOperation::ReadImagePng);
+        let png_read = CommandPlan::from((env, xsel_only, ClipboardOperation::ReadImagePng));
         assert!(png_read.commands.is_empty());
         assert!(
             png_read
@@ -699,7 +496,7 @@ mod tests {
                 .is_some_and(|message| message.contains("xclip") && message.contains("xsel"))
         );
 
-        let uri_read = CommandPlan::from_env(env, all_tools(), ClipboardOperation::ReadUriList);
+        let uri_read = CommandPlan::from((env, all_tools(), ClipboardOperation::ReadUriList));
         assert_eq!(
             uri_read.commands,
             vec![CommandSpec::new(
@@ -718,11 +515,11 @@ mod tests {
 
     #[test]
     fn headless_and_missing_tools_emit_diagnostics() {
-        let headless = CommandPlan::from_env(
+        let headless = CommandPlan::from((
             SessionEnv::default(),
             all_tools(),
             ClipboardOperation::WriteText,
-        );
+        ));
         assert_eq!(headless.session, DisplaySession::Headless);
         assert!(headless.commands.is_empty());
         assert!(
@@ -731,14 +528,14 @@ mod tests {
                 .is_some_and(|message| message.contains("WAYLAND_DISPLAY"))
         );
 
-        let wayland_no_tools = CommandPlan::from_env(
+        let wayland_no_tools = CommandPlan::from((
             SessionEnv {
                 wayland_display: Some("wayland-0"),
                 display: None,
             },
             AvailableTools::default(),
             ClipboardOperation::WriteText,
-        );
+        ));
         assert!(wayland_no_tools.commands.is_empty());
         assert!(
             wayland_no_tools
@@ -751,8 +548,20 @@ mod tests {
     fn mime_offerings_and_uri_list_decode_image_paths() {
         let offerings =
             MimeOfferings::from(b"TARGETS\ntext/plain;charset=utf-8\nIMAGE/PNG\n".to_vec());
-        assert!(offerings.has_mime("image/png"));
-        assert!(!offerings.has_mime("text/html"));
+        assert!(
+            offerings
+                .0
+                .lines()
+                .map(str::trim)
+                .any(|line| line.eq_ignore_ascii_case("image/png"))
+        );
+        assert!(
+            !offerings
+                .0
+                .lines()
+                .map(str::trim)
+                .any(|line| line.eq_ignore_ascii_case("text/html"))
+        );
 
         let uri_list = "# comment\r\nfile:///tmp/readme.txt\r\nfile://localhost/tmp/My%20Shot%20%E2%9C%93.PNG\r\n";
         assert_eq!(

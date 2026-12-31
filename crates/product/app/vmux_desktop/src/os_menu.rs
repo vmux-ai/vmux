@@ -1,3 +1,4 @@
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
@@ -107,7 +108,9 @@ fn sync_wake(
     let waker = if let Some(job_wake) = job_wake {
         Some(job_wake.0.clone())
     } else {
-        WinitWake::optional_waker(proxy.as_deref().map(|proxy| (**proxy).clone()))
+        proxy
+            .as_deref()
+            .map(|proxy| Waker::from(WinitWake::from((**proxy).clone())))
     };
     let Some(waker) = waker else {
         return;

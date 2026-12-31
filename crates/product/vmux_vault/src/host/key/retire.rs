@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{AtGeneration, AtGenerationOps, EntityTarget, EntityTargetOps, Generation};
+use vmux_ecs::{AtGeneration, EntityTarget, EntityTargetOps, Generation};
 
 use super::super::{VaultRegistry, VaultStatusProjection};
 use super::{
@@ -94,7 +94,7 @@ fn namespaces(
     for (entity, target, _, accepted) in &keys {
         let alive = namespaces
             .get(EntityTargetOps(*target).entity())
-            .is_ok_and(|(_, _, generation)| AtGenerationOps(*accepted).matches(*generation));
+            .is_ok_and(|(_, _, generation)| accepted.value == generation.value);
         if !alive {
             commands.entity(entity).despawn();
         }

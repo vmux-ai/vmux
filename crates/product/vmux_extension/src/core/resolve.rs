@@ -494,7 +494,7 @@ fn evidence(
         }
         commands.entity(owner).remove::<PreparedEvidence>();
         if touched {
-            *revision = revision.saturating_next();
+            revision.0 = revision.0.saturating_add(1);
             let max = state.loaded.max(state.dirty).max(state.saving).unwrap_or(0);
             state.dirty = Some(max.saturating_add(1));
             changed.write(Changed(owner));

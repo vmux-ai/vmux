@@ -53,7 +53,7 @@ mod tests {
     use bevy_ecs::system::Commands;
     use bevy_ecs::system::RunSystemOnce;
     use bevy_math::prelude::*;
-    use vmux_ecs::LastActivatedAt;
+    use vmux_ecs::{LastActivatedAt, UnixMillis};
 
     fn spawn_split(
         commands: &mut Commands,
@@ -61,7 +61,7 @@ mod tests {
         existing_tabs: &[Entity],
         activate_new: bool,
     ) -> (Entity, Entity) {
-        let now = LastActivatedAt::now().0;
+        let now = LastActivatedAt(UnixMillis::now().0).0;
         let (existing_ts, new_ts) = if activate_new {
             (LastActivatedAt(now.saturating_sub(1)), LastActivatedAt(now))
         } else {
@@ -92,13 +92,13 @@ mod tests {
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         let active = app
             .world_mut()
-            .spawn((PaneBundle::default(), LastActivatedAt::now()))
+            .spawn((PaneBundle::default(), LastActivatedAt(UnixMillis::now().0)))
             .id();
         let existing = app
             .world_mut()
             .spawn((
                 StackBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(UnixMillis::now().0),
                 ChildOf(active),
             ))
             .id();
@@ -134,17 +134,21 @@ mod tests {
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         let tab = app
             .world_mut()
-            .spawn((Tab::default(), LastActivatedAt::now()))
+            .spawn((Tab::default(), LastActivatedAt(UnixMillis::now().0)))
             .id();
         let anchor = app
             .world_mut()
-            .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
+            .spawn((
+                PaneBundle::default(),
+                LastActivatedAt(UnixMillis::now().0),
+                ChildOf(tab),
+            ))
             .id();
         let existing_stack = app
             .world_mut()
             .spawn((
                 StackBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(UnixMillis::now().0),
                 ChildOf(anchor),
             ))
             .id();
@@ -251,7 +255,7 @@ mod tests {
             .world_mut()
             .spawn((
                 TabBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(UnixMillis::now().0),
                 ChildOf(pane_area),
             ))
             .id();
@@ -259,7 +263,7 @@ mod tests {
             .world_mut()
             .spawn((
                 PaneSplitBundle::from(PaneSplitDirection::Row),
-                LastActivatedAt::now(),
+                LastActivatedAt(UnixMillis::now().0),
                 ChildOf(tab),
             ))
             .id();
@@ -267,7 +271,7 @@ mod tests {
             .world_mut()
             .spawn((
                 PaneBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(UnixMillis::now().0),
                 ChildOf(split_root),
             ))
             .id();
@@ -275,7 +279,7 @@ mod tests {
             .world_mut()
             .spawn((
                 PaneBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(UnixMillis::now().0),
                 ChildOf(split_root),
             ))
             .id();

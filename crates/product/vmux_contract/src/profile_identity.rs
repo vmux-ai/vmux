@@ -7,7 +7,7 @@ use vmux_ecs::record::{Format, ReflectStored};
 
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[reflect(Component, Serialize, Deserialize)]
-#[cfg_attr(feature = "records", reflect(Stored, @Format::new("directory", 1)))]
+#[cfg_attr(feature = "records", reflect(Stored, @Format::from(("directory", 1))))]
 #[type_path = "vmux_ecs::profile_identity"]
 pub struct ProfileId(pub String);
 

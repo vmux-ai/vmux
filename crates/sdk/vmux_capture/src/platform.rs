@@ -69,7 +69,7 @@ pub(crate) struct RecordingControlApplied;
 impl From<(&Completion, Opened)> for CompletionDelivered {
     fn from((completion, receipt): (&Completion, Opened)) -> Self {
         if let Err(error) = completion.opened.send(receipt)
-            && let Some(handle) = error.into_inner().handle
+            && let Some(handle) = error.value.handle
         {
             let () = <()>::from(&handle.0);
         }

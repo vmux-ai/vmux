@@ -273,7 +273,7 @@ fn submit_guards(
             },
             flight.clone(),
             Name::new("Signing cleanup IO"),
-            vmux_ecs::CreatedAt::now(),
+            vmux_ecs::CreatedAt(vmux_ecs::UnixMillis::now().0),
         ));
         commands.entity(entity).insert((
             Submitted,

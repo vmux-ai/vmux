@@ -117,7 +117,7 @@ impl PointerMailbox {
             }
             mailbox
                 .pending
-                .push_back(PointerInput::buttons(origin.window, buttons));
+                .push_back(PointerInput::from((origin.window, buttons)));
         }
     }
 

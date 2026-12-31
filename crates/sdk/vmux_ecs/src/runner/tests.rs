@@ -26,7 +26,7 @@ fn burst_wakes_coalesce_into_one_park_return() {
     let rt = test_runtime();
     let (handle, mut runner) = HeadlessTokioRunner::handles(rt.handle().clone());
     for _ in 0..8 {
-        handle.wake();
+        let _ = handle.wake_tx.send(());
     }
     assert_eq!(runner.park(Duration::from_secs(30)), ParkOutcome::Woken);
     assert!(!runner.try_recv_wake());
@@ -106,7 +106,7 @@ fn shutdown_runs_schedule_drains_barrier_and_tokio_task_then_runs_complete() {
         start_rx.await.unwrap();
         time::sleep(Duration::from_millis(15)).await;
         let _ = done_tx.send(());
-        wake_handle.wake();
+        let _ = wake_handle.wake_tx.send(());
         time::sleep(Duration::from_millis(15)).await;
         task_flag.store(true, Ordering::SeqCst);
     }));
@@ -123,7 +123,7 @@ fn shutdown_runs_schedule_drains_barrier_and_tokio_task_then_runs_complete() {
         .add_systems(ShutdownComplete, record_complete);
     app.world_mut().spawn((task, ShutdownPending));
 
-    handle.shutdown();
+    let _ = handle.shutdown_tx.try_send(());
     let exit = runner.run(&mut app);
     assert_eq!(exit, AppExit::Success);
     assert!(task_finished.load(Ordering::SeqCst));
@@ -145,7 +145,7 @@ fn shutdown_timeout_bounds_stuck_barrier() {
     let mut app = App::new();
     app.add_plugins(ShutdownPlugin);
     app.world_mut().spawn(ShutdownBarrier);
-    handle.shutdown();
+    let _ = handle.shutdown_tx.try_send(());
 
     let started = Instant::now();
     let exit = runner.run(&mut app);
@@ -210,7 +210,7 @@ fn collect_io_and_jobs(
         && state.io_value == Some(42)
         && state.job_wake_fired
     {
-        shutdown.write(ShutdownRequest::error(NonZero::new(3).unwrap()));
+        shutdown.write(ShutdownRequest::from(NonZero::new(3).unwrap()));
     }
 }
 
@@ -268,7 +268,7 @@ async fn run_async_coalesces_wakes_and_drains_shutdown_inside_tokio_runtime() {
     let (handle, mut runner) = HeadlessTokioRunner::handles(Handle::current());
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
     for _ in 0..6 {
-        handle.wake();
+        let _ = handle.wake_tx.send(());
     }
     assert_eq!(
         runner.park_async(Duration::from_secs(30)).await,
@@ -286,7 +286,7 @@ async fn run_async_coalesces_wakes_and_drains_shutdown_inside_tokio_runtime() {
         start_rx.await.unwrap();
         time::sleep(Duration::from_millis(15)).await;
         let _ = done_tx.send(());
-        wake_handle.wake();
+        let _ = wake_handle.wake_tx.send(());
         time::sleep(Duration::from_millis(15)).await;
         task_flag.store(true, Ordering::SeqCst);
     }));
@@ -306,7 +306,7 @@ async fn run_async_coalesces_wakes_and_drains_shutdown_inside_tokio_runtime() {
     let shutdown_handle = handle.clone();
     tokio::spawn(async move {
         time::sleep(Duration::from_millis(10)).await;
-        shutdown_handle.shutdown_async().await;
+        let _ = shutdown_handle.shutdown_tx.send(()).await;
     });
 
     let started = Instant::now();
@@ -336,7 +336,7 @@ async fn into_future_is_send_and_completes_on_handle_shutdown() {
         start_rx.await.unwrap();
         time::sleep(Duration::from_millis(10)).await;
         let _ = done_tx.send(());
-        wake_handle.wake();
+        let _ = wake_handle.wake_tx.send(());
     });
 
     let mut app = App::new();
@@ -353,7 +353,7 @@ async fn into_future_is_send_and_completes_on_handle_shutdown() {
     let started = Instant::now();
     let task = tokio::spawn(runner.run_detached(app));
     time::sleep(Duration::from_millis(15)).await;
-    handle.shutdown();
+    let _ = handle.shutdown_tx.try_send(());
 
     let exit = task.await.unwrap();
     assert_eq!(exit, AppExit::Success);
@@ -367,7 +367,7 @@ async fn into_future_is_send_and_completes_on_handle_shutdown() {
 #[test]
 fn headless_runner_plugin_runs_and_shuts_down_with_managed_runtime() {
     fn request_shutdown(mut writer: MessageWriter<ShutdownRequest>) {
-        writer.write(ShutdownRequest::new(AppExit::Success));
+        writer.write(ShutdownRequest::from(AppExit::Success));
     }
 
     let mut app = App::new();
@@ -390,7 +390,7 @@ fn os_signal_platform_plugin_spawns_and_cleans_up_signal_listener() {
     ) {
         if !listeners.is_empty() {
             seen.0 = true;
-            writer.write(ShutdownRequest::new(AppExit::Success));
+            writer.write(ShutdownRequest::from(AppExit::Success));
         }
     }
 

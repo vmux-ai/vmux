@@ -152,8 +152,8 @@ fn spawn(
     };
     let mut entity = commands.spawn((
         Name::new("Extension broker"),
-        SequenceCounter::<BridgeEvent>::starting_at(1),
-        SequenceCounter::<BridgeOrder>::starting_at(1),
+        SequenceCounter::<BridgeEvent>::from(1),
+        SequenceCounter::<BridgeOrder>::from(1),
         matrix,
     ));
     if env_config.conformance {

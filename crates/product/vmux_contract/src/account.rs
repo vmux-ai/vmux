@@ -22,12 +22,12 @@ pub struct Location(pub PathBuf);
 pub struct Selection(pub String);
 
 #[derive(Component, Reflect, Serialize, Deserialize)]
-#[reflect(Component, Serialize, Deserialize, Stored, @Format::new("account", 1))]
+#[reflect(Component, Serialize, Deserialize, Stored, @Format::from(("account", 1)))]
 #[type_path = "vmux_ecs::account"]
 pub struct Account;
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
-#[reflect(Component, Serialize, Deserialize, Stored, @Format::new("account_binding", 1))]
+#[reflect(Component, Serialize, Deserialize, Stored, @Format::from(("account_binding", 1)))]
 #[type_path = "vmux_ecs::account"]
 pub struct Binding {
     pub server: String,
@@ -61,17 +61,17 @@ impl From<&Binding> for BindingState {
 #[derive(
     Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize,
 )]
-#[reflect(Component, Serialize, Deserialize, Stored, @Format::new("profile_sync", 1))]
+#[reflect(Component, Serialize, Deserialize, Stored, @Format::from(("profile_sync", 1)))]
 #[type_path = "vmux_ecs::account"]
 pub struct SyncEnabled(pub bool);
 
 #[derive(Component, Reflect, Serialize, Deserialize)]
-#[reflect(Component, Serialize, Deserialize, Stored, @Format::new("profile", 1))]
+#[reflect(Component, Serialize, Deserialize, Stored, @Format::from(("profile", 1)))]
 #[type_path = "vmux_ecs::account"]
 pub struct Profile;
 
 #[derive(Component, Reflect)]
-#[reflect(Component, Relationship, @Format::new("account", 1))]
+#[reflect(Component, Relationship, @Format::from(("account", 1)))]
 #[type_path = "vmux_ecs::account"]
 #[relationship(relationship_target = Profiles)]
 pub struct Owner(pub Entity);

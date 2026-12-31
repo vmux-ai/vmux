@@ -354,7 +354,7 @@ fn activate(
             });
         }
     } else {
-        sequence.0 = sequence.0.saturating_next();
+        sequence.0.0 = sequence.0.0.saturating_add(1);
         commands.trigger(UiStateWrite::<PageAddressUiState>::from_event(
             event.entity,
             &PageAddressUiStatePatch {

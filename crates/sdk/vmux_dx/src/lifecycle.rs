@@ -275,7 +275,7 @@ fn apply(
                         commands.spawn((
                             Name::new(path.display().to_string()),
                             Artifact(path.clone()),
-                            CreatedAt::now(),
+                            CreatedAt(vmux_ecs::UnixMillis::now().0),
                             vmux_ecs::Ready,
                             Completed,
                             ChildOf(root),

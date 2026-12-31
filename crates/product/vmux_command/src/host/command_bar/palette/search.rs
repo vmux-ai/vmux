@@ -96,8 +96,8 @@ fn update(
     };
     if opened {
         search.query.clear();
-        commands.trigger(Cancel::<CompletionSearch>::new(target));
-        commands.trigger(Cancel::<HistorySearch>::new(target));
+        commands.trigger(Cancel::<CompletionSearch>::from(target));
+        commands.trigger(Cancel::<HistorySearch>::from(target));
         snapshot.open_id = request.open_id;
         snapshot.completions.clear();
         snapshot.completions_partial = false;
@@ -110,22 +110,22 @@ fn update(
     }
     search.query.clone_from(&request.query);
     if let Some(query) = Option::<String>::from(super::rows::PaletteQuery(&search.query)) {
-        commands.trigger(Request::<CompletionSearch>::new(target, query));
+        commands.trigger(Request::<CompletionSearch>::from((target, query)));
     } else {
-        commands.trigger(Cancel::<CompletionSearch>::new(target));
+        commands.trigger(Cancel::<CompletionSearch>::from(target));
         snapshot.completions.clear();
         snapshot.completions_partial = false;
         snapshot.completions_total = 0;
     }
     snapshot.history.clear();
     if search.start {
-        commands.trigger(Cancel::<HistorySearch>::new(target));
+        commands.trigger(Cancel::<HistorySearch>::from(target));
         return;
     }
     if let Some(query) = Option::<&str>::from(HistoryQuery(&search.query)) {
-        commands.trigger(Request::<HistorySearch>::new(target, query.to_string()));
+        commands.trigger(Request::<HistorySearch>::from((target, query.to_string())));
     } else {
-        commands.trigger(Cancel::<HistorySearch>::new(target));
+        commands.trigger(Cancel::<HistorySearch>::from(target));
     }
 }
 

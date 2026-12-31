@@ -306,7 +306,7 @@ impl From<PageAssets> for Assets {
                         request,
                         responser: Responser(tx),
                     }) {
-                        let _ = err.into_inner().responser.0.send(SchemeResponse {
+                        let _ = err.value.responser.0.send(SchemeResponse {
                             mime_type: "text/plain".into(),
                             status_code: 404,
                             data: Vec::new(),
@@ -328,7 +328,7 @@ impl From<PageAssets> for Assets {
                         request,
                         responser: Responser(tx),
                     }) {
-                        let _ = err.into_inner().responser.0.send(SchemeResponse {
+                        let _ = err.value.responser.0.send(SchemeResponse {
                             mime_type: "image/png".into(),
                             status_code: 200,
                             data: TRANSPARENT_PNG.to_vec(),

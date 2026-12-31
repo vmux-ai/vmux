@@ -10,7 +10,7 @@ fn place_pane(app: &mut App, parent: Entity, center: Vec2, size: Vec2) -> Entity
         .spawn((
             Pane,
             Node::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(parent),
             ComputedNode {
                 size,
@@ -19,8 +19,11 @@ fn place_pane(app: &mut App, parent: Entity, center: Vec2, size: Vec2) -> Entity
             },
         ))
         .id();
-    app.world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(pane)));
+    app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(pane),
+    ));
     pane
 }
 
@@ -45,11 +48,19 @@ fn force_pane_close_dispatches_pane_close_without_dialog() {
         .add_systems(Update, (process_force_closes, apply_dialog_results).chain());
     let tab = app
         .world_mut()
-        .spawn((crate::tab::Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            crate::tab::Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab), ForcePaneClose))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+            ForcePaneClose,
+        ))
         .id();
 
     app.update();
@@ -73,11 +84,18 @@ fn confirmed_close_dialog_dispatches_pane_close() {
         .add_systems(Update, apply_dialog_results);
     let tab = app
         .world_mut()
-        .spawn((crate::tab::Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            crate::tab::Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
     app.world_mut()
         .resource_mut::<Messages<CloseDialogResult>>()
@@ -102,15 +120,24 @@ fn closing_last_pane_delegates_to_the_stack_transition() {
     let window = app.world_mut().spawn(PrimaryWindow).id();
     let tab = app
         .world_mut()
-        .spawn((crate::tab::Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            crate::tab::Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab),
+        ))
         .id();
-    let stack = app
-        .world_mut()
-        .spawn((Stack::default(), LastActivatedAt::now(), ChildOf(pane)));
+    let stack = app.world_mut().spawn((
+        Stack::default(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ChildOf(pane),
+    ));
     let stack = stack.id();
     app.world_mut()
         .resource_mut::<Messages<CloseRequest>>()
@@ -144,7 +171,10 @@ fn closing_pane_preserves_surviving_split_direction() {
     app.world_mut().spawn(PrimaryWindow);
     let tab = app
         .world_mut()
-        .spawn((crate::tab::Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            crate::tab::Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let root = app
         .world_mut()
@@ -194,7 +224,7 @@ fn closing_pane_preserves_surviving_split_direction() {
     );
     app.world_mut()
         .entity_mut(right)
-        .insert(LastActivatedAt::now());
+        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
     app.world_mut()
         .resource_mut::<Messages<CloseRequest>>()
         .write(CloseRequest);
@@ -219,7 +249,10 @@ fn closing_one_of_three_siblings_keeps_split_intact() {
     app.world_mut().spawn(PrimaryWindow);
     let tab = app
         .world_mut()
-        .spawn((crate::tab::Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            crate::tab::Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let root = app
         .world_mut()
@@ -287,7 +320,10 @@ fn collapsing_nested_split_preserves_pane_size_flex_grow() {
     app.world_mut().spawn(PrimaryWindow);
     let tab = app
         .world_mut()
-        .spawn((crate::tab::Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            crate::tab::Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let root = app
         .world_mut()

@@ -39,33 +39,13 @@ pub enum ParkOutcome {
 
 #[derive(Clone)]
 pub struct RunnerHandle {
-    wake_tx: mpsc::UnboundedSender<()>,
-    shutdown_tx: mpsc::Sender<()>,
+    pub wake_tx: mpsc::UnboundedSender<()>,
+    pub shutdown_tx: mpsc::Sender<()>,
 }
 
-impl RunnerHandle {
-    pub fn wake(&self) {
-        let _ = self.wake_tx.send(());
-    }
-
-    pub fn waker(&self) -> Waker {
-        Waker::from(Arc::new(ChannelWaker(self.wake_tx.clone())))
-    }
-
-    pub fn shutdown(&self) {
-        let _ = self.shutdown_tx.try_send(());
-    }
-
-    pub async fn shutdown_async(&self) {
-        let _ = self.shutdown_tx.send(()).await;
-    }
-
-    pub fn wake_sender(&self) -> mpsc::UnboundedSender<()> {
-        self.wake_tx.clone()
-    }
-
-    pub fn shutdown_sender(&self) -> mpsc::Sender<()> {
-        self.shutdown_tx.clone()
+impl From<&RunnerHandle> for Waker {
+    fn from(handle: &RunnerHandle) -> Self {
+        Self::from(Arc::new(ChannelWaker(handle.wake_tx.clone())))
     }
 }
 
@@ -105,9 +85,10 @@ pub struct HeadlessTokioRunner {
     os_signals: bool,
 }
 
+const DRAIN_POLL_INTERVAL: Duration = Duration::from_millis(5);
+
 impl HeadlessTokioRunner {
     pub const DEFAULT_HOUSEKEEPING_FLOOR: Duration = Duration::from_secs(1);
-    const DRAIN_POLL_INTERVAL: Duration = Duration::from_millis(5);
 
     pub fn new(runtime: Handle) -> Self {
         let (internal_wake_tx, internal_wake_rx) = mpsc::unbounded_channel();
@@ -268,9 +249,9 @@ impl HeadlessTokioRunner {
             }
         }
         if let Some(timeout) = self.shutdown_timeout {
-            app.insert_resource(ShutdownTimeout::new(timeout));
+            app.insert_resource(ShutdownTimeout(timeout));
         }
-        let waker = self.handle().waker();
+        let waker = Waker::from(&self.handle());
         if !app.world().contains_resource::<JobWake>() {
             app.insert_resource(JobWake(waker.clone()));
         }
@@ -323,21 +304,16 @@ impl HeadlessTokioRunner {
     }
 
     fn finish(&mut self, app: &mut App, exit: AppExit, emit_exit: bool) -> AppExit {
-        let (exit, timeout) =
-            DrainDeadline::begin_shutdown(self.shutdown_timeout, app.main_mut(), exit, emit_exit);
-        let deadline = DrainDeadline(Instant::now().checked_add(timeout));
-        while DrainDeadline::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
+        let mut d = DrainDeadline::from((self.shutdown_timeout, app.main_mut(), exit, emit_exit));
+        while d.pending && !bool::from(&d) {
             app.update();
-            if !DrainDeadline::has_pending_shutdown(app.main_mut()) {
-                break;
+            d = DrainDeadline::from((d, app.main_mut(), false));
+            match d.wait {
+                Some(wait) => self.park_drain(wait),
+                None => break,
             }
-            let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
-                break;
-            };
-            self.park_drain(wait);
         }
-        DrainDeadline::complete_shutdown(app.main_mut());
-        exit
+        DrainDeadline::from((d, app.main_mut(), true)).exit
     }
 
     async fn finish_async(&mut self, app: &mut App, exit: AppExit, emit_exit: bool) -> AppExit {
@@ -351,21 +327,16 @@ impl HeadlessTokioRunner {
         exit: AppExit,
         emit_exit: bool,
     ) -> AppExit {
-        let (exit, timeout) =
-            DrainDeadline::begin_shutdown(self.shutdown_timeout, sub_app, exit, emit_exit);
-        let deadline = DrainDeadline(Instant::now().checked_add(timeout));
-        while DrainDeadline::has_pending_shutdown(sub_app) && !deadline.expired() {
+        let mut d = DrainDeadline::from((self.shutdown_timeout, &mut *sub_app, exit, emit_exit));
+        while d.pending && !bool::from(&d) {
             sub_app.update();
-            if !DrainDeadline::has_pending_shutdown(sub_app) {
-                break;
+            d = DrainDeadline::from((d, &mut *sub_app, false));
+            match d.wait {
+                Some(wait) => self.park_drain_async(wait).await,
+                None => break,
             }
-            let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
-                break;
-            };
-            self.park_drain_async(wait).await;
         }
-        DrainDeadline::complete_shutdown(sub_app);
-        exit
+        DrainDeadline::from((d, sub_app, true)).exit
     }
 
     fn park_drain(&mut self, wait: Duration) {
@@ -403,36 +374,32 @@ impl HeadlessTokioRunner {
     }
 }
 
-#[derive(Clone, Copy)]
-struct DrainDeadline(Option<Instant>);
+struct DrainDeadline {
+    limit: Option<Instant>,
+    exit: AppExit,
+    pending: bool,
+    wait: Option<Duration>,
+}
 
-impl DrainDeadline {
-    fn expired(self) -> bool {
-        if self.0.is_some_and(|limit| Instant::now() >= limit) {
+impl From<&DrainDeadline> for bool {
+    fn from(deadline: &DrainDeadline) -> Self {
+        if deadline.limit.is_some_and(|limit| Instant::now() >= limit) {
             tracing::warn!("shutdown drain timed out before all barriers and tasks completed");
             return true;
         }
         false
     }
+}
 
-    fn next_wait(self, poll_interval: Duration) -> Option<Duration> {
-        let Some(limit) = self.0 else {
-            return Some(poll_interval);
-        };
-        let remaining = limit.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            tracing::warn!("shutdown drain timed out before all barriers and tasks completed");
-            return None;
-        }
-        Some(remaining.min(poll_interval))
-    }
-
-    fn begin_shutdown(
-        shutdown_timeout: Option<Duration>,
-        sub_app: &mut SubApp,
-        exit: AppExit,
-        emit_exit: bool,
-    ) -> (AppExit, Duration) {
+impl From<(Option<Duration>, &mut SubApp, AppExit, bool)> for DrainDeadline {
+    fn from(
+        (shutdown_timeout, sub_app, exit, emit_exit): (
+            Option<Duration>,
+            &mut SubApp,
+            AppExit,
+            bool,
+        ),
+    ) -> Self {
         let world = sub_app.world_mut();
         let exit = if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
             if state.phase == ShutdownPhase::Running {
@@ -451,22 +418,31 @@ impl DrainDeadline {
         let timeout = shutdown_timeout
             .or_else(|| world.get_resource::<ShutdownTimeout>().map(|t| t.0))
             .unwrap_or(ShutdownTimeout::DEFAULT);
-        (exit, timeout)
+        let deadline = Self {
+            limit: Instant::now().checked_add(timeout),
+            exit,
+            pending: false,
+            wait: None,
+        };
+        Self::from((deadline, sub_app, false))
     }
+}
 
-    fn complete_shutdown(sub_app: &mut SubApp) {
+impl From<(DrainDeadline, &mut SubApp, bool)> for DrainDeadline {
+    fn from((mut deadline, sub_app, complete): (DrainDeadline, &mut SubApp, bool)) -> Self {
         let world = sub_app.world_mut();
-        if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
-            state.phase = ShutdownPhase::Complete;
+        if complete {
+            if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
+                state.phase = ShutdownPhase::Complete;
+            }
+            if let Err(error) = world.try_run_schedule(ShutdownComplete) {
+                tracing::debug!(%error, "no final shutdown schedule participants");
+            }
+            deadline.pending = false;
+            deadline.wait = None;
+            return deadline;
         }
-        if let Err(error) = world.try_run_schedule(ShutdownComplete) {
-            tracing::debug!(%error, "no final shutdown schedule participants");
-        }
-    }
-
-    fn has_pending_shutdown(sub_app: &mut SubApp) -> bool {
-        let world = sub_app.world_mut();
-        world
+        deadline.pending = world
             .query_filtered::<Entity, With<ShutdownBarrier>>()
             .iter(world)
             .next()
@@ -474,7 +450,21 @@ impl DrainDeadline {
             || world
                 .query_filtered::<&AsyncTaskHandle, With<ShutdownPending>>()
                 .iter(world)
-                .any(|task| !task.0.as_ref().is_none_or(|handle| handle.is_finished()))
+                .any(|task| !task.0.as_ref().is_none_or(|handle| handle.is_finished()));
+        deadline.wait = if !deadline.pending {
+            None
+        } else if let Some(limit) = deadline.limit {
+            let remaining = limit.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                tracing::warn!("shutdown drain timed out before all barriers and tasks completed");
+                None
+            } else {
+                Some(remaining.min(DRAIN_POLL_INTERVAL))
+            }
+        } else {
+            Some(DRAIN_POLL_INTERVAL)
+        };
+        deadline
     }
 }
 

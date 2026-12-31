@@ -143,7 +143,7 @@ fn drain_creates(
         });
         commands
             .entity(webview)
-            .insert(Dirty::<ExplorerTree>::new());
+            .insert(Dirty::<ExplorerTree>::default());
         let kind = if pending.is_dir { "folder" } else { "file" };
         if !pending.is_dir {
             commands.trigger(ExplorerNavigateRequest {
@@ -218,7 +218,7 @@ fn drain_deletes(
         });
         commands
             .entity(webview)
-            .insert(Dirty::<ExplorerTree>::new());
+            .insert(Dirty::<ExplorerTree>::default());
         commands.trigger(ExplorerFileDeleted {
             entity: webview,
             path: pending.path.clone(),

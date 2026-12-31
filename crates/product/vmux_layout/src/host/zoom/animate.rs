@@ -149,7 +149,9 @@ fn restore_on_commit(
                 }
             }
         }
-        commands.entity(zoom.leaf).insert(LastActivatedAt::now());
+        commands
+            .entity(zoom.leaf)
+            .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         commands.entity(tab).insert(Zoomed {
             leaf: zoom.leaf,
             hidden,

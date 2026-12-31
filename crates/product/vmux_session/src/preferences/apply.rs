@@ -142,7 +142,10 @@ fn write_selection(
     let Ok((parent, candidate, mut state, mut revision)) = files.get_mut(event.file) else {
         return;
     };
-    if *candidate != event.kind || !roots.contains(parent.parent()) || revision.next().is_none() {
+    if *candidate != event.kind
+        || !roots.contains(parent.parent())
+        || revision.0.checked_add(1).is_none()
+    {
         return;
     }
     let entity = entries
@@ -187,7 +190,7 @@ fn write_selection(
         }
     };
     state.retry_allowed = true;
-    if changed && let Some(next) = revision.next() {
+    if changed && let Some(next) = revision.0.checked_add(1).map(Revision) {
         *revision = next;
     }
 }
@@ -254,7 +257,7 @@ fn restore(
         Content::Written => return,
     };
     if !files.get(event.file).is_ok_and(|(parent, candidate, rev)| {
-        *candidate == kind && roots.contains(parent.parent()) && rev.next().is_some()
+        *candidate == kind && roots.contains(parent.parent()) && rev.0.checked_add(1).is_some()
     }) {
         return;
     }
@@ -333,7 +336,10 @@ fn write_options(
     let Ok((parent, candidate, revision)) = files.get(event.file) else {
         return;
     };
-    if *candidate != event.kind || !roots.contains(parent.parent()) || revision.next().is_none() {
+    if *candidate != event.kind
+        || !roots.contains(parent.parent())
+        || revision.0.checked_add(1).is_none()
+    {
         return;
     }
     let entity = entries
@@ -476,7 +482,7 @@ fn sync_options(
         && let Ok((mut state, mut revision)) = files.get_mut(event.file)
     {
         state.retry_allowed = true;
-        if changed && let Some(next) = revision.next() {
+        if changed && let Some(next) = revision.0.checked_add(1).map(Revision) {
             *revision = next;
         }
     }

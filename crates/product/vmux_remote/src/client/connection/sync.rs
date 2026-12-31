@@ -254,7 +254,7 @@ fn adopt_persisted_credentials(
             Err(error) => {
                 *persistence = CredentialPersistence::Failed;
                 notice.0 = error.clone();
-                if let Ok(op_error) = OperationError::new(error.clone()) {
+                if let Ok(op_error) = OperationError::try_from(error.clone()) {
                     commands.entity(entity).insert(op_error);
                 }
                 commands.entity(entity).insert(OperationState::Failed);
@@ -297,7 +297,7 @@ fn adopt_removed_credentials(
                 if notice.0.is_empty() {
                     notice.0 = error.clone();
                 }
-                if let Ok(op_error) = OperationError::new(error.clone()) {
+                if let Ok(op_error) = OperationError::try_from(error.clone()) {
                     commands.entity(entity).insert(op_error);
                 }
                 commands.entity(entity).insert(OperationState::Failed);

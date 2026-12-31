@@ -13,9 +13,15 @@ impl Plugin for RenamePlugin {
 #[vmux_ecs::component(reflect = "vmux_ecs", default, hash)]
 pub struct Icon(pub String);
 
-impl Icon {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+impl From<String> for Icon {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl From<&str> for Icon {
+    fn from(value: &str) -> Self {
+        Self(value.to_string())
     }
 }
 
@@ -30,15 +36,6 @@ pub struct RenameRequest {
     #[event_target]
     pub entity: Entity,
     pub name: String,
-}
-
-impl RenameRequest {
-    pub fn new(entity: Entity, name: impl Into<String>) -> Self {
-        Self {
-            entity,
-            name: name.into(),
-        }
-    }
 }
 
 #[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
@@ -94,8 +91,10 @@ mod tests {
             .add_observer(record);
         let entity = app.world_mut().spawn(Name::new("Original")).id();
 
-        app.world_mut()
-            .trigger(RenameRequest::new(entity, "  Updated Name  "));
+        app.world_mut().trigger(RenameRequest {
+            entity,
+            name: "  Updated Name  ".to_string(),
+        });
         app.world_mut().flush();
 
         assert_eq!(
@@ -119,10 +118,15 @@ mod tests {
         app.world_mut().despawn(removed);
 
         for invalid in ["", "   \t ", "line1\nline2", "null\0byte", "  Stable  "] {
-            app.world_mut().trigger(RenameRequest::new(entity, invalid));
+            app.world_mut().trigger(RenameRequest {
+                entity,
+                name: invalid.to_string(),
+            });
         }
-        app.world_mut()
-            .trigger(RenameRequest::new(removed, "Ghost"));
+        app.world_mut().trigger(RenameRequest {
+            entity: removed,
+            name: "Ghost".to_string(),
+        });
         app.world_mut().flush();
 
         assert_eq!(
@@ -140,7 +144,10 @@ mod tests {
             .add_observer(record);
         let entity = app.world_mut().spawn_empty().id();
 
-        app.world_mut().trigger(RenameRequest::new(entity, "First"));
+        app.world_mut().trigger(RenameRequest {
+            entity,
+            name: "First".to_string(),
+        });
         app.world_mut().flush();
 
         assert_eq!(

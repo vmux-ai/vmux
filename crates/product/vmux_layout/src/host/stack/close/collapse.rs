@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
-use vmux_ecs::{ActivateRequest, LastActivatedAt, LastActivatedAtOps};
+use vmux_ecs::{ActivateRequest, LastActivatedAt};
 use vmux_flex::prelude::*;
 
 use crate::event::PANE_GAP_PX;
@@ -71,11 +71,13 @@ impl Command for CollapsePaneSibling {
             .get::<Children>(self.new_active)
             .map(|c| c.iter().collect())
             .unwrap_or_default();
-        let active = LastActivatedAtOps::latest(children.iter().copied().filter_map(|e| {
+        let active = (children.iter().copied().filter_map(|e| {
             (world.get::<Stack>(e).is_some() && world.get::<Retiring>(e).is_none())
                 .then(|| world.get::<LastActivatedAt>(e).map(|ts| (e, *ts)))
                 .flatten()
         }))
+        .max_by_key(|(_, activated_at)| activated_at.0)
+        .map(|(entity, _)| entity)
         .or_else(|| {
             children
                 .iter()
@@ -112,11 +114,13 @@ impl Command for CloseAmongSiblings {
             .get::<Children>(self.next_leaf)
             .map(|c| c.iter().collect())
             .unwrap_or_default();
-        let active = LastActivatedAtOps::latest(children.iter().copied().filter_map(|e| {
+        let active = (children.iter().copied().filter_map(|e| {
             (world.get::<Stack>(e).is_some() && world.get::<Retiring>(e).is_none())
                 .then(|| world.get::<LastActivatedAt>(e).map(|ts| (e, *ts)))
                 .flatten()
         }))
+        .max_by_key(|(_, activated_at)| activated_at.0)
+        .map(|(entity, _)| entity)
         .or_else(|| {
             children
                 .iter()

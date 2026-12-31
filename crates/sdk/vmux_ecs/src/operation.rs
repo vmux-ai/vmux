@@ -9,7 +9,7 @@ pub use components::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
     OperationKind, OperationPolicy, OperationRetained, OperationRetry, OperationRetryRequested,
     OperationRetryWaiting, OperationSet, OperationState, OperationTarget, OperationTargetRevision,
-    OperationTargetRevisionOps, OperationTimeout, OperationValidationError, TargetedOperations,
+    OperationTimeout, OperationValidationError, TargetedOperations,
 };
 use components::{RetryDeadline, TimeoutDeadline};
 use recovery::OperationRecoveryPlugin;
@@ -354,7 +354,12 @@ fn complete(
         }
         Err(error) => {
             *state = OperationState::Failed;
-            entity.try_insert(OperationError::from_message(error, "Operation failed"));
+            let message = if error.trim().is_empty() {
+                "Operation failed"
+            } else {
+                error.as_str()
+            };
+            entity.try_insert(OperationError(message.to_string()));
         }
     }
 }

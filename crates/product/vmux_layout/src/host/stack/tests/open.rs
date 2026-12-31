@@ -262,19 +262,23 @@ fn closing_a_background_spaces_last_stack_uses_its_own_startup_url() {
         .world_mut()
         .spawn((
             Tab::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(background_space),
         ))
         .id();
     let background_pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(background_tab)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(background_tab),
+        ))
         .id();
     let background_stack = app
         .world_mut()
         .spawn((
             Stack::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(background_pane),
         ))
         .id();

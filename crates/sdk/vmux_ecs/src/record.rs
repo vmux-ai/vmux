@@ -1,13 +1,14 @@
 use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
+use std::marker::PhantomData;
 use std::mem;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use bevy_reflect::{
-    CreateTypeData, Reflect, ReflectDeserialize, ReflectSerialize, TypeRegistration, TypeRegistry,
-    Typed,
+    CreateTypeData, Reflect, ReflectDeserialize, ReflectSerialize, TypeInfo, TypeRegistration,
+    TypeRegistry, Typed,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::Serializer;
@@ -46,7 +47,7 @@ impl bevy_app::Plugin for RecordPlugin {
         registry.register_derived_types();
         registry.register::<Name>();
         if let Some(registration) = registry.get_mut(TypeId::of::<Name>()) {
-            registration.insert(ReflectStored::new::<Name>("name", 1));
+            registration.insert(ReflectStored::from((PhantomData::<Name>, "name", 1)));
         }
     }
 }
@@ -61,47 +62,46 @@ pub struct Record {
     pub relationships: Vec<StoredRelationship>,
 }
 
-impl Record {
-    pub fn set<T: Component + Reflect>(
-        &mut self,
-        registry: &TypeRegistry,
-        value: &T,
-    ) -> Result<(), RecordError> {
+impl<T: Component + Reflect> TryFrom<(&TypeRegistry, &T)> for StoredComponent {
+    type Error = RecordError;
+
+    fn try_from((registry, value): (&TypeRegistry, &T)) -> Result<Self, Self::Error> {
         let registration = registry
             .get(TypeId::of::<T>())
             .ok_or(RecordError::ComponentNotRegistered)?;
         let metadata = registration
             .data::<ReflectStored>()
             .ok_or(RecordError::ComponentNotStored)?;
-        ReflectStored::registration(registry, metadata.key).map_err(|detail| {
-            if detail.starts_with("ambiguous component key ") {
-                RecordError::AmbiguousComponentKey(metadata.key.to_string())
-            } else {
-                RecordError::UnknownComponent(metadata.key.to_string())
-            }
-        })?;
-        let encoded = StoredComponent::try_from((metadata, registration, value as &dyn Reflect))
-            .map_err(RecordError::EncodeFailed)?;
-        for component in &mut self.components {
-            if component.key == metadata.key {
-                *component = encoded;
-                return Ok(());
-            }
+        let matches = registry
+            .iter()
+            .filter(|entry| {
+                entry
+                    .data::<ReflectStored>()
+                    .is_some_and(|stored| stored.key == metadata.key)
+            })
+            .count();
+        if matches > 1 {
+            return Err(RecordError::AmbiguousComponentKey(metadata.key.to_string()));
         }
-        self.components.push(encoded);
-        Ok(())
+        if matches == 0 {
+            return Err(RecordError::UnknownComponent(metadata.key.to_string()));
+        }
+        Self::try_from((metadata, registration, value as &dyn Reflect))
+            .map_err(RecordError::EncodeFailed)
     }
+}
 
-    pub fn is_valid(&self) -> bool {
-        if self.scope_id.is_nil()
-            || self.id.is_nil()
-            || self.revision == 0
-            || self.revision > i64::MAX as u64
+impl From<&Record> for bool {
+    fn from(record: &Record) -> Self {
+        if record.scope_id.is_nil()
+            || record.id.is_nil()
+            || record.revision == 0
+            || record.revision > i64::MAX as u64
         {
             return false;
         }
         let mut components = HashSet::new();
-        for component in &self.components {
+        for component in &record.components {
             if component.key.is_empty()
                 || component.version <= 0
                 || !components.insert(&component.key)
@@ -110,7 +110,7 @@ impl Record {
             }
         }
         let mut relationships = HashSet::new();
-        for relationship in &self.relationships {
+        for relationship in &record.relationships {
             if relationship.key.is_empty()
                 || relationship.version <= 0
                 || relationship.position < 0
@@ -133,105 +133,31 @@ pub struct ReflectStored {
 
 impl<T: Component + Typed> CreateTypeData<T> for ReflectStored {
     fn create_type_data(_: ()) -> Self {
-        let format = Format::of::<T>();
-        Self::new::<T>(&format.key, format.version)
+        let format = match T::type_info() {
+            TypeInfo::Struct(info) => info.get_attribute::<Format>(),
+            TypeInfo::TupleStruct(info) => info.get_attribute::<Format>(),
+            TypeInfo::Enum(info) => info.get_attribute::<Format>(),
+            _ => None,
+        }
+        .expect("stored types require a Format reflection attribute");
+        Self::from((PhantomData::<T>, format.key.as_str(), format.version))
     }
 }
 
-impl ReflectStored {
-    pub fn new<T: Component + Reflect>(key: &'static str, version: i32) -> Self {
+impl<T: Component + Reflect> From<(PhantomData<T>, &'static str, i32)> for ReflectStored {
+    fn from((_, key, version): (PhantomData<T>, &'static str, i32)) -> Self {
         assert!(!key.is_empty() && version > 0);
         Self {
             key,
             version,
-            insert: Self::insert::<T>,
+            insert: |entity, value| {
+                let component = value
+                    .take::<T>()
+                    .map_err(|_| "decoded component type mismatch".to_string())?;
+                entity.insert(component);
+                Ok(())
+            },
         }
-    }
-
-    fn insert<T: Component + Reflect>(
-        entity: &mut EntityWorldMut<'_>,
-        value: Box<dyn Reflect>,
-    ) -> Result<(), String> {
-        let component = value
-            .take::<T>()
-            .map_err(|_| "decoded component type mismatch".to_string())?;
-        entity.insert(component);
-        Ok(())
-    }
-
-    fn registration<'a>(
-        registry: &'a TypeRegistry,
-        key: &str,
-    ) -> Result<&'a TypeRegistration, String> {
-        let mut found = None;
-        for registration in registry.iter() {
-            let Some(metadata) = registration.data::<Self>() else {
-                continue;
-            };
-            if metadata.key != key {
-                continue;
-            }
-            if found.is_some() {
-                return Err(format!("ambiguous component key {key}"));
-            }
-            found = Some(registration);
-        }
-        found.ok_or_else(|| format!("unknown component {key}"))
-    }
-
-    fn capture(
-        registry: &TypeRegistry,
-        entity: &EntityRef<'_>,
-    ) -> Result<Vec<StoredComponent>, String> {
-        let mut components = Vec::new();
-        let mut keys = HashSet::new();
-        for registration in registry.iter() {
-            let Some(metadata) = registration.data::<Self>() else {
-                continue;
-            };
-            if !keys.insert(metadata.key) {
-                return Err(format!("ambiguous component key {}", metadata.key));
-            }
-            let component = registration
-                .data::<ReflectComponent>()
-                .ok_or_else(|| format!("missing component reflection for {}", metadata.key))?;
-            let Some(value) = component.reflect(*entity) else {
-                continue;
-            };
-            components.push(StoredComponent::try_from((metadata, registration, value))?);
-        }
-        Ok(components)
-    }
-
-    fn restore(
-        registry: &TypeRegistry,
-        entity: &mut EntityWorldMut<'_>,
-        components: Vec<StoredComponent>,
-    ) -> Result<(), String> {
-        let mut seen = HashSet::new();
-        for stored in components {
-            if !seen.insert(stored.key.clone()) {
-                return Err(format!("duplicate component {}", stored.key));
-            }
-            let registration = Self::registration(registry, &stored.key)?;
-            let metadata = registration
-                .data::<Self>()
-                .ok_or_else(|| format!("missing stored metadata for {}", stored.key))?;
-            if metadata.version != stored.version {
-                return Err(format!("unsupported version of {}", stored.key));
-            }
-            let deserializer = registration
-                .data::<ReflectDeserialize>()
-                .ok_or_else(|| format!("missing serde deserialization for {}", stored.key))?;
-            let value = deserializer
-                .deserialize(stored.value)
-                .map_err(|error| error.to_string())?;
-            registration
-                .data::<ReflectComponent>()
-                .ok_or_else(|| format!("missing component reflection for {}", stored.key))?;
-            (metadata.insert)(entity, value)?;
-        }
-        Ok(())
     }
 }
 
@@ -264,8 +190,24 @@ impl Command for RestoreGraph {
     type Out = Result<Vec<Entity>, String>;
 
     fn apply(self, world: &mut World) -> Self::Out {
-        self.graph.validate()?;
+        <()>::try_from(&self.graph)?;
         let registry = self.registry.read();
+        let mut stored_by_key = HashMap::<&str, Option<(&TypeRegistration, &ReflectStored)>>::new();
+        let mut rel_by_key = HashMap::<&str, Option<&ReflectRelationship>>::new();
+        for registration in registry.iter() {
+            if let Some(metadata) = registration.data::<ReflectStored>() {
+                stored_by_key
+                    .entry(metadata.key)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some((registration, metadata)));
+            }
+            if let Some(codec) = registration.data::<ReflectRelationship>() {
+                rel_by_key
+                    .entry(codec.key)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(codec));
+            }
+        }
         let mut identities = HashMap::new();
         let mut entities = Vec::new();
         for record in &self.graph.0 {
@@ -277,52 +219,52 @@ impl Command for RestoreGraph {
             if record.deleted {
                 entity.insert(Deleted);
             }
-            let id = entity.id();
-            identities.insert(record.id, id);
-            entities.push(id);
+            identities.insert(record.id, entity.id());
+            entities.push(entity.id());
         }
-        let mut result = Ok(());
-        for record in &self.graph.0 {
-            if let Err(error) = ReflectStored::restore(
-                &registry,
-                &mut world.entity_mut(identities[&record.id]),
-                record.components.clone(),
-            ) {
-                result = Err(error);
-                break;
-            }
-        }
-        if result.is_ok() {
-            'rels: for record in self.graph.0 {
-                for relationship in record.relationships {
-                    let codec = match ReflectRelationship::of(&registry, &relationship.key) {
-                        Ok(codec) => codec,
-                        Err(error) => {
-                            result = Err(error);
-                            break 'rels;
-                        }
-                    };
-                    if codec.version != relationship.version
-                        || codec.owned != relationship.owned
-                        || relationship.position != 0
-                    {
-                        result = Err(format!(
-                            "unsupported relationship schema {}",
-                            relationship.key
-                        ));
-                        break 'rels;
+        let result = (|| -> Result<(), String> {
+            for record in &self.graph.0 {
+                let mut entity = world.entity_mut(identities[&record.id]);
+                let mut seen = HashSet::new();
+                for stored in record.components.clone() {
+                    if !seen.insert(stored.key.clone()) {
+                        return Err(format!("duplicate component {}", stored.key));
                     }
-                    if let Err(error) = (codec.decode)(
-                        world,
-                        identities[&record.id],
-                        identities[&relationship.target],
-                    ) {
-                        result = Err(error);
-                        break 'rels;
+                    let (registration, metadata) = stored_by_key
+                        .get(stored.key.as_str())
+                        .ok_or_else(|| format!("unknown component {}", stored.key))?
+                        .ok_or_else(|| format!("ambiguous component key {}", stored.key))?;
+                    if metadata.version != stored.version {
+                        return Err(format!("unsupported version of {}", stored.key));
                     }
+                    let deserializer =
+                        registration.data::<ReflectDeserialize>().ok_or_else(|| {
+                            format!("missing serde deserialization for {}", stored.key)
+                        })?;
+                    let value = deserializer
+                        .deserialize(stored.value)
+                        .map_err(|error| error.to_string())?;
+                    registration.data::<ReflectComponent>().ok_or_else(|| {
+                        format!("missing component reflection for {}", stored.key)
+                    })?;
+                    (metadata.insert)(&mut entity, value)?;
                 }
             }
-        }
+            for record in self.graph.0 {
+                for rel in record.relationships {
+                    let codec = rel_by_key
+                        .get(rel.key.as_str())
+                        .ok_or_else(|| format!("unknown relationship {}", rel.key))?
+                        .ok_or_else(|| format!("ambiguous relationship key {}", rel.key))?;
+                    if codec.version != rel.version || codec.owned != rel.owned || rel.position != 0
+                    {
+                        return Err(format!("unsupported relationship schema {}", rel.key));
+                    }
+                    (codec.decode)(world, identities[&record.id], identities[&rel.target])?;
+                }
+            }
+            Ok(())
+        })();
         if let Err(error) = result {
             for entity in &entities {
                 if let Ok(entity) = world.get_entity_mut(*entity) {
@@ -377,7 +319,7 @@ fn detect(
 ) {
     for (entity, revision, persisted) in &changed {
         if revision.0 > persisted.0 {
-            commands.entity(entity).insert(Dirty::new());
+            commands.entity(entity).insert(Dirty::default());
         }
     }
 }
@@ -422,7 +364,24 @@ impl TryFrom<(&TypeRegistry, Uuid, &World, Entity)> for Record {
                 .cmp(&right.key)
                 .then(left.position.cmp(&right.position))
         });
-        let mut components = ReflectStored::capture(registry, &world.entity(entity))?;
+        let entity_ref = world.entity(entity);
+        let mut components = Vec::new();
+        let mut component_keys = HashSet::new();
+        for registration in registry.iter() {
+            let Some(metadata) = registration.data::<ReflectStored>() else {
+                continue;
+            };
+            if !component_keys.insert(metadata.key) {
+                return Err(format!("ambiguous component key {}", metadata.key));
+            }
+            let component = registration
+                .data::<ReflectComponent>()
+                .ok_or_else(|| format!("missing component reflection for {}", metadata.key))?;
+            let Some(value) = component.reflect(entity_ref) else {
+                continue;
+            };
+            components.push(StoredComponent::try_from((metadata, registration, value))?);
+        }
         components.sort_by(|left, right| left.key.cmp(&right.key));
         let record = Self {
             scope_id,
@@ -432,7 +391,7 @@ impl TryFrom<(&TypeRegistry, Uuid, &World, Entity)> for Record {
             components,
             relationships,
         };
-        if !record.is_valid() {
+        if !bool::from(&record) {
             return Err("invalid entity record".to_string());
         }
         Ok(record)

@@ -72,7 +72,7 @@ fn resolve_target(
                         .collect()
                 })
                 .unwrap_or_default();
-            let now = LastActivatedAt::now().0;
+            let now = LastActivatedAt(vmux_ecs::UnixMillis::now().0).0;
             let existing_bundle = (
                 PaneBundle::default(),
                 LastActivatedAt(now.saturating_sub(1)),
@@ -126,7 +126,7 @@ fn launch_stack(
             commands
                 .spawn((
                     StackBundle::default(),
-                    LastActivatedAt::now(),
+                    LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                     ChildOf(open.pane),
                 ))
                 .id()
@@ -144,7 +144,7 @@ fn launch_stack(
                 commands
                     .spawn((
                         StackBundle::default(),
-                        LastActivatedAt::now(),
+                        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                         ChildOf(open.pane),
                     ))
                     .id()

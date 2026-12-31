@@ -93,7 +93,7 @@ fn receive(
     let mut mailbox = inbox.0.0.lock().unwrap_or_else(|error| error.into_inner());
     if mem::take(&mut mailbox.reset) {
         for (window, _) in &windows {
-            writer.write(PointerInput::cancel(window));
+            writer.write(PointerInput::from(window));
         }
     }
     for input in mailbox.pending.drain(..) {
@@ -116,12 +116,12 @@ fn translate(
         let Ok((_, window, pointer)) = windows.get(event.window) else {
             continue;
         };
-        samples.push(PointerInput::sample(
+        samples.push(PointerInput::from((
             event.window,
             event.position * window.resolution.scale_factor(),
             pointer.buttons,
             true,
-        ));
+        )));
     }
     for event in buttons.read() {
         if inbox.0.uses_native(event.window) {
@@ -163,12 +163,12 @@ fn translate(
         if let Some(position) = window.physical_cursor_position()
             && pointer.position_px != Some(position)
         {
-            samples.push(PointerInput::sample(
+            samples.push(PointerInput::from((
                 entity,
                 position,
                 pointer.buttons,
                 true,
-            ));
+            )));
         }
     }
     for input in samples {
@@ -182,7 +182,7 @@ fn translate_focus(
 ) {
     for event in focus.read() {
         if !event.focused {
-            writer.write(PointerInput::cancel(event.window));
+            writer.write(PointerInput::from(event.window));
         }
     }
 }
@@ -205,7 +205,7 @@ fn apply(
         };
         let capture_owner = capture.claim.owner;
         if input.cancelled {
-            capture.claim.clear();
+            capture.claim = Default::default();
         }
         let transition = PointerTransition::from((*pointer, *input));
         *pointer = transition.state;
@@ -219,7 +219,7 @@ fn apply(
             .owner
             .is_some_and(|owner| !entities.contains(owner))
         {
-            capture.claim.clear();
+            capture.claim = Default::default();
         }
     }
 }

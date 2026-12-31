@@ -344,7 +344,7 @@ fn sync_active_view(
     if let Some(entity) = target.filter(|_| !target_active) {
         commands
             .entity(entity)
-            .insert(Selected::<SimulatorPlugin>::new());
+            .insert(Selected::<SimulatorPlugin>::default());
     }
 }
 

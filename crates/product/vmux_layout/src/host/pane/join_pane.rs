@@ -105,7 +105,7 @@ impl Command for InsertJoinedPane {
                 Transform::default(),
                 Visibility::default(),
                 split_node,
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(target_parent),
             ))
             .id();
@@ -210,14 +210,14 @@ fn apply(
             .commands
             .entity(target_tab)
             .remove::<Zoomed>()
-            .insert(LastActivatedAt::now());
+            .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         if sole_in_source {
             detacher.commands.entity(source_tab).despawn();
         }
         detacher
             .commands
             .entity(source_pane)
-            .insert(LastActivatedAt::now());
+            .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         let entity = focus
             .stack(source_pane)
             .or_else(|| detacher.first_stack(source_pane))

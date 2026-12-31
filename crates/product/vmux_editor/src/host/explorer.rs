@@ -157,7 +157,7 @@ fn on_file_deleted(
     }
     commands
         .entity(event.entity)
-        .insert(Dirty::<ExplorerState>::new());
+        .insert(Dirty::<ExplorerState>::default());
     commands.queue(EvictDeletedBuffers {
         owner: event.entity,
         path: event.path.clone(),
@@ -179,7 +179,7 @@ fn on_file_renamed(
     }
     commands
         .entity(event.entity)
-        .insert(Dirty::<ExplorerState>::new());
+        .insert(Dirty::<ExplorerState>::default());
     commands.queue(RelocateBuffers {
         owner: event.entity,
         old_path: event.old_path.clone(),

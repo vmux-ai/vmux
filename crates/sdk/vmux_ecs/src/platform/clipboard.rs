@@ -13,14 +13,17 @@ mod windows;
 #[derive(Clone, Copy)]
 pub(super) struct ClipboardQuery(pub(super) ());
 
+#[derive(Clone, Copy)]
 pub(super) struct ClipboardTextWrite(pub(super) bool);
 
 pub(super) struct ClipboardTextRead(pub(super) Option<String>);
 
+#[derive(Clone, Copy)]
 pub(super) struct ClipboardHtmlWrite(pub(super) bool);
 
 pub(super) struct ClipboardHtmlRead(pub(super) Option<String>);
 
+#[derive(Clone, Copy)]
 pub(super) struct ClipboardHasImage(pub(super) bool);
 
 pub(super) struct ClipboardImagePng(pub(super) Option<Vec<u8>>);

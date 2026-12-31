@@ -269,7 +269,7 @@ fn resolve_page_opens(
                 commands
                     .spawn((
                         StackBundle::default(),
-                        LastActivatedAt::now(),
+                        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                         ChildOf(pane),
                     ))
                     .id(),
@@ -286,7 +286,7 @@ fn resolve_page_opens(
                     commands
                         .spawn((
                             StackBundle::default(),
-                            LastActivatedAt::now(),
+                            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                             ChildOf(pane),
                         ))
                         .id()

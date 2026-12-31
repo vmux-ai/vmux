@@ -48,7 +48,7 @@ fn collect_queries(
         commands.spawn((
             PendingVaultStatus(request.request_id),
             OperationTarget::new(namespace),
-            vmux_ecs::GenerationOps(*generation).snapshot(),
+            AtGeneration::from(*generation),
         ));
     }
     replies
@@ -75,9 +75,7 @@ fn answer_queries(
             Err("Vault status owner replaced".to_string())
         } else {
             match registry.get(target.entity()) {
-                Ok((_, _, generation))
-                    if vmux_ecs::AtGenerationOps(*accepted).is_stale(*generation) =>
-                {
+                Ok((_, _, generation)) if accepted.value != generation.value => {
                     Err("Vault status owner replaced".to_string())
                 }
                 Ok((state, Some(status), _)) if state.loaded && !state.dirty => {

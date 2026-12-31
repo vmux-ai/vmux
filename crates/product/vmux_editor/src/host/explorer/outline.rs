@@ -198,7 +198,7 @@ mod tests {
                 .spawn((
                     FileView { path },
                     editor,
-                    Dirty::<OutlineRows>::new(),
+                    Dirty::<OutlineRows>::default(),
                     PageReady {},
                 ))
                 .id();
@@ -284,7 +284,7 @@ mod tests {
         fixture.app.world_mut().entity_mut(fixture.page).insert((
             FileView { path },
             editor,
-            Dirty::<OutlineRows>::new(),
+            Dirty::<OutlineRows>::default(),
         ));
         fixture.metadata(2);
         fixture.app.update();

@@ -121,7 +121,7 @@ fn sidebar_selection_advances_the_entire_restored_ancestry() {
         vmux_ecs::PrimitivesPlugin,
         SideSheetCommandPlugin,
     ));
-    let restored = LastActivatedAt(LastActivatedAt::now().0 + 5_000);
+    let restored = LastActivatedAt(LastActivatedAt(vmux_ecs::UnixMillis::now().0).0 + 5_000);
     let window = app.world_mut().spawn_empty().id();
     let root = app
         .world_mut()

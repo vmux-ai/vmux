@@ -32,12 +32,6 @@ pub struct SelectionSet(TypeId);
 #[vmux_ecs::phantom_default(clone, copy)]
 pub struct Selected<Scope: Send + Sync + 'static = ()>(PhantomData<fn() -> Scope>);
 
-impl<Scope: Send + Sync + 'static> Selected<Scope> {
-    pub const fn new() -> Self {
-        Self(PhantomData)
-    }
-}
-
 impl<Scope: Send + Sync + 'static> PartialEq for Selected<Scope> {
     fn eq(&self, _: &Self) -> bool {
         true
@@ -58,21 +52,23 @@ impl<Scope: Send + Sync + 'static> fmt::Debug for Selected<Scope> {
 
 #[derive(Message)]
 pub struct SelectRequest<Scope: Send + Sync + 'static = ()> {
-    target: Option<Entity>,
-    scope: Option<Entity>,
+    pub target: Option<Entity>,
+    pub scope: Option<Entity>,
     marker: PhantomData<fn() -> Scope>,
 }
 
-impl<Scope: Send + Sync + 'static> SelectRequest<Scope> {
-    pub const fn select(entity: Entity) -> Self {
+impl<Scope: Send + Sync + 'static> From<Entity> for SelectRequest<Scope> {
+    fn from(entity: Entity) -> Self {
         Self {
             target: Some(entity),
             scope: None,
             marker: PhantomData,
         }
     }
+}
 
-    pub const fn clear(scope: Option<Entity>) -> Self {
+impl<Scope: Send + Sync + 'static> From<Option<Entity>> for SelectRequest<Scope> {
+    fn from(scope: Option<Entity>) -> Self {
         Self {
             target: None,
             scope,
@@ -114,15 +110,6 @@ struct SelectionParent<Scope: Send + Sync + 'static> {
     marker: PhantomData<fn() -> Scope>,
 }
 
-impl<Scope: Send + Sync + 'static> SelectionParent<Scope> {
-    const fn of(parent: Option<Entity>) -> Self {
-        Self {
-            parent,
-            marker: PhantomData,
-        }
-    }
-}
-
 fn apply<Scope: Send + Sync + 'static>(
     mut requests: MessageReader<SelectRequest<Scope>>,
     existing: Query<()>,
@@ -161,8 +148,11 @@ fn apply<Scope: Send + Sync + 'static>(
     for (scope, winner) in desired {
         if let Some(entity) = winner {
             commands.entity(entity).try_insert((
-                Selected::<Scope>::new(),
-                SelectionParent::<Scope>::of(scope),
+                Selected::<Scope>::default(),
+                SelectionParent::<Scope> {
+                    parent: scope,
+                    marker: PhantomData,
+                },
             ));
         }
     }
@@ -178,7 +168,10 @@ fn enforce<Scope: Send + Sync + 'static>(
     let scope = parents.get(target).ok().map(ChildOf::parent);
     commands
         .entity(target)
-        .try_insert(SelectionParent::<Scope>::of(scope));
+        .try_insert(SelectionParent::<Scope> {
+            parent: scope,
+            marker: PhantomData,
+        });
     for (entity, parent) in &selected {
         if entity != target && parent.map(ChildOf::parent) == scope {
             commands
@@ -244,13 +237,13 @@ mod tests {
         let root_b = app.world_mut().spawn_empty().id();
 
         app.world_mut()
-            .write_message(SelectRequest::<TabScope>::select(a1));
+            .write_message(SelectRequest::<TabScope>::from(a1));
         app.world_mut()
-            .write_message(SelectRequest::<TabScope>::select(b1));
+            .write_message(SelectRequest::<TabScope>::from(b1));
         app.world_mut()
-            .write_message(SelectRequest::<TabScope>::select(root_a));
+            .write_message(SelectRequest::<TabScope>::from(root_a));
         app.world_mut()
-            .write_message(SelectRequest::<PaneScope>::select(a1));
+            .write_message(SelectRequest::<PaneScope>::from(a1));
         app.update();
 
         assert!(app.world().get::<Selected<TabScope>>(a1).is_some());
@@ -260,9 +253,9 @@ mod tests {
         assert!(app.world().get::<Selected<PaneScope>>(a1).is_some());
 
         app.world_mut()
-            .write_message(SelectRequest::<TabScope>::select(a2));
+            .write_message(SelectRequest::<TabScope>::from(a2));
         app.world_mut()
-            .write_message(SelectRequest::<TabScope>::select(root_b));
+            .write_message(SelectRequest::<TabScope>::from(root_b));
         app.update();
 
         assert!(app.world().get::<Selected<TabScope>>(a1).is_none());
@@ -273,9 +266,9 @@ mod tests {
         assert!(app.world().get::<Selected<PaneScope>>(a1).is_some());
 
         app.world_mut()
-            .write_message(SelectRequest::<TabScope>::clear(Some(parent_a)));
+            .write_message(SelectRequest::<TabScope>::from(Some(parent_a)));
         app.world_mut()
-            .write_message(SelectRequest::<TabScope>::clear(None));
+            .write_message(SelectRequest::<TabScope>::from(None));
         app.update();
 
         assert!(app.world().get::<Selected<TabScope>>(a2).is_none());
@@ -292,11 +285,11 @@ mod tests {
         let parent_b = app.world_mut().spawn_empty().id();
         let a1 = app
             .world_mut()
-            .spawn((ChildOf(parent_a), Selected::<TabScope>::new()))
+            .spawn((ChildOf(parent_a), Selected::<TabScope>::default()))
             .id();
         let b1 = app
             .world_mut()
-            .spawn((ChildOf(parent_b), Selected::<TabScope>::new()))
+            .spawn((ChildOf(parent_b), Selected::<TabScope>::default()))
             .id();
 
         assert!(app.world().get::<Selected<TabScope>>(a1).is_some());
@@ -309,18 +302,18 @@ mod tests {
         app.world_mut().entity_mut(b1).remove::<ChildOf>();
         assert!(app.world().get::<Selected<TabScope>>(b1).is_none());
 
-        let root = app.world_mut().spawn(Selected::<TabScope>::new()).id();
+        let root = app.world_mut().spawn(Selected::<TabScope>::default()).id();
         assert!(app.world().get::<Selected<TabScope>>(root).is_some());
         app.world_mut().entity_mut(root).insert(ChildOf(parent_a));
         assert!(app.world().get::<Selected<TabScope>>(root).is_none());
 
         app.world_mut()
             .entity_mut(a1)
-            .insert(Selected::<TabScope>::new());
+            .insert(Selected::<TabScope>::default());
         assert!(app.world().get::<Selected<TabScope>>(a1).is_some());
         app.world_mut().despawn(a1);
         app.world_mut()
-            .write_message(SelectRequest::<TabScope>::select(a1));
+            .write_message(SelectRequest::<TabScope>::from(a1));
         app.update();
         assert!(app.world().get_entity(a1).is_err());
     }

@@ -55,7 +55,7 @@ fn serve_frames(
                 stream_id: Some(frame.stream_id),
                 payload: Bytes::from_static(b"bye"),
             });
-            shutdown.write(ShutdownRequest::success());
+            shutdown.write(ShutdownRequest::default());
         } else {
             let mut body = b"ok:".to_vec();
             body.extend_from_slice(&frame.payload);

@@ -197,7 +197,7 @@ fn read(
     let incoming = match mem::replace(&mut receipt.result, Ok(Vec::new())) {
         Ok(entries) => entries,
         Err(error) => {
-            if let Ok(error) = OperationError::new(error) {
+            if let Ok(error) = OperationError::try_from(error) {
                 commands.entity(receipt.operation).insert(error.clone());
                 commands.entity(source).insert(error);
             }
@@ -352,7 +352,7 @@ fn archive(
     let archives = match mem::replace(&mut receipt.result, Ok(None)) {
         Ok(archives) => archives,
         Err(error) => {
-            if let Ok(error) = OperationError::new(error) {
+            if let Ok(error) = OperationError::try_from(error) {
                 commands.entity(receipt.operation).insert(error);
             }
             *state = OperationState::Failed;

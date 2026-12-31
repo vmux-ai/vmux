@@ -17,17 +17,18 @@ impl Command for ActivateSuccessor {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let successor = vmux_ecs::LastActivatedAtOps::latest(
-            self.stacks_in_pane
-                .iter()
-                .filter(|&&entity| entity != self.stack)
-                .filter_map(|&entity| {
-                    world
-                        .get::<Stack>(entity)
-                        .and_then(|_| world.get::<LastActivatedAt>(entity))
-                        .map(|ts| (entity, *ts))
-                }),
-        );
+        let successor = (self
+            .stacks_in_pane
+            .iter()
+            .filter(|&&entity| entity != self.stack)
+            .filter_map(|&entity| {
+                world
+                    .get::<Stack>(entity)
+                    .and_then(|_| world.get::<LastActivatedAt>(entity))
+                    .map(|ts| (entity, *ts))
+            }))
+        .max_by_key(|(_, activated_at)| activated_at.0)
+        .map(|(entity, _)| entity);
         let Some(successor) = successor else {
             return;
         };
@@ -55,7 +56,7 @@ impl Command for ActivateSuccessor {
                 }
             }
             if let Ok(mut target) = world.get_entity_mut(successor) {
-                target.insert(LastActivatedAt::now());
+                target.insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
             }
             if let Ok(target) = world.get_entity_mut(self.stack) {
                 target.despawn();
@@ -67,7 +68,7 @@ impl Command for ActivateSuccessor {
         }
         if let Ok(mut target) = world.get_entity_mut(successor) {
             target.insert((
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 Transition::from((visible, self.stack, pending.as_ref())),
             ));
         }
@@ -134,7 +135,7 @@ impl Command for ReplaceLeafStack {
         let replacement = world
             .spawn((
                 StackBundle::default(),
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 transition,
                 ChildOf(self.leaf),
             ))

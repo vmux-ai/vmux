@@ -84,7 +84,7 @@ fn repair_stack_parents(
             leaf = commands
                 .spawn((
                     PaneBundle::default(),
-                    LastActivatedAt::now(),
+                    LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                     ChildOf(split),
                 ))
                 .id();

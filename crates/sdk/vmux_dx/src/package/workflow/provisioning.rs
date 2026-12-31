@@ -130,7 +130,7 @@ fn provision_keychain(
                     },
                     CleanupPhase::Start,
                     Name::new("Signing keychain cleanup"),
-                    vmux_ecs::CreatedAt::now(),
+                    vmux_ecs::CreatedAt(vmux_ecs::UnixMillis::now().0),
                 ))
                 .id();
             commands.entity(entity).insert(GuardRef(guard));

@@ -53,7 +53,7 @@ fn initialize(env: Res<KnowledgeEnvConfig>, mut commands: Commands) {
             KnowledgeIndex::default(),
             LiveKnowledge,
             KnowledgeIndexGeneration(1),
-            Dirty::<KnowledgeIndex>::new(),
+            Dirty::<KnowledgeIndex>::default(),
             vault.clone(),
         ))
         .id();
@@ -89,7 +89,7 @@ fn drain_watch(
             generation.0 = generation.0.wrapping_add(1);
             commands
                 .entity(batch.watcher)
-                .insert(Dirty::<KnowledgeIndex>::new());
+                .insert(Dirty::<KnowledgeIndex>::default());
         }
     }
 }
@@ -149,7 +149,7 @@ fn finish(
         if task.generation != generation.0 {
             commands
                 .entity(task.owner)
-                .insert(Dirty::<KnowledgeIndex>::new());
+                .insert(Dirty::<KnowledgeIndex>::default());
             if let Some(wake) = wake.as_deref() {
                 wake.0.wake_by_ref();
             }

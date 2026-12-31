@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use bevy_ecs::system::SystemParam;
 use bevy_reflect::Reflect;
-use vmux_ecs::{ActivateRequest, Active, LastActivatedAt, LastActivatedAtOps, PageMetadata};
+use vmux_ecs::{ActivateRequest, Active, LastActivatedAt, PageMetadata};
 use vmux_flex::prelude::*;
 
 use super::pane::{LeafPane, Pane, PaneSplit, SiblingDirection};
@@ -209,11 +209,12 @@ impl ActiveTabParam<'_, '_> {
                 return None;
             }
             return self.active_tabs.iter().next().or_else(|| {
-                LastActivatedAtOps::latest(
-                    self.tabs
-                        .iter()
-                        .map(|(entity, activated_at)| (entity, *activated_at)),
-                )
+                (self
+                    .tabs
+                    .iter()
+                    .map(|(entity, activated_at)| (entity, *activated_at)))
+                .max_by_key(|(_, activated_at)| activated_at.0)
+                .map(|(entity, _)| entity)
             });
         };
         if let Some(active) = self.active_tabs.iter().find(|&tab| {
@@ -223,16 +224,17 @@ impl ActiveTabParam<'_, '_> {
         }) {
             return Some(active);
         }
-        LastActivatedAtOps::latest(
-            self.tabs
-                .iter()
-                .filter(|(tab, _)| {
-                    self.child_of
-                        .get(*tab)
-                        .is_ok_and(|parent| parent.parent() == active_space)
-                })
-                .map(|(entity, activated_at)| (entity, *activated_at)),
-        )
+        (self
+            .tabs
+            .iter()
+            .filter(|(tab, _)| {
+                self.child_of
+                    .get(*tab)
+                    .is_ok_and(|parent| parent.parent() == active_space)
+            })
+            .map(|(entity, activated_at)| (entity, *activated_at)))
+        .max_by_key(|(_, activated_at)| activated_at.0)
+        .map(|(entity, _)| entity)
     }
 }
 
@@ -291,12 +293,12 @@ impl LayoutFocus<'_, '_> {
             .copied()
             .find(|pane| self.pane_is_active(*pane, tab))
             .or_else(|| {
-                LastActivatedAtOps::latest(
-                    panes
-                        .iter()
-                        .filter_map(|&e| self.pane_activity.get(e).ok())
-                        .map(|(e, ts)| (e, *ts)),
-                )
+                (panes
+                    .iter()
+                    .filter_map(|&e| self.pane_activity.get(e).ok())
+                    .map(|(e, ts)| (e, *ts)))
+                .max_by_key(|(_, activated_at)| activated_at.0)
+                .map(|(entity, _)| entity)
             })
     }
 
@@ -306,12 +308,12 @@ impl LayoutFocus<'_, '_> {
             .iter()
             .find(|e| self.active_stacks.contains(*e))
             .or_else(|| {
-                LastActivatedAtOps::latest(
-                    children
-                        .iter()
-                        .filter_map(|e| self.stack_activity.get(e).ok())
-                        .map(|(e, ts)| (e, *ts)),
-                )
+                (children
+                    .iter()
+                    .filter_map(|e| self.stack_activity.get(e).ok())
+                    .map(|(e, ts)| (e, *ts)))
+                .max_by_key(|(_, activated_at)| activated_at.0)
+                .map(|(entity, _)| entity)
             })
     }
 

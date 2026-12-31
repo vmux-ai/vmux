@@ -254,7 +254,8 @@ fn reject(
                 continue;
             }
             *state = vmux_ecs::OperationState::Failed;
-            if let Ok(error) = vmux_ecs::OperationError::new(format!("{:?}", rejection.reason)) {
+            if let Ok(error) = vmux_ecs::OperationError::try_from(format!("{:?}", rejection.reason))
+            {
                 commands.entity(entity).insert(error);
             }
         }

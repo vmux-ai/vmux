@@ -11,7 +11,7 @@ use bevy_reflect::Reflect;
 #[cfg(host)]
 use vmux_contract::store::WorkspaceRestoreValidator;
 #[cfg(host)]
-use vmux_ecs::host_spawn::HostSpawnRoute;
+use vmux_ecs::host_spawn::{HostSpawnRoute, HostSpawnRouteKind};
 #[cfg(host)]
 use vmux_ecs::page::{PageManifestPlugin, PrewarmPage};
 #[cfg(host)]
@@ -167,8 +167,14 @@ fn spawn_store_validator(mut commands: Commands) {
 
 #[cfg(host)]
 fn register_route(mut commands: Commands) {
-    commands.spawn(HostSpawnRoute::subtree(vmux_api::VmuxRoute::SESSIONS_ROOT));
-    commands.spawn(HostSpawnRoute::page(crate::route::SETUP_URL));
+    commands.spawn(HostSpawnRoute {
+        kind: HostSpawnRouteKind::Subtree,
+        target: vmux_api::VmuxRoute::SESSIONS_ROOT,
+    });
+    commands.spawn(HostSpawnRoute {
+        kind: HostSpawnRouteKind::Page,
+        target: crate::route::SETUP_URL,
+    });
 }
 
 #[cfg(host)]

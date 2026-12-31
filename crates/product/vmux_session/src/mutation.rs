@@ -146,7 +146,7 @@ fn commit(
         commands.write_message(reject(Rejection::Stale, Some(expected), Some(current)));
         return;
     }
-    let Some(next) = current.next() else {
+    let Some(next) = current.0.checked_add(1).map(Revision) else {
         commands.write_message(reject(Rejection::RevisionExhausted, None, None));
         return;
     };

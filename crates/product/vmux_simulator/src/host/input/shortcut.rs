@@ -221,7 +221,8 @@ mod tests {
                 .add_message::<SimulatorClipboardRequest>()
                 .add_message::<SoftwareKeyboardRequest>()
                 .add_plugins(SimulatorNativeKeyPlugin);
-            app.world_mut().spawn(Selected::<SimulatorPlugin>::new());
+            app.world_mut()
+                .spawn(Selected::<SimulatorPlugin>::default());
             app.update();
             Self { app }
         }

@@ -110,8 +110,8 @@ fn bounded_message_channel_enforces_capacity_and_preserves_order_after_drain() {
     sender.send(TestMessage(1)).unwrap();
     sender.send(TestMessage(2)).unwrap();
     let error = sender.send(TestMessage(3)).unwrap_err();
-    assert_eq!(error.kind(), ChannelSendErrorKind::Full);
-    assert_eq!(error.into_inner(), TestMessage(3));
+    assert_eq!(error.kind, ChannelSendErrorKind::Full);
+    assert_eq!(error.value, TestMessage(3));
 
     app.update();
     assert_eq!(app.world().resource::<ReceivedMessages>().0, [1, 2]);
@@ -160,7 +160,7 @@ fn spawn_channel_spawns_resource_and_component_bundles_before_update() {
     resource_sender.send(SpawnedItem(1)).unwrap();
     resource_sender.send(SpawnedItem(2)).unwrap();
     assert_eq!(
-        resource_sender.send(SpawnedItem(99)).unwrap_err().kind(),
+        resource_sender.send(SpawnedItem(99)).unwrap_err().kind,
         ChannelSendErrorKind::Full
     );
     component_sender.send(SpawnedItem(3)).unwrap();
@@ -179,7 +179,7 @@ fn spawn_channel_spawns_resource_and_component_bundles_before_update() {
     app.world_mut().entity_mut(owner).despawn();
     assert!(component_sender.is_closed());
     assert_eq!(
-        component_sender.send(SpawnedItem(4)).unwrap_err().kind(),
+        component_sender.send(SpawnedItem(4)).unwrap_err().kind,
         ChannelSendErrorKind::Closed
     );
 }
@@ -251,7 +251,7 @@ fn despawning_entity_closes_channel_and_skips_remaining_queued_items() {
     assert_eq!(app.world().resource::<DeliveredItems>().0, [(entity, 1)]);
     assert!(app.world().get_entity(entity).is_err());
     assert!(tx.is_closed());
-    assert_eq!(tx.send(3).unwrap_err().kind(), ChannelSendErrorKind::Closed);
+    assert_eq!(tx.send(3).unwrap_err().kind, ChannelSendErrorKind::Closed);
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn closing_channel_with_self_referential_sender_payload_does_not_deadlock() {
         self_tx
             .send(SelfPayload { _sender: None })
             .unwrap_err()
-            .kind(),
+            .kind,
         ChannelSendErrorKind::Closed
     );
 }

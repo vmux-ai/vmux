@@ -52,8 +52,8 @@ pub use feedback::{
 };
 pub use frame::{FrameSchedulePlugin, FrameSet};
 pub use generation::{
-    AtGeneration, AtGenerationOps, Generation, GenerationOps, GenerationPlugin, GenerationSet,
-    GlobalSequence, SequenceCounter, Stale,
+    AtGeneration, Generation, GenerationPlugin, GenerationSet, GlobalSequence, SequenceCounter,
+    Stale,
 };
 pub use hydration::{
     FeatureHydrationPlugin, PageFirstOpened, PageHydration, PageHydrationCompleted,
@@ -75,8 +75,7 @@ pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
     OperationKind, OperationPlugin, OperationPolicy, OperationRetained, OperationRetry,
     OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState, OperationTarget,
-    OperationTargetRevision, OperationTargetRevisionOps, OperationTimeout,
-    OperationValidationError, TargetedOperations,
+    OperationTargetRevision, OperationTimeout, OperationValidationError, TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
 #[cfg(feature = "contracts")]
@@ -113,9 +112,8 @@ pub use shutdown::{
 };
 pub use status::{Busy, Failure, Loading, Progress, Ready, Retired, StatusPlugin};
 pub use timestamp::{
-    ActivateRequest, ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, ExpiresAtOps,
-    LastActivatedAt, LastActivatedAtOps, LastVisitedAt, TimestampPlugin, Touch, UnarchiveRequest,
-    UnixMillis, UpdatedAt,
+    ActivateRequest, ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, LastActivatedAt,
+    LastVisitedAt, TimestampPlugin, Touch, UnarchiveRequest, UnixMillis, UpdatedAt,
 };
 pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
 #[cfg(feature = "ui")]

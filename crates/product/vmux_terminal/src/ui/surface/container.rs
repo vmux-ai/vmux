@@ -193,7 +193,6 @@ pub fn Page() -> Element {
                         viewport: viewport(),
                         padding,
                         event: &e,
-                        total_rows: (terminal.total_rows)(),
                         loaded_first: (terminal.first_row)(),
                         loaded_len: terminal.rows.read().len() as u32,
                         following: &mut following,
@@ -244,7 +243,7 @@ fn TerminalSurfaceBody(
     let client_h = viewport().client.1;
     let content_h = total_rows() as f64 * ch;
     let bottom_pad = if ch > 0.0 && content_h + 2.0 * padding > client_h {
-        BottomPadding::aligned(client_h as f32, padding as f32, ch as f32).pixels() as f64
+        BottomPadding::from((client_h as f32, padding as f32, ch as f32)).0 as f64
     } else {
         0.0
     };

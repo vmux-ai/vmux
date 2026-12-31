@@ -68,12 +68,14 @@ impl UnixMillis {
 #[component(on_add = stamp_created)]
 pub struct CreatedAt(pub i64);
 
-impl CreatedAt {
-    pub fn now() -> Self {
-        Self(UnixMillis::now().0)
+impl From<UnixMillis> for CreatedAt {
+    fn from(value: UnixMillis) -> Self {
+        Self(value.0)
     }
+}
 
-    pub fn from_clock(clock: &Clock) -> Self {
+impl From<&Clock> for CreatedAt {
+    fn from(clock: &Clock) -> Self {
         Self(clock.unix_millis())
     }
 }
@@ -83,12 +85,14 @@ impl CreatedAt {
 #[type_path = "vmux_ecs"]
 pub struct UpdatedAt(pub i64);
 
-impl UpdatedAt {
-    pub fn now() -> Self {
-        Self(UnixMillis::now().0)
+impl From<UnixMillis> for UpdatedAt {
+    fn from(value: UnixMillis) -> Self {
+        Self(value.0)
     }
+}
 
-    pub fn from_clock(clock: &Clock) -> Self {
+impl From<&Clock> for UpdatedAt {
+    fn from(clock: &Clock) -> Self {
         Self(clock.unix_millis())
     }
 }
@@ -98,23 +102,15 @@ impl UpdatedAt {
 #[type_path = "vmux_history"]
 pub struct LastActivatedAt(pub i64);
 
-impl LastActivatedAt {
-    pub fn now() -> Self {
-        Self(UnixMillis::now().0)
-    }
-
-    pub fn from_clock(clock: &Clock) -> Self {
-        Self(clock.unix_millis())
+impl From<UnixMillis> for LastActivatedAt {
+    fn from(value: UnixMillis) -> Self {
+        Self(value.0)
     }
 }
 
-pub struct LastActivatedAtOps(pub LastActivatedAt);
-
-impl LastActivatedAtOps {
-    pub fn latest(entities: impl Iterator<Item = (Entity, LastActivatedAt)>) -> Option<Entity> {
-        entities
-            .max_by_key(|(_, activated_at)| activated_at.0)
-            .map(|(entity, _)| entity)
+impl From<&Clock> for LastActivatedAt {
+    fn from(clock: &Clock) -> Self {
+        Self(clock.unix_millis())
     }
 }
 
@@ -128,12 +124,14 @@ pub struct LastVisitedAt(pub i64);
 #[type_path = "vmux_ecs"]
 pub struct ArchivedAt(pub i64);
 
-impl ArchivedAt {
-    pub fn now() -> Self {
-        Self(UnixMillis::now().0)
+impl From<UnixMillis> for ArchivedAt {
+    fn from(value: UnixMillis) -> Self {
+        Self(value.0)
     }
+}
 
-    pub fn from_clock(clock: &Clock) -> Self {
+impl From<&Clock> for ArchivedAt {
+    fn from(clock: &Clock) -> Self {
         Self(clock.unix_millis())
     }
 }
@@ -144,26 +142,10 @@ impl ArchivedAt {
 #[type_path = "vmux_ecs"]
 pub struct ExpiresAt(pub i64);
 
-impl ExpiresAt {
-    pub fn after(clock: &Clock, duration: Duration) -> Self {
+impl From<(&Clock, Duration)> for ExpiresAt {
+    fn from((clock, duration): (&Clock, Duration)) -> Self {
         let delta = duration.as_millis().min(i64::MAX as u128) as i64;
         Self(clock.unix_millis().saturating_add(delta))
-    }
-}
-
-pub struct ExpiresAtOps(pub ExpiresAt);
-
-impl ExpiresAtOps {
-    pub fn is_expired(self, clock: &Clock) -> bool {
-        clock.unix_millis() >= self.0.0
-    }
-
-    fn remaining(self, clock: &Clock) -> Option<Duration> {
-        let diff = self.0.0.saturating_sub(clock.unix_millis());
-        if diff <= 0 {
-            return None;
-        }
-        Some(Duration::from_millis(diff as u64))
     }
 }
 
@@ -178,22 +160,6 @@ pub struct Touch {
     #[event_target]
     pub entity: Entity,
     pub propagate: bool,
-}
-
-impl Touch {
-    pub fn entity(entity: Entity) -> Self {
-        Self {
-            entity,
-            propagate: false,
-        }
-    }
-
-    pub fn with_ancestors(entity: Entity) -> Self {
-        Self {
-            entity,
-            propagate: true,
-        }
-    }
 }
 
 #[derive(EntityEvent, Clone, Copy, Debug)]
@@ -298,15 +264,16 @@ fn arm_expiry(
     let Ok(expires) = expires.get(entity) else {
         return;
     };
-    match ExpiresAtOps(*expires).remaining(&clock) {
-        Some(remaining) => {
-            commands
-                .entity(entity)
-                .try_insert(Deadline::<Expiry>::after(&clock, remaining));
-        }
-        None => {
-            commands.entity(entity).try_despawn();
-        }
+    let diff = expires.0.saturating_sub(clock.unix_millis());
+    if diff > 0 {
+        commands
+            .entity(entity)
+            .try_insert(Deadline::<Expiry>::after(
+                &clock,
+                Duration::from_millis(diff as u64),
+            ));
+    } else {
+        commands.entity(entity).try_despawn();
     }
 }
 
@@ -323,15 +290,16 @@ fn on_expiry(
     let Ok(expires) = expires.get(entity) else {
         return;
     };
-    match ExpiresAtOps(*expires).remaining(&clock) {
-        Some(remaining) => {
-            commands
-                .entity(entity)
-                .try_insert(Deadline::<Expiry>::after(&clock, remaining));
-        }
-        None => {
-            commands.entity(entity).try_despawn();
-        }
+    let diff = expires.0.saturating_sub(clock.unix_millis());
+    if diff > 0 {
+        commands
+            .entity(entity)
+            .try_insert(Deadline::<Expiry>::after(
+                &clock,
+                Duration::from_millis(diff as u64),
+            ));
+    } else {
+        commands.entity(entity).try_despawn();
     }
 }
 
@@ -349,8 +317,9 @@ fn sweep_expired(
     let Some(clock) = clock else {
         return;
     };
+    let now = clock.unix_millis();
     for (entity, expires) in &entities {
-        if ExpiresAtOps(*expires).is_expired(&clock) {
+        if now >= expires.0 {
             commands.entity(entity).try_despawn();
         }
     }
@@ -390,7 +359,10 @@ mod tests {
         let root = app.world_mut().spawn_empty().id();
         let child = app.world_mut().spawn(ChildOf(root)).id();
 
-        app.world_mut().trigger(Touch::entity(child));
+        app.world_mut().trigger(Touch {
+            entity: child,
+            propagate: false,
+        });
         app.update();
         assert_eq!(
             app.world().get::<UpdatedAt>(child),
@@ -399,7 +371,10 @@ mod tests {
         assert_eq!(app.world().get::<UpdatedAt>(root), None);
 
         clock.advance(Duration::from_secs(5));
-        app.world_mut().trigger(Touch::with_ancestors(child));
+        app.world_mut().trigger(Touch {
+            entity: child,
+            propagate: true,
+        });
         app.update();
         assert_eq!(
             app.world().get::<UpdatedAt>(child),
@@ -437,21 +412,21 @@ mod tests {
 
         let short = app
             .world_mut()
-            .spawn(ExpiresAt::after(&clock, Duration::from_secs(5)))
+            .spawn(ExpiresAt::from((&clock, Duration::from_secs(5))))
             .id();
         let extended = app
             .world_mut()
-            .spawn(ExpiresAt::after(&clock, Duration::from_secs(5)))
+            .spawn(ExpiresAt::from((&clock, Duration::from_secs(5))))
             .id();
         let cleared = app
             .world_mut()
-            .spawn(ExpiresAt::after(&clock, Duration::from_secs(5)))
+            .spawn(ExpiresAt::from((&clock, Duration::from_secs(5))))
             .id();
         app.update();
 
         app.world_mut()
             .entity_mut(extended)
-            .insert(ExpiresAt::after(&clock, Duration::from_secs(12)));
+            .insert(ExpiresAt::from((&clock, Duration::from_secs(12))));
         app.world_mut().entity_mut(cleared).remove::<ExpiresAt>();
         app.update();
 

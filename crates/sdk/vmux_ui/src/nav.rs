@@ -190,7 +190,7 @@ fn declare_tabs<R: Clone + Send + Sync + 'static>(
         };
         let tab_entity = if selected_hosts.insert(host) {
             commands
-                .spawn((ChildOf(host), tab, Selected::<NavTab>::new()))
+                .spawn((ChildOf(host), tab, Selected::<NavTab>::default()))
                 .id()
         } else {
             commands.spawn((ChildOf(host), tab)).id()
@@ -230,7 +230,9 @@ fn select_tab<R: Send + Sync + 'static>(
                 continue;
             }
             if entity == target && selected.is_none() {
-                commands.entity(entity).insert(Selected::<NavTab>::new());
+                commands
+                    .entity(entity)
+                    .insert(Selected::<NavTab>::default());
             } else if entity != target && selected.is_some() {
                 commands.entity(entity).remove::<Selected<NavTab>>();
             }

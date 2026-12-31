@@ -16,8 +16,8 @@ pub struct Toggle<T: Component + Default> {
     marker: PhantomData<fn() -> T>,
 }
 
-impl<T: Component + Default> Toggle<T> {
-    pub const fn new(entity: Entity) -> Self {
+impl<T: Component + Default> From<Entity> for Toggle<T> {
+    fn from(entity: Entity) -> Self {
         Self {
             entity,
             marker: PhantomData,

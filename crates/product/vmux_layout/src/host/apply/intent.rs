@@ -189,9 +189,7 @@ impl CurrentLayout<'_, '_> {
         scope: Option<Entity>,
         revision: OperationTargetRevision,
     ) -> Result<(HashSet<Entity>, HashMap<Entity, Entity>), String> {
-        if self.scope()? != scope
-            || !vmux_ecs::OperationTargetRevisionOps(revision).accepts(Some(self.revision(scope)))
-        {
+        if self.scope()? != scope || revision.0 != self.revision(scope) {
             return Err("update_layout: layout revision or scope changed".into());
         }
         let mut retained = HashSet::new();

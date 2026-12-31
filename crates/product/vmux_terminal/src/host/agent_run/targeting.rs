@@ -301,7 +301,7 @@ impl Command for ActivateRunCandidate {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let now = LastActivatedAt::now();
+        let now = LastActivatedAt(vmux_ecs::UnixMillis::now().0);
         let mut current = self.0.pane;
         let mut tab = None;
         for _ in 0..128 {

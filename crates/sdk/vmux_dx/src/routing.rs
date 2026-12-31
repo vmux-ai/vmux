@@ -57,7 +57,7 @@ impl<B: Bundle> Command for PushStep<B> {
         let mut step = world.spawn((
             Step,
             OperationState::Pending,
-            CreatedAt::now(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(self.owner),
             Attempt(1),
             self.bundle,
@@ -125,7 +125,7 @@ impl<T: Component + Clone> Command for PushRequest<T> {
         let mut step = world.spawn((
             Step,
             OperationState::Pending,
-            CreatedAt::now(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(self.owner),
             Attempt(1),
             Name::new(self.name),

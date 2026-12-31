@@ -268,7 +268,7 @@ fn focus(
         };
         if target != active {
             let floor = activated.get(active).map_or(0, |ts| ts.0).saturating_add(1);
-            let ts = LastActivatedAt(LastActivatedAt::now().0.max(floor));
+            let ts = LastActivatedAt(LastActivatedAt(vmux_ecs::UnixMillis::now().0).0.max(floor));
             commands.entity(target).insert(ts);
         }
     }
@@ -280,11 +280,12 @@ fn track_last_active(
     mut commands: Commands,
 ) {
     for (space, history) in &mut spaces {
-        let active = vmux_ecs::LastActivatedAtOps::latest(
-            tabs.iter()
-                .filter(|(_, parent, _)| parent.get() == space)
-                .map(|(entity, _, activated)| (entity, activated.copied().unwrap_or_default())),
-        );
+        let active = (tabs
+            .iter()
+            .filter(|(_, parent, _)| parent.get() == space)
+            .map(|(entity, _, activated)| (entity, activated.copied().unwrap_or_default())))
+        .max_by_key(|(_, activated_at)| activated_at.0)
+        .map(|(entity, _)| entity);
         let Some(active) = active else {
             continue;
         };

@@ -120,7 +120,7 @@ fn accept(
                         commands
                             .entity(entity)
                             .remove::<NoteSent>()
-                            .insert(vmux_ecs::Dirty::<OutlineRows>::new());
+                            .insert(vmux_ecs::Dirty::<OutlineRows>::default());
                     }
                     continue;
                 }
@@ -462,7 +462,7 @@ fn loaded(
             commands
                 .entity(view)
                 .remove::<NoteSent>()
-                .insert(vmux_ecs::Dirty::<OutlineRows>::new());
+                .insert(vmux_ecs::Dirty::<OutlineRows>::default());
         }
         commands.entity(op).despawn();
     }

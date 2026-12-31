@@ -411,7 +411,7 @@ impl
             RecordLookup::from((registrations, owner_root.0.as_path(), project.id.0.as_str()))
                 .0
                 .map_or(Revision(0), |record| Revision(record.revision));
-        let Some(next) = current.next() else {
+        let Some(next) = current.0.checked_add(1).map(Revision) else {
             return Err(Error::Conflict);
         };
         if project.root != owner_root.0 || current.0 != request.expected {

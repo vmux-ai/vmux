@@ -115,7 +115,7 @@ fn collect_removals(
                 && metadata.is_dir()
             {
                 commands.spawn((
-                    Selected::<StorageRuntimePlugin>::new(),
+                    Selected::<StorageRuntimePlugin>::default(),
                     Seed,
                     Root(entity),
                     Cwd(checkout.target.join(".vmux-seed")),

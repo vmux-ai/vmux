@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use bevy_ecs::message::Messages;
 use vmux_ecs::time::{Clock, DeadlineScheduler, Debounce, TimePlugin};
-use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath};
+use vmux_ecs::watch::{
+    FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath, WatchContentHash,
+};
 use vmux_i18n::Locale;
 use vmux_manifest::settings::{SettingsSection, SettingsSectionPlugin};
 use vmux_test::TempDir;
@@ -132,7 +134,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
         .spawn((
             SettingsFileLocation(config.clone()),
             FileWatch::non_recursive(dir.path()),
-            WatchTargetFile::new(&config),
+            WatchTargetFile::from(&config),
             LastSelfWriteHash::default(),
         ))
         .id();
@@ -159,8 +161,10 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
 
     let self_written = r#"(appearance: (mode: light))"#;
     fs::write(&config, self_written).unwrap();
-    app.world_mut()
-        .write_message(SuppressWatchPath::new(&config).with_content_bytes(self_written.as_bytes()));
+    app.world_mut().write_message(SuppressWatchPath {
+        content_hash: Some(WatchContentHash::from(self_written.as_bytes())),
+        ..SuppressWatchPath::from(&config)
+    });
     app.world_mut().write_message(FileWatchEvent::changed(
         vec![config.clone()],
         FileWatchEventKind::Modified,
@@ -204,7 +208,7 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
     app.world_mut().spawn((
         SettingsFileLocation(config.clone()),
         FileWatch::non_recursive(dir.path()),
-        WatchTargetFile::new(&config),
+        WatchTargetFile::from(&config),
         LastSelfWriteHash::default(),
     ));
 

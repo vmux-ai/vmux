@@ -249,7 +249,7 @@ fn submit<J, V>(
             },
             flight.clone(),
             Name::new("Standalone CLI native IO"),
-            CreatedAt::now(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
         ));
         commands.entity(entity).insert((
             Submitted,
@@ -416,7 +416,7 @@ fn finish(
                         Artifact(path),
                         Ready,
                         Completed,
-                        CreatedAt::now(),
+                        CreatedAt(vmux_ecs::UnixMillis::now().0),
                         ChildOf(scope.context),
                     ));
                 }

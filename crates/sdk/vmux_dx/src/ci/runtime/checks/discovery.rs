@@ -71,7 +71,7 @@ fn start(
         for (index, profile) in profiles.into_iter().enumerate() {
             commands.spawn((
                 Name::new("CI check"),
-                vmux_ecs::CreatedAt::now(),
+                vmux_ecs::CreatedAt(vmux_ecs::UnixMillis::now().0),
                 ChildOf(entity),
                 profile,
                 Evidence::default(),

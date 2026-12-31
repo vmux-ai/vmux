@@ -79,7 +79,7 @@ fn finish_start_chat(trigger: On<FinishStartChat>, mut commands: Commands) {
         .remove::<OperationRetained>()
         .insert(event.state.clone());
     if let Some(message) = event.error.clone()
-        && let Ok(op_error) = OperationError::new(message)
+        && let Ok(op_error) = OperationError::try_from(message)
     {
         entity_cmd.insert(op_error);
     }

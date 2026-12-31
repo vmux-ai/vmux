@@ -349,71 +349,82 @@ struct ClipboardFormat {
 }
 
 #[cfg(target_os = "windows")]
-impl ClipboardFormat {
-    fn registered(name: &str) -> Option<Self> {
+impl TryFrom<&str> for ClipboardFormat {
+    type Error = ();
+
+    fn try_from(name: &str) -> Result<Self, Self::Error> {
         let wide = WideText::from(name);
         let id = unsafe { RegisterClipboardFormatW(wide.0.as_ptr()) };
-        (id != 0).then_some(Self { id })
+        if id != 0 { Ok(Self { id }) } else { Err(()) }
     }
+}
 
-    fn open_clipboard(owner: *mut c_void) -> Option<ClipboardGuard> {
+#[cfg(target_os = "windows")]
+impl TryFrom<*mut c_void> for ClipboardGuard {
+    type Error = ();
+
+    fn try_from(owner: *mut c_void) -> Result<Self, Self::Error> {
         for attempt in 0..OPEN_CLIPBOARD_RETRIES {
             if unsafe { OpenClipboard(owner) } != 0 {
-                return Some(ClipboardGuard);
+                return Ok(Self);
             }
             if attempt + 1 < OPEN_CLIPBOARD_RETRIES {
                 thread::sleep(Duration::from_millis(OPEN_CLIPBOARD_RETRY_DELAY_MS));
             }
         }
         warn!("Win32 OpenClipboard failed after retries");
-        None
+        Err(())
     }
+}
 
-    fn is_available(self) -> bool {
-        unsafe { IsClipboardFormatAvailable(self.id) != 0 }
-    }
-
-    fn write_bytes(self, bytes: &[u8]) -> bool {
+#[cfg(target_os = "windows")]
+impl From<(ClipboardFormat, &[u8])> for ClipboardTextWrite {
+    fn from((format, bytes): (ClipboardFormat, &[u8])) -> Self {
         let Some(alloc) = allocate_global_bytes(bytes) else {
-            return false;
+            return Self(false);
         };
         let (_owner_window, owner) = create_owner_window();
-        let Some(_clipboard) = Self::open_clipboard(owner) else {
-            return false;
+        let Ok(_clipboard) = ClipboardGuard::try_from(owner) else {
+            return Self(false);
         };
         if unsafe { EmptyClipboard() } == 0 {
             warn!("Win32 EmptyClipboard failed");
-            return false;
+            return Self(false);
         }
-        let result = unsafe { SetClipboardData(self.id, alloc.handle) };
+        let result = unsafe { SetClipboardData(format.id, alloc.handle) };
         if result.is_null() {
             warn!("Win32 SetClipboardData failed");
-            return false;
+            return Self(false);
         }
         mem::forget(alloc);
-        true
+        Self(true)
     }
+}
 
-    fn read_bytes(self) -> Option<Vec<u8>> {
-        let _clipboard = Self::open_clipboard(ptr::null_mut())?;
-        let handle = unsafe { GetClipboardData(self.id) };
+#[cfg(target_os = "windows")]
+impl TryFrom<ClipboardFormat> for Vec<u8> {
+    type Error = ();
+
+    fn try_from(format: ClipboardFormat) -> Result<Self, Self::Error> {
+        let _clipboard = ClipboardGuard::try_from(ptr::null_mut())?;
+        let handle = unsafe { GetClipboardData(format.id) };
         if handle.is_null() {
-            return None;
+            return Err(());
         }
         let size = unsafe { GlobalSize(handle) };
         if size == 0 {
-            return None;
+            return Err(());
         }
         let locked_ptr = unsafe { GlobalLock(handle) };
         if locked_ptr.is_null() {
-            return None;
+            return Err(());
         }
         let lock = GlobalLockGuard {
             handle,
             ptr: locked_ptr,
         };
         let bytes = unsafe { slice::from_raw_parts(lock.ptr.cast::<u8>(), size) };
-        Some(bytes.to_vec())
+        Ok(bytes.to_vec())
     }
 }
 
@@ -422,15 +433,15 @@ impl From<&str> for ClipboardTextWrite {
     fn from(text: &str) -> Self {
         let wide = WideText::from(text);
         let bytes = WideBytes::from(&wide);
-        Self(ClipboardFormat { id: CF_UNICODETEXT }.write_bytes(&bytes.0))
+        Self::from((ClipboardFormat { id: CF_UNICODETEXT }, bytes.0.as_slice()))
     }
 }
 
 #[cfg(target_os = "windows")]
 impl From<ClipboardQuery> for ClipboardTextRead {
     fn from(_: ClipboardQuery) -> Self {
-        let text = ClipboardFormat { id: CF_UNICODETEXT }
-            .read_bytes()
+        let text = Vec::<u8>::try_from(ClipboardFormat { id: CF_UNICODETEXT })
+            .ok()
             .map(|bytes| {
                 let wide = WideText::from(bytes.as_slice());
                 String::from(&wide)
@@ -442,19 +453,20 @@ impl From<ClipboardQuery> for ClipboardTextRead {
 #[cfg(target_os = "windows")]
 impl From<&str> for ClipboardHtmlWrite {
     fn from(html: &str) -> Self {
-        let Some(format) = ClipboardFormat::registered("HTML Format") else {
+        let Ok(format) = ClipboardFormat::try_from("HTML Format") else {
             return Self(false);
         };
         let payload = CfHtml::from(html);
-        Self(format.write_bytes(&payload.0))
+        Self(ClipboardTextWrite::from((format, payload.0.as_slice())).0)
     }
 }
 
 #[cfg(target_os = "windows")]
 impl From<ClipboardQuery> for ClipboardHtmlRead {
     fn from(_: ClipboardQuery) -> Self {
-        let html = ClipboardFormat::registered("HTML Format")
-            .and_then(ClipboardFormat::read_bytes)
+        let html = ClipboardFormat::try_from("HTML Format")
+            .ok()
+            .and_then(|format| Vec::<u8>::try_from(format).ok())
             .and_then(|bytes| HtmlFragment::try_from(bytes.as_slice()).ok())
             .map(|fragment| fragment.0);
         Self(html)
@@ -464,15 +476,19 @@ impl From<ClipboardQuery> for ClipboardHtmlRead {
 #[cfg(target_os = "windows")]
 impl From<ClipboardQuery> for ClipboardHasImage {
     fn from(_: ClipboardQuery) -> Self {
-        Self(ClipboardFormat::registered("PNG").is_some_and(ClipboardFormat::is_available))
+        Self(
+            ClipboardFormat::try_from("PNG")
+                .is_ok_and(|format| unsafe { IsClipboardFormatAvailable(format.id) != 0 }),
+        )
     }
 }
 
 #[cfg(target_os = "windows")]
 impl From<ClipboardQuery> for ClipboardImagePng {
     fn from(_: ClipboardQuery) -> Self {
-        let bytes = ClipboardFormat::registered("PNG")
-            .and_then(ClipboardFormat::read_bytes)
+        let bytes = ClipboardFormat::try_from("PNG")
+            .ok()
+            .and_then(|format| Vec::<u8>::try_from(format).ok())
             .filter(|bytes| !bytes.is_empty());
         Self(bytes)
     }

@@ -184,11 +184,13 @@ fn close(
             let stack = commands
                 .spawn((
                     StackBundle::default(),
-                    LastActivatedAt::now(),
+                    LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                     ChildOf(active),
                 ))
                 .id();
-            commands.entity(active).insert(LastActivatedAt::now());
+            commands
+                .entity(active)
+                .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
             page_open_requests.write(PageOpenRequest {
                 target: PageOpenTarget::Stack(stack),
                 url: focused_space.resolved_startup_url(),

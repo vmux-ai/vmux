@@ -57,7 +57,7 @@ fn serve_routes(
                     HeaderValue::from_static("vmux"),
                 );
                 let _ = tx.send(response);
-                shutdown.write(ShutdownRequest::success());
+                shutdown.write(ShutdownRequest::default());
             }
             _ => {
                 let _ = tx.send(Response::from((StatusCode::NOT_FOUND, "not found")));

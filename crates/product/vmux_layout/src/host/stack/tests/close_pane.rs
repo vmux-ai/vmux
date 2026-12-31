@@ -71,19 +71,23 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
                 message: "stale".to_string(),
             },
             Active,
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(space),
         ))
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane, LastActivatedAt::now(), ChildOf(tab_e)))
+        .spawn((
+            Pane,
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ChildOf(tab_e),
+        ))
         .id();
     let original_stack = app
         .world_mut()
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(pane),
         ))
         .id();
@@ -281,7 +285,10 @@ fn closing_only_stack_in_split_pane_closes_pane() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let split = app
         .world_mut()
@@ -341,7 +348,10 @@ fn closing_stack_in_three_way_split_keeps_split_and_does_not_respawn_startup() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let split = app
         .world_mut()
@@ -431,7 +441,10 @@ fn collapsing_nested_split_on_last_stack_close_preserves_pane_size_flex_grow() {
 
     let tab = app
         .world_mut()
-        .spawn((Tab::default(), LastActivatedAt::now()))
+        .spawn((
+            Tab::default(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+        ))
         .id();
     let root = app
         .world_mut()

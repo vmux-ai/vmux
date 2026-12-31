@@ -357,7 +357,7 @@ fn submit<J, V>(
             },
             flight.clone(),
             Name::new("Native package IO"),
-            CreatedAt::now(),
+            CreatedAt(vmux_ecs::UnixMillis::now().0),
         ));
         commands.entity(entity).insert((
             Submitted,

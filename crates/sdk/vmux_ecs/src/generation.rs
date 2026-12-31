@@ -34,14 +34,14 @@ pub struct SequenceCounter<Tag: Send + Sync + 'static = ()> {
 
 impl<Tag: Send + Sync + 'static> Default for SequenceCounter<Tag> {
     fn default() -> Self {
-        Self::starting_at(0)
+        Self::from(0)
     }
 }
 
-impl<Tag: Send + Sync + 'static> SequenceCounter<Tag> {
-    pub const fn starting_at(start: u64) -> Self {
+impl<Tag: Send + Sync + 'static> From<u64> for SequenceCounter<Tag> {
+    fn from(next: u64) -> Self {
         Self {
-            next: start,
+            next,
             marker: PhantomData,
         }
     }
@@ -64,14 +64,14 @@ pub struct GlobalSequence<Tag: Send + Sync + 'static = ()> {
 
 impl<Tag: Send + Sync + 'static> Default for GlobalSequence<Tag> {
     fn default() -> Self {
-        Self::starting_at(0)
+        Self::from(0)
     }
 }
 
-impl<Tag: Send + Sync + 'static> GlobalSequence<Tag> {
-    pub const fn starting_at(start: u64) -> Self {
+impl<Tag: Send + Sync + 'static> From<u64> for GlobalSequence<Tag> {
+    fn from(next: u64) -> Self {
         Self {
-            next: start,
+            next,
             marker: PhantomData,
         }
     }
@@ -92,8 +92,8 @@ pub struct Generation<Tag: Send + Sync + 'static = ()> {
     marker: PhantomData<fn() -> Tag>,
 }
 
-impl<Tag: Send + Sync + 'static> Generation<Tag> {
-    pub const fn new(value: u64) -> Self {
+impl<Tag: Send + Sync + 'static> From<u64> for Generation<Tag> {
+    fn from(value: u64) -> Self {
         Self {
             value,
             marker: PhantomData,
@@ -101,21 +101,9 @@ impl<Tag: Send + Sync + 'static> Generation<Tag> {
     }
 }
 
-pub struct GenerationOps<Tag: Send + Sync + 'static = ()>(pub Generation<Tag>);
-
-impl<Tag: Send + Sync + 'static> GenerationOps<Tag> {
-    pub const fn value(self) -> u64 {
-        self.0.value
-    }
-
-    pub const fn snapshot(self) -> AtGeneration<Tag> {
-        AtGeneration::new(self.0.value)
-    }
-}
-
 impl<Tag: Send + Sync + 'static> Default for Generation<Tag> {
     fn default() -> Self {
-        Self::new(0)
+        Self::from(0)
     }
 }
 
@@ -169,8 +157,8 @@ pub struct AtGeneration<Tag: Send + Sync + 'static = ()> {
     marker: PhantomData<fn() -> Tag>,
 }
 
-impl<Tag: Send + Sync + 'static> AtGeneration<Tag> {
-    pub const fn new(value: u64) -> Self {
+impl<Tag: Send + Sync + 'static> From<u64> for AtGeneration<Tag> {
+    fn from(value: u64) -> Self {
         Self {
             value,
             marker: PhantomData,
@@ -178,19 +166,12 @@ impl<Tag: Send + Sync + 'static> AtGeneration<Tag> {
     }
 }
 
-pub struct AtGenerationOps<Tag: Send + Sync + 'static = ()>(pub AtGeneration<Tag>);
-
-impl<Tag: Send + Sync + 'static> AtGenerationOps<Tag> {
-    pub const fn value(self) -> u64 {
-        self.0.value
-    }
-
-    pub const fn matches(self, current: Generation<Tag>) -> bool {
-        self.0.value == current.value
-    }
-
-    pub const fn is_stale(self, current: Generation<Tag>) -> bool {
-        self.0.value != current.value
+impl<Tag: Send + Sync + 'static> From<Generation<Tag>> for AtGeneration<Tag> {
+    fn from(generation: Generation<Tag>) -> Self {
+        Self {
+            value: generation.value,
+            marker: PhantomData,
+        }
     }
 }
 
@@ -241,15 +222,9 @@ impl<Tag: Send + Sync + 'static> fmt::Debug for AtGeneration<Tag> {
 #[component(storage = "SparseSet")]
 pub struct Stale<Tag: Send + Sync + 'static = ()>(PhantomData<fn() -> Tag>);
 
-impl<Tag: Send + Sync + 'static> Stale<Tag> {
-    pub const fn new() -> Self {
-        Self(PhantomData)
-    }
-}
-
 impl<Tag: Send + Sync + 'static> Default for Stale<Tag> {
     fn default() -> Self {
-        Self::new()
+        Self(PhantomData)
     }
 }
 
@@ -314,21 +289,21 @@ fn guard<Tag: Send + Sync + 'static>(
         let mut stale = false;
         if let Some(target) = target
             && let Ok(current) = owners.get(target.entity())
-            && AtGenerationOps(*at).is_stale(*current)
+            && at.value != current.value
         {
             stale = true;
         }
         if !stale
             && let Some(parent) = parent
             && let Ok(current) = owners.get(parent.parent())
-            && AtGenerationOps(*at).is_stale(*current)
+            && at.value != current.value
         {
             stale = true;
         }
         if !stale {
             continue;
         }
-        commands.entity(entity).try_insert(Stale::<Tag>::new());
+        commands.entity(entity).try_insert(Stale::<Tag>::default());
         if is_operation
             && let Some(mut state) = state
             && matches!(*state, OperationState::Pending | OperationState::Running)
@@ -370,7 +345,7 @@ mod tests {
         );
         assert_eq!(counter.next, 2);
 
-        let mut custom = SequenceCounter::<DocumentTag>::starting_at(10);
+        let mut custom = SequenceCounter::<DocumentTag>::from(10);
         assert_eq!(
             {
                 let c = &mut custom;
@@ -390,7 +365,7 @@ mod tests {
             11
         );
 
-        let mut global = GlobalSequence::<DocumentTag>::starting_at(u64::MAX);
+        let mut global = GlobalSequence::<DocumentTag>::from(u64::MAX);
         let first = global.next;
         global.next = global.next.saturating_add(1);
         let second = global.next;
@@ -408,8 +383,8 @@ mod tests {
         let owner = app
             .world_mut()
             .spawn((
-                Generation::<DocumentTag>::new(1),
-                Generation::<OtherTag>::new(1),
+                Generation::<DocumentTag>::from(1),
+                Generation::<OtherTag>::from(1),
             ))
             .id();
         let child_op = app
@@ -417,7 +392,7 @@ mod tests {
             .spawn((
                 OperationBundle::named("doc.child").running(),
                 ChildOf(owner),
-                AtGeneration::<DocumentTag>::new(1),
+                AtGeneration::<DocumentTag>::from(1),
             ))
             .id();
         let targeted_op = app
@@ -425,7 +400,7 @@ mod tests {
             .spawn((
                 OperationBundle::named("doc.targeted"),
                 OperationTarget::new(owner),
-                AtGeneration::<DocumentTag>::new(1),
+                AtGeneration::<DocumentTag>::from(1),
             ))
             .id();
         let finished_op = app
@@ -434,14 +409,14 @@ mod tests {
                 Operation,
                 OperationState::Succeeded,
                 OperationTarget::new(owner),
-                AtGeneration::<DocumentTag>::new(1),
+                AtGeneration::<DocumentTag>::from(1),
             ))
             .id();
         let plain_work = app
             .world_mut()
             .spawn((
                 OperationTarget::new(owner),
-                AtGeneration::<DocumentTag>::new(1),
+                AtGeneration::<DocumentTag>::from(1),
             ))
             .id();
         let other_tag_op = app
@@ -449,7 +424,7 @@ mod tests {
             .spawn((
                 OperationBundle::named("other.op").running(),
                 ChildOf(owner),
-                AtGeneration::<OtherTag>::new(1),
+                AtGeneration::<OtherTag>::from(1),
             ))
             .id();
 
@@ -506,7 +481,7 @@ mod tests {
 
         let owner = app
             .world_mut()
-            .spawn(Generation::<DocumentTag>::new(5))
+            .spawn(Generation::<DocumentTag>::from(5))
             .id();
         app.update();
 
@@ -515,7 +490,7 @@ mod tests {
             .spawn((
                 OperationBundle::named("doc.late").running(),
                 OperationTarget::new(owner),
-                AtGeneration::<DocumentTag>::new(4),
+                AtGeneration::<DocumentTag>::from(4),
             ))
             .id();
 

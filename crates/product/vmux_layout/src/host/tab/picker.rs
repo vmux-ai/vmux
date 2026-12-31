@@ -92,12 +92,16 @@ fn jump_to_node(
         if let Some(space) = resolved_space
             && spaces.contains(space)
         {
-            commands.entity(space).insert(LastActivatedAt::now());
+            commands
+                .entity(space)
+                .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         }
         if let Some(tab) = request.tab
             && tabs.contains(tab)
         {
-            commands.entity(tab).insert(LastActivatedAt::now());
+            commands
+                .entity(tab)
+                .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         }
         let target_pane = request
             .pane
@@ -109,7 +113,9 @@ fn jump_to_node(
                     .and_then(|tab| focus.pane(tab))
             });
         if let Some(pane) = target_pane {
-            commands.entity(pane).insert(LastActivatedAt::now());
+            commands
+                .entity(pane)
+                .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
             let fallback = focus
                 .pane_children
                 .get(pane)

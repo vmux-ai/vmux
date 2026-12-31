@@ -12,26 +12,3 @@ pub enum HostSpawnRouteKind {
     Subtree,
     Scheme,
 }
-
-impl HostSpawnRoute {
-    pub const fn page(url: &'static str) -> Self {
-        Self {
-            kind: HostSpawnRouteKind::Page,
-            target: url,
-        }
-    }
-
-    pub const fn subtree(url: &'static str) -> Self {
-        Self {
-            kind: HostSpawnRouteKind::Subtree,
-            target: url,
-        }
-    }
-
-    pub const fn scheme(scheme: &'static str) -> Self {
-        Self {
-            kind: HostSpawnRouteKind::Scheme,
-            target: scheme,
-        }
-    }
-}

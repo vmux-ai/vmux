@@ -243,7 +243,7 @@ fn load_settings(world: &mut World) {
             info!("Watching {} for changes", path.display());
             world
                 .entity_mut(entity)
-                .insert((FileWatch::non_recursive(dir), WatchTargetFile::new(&path)));
+                .insert((FileWatch::non_recursive(dir), WatchTargetFile::from(&path)));
         }
     }
 }

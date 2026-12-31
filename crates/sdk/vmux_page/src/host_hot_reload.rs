@@ -93,7 +93,7 @@ fn attach_watchers(
         };
         commands.spawn((
             FileWatch::non_recursive(directory),
-            WatchTargetFile::new(path.as_ref()),
+            WatchTargetFile::from(path.as_ref()),
             ChildOf(entity),
         ));
         commands.entity(entity).try_insert(AttachedWatch);

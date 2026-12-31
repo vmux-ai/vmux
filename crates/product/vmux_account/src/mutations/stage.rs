@@ -278,7 +278,7 @@ fn select(
         }
         commands
             .entity(operation)
-            .insert(Selected::<StagePlugin>::new());
+            .insert(Selected::<StagePlugin>::default());
     }
 }
 

@@ -169,7 +169,10 @@ fn save(
     };
     match vmux_path::AtomicFile::write(&path, &bytes) {
         Ok(()) => {
-            commands.trigger(SuppressWatchPath::new(&path).with_author(entity));
+            commands.trigger(SuppressWatchPath {
+                author: Some(entity),
+                ..SuppressWatchPath::from(&path)
+            });
             let encoding_changed = edit.core.buffer.encoding != encoding;
             edit.core.buffer.encoding = encoding;
             let was_dirty = edit.core.revision.dirty;
@@ -197,7 +200,7 @@ fn save(
             }
             commands
                 .entity(entity)
-                .insert(Dirty::<LspChangeElapsed>::new())
+                .insert(Dirty::<LspChangeElapsed>::default())
                 .remove::<LintRan>();
         }
         Err(e) => {
@@ -263,7 +266,12 @@ fn scroll(
     }
     let visible = <&WrapView>::from((&mut edit, &*vp)).total_rows;
     let target = (vp.top_row as i64 + event.lines as i64).clamp(0, u32::MAX as i64) as u32;
-    let target = ScrollWindow::new(visible, target, vp.rows).top();
+    let target = <(u32, u32)>::from(ScrollWindow {
+        total_lines: visible,
+        top_line: target,
+        rows: vp.rows as u32,
+    })
+    .0;
     if let Some(scroll) = ViewportScrollDelta::from((&mut *vp, target)).0
         && browsers
             .as_deref()
@@ -347,7 +355,9 @@ fn toggle(trigger: On<FoldToggleRequest>, mut views: Query<Edit>, mut commands: 
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
-    commands.entity(entity).insert(Dirty::<FoldState>::new());
+    commands
+        .entity(entity)
+        .insert(Dirty::<FoldState>::default());
     commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
@@ -376,7 +386,9 @@ fn open(trigger: On<FoldOpenRequest>, mut views: Query<Edit>, mut commands: Comm
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
-    commands.entity(entity).insert(Dirty::<FoldState>::new());
+    commands
+        .entity(entity)
+        .insert(Dirty::<FoldState>::default());
     commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
@@ -405,7 +417,9 @@ fn close(trigger: On<FoldCloseRequest>, mut views: Query<Edit>, mut commands: Co
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
-    commands.entity(entity).insert(Dirty::<FoldState>::new());
+    commands
+        .entity(entity)
+        .insert(Dirty::<FoldState>::default());
     commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
@@ -438,7 +452,9 @@ fn toggle_recursive(
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
-    commands.entity(entity).insert(Dirty::<FoldState>::new());
+    commands
+        .entity(entity)
+        .insert(Dirty::<FoldState>::default());
     commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
@@ -467,7 +483,9 @@ fn fold_all(trigger: On<FoldAllRequest>, mut views: Query<Edit>, mut commands: C
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
-    commands.entity(entity).insert(Dirty::<FoldState>::new());
+    commands
+        .entity(entity)
+        .insert(Dirty::<FoldState>::default());
     commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
@@ -496,7 +514,9 @@ fn unfold_all(trigger: On<UnfoldAllRequest>, mut views: Query<Edit>, mut command
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
-    commands.entity(entity).insert(Dirty::<FoldState>::new());
+    commands
+        .entity(entity)
+        .insert(Dirty::<FoldState>::default());
     commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }

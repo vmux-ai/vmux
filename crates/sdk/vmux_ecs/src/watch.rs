@@ -66,9 +66,21 @@ pub struct WatchReset;
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct WatchTargetFile(pub PathBuf);
 
-impl WatchTargetFile {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(PathBuf::from(PathIdentity::resolve(path.into())))
+impl From<PathBuf> for WatchTargetFile {
+    fn from(path: PathBuf) -> Self {
+        Self(PathBuf::from(PathIdentity::resolve(path)))
+    }
+}
+
+impl From<&Path> for WatchTargetFile {
+    fn from(path: &Path) -> Self {
+        Self(PathBuf::from(PathIdentity::resolve(path)))
+    }
+}
+
+impl From<&PathBuf> for WatchTargetFile {
+    fn from(path: &PathBuf) -> Self {
+        Self::from(path.as_path())
     }
 }
 
@@ -123,43 +135,40 @@ pub struct SuppressWatchPath {
 
 impl SuppressWatchPath {
     pub const DEFAULT_TTL: Duration = Duration::from_secs(2);
+}
 
-    pub fn new(path: impl Into<PathBuf>) -> Self {
+impl Default for SuppressWatchPath {
+    fn default() -> Self {
         Self {
-            path: PathBuf::from(PathIdentity::resolve(path.into())),
+            path: PathBuf::new(),
             ttl: Self::DEFAULT_TTL,
             content_hash: None,
             author: None,
         }
     }
+}
 
-    pub fn resolved(path: PathBuf) -> Self {
+impl From<PathBuf> for SuppressWatchPath {
+    fn from(path: PathBuf) -> Self {
         Self {
-            path,
-            ttl: Self::DEFAULT_TTL,
-            content_hash: None,
-            author: None,
+            path: PathBuf::from(PathIdentity::resolve(path)),
+            ..Self::default()
         }
     }
+}
 
-    pub fn with_ttl(mut self, ttl: Duration) -> Self {
-        self.ttl = ttl;
-        self
+impl From<&Path> for SuppressWatchPath {
+    fn from(path: &Path) -> Self {
+        Self {
+            path: PathBuf::from(PathIdentity::resolve(path)),
+            ..Self::default()
+        }
     }
+}
 
-    pub fn with_content_hash(mut self, hash: WatchContentHash) -> Self {
-        self.content_hash = Some(hash);
-        self
-    }
-
-    pub fn with_content_bytes(mut self, bytes: &[u8]) -> Self {
-        self.content_hash = Some(WatchContentHash::from(bytes));
-        self
-    }
-
-    pub fn with_author(mut self, author: Entity) -> Self {
-        self.author = Some(author);
-        self
+impl From<&PathBuf> for SuppressWatchPath {
+    fn from(path: &PathBuf) -> Self {
+        Self::from(path.as_path())
     }
 }
 

@@ -46,7 +46,7 @@ fn acknowledge<R: Send + Sync + 'static>(
         return;
     };
     if event.mutates {
-        *revision = revision.saturating_next();
+        revision.0 = revision.0.saturating_add(1);
     }
     if let Err(value) = &event.result {
         error.message = value.clone();

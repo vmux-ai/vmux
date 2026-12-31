@@ -40,7 +40,7 @@ fn mark_dirty(
     for entity in &views.0 {
         commands
             .entity(*entity)
-            .insert(Dirty::<ExplorerTree>::new());
+            .insert(Dirty::<ExplorerTree>::default());
     }
 }
 

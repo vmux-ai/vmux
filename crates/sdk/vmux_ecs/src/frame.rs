@@ -42,7 +42,7 @@ impl Plugin for FrameSchedulePlugin {
             .configure_sets(
                 Update,
                 (
-                    crate::task::TaskSet::all(),
+                    crate::task::TaskSet::default(),
                     crate::task::AsyncIoTaskSet::all(),
                 )
                     .in_set(FrameSet::Io),
@@ -109,7 +109,10 @@ mod tests {
                 Update,
                 record("io_task").in_set(crate::task::AsyncIoTaskSet::all()),
             )
-            .add_systems(Update, record("task").in_set(crate::task::TaskSet::all()))
+            .add_systems(
+                Update,
+                record("task").in_set(crate::task::TaskSet::default()),
+            )
             .add_systems(Update, record("sync").in_set(FrameSet::Sync))
             .add_systems(Update, record("op_admit").in_set(OperationSet::Admit))
             .add_systems(Update, record("op_policy").in_set(OperationSet::Policy))

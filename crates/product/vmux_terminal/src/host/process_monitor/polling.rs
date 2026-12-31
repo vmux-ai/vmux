@@ -160,7 +160,7 @@ fn sample_process_usage(
     }
     commands
         .entity(runtime_entity)
-        .insert(Dirty::<ProcessMonitor>::new());
+        .insert(Dirty::<ProcessMonitor>::default());
 }
 
 #[derive(Component, Default)]

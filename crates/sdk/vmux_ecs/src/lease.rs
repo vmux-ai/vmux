@@ -35,59 +35,10 @@ pub enum LeaseMode {
     Shared,
 }
 
-impl LeaseMode {
-    fn select_grants(
-        has_exclusive: bool,
-        mut shared_count: usize,
-        waiters: &mut [(u64, Entity, Self)],
-    ) -> Vec<(Entity, Self)> {
-        if has_exclusive {
-            return Vec::new();
-        }
-        waiters.sort_unstable_by_key(|(order, entity, _)| (*order, *entity));
-        let mut grants = Vec::new();
-        for &(_, entity, mode) in waiters.iter() {
-            match mode {
-                Self::Exclusive => {
-                    if shared_count == 0 {
-                        grants.push((entity, Self::Exclusive));
-                    }
-                    break;
-                }
-                Self::Shared => {
-                    shared_count += 1;
-                    grants.push((entity, Self::Shared));
-                }
-            }
-        }
-        grants
-    }
-}
-
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct PendingLease<K: Send + Sync + 'static> {
     pub key: K,
     pub mode: LeaseMode,
-}
-
-impl<K: Send + Sync + 'static> PendingLease<K> {
-    pub const fn new(key: K, mode: LeaseMode) -> Self {
-        Self { key, mode }
-    }
-
-    pub const fn exclusive(key: K) -> Self {
-        Self {
-            key,
-            mode: LeaseMode::Exclusive,
-        }
-    }
-
-    pub const fn shared(key: K) -> Self {
-        Self {
-            key,
-            mode: LeaseMode::Shared,
-        }
-    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -117,15 +68,6 @@ struct LeaseTicket<K: Send + Sync + 'static> {
     marker: PhantomData<fn() -> K>,
 }
 
-impl<K: Send + Sync + 'static> LeaseTicket<K> {
-    const fn new(sequence: u64) -> Self {
-        Self {
-            sequence,
-            marker: PhantomData,
-        }
-    }
-}
-
 fn stamp<K: Send + Sync + 'static>(
     trigger: On<Insert<PendingLease<K>>>,
     mut clock: ResMut<LeaseClock<K>>,
@@ -135,7 +77,10 @@ fn stamp<K: Send + Sync + 'static>(
     clock.next = clock.next.saturating_add(1);
     commands
         .entity(trigger.event_target())
-        .try_insert(LeaseTicket::<K>::new(sequence));
+        .try_insert(LeaseTicket::<K> {
+            sequence,
+            marker: PhantomData,
+        });
 }
 
 fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
@@ -171,22 +116,42 @@ fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
             None => {
                 let sequence = clock.next;
                 clock.next = clock.next.saturating_add(1);
-                commands
-                    .entity(entity)
-                    .try_insert(LeaseTicket::<K>::new(sequence));
+                commands.entity(entity).try_insert(LeaseTicket::<K> {
+                    sequence,
+                    marker: PhantomData,
+                });
                 sequence
             }
         };
         queue.push((order, entity, request.mode));
     }
-    for (entity, mode) in LeaseMode::select_grants(has_exclusive, shared_count, &mut queue) {
+    if has_exclusive {
+        return;
+    }
+    queue.sort_unstable_by_key(|(order, entity, _)| (*order, *entity));
+    for (_, entity, mode) in queue {
+        let granted_mode = match mode {
+            LeaseMode::Exclusive => {
+                if shared_count != 0 {
+                    break;
+                }
+                LeaseMode::Exclusive
+            }
+            LeaseMode::Shared => {
+                shared_count += 1;
+                LeaseMode::Shared
+            }
+        };
         commands
             .entity(entity)
             .try_remove::<(PendingLease<K>, LeaseTicket<K>)>()
             .try_insert(LeaseGranted {
                 key: key.clone(),
-                mode,
+                mode: granted_mode,
             });
+        if granted_mode == LeaseMode::Exclusive {
+            break;
+        }
     }
 }
 
@@ -214,9 +179,10 @@ fn arbitrate<K: Clone + Eq + Hash + Send + Sync + 'static>(
             None => {
                 let sequence = clock.next;
                 clock.next = clock.next.saturating_add(1);
-                commands
-                    .entity(entity)
-                    .try_insert(LeaseTicket::<K>::new(sequence));
+                commands.entity(entity).try_insert(LeaseTicket::<K> {
+                    sequence,
+                    marker: PhantomData,
+                });
                 sequence
             }
         };
@@ -226,15 +192,34 @@ fn arbitrate<K: Clone + Eq + Hash + Send + Sync + 'static>(
             .push((order, entity, request.mode));
     }
     for (key, mut queue) in queues {
-        let (has_exclusive, shared_count) = active.get(key).copied().unwrap_or((false, 0));
-        for (entity, mode) in LeaseMode::select_grants(has_exclusive, shared_count, &mut queue) {
+        let (has_exclusive, mut shared_count) = active.get(key).copied().unwrap_or((false, 0));
+        if has_exclusive {
+            continue;
+        }
+        queue.sort_unstable_by_key(|(order, entity, _)| (*order, *entity));
+        for (_, entity, mode) in queue {
+            let granted_mode = match mode {
+                LeaseMode::Exclusive => {
+                    if shared_count != 0 {
+                        break;
+                    }
+                    LeaseMode::Exclusive
+                }
+                LeaseMode::Shared => {
+                    shared_count += 1;
+                    LeaseMode::Shared
+                }
+            };
             commands
                 .entity(entity)
                 .try_remove::<(PendingLease<K>, LeaseTicket<K>)>()
                 .try_insert(LeaseGranted {
                     key: key.clone(),
-                    mode,
+                    mode: granted_mode,
                 });
+            if granted_mode == LeaseMode::Exclusive {
+                break;
+            }
         }
     }
 }
@@ -253,19 +238,31 @@ mod tests {
 
         let reader_a = app
             .world_mut()
-            .spawn(PendingLease::shared(ResourceKey("doc")))
+            .spawn(PendingLease {
+                key: ResourceKey("doc"),
+                mode: LeaseMode::Shared,
+            })
             .id();
         let reader_b = app
             .world_mut()
-            .spawn(PendingLease::shared(ResourceKey("doc")))
+            .spawn(PendingLease {
+                key: ResourceKey("doc"),
+                mode: LeaseMode::Shared,
+            })
             .id();
         let writer = app
             .world_mut()
-            .spawn(PendingLease::exclusive(ResourceKey("doc")))
+            .spawn(PendingLease {
+                key: ResourceKey("doc"),
+                mode: LeaseMode::Exclusive,
+            })
             .id();
         let late_reader = app
             .world_mut()
-            .spawn(PendingLease::shared(ResourceKey("doc")))
+            .spawn(PendingLease {
+                key: ResourceKey("doc"),
+                mode: LeaseMode::Shared,
+            })
             .id();
 
         app.update();
@@ -342,19 +339,31 @@ mod tests {
 
         let alpha = app
             .world_mut()
-            .spawn(PendingLease::exclusive(ResourceKey("alpha")))
+            .spawn(PendingLease {
+                key: ResourceKey("alpha"),
+                mode: LeaseMode::Exclusive,
+            })
             .id();
         let beta = app
             .world_mut()
-            .spawn(PendingLease::exclusive(ResourceKey("beta")))
+            .spawn(PendingLease {
+                key: ResourceKey("beta"),
+                mode: LeaseMode::Exclusive,
+            })
             .id();
         let withdrawn = app
             .world_mut()
-            .spawn(PendingLease::exclusive(ResourceKey("alpha")))
+            .spawn(PendingLease {
+                key: ResourceKey("alpha"),
+                mode: LeaseMode::Exclusive,
+            })
             .id();
         let next_alpha = app
             .world_mut()
-            .spawn(PendingLease::exclusive(ResourceKey("alpha")))
+            .spawn(PendingLease {
+                key: ResourceKey("alpha"),
+                mode: LeaseMode::Exclusive,
+            })
             .id();
 
         app.update();

@@ -42,29 +42,6 @@ pub struct ReorderRequest {
     pub position: OrderPosition,
 }
 
-impl ReorderRequest {
-    pub const fn at_index(entity: Entity, index: u32) -> Self {
-        Self {
-            entity,
-            position: OrderPosition::Index(index),
-        }
-    }
-
-    pub const fn before(entity: Entity, target: Entity) -> Self {
-        Self {
-            entity,
-            position: OrderPosition::Before(target),
-        }
-    }
-
-    pub const fn after(entity: Entity, target: Entity) -> Self {
-        Self {
-            entity,
-            position: OrderPosition::After(target),
-        }
-    }
-}
-
 #[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reordered {
     #[event_target]
@@ -239,25 +216,37 @@ mod tests {
             .id();
         app.update();
 
-        app.world_mut().trigger(ReorderRequest::at_index(c, 0));
+        app.world_mut().trigger(ReorderRequest {
+            entity: c,
+            position: OrderPosition::Index(0),
+        });
         app.world_mut().flush();
         assert_eq!(app.world().get::<Order>(c), Some(&Order(0)));
         assert_eq!(app.world().get::<Order>(a), Some(&Order(1)));
         assert_eq!(app.world().get::<Order>(b), Some(&Order(2)));
 
-        app.world_mut().trigger(ReorderRequest::after(c, b));
+        app.world_mut().trigger(ReorderRequest {
+            entity: c,
+            position: OrderPosition::After(b),
+        });
         app.world_mut().flush();
         assert_eq!(app.world().get::<Order>(a), Some(&Order(0)));
         assert_eq!(app.world().get::<Order>(b), Some(&Order(1)));
         assert_eq!(app.world().get::<Order>(c), Some(&Order(2)));
 
-        app.world_mut().trigger(ReorderRequest::before(b, a));
+        app.world_mut().trigger(ReorderRequest {
+            entity: b,
+            position: OrderPosition::Before(a),
+        });
         app.world_mut().flush();
         assert_eq!(app.world().get::<Order>(b), Some(&Order(0)));
         assert_eq!(app.world().get::<Order>(a), Some(&Order(1)));
         assert_eq!(app.world().get::<Order>(c), Some(&Order(2)));
 
-        app.world_mut().trigger(ReorderRequest::before(a, foreign));
+        app.world_mut().trigger(ReorderRequest {
+            entity: a,
+            position: OrderPosition::Before(foreign),
+        });
         app.world_mut().flush();
         assert_eq!(app.world().get::<Order>(b), Some(&Order(0)));
         assert_eq!(app.world().get::<Order>(a), Some(&Order(1)));

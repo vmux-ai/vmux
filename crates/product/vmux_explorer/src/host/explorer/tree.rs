@@ -231,6 +231,6 @@ fn reveal_path(
         }
         commands
             .entity(event.entity)
-            .insert(Dirty::<ExplorerTree>::new());
+            .insert(Dirty::<ExplorerTree>::default());
     }
 }

@@ -41,7 +41,7 @@ impl TryFrom<&WriteRequest> for EncodedRecords {
             return Err(WriteFailure::Storage("invalid account write".into()));
         }
         for record in &request.records {
-            if !record.is_valid() {
+            if !bool::from(record) {
                 return Err(WriteFailure::Storage("invalid account record".into()));
             }
             let value = serde_json::to_string(record)

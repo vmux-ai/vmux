@@ -370,7 +370,7 @@ fn spawn(
                     active: replay_pending,
                 },
                 AcpSessionAgent(request.agent_id.clone()),
-                CreatedAt::now(),
+                CreatedAt(vmux_ecs::UnixMillis::now().0),
                 AsyncTaskHandle::from(task),
             ));
             session_ids.insert(request.sid.clone());

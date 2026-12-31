@@ -197,7 +197,7 @@ fn resume(
     if vmux_markdown::Parser::try_from(&request.path).is_ok() {
         commands
             .entity(request.entity)
-            .insert(Dirty::<OutlineRows>::new());
+            .insert(Dirty::<OutlineRows>::default());
     }
     commands.trigger(DocumentRenderRequest::from(request.entity));
 }

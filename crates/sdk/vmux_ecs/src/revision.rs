@@ -6,19 +6,6 @@ use bevy_reflect::Reflect;
 #[type_path = "vmux_session"]
 pub struct Revision(pub u64);
 
-impl Revision {
-    pub const fn next(self) -> Option<Self> {
-        match self.0.checked_add(1) {
-            Some(value) => Some(Self(value)),
-            None => None,
-        }
-    }
-
-    pub const fn saturating_next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[type_path = "vmux_session"]

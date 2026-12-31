@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::reflect::AppTypeRegistry;
 use vmux_contract::ProfileId;
-use vmux_ecs::record::Captured;
+use vmux_ecs::record::{Captured, StoredComponent};
 use vmux_ecs::{Loading, Revision, Uuid as Id};
 
 use super::{
@@ -85,32 +85,49 @@ fn propose(
                                 break;
                             }
                         }
-                        if let Err(error) = record.set(&registry, &SyncEnabled(false)) {
-                            failure = Some(error.to_string());
-                            break;
+                        match StoredComponent::try_from((&*registry, &SyncEnabled(false))) {
+                            Ok(encoded) => {
+                                if let Some(slot) =
+                                    record.components.iter_mut().find(|c| c.key == encoded.key)
+                                {
+                                    *slot = encoded;
+                                } else {
+                                    record.components.push(encoded);
+                                }
+                            }
+                            Err(error) => {
+                                failure = Some(error.to_string());
+                                break;
+                            }
                         }
                     }
                     continue;
                 }
                 record.revision = revision;
-                let result = if let Some(binding) = binding {
-                    record
-                        .set(&registry, binding)
+                let encoded = if let Some(binding) = binding {
+                    StoredComponent::try_from((&*registry, binding))
                         .map_err(|error| error.to_string())
                 } else if let Some(sync) = sync {
-                    record
-                        .set(&registry, sync)
-                        .map_err(|error| error.to_string())
+                    StoredComponent::try_from((&*registry, sync)).map_err(|error| error.to_string())
                 } else if let Some(name) = name {
-                    record
-                        .set(&registry, name)
-                        .map_err(|error| error.to_string())
+                    StoredComponent::try_from((&*registry, name)).map_err(|error| error.to_string())
                 } else {
                     Err("missing profile rename payload".into())
                 };
-                if let Err(error) = result {
-                    failure = Some(error);
-                    break;
+                match encoded {
+                    Ok(encoded) => {
+                        if let Some(slot) =
+                            record.components.iter_mut().find(|c| c.key == encoded.key)
+                        {
+                            *slot = encoded;
+                        } else {
+                            record.components.push(encoded);
+                        }
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
                 }
             }
             if let Some(error) = failure {

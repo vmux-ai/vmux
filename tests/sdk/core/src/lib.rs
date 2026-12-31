@@ -84,7 +84,7 @@ fn rename(
             });
             continue;
         };
-        let Some(next) = revision.next() else {
+        let Some(next) = revision.0.checked_add(1).map(Revision) else {
             commands.trigger(OperationCompleted {
                 entity: request.operation,
                 result: Err("document revision is exhausted".into()),

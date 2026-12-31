@@ -1,4 +1,5 @@
 use std::result::Result;
+use std::sync::atomic::Ordering;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -6,7 +7,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::Commands;
 use vmux_ecs::{
     Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskApply,
-    TaskOutcome, TaskPlugin, TaskSet, TaskToken, ToolOperationSet,
+    TaskOutcome, TaskPlugin, TaskSet, TaskState, TaskToken, ToolOperationSet,
 };
 
 use crate::state::{
@@ -186,7 +187,8 @@ fn cancel(
     for (entity, mut state, token, target) in &mut operations {
         let active = matches!(*state, OperationState::Pending | OperationState::Running);
         if active
-            && (token.is_some_and(|token| token.is_canceled())
+            && (token
+                .is_some_and(|token| token.state.load(Ordering::Acquire) == TaskState::CANCELED)
                 || target.is_some_and(|target| {
                     !stores.contains(vmux_ecs::EntityTargetOps(*target).entity())
                 }))
@@ -195,7 +197,12 @@ fn cancel(
         }
         if *state == OperationState::Canceled {
             if let Some(token) = token {
-                token.cancel();
+                let _ = token.state.compare_exchange(
+                    TaskState::ACTIVE,
+                    TaskState::CANCELED,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
             }
             commands.entity(entity).insert(OperationFinished).remove::<(
                 ToolStoreTarget,
@@ -204,7 +211,8 @@ fn cancel(
                 OperationSucceeded,
                 OperationFailed,
             )>();
-        } else if *state == OperationState::Pending && token.is_some_and(|token| token.is_active())
+        } else if *state == OperationState::Pending
+            && token.is_some_and(|token| token.state.load(Ordering::Acquire) == TaskState::ACTIVE)
         {
             *state = OperationState::Running;
         }
@@ -278,14 +286,14 @@ fn finish_operation<T: Component>(
             Ok(result) => result,
             Err(error) => Err(error.to_string()),
         };
-        commands.queue(TaskApply::for_result(
+        commands.queue(TaskApply::from((
             entity,
-            &completion,
+            &*completion,
             StoreCompletion {
                 entity,
                 result: Some(result),
             },
-        ));
+        )));
     }
 }
 

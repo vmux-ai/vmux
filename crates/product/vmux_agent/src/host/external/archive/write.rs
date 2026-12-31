@@ -410,7 +410,7 @@ fn finish(
                     commands
                         .entity(operation)
                         .insert(vmux_ecs::OperationState::Failed);
-                    if let Ok(error) = vmux_ecs::OperationError::new(error.message) {
+                    if let Ok(error) = vmux_ecs::OperationError::try_from(error.message) {
                         commands.entity(operation).insert(error);
                     }
                 }

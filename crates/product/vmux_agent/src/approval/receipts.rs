@@ -50,7 +50,7 @@ fn load(
         Err(error) => {
             file.loaded = false;
             file.read_failed = true;
-            let op_error = OperationError::new(error)
+            let op_error = OperationError::try_from(error)
                 .unwrap_or_else(|_| OperationError("approval read failed".to_string()));
             commands
                 .entity(receipt.operation)
@@ -357,7 +357,7 @@ fn saved(
             } else {
                 file.write_failed = true;
             }
-            let op_error = OperationError::new(error)
+            let op_error = OperationError::try_from(error)
                 .unwrap_or_else(|_| OperationError("approval write failed".to_string()));
             commands
                 .entity(receipt.operation)

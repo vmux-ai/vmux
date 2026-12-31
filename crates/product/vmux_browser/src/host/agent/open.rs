@@ -210,7 +210,7 @@ fn open(
                     let stack = commands
                         .spawn((
                             StackBundle::default(),
-                            LastActivatedAt::now(),
+                            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                             ChildOf(pane),
                         ))
                         .id();
@@ -284,7 +284,7 @@ fn from_page(
                     let stack = commands
                         .spawn((
                             StackBundle::default(),
-                            LastActivatedAt::now(),
+                            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                             ChildOf(pane),
                         ))
                         .id();

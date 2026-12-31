@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 use bevy_transform::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_ecs::LastActivatedAt;
+use vmux_ecs::{LastActivatedAt, UnixMillis};
 use vmux_flex::prelude::*;
 use vmux_manifest::command::CommandMessagePlugin;
 use vmux_store::Save;
@@ -195,9 +195,8 @@ fn rebuild(
                 node.min_height = Val::Px(0.0);
                 let split = (Pane, PaneSplit { direction }, PaneSize { flex_grow: 1.0 });
                 let visual = (Transform::default(), Visibility::default(), node);
-                commands
-                    .spawn((split, visual, LastActivatedAt::now(), ChildOf(parent)))
-                    .id()
+                let ts = LastActivatedAt(UnixMillis::now().0);
+                commands.spawn((split, visual, ts, ChildOf(parent))).id()
             };
         let root = spawn_split(&mut commands, tab, root_dir);
         for (sub_dir, members) in groups {

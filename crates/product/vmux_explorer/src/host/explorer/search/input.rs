@@ -58,7 +58,7 @@ fn draft(
     commands
         .entity(entity)
         .remove::<ExplorerSearchResults>()
-        .insert(Dirty::<ExplorerSearchQuery>::new());
+        .insert(Dirty::<ExplorerSearchQuery>::default());
 }
 
 fn begin(
@@ -89,7 +89,7 @@ fn begin(
     commands
         .entity(entity)
         .remove::<ExplorerSearchResults>()
-        .insert(Dirty::<ExplorerSearchQuery>::new());
+        .insert(Dirty::<ExplorerSearchQuery>::default());
     commands.trigger(ExplorerSearchRunRequest {
         entity,
         generation,
@@ -111,7 +111,7 @@ fn open(
         search.opened = format!("{}:{}:{}", request.path, request.line, request.col);
         commands
             .entity(entity)
-            .insert(Dirty::<ExplorerSearchQuery>::new());
+            .insert(Dirty::<ExplorerSearchQuery>::default());
     }
     let line = request.line.saturating_sub(1);
     commands.trigger(ExplorerNavigateRequest {
@@ -139,7 +139,7 @@ fn toggle_group(
     }
     commands
         .entity(entity)
-        .insert(Dirty::<ExplorerSearchQuery>::new());
+        .insert(Dirty::<ExplorerSearchQuery>::default());
 }
 
 fn collapse_all(
@@ -158,7 +158,7 @@ fn collapse_all(
     search.collapsed = collapsed;
     commands
         .entity(entity)
-        .insert(Dirty::<ExplorerSearchQuery>::new());
+        .insert(Dirty::<ExplorerSearchQuery>::default());
 }
 
 fn clear(
@@ -183,7 +183,7 @@ fn clear(
     commands
         .entity(entity)
         .remove::<ExplorerSearchResults>()
-        .insert(Dirty::<ExplorerSearchQuery>::new());
+        .insert(Dirty::<ExplorerSearchQuery>::default());
 }
 
 fn clear_opened_on_document_change(
@@ -205,6 +205,6 @@ fn clear_opened_on_document_change(
         search.opened.clear();
         commands
             .entity(entity)
-            .insert(Dirty::<ExplorerSearchQuery>::new());
+            .insert(Dirty::<ExplorerSearchQuery>::default());
     }
 }

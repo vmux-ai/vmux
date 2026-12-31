@@ -114,7 +114,10 @@ fn rename(
         if id.0 != request.space_id {
             continue;
         }
-        commands.trigger(RenameRequest::new(entity, request.name.clone()));
+        commands.trigger(RenameRequest {
+            entity,
+            name: request.name.clone(),
+        });
     }
 }
 
@@ -203,7 +206,7 @@ fn open_page(
     };
     let mut stack = commands.spawn((
         StackBundle::default(),
-        LastActivatedAt::now(),
+        LastActivatedAt(vmux_ecs::UnixMillis::now().0),
         ChildOf(pane),
     ));
     if trigger.event().payload.create {
@@ -321,13 +324,15 @@ fn rehome_deleted_mains(
         {
             commands
                 .entity(target.entity)
-                .insert((Active, LastActivatedAt::now()));
+                .insert((Active, LastActivatedAt(vmux_ecs::UnixMillis::now().0)));
             if let Some((tab, _, _)) = tabs
                 .iter()
                 .filter(|(_, _, parent)| parent.parent() == target.entity)
                 .max_by_key(|(_, timestamp, _)| timestamp.map_or(0, |ts| ts.0))
             {
-                commands.entity(tab).insert(LastActivatedAt::now());
+                commands
+                    .entity(tab)
+                    .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
             } else if let Some(affected_window) = hierarchy.get(affected_main) {
                 commands.trigger(SpawnSpaceStartupTab {
                     space_id: target.id.0.clone(),
@@ -346,7 +351,7 @@ fn rehome_deleted_mains(
                 Name::new(deleted.fallback.1.clone()),
                 Order(deleted.fallback.2),
                 Active,
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 SpaceBundle::default(),
                 ChildOf(affected_main),
             ))
@@ -413,7 +418,7 @@ fn attach(
                 Name::new(template.1),
                 Order(template.2),
                 Active,
-                LastActivatedAt::now(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
                 SpaceBundle::default(),
                 ChildOf(main),
             ))
@@ -435,13 +440,15 @@ fn attach(
     }
     commands
         .entity(local.entity)
-        .insert((Active, LastActivatedAt::now()));
+        .insert((Active, LastActivatedAt(vmux_ecs::UnixMillis::now().0)));
     if let Some((tab, _, _)) = tabs
         .iter()
         .filter(|(_, _, parent)| parent.parent() == local.entity)
         .max_by_key(|(_, timestamp, _)| timestamp.map_or(0, |ts| ts.0))
     {
-        commands.entity(tab).insert(LastActivatedAt::now());
+        commands
+            .entity(tab)
+            .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
     } else {
         commands.trigger(SpawnSpaceStartupTab {
             space_id: id.to_owned(),

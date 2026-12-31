@@ -37,65 +37,60 @@ fn bind(
     let Some(proxy) = proxy else {
         return;
     };
-    if let Some(waker) = WinitWake::optional_waker(Some((**proxy).clone())) {
-        commands.insert_resource(JobWake(waker));
-    }
+    commands.insert_resource(JobWake(Waker::from(WinitWake::from((**proxy).clone()))));
 }
 
 #[derive(Default)]
-struct WakeOnDrop(Option<EventLoopProxy<WinitUserEvent>>);
+pub struct WinitWake {
+    proxy: Option<EventLoopProxy<WinitUserEvent>>,
+    wake_on_drop: bool,
+}
 
-impl Drop for WakeOnDrop {
+impl Drop for WinitWake {
     fn drop(&mut self) {
-        if let Some(proxy) = &self.0 {
+        if self.wake_on_drop
+            && let Some(proxy) = &self.proxy
+        {
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
         }
     }
 }
 
-#[derive(Default)]
-pub struct WinitWake(WakeOnDrop);
-
-impl WinitWake {
-    pub fn waker(proxy: Option<&EventLoopProxyWrapper>) -> Waker {
-        Waker::from(Arc::new(Self::beside(proxy)))
+impl From<Option<&EventLoopProxyWrapper>> for WinitWake {
+    fn from(proxy: Option<&EventLoopProxyWrapper>) -> Self {
+        Self {
+            proxy: proxy.map(|proxy| (**proxy).clone()),
+            wake_on_drop: true,
+        }
     }
+}
 
-    pub fn optional_waker(proxy: Option<EventLoopProxy<WinitUserEvent>>) -> Option<Waker> {
-        proxy.map(|proxy| Arc::new(EventLoopWake(proxy)).into())
+impl From<EventLoopProxy<WinitUserEvent>> for WinitWake {
+    fn from(proxy: EventLoopProxy<WinitUserEvent>) -> Self {
+        Self {
+            proxy: Some(proxy),
+            wake_on_drop: false,
+        }
     }
+}
 
-    pub fn beside(proxy: Option<&EventLoopProxyWrapper>) -> Self {
-        Self(WakeOnDrop(proxy.map(|proxy| (**proxy).clone())))
-    }
-
-    pub fn now(&self) {
-        let Some(proxy) = &self.0.0 else {
-            return;
-        };
-        let _ = proxy.send_event(WinitUserEvent::WakeUp);
+impl From<WinitWake> for Waker {
+    fn from(wake: WinitWake) -> Self {
+        Self::from(Arc::new(wake))
     }
 }
 
 impl Wake for WinitWake {
     fn wake(self: Arc<Self>) {
-        self.now();
+        if let Some(proxy) = &self.proxy {
+            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+        }
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        self.now();
-    }
-}
-
-struct EventLoopWake(EventLoopProxy<WinitUserEvent>);
-
-impl Wake for EventLoopWake {
-    fn wake(self: Arc<Self>) {
-        let _ = self.0.send_event(WinitUserEvent::WakeUp);
-    }
-
-    fn wake_by_ref(self: &Arc<Self>) {
-        let _ = self.0.send_event(WinitUserEvent::WakeUp);
+        if let Some(proxy) = &self.proxy {
+            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+        }
     }
 }
 
@@ -115,14 +110,12 @@ mod tests {
     #[test]
     fn default_wake_without_proxy_is_safe() {
         let wake = WinitWake::default();
-        wake.now();
-        drop(wake);
-        let beside = WinitWake::beside(None);
-        beside.now();
-        drop(beside);
-        let waker = WinitWake::waker(None);
+        let waker = Waker::from(wake);
         waker.wake_by_ref();
         waker.wake();
-        assert!(WinitWake::optional_waker(None).is_none());
+        let beside = WinitWake::from(None::<&EventLoopProxyWrapper>);
+        let beside_waker = Waker::from(beside);
+        beside_waker.wake_by_ref();
+        beside_waker.wake();
     }
 }

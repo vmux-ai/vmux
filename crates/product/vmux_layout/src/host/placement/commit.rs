@@ -432,8 +432,12 @@ fn place(
         .remove::<Unplaced>();
     commands.queue(TouchPane(pane));
     if intent.focus {
-        commands.entity(stack).insert(LastActivatedAt::now());
-        commands.entity(pane).insert(LastActivatedAt::now());
+        commands
+            .entity(stack)
+            .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
+        commands
+            .entity(pane)
+            .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         let mut tab = None;
         let mut current = pane;
         for _ in 0..128 {
@@ -449,7 +453,9 @@ fn place(
             current = parent.parent();
         }
         if let Some(tab) = tab.or(validated.scope.tab) {
-            commands.entity(tab).insert(LastActivatedAt::now());
+            commands
+                .entity(tab)
+                .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         }
     }
     commands.entity(operation).remove::<Pending>();

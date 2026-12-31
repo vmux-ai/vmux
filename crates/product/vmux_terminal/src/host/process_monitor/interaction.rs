@@ -47,7 +47,7 @@ fn search(
     monitor.query = query;
     commands
         .entity(target)
-        .insert(Dirty::<ProcessMonitorView>::new());
+        .insert(Dirty::<ProcessMonitorView>::default());
 }
 
 fn navigate_to_process(
@@ -68,11 +68,13 @@ fn navigate_to_process(
         && let Ok(content_child_of) = terminals.get(entity)
     {
         let tab = content_child_of.get();
-        commands.entity(tab).insert(LastActivatedAt::now());
+        commands
+            .entity(tab)
+            .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         if let Ok(tab_child_of) = tab_parent.get(tab) {
             commands
                 .entity(tab_child_of.get())
-                .insert(LastActivatedAt::now());
+                .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
         }
         return;
     }
@@ -82,7 +84,7 @@ fn navigate_to_process(
     let tab = commands
         .spawn((
             StackBundle::default(),
-            LastActivatedAt::now(),
+            LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(pane),
         ))
         .id();
@@ -111,7 +113,7 @@ fn kill_process(
         if let Ok(entity) = runtime.single() {
             commands
                 .entity(entity)
-                .insert(Dirty::<ProcessMonitor>::new());
+                .insert(Dirty::<ProcessMonitor>::default());
         }
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
 
@@ -162,7 +164,7 @@ fn kill_all_processes(
         if let Ok(entity) = runtime.single() {
             commands
                 .entity(entity)
-                .insert(Dirty::<ProcessMonitor>::new());
+                .insert(Dirty::<ProcessMonitor>::default());
         }
         service_requests.write(ServiceRequest(ClientMessage::ListProcesses));
     }

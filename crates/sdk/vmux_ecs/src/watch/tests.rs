@@ -391,10 +391,10 @@ fn self_write_suppression_blocks_within_ttl_and_delivers_after_expiry() {
         .id();
     fixture.app.update();
 
-    fixture
-        .app
-        .world_mut()
-        .write_message(SuppressWatchPath::new(&file).with_ttl(Duration::from_secs(2)));
+    fixture.app.world_mut().write_message(SuppressWatchPath {
+        ttl: Duration::from_secs(2),
+        ..SuppressWatchPath::from(&file)
+    });
     fixture
         .app
         .world_mut()
@@ -444,15 +444,18 @@ fn content_hash_suppression_passes_external_edits_and_deletions_before_ttl() {
     let watcher = fixture
         .app
         .world_mut()
-        .spawn((FileWatch::non_recursive(&root), WatchTargetFile::new(&file)))
+        .spawn((
+            FileWatch::non_recursive(&root),
+            WatchTargetFile::from(&file),
+        ))
         .id();
     fixture.app.update();
 
-    fixture.app.world_mut().write_message(
-        SuppressWatchPath::new(&file)
-            .with_ttl(Duration::from_secs(5))
-            .with_content_bytes(b"{\"flag\":true}"),
-    );
+    fixture.app.world_mut().write_message(SuppressWatchPath {
+        ttl: Duration::from_secs(5),
+        content_hash: Some(WatchContentHash::from(b"{\"flag\":true}".as_slice())),
+        ..SuppressWatchPath::from(&file)
+    });
     fixture
         .app
         .world_mut()
@@ -481,11 +484,11 @@ fn content_hash_suppression_passes_external_edits_and_deletions_before_ttl() {
         [(file.clone(), FileWatchEventKind::Modified)]
     );
 
-    fixture.app.world_mut().write_message(
-        SuppressWatchPath::new(&file)
-            .with_ttl(Duration::from_secs(5))
-            .with_content_bytes(b"{\"flag\":false}"),
-    );
+    fixture.app.world_mut().write_message(SuppressWatchPath {
+        ttl: Duration::from_secs(5),
+        content_hash: Some(WatchContentHash::from(b"{\"flag\":false}".as_slice())),
+        ..SuppressWatchPath::from(&file)
+    });
     fixture.app.update();
     fs::remove_file(&file).unwrap();
     fixture
@@ -518,11 +521,11 @@ fn author_scoped_suppression_isolates_author_watcher_and_exposes_query() {
         .id();
     fixture.app.update();
 
-    fixture.app.world_mut().trigger(
-        SuppressWatchPath::new(&file)
-            .with_ttl(Duration::from_secs(2))
-            .with_author(author_watcher),
-    );
+    fixture.app.world_mut().trigger(SuppressWatchPath {
+        ttl: Duration::from_secs(2),
+        author: Some(author_watcher),
+        ..SuppressWatchPath::from(&file)
+    });
     fixture
         .app
         .world_mut()
@@ -653,10 +656,10 @@ fn atomic_save_renames_normalize_to_single_target_modification_without_temp_nois
         ]
     );
 
-    fixture
-        .app
-        .world_mut()
-        .write_message(SuppressWatchPath::new(&target).with_ttl(Duration::from_secs(2)));
+    fixture.app.world_mut().write_message(SuppressWatchPath {
+        ttl: Duration::from_secs(2),
+        ..SuppressWatchPath::from(&target)
+    });
     fixture
         .app
         .world_mut()
@@ -769,7 +772,7 @@ fn multi_watcher_isolation_keeps_directories_targets_and_coalesce_windows_separa
         .world_mut()
         .spawn((
             FileWatch::non_recursive(&dir_a),
-            WatchTargetFile::new(&file_a1),
+            WatchTargetFile::from(&file_a1),
             WatchCoalesce::new(Duration::from_millis(200)),
         ))
         .id();
@@ -778,7 +781,7 @@ fn multi_watcher_isolation_keeps_directories_targets_and_coalesce_windows_separa
         .world_mut()
         .spawn((
             FileWatch::non_recursive(&dir_a),
-            WatchTargetFile::new(&file_a2),
+            WatchTargetFile::from(&file_a2),
         ))
         .id();
     let watch_b = fixture

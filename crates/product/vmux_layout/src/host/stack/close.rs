@@ -8,7 +8,7 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::Commands;
 use vmux_ecs::page::CloseItemRequest;
-use vmux_ecs::{Active, LastActivatedAt, LastActivatedAtOps};
+use vmux_ecs::{Active, LastActivatedAt};
 use vmux_manifest::command::CommandMessagePlugin;
 
 use crate::hosted_page::StackSurface;
@@ -170,10 +170,12 @@ fn queue_closes(
     requests.sort_by_key(|request| {
         parents.get(request.stack).ok().is_some_and(|parent| {
             panes.children(parent.parent()).and_then(|children| {
-                LastActivatedAtOps::latest(children.iter().filter_map(|entity| {
+                (children.iter().filter_map(|entity| {
                     let (entity, ts, retiring) = stacks.get(entity).ok()?;
                     (!retiring).then_some((entity, *ts?))
                 }))
+                .max_by_key(|(_, activated_at)| activated_at.0)
+                .map(|(entity, _)| entity)
             }) == Some(request.stack)
         })
     });
@@ -250,10 +252,13 @@ fn apply_closes(
             && let pane = pane_parent.get()
             && let Some(children) = panes.children(pane)
         {
-            let was_active = LastActivatedAtOps::latest(children.iter().filter_map(|entity| {
+            let was_active = (children.iter().filter_map(|entity| {
                 let (entity, ts, retiring) = stacks.get(entity).ok()?;
                 (!retiring).then_some((entity, *ts?))
-            })) == Some(request.stack);
+            }))
+            .max_by_key(|(_, activated_at)| activated_at.0)
+            .map(|(entity, _)| entity)
+                == Some(request.stack);
             let mut canceled = false;
             if request.reason != CloseStackReason::ResetPane && was_active {
                 let mut current = request.stack;
@@ -282,7 +287,9 @@ fn apply_closes(
                     && !stacks.get(visible).is_ok_and(|(_, _, r)| r)
                     && cancelable
                 {
-                    commands.entity(visible).insert(LastActivatedAt::now());
+                    commands
+                        .entity(visible)
+                        .insert(LastActivatedAt(vmux_ecs::UnixMillis::now().0));
                     commands.entity(request.stack).try_despawn();
                     canceled = true;
                 }

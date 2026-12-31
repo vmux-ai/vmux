@@ -254,7 +254,7 @@ impl<'a>
                 dismiss = true;
             }
             if after && inside {
-                capture.claim.claim(layout, button);
+                capture.claim = (capture.claim, layout, button).into();
             }
             if inside
                 || capture.claim.owner == Some(layout)
@@ -274,7 +274,7 @@ impl<'a>
                 });
             }
             if !after {
-                capture.claim.release(button);
+                capture.claim = (capture.claim, button).into();
             }
         }
         Self {
@@ -358,7 +358,7 @@ fn forward(
             &mut *capture,
         )));
         if suppressed || event.cancelled {
-            capture.claim.clear();
+            capture.claim = Default::default();
         }
     }
 }
@@ -563,7 +563,7 @@ mod tests {
             for pressed in [true, false] {
                 let transition = PointerTransition::from((
                     *app.world().get::<PointerState>(window).unwrap(),
-                    PointerInput::sample(
+                    PointerInput::from((
                         window,
                         Vec2::new(400.0, 300.0),
                         PointerButtons {
@@ -571,7 +571,7 @@ mod tests {
                             ..Default::default()
                         },
                         false,
-                    ),
+                    )),
                 ));
                 *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
                 let event = transition.updated;
@@ -617,15 +617,12 @@ mod tests {
             .id();
         let layout = app.world_mut().spawn((LayoutCef, HostWindow(window))).id();
         app.update();
-        app.world_mut()
-            .get_mut::<PointerCapture>(window)
-            .unwrap()
-            .claim
-            .claim(layout, MouseButton::Left);
+        let mut capture = app.world_mut().get_mut::<PointerCapture>(window).unwrap();
+        capture.claim = (capture.claim, layout, MouseButton::Left).into();
         for position in [Vec2::new(400.0, 300.0), Vec2::new(600.0, 500.0)] {
             let transition = PointerTransition::from((
                 *app.world().get::<PointerState>(window).unwrap(),
-                PointerInput::sample(
+                PointerInput::from((
                     window,
                     position,
                     PointerButtons {
@@ -633,7 +630,7 @@ mod tests {
                         ..Default::default()
                     },
                     true,
-                ),
+                )),
             ));
             *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
             let event = transition.updated;
@@ -658,8 +655,7 @@ mod tests {
         app.world_mut()
             .get_mut::<PointerCapture>(window)
             .unwrap()
-            .claim
-            .clear();
+            .claim = Default::default();
         app.world_mut()
             .entity_mut(layout)
             .insert(LayoutOverlayActive::from((
@@ -668,12 +664,12 @@ mod tests {
             )));
         let transition = PointerTransition::from((
             *app.world().get::<PointerState>(window).unwrap(),
-            PointerInput::sample(
+            PointerInput::from((
                 window,
                 Vec2::new(600.0, 500.0),
                 PointerButtons::default(),
                 true,
-            ),
+            )),
         ));
         *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
         let event = transition.updated;
@@ -686,7 +682,7 @@ mod tests {
             *app.world().get::<PointerState>(window).unwrap(),
             PointerInput {
                 cancelled: true,
-                ..PointerInput::buttons(window, PointerButtons::default())
+                ..PointerInput::from((window, PointerButtons::default()))
             },
         ));
         *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
@@ -745,7 +741,7 @@ mod tests {
             ] {
                 let transition = PointerTransition::from((
                     *app.world().get::<PointerState>(window).unwrap(),
-                    PointerInput::sample(window, Vec2::new(400.0, 300.0), buttons, true),
+                    PointerInput::from((window, Vec2::new(400.0, 300.0), buttons, true)),
                 ));
                 *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
                 app.world_mut().write_message(transition.updated);
@@ -755,12 +751,12 @@ mod tests {
         }
         let transition = PointerTransition::from((
             *app.world().get::<PointerState>(window).unwrap(),
-            PointerInput::sample(
+            PointerInput::from((
                 window,
                 Vec2::new(400.0, 300.0),
                 PointerButtons::default(),
                 true,
-            ),
+            )),
         ));
         *app.world_mut().get_mut::<PointerState>(window).unwrap() = transition.state;
         app.world_mut().write_message(transition.updated);

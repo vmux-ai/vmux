@@ -202,7 +202,7 @@ fn select(
         if event.payload.selected {
             commands
                 .entity(entity)
-                .insert(Selected::<Membership>::new());
+                .insert(Selected::<Membership>::default());
         } else {
             commands.entity(entity).remove::<Selected<Membership>>();
         }

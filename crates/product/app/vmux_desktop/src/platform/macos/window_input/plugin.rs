@@ -136,7 +136,7 @@ fn cancel(
         }
         resize.active = false;
         clicks.0 = None;
-        capture.claim.clear();
+        capture.claim = Default::default();
         gesture.live_resize = false;
         drag.0 = None;
     }

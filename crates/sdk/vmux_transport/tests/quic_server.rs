@@ -80,7 +80,7 @@ fn echo_frames(
                 stream_id: Some(frame.stream_id),
                 payload: Bytes::from_static(b"bye"),
             });
-            shutdown.write(ShutdownRequest::success());
+            shutdown.write(ShutdownRequest::default());
         } else {
             let mut reply = b"echo:".to_vec();
             reply.extend_from_slice(&frame.payload);
@@ -94,7 +94,7 @@ fn echo_frames(
     for event in disconnected.read() {
         events.disconnected.push(event.peer);
         if events.shutdown_on_disconnect {
-            shutdown.write(ShutdownRequest::success());
+            shutdown.write(ShutdownRequest::default());
         }
     }
 }
@@ -285,7 +285,7 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
         );
         conn_c.1.close(0u32.into(), b"done");
         conn_c.0.wait_idle().await;
-        driver_handle.shutdown();
+        let _ = driver_handle.shutdown_tx.try_send(());
     });
 
     assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
@@ -345,7 +345,7 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
         c1.wait_idle().await;
         c2.wait_idle().await;
         c4.wait_idle().await;
-        driver_handle.shutdown();
+        let _ = driver_handle.shutdown_tx.try_send(());
     });
 
     assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
@@ -428,7 +428,7 @@ async fn shutdown_timeout_force_closes_stalled_peer() {
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.insert_resource(ShutdownTimeout::new(Duration::from_millis(80)))
+    app.insert_resource(ShutdownTimeout(Duration::from_millis(80)))
         .add_plugins((TimePlugin, ShutdownPlugin, QuicServerPlugin))
         .insert_resource(QuicRuntime::from(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
@@ -444,7 +444,7 @@ async fn shutdown_timeout_force_closes_stalled_peer() {
         let addr = addr_rx.await.unwrap();
         let client = test_client(&client_identity, addr);
         let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
-        driver_handle.shutdown();
+        let _ = driver_handle.shutdown_tx.try_send(());
         let closed = timeout(Duration::from_secs(2), conn.closed()).await;
         assert!(
             closed.is_ok(),
@@ -538,7 +538,7 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
         assert_eq!(reply.body, b"raw-ping");
         conn.close(0u32.into(), b"done");
         client.wait_idle().await;
-        driver_handle.shutdown();
+        let _ = driver_handle.shutdown_tx.try_send(());
     });
 
     assert_eq!(runner.run_async(&mut app).await, AppExit::Success);
@@ -642,7 +642,7 @@ async fn peer_send_frame_enforces_max_frame_bytes() {
 
     impl Drop for ShutdownOnDrop {
         fn drop(&mut self) {
-            self.0.shutdown();
+            let _ = self.0.shutdown_tx.try_send(());
         }
     }
 

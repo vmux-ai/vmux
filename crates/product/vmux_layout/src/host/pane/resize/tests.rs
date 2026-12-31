@@ -61,7 +61,7 @@ fn apply_test_pointer(
         };
         let capture_owner = capture.claim.owner;
         if input.cancelled {
-            capture.claim.clear();
+            capture.claim = Default::default();
         }
         let transition = PointerTransition::from((*pointer, *input));
         *pointer = transition.state;
@@ -75,7 +75,7 @@ fn apply_test_pointer(
             .owner
             .is_some_and(|owner| !entities.contains(owner))
         {
-            capture.claim.clear();
+            capture.claim = Default::default();
         }
     }
 }
@@ -142,7 +142,10 @@ impl ResizeFixture {
         app.world_mut().spawn(LayoutSettings::default());
         let tab = app
             .world_mut()
-            .spawn((Tab::default(), LastActivatedAt::now()))
+            .spawn((
+                Tab::default(),
+                LastActivatedAt(vmux_ecs::UnixMillis::now().0),
+            ))
             .id();
         let split = app
             .world_mut()
@@ -211,8 +214,8 @@ impl ResizeFixture {
             ..Default::default()
         };
         let input = match position {
-            Some(position) => PointerInput::sample(window, position, buttons, true),
-            None => PointerInput::buttons(window, buttons),
+            Some(position) => PointerInput::from((window, position, buttons, true)),
+            None => PointerInput::from((window, buttons)),
         };
         self.app.world_mut().write_message(input);
         self.app.update();
@@ -515,7 +518,7 @@ fn divider_capture_uses_the_press_before_motion_in_the_same_frame() {
                 PaneSplitDirection::Column => Vec2::new(250.0, end),
             };
             fixture.pointer(false, Some(start));
-            fixture.app.world_mut().write_message(PointerInput::sample(
+            fixture.app.world_mut().write_message(PointerInput::from((
                 fixture.window.unwrap(),
                 start,
                 PointerButtons {
@@ -523,7 +526,7 @@ fn divider_capture_uses_the_press_before_motion_in_the_same_frame() {
                     ..Default::default()
                 },
                 false,
-            ));
+            )));
             fixture.pointer(true, Some(end));
             assert_eq!(
                 fixture.app.world().get::<PaneDrag>(fixture.split).is_some(),
