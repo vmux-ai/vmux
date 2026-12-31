@@ -7,11 +7,13 @@ use vmux_ui::components::tag::{Tag, TagTone};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
-use crate::event::{ClearFlagOverrideUiEvent, SetFlagOverrideUiEvent, SettingsFlagsFilterUiEvent};
-use crate::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, SettingsFlagsUiState};
+use super::state::{
+    ClearFlagOverrideUiEvent, FlagRowSnapshot, FlagRowSource, FlagRowValue, SetFlagOverrideUiEvent,
+    SettingsFlagsFilterUiEvent, SettingsFlagsUiState,
+};
 
 #[component]
-pub(super) fn FlagsSection(index: usize, state: SettingsFlagsUiState) -> Element {
+pub fn FlagsSection(index: usize, state: SettingsFlagsUiState) -> Element {
     rsx! {
         section {
             id: "labs",

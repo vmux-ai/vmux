@@ -1,37 +1,42 @@
 use std::rc::Rc;
 
-use crate::event::SettingsFilterRequest;
-use crate::state::{
-    SettingsFlagsUiState, SettingsRenderField, SettingsRenderItem, SettingsSection, SettingsUiState,
-};
 use dioxus::prelude::*;
 use fields::RenderFields;
-use flags::FlagsSection;
 use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
-use vmux_api::page_location::PageLocationUiState;
+use vmux_api::json::JsonValue;
 use vmux_ui::components::collection_toolbar::CollectionToolbar;
 use vmux_ui::components::manager::{ManagerEmpty, ManagerSidebarItem, ManagerSkeleton};
 use vmux_ui::components::master_detail_shell::MasterDetailShell;
 use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::video_preview::DemoVideoPreview;
-use vmux_ui::hooks::{send, use_theme, use_ui_state, use_versioned_effect};
+use vmux_ui::hooks::{use_theme, use_versioned_effect};
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::{ScrollIntoView, SectionNavigation, use_section_navigation};
 use vmux_ui::transport::HostEffect;
 
+use crate::state::{SettingsRenderField, SettingsRenderItem, SettingsSection, SettingsUiState};
+
 mod controls;
 mod fields;
-mod flags;
 
 const SETTINGS_SCROLL_ID: &str = "settings-scroll-viewport";
 
-#[cfg(feature = "host")]
-#[vmux_page::page(
-    component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_api::page_location::PageLocationUiState, vmux_ui::theme::ThemeUiState, crate::state::SettingsUiState, crate::state::SettingsFlagsUiState]
-)]
-pub(crate) struct SettingsPage;
+#[derive(Clone, PartialEq)]
+pub struct ExtraSection {
+    pub id: String,
+    pub title: String,
+    pub icon: BuiltinIcon,
+    pub body: Element,
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct SettingsCallbacks {
+    pub on_set: EventHandler<(String, JsonValue)>,
+    pub on_edit: EventHandler<(String, String)>,
+    pub on_reset: EventHandler<String>,
+    pub on_check_updates: Option<EventHandler<()>>,
+}
 
 #[derive(Clone, PartialEq)]
 struct SettingsRenderCatalog {
@@ -40,31 +45,29 @@ struct SettingsRenderCatalog {
 }
 
 #[component]
-pub fn Page() -> Element {
+pub fn SettingsView(
+    state: SettingsUiState,
+    #[props(default)] fragment: String,
+    #[props(default)] extra_sections: Vec<ExtraSection>,
+    on_filter: EventHandler<String>,
+    on_set: EventHandler<(String, JsonValue)>,
+    on_edit: EventHandler<(String, String)>,
+    on_reset: EventHandler<String>,
+    #[props(default)] on_check_updates: Option<EventHandler<()>>,
+) -> Element {
     use_theme();
-    let state = use_ui_state::<SettingsUiState>().state;
-    let flags_signal = use_ui_state::<SettingsFlagsUiState>().state;
     let SettingsUiState {
         query,
         sections,
         fields,
         items,
-    } = state();
-    let flags_state = flags_signal();
-    let top_query = query.trim().to_ascii_lowercase();
-    let flags_title = translate("settings-flags-title");
-    let flags_matches_top_query = top_query.is_empty()
-        || flags_title.to_ascii_lowercase().contains(&top_query)
-        || flags_state.rows.iter().any(|row| {
-            row.key.to_ascii_lowercase().contains(&top_query)
-                || row.description.to_ascii_lowercase().contains(&top_query)
-                || row.owner.to_ascii_lowercase().contains(&top_query)
-        });
-    let show_flags =
-        (flags_state.total_count > 0 || !flags_state.rows.is_empty()) && flags_matches_top_query;
-    let (navigation, measure) = use_settings_section_navigation(state, flags_signal);
-    let active_section = navigation.active;
-
+    } = state;
+    let callbacks = SettingsCallbacks {
+        on_set,
+        on_edit,
+        on_reset,
+        on_check_updates,
+    };
     let catalog = SettingsRenderCatalog {
         fields: Rc::new(fields),
         items: Rc::new(items),
@@ -88,9 +91,16 @@ pub fn Page() -> Element {
             (section.id.clone(), section.title.clone(), icon)
         })
         .collect::<Vec<_>>();
-    if show_flags {
-        section_entries.push(("labs".to_string(), flags_title.clone(), BuiltinIcon::Puzzle));
+    for extra in &extra_sections {
+        section_entries.push((extra.id.clone(), extra.title.clone(), extra.icon));
     }
+    let current_ids: Vec<String> = section_entries
+        .iter()
+        .map(|(id, _, _)| id.clone())
+        .collect();
+    let (navigation, measure) = use_settings_section_navigation(current_ids, fragment);
+    let active_section = navigation.active;
+
     let current_section = section_entries
         .iter()
         .find(|(id, _, _)| *id == active_section())
@@ -119,7 +129,8 @@ pub fn Page() -> Element {
             ..Default::default()
         });
     }
-    let labs_index = sections.len();
+    let has_extra = !extra_sections.is_empty();
+    let base_index = sections.len();
     rsx! {
         div { class: "flex h-full min-h-0 flex-col bg-background text-foreground",
             PageBreadcrumbs {
@@ -137,9 +148,7 @@ pub fn Page() -> Element {
                     CollectionToolbar {
                         search_query: query.clone(),
                         search_placeholder: translate("command-search"),
-                        on_search_change: EventHandler::new(move |query| {
-                            let _ = send(&SettingsFilterRequest { query });
-                        }),
+                        on_search_change: on_filter,
                         visible_count: Some(section_entries.len()),
                         total_count: Some(section_entries.len()),
                         class: "border-b-0 bg-transparent".to_string(),
@@ -172,7 +181,7 @@ pub fn Page() -> Element {
                         onscroll: move |_| measure.call(()),
                         onresize: move |_| measure.call(()),
                         div { class: "mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-6 lg:px-10",
-                            if sections.is_empty() && !show_flags {
+                            if sections.is_empty() && !has_extra {
                                 if query.is_empty() {
                                     ManagerSkeleton {}
                                 } else {
@@ -194,12 +203,14 @@ pub fn Page() -> Element {
                                         index,
                                         section,
                                         catalog: catalog.clone(),
+                                        callbacks: callbacks.clone(),
                                     }
                                 }
-                                if show_flags {
-                                    FlagsSection {
-                                        index: labs_index,
-                                        state: flags_state,
+                                for (offset, extra) in extra_sections.into_iter().enumerate() {
+                                    div {
+                                        key: "{extra.id}",
+                                        "data-vmux-extra-section-index": "{base_index + offset}",
+                                        {extra.body}
                                     }
                                 }
                             }
@@ -212,7 +223,12 @@ pub fn Page() -> Element {
 }
 
 #[component]
-fn SectionView(index: usize, section: SettingsSection, catalog: SettingsRenderCatalog) -> Element {
+fn SectionView(
+    index: usize,
+    section: SettingsSection,
+    catalog: SettingsRenderCatalog,
+    callbacks: SettingsCallbacks,
+) -> Element {
     rsx! {
         section {
             id: "{section.id}",
@@ -234,27 +250,17 @@ fn SectionView(index: usize, section: SettingsSection, catalog: SettingsRenderCa
                 }
             }
             div { class: "rounded-xl border border-border/70 bg-card/65 px-4 py-1",
-                RenderFields { fields: section.fields, catalog }
+                RenderFields { fields: section.fields, catalog, callbacks }
             }
         }
     }
 }
 
 fn use_settings_section_navigation(
-    state: Signal<SettingsUiState>,
-    flags: Signal<SettingsFlagsUiState>,
+    current_ids: Vec<String>,
+    fragment: String,
 ) -> (SectionNavigation, Callback<()>) {
-    let section_ids = use_memo(move || {
-        let mut ids = Vec::new();
-        for section in &state.read().sections {
-            ids.push(section.id.clone());
-        }
-        let flags_state = flags.read();
-        if flags_state.total_count > 0 || !flags_state.rows.is_empty() {
-            ids.push("labs".to_string());
-        }
-        ids
-    });
+    let section_ids = use_memo(use_reactive!(|current_ids| current_ids));
     let navigation = use_section_navigation();
     let mut measuring = use_signal(|| false);
     let mut pending = use_signal(|| false);
@@ -283,14 +289,12 @@ fn use_settings_section_navigation(
             }
         });
     });
-    let location = use_ui_state::<PageLocationUiState>().state;
-    use_effect(move || {
-        let fragment = location.read().fragment.clone();
+    use_effect(use_reactive!(|fragment| {
         let ids = section_ids.read();
         if ids.contains(&fragment) {
             navigation.receive(&fragment, fragment.clone());
         }
-    });
+    }));
     use_versioned_effect(
         move || {
             let reveal = (navigation.reveal)();
@@ -314,20 +318,20 @@ fn use_settings_section_navigation(
     (navigation, measure)
 }
 
-#[cfg(all(test, feature = "host"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use dioxus::core::{Mutation, VirtualDom};
+    use dioxus::core::{Mutation, ScopeId, VirtualDom};
     use dioxus::html::{self, EventData, SerializedScrollData};
     use rkyv::rancor;
     use std::cell::{Cell, RefCell};
     use std::future::{self, Future};
     use std::pin;
     use std::task;
+    use vmux_api::BinEvent;
     use vmux_api::address::PageAddressPublish;
     use vmux_api::page_location::PageLocationRequest;
-    use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, HostMeasurement, PageHost};
+    use vmux_ui::transport::{HostBinding, HostEffect, HostMeasurement, PageHost};
 
     #[derive(Default)]
     struct SettingsHost {
@@ -335,13 +339,11 @@ mod tests {
         locations: RefCell<Vec<String>>,
         addresses: RefCell<Vec<PageAddress>>,
         scrolls: RefCell<Vec<String>>,
-        listeners: RefCell<Vec<(String, BytesListener)>>,
     }
 
     impl SettingsHost {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let send_host = Rc::clone(self);
-            let listen_host = Rc::clone(self);
             let measure_host = Rc::clone(self);
             let effect_host = Rc::clone(self);
             HostBinding::new(PageHost {
@@ -355,13 +357,6 @@ mod tests {
                             rkyv::from_bytes::<PageAddressPublish, rancor::Error>(bytes).unwrap();
                         send_host.addresses.borrow_mut().push(request.address);
                     }
-                    Ok(())
-                }),
-                listen: Box::new(move |id, listener| {
-                    listen_host
-                        .listeners
-                        .borrow_mut()
-                        .push((id.to_string(), listener));
                     Ok(())
                 }),
                 measure: Some(Box::new(move |query| match query {
@@ -378,22 +373,6 @@ mod tests {
                 ..PageHost::default()
             })
         }
-        fn publish(&self, state: SettingsUiState) {
-            let frame = UiStateFrame::<SettingsUiState, SettingsUiState>::Snapshot(state);
-            let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
-            self.receive(SettingsUiState::id(), &bytes);
-        }
-
-        fn receive(&self, id: &str, bytes: &[u8]) {
-            let mut found = false;
-            for (source, listener) in self.listeners.borrow_mut().iter_mut() {
-                if source == id {
-                    listener(bytes);
-                    found = true;
-                }
-            }
-            assert!(found, "the page must subscribe to {id}");
-        }
 
         fn settle(dom: &mut VirtualDom) {
             for _ in 0..8 {
@@ -404,12 +383,33 @@ mod tests {
         }
     }
 
+    #[component]
+    fn Harness() -> Element {
+        let state = use_context::<Signal<SettingsUiState>>();
+        let fragment = use_context::<Signal<String>>();
+        rsx! {
+            SettingsView {
+                state: state(),
+                fragment: fragment(),
+                on_filter: move |_| {},
+                on_set: move |_| {},
+                on_edit: move |_| {},
+                on_reset: move |_| {},
+            }
+        }
+    }
+
     #[test]
     fn scrolling_settings_updates_the_breadcrumb_and_location_without_replaying_scroll() {
         html::set_event_converter(Box::new(html::SerializedHtmlEventConverter));
         let host = Rc::new(SettingsHost::default());
-        let mut dom = VirtualDom::new(Page);
+        let mut dom = VirtualDom::new(Harness);
         dom.provide_root_context(host.binding());
+        let (mut state_sig, mut frag_sig) = dom.in_scope(ScopeId::ROOT, || {
+            let s = provide_context(Signal::new(SettingsUiState::default()));
+            let f = provide_context(Signal::new(String::new()));
+            (s, f)
+        });
         let scroll = dom
             .rebuild_to_vec()
             .edits
@@ -435,9 +435,7 @@ mod tests {
                 fields: Vec::new(),
             });
         }
-        let frame = UiStateFrame::<SettingsUiState, SettingsUiState>::Snapshot(state);
-        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
-        host.receive(SettingsUiState::id(), &bytes);
+        dom.in_scope(ScopeId::ROOT, || state_sig.set(state));
         SettingsHost::settle(&mut dom);
         host.locations.borrow_mut().clear();
         host.section.set(2);
@@ -457,13 +455,7 @@ mod tests {
             host.addresses.borrow().last().unwrap().fixed[0].entry.label,
             "Spaces"
         );
-        let frame = UiStateFrame::<PageLocationUiState, PageLocationUiState>::Snapshot(
-            PageLocationUiState {
-                fragment: "spaces".to_string(),
-            },
-        );
-        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
-        host.receive(PageLocationUiState::id(), &bytes);
+        dom.in_scope(ScopeId::ROOT, || frag_sig.set("spaces".to_string()));
         SettingsHost::settle(&mut dom);
         assert!(host.scrolls.borrow().is_empty());
     }
@@ -471,8 +463,13 @@ mod tests {
     #[test]
     fn unmatched_settings_search_keeps_the_input_and_recovers_when_cleared() {
         let host = Rc::new(SettingsHost::default());
-        let mut dom = VirtualDom::new(Page);
+        let mut dom = VirtualDom::new(Harness);
         dom.provide_root_context(host.binding());
+        let mut state_sig = dom.in_scope(ScopeId::ROOT, || {
+            let s = provide_context(Signal::new(SettingsUiState::default()));
+            provide_context(Signal::new(String::new()));
+            s
+        });
         dom.rebuild_to_vec();
         SettingsHost::settle(&mut dom);
         let mut populated = SettingsUiState::default();
@@ -494,7 +491,7 @@ mod tests {
             (populated, "General".to_string()),
         ] {
             let query = state.query.clone();
-            host.publish(state);
+            dom.in_scope(ScopeId::ROOT, || state_sig.set(state));
             SettingsHost::settle(&mut dom);
             let html = dioxus_ssr::render(&dom);
             assert!(html.contains("data-vmux-master-detail"));

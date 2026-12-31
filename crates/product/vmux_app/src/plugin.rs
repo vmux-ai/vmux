@@ -53,6 +53,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_account::AccountPlugin::default())
             .add(vmux_command::CommandPlugin { command_bar: true })
             .add(vmux_setting::SettingPlugin)
+            .add(crate::setting_page::SettingPagePlugin)
             .add(vmux_session::SessionPlugin)
             .add(vmux_layout::LayoutPlugin::default())
             .add(ManifestPlugin::new(Feature::MANIFEST))

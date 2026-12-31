@@ -15,8 +15,8 @@ use vmux_ecs::{
 };
 use vmux_layout::event::TabCreateRequest;
 use vmux_manifest::settings::SettingsSection;
-use vmux_setting::event::SettingsRequest;
-use vmux_setting::{SettingPlugin, SettingsDocument};
+use vmux_setting::SettingsDocument;
+use vmux_setting::event::ApplyValueRequest;
 use vmux_shortcut::PendingPrefix;
 use vmux_space::StartupDir;
 use vmux_terminal::{SavedTerminalProcess, TerminalTheme};
@@ -567,7 +567,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
             Name::new("TUI settings"),
             Settings,
             PageMetadata {
-                url: SettingPlugin::url().to_string(),
+                url: "vmux://settings/".to_string(),
                 ..Default::default()
             },
         ))
@@ -584,12 +584,10 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
     assert!(ui.sections.iter().any(|section| section.id == "appearance"));
     assert!(ui.sections.iter().any(|section| section.id == "terminal"));
     assert!(ui.sections.iter().any(|section| section.id == "shortcuts"));
-    app.world_mut().trigger(UiEvent {
-        page: settings_entity,
-        payload: SettingsRequest {
-            path: "layout.pane.gap".into(),
-            value: serde_json::json!(12.0).into(),
-        },
+    app.world_mut().trigger(ApplyValueRequest {
+        entity: settings_entity,
+        path: "layout.pane.gap".into(),
+        value: serde_json::json!(12.0).into(),
     });
     app.update();
     assert!(
@@ -599,12 +597,10 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
             .gap
             > 0.0
     );
-    app.world_mut().trigger(UiEvent {
-        page: settings_entity,
-        payload: SettingsRequest {
-            path: "terminal.themes[0].color_scheme".into(),
-            value: serde_json::json!("tokyo-night").into(),
-        },
+    app.world_mut().trigger(ApplyValueRequest {
+        entity: settings_entity,
+        path: "terminal.themes[0].color_scheme".into(),
+        value: serde_json::json!("tokyo-night").into(),
     });
     app.update();
     let terminal = <TerminalSettings as SettingsSection>::get_in(app.world_mut()).unwrap();

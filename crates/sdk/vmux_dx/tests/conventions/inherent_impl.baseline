@@ -37,7 +37,6 @@ crates/product/vmux_agent/src/service/connection.rs|AcpServiceConnection|2
 crates/product/vmux_agent/src/service/runtime.rs|ProcessQuery|2
 crates/product/vmux_contract/src/agent/types.rs|AgentReply|3
 crates/product/vmux_contract/src/agent/types.rs|CommandOrigin|2
-crates/product/vmux_contract/src/appearance.rs|ResolvedScheme|1
 crates/product/vmux_contract/src/session.rs|AgentConversationTitle|1
 crates/product/vmux_contract/src/session.rs|RecordBundle|1
 crates/product/vmux_contract/src/session/conversation.rs|EventIdentity|1
@@ -78,7 +77,6 @@ crates/product/vmux_remote/src/client/runtime.rs|RuntimeHandle|4
 crates/product/vmux_service/src/host/daemon.rs|DaemonBinary|1
 crates/product/vmux_service/src/host/daemon.rs|DaemonIdentity|1
 crates/product/vmux_service/src/storage/handoff.rs|RuntimeHandoff|1
-crates/product/vmux_setting/src/runtime.rs|SettingsPatch|1
 crates/product/vmux_simulator/src/host.rs|ViewSelector|1
 crates/product/vmux_simulator/src/host/core_simulator.rs|CoreSimulatorKeyboardHelper|1
 crates/product/vmux_simulator/src/host/device.rs|Axe|1

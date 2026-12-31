@@ -10,6 +10,15 @@ keywords = ["acp", "ai", "agent", "bevy", "vmux"]
 categories = ["development-tools", "asynchronous"]
 [features]
 default = ["host"]
+tool = [
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+    "dep:vmux_ecs",
+    "vmux_ecs/cli",
+    "dep:vmux_tool",
+    "dep:vmux_transport",
+    "vmux_transport/ecs",
+]
 approvals = ["dep:bevy_app", "dep:bevy_ecs", "dep:ron", "dep:tracing", "dep:vmux_contract", "dep:vmux_ecs", "dep:vmux_job"]
 service = [
     "vmux_ecs/headless-host",
@@ -34,6 +43,7 @@ service = [
 ]
 host = [
     "approvals",
+    "tool",
     "vmux_ecs/host",
     "vmux_contract/host",
     "dep:vmux_profile",

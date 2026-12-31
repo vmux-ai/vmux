@@ -51,6 +51,8 @@ impl Plugin for AcpPlugin {
                 super::onboarding::OnboardingPlugin,
                 super::local_models::LocalModelsPlugin,
                 super::credentials::CredentialsPlugin,
+                super::settings_update::SettingsUpdatePlugin,
+                crate::SettingToolPlugin,
                 WorkspaceStoredPlugin::<AcpSessionId>::default(),
             ))
             .add_message::<AcpSessionPlanUpdated>()

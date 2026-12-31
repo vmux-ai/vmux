@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use vmux_ecs::UiEvent;
-use vmux_setting::event::{SettingsEditRequest, SettingsFilterRequest, SettingsRequest};
+use vmux_setting::event::{ApplyValueRequest, EditDraftRequest, FilterQueryRequest};
 
 use crate::navigator::{FileNavigator, NavigatorMode};
 use crate::platform::HomeDir;
@@ -30,7 +29,7 @@ impl TuiModals<'_, '_> {
         boot: &BootConfig,
         projection: &LayoutProjection,
     ) {
-        let page = self.ensure_settings_entity();
+        let entity = self.ensure_settings_entity();
         match mutation {
             SettingsMutation::Update { path, value } => {
                 if path.ends_with(".color_scheme")
@@ -41,19 +40,22 @@ impl TuiModals<'_, '_> {
                 } else if path == "appearance.mode" {
                     display.explicit_theme = false;
                 }
-                let payload = SettingsRequest {
+                let value = value.into();
+                self.commands.trigger(ApplyValueRequest {
+                    entity,
                     path,
-                    value: value.into(),
-                };
-                self.commands.trigger(UiEvent { page, payload });
+                    value,
+                });
             }
             SettingsMutation::Edit { path, draft } => {
-                let payload = SettingsEditRequest { path, draft };
-                self.commands.trigger(UiEvent { page, payload });
+                self.commands.trigger(EditDraftRequest {
+                    entity,
+                    path,
+                    draft,
+                });
             }
             SettingsMutation::Filter { query } => {
-                let payload = SettingsFilterRequest { query };
-                self.commands.trigger(UiEvent { page, payload });
+                self.commands.trigger(FilterQueryRequest { entity, query });
             }
             SettingsMutation::OpenPathPicker { path, current } => {
                 self.commands.spawn(FileNavigator::from((

@@ -1,4 +1,4 @@
-use vmux_ui::i18n::{Locale, TranslationValue};
+use vmux_i18n::{Locale, TranslationValue};
 
 use crate::event::UpdateCheckStatus;
 use crate::state::{SettingsRenderField, SettingsRenderFieldKind};

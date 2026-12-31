@@ -18,6 +18,7 @@ ui = ["contracts", "vmux_ecs/ui"]
 store = ["dep:vmux_store"]
 flex = ["dep:vmux_flex"]
 settings = ["dep:vmux_manifest"]
+setting = ["ui", "settings"]
 workflow = ["ui", "settings", "dep:vmux_workflow", "vmux_workflow/host"]
 headless-host = [
     "contracts",

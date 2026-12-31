@@ -20,6 +20,7 @@ pub use task::{
 #[cfg(feature = "tokio")]
 pub use task::{AsyncRuntime, AsyncRuntimePlugin, AsyncTaskHandle, AsyncTaskOutcome};
 
+pub use appearance::{ColorScheme, ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
 pub use bevy_ecs::error::{
     BevyError, ContextExt, ErrorContext, ErrorHandler, FallbackErrorHandler, Result as EcsResult,
     ResultSeverityExt, Severity,
@@ -134,6 +135,7 @@ pub use undo::{
     UndoEntry, UndoPlugin, UndoRequest, UndoSet, UndoStack, UndoToast,
 };
 
+pub mod appearance;
 mod cascade_remove;
 pub mod channel;
 #[cfg(feature = "cli")]

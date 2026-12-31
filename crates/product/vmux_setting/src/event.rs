@@ -1,7 +1,13 @@
+use bevy_ecs::prelude::Component;
+#[cfg(not(feature = "host"))]
+use bevy_ecs::prelude::{Entity, EntityEvent, Message};
+#[cfg(not(feature = "host"))]
 use vmux_api::json::JsonValue;
-
-#[vmux_api::ui_event]
-pub struct CheckForUpdatesEvent;
+#[cfg(feature = "host")]
+pub use vmux_manifest::settings::{
+    ApplyValueRequest, CheckForUpdatesRequest, EditDraftRequest, FilterQueryRequest,
+    ResetValueRequest,
+};
 
 #[vmux_api::contract(Default, Eq)]
 pub enum UpdateCheckStatus {
@@ -22,72 +28,43 @@ pub enum UpdateCheckStatus {
     Unavailable,
 }
 
-#[derive(bevy_ecs::prelude::Message, Clone, Copy, Debug, Default)]
-pub struct CheckForUpdatesRequest;
-
-#[derive(bevy_ecs::prelude::Component, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CurrentUpdateCheckStatus(pub UpdateCheckStatus);
 
-#[vmux_api::ui_event(Default, Eq, version = 2)]
-pub struct SettingsRequest {
+#[cfg(not(feature = "host"))]
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct CheckForUpdatesRequest;
+
+#[cfg(not(feature = "host"))]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
+pub struct ApplyValueRequest {
+    #[event_target]
+    pub entity: Entity,
     pub path: String,
     pub value: JsonValue,
 }
 
-#[vmux_api::ui_event(Default, Eq)]
-pub struct SettingsEditRequest {
+#[cfg(not(feature = "host"))]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
+pub struct EditDraftRequest {
+    #[event_target]
+    pub entity: Entity,
     pub path: String,
     pub draft: String,
 }
 
-#[vmux_api::ui_event(Default, Eq)]
-pub struct SettingsFilterRequest {
+#[cfg(not(feature = "host"))]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
+pub struct FilterQueryRequest {
+    #[event_target]
+    pub entity: Entity,
     pub query: String,
 }
 
-#[vmux_api::ui_event(Default, Eq)]
-pub struct SettingsResetRequest {
+#[cfg(not(feature = "host"))]
+#[derive(EntityEvent, Clone, Debug, PartialEq, Eq)]
+pub struct ResetValueRequest {
+    #[event_target]
+    pub entity: Entity,
     pub path: String,
-}
-
-#[vmux_api::ui_event(Default, Eq)]
-pub struct SettingsFlagsFilterUiEvent {
-    pub query: String,
-}
-
-#[vmux_api::ui_event(Default, Eq)]
-pub struct SetFlagOverrideUiEvent {
-    pub key: String,
-    pub value: crate::state::FlagRowValue,
-}
-
-#[vmux_api::ui_event(Default, Eq)]
-pub struct ClearFlagOverrideUiEvent {
-    pub key: String,
-}
-
-#[cfg(test)]
-mod tests {
-    use rkyv::rancor;
-
-    use super::*;
-
-    #[test]
-    fn settings_request_rkyv_roundtrip() {
-        let original = SettingsRequest {
-            path: "layout.pane.gap".to_string(),
-            value: serde_json::json!(12.0).into(),
-        };
-        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("ser");
-        let decoded = rkyv::from_bytes::<SettingsRequest, rancor::Error>(&bytes).expect("de");
-        assert_eq!(decoded, original);
-    }
-
-    #[test]
-    fn check_for_updates_event_rkyv_roundtrip() {
-        let original = CheckForUpdatesEvent;
-        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("ser");
-        let decoded = rkyv::from_bytes::<CheckForUpdatesEvent, rancor::Error>(&bytes).expect("de");
-        assert_eq!(decoded, original);
-    }
 }

@@ -22,6 +22,7 @@ pub use store::ActiveAnnotationSpace;
 pub use tool::AnnotationToolPlugin;
 
 mod capture;
+mod capture_tool;
 mod dispatch;
 mod enrich;
 mod intake;

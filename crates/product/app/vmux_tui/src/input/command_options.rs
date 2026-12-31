@@ -4,7 +4,7 @@ use bevy_ecs::prelude::{Entity, Query};
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
 use vmux_layout::settings::LayoutSettings;
-use vmux_setting::{SettingsDocument, SettingsPatch, SettingsRegistry};
+use vmux_setting::{SettingsDocument, SettingsPatch, SettingsPatchApplied, SettingsRegistry};
 
 use crate::platform::PipeTargetValidated;
 use crate::world::{BootConfig, LayoutProjection};
@@ -162,12 +162,15 @@ impl
             return Err("settings unavailable".to_string());
         };
         let value = serde_json::from_str::<Value>(&value).unwrap_or_else(|_| Value::String(value));
-        SettingsPatch {
-            path,
-            value,
-            from_agent: false,
-        }
-        .apply(registry, &mut document)?;
+        SettingsPatchApplied::try_from((
+            registry,
+            &mut *document,
+            SettingsPatch {
+                path,
+                value,
+                from_agent: false,
+            },
+        ))?;
         Ok(Self)
     }
 }

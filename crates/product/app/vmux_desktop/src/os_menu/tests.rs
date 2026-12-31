@@ -101,11 +101,9 @@ fn menu_bar_has_exact_curated_top_level_menus_and_excludes_feature_groups() {
     app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
     app.world_mut().run_schedule(PreStartup);
     for (id, label, group) in [
-        ("open_settings", "Settings", "Layout > Window"),
         ("open_in_new_tab", "Open in New Tab", "Browser > Open"),
         ("command_bar_open", "Command Bar", "Command Bar"),
         ("browser_reload", "Reload", "Browser > Navigation"),
-        ("open_shortcuts", "Keyboard Shortcuts", "Help"),
         ("git_pull", "Pull", "Git"),
         ("editor_save", "Save File", "Editor"),
         ("terminal_next", "Next Terminal", "Terminal"),
@@ -201,11 +199,6 @@ fn root_menu_titles_use_requested_locale() {
     let mut app = os_menu_app();
     app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
     app.world_mut().run_schedule(PreStartup);
-    app.world_mut().spawn(CommandDefinition::new(
-        "open_settings",
-        "Settings",
-        "Layout > Window",
-    ));
     app.world_mut().run_schedule(Startup);
 
     app.world_mut()
@@ -610,7 +603,7 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
             vmux_ecs::UiIpcPlugin,
             AgentRequestDispatchPlugin,
             vmux_ecs::AsyncRuntimePlugin::default(),
-            vmux_setting::SettingsRuntimePlugin,
+            vmux_setting::SettingPlugin,
             MenuPlugin,
             NativeMenuPlugin,
             CommandPlugin::default(),

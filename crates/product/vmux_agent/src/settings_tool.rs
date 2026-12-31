@@ -8,13 +8,21 @@ use vmux_api::protocol::{
 use vmux_ecs::ToolCallSet;
 use vmux_ecs::cli::{CliArgValue, CliInvocation, CliToolSet};
 use vmux_manifest::manifest::ManifestPlugin;
+use vmux_manifest::settings::SettingsDocument;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolCall, CliToolCompleted, CommandCall, CompletedCliTool,
     QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin,
 };
 use vmux_transport::ServiceRequest;
 
-use super::agent::{AgentGetSettings, AgentUpdateSettings};
+#[vmux_api::agent]
+pub(crate) struct AgentUpdateSettings {
+    pub path: String,
+    pub value: JsonValue,
+}
+
+#[vmux_api::agent(Copy, Eq)]
+pub(crate) struct AgentGetSettings;
 
 pub struct SettingToolPlugin;
 
@@ -22,8 +30,6 @@ impl Plugin for SettingToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             ManifestPlugin::new(crate::Feature::MANIFEST),
-            super::capture::CaptureToolPlugin,
-            super::flag_tool::FlagToolPlugin,
             ToolInputPlugin::<GetSettingsTool>::default(),
             ToolInputPlugin::<UpdateSettingsTool>::default(),
             ToolQueryPlugin::<AgentGetSettings>::default(),
@@ -48,7 +54,7 @@ impl Plugin for SettingToolPlugin {
 
 fn answer_settings_queries(
     mut queries: PopulatedMessageReader<QueryMessage<AgentGetSettings>>,
-    documents: Query<&crate::SettingsDocument>,
+    documents: Query<&SettingsDocument>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let mut replies = Vec::new();
     let document = documents.iter().next();

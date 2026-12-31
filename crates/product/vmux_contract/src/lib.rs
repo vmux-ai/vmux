@@ -61,6 +61,8 @@ pub mod archive;
 pub mod bookmark;
 #[cfg(feature = "headless-host")]
 pub mod browser;
+#[cfg(feature = "settings")]
+pub mod capture;
 #[cfg(feature = "host")]
 pub mod command_bar;
 pub mod component;
@@ -88,6 +90,8 @@ pub mod profile_identity;
 pub mod service;
 #[cfg(feature = "contracts")]
 pub mod session;
+#[cfg(feature = "setting")]
+pub mod setting;
 pub mod space;
 #[cfg(feature = "store")]
 pub mod store {

@@ -4,9 +4,9 @@ use std::time::Duration;
 use bevy_ecs::message::Messages;
 use vmux_ecs::time::{Clock, DeadlineScheduler, Debounce, TimePlugin};
 use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath};
+use vmux_i18n::Locale;
 use vmux_manifest::settings::{SettingsSection, SettingsSectionPlugin};
 use vmux_test::TempDir;
-use vmux_ui::i18n::Locale;
 
 use super::super::save::{SAVE_DEBOUNCE_WINDOW, SettingsSaveDebounce, SettingsSavePlugin};
 use super::*;

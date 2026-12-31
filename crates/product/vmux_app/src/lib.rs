@@ -118,6 +118,8 @@ mod knowledge_page;
 #[cfg(feature = "desktop")]
 mod projects_page;
 #[cfg(feature = "desktop")]
+mod setting_page;
+#[cfg(feature = "desktop")]
 mod shortcut_page;
 #[cfg(feature = "desktop")]
 mod tools_page;

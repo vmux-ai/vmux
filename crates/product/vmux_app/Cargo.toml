@@ -26,6 +26,8 @@ conformance = ["extension", "vmux_extension/conformance"]
 cli = [
     "ecs",
     "annotation",
+    "dep:vmux_agent",
+    "vmux_agent/tool",
     "dep:vmux_container",
     "bookmark",
     "dep:vmux_browser",
@@ -34,6 +36,8 @@ cli = [
     "vmux_editor/tool",
     "dep:vmux_extension",
     "vmux_extension/tool",
+    "dep:vmux_inspector",
+    "vmux_inspector/tool",
     "knowledge",
     "layout",
     "service",
@@ -81,6 +85,7 @@ desktop = [
     "service",
     "session",
     "setting",
+    "vmux_setting/ui",
     "shortcut",
     "simulator",
     "space",
@@ -120,7 +125,7 @@ bookmark-core = ["ecs", "dep:vmux_bookmark"]
 bookmark = ["bookmark-core", "layout-runtime", "vmux_bookmark/host"]
 ecs = ["dep:vmux_contract", "dep:vmux_ecs", "vmux_manifest/ecs"]
 release-flags = ["ecs", "jobs", "dep:vmux_account", "vmux_account/release-flags"]
-feature-flags = ["release-flags", "runtime", "jobs", "host", "dep:vmux_flag", "vmux_flag/profile", "vmux_account/feature-flags", "vmux_setting?/feature-flags"]
+feature-flags = ["release-flags", "runtime", "jobs", "host", "dep:vmux_flag", "vmux_flag/profile", "vmux_account/feature-flags", "vmux_inspector?/feature-flags"]
 account = ["ecs", "dep:bevy_ecs", "dep:vmux_account"]
 account-local = ["account", "jobs", "vmux_account/local"]
 account-cloud = ["account-local", "vmux_account/cloud", "vmux_account/profile-sync", "release-flags", "vmux_team?/profile-sync"]
@@ -138,7 +143,7 @@ runtime = ["flex", "jobs", "runner", "host", "vmux_flex/window", "vmux_contract/
 command-core = ["ecs", "dep:vmux_command"]
 command = ["command-core", "runtime", "vmux_command/host"]
 setting-core = ["ecs", "dep:vmux_setting"]
-setting = ["setting-core", "runtime", "vmux_setting/host"]
+setting = ["setting-core", "runtime", "vmux_setting/host", "vmux_contract/setting"]
 session-core = ["ecs", "dep:vmux_session"]
 session = ["session-core", "vmux_session/app"]
 layout = ["ecs", "dep:vmux_layout"]

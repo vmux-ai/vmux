@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 use std::collections::HashSet;
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 
 use super::items::{FieldProjector, ProjectedObjectFields};
 use super::search::SectionSearchText;

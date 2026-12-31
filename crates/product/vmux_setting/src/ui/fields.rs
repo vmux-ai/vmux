@@ -1,23 +1,22 @@
-use crate::event::{CheckForUpdatesEvent, SettingsResetRequest};
-use crate::state::{
-    SettingsBindingRow, SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind,
-    SettingsRenderItem, SettingsRenderItemId,
-};
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::field::{FieldLayout, SettingRow};
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
-use super::SettingsRenderCatalog;
 use super::controls::{
     ChordEditor, IntInput, Kbd, NumberInput, SelectInput, TextInput, ThemePresetPicker, Toggle,
+};
+use super::{SettingsCallbacks, SettingsRenderCatalog};
+use crate::state::{
+    SettingsBindingRow, SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind,
+    SettingsRenderItem, SettingsRenderItemId,
 };
 
 #[component]
 pub(super) fn RenderFields(
     fields: Vec<SettingsRenderFieldId>,
     catalog: SettingsRenderCatalog,
+    callbacks: SettingsCallbacks,
 ) -> Element {
     rsx! {
         div { class: "flex flex-col divide-y divide-border",
@@ -27,6 +26,7 @@ pub(super) fn RenderFields(
                         key: "{field.path}",
                         field,
                         catalog: catalog.clone(),
+                        callbacks: callbacks.clone(),
                     }
                 }
             }
@@ -35,7 +35,11 @@ pub(super) fn RenderFields(
 }
 
 #[component]
-fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Element {
+fn FieldView(
+    field: SettingsRenderField,
+    catalog: SettingsRenderCatalog,
+    callbacks: SettingsCallbacks,
+) -> Element {
     let SettingsRenderField {
         path,
         label,
@@ -64,11 +68,10 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
         (false, false) => None,
     };
     let reset_path = path.clone();
+    let on_reset_cb = callbacks.on_reset;
     let on_reset = is_modified.then(|| {
         EventHandler::new(move |()| {
-            let _ = send(&SettingsResetRequest {
-                path: reset_path.clone(),
-            });
+            on_reset_cb.call(reset_path.clone());
         })
     });
     let reset_label = translate("settings-reset-default");
@@ -84,7 +87,13 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 dirty: is_modified,
                 reset_label,
                 on_reset,
-                Toggle { id: control_id, aria_describedby: described_by, path, value }
+                Toggle {
+                    id: control_id,
+                    aria_describedby: described_by,
+                    path,
+                    value,
+                    on_set: callbacks.on_set,
+                }
             }
         },
         SettingsRenderFieldKind::Integer { value } => rsx! {
@@ -106,6 +115,7 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                     max,
                     unit,
                     invalid: has_error,
+                    on_edit: callbacks.on_edit,
                 }
             }
         },
@@ -129,6 +139,7 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                     max,
                     unit,
                     invalid: has_error,
+                    on_edit: callbacks.on_edit,
                 }
             }
         },
@@ -149,6 +160,7 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                     value,
                     placeholder,
                     invalid: has_error,
+                    on_edit: callbacks.on_edit,
                 }
             }
         },
@@ -163,7 +175,7 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                         dirty: is_modified,
                         reset_label,
                         on_reset,
-                        ThemePresetPicker { path, value, options }
+                        ThemePresetPicker { path, value, options, on_set: callbacks.on_set }
                     }
                 }
             } else {
@@ -184,6 +196,7 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                             value,
                             options,
                             invalid: has_error,
+                            on_set: callbacks.on_set,
                         }
                     }
                 }
@@ -199,11 +212,11 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 dirty: is_modified,
                 reset_label,
                 on_reset,
-                ChordEditor { id: control_id, path, text }
+                ChordEditor { id: control_id, path, text, on_set: callbacks.on_set }
             }
         },
         SettingsRenderFieldKind::Bindings { rows } => rsx! {
-            BindingsField { label, hint: description, rows }
+            BindingsField { label, hint: description, rows, callbacks }
         },
         SettingsRenderFieldKind::Group { fields } => rsx! {
             div { class: "flex flex-col py-3 first:pt-0 last:pb-0",
@@ -212,7 +225,7 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                     p { class: "px-1 pb-2 text-xs text-muted-foreground", "{helper}" }
                 }
                 div { class: "flex flex-col divide-y divide-foreground/[0.06] pl-3",
-                    RenderFields { fields, catalog }
+                    RenderFields { fields, catalog, callbacks }
                 }
             }
         },
@@ -225,7 +238,7 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                 if let Some(helper) = description {
                     p { class: "pb-2 text-xs text-muted-foreground", "{helper}" }
                 }
-                ArrayBody { items, catalog }
+                ArrayBody { items, catalog, callbacks }
             }
         },
         SettingsRenderFieldKind::UpdateCheck {
@@ -242,7 +255,9 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
                     class: "h-7 px-2.5 text-[11px]".to_string(),
                     disabled,
                     onclick: move |_| {
-                        let _ = send(&CheckForUpdatesEvent);
+                        if let Some(handler) = callbacks.on_check_updates {
+                            handler.call(());
+                        }
                     },
                     "{button_label}"
                 }
@@ -252,7 +267,12 @@ fn FieldView(field: SettingsRenderField, catalog: SettingsRenderCatalog) -> Elem
 }
 
 #[component]
-fn BindingsField(label: String, hint: Option<String>, rows: Vec<SettingsBindingRow>) -> Element {
+fn BindingsField(
+    label: String,
+    hint: Option<String>,
+    rows: Vec<SettingsBindingRow>,
+    callbacks: SettingsCallbacks,
+) -> Element {
     rsx! {
         div { class: "flex flex-col py-3 first:pt-0 last:pb-0",
             div { class: "mb-3 flex items-center justify-between gap-2",
@@ -267,7 +287,7 @@ fn BindingsField(label: String, hint: Option<String>, rows: Vec<SettingsBindingR
             } else {
                 div { class: "flex flex-col gap-1",
                     for (index, row) in rows.into_iter().enumerate() {
-                        BindingRow { key: "{index}", index, row }
+                        BindingRow { key: "{index}", index, row, callbacks: callbacks.clone() }
                     }
                 }
             }
@@ -276,7 +296,7 @@ fn BindingsField(label: String, hint: Option<String>, rows: Vec<SettingsBindingR
 }
 
 #[component]
-fn BindingRow(index: usize, row: SettingsBindingRow) -> Element {
+fn BindingRow(index: usize, row: SettingsBindingRow, callbacks: SettingsCallbacks) -> Element {
     rsx! {
         div { class: "flex items-center justify-between gap-3 border-b border-foreground/[0.06] px-1 py-2 last:border-b-0 sm:gap-4",
             span { class: "min-w-0 flex-1 truncate font-mono text-xs text-foreground", "{row.command}" }
@@ -286,6 +306,7 @@ fn BindingRow(index: usize, row: SettingsBindingRow) -> Element {
                         id: format!("vmux-setting-binding-{index}"),
                         path,
                         text: row.chord,
+                        on_set: callbacks.on_set,
                     }
                 } else {
                     Kbd { text: row.chord }
@@ -296,7 +317,11 @@ fn BindingRow(index: usize, row: SettingsBindingRow) -> Element {
 }
 
 #[component]
-fn ArrayBody(items: Vec<SettingsRenderItemId>, catalog: SettingsRenderCatalog) -> Element {
+fn ArrayBody(
+    items: Vec<SettingsRenderItemId>,
+    catalog: SettingsRenderCatalog,
+    callbacks: SettingsCallbacks,
+) -> Element {
     let Some(first) = items
         .first()
         .and_then(|id| catalog.items.get(id.0 as usize).cloned())
@@ -328,7 +353,13 @@ fn ArrayBody(items: Vec<SettingsRenderItemId>, catalog: SettingsRenderCatalog) -
                 if let Some(SettingsRenderItem::Object { title, fields }) =
                     catalog.items.get(item_id.0 as usize).cloned()
                 {
-                    ArrayItemCard { key: "{index}", title, fields, catalog: catalog.clone() }
+                    ArrayItemCard {
+                        key: "{index}",
+                        title,
+                        fields,
+                        catalog: catalog.clone(),
+                        callbacks: callbacks.clone(),
+                    }
                 }
             }
         }
@@ -340,6 +371,7 @@ fn ArrayItemCard(
     title: String,
     fields: Vec<SettingsRenderFieldId>,
     catalog: SettingsRenderCatalog,
+    callbacks: SettingsCallbacks,
 ) -> Element {
     rsx! {
         div { class: "border-b border-foreground/[0.07] py-4 last:border-b-0",
@@ -351,7 +383,7 @@ fn ArrayItemCard(
                     {translate("settings-item")}
                 }
             }
-            RenderFields { fields, catalog }
+            RenderFields { fields, catalog, callbacks }
         }
     }
 }

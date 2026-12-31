@@ -10,18 +10,20 @@ use vmux_flag::{
     ClearLocalFlagOverrideRequest, EnvOverrides, FlagSet, FlagType, Index, Key,
     SetLocalFlagOverrideRequest, Spec, State, Value as FlagValue,
 };
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
     AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin, ToolQueryRouteSet,
 };
 use vmux_transport::ServiceRequest;
 
-use crate::state::FlagRowSnapshot;
+use super::state::FlagRowSnapshot;
 
 pub struct FlagToolPlugin;
 
 impl Plugin for FlagToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<FlagsListTool>::default(),
             ToolInputPlugin::<FlagsSetTool>::default(),
             ToolInputPlugin::<FlagsResetTool>::default(),

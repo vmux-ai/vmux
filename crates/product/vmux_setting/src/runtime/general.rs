@@ -1,11 +1,9 @@
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
-use vmux_api::avatar::IdenticonVariant;
-pub use vmux_contract::ColorScheme;
+pub use vmux_ecs::ColorScheme;
 use vmux_manifest::settings::SettingsSection;
-pub use vmux_manifest::settings::{DefaultShell, MonospaceFont};
+pub use vmux_manifest::settings::{AppearanceSettings, DefaultShell, MonospaceFont};
 use vmux_path::EnvText;
-use vmux_ui::theme::ThemePreset;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -15,7 +13,7 @@ pub enum UpdateChannel {
     Preview,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, bevy_ecs::prelude::Component)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
 pub struct GeneralSettings {
     pub auto_update: bool,
@@ -41,48 +39,6 @@ impl SettingsSection for GeneralSettings {
 
     fn restricted_agent_update(&self, after: &Self) -> bool {
         self.auto_update != after.auto_update || self.update_channel != after.update_channel
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, bevy_ecs::prelude::Component)]
-#[serde(default)]
-pub struct AppearanceSettings {
-    pub mode: ColorScheme,
-    pub preset: ThemePreset,
-    pub project_icon: IdenticonVariant,
-    pub locale: String,
-}
-
-impl Default for AppearanceSettings {
-    fn default() -> Self {
-        Self {
-            mode: ColorScheme::Device,
-            preset: ThemePreset::Default,
-            project_icon: IdenticonVariant::Marble,
-            locale: "system".to_string(),
-        }
-    }
-}
-
-impl SettingsSection for AppearanceSettings {
-    const KEY: Option<&'static str> = Some("appearance");
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, Component)]
-#[serde(default)]
-pub struct RecordingSettings {
-    pub output_dir: Option<String>,
-}
-
-impl SettingsSection for RecordingSettings {
-    const KEY: Option<&'static str> = Some("recording");
-
-    fn is_restricted_agent_path(path: &str) -> bool {
-        path == "recording" || path.starts_with("recording.")
-    }
-
-    fn restricted_agent_update(&self, after: &Self) -> bool {
-        self != after
     }
 }
 

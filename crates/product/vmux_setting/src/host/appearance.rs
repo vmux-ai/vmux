@@ -2,13 +2,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::MessageWriter;
 use bevy_ecs::prelude::*;
 use bevy_window::{WindowTheme, WindowThemeChanged};
-pub use vmux_contract::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
+pub use vmux_ecs::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme};
 
-pub struct AppearancePlugin;
+pub(crate) struct AppearancePlugin;
 
 impl Plugin for AppearancePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
+            .add_message::<WindowThemeChanged>()
             .add_message::<ColorSchemeChanged>()
             .add_systems(Update, (track_window_theme, resolve).chain());
     }
@@ -49,7 +50,7 @@ fn resolve(
     if !appearance.is_changed() && !system.is_changed() {
         return;
     }
-    let next = ResolvedScheme::resolve(appearance.mode, system.0);
+    let next = ResolvedScheme::from((appearance.mode, system.0));
     if resolved.0 != next {
         resolved.0 = next;
         changed.write(ColorSchemeChanged(next));
@@ -64,11 +65,11 @@ mod tests {
     #[test]
     fn explicit_modes_ignore_os() {
         assert_eq!(
-            ResolvedScheme::resolve(ColorScheme::Light, Some(ResolvedScheme::Dark)),
+            ResolvedScheme::from((ColorScheme::Light, Some(ResolvedScheme::Dark))),
             ResolvedScheme::Light
         );
         assert_eq!(
-            ResolvedScheme::resolve(ColorScheme::Dark, Some(ResolvedScheme::Light)),
+            ResolvedScheme::from((ColorScheme::Dark, Some(ResolvedScheme::Light))),
             ResolvedScheme::Dark
         );
     }
@@ -76,15 +77,15 @@ mod tests {
     #[test]
     fn device_follows_os_and_defaults_dark() {
         assert_eq!(
-            ResolvedScheme::resolve(ColorScheme::Device, Some(ResolvedScheme::Light)),
+            ResolvedScheme::from((ColorScheme::Device, Some(ResolvedScheme::Light))),
             ResolvedScheme::Light
         );
         assert_eq!(
-            ResolvedScheme::resolve(ColorScheme::Device, Some(ResolvedScheme::Dark)),
+            ResolvedScheme::from((ColorScheme::Device, Some(ResolvedScheme::Dark))),
             ResolvedScheme::Dark
         );
         assert_eq!(
-            ResolvedScheme::resolve(ColorScheme::Device, None),
+            ResolvedScheme::from((ColorScheme::Device, None)),
             ResolvedScheme::Dark
         );
     }

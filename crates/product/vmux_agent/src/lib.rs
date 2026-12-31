@@ -8,8 +8,10 @@ pub use service::AcpServicePlugin;
 pub use session::AcpSessionId;
 #[cfg(any(feature = "host", feature = "service"))]
 pub use settings::{AcpAgentConfig, AgentSettings, AgentSettingsPlugin};
+#[cfg(any(feature = "host", feature = "tool"))]
+pub use settings_tool::SettingToolPlugin;
 
-#[cfg(feature = "host")]
+#[cfg(any(feature = "host", feature = "tool"))]
 #[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
@@ -37,6 +39,8 @@ mod service;
 mod session;
 #[cfg(any(feature = "host", feature = "service"))]
 pub mod settings;
+#[cfg(any(feature = "host", feature = "tool"))]
+mod settings_tool;
 #[cfg(feature = "host")]
 pub(crate) mod storage;
 

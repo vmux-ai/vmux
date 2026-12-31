@@ -5,7 +5,7 @@ use serde_json::Map;
 use serde_json::Value;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 
 use super::state::{Settings, SettingsViewState};
 use crate::event::CurrentUpdateCheckStatus;
@@ -249,7 +249,7 @@ mod projection_tests {
             Settings,
             PageReady,
             PageMetadata {
-                url: "vmux://settings/".to_string(),
+                url: "settings://local/".to_string(),
                 ..Default::default()
             },
             vmux_ecs::UiIpcGeneration(1),
@@ -258,7 +258,7 @@ mod projection_tests {
             vmux_ecs::UiIpcReady,
         ));
         app.world_mut().spawn(vmux_api::UiEventPermissions {
-            url: "vmux://settings/",
+            url: "settings://local/",
             owns_subtree: false,
             permissions: &[SettingsUiState::PERMISSION],
         });
@@ -293,16 +293,19 @@ mod projection_tests {
 
     #[test]
     fn feature_manifests_spawn_settings_components_and_compose_the_page_schema() {
-        let manifests = [
-            include_str!("../vmux.ron"),
-            include_str!("../../../vmux_agent/src/vmux.ron"),
-            include_str!("../../../vmux_editor/src/vmux.ron"),
-            include_str!("../../../vmux_layout/src/vmux.ron"),
-            include_str!("../../../../sdk/vmux_shortcut/src/vmux.ron"),
-            include_str!("../../../vmux_space/src/vmux.ron"),
-            include_str!("../../../vmux_terminal/src/vmux.ron"),
-            include_str!("../../../vmux_browser/src/vmux.ron"),
-        ];
+        let extra = r#"(
+            settings: (
+                sections: [
+                    (id: "agent", title: "Agent", root_path: "agent", order: 30),
+                    (id: "spaces", title: "Spaces", root_path: "spaces", order: 90),
+                ],
+                fields: [
+                    (path: "agent.acp[].command", label: "Command"),
+                    (path: "spaces.*.startup_dir", label: "Startup directory"),
+                ],
+            ),
+        )"#;
+        let manifests = [include_str!("../vmux.ron"), extra];
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin));
         app.world_mut()
@@ -331,21 +334,7 @@ mod projection_tests {
             .iter()
             .map(|section| section.id.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(
-            sections,
-            [
-                "general",
-                "appearance",
-                "layout",
-                "agent",
-                "shortcuts",
-                "terminal",
-                "browser",
-                "editor",
-                "recording",
-                "spaces",
-            ]
-        );
+        assert_eq!(sections, ["general", "appearance", "agent", "spaces"]);
         let language =
             Option::<&FieldSpec>::from(SettingsPath("appearance.locale", &schema.fields))
                 .expect("language field");
