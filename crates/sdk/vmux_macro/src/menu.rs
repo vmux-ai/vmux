@@ -247,8 +247,11 @@ mod tests {
         assert!(output.contains("StudioMenu :: Open => \"studio_menu_open\""));
         assert!(output.contains("Predefined :: About"));
         assert!(output.contains("Separator"));
-        assert!(output.contains("Submenu :: standard_edit (\"Edit\")"));
-        assert!(output.contains("with_accelerator (\"super+o\")"));
+        assert!(output.contains("Submenu :: from (\"Edit\")"));
+        assert!(output.contains("Predefined :: Undo"));
+        assert!(output.contains(
+            "accelerator : :: core :: option :: Option :: Some (:: std :: string :: String :: from (\"super+o\"))"
+        ));
     }
 
     #[test]

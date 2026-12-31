@@ -85,7 +85,12 @@ fn custom_app_declares_menu_via_macro_receives_typed_actions_and_cleans_up_trans
     let transient = app
         .world_mut()
         .spawn((
-            Entry::new("Quick Action", true).with_id("studio_quick"),
+            Entry {
+                id: Some("studio_quick".into()),
+                label: "Quick Action".into(),
+                enabled: true,
+                accelerator: None,
+            },
             Transient,
         ))
         .id();
@@ -93,9 +98,9 @@ fn custom_app_declares_menu_via_macro_receives_typed_actions_and_cleans_up_trans
     app.update();
 
     let sender = app.world().resource::<EventSender>().clone();
-    sender.send(StudioMenu::Open);
-    sender.send("studio_quick");
-    sender.send(StudioMenu::Quit);
+    let _ = sender.send(StudioMenu::Open.into());
+    let _ = sender.send("studio_quick".to_string());
+    let _ = sender.send(StudioMenu::Quit.into());
     assert_eq!(wake.count(), 3);
 
     app.update();

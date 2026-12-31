@@ -103,7 +103,7 @@ fn quic_server_plugin_composes_with_headless_runner_and_shutdown() {
         addr: Some("127.0.0.1:0".parse().unwrap()),
         server_config: Some(server_config),
         max_peers: 8,
-        rate_limit: Some(RateLimitPolicy::per_second(16, 16)),
+        rate_limit: Some(RateLimitPolicy::from((16, 16))),
         ..Default::default()
     });
 
