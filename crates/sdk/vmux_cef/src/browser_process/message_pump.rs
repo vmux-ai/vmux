@@ -81,25 +81,30 @@ impl Default for MessageLoopWake {
     }
 }
 
-impl MessageLoopWake {
-    pub fn set_min_wake_interval(&self, interval: Duration) {
-        self.0
+impl From<(&MessageLoopWake, Duration)> for MessageLoopWake {
+    fn from((wake, interval): (&MessageLoopWake, Duration)) -> Self {
+        wake.0
             .min_interval_nanos
             .store(duration_nanos(interval), Ordering::Relaxed);
+        wake.clone()
     }
+}
 
-    pub fn begin_interaction(&self) {
-        let elapsed = duration_nanos(ClockHandle::default().elapsed_since(self.0.started_at));
+impl From<&MessageLoopWake> for () {
+    fn from(wake: &MessageLoopWake) {
+        let elapsed = duration_nanos(ClockHandle::default().elapsed_since(wake.0.started_at));
         let deadline = elapsed.saturating_add(duration_nanos(INTERACTION_WAKE_DURATION));
-        self.0
+        wake.0
             .interaction_until_nanos
             .fetch_max(deadline, Ordering::Relaxed);
     }
+}
 
-    pub fn min_wake_interval(&self) -> Duration {
-        let configured = Duration::from_nanos(self.0.min_interval_nanos.load(Ordering::Relaxed));
-        let elapsed = duration_nanos(ClockHandle::default().elapsed_since(self.0.started_at));
-        let interaction_until = self.0.interaction_until_nanos.load(Ordering::Relaxed);
+impl From<&MessageLoopWake> for Duration {
+    fn from(wake: &MessageLoopWake) -> Self {
+        let configured = Duration::from_nanos(wake.0.min_interval_nanos.load(Ordering::Relaxed));
+        let elapsed = duration_nanos(ClockHandle::default().elapsed_since(wake.0.started_at));
+        let interaction_until = wake.0.interaction_until_nanos.load(Ordering::Relaxed);
         if elapsed < interaction_until {
             return configured.min(INTERACTION_WAKE_MIN_INTERVAL);
         }
@@ -118,19 +123,19 @@ mod tests {
     #[test]
     fn interaction_boost_lowers_slow_wake_interval_to_sixty_hertz() {
         let policy = MessageLoopWake::default();
-        policy.set_min_wake_interval(Duration::from_millis(250));
-        assert_eq!(policy.min_wake_interval(), Duration::from_millis(250));
+        let _ = MessageLoopWake::from((&policy, Duration::from_millis(250)));
+        assert_eq!(Duration::from(&policy), Duration::from_millis(250));
 
-        policy.begin_interaction();
-        assert_eq!(policy.min_wake_interval(), INTERACTION_WAKE_MIN_INTERVAL);
+        let () = (&policy).into();
+        assert_eq!(Duration::from(&policy), INTERACTION_WAKE_MIN_INTERVAL);
     }
 
     #[test]
     fn interaction_boost_preserves_faster_high_refresh_wake_interval() {
         let policy = MessageLoopWake::default();
-        policy.set_min_wake_interval(Duration::from_millis(8));
+        let _ = MessageLoopWake::from((&policy, Duration::from_millis(8)));
 
-        policy.begin_interaction();
-        assert_eq!(policy.min_wake_interval(), Duration::from_millis(8));
+        let () = (&policy).into();
+        assert_eq!(Duration::from(&policy), Duration::from_millis(8));
     }
 }

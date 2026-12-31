@@ -9,7 +9,7 @@ mod fallback;
 #[cfg(unix)]
 mod unix;
 
-const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(crate) struct SyncedDir(pub(crate) ());
 
@@ -39,16 +39,6 @@ impl TryFrom<&Path> for StoreBytes {
 
     fn try_from(path: &Path) -> io::Result<Self> {
         BoundedFile::read_following_symlinks(path, MAX_STORE_BYTES).map(Self)
-    }
-}
-
-pub(crate) struct StoreText(pub(crate) String);
-
-impl TryFrom<&Path> for StoreText {
-    type Error = io::Error;
-
-    fn try_from(path: &Path) -> io::Result<Self> {
-        BoundedFile::read_following_symlinks_to_string(path, MAX_STORE_BYTES).map(Self)
     }
 }
 

@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use vmux_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
-use vmux_cef::prelude::{CustomSchemeProxy, WebviewCommittedNavigationReceiver};
+use vmux_cef::prelude::{
+    CustomSchemeProxy, WebviewCommittedNavigationReceiver, is_bridge_allowed_origin_with,
+};
 use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::stack::Stack;
 use vmux_contract::layout::surface::Current;
@@ -379,14 +381,22 @@ mod embedded_route_registration {
 
     #[test]
     fn builtin_bridge_origins_allow_vmux_ai_https_only() {
-        let config = EmbeddedPageEnvConfig::default().with_bridge_origins(
-            BridgeOrigin::BUILTIN
-                .iter()
-                .map(|origin| (*origin).to_string())
-                .collect(),
-        );
-        assert!(config.is_bridge_allowed_origin("https://vmux.ai/use-cases"));
-        assert!(!config.is_bridge_allowed_origin("http://vmux.ai/use-cases"));
-        assert!(!config.is_bridge_allowed_origin("https://evil.example/use-cases"));
+        let mut config = EmbeddedPageEnvConfig::default();
+        config.bridge_origins = BridgeOrigin::BUILTIN
+            .iter()
+            .map(|origin| (*origin).to_string())
+            .collect();
+        assert!(is_bridge_allowed_origin_with(
+            "https://vmux.ai/use-cases",
+            &config
+        ));
+        assert!(!is_bridge_allowed_origin_with(
+            "http://vmux.ai/use-cases",
+            &config
+        ));
+        assert!(!is_bridge_allowed_origin_with(
+            "https://evil.example/use-cases",
+            &config
+        ));
     }
 }

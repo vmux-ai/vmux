@@ -20,7 +20,10 @@ use vmux_project::{
 use super::{
     Choices, ProjectCatalogTask, ProjectPageCatalog, ProjectPageRevision, ProjectUpdateSet,
 };
-use crate::host::project_store::ProjectRegistrations;
+use crate::host::project_store::{
+    ProjectCanonicalIdFn, ProjectDetailViewFn, ProjectErrorFormatter, ProjectRegistrations,
+    ProjectResolveFn, ProjectSnapshotFn, ProjectStorePlugin,
+};
 
 pub(super) struct CatalogPlugin;
 
@@ -81,7 +84,7 @@ fn queue(
             let resolved_root = vmux_path::PathIdentity::resolve(root);
             match RootReady::try_from((&registrations, resolved_root.as_path()))
                 .map(|ready| ready.0)
-                .map_err(ProjectRegistrations::localize_error)
+                .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))
             {
                 Ok(false) => continue,
                 Ok(true) => {}
@@ -171,7 +174,8 @@ fn apply_queued_pages(
             true
         } else {
             let choices = page_choices.map_or_else(Vec::new, |c| c.0.clone());
-            let (state, cwd) = match registrations.detail_view(&url, &root, choices) {
+            let (state, cwd) = match ProjectDetailViewFn::from(registrations)(&url, &root, choices)
+            {
                 Some(Ok((detail, path))) => {
                     commands.entity(entity).insert(detail.id.clone());
                     (
@@ -223,7 +227,7 @@ fn apply_queued_pages(
             matches!(state.view, ProjectView::Detail(_))
         };
         if should_spawn {
-            let snapshot = registrations.snapshot(&root);
+            let snapshot = ProjectSnapshotFn::from(registrations)(&root);
             commands.entity(entity).insert(ProjectCatalogTask::from((
                 root,
                 revision,
@@ -310,7 +314,7 @@ fn finish_catalogs(
         return Vec::new();
     };
     let registrations = ProjectRegistrations(&registrations);
-    let snapshot = registrations.snapshot(root);
+    let snapshot = ProjectSnapshotFn::from(registrations)(root);
     let poll = TaskPoll(wake.as_deref());
     let mut finished = Vec::new();
     for (entity, mut task, page, revision, id, epoch) in &mut tasks {
@@ -324,8 +328,7 @@ fn finish_catalogs(
         if !<&str>::try_from(ProjectRoute(&page.url))
             .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
         {
-            let expected = registrations
-                .canonical_id(root, &page.url)
+            let expected = ProjectCanonicalIdFn::from(registrations)(root, &page.url)
                 .unwrap_or_else(|| ProjectId(page.url.clone()));
             if id != Some(&expected) {
                 continue;
@@ -357,7 +360,7 @@ fn finish_catalogs(
                 RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str())).0;
             let path = match &registered {
                 Some(record) => record.directory.clone(),
-                None => match registrations.resolve(&id.0, root) {
+                None => match ProjectResolveFn::from(registrations)(&id.0, root) {
                     Some(Ok(path)) => path,
                     _ => continue,
                 },

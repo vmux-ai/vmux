@@ -9,10 +9,12 @@ use vmux_ecs::{Cwd, PageMetadata};
 
 pub(super) struct Snapshot(pub(super) DynamicWorld);
 
-impl Snapshot {
-    pub(super) fn recover(mut self) -> Result<DynamicWorld, String> {
+impl TryFrom<Snapshot> for DynamicWorld {
+    type Error = String;
+
+    fn try_from(mut snapshot: Snapshot) -> Result<Self, Self::Error> {
         let mut owners = HashSet::new();
-        for entity in &self.0.entities {
+        for entity in &snapshot.0.entities {
             if !owners.insert(entity.entity) {
                 return Err(format!(
                     "duplicate stored entity identity: {:?}",
@@ -21,18 +23,19 @@ impl Snapshot {
             }
         }
         let mut discarded = HashSet::new();
-        for entity in &self.0.entities {
+        for entity in &snapshot.0.entities {
             if bool::from(StoredPage(entity, &owners)) || bool::from(StoredAgent(entity, &owners)) {
                 discarded.insert(entity.entity);
             }
         }
         if discarded.is_empty() {
-            return Ok(self.0);
+            return Ok(snapshot.0);
         }
-        self.0
+        snapshot
+            .0
             .entities
             .retain(|entity| !discarded.contains(&entity.entity));
-        for entity in &mut self.0.entities {
+        for entity in &mut snapshot.0.entities {
             for component in &mut entity.components {
                 if component
                     .get_represented_type_info()
@@ -64,7 +67,7 @@ impl Snapshot {
             count = discarded.len(),
             "Discarded saved transient metadata with missing owners"
         );
-        Ok(self.0)
+        Ok(snapshot.0)
     }
 }
 
@@ -173,7 +176,7 @@ mod tests {
                     resources: Vec::new(),
                     entities,
                 };
-                assert!(Snapshot(snapshot).recover().is_err());
+                assert!(DynamicWorld::try_from(Snapshot(snapshot)).is_err());
             }
         }
     }
@@ -211,7 +214,7 @@ mod tests {
                 },
             ],
         };
-        let recovered = Snapshot(snapshot).recover().unwrap();
+        let recovered = DynamicWorld::try_from(Snapshot(snapshot)).unwrap();
         assert_eq!(
             recovered
                 .entities
@@ -267,7 +270,7 @@ mod tests {
                 },
             ],
         };
-        let recovered = Snapshot(snapshot).recover().unwrap();
+        let recovered = DynamicWorld::try_from(Snapshot(snapshot)).unwrap();
         assert_eq!(recovered.entities.len(), 2);
         assert!(
             ValidatedRestore::try_from((
@@ -324,7 +327,7 @@ mod tests {
                 },
             ],
         };
-        let recovered = Snapshot(snapshot).recover().unwrap();
+        let recovered = DynamicWorld::try_from(Snapshot(snapshot)).unwrap();
         assert_eq!(recovered.entities.len(), 3);
         assert!(
             ValidatedRestore::try_from((

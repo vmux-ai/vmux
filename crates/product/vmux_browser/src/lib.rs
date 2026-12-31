@@ -401,9 +401,9 @@ fn sync_embedded_page_config(
             bridge_origins.push(origin.0.to_string());
         }
     }
-    let next = EmbeddedPageEnvConfig::new(embedded_scheme, embedded_hosts)
-        .with_scheme_routes(scheme_routes)
-        .with_bridge_origins(bridge_origins);
+    let mut next = EmbeddedPageEnvConfig::from((embedded_scheme, embedded_hosts));
+    next.scheme_routes = scheme_routes;
+    next.bridge_origins = bridge_origins;
     if let Some(mut current) = config {
         *current = next;
     }

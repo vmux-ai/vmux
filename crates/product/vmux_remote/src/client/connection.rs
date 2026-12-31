@@ -123,12 +123,14 @@ pub struct ScanTicket {
     pub scan_generation: u64,
 }
 
-impl ScanTicket {
-    pub fn pack(self) -> u64 {
-        (self.source_epoch << 32) | (self.scan_generation & 0xffff_ffff)
+impl From<ScanTicket> for u64 {
+    fn from(ticket: ScanTicket) -> Self {
+        (ticket.source_epoch << 32) | (ticket.scan_generation & 0xffff_ffff)
     }
+}
 
-    pub fn unpack(ticket_id: u64) -> Self {
+impl From<u64> for ScanTicket {
+    fn from(ticket_id: u64) -> Self {
         Self {
             source_epoch: ticket_id >> 32,
             scan_generation: ticket_id & 0xffff_ffff,

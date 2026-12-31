@@ -11,34 +11,28 @@ use vmux_transport::service::ServiceCodec;
 use super::service::{ServiceFs, ServiceLockFile};
 use crate::platform::{ConnectedLocalStream, LocalReadTimeout, LocalWriteTimeout, SocketProbe};
 
-pub struct RuntimeHandoff {
-    deadline: Instant,
-}
+pub struct RuntimeHandoff(pub DataLease);
 
-impl RuntimeHandoff {
-    pub fn acquire() -> io::Result<DataLease> {
+impl TryFrom<()> for RuntimeHandoff {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         let mut lease = DataLease::reserve_desktop()?;
         match lease.activate_runtime() {
-            Ok(()) => return Ok(lease),
+            Ok(()) => return Ok(Self(lease)),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error),
         }
         let build = lease.active_build()?;
         let data = Paths::current().shared_data();
         let directory = Paths::runtime_data_for(&data, &build).join("services");
-        let handoff = Self {
-            deadline: Instant::now() + Duration::from_secs(5),
-        };
-        let _ = BuildServicesShutdown::try_from((
-            directory.as_path(),
-            build.as_str(),
-            handoff.deadline,
-        ))?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let _ = BuildServicesShutdown::try_from((directory.as_path(), build.as_str(), deadline))?;
         loop {
             match lease.activate_runtime() {
-                Ok(()) => return Ok(lease),
+                Ok(()) => return Ok(Self(lease)),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= handoff.deadline {
+                    if Instant::now() >= deadline {
                         return Err(io::Error::new(
                             io::ErrorKind::TimedOut,
                             "The previous Vmux service did not release its data",

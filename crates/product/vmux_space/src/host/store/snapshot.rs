@@ -1,8 +1,7 @@
 #[cfg(test)]
 use bevy_app::prelude::App;
 use bevy_window::Window;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 
 use bevy_ecs::lifecycle::HookContext;
@@ -17,7 +16,6 @@ use vmux_contract::layout::window::WindowHost;
 use vmux_contract::store::WorkspaceStored;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{EntityTarget, JobWake, Uuid};
-use vmux_path::AtomicFile;
 use vmux_store::{AutoSave, Save};
 
 use super::commit::SnapshotCaptured;
@@ -25,7 +23,6 @@ use super::hydration::StoreFiles;
 use super::persistence::{Captured, DirectCompleted, Orphaned};
 #[cfg(test)]
 use super::persistence::{ImmediateSave, WorkspacePersistencePlugin};
-use super::schema::STORE_SCHEMA_VERSION;
 use crate::platform::WrittenStoreFile;
 
 fn preserve_pending(mut world: DeferredWorld, context: HookContext) {
@@ -72,15 +69,6 @@ pub(super) struct SnapshotWriter {
     registry: AppTypeRegistry,
     pub(super) path: PathBuf,
     pub(super) filter: WorldFilter,
-}
-
-impl SnapshotWriter {
-    pub(super) fn write_schema_version(path: &Path) -> io::Result<()> {
-        AtomicFile::write(
-            StoreFiles(path).version_path(),
-            STORE_SCHEMA_VERSION.to_string().as_bytes(),
-        )
-    }
 }
 
 pub(super) struct CaptureSnapshot {
@@ -182,8 +170,7 @@ impl Command for SubmitSnapshot {
                     .and_then(|data| {
                         WrittenStoreFile::try_from((writer.path.as_path(), data.as_str()))
                             .map_err(|error| error.to_string())?;
-                        SnapshotWriter::write_schema_version(&writer.path)
-                            .map_err(|error| error.to_string())
+                        <()>::try_from(StoreFiles(&writer.path)).map_err(|error| error.to_string())
                     });
                 let _ = send.send(outcome);
                 if let Some(wake) = wake {
@@ -264,8 +251,7 @@ impl Command for SnapshotSave {
             .and_then(|data| {
                 WrittenStoreFile::try_from((self.request.path.as_path(), data.as_str()))
                     .map_err(|error| error.to_string())?;
-                SnapshotWriter::write_schema_version(&self.request.path)
-                    .map_err(|error| error.to_string())
+                <()>::try_from(StoreFiles(&self.request.path)).map_err(|error| error.to_string())
             });
         let _ = filter;
         world.trigger(DirectCompleted { result });

@@ -10,7 +10,9 @@ use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_git::worktree::{CheckoutInfo, WorktreeName};
 
 use super::super::super::cwd::WorkspaceCwd;
-use super::super::super::workspace::{ExistingWorktreeCandidates, PendingProject};
+use super::super::super::workspace::{
+    ExistingWorktreeCandidate, ExistingWorktreeCandidates, PendingProject,
+};
 use super::super::{
     CandidateIntent, CreateIntent, PendingDirectory, PrepareInput, WorkspaceOutcome,
 };
@@ -132,10 +134,11 @@ fn select_candidate(
         } else {
             match input.0.path.as_deref() {
                 Some(path) => {
-                    ExistingWorktreeCandidates::resolve(&project, Path::new(path)).map(Some)
+                    ExistingWorktreeCandidate::try_from((project.as_path(), Path::new(path)))
+                        .map(Some)
                 }
-                None => ExistingWorktreeCandidates::for_project(&project)
-                    .and_then(ExistingWorktreeCandidates::automatic),
+                None => ExistingWorktreeCandidates::try_from(project.as_path())
+                    .and_then(Option::<ExistingWorktreeCandidate>::try_from),
             }
         };
         match candidate {

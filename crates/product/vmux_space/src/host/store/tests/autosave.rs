@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -723,7 +724,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("failed-workspace-schema-write");
-    let version = StoreFiles(&fixture.path).version_path();
+    let version = PathBuf::from(StoreFiles(&fixture.path));
     fs::create_dir(&version).unwrap();
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
@@ -753,7 +754,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
     assert_eq!(
-        StoreFiles(&fixture.path).schema_version(),
+        Option::<u32>::from(StoreFiles(&fixture.path)),
         Some(STORE_SCHEMA_VERSION)
     );
 }

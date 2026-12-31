@@ -90,7 +90,7 @@ fn font_size(
         let idx = match terminal.themes.iter().position(|theme| theme.name == name) {
             Some(idx) => idx,
             None => {
-                let resolved = TerminalTheme::resolve_from(&terminal, &name);
+                let resolved = TerminalTheme::from((&*terminal, name.as_str()));
                 terminal.themes.push(resolved);
                 terminal.themes.len() - 1
             }
@@ -136,7 +136,7 @@ fn sync(
         tracing::warn!("unknown terminal color scheme {name}; using the first registered scheme");
         schemes.0.first().cloned()
     };
-    let theme = TerminalTheme::resolve_from(settings, &settings.default_theme);
+    let theme = TerminalTheme::from((settings, settings.default_theme.as_str()));
     let dark = appearance
         .as_deref()
         .map(|scheme| matches!(scheme.0, vmux_contract::ResolvedScheme::Dark))

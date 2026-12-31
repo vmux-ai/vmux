@@ -213,7 +213,7 @@ fn text(
 ) {
     requests.write(SimulatorInputRequest {
         view: Some(trigger.event_target()),
-        input: AxeKeyboardStep::text(trigger.event().payload.text.clone()),
+        input: AxeKeyboardStep::from(trigger.event().payload.text.clone()),
     });
 }
 
@@ -223,7 +223,7 @@ fn key(
 ) {
     requests.write(SimulatorInputRequest {
         view: Some(trigger.event_target()),
-        input: AxeKeyboardStep::key(trigger.event().payload.code),
+        input: AxeKeyboardStep::from(trigger.event().payload.code),
     });
 }
 
@@ -233,10 +233,10 @@ fn modified_key(
 ) {
     requests.write(SimulatorInputRequest {
         view: Some(trigger.event_target()),
-        input: AxeKeyboardStep::modified_key(
+        input: AxeKeyboardStep::from((
             trigger.event().payload.code,
             trigger.event().payload.modifiers,
-        ),
+        )),
     });
 }
 
@@ -246,7 +246,7 @@ fn hardware_button(
 ) {
     requests.write(SimulatorInputRequest {
         view: Some(trigger.event_target()),
-        input: AxeKeyboardStep::hardware_button(trigger.event().payload.button),
+        input: AxeKeyboardStep::from(trigger.event().payload.button),
     });
 }
 
@@ -306,7 +306,7 @@ fn forward_button_requests(
     for request in requests.read() {
         inputs.write(SimulatorInputRequest {
             view: request.view,
-            input: AxeKeyboardStep::hardware_button(request.button),
+            input: AxeKeyboardStep::from(request.button),
         });
     }
 }
@@ -339,7 +339,13 @@ fn send_clipboard_requests(
         let target = request
             .view
             .filter(|entity| attachments.contains(*entity))
-            .or_else(|| ViewSelector(active).select(attachments.iter().map(|(entity, ..)| entity)));
+            .or_else(|| {
+                ViewSelector::from((
+                    ViewSelector(active),
+                    attachments.iter().map(|(entity, ..)| entity),
+                ))
+                .0
+            });
         let Some(target) = target else {
             continue;
         };
@@ -370,7 +376,13 @@ fn send_key_requests(
         let target = request
             .view
             .filter(|entity| attachments.contains(*entity))
-            .or_else(|| ViewSelector(active).select(attachments.iter().map(|(entity, _)| entity)));
+            .or_else(|| {
+                ViewSelector::from((
+                    ViewSelector(active),
+                    attachments.iter().map(|(entity, _)| entity),
+                ))
+                .0
+            });
         let Some(target) = target else {
             continue;
         };

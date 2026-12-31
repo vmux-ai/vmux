@@ -30,14 +30,20 @@ pub struct CoreSimulatorKeyboardHelper {
     enabled: bool,
 }
 
-impl CoreSimulatorKeyboardHelper {
-    pub fn exit_if_requested() {
+impl From<()> for CoreSimulatorKeyboardHelper {
+    fn from((): ()) -> Self {
         if !SUPPORTS_CORE_SIMULATOR {
-            return;
+            return Self {
+                udid: String::new(),
+                enabled: false,
+            };
         }
         let mut arguments = env::args().skip(1);
         if arguments.next().as_deref() != Some("--vmux-core-simulator-keyboard") {
-            return;
+            return Self {
+                udid: String::new(),
+                enabled: false,
+            };
         }
         let request = (|| -> Result<Self, String> {
             let Some(udid) = arguments.next() else {
@@ -126,7 +132,11 @@ fn update_hardware_keyboard(
             .view
             .filter(|entity| devices.contains(*entity))
             .or_else(|| {
-                super::ViewSelector(active).select(devices.iter().map(|(entity, _, _)| entity))
+                super::ViewSelector::from((
+                    super::ViewSelector(active),
+                    devices.iter().map(|(entity, _, _)| entity),
+                ))
+                .0
             });
         let Some(target) = target else {
             continue;

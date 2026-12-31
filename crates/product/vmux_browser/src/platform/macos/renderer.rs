@@ -303,42 +303,39 @@ fn forward_host_emit(
     permissions: Query<&UiEventPermissions>,
     blocked: Query<(), With<SurfaceBlocked>>,
 ) {
-    let Ok(page) = hosted.get(host_emit.webview()) else {
+    let Ok(page) = hosted.get(host_emit.webview) else {
         return;
     };
-    let Some(surface) = views.active.get(&host_emit.webview()) else {
+    let Some(surface) = views.active.get(&host_emit.webview) else {
         return;
     };
-    let Ok((surface_generation, navigation_revision, ipc_epoch)) =
-        authority.get(host_emit.webview())
+    let Ok((surface_generation, navigation_revision, ipc_epoch)) = authority.get(host_emit.webview)
     else {
         return;
     };
-    if !host_emit.matches_authority(surface_generation.0, navigation_revision.0, ipc_epoch.0) {
+    if *host_emit.event() != (surface_generation.0, navigation_revision.0, ipc_epoch.0) {
         return;
     }
-    if blocked.contains(host_emit.webview()) {
+    if blocked.contains(host_emit.webview) {
         return;
     }
-    if !UiPermissionQuery::new(page.page.url, host_emit.permission()).allowed_by(permissions.iter())
-    {
+    if !UiPermissionQuery::new(page.page.url, host_emit.permission).allowed_by(permissions.iter()) {
         warn!(
             "blocked binary host event {} for unexpected page URL {}",
-            host_emit.id(),
-            page.page.url
+            host_emit.id, page.page.url
         );
         return;
     }
-    let delivered = match host_emit.typed_payload() {
+    let delivered = match Option::<&(dyn Any + Send + Sync)>::from(host_emit.event()) {
         Some(typed)
-            if WebViewEventDelivered::from((surface, host_emit.id(), typed as &dyn Any)).0 =>
+            if WebViewEventDelivered::from((surface, host_emit.id, typed as &dyn Any)).0 =>
         {
             true
         }
-        _ => WebViewEventDelivered::from((surface, host_emit.id(), host_emit.payload())).0,
+        _ => WebViewEventDelivered::from((surface, host_emit.id, host_emit.as_ref())).0,
     };
     if delivered {
-        host_emit.mark_delivered();
+        let () = host_emit.event().into();
     }
 }
 

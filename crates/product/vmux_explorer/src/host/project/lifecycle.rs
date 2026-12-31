@@ -7,8 +7,8 @@ use vmux_ecs::{
     OperationTargetRevision, PageMetadata, TaskPoll, UiStateWrite,
 };
 use vmux_git::RepositoryProvisionCompleted;
-use vmux_project::ProjectRoute;
 use vmux_project::contract::{ProjectCatalogView, ProjectUiState, ProjectView};
+use vmux_project::{ProjectRoute, RegistrationData, RegistrationFilter};
 use vmux_window::dialog::FolderPickOutcome;
 
 use super::{
@@ -17,7 +17,8 @@ use super::{
     ProjectPageCatalog, ProjectPageRevision, ProjectPostSet, ProjectUpdateSet, Registration,
 };
 use crate::host::project_store::{
-    PendingProjectRemoval, PendingProjectSave, ProjectRegistrations, WriteCompleted,
+    PendingProjectRemoval, PendingProjectSave, ProjectErrorFormatter, ProjectRegistrations,
+    ProjectSaved, ProjectSnapshotFn, ProjectStorePlugin, WriteCompleted,
 };
 
 #[vmux_ecs::system_set]
@@ -78,12 +79,14 @@ fn finish_archives(
             .entity(completed.requester)
             .remove::<PendingArchive>();
         if let Err(error) = &completed.result {
+            let msg = ProjectErrorFormatter::from(ProjectStorePlugin)(error.clone());
+            let state = ProjectUiState {
+                view: ProjectView::Error(msg),
+                ..Default::default()
+            };
             commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
                 request.webview,
-                &ProjectUiState {
-                    view: ProjectView::Error(ProjectRegistrations::localize_error(error.clone())),
-                    ..Default::default()
-                },
+                &state,
             ));
             continue;
         }
@@ -93,11 +96,7 @@ fn finish_archives(
             {
                 continue;
             }
-            let Some(entry) = catalog
-                .entries
-                .iter_mut()
-                .find(|entry| entry.url == request.url)
-            else {
+            let Some(entry) = catalog.entries.iter_mut().find(|e| e.url == request.url) else {
                 continue;
             };
             entry.archived = request.archived;
@@ -138,15 +137,13 @@ fn finish_removals(
     pending: Query<(), With<PendingProjectOperation>>,
     mut commands: Commands,
 ) {
+    let fmt = ProjectErrorFormatter::from(ProjectStorePlugin);
     for completed in completed.read() {
         if pending.contains(completed.requester) {
-            commands.entity(completed.requester).insert(DeletionOutcome(
-                completed
-                    .result
-                    .clone()
-                    .map(|_| ())
-                    .map_err(ProjectRegistrations::localize_error),
-            ));
+            let outcome = completed.result.clone().map(|_| ()).map_err(fmt);
+            commands
+                .entity(completed.requester)
+                .insert(DeletionOutcome(outcome));
         }
     }
 }
@@ -165,20 +162,21 @@ fn finish_deletes(
     >,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
+    let snapshot = ProjectSnapshotFn::from(ProjectRegistrations(&registrations));
+    let waker = wake.as_deref().map(|w| w.0.clone());
     for (entity, operation, target, captured, state, result) in &pending {
-        let current = if let Some(target) = target
-            && pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                <&str>::try_from(ProjectRoute(&page.url))
-                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && captured.0 == revision.value
-            }) {
-            Some(target.entity())
-        } else {
-            None
-        };
+        let current = target
+            .filter(|target| {
+                pages.get(target.entity()).is_ok_and(|(page, revision)| {
+                    <&str>::try_from(ProjectRoute(&page.url))
+                        .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+                        && captured.0 == revision.value
+                })
+            })
+            .map(OperationTarget::entity);
         if matches!(state, OperationState::Canceled)
             || (!matches!(state, OperationState::Pending | OperationState::Running)
                 && result.is_none())
@@ -191,12 +189,13 @@ fn finish_deletes(
                 PendingProjectRemoval,
             )>();
             if let Some(webview) = current {
-                commands.entity(webview).insert(ProjectCatalogTask::from((
+                let task = ProjectCatalogTask::from((
                     operation.root.clone(),
                     captured.0,
-                    wake.as_deref().map(|w| w.0.clone()),
-                    ProjectRegistrations(&registrations).snapshot(&operation.root),
-                )));
+                    waker.clone(),
+                    snapshot(&operation.root),
+                ));
+                commands.entity(webview).insert(task);
             }
             continue;
         }
@@ -207,21 +206,20 @@ fn finish_deletes(
         if let Some(webview) = current {
             match &result.0 {
                 Ok(()) => {
-                    commands.entity(webview).insert(ProjectCatalogTask::from((
+                    let task = ProjectCatalogTask::from((
                         operation.root.clone(),
                         captured.0,
-                        wake.as_deref().map(|w| w.0.clone()),
-                        ProjectRegistrations(&registrations).snapshot(&operation.root),
-                    )));
+                        waker.clone(),
+                        snapshot(&operation.root),
+                    ));
+                    commands.entity(webview).insert(task);
                 }
                 Err(error) => {
-                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
-                        webview,
-                        &ProjectUiState {
-                            view: ProjectView::Error(error.clone()),
-                            ..Default::default()
-                        },
-                    ));
+                    let state = ProjectUiState {
+                        view: ProjectView::Error(error.clone()),
+                        ..Default::default()
+                    };
+                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(webview, &state));
                 }
             }
         }
@@ -246,9 +244,10 @@ fn start_imports(
     dialogs: Query<(&OperationState, Option<&FolderPickOutcome>)>,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
+    let snapshot = ProjectSnapshotFn::from(ProjectRegistrations(&registrations));
     for (entity, operation, target, captured, dialog, state) in &pending {
         let active = matches!(state, OperationState::Pending | OperationState::Running);
         let picked = if !active {
@@ -266,19 +265,19 @@ fn start_imports(
             if active {
                 commands.trigger(OperationCompleted::ok(entity));
             }
-            if pages.get(target.entity()).is_ok_and(|(page, revision)| {
+            let wv = target.entity();
+            if pages.get(wv).is_ok_and(|(page, rev)| {
                 <&str>::try_from(ProjectRoute(&page.url))
-                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && captured.0 == revision.value
+                    .is_ok_and(|t| t.trim_end_matches('/').is_empty())
+                    && captured.0 == rev.value
             }) {
-                commands
-                    .entity(target.entity())
-                    .insert(ProjectCatalogTask::from((
-                        operation.root.clone(),
-                        captured.0,
-                        wake.as_deref().map(|w| w.0.clone()),
-                        ProjectRegistrations(&registrations).snapshot(&operation.root),
-                    )));
+                let task = ProjectCatalogTask::from((
+                    operation.root.clone(),
+                    captured.0,
+                    wake.as_deref().map(|w| w.0.clone()),
+                    snapshot(&operation.root),
+                ));
+                commands.entity(wv).insert(task);
             }
             commands.entity(entity).remove::<PendingProjectOperation>();
             continue;
@@ -286,7 +285,11 @@ fn start_imports(
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let root = operation.root.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let result = ProjectImport(&root).save_selected(&selected).map(Some);
+            let result = ProjectSaved::try_from(ProjectImport {
+                root: &root,
+                selected: &selected,
+            })
+            .map(Some);
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -307,28 +310,34 @@ fn finish_imports(
     )>,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
     let poll = TaskPoll(wake.as_deref());
+    let snapshot = ProjectSnapshotFn::from(ProjectRegistrations(&registrations));
+    let waker = wake.as_deref().map(|w| w.0.clone());
+    let is_current = |target: Entity, rev: u64| {
+        pages.get(target).is_ok_and(|(page, revision)| {
+            <&str>::try_from(ProjectRoute(&page.url))
+                .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+                && rev == revision.value
+        })
+    };
     for (entity, operation, target, captured, mut task, state) in &mut pending {
+        let wv = target.entity();
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands
                 .entity(entity)
                 .remove::<(PendingProjectOperation, ProjectImportTask)>();
-            if pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                <&str>::try_from(ProjectRoute(&page.url))
-                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && captured.0 == revision.value
-            }) {
-                commands
-                    .entity(target.entity())
-                    .insert(ProjectCatalogTask::from((
-                        operation.root.clone(),
-                        captured.0,
-                        wake.as_deref().map(|w| w.0.clone()),
-                        ProjectRegistrations(&registrations).snapshot(&operation.root),
-                    )));
+            if is_current(wv, captured.0) {
+                let root = operation.root.clone();
+                let snap = snapshot(&root);
+                commands.entity(wv).insert(ProjectCatalogTask::from((
+                    root,
+                    captured.0,
+                    waker.clone(),
+                    snap,
+                )));
             }
             continue;
         }
@@ -336,46 +345,37 @@ fn finish_imports(
             continue;
         };
         if let Ok(Some(project)) = &result {
+            let save = PendingProjectSave {
+                root: operation.root.clone(),
+                expected: 0,
+                project: project.clone(),
+            };
             commands
                 .entity(entity)
                 .remove::<(ChildOf, ProjectImportTask)>()
-                .insert((
-                    Registration,
-                    PendingProjectSave {
-                        root: operation.root.clone(),
-                        expected: 0,
-                        project: project.clone(),
-                    },
-                ));
+                .insert((Registration, save));
             continue;
         }
         let result = result.map(|_| ());
         commands.trigger(OperationCompleted::from_result(entity, &result));
-        let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
-            <&str>::try_from(ProjectRoute(&page.url))
-                .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                && captured.0 == revision.value
-        });
-        if current {
+        if is_current(wv, captured.0) {
             match result {
                 Ok(()) => {
-                    commands
-                        .entity(target.entity())
-                        .insert(ProjectCatalogTask::from((
-                            operation.root.clone(),
-                            captured.0,
-                            wake.as_deref().map(|w| w.0.clone()),
-                            ProjectRegistrations(&registrations).snapshot(&operation.root),
-                        )));
+                    let root = operation.root.clone();
+                    let snap = snapshot(&root);
+                    commands.entity(wv).insert(ProjectCatalogTask::from((
+                        root,
+                        captured.0,
+                        waker.clone(),
+                        snap,
+                    )));
                 }
                 Err(error) => {
-                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
-                        target.entity(),
-                        &ProjectUiState {
-                            view: ProjectView::Error(error),
-                            ..Default::default()
-                        },
-                    ));
+                    let state = ProjectUiState {
+                        view: ProjectView::Error(error),
+                        ..Default::default()
+                    };
+                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(wv, &state));
                 }
             }
         }
@@ -396,31 +396,36 @@ fn finish_repository_operations(
     )>,
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
+    let snapshot = ProjectSnapshotFn::from(ProjectRegistrations(&registrations));
+    let waker = wake.as_deref().map(|w| w.0.clone());
+    let is_current = |target: Entity, rev: u64| {
+        pages.get(target).is_ok_and(|(page, revision)| {
+            <&str>::try_from(ProjectRoute(&page.url))
+                .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+                && rev == revision.value
+        })
+    };
     for completed in completed.read() {
         let Ok((operation, target, captured, state, source)) = pending.get(completed.requester)
         else {
             continue;
         };
+        let wv = target.entity();
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands
                 .entity(completed.requester)
                 .remove::<PendingProjectOperation>();
-            if pages.get(target.entity()).is_ok_and(|(page, revision)| {
-                <&str>::try_from(ProjectRoute(&page.url))
-                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && captured.0 == revision.value
-            }) {
-                commands
-                    .entity(target.entity())
-                    .insert(ProjectCatalogTask::from((
-                        operation.root.clone(),
-                        captured.0,
-                        wake.as_deref().map(|w| w.0.clone()),
-                        ProjectRegistrations(&registrations).snapshot(&operation.root),
-                    )));
+            if is_current(wv, captured.0) {
+                let c = ProjectCatalogTask::from((
+                    operation.root.clone(),
+                    captured.0,
+                    waker.clone(),
+                    snapshot(&operation.root),
+                ));
+                commands.entity(wv).insert(c);
             }
             continue;
         }
@@ -444,31 +449,23 @@ fn finish_repository_operations(
             completed.requester,
             &completed.result,
         ));
-        let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
-            <&str>::try_from(ProjectRoute(&page.url))
-                .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                && captured.0 == revision.value
-        });
-        if current {
+        if is_current(wv, captured.0) {
             match &completed.result {
                 Ok(()) => {
-                    commands
-                        .entity(target.entity())
-                        .insert(ProjectCatalogTask::from((
-                            operation.root.clone(),
-                            captured.0,
-                            wake.as_deref().map(|w| w.0.clone()),
-                            ProjectRegistrations(&registrations).snapshot(&operation.root),
-                        )));
+                    let c = ProjectCatalogTask::from((
+                        operation.root.clone(),
+                        captured.0,
+                        waker.clone(),
+                        snapshot(&operation.root),
+                    ));
+                    commands.entity(wv).insert(c);
                 }
                 Err(error) => {
-                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
-                        target.entity(),
-                        &ProjectUiState {
-                            view: ProjectView::Error(error.clone()),
-                            ..Default::default()
-                        },
-                    ));
+                    let state = ProjectUiState {
+                        view: ProjectView::Error(error.clone()),
+                        ..Default::default()
+                    };
+                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(wv, &state));
                 }
             }
         }
@@ -484,24 +481,24 @@ fn finish_registrations(
     pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     mut commands: Commands,
 ) {
+    let fmt = ProjectErrorFormatter::from(ProjectStorePlugin);
     for completed in completed.read() {
         let Ok((target, captured)) = pending.get(completed.requester) else {
             continue;
         };
+        let wv = target.entity();
         if let Err(error) = &completed.result
-            && pages.get(target.entity()).is_ok_and(|(page, revision)| {
+            && pages.get(wv).is_ok_and(|(page, rev)| {
                 <&str>::try_from(ProjectRoute(&page.url))
-                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
-                    && captured.0 == revision.value
+                    .is_ok_and(|t| t.trim_end_matches('/').is_empty())
+                    && captured.0 == rev.value
             })
         {
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
-                target.entity(),
-                &ProjectUiState {
-                    view: ProjectView::Error(ProjectRegistrations::localize_error(error.clone())),
-                    ..Default::default()
-                },
-            ));
+            let state = ProjectUiState {
+                view: ProjectView::Error(fmt(error.clone())),
+                ..Default::default()
+            };
+            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(wv, &state));
         }
         commands.entity(completed.requester).remove::<(
             Registration,

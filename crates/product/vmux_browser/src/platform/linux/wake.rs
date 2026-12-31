@@ -72,7 +72,7 @@ fn sync_policy(
     if let Some(policy) = wake_policy
         && wake_state.last_interval_ms != interval.interval_ms
     {
-        policy.set_min_wake_interval(Duration::from(interval));
+        let _ = MessageLoopWake::from((&*policy, Duration::from(interval)));
         wake_state.last_interval_ms = interval.interval_ms;
     }
     if pending

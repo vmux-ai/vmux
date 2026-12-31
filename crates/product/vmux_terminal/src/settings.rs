@@ -96,7 +96,7 @@ fn sync_contracts(
     {
         startup_dir.0.clone_from(&settings.startup_dir);
     }
-    let theme = TerminalTheme::resolve_from(&settings, &settings.default_theme);
+    let theme = TerminalTheme::from((&*settings, settings.default_theme.as_str()));
     if let Some(mut default_shell) = default_shells.iter_mut().next()
         && default_shell.0 != theme.shell
     {
@@ -429,7 +429,7 @@ impl Default for TerminalThemeSerde {
             padding: TerminalTheme::DEFAULT_PADDING,
             cursor_style: CursorStyleField(TerminalTheme::DEFAULT_CURSOR_STYLE),
             cursor_blink: TerminalTheme::DEFAULT_CURSOR_BLINK,
-            shell: TerminalTheme::default_shell(),
+            shell: PlatformDefaultShell::from(()).0,
         }
     }
 }
@@ -478,12 +478,10 @@ impl TerminalTheme {
     const DEFAULT_PADDING: f32 = 4.0;
     const DEFAULT_CURSOR_STYLE: CursorStyle = CursorStyle::Block;
     const DEFAULT_CURSOR_BLINK: bool = true;
+}
 
-    pub fn default_shell() -> String {
-        PlatformDefaultShell::from(()).0
-    }
-
-    pub fn resolve_from(settings: &TerminalSettings, name: &str) -> Self {
+impl From<(&TerminalSettings, &str)> for TerminalTheme {
+    fn from((settings, name): (&TerminalSettings, &str)) -> Self {
         let mut theme = settings
             .themes
             .iter()

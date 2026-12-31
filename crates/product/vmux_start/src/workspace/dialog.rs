@@ -100,7 +100,7 @@ fn select(
     }
     let revision = current_revision.map_or(1, |revision| revision.0.wrapping_add(1).max(1));
     commands.entity(webview).insert(PickerRevision(revision));
-    let initial_dir = InitialDirCandidates {
+    let initial_dir = PathBuf::from(InitialDirCandidates {
         projects_path: projects
             .single()
             .map_err(vmux_profile::ProjectsRootError::from)
@@ -109,8 +109,7 @@ fn select(
             .map(Path::to_path_buf),
         current_dir: &trigger.event().payload.current_dir,
         home: Some(vmux_profile::Paths::current().home()),
-    }
-    .resolve();
+    });
     commands.spawn((
         OperationBundle::named("start.workspace_picker"),
         OperationTarget::new(webview),
@@ -336,17 +335,18 @@ struct InitialDirCandidates<'a> {
     home: Option<PathBuf>,
 }
 
-impl InitialDirCandidates<'_> {
-    fn resolve(self) -> PathBuf {
-        self.projects_path
+impl From<InitialDirCandidates<'_>> for PathBuf {
+    fn from(candidates: InitialDirCandidates<'_>) -> Self {
+        candidates
+            .projects_path
             .filter(|path| path.is_dir())
             .or_else(|| {
-                PathBuf::from(self.current_dir)
+                PathBuf::from(candidates.current_dir)
                     .canonicalize()
                     .ok()
                     .filter(|path| path.is_dir())
             })
-            .or_else(|| self.home.filter(|path| path.is_dir()))
+            .or_else(|| candidates.home.filter(|path| path.is_dir()))
             .unwrap_or_else(|| PathBuf::from("/"))
     }
 }
@@ -364,30 +364,27 @@ mod tests {
         let home = dir.create_dir("home").unwrap();
 
         assert_eq!(
-            InitialDirCandidates {
+            PathBuf::from(InitialDirCandidates {
                 projects_path: Some(file.clone()),
                 current_dir: current.to_str().unwrap(),
                 home: Some(home.clone()),
-            }
-            .resolve(),
+            }),
             current.canonicalize().unwrap()
         );
         assert_eq!(
-            InitialDirCandidates {
+            PathBuf::from(InitialDirCandidates {
                 projects_path: Some(file.clone()),
                 current_dir: file.to_str().unwrap(),
                 home: Some(home.clone()),
-            }
-            .resolve(),
+            }),
             home
         );
         assert_eq!(
-            InitialDirCandidates {
+            PathBuf::from(InitialDirCandidates {
                 projects_path: Some(file.clone()),
                 current_dir: file.to_str().unwrap(),
                 home: Some(file.clone()),
-            }
-            .resolve(),
+            }),
             PathBuf::from("/")
         );
     }

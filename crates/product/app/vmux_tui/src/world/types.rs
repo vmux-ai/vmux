@@ -126,20 +126,20 @@ impl DesktopConfig {
         let terminal = TerminalSettings {
             shell: Some("/bin/sh".into()),
             confirm_close: false,
-            themes: vec![TerminalTheme::resolve_from(
+            themes: vec![TerminalTheme::from((
                 &TerminalSettings::default(),
                 "default",
-            )],
+            ))],
             ..Default::default()
         };
         let mut spaces = SpaceConfig::default();
         let cwd_text = cwd.to_string_lossy();
         if !cwd_text.is_empty() {
-            vmux_space::SpaceProjectRecord {
-                space_id: BOOTSTRAP_SPACE_ID.to_string(),
-                project: vmux_space::SpaceProject::at(cwd_text.into_owned()),
-            }
-            .remember_into(&mut spaces);
+            let _ =
+                Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(vmux_space::SpaceProjectRecord {
+                    space_id: BOOTSTRAP_SPACE_ID.to_string(),
+                    project: vmux_space::SpaceProject::at(cwd_text.into_owned()),
+                })(&mut spaces);
         }
         Self {
             profile: Profile::named("tui-test"),

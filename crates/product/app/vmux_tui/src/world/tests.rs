@@ -604,7 +604,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
     });
     app.update();
     let terminal = <TerminalSettings as SettingsSection>::get_in(app.world_mut()).unwrap();
-    let resolved = TerminalTheme::resolve_from(terminal, &terminal.default_theme);
+    let resolved = TerminalTheme::from((terminal, terminal.default_theme.as_str()));
     assert_eq!(
         resolved.color_scheme.parse::<ThemePreset>().ok(),
         Some(ThemePreset::TokyoNight)
@@ -619,11 +619,10 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     let mut cfg = DesktopConfig::for_test(dir.path());
     if let Some(spaces) = cfg.spaces.as_mut() {
         spaces.spaces.clear();
-        SpaceProjectRecord {
+        let _ = Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(SpaceProjectRecord {
             space_id: "mistral".to_string(),
             project: SpaceProject::at(dir.path().to_string_lossy().into_owned()),
-        }
-        .remember_into(spaces);
+        })(spaces);
         spaces
             .spaces
             .entry(BOOTSTRAP_SPACE_ID.to_owned())
@@ -713,22 +712,20 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     let mut desktop_cfg = DesktopConfig::for_test(dir.path());
     let mut shared = desktop_cfg.spaces.take().unwrap();
     shared.spaces.clear();
-    SpaceProjectRecord {
+    let _ = Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(SpaceProjectRecord {
         space_id: "mistral".to_string(),
         project: SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
-    }
-    .remember_into(&mut shared);
+    })(&mut shared);
     if let Some(entry) = shared.spaces.get_mut("mistral") {
         entry.name = Some("Mistral".into());
         entry.order = Some(0);
         entry.profile = Some("tui-test".into());
         entry.active = true;
     }
-    SpaceProjectRecord {
+    let _ = Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(SpaceProjectRecord {
         space_id: "vmux".to_string(),
         project: SpaceProject::at(dir.path().to_string_lossy().into_owned()),
-    }
-    .remember_into(&mut shared);
+    })(&mut shared);
     if let Some(entry) = shared.spaces.get_mut("vmux") {
         entry.name = Some("vmux".into());
         entry.order = Some(1);

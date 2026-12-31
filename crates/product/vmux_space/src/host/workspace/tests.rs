@@ -391,11 +391,12 @@ fn worktree_candidates_resolve_known_path_and_offer_create_when_ambiguous() {
         .add_worktree(&second, "feature/second", "main")
         .unwrap();
 
-    let candidates = ExistingWorktreeCandidates::for_project(&project_dir).unwrap();
-    let resolved = ExistingWorktreeCandidates::resolve(&project_dir, &first).unwrap();
+    let candidates = ExistingWorktreeCandidates::try_from(project_dir.as_path()).unwrap();
+    let resolved =
+        ExistingWorktreeCandidate::try_from((project_dir.as_path(), first.as_path())).unwrap();
 
     assert_eq!(candidates.0.len(), 2);
-    let message = candidates.automatic().unwrap_err();
+    let message = Option::<ExistingWorktreeCandidate>::try_from(candidates).unwrap_err();
     assert_eq!(resolved.branch, "feature/first");
     assert!(message.contains("1. Create new worktree"));
     assert!(message.contains("feature/first"));

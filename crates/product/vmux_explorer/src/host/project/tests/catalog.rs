@@ -540,8 +540,7 @@ fn deleting_imported_project_removes_only_the_managed_link() {
     let deletion =
         ProjectDeletion::try_from((root.path(), "vmux://projects/imported/external")).unwrap();
     assert!(deletion.imported);
-    crate::storage::ExplorerStorage(&deletion.path)
-        .remove_file()
+    crate::storage::ExplorerRemoveFn::from(crate::storage::ExplorerStorage(&deletion.path))(false)
         .unwrap();
 
     assert!(fs::symlink_metadata(link).is_err());
@@ -558,8 +557,7 @@ fn deleting_managed_project_removes_its_directory() {
         ProjectDeletion::try_from((root.path(), "vmux://projects/github.com/vmux-ai/vmux"))
             .unwrap();
     assert!(!deletion.imported);
-    crate::storage::ExplorerStorage(&deletion.path)
-        .remove_dir_all()
+    crate::storage::ExplorerRemoveFn::from(crate::storage::ExplorerStorage(&deletion.path))(true)
         .unwrap();
 
     assert!(!project.exists());

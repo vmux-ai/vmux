@@ -87,17 +87,17 @@ mod platform {
         impl LifecycleObserver {
             #[unsafe(method(didEnterBackground:))]
             fn did_enter_background(&self, _notification: &NSNotification) {
-                self.ivars().1.report_lifecycle(AppLifecycle::WillSuspend);
+                let _ = RuntimeHandle::from((AppLifecycle::WillSuspend, &self.ivars().1));
             }
 
             #[unsafe(method(willEnterForeground:))]
             fn will_enter_foreground(&self, _notification: &NSNotification) {
-                self.ivars().1.report_lifecycle(AppLifecycle::WillResume);
+                let _ = RuntimeHandle::from((AppLifecycle::WillResume, &self.ivars().1));
             }
 
             #[unsafe(method(didBecomeActive:))]
             fn did_become_active(&self, _notification: &NSNotification) {
-                self.ivars().1.report_lifecycle(AppLifecycle::Running);
+                let _ = RuntimeHandle::from((AppLifecycle::Running, &self.ivars().1));
             }
         }
 
@@ -115,7 +115,7 @@ mod platform {
 
     impl From<&RuntimeHandle> for LifecycleGuard {
         fn from(runtime: &RuntimeHandle) -> Self {
-            runtime.report_lifecycle(AppLifecycle::Running);
+            let _ = RuntimeHandle::from((AppLifecycle::Running, runtime));
             Self(())
         }
     }

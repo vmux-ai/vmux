@@ -10,10 +10,6 @@ pub struct Axe {
 
 impl Axe {
     pub const BIN: &'static str = "axe";
-
-    pub(super) fn at(path: PathBuf) -> Self {
-        Self { path }
-    }
 }
 
 #[derive(bevy_ecs::prelude::Component, Debug, Clone, PartialEq, Eq)]

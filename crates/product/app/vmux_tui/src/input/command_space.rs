@@ -24,6 +24,11 @@ impl TuiModals<'_, '_> {
     ) -> Result<(), String> {
         let ui = projection.layout_ui().unwrap_or_default();
         let spaces = &ui.spaces.spaces;
+        let find_space = |q: &str| {
+            spaces
+                .iter()
+                .find(|s| s.id.eq_ignore_ascii_case(q) || s.name.eq_ignore_ascii_case(q))
+        };
         let webview = projection.layout_entity();
         match cmd {
             TuiPromptCommand::NewSpace { name, dir } => {
@@ -36,7 +41,9 @@ impl TuiModals<'_, '_> {
                     let space_id = SpaceId::from(name.as_str()).0;
                     if !space_id.is_empty() {
                         let project = SpaceProject::at(resolved.to_string_lossy().into_owned());
-                        SpaceProjectRecord { space_id, project }.remember_into(space_config);
+                        let remember: Box<dyn FnOnce(&mut SpaceConfig) -> bool> =
+                            SpaceProjectRecord { space_id, project }.into();
+                        remember(space_config);
                         settings_saves.write(SettingsSaveRequest);
                     }
                 }
@@ -46,25 +53,21 @@ impl TuiModals<'_, '_> {
                 }
             }
             TuiPromptCommand::RenameSpace { name } => {
-                let space_id = spaces
+                let space = spaces
                     .iter()
                     .find(|s| s.is_active)
-                    .ok_or("No active space")?
-                    .id
-                    .clone();
+                    .ok_or("No active space")?;
                 if let Some(page) = webview {
+                    let space_id = space.id.clone();
                     let payload = SpaceRenameRequest { space_id, name };
                     self.commands.trigger(vmux_ecs::UiEvent { page, payload });
                 }
             }
             TuiPromptCommand::DeleteSpace { target } => {
-                let space = match target {
-                    Some(q) => spaces
-                        .iter()
-                        .find(|s| s.id.eq_ignore_ascii_case(&q) || s.name.eq_ignore_ascii_case(&q)),
-                    None => spaces.iter().find(|s| s.is_active),
-                }
-                .ok_or("Space not found")?;
+                let space = target
+                    .as_deref()
+                    .map_or_else(|| spaces.iter().find(|s| s.is_active), find_space)
+                    .ok_or("Space not found")?;
                 if spaces.len() <= 1 {
                     return Err("Cannot delete the last space".into());
                 }
@@ -76,12 +79,8 @@ impl TuiModals<'_, '_> {
                 }
             }
             TuiPromptCommand::SwitchSpace { target } => {
-                let space = spaces
-                    .iter()
-                    .find(|s| {
-                        s.id.eq_ignore_ascii_case(&target) || s.name.eq_ignore_ascii_case(&target)
-                    })
-                    .ok_or_else(|| format!("Space not found: {target}"))?;
+                let space =
+                    find_space(&target).ok_or_else(|| format!("Space not found: {target}"))?;
                 if let Some(page) = webview {
                     let payload = SpaceAttachRequest {
                         space_id: space.id.clone(),

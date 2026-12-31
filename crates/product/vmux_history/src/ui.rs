@@ -123,12 +123,7 @@ struct HistoryVirtualPlan {
 
 #[component]
 fn HistoryVirtualList(snapshot: HistoryUiState, now_ms: i64, viewport_height: f64) -> Element {
-    let groups = if snapshot.query.trim().is_empty() {
-        HistoryTimeline(&snapshot.entries).group_by_day(now_ms)
-    } else {
-        HistoryTimeline(&snapshot.entries).search_results()
-    };
-    let plan = HistoryVirtualPlan::from_groups(groups, snapshot.selected_url_bits);
+    let plan = HistoryVirtualPlan::from((&snapshot, now_ms));
     let rows = plan.rows;
     let row_count = rows.len();
     let selected_bits = snapshot.selected_url_bits;
@@ -222,7 +217,12 @@ fn HistoryEntryRow(entry: HistoryEntry, selected: bool) -> Element {
         entry.title.clone()
     };
     let subtitle = (!entry.title.is_empty() && entry.title != entry.url).then(|| entry.url.clone());
-    let time = HistoryTimeline::format_time(entry.visit_created_at);
+    let total_sec = entry.visit_created_at / 1000;
+    let time = format!(
+        "{:02}:{:02}",
+        (total_sec % 86400) / 3600,
+        (total_sec % 3600) / 60
+    );
     let leading = rsx! {
         Favicon {
             favicon_url: entry.favicon_url.clone(),
@@ -275,11 +275,64 @@ fn HistoryEntryRow(entry: HistoryEntry, selected: bool) -> Element {
     }
 }
 
-impl HistoryVirtualPlan {
-    fn from_groups(
-        groups: Vec<(String, Vec<HistoryEntry>)>,
-        selected_url_bits: Option<u64>,
-    ) -> Self {
+impl From<(&HistoryUiState, i64)> for HistoryVirtualPlan {
+    fn from((snapshot, now_ms): (&HistoryUiState, i64)) -> Self {
+        let mut groups: Vec<(String, Vec<HistoryEntry>)> = Vec::new();
+        if snapshot.query.trim().is_empty() {
+            let mut current_day: Option<i64> = None;
+            let now_day = now_ms / 86_400_000;
+            let mut seen_internal: BTreeSet<(i64, String)> = BTreeSet::new();
+            for entry in &snapshot.entries {
+                let day = entry.visit_created_at / 86_400_000;
+                let trimmed = entry.url.trim_end_matches('/');
+                if trimmed == "vmux://start" {
+                    continue;
+                }
+                if trimmed.starts_with("vmux://")
+                    && !seen_internal.insert((day, trimmed.to_string()))
+                {
+                    continue;
+                }
+                if current_day != Some(day) {
+                    let delta = (now_day - day).max(0);
+                    let label = match delta {
+                        0 => translate("history-today"),
+                        1 => translate("history-yesterday"),
+                        d if d < 7 => translate_with(
+                            "history-days-ago",
+                            &[("count", TranslationValue::Number(d))],
+                        ),
+                        d => translate_with(
+                            "history-day-offset",
+                            &[("count", TranslationValue::Number(d))],
+                        ),
+                    };
+                    groups.push((label, Vec::new()));
+                    current_day = Some(day);
+                }
+                if let Some((_, list)) = groups.last_mut()
+                    && !list.last().is_some_and(|prev| prev.url == entry.url)
+                {
+                    list.push(entry.clone());
+                }
+            }
+        } else {
+            let mut list = Vec::new();
+            let mut seen_internal: BTreeSet<String> = BTreeSet::new();
+            for entry in &snapshot.entries {
+                let trimmed = entry.url.trim_end_matches('/');
+                if trimmed == "vmux://start" {
+                    continue;
+                }
+                if trimmed.starts_with("vmux://") && !seen_internal.insert(trimmed.to_string()) {
+                    continue;
+                }
+                list.push(entry.clone());
+            }
+            if !list.is_empty() {
+                groups.push((translate("history-search"), list));
+            }
+        }
         let capacity = groups.iter().map(|(_, list)| list.len() + 1).sum();
         let mut rows = Vec::with_capacity(capacity);
         let mut measured_heights = Vec::with_capacity(capacity);
@@ -296,7 +349,7 @@ impl HistoryVirtualPlan {
             });
             measured_heights.push(Some(SECTION_ROW_HEIGHT));
             for entry in list {
-                if selected_url_bits == Some(entry.url_entity_bits) {
+                if snapshot.selected_url_bits == Some(entry.url_entity_bits) {
                     pinned_indices.push(rows.len());
                 }
                 rows.push(HistoryListRow {
@@ -312,78 +365,6 @@ impl HistoryVirtualPlan {
             sticky_indices,
             pinned_indices,
         }
-    }
-}
-
-struct HistoryTimeline<'a>(&'a [HistoryEntry]);
-
-impl HistoryTimeline<'_> {
-    fn search_results(&self) -> Vec<(String, Vec<HistoryEntry>)> {
-        let mut list = Vec::new();
-        let mut seen_internal: BTreeSet<String> = BTreeSet::new();
-        for e in self.0 {
-            let trimmed = e.url.trim_end_matches('/');
-            if trimmed == "vmux://start" {
-                continue;
-            }
-            if trimmed.starts_with("vmux://") && !seen_internal.insert(trimmed.to_string()) {
-                continue;
-            }
-            list.push(e.clone());
-        }
-        if list.is_empty() {
-            Vec::new()
-        } else {
-            vec![(translate("history-search"), list)]
-        }
-    }
-
-    fn group_by_day(&self, now_ms: i64) -> Vec<(String, Vec<HistoryEntry>)> {
-        let mut out: Vec<(String, Vec<HistoryEntry>)> = Vec::new();
-        let mut current_day: Option<i64> = None;
-        let now_day = now_ms / 86_400_000;
-        let mut seen_internal: BTreeSet<(i64, String)> = BTreeSet::new();
-        for e in self.0 {
-            let day = e.visit_created_at / 86_400_000;
-            let trimmed = e.url.trim_end_matches('/');
-            if trimmed == "vmux://start" {
-                continue;
-            }
-            if trimmed.starts_with("vmux://") && !seen_internal.insert((day, trimmed.to_string())) {
-                continue;
-            }
-            if current_day != Some(day) {
-                let delta = (now_day - day).max(0);
-                let label = match delta {
-                    0 => translate("history-today"),
-                    1 => translate("history-yesterday"),
-                    d if d < 7 => translate_with(
-                        "history-days-ago",
-                        &[("count", TranslationValue::Number(d))],
-                    ),
-                    d => translate_with(
-                        "history-day-offset",
-                        &[("count", TranslationValue::Number(d))],
-                    ),
-                };
-                out.push((label, Vec::new()));
-                current_day = Some(day);
-            }
-            if let Some((_, list)) = out.last_mut() {
-                if list.last().is_some_and(|prev| prev.url == e.url) {
-                    continue;
-                }
-                list.push(e.clone());
-            }
-        }
-        out
-    }
-
-    fn format_time(ms: i64) -> String {
-        let total_sec = ms / 1000;
-        let h = (total_sec % 86400) / 3600;
-        let m = (total_sec % 3600) / 60;
-        format!("{:02}:{:02}", h, m)
     }
 }
 
@@ -416,9 +397,17 @@ mod tests {
             visit("vmux://shortcuts/", now - 6000),
             visit("vmux://terminal/", now - 7000),
         ];
-        let groups = HistoryTimeline(&entries).group_by_day(now);
-        assert_eq!(groups.len(), 1);
-        let urls: Vec<&str> = groups[0].1.iter().map(|e| e.url.as_str()).collect();
+        let snapshot = HistoryUiState {
+            entries,
+            ..Default::default()
+        };
+        let plan = HistoryVirtualPlan::from((&snapshot, now));
+        assert_eq!(plan.sticky_indices, vec![0]);
+        let urls: Vec<&str> = plan
+            .rows
+            .iter()
+            .filter_map(|row| row.entry.as_ref().map(|entry| entry.url.as_str()))
+            .collect();
         assert_eq!(
             urls,
             vec![

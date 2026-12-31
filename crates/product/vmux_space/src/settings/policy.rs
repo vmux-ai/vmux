@@ -140,7 +140,9 @@ fn remember_project(
             space_id: request.space_id.clone(),
             project: request.project.clone(),
         };
-        if record.remember_into(config.bypass_change_detection()) {
+        if Box::<dyn FnOnce(&mut SpaceConfig) -> bool>::from(record)(
+            config.bypass_change_detection(),
+        ) {
             changed = true;
         }
     }

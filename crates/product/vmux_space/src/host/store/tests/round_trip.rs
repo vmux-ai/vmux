@@ -397,9 +397,10 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
         "schema version should be written next to custom store"
     );
     assert!(
-        !super::super::hydration::StoreFiles(&Paths::current().store().join("store.ron"))
-            .version_path()
-            .exists(),
+        !PathBuf::from(super::super::hydration::StoreFiles(
+            &Paths::current().store().join("store.ron"),
+        ))
+        .exists(),
         "custom save must not write default store.version"
     );
 }

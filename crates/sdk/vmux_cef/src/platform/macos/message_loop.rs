@@ -177,7 +177,7 @@ impl From<(&mut PumpState, Instant)> for PumpDecision {
         let requested = state.next.is_some_and(|timer| timer.0 <= now);
         let fallback = now.duration_since(state.last_pump) >= IDLE_PUMP_INTERVAL;
         let wake_allowed =
-            now.duration_since(state.last_pump) >= state.wake_policy.min_wake_interval();
+            now.duration_since(state.last_pump) >= Duration::from(&state.wake_policy);
         if requested && !wake_allowed {
             return Self(false);
         }
@@ -359,7 +359,7 @@ mod tests {
         tx.send(MessageLoopTimer::from(0)).unwrap();
         tx.send(MessageLoopTimer::from(0)).unwrap();
         let mut state = state(rx);
-        state.last_pump = ClockHandle::default().now() - state.wake_policy.min_wake_interval();
+        state.last_pump = ClockHandle::default().now() - Duration::from(&state.wake_policy);
 
         assert!(PumpDecision::from((&mut state, ClockHandle::default().now())).0);
         assert!(!PumpDecision::from((&mut state, ClockHandle::default().now())).0);
@@ -387,9 +387,7 @@ mod tests {
     fn immediate_requests_follow_the_wake_policy() {
         let (tx, rx) = mpsc::channel();
         let mut state = state(rx);
-        state
-            .wake_policy
-            .set_min_wake_interval(Duration::from_millis(100));
+        let _ = MessageLoopWake::from((&state.wake_policy, Duration::from_millis(100)));
         tx.send(MessageLoopTimer::from(0)).unwrap();
 
         assert!(!PumpDecision::from((&mut state, ClockHandle::default().now())).0);

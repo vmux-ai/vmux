@@ -68,7 +68,7 @@ pub(super) struct DefaultTerminalShell(pub(super) String);
 
 impl From<&TerminalSettings> for DefaultTerminalShell {
     fn from(settings: &TerminalSettings) -> Self {
-        Self(TerminalTheme::resolve_from(settings, &settings.default_theme).shell)
+        Self(TerminalTheme::from((settings, settings.default_theme.as_str())).shell)
     }
 }
 

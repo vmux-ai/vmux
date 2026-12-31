@@ -22,7 +22,7 @@ use vmux_ui::navigation::PageNavigation;
 
 use crate::ui::project_form::ProjectEditor;
 use crate::ui::project_manager::{
-    ProjectFilter, ProjectFilterMenu, ProjectPresentation, ViewPreference,
+    ProjectFilter, ProjectFilterCountFn, ProjectFilterMenu, ProjectPresentation, ViewPreference,
 };
 
 #[component]
@@ -42,7 +42,11 @@ pub(super) fn ProjectList(
         collection_view,
     )));
     let filters = (controls.filters)();
-    let presentation = ProjectPresentation::new(&entries, &(controls.query)(), &filters);
+    let presentation = ProjectPresentation::from((
+        entries.as_slice(),
+        (controls.query)().as_str(),
+        filters.as_slice(),
+    ));
     rsx! {
         ManagerPage {
             WorkspaceLayout {
@@ -154,7 +158,9 @@ fn ProjectSearch(
                 entries,
                 needle: presentation.filter_needle,
                 onselect: move |filter| {
-                    ProjectFilter::select(&mut controls.filters.write(), Some(filter));
+                    let mut selected = controls.filters.write();
+                    selected.clear();
+                    selected.push(filter);
                     controls.query.set(String::new());
                 },
             }
@@ -167,17 +173,20 @@ fn ProjectCategories(
     entries: Vec<ProjectEntry>,
     mut controls: CollectionController<ProjectFilter>,
 ) -> Element {
-    let selected = ProjectFilter::selected(&(controls.filters)());
+    let selected = (controls.filters)().first().copied();
     let filter = ProjectFilter::Archived;
+    let count = ProjectFilterCountFn::from(filter)(&entries);
     rsx! {
-        if filter.count(&entries) > 0 {
+        if count > 0 {
             ManagerSidebarItem {
-                label: filter.label(),
-                count: filter.count(&entries),
+                label: String::from(filter),
+                count,
                 selected: selected == Some(filter),
                 icon: LineIcon::Archive,
                 onclick: move |_| {
-                    ProjectFilter::select(&mut controls.filters.write(), Some(filter));
+                    let mut filters = controls.filters.write();
+                    filters.clear();
+                    filters.push(filter);
                 },
             }
         }

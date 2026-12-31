@@ -153,7 +153,7 @@ impl MobileFixture {
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((MobileChatSinkPlugin, RemoteClientDomainPlugin));
-        let runtime = RuntimeHandle::from_app(app);
+        let runtime = RuntimeHandle::from(app);
         runtime.report_lifecycle(AppLifecycle::Running);
         runtime.update();
         Self { runtime, clock }
@@ -164,7 +164,8 @@ impl MobileFixture {
     }
 
     fn mount(&self) -> (HostBinding, MountLease) {
-        MobileHost::mount(self.runtime.clone())
+        let host = MobileHost::from(self.runtime.clone());
+        (HostBinding::from(host.clone()), MountLease::from(host))
     }
 
     fn tick(&self) {

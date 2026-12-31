@@ -19,7 +19,7 @@ use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute, RoutePath};
 use vmux_window::dialog::NativeDialogPlugin;
 
 use super::project::{GitHubRepository, ProjectName};
-use super::project_store::ProjectRegistrations;
+use super::project_store::{ProjectErrorFormatter, ProjectStorePlugin};
 
 mod draft;
 mod intake;
@@ -168,7 +168,7 @@ impl
                         selected.as_path(),
                     ))
                     .map(|route| route.0)
-                    .map_err(ProjectRegistrations::localize_error)?;
+                    .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))?;
                     RoutePath::from((ProjectRoute(&url), root.as_path()))
                         .0
                         .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))??
@@ -292,7 +292,7 @@ mod tests {
     use vmux_project::contract::{ProjectUiState, ProjectView};
 
     use super::*;
-    use crate::host::project_store::ProjectRegistrations;
+    use crate::host::project_store::{ProjectRegistrations, ProjectResolveFn, ProjectSnapshotFn};
 
     struct Form {
         app: App,
@@ -348,7 +348,7 @@ mod tests {
                 Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
             >::new(self.app.world_mut());
             let registrations = state.get(self.app.world()).unwrap();
-            ProjectRegistrations(&registrations).snapshot(root)
+            ProjectSnapshotFn::from(ProjectRegistrations(&registrations))(root)
         }
 
         fn resolve(&mut self, root: &Path, url: &str) -> PathBuf {
@@ -356,8 +356,7 @@ mod tests {
                 Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
             >::new(self.app.world_mut());
             let registrations = state.get(self.app.world()).unwrap();
-            ProjectRegistrations(&registrations)
-                .resolve(url, root)
+            ProjectResolveFn::from(ProjectRegistrations(&registrations))(url, root)
                 .unwrap()
                 .unwrap()
         }

@@ -227,10 +227,10 @@ fn request_layout_frame_burst(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     wake_policy: Option<Res<MessageLoopWake>>,
 ) {
-    if trigger.id() != LAYOUT_UI_STATE_ID && trigger.id() != CommandBarUiState::id() {
+    if trigger.id != LAYOUT_UI_STATE_ID && trigger.id != CommandBarUiState::id() {
         return;
     }
-    let Ok((mut cap, state)) = layouts.get_mut(trigger.webview()) else {
+    let Ok((mut cap, state)) = layouts.get_mut(trigger.webview) else {
         return;
     };
     let now = clock
@@ -239,14 +239,14 @@ fn request_layout_frame_burst(
     cap.0 = LayoutFrameRateState::LAYOUT_ACTIVE;
     set_windowless_frame_rate(
         &browsers,
-        &trigger.webview(),
+        &trigger.webview,
         LayoutFrameRateState::LAYOUT_ACTIVE,
     );
     match state {
         Some(mut state) => state.last_emit = Some(now),
         None => {
             commands
-                .entity(trigger.webview())
+                .entity(trigger.webview)
                 .insert(LayoutFrameRateState {
                     last_emit: Some(now),
                     ..Default::default()
@@ -255,7 +255,7 @@ fn request_layout_frame_burst(
     }
     if let Some(clock) = clock.as_deref() {
         commands
-            .entity(trigger.webview())
+            .entity(trigger.webview)
             .insert(Deadline::<LayoutFrameRateDeadline>::after(
                 clock,
                 LayoutFrameRateState::INPUT_BURST,
@@ -265,7 +265,7 @@ fn request_layout_frame_burst(
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }
     if let Some(wake_policy) = wake_policy {
-        wake_policy.begin_interaction();
+        let () = (&*wake_policy).into();
     }
 }
 
@@ -413,11 +413,11 @@ mod tests {
             .add_observer(request_layout_frame_burst);
         app.world_mut().insert_non_send(Browsers::default());
         let wake_policy = MessageLoopWake::default();
-        wake_policy.set_min_wake_interval(Duration::from_millis(250));
+        let _ = MessageLoopWake::from((&wake_policy, Duration::from_millis(250)));
         app.insert_resource(wake_policy.clone());
         let other = app.world_mut().spawn_empty().id();
         app.world_mut()
-            .trigger(BinHostEmitEvent::from_event(other, &OtherEvent));
+            .trigger(BinHostEmitEvent::from((other, &OtherEvent)));
         assert!(app.world().get::<LayoutFrameRateState>(other).is_none());
 
         let layout = app
@@ -428,7 +428,7 @@ mod tests {
             ))
             .id();
         app.world_mut()
-            .trigger(BinHostEmitEvent::from_event(layout, &LayoutUiState));
+            .trigger(BinHostEmitEvent::from((layout, &LayoutUiState)));
         app.update();
         assert!(
             app.world()
@@ -440,18 +440,18 @@ mod tests {
             app.world().get::<WebviewMaxFrameRate>(layout).unwrap().0,
             LayoutFrameRateState::LAYOUT_ACTIVE
         );
-        assert_eq!(wake_policy.min_wake_interval(), Duration::from_millis(16));
+        assert_eq!(Duration::from(&wake_policy), Duration::from_millis(16));
 
         app.world_mut()
             .entity_mut(layout)
             .insert(WebviewMaxFrameRate(LayoutFrameRateState::LAYOUT_IDLE));
-        app.world_mut().trigger(BinHostEmitEvent::from_event(
+        app.world_mut().trigger(BinHostEmitEvent::from((
             layout,
             &CommandBarUiState {
                 snapshot: CommandBarOpenEvent::default(),
                 ..Default::default()
             },
-        ));
+        )));
         assert_eq!(
             app.world().get::<WebviewMaxFrameRate>(layout).unwrap().0,
             LayoutFrameRateState::LAYOUT_ACTIVE

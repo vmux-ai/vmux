@@ -108,7 +108,7 @@ fn complete_session(
         if host.root_generation != event.root_generation {
             continue;
         }
-        let ticket = ScanTicket::unpack(event.result.ticket_id);
+        let ticket = ScanTicket::from(event.result.ticket_id);
         match Option::<Result<String, String>>::from(event.result.clone()) {
             Some(outcome) => {
                 completed.write(ScanCompleted {

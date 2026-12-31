@@ -60,7 +60,7 @@ fn complete_session(
 ) {
     for event in closed.read() {
         let _ = (event.ticket_id, event.root_generation, event.dismiss);
-        let ticket = ScanTicket::unpack(event.result.ticket_id);
+        let ticket = ScanTicket::from(event.result.ticket_id);
         match Option::<Result<String, String>>::from(event.result.clone()) {
             Some(outcome) => {
                 completed.write(ScanCompleted {

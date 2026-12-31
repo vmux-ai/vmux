@@ -83,7 +83,9 @@ impl TryFrom<(&ProcessEntryRecord, String, Option<WinProcessMetrics>)> for WinLo
     fn try_from(
         (entry, executable, metrics): (&ProcessEntryRecord, String, Option<WinProcessMetrics>),
     ) -> Result<Self, Self::Error> {
-        if entry.pid == 0 || !LocalProcess::matches(&entry.exe_name, &executable) {
+        if entry.pid == 0
+            || LocalProcess::try_from((entry.exe_name.as_str(), executable.as_str())).is_err()
+        {
             return Err(());
         }
         let creation_ticks = metrics.map_or(0, |value| value.times.creation.0);

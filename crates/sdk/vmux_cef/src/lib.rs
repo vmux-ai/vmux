@@ -227,8 +227,11 @@ pub struct OsCryptKey {
 #[cfg(feature = "browser-process")]
 impl OsCryptKey {
     pub const KEY_LENGTH: usize = 16;
+}
 
-    pub fn new(current: [u8; Self::KEY_LENGTH]) -> Self {
+#[cfg(feature = "browser-process")]
+impl From<[u8; Self::KEY_LENGTH]> for OsCryptKey {
+    fn from(current: [u8; Self::KEY_LENGTH]) -> Self {
         Self {
             current: zeroize::Zeroizing::new(current),
         }

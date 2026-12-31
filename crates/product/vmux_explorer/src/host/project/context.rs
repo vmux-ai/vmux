@@ -18,7 +18,7 @@ use vmux_project::contract::{
 use vmux_project::{ProjectId, RecordLookup, RegistrationData, RegistrationFilter, UrlLookup};
 
 use super::{Choices, ProjectCatalogTask, ProjectPageCatalog};
-use crate::host::project_store::ProjectRegistrations;
+use crate::host::project_store::{ProjectRegistrations, ProjectResolveFn, ProjectSnapshotFn};
 
 pub(super) struct ContextPlugin;
 
@@ -136,10 +136,10 @@ fn collection_view(
                     .0;
                     let path = match &registered {
                         Some(record) => record.directory.clone(),
-                        None => registrations.resolve(&id.0, root)?.ok()?,
+                        None => ProjectResolveFn::from(registrations)(&id.0, root)?.ok()?,
                     };
                     let mut choices = page_choices.map_or_else(Vec::new, |c| c.0.clone());
-                    let archived = registrations.snapshot(root).archived;
+                    let archived = ProjectSnapshotFn::from(registrations)(root).archived;
                     for choice in &mut choices {
                         choice.archived = archived.contains(&choice.url);
                     }

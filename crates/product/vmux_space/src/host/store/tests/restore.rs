@@ -19,7 +19,6 @@ use vmux_path::AtomicFile;
 use super::super::hydration::{StoreFiles, WorkspaceLoaded};
 use super::super::recovery::WorkspaceLoad;
 use super::super::schema::STORE_SCHEMA_VERSION;
-use super::super::snapshot::SnapshotWriter;
 use super::super::*;
 use super::{HomeEnvGuard, WorkspaceSaveFixture, store_body_with_key, test_settings};
 
@@ -79,7 +78,7 @@ impl WorkspaceRestoreFixture {
             .serialize(&self.app.world().resource::<AppTypeRegistry>().read())
             .unwrap();
         AtomicFile::write(&self.path, body.as_bytes()).unwrap();
-        SnapshotWriter::write_schema_version(&self.path).unwrap();
+        <()>::try_from(StoreFiles(&self.path)).unwrap();
         self.app.world_mut().commands().queue(WorkspaceLoad {
             source: None,
             store: self.store,
@@ -144,7 +143,7 @@ fn duplicate_restored_ids_are_rejected_before_live_state_is_replaced() {
         preserved_version.push(".version");
         assert_eq!(
             fs::read_to_string(PathBuf::from(preserved_version)).unwrap(),
-            fs::read_to_string(StoreFiles(&fixture.path).version_path(),).unwrap()
+            fs::read_to_string(PathBuf::from(StoreFiles(&fixture.path))).unwrap()
         );
     }
 }
@@ -320,7 +319,7 @@ fn newer_store_schema_is_preserved_and_startup_refused() {
     }
     let _home = HomeEnvGuard::use_temp_home("newer-store-is-preserved-on-startup");
     let store = Paths::current().store().join("store.ron");
-    let version = StoreFiles(&store).version_path();
+    let version = PathBuf::from(StoreFiles(&store));
     let newer = (STORE_SCHEMA_VERSION + 1).to_string();
     for body in [b"(resources: {}, entities: {})".as_slice(), &[0xff]] {
         fs::write(&store, body).unwrap();
@@ -344,7 +343,7 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
     }
     let _home = HomeEnvGuard::use_temp_home("incompatible-store-is-backed-up-on-startup");
     let store = Paths::current().store().join("store.ron");
-    let version = StoreFiles(&store).version_path();
+    let version = PathBuf::from(StoreFiles(&store));
     let original = store_body_with_key("vmux_desktop::ghost::DoesNotExist");
     fs::write(&store, &original).unwrap();
     fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
@@ -374,7 +373,7 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
             .contains("New workspace")
     );
     assert_eq!(
-        StoreFiles(&store).schema_version(),
+        Option::<u32>::from(StoreFiles(&store)),
         Some(STORE_SCHEMA_VERSION)
     );
     assert_eq!(fs::read_to_string(&backup).unwrap(), original);
@@ -387,7 +386,7 @@ fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups
     }
     let _home = HomeEnvGuard::use_temp_home("older-workspace-schema-backups");
     let store = Paths::current().store().join("store.ron");
-    let store_version = StoreFiles(&store).version_path();
+    let store_version = PathBuf::from(StoreFiles(&store));
     for (sequence, version) in [None, Some("3"), Some("invalid")].into_iter().enumerate() {
         if let Some(version) = version {
             fs::write(&store_version, version).unwrap();
@@ -429,7 +428,7 @@ fn failed_schema_backup_refuses_startup_without_removing_the_original_store() {
     }
     let _home = HomeEnvGuard::use_temp_home("failed-workspace-schema-backup");
     let store = Paths::current().store().join("store.ron");
-    let version = StoreFiles(&store).version_path();
+    let version = PathBuf::from(StoreFiles(&store));
     let original = "(resources: {}, entities: {})";
     fs::write(&store, original).unwrap();
     fs::write(&version, "3").unwrap();
@@ -453,7 +452,7 @@ fn truncated_and_invalid_registered_components_recover_from_current_schema_store
     }
     let _home = HomeEnvGuard::use_temp_home("invalid-current-workspace-store");
     let store = Paths::current().store().join("store.ron");
-    let version = StoreFiles(&store).version_path();
+    let version = PathBuf::from(StoreFiles(&store));
     let invalid_component = store_body_with_key("bevy_ecs::name::Name");
     for body in ["(resources: {}, entities: {", invalid_component.as_str()] {
         fs::write(&store, body).unwrap();

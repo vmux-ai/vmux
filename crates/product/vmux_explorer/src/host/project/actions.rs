@@ -22,8 +22,9 @@ use super::{
     ProjectPageRevision,
 };
 use crate::host::project_store::{
-    PendingProjectArchive, PendingProjectRemoval, ProjectRegistrations,
+    PendingProjectArchive, PendingProjectRemoval, ProjectRegistrations, ProjectResolveFn,
 };
+use crate::storage::{ExplorerRemoveFn, ExplorerStorage};
 
 pub(super) struct ActionsPlugin;
 
@@ -330,7 +331,9 @@ fn archive(
     else {
         return;
     };
-    let Some(Ok(_)) = ProjectRegistrations(&registrations).resolve(&request.url, root) else {
+    let Some(Ok(_)) =
+        ProjectResolveFn::from(ProjectRegistrations(&registrations))(&request.url, root)
+    else {
         return;
     };
     let Ok(operation) = OperationBundle::try_new("project-archive") else {
@@ -429,15 +432,8 @@ fn delete(
     });
     let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let result = if deletion.imported {
-            crate::storage::ExplorerStorage(&deletion.path)
-                .remove_file()
-                .map_err(|error| error.to_string())
-        } else {
-            crate::storage::ExplorerStorage(&deletion.path)
-                .remove_dir_all()
-                .map_err(|error| error.to_string())
-        };
+        let result = ExplorerRemoveFn::from(ExplorerStorage(&deletion.path))(!deletion.imported)
+            .map_err(|error| error.to_string());
         if let Some(wake) = wake {
             wake.wake();
         }

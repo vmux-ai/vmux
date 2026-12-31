@@ -20,7 +20,8 @@ use vmux_store::{AutoSave, Save, State, ValidatedRestore};
 use super::super::restored::Snapshot;
 use super::recovery::{Warning, WorkspaceLoadRefused};
 use super::schema::STORE_SCHEMA_VERSION;
-use crate::platform::{ResetBackupPath, StoreBytes, StoreText};
+use crate::platform::{MAX_STORE_BYTES, ResetBackupPath, StoreBytes};
+use vmux_path::BoundedFile;
 
 pub(super) struct WorkspaceHydrationPlugin;
 
@@ -64,7 +65,7 @@ impl Command for DecodeSnapshot {
                     })
                     .deserialize(&mut deserializer)
                     {
-                        Ok(snapshot) => Snapshot(snapshot).recover(),
+                        Ok(snapshot) => DynamicWorld::try_from(Snapshot(snapshot)),
                         Err(error) => Err(error.to_string()),
                     },
                     Err(error) => Err(error.to_string()),
@@ -252,7 +253,7 @@ fn restore_failed(
         .with_extension(format!("ron.restore-failed-{stamp}"));
     let copy_result = StoreBytes::try_from(request.path.as_path()).and_then(|StoreBytes(body)| {
         AtomicFile::write(&backup, &body)?;
-        let version = StoreFiles(&request.path).version_path();
+        let version = PathBuf::from(StoreFiles(&request.path));
         match StoreBytes::try_from(version.as_path()) {
             Ok(StoreBytes(version)) => {
                 let mut backup_version = backup.as_os_str().to_os_string();
@@ -323,24 +324,46 @@ pub(super) struct RestoreFailure {
     pub(super) backup: Option<PathBuf>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct StoreFiles<'a>(pub(super) &'a Path);
 
-impl StoreFiles<'_> {
-    pub(super) fn version_path(&self) -> PathBuf {
-        self.0
+impl From<StoreFiles<'_>> for PathBuf {
+    fn from(files: StoreFiles<'_>) -> Self {
+        files
+            .0
             .parent()
             .map(|parent| parent.join("store.version"))
             .unwrap_or_else(|| PathBuf::from("store.version"))
     }
+}
 
-    pub(super) fn schema_version(&self) -> Option<u32> {
-        StoreText::try_from(self.version_path().as_path())
-            .ok()
-            .and_then(|value| value.0.trim().parse::<u32>().ok())
+impl From<StoreFiles<'_>> for Option<u32> {
+    fn from(files: StoreFiles<'_>) -> Self {
+        BoundedFile::read_following_symlinks_to_string(
+            PathBuf::from(files).as_path(),
+            MAX_STORE_BYTES,
+        )
+        .ok()
+        .and_then(|value| value.trim().parse::<u32>().ok())
     }
+}
 
-    pub(super) fn backup_for_reset(&self) -> io::Result<PathBuf> {
-        ResetBackupPath::try_from((self.0, self.version_path().as_path(), STORE_SCHEMA_VERSION))
-            .map(|backup| backup.0)
+impl TryFrom<StoreFiles<'_>> for ResetBackupPath {
+    type Error = io::Error;
+
+    fn try_from(files: StoreFiles<'_>) -> io::Result<Self> {
+        let version = PathBuf::from(files);
+        Self::try_from((files.0, version.as_path(), STORE_SCHEMA_VERSION))
+    }
+}
+
+impl TryFrom<StoreFiles<'_>> for () {
+    type Error = io::Error;
+
+    fn try_from(files: StoreFiles<'_>) -> io::Result<Self> {
+        AtomicFile::write(
+            PathBuf::from(files),
+            STORE_SCHEMA_VERSION.to_string().as_bytes(),
+        )
     }
 }

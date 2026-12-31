@@ -101,7 +101,7 @@ pub fn asset_load_path_from_request_url_with(url: &str, cfg: &EmbeddedPageEnvCon
             return String::new();
         };
         let tail = normalize_url_path_tail(tail);
-        if let Some(entry) = cfg.hosts.entry_for_host(host) {
+        if let Some(entry) = cfg.hosts.0.iter().find(|entry| entry.host == host) {
             if tail.is_empty() || !tail_has_extension(&tail) {
                 format!("{EMBEDDED_SCHEME}{}", entry.default_document)
             } else {
@@ -490,17 +490,17 @@ mod custom_scheme_url_tests {
     }
 
     fn history_config() -> EmbeddedPageEnvConfig {
-        EmbeddedPageEnvConfig::new(
+        EmbeddedPageEnvConfig::from((
             test_scheme(),
             EmbeddedHosts(vec![EmbeddedHost {
                 host: "history".to_string(),
                 default_document: "history/index.html".to_string(),
             }]),
-        )
+        ))
     }
 
     fn empty_hosts_config() -> EmbeddedPageEnvConfig {
-        EmbeddedPageEnvConfig::new(test_scheme(), EmbeddedHosts::default())
+        EmbeddedPageEnvConfig::from((test_scheme(), EmbeddedHosts::default()))
     }
 
     #[test]
@@ -546,13 +546,13 @@ mod custom_scheme_url_tests {
 
     #[test]
     fn custom_host_uses_its_default_document() {
-        let cfg = EmbeddedPageEnvConfig::new(
+        let cfg = EmbeddedPageEnvConfig::from((
             test_scheme(),
             EmbeddedHosts(vec![EmbeddedHost {
                 host: "help".to_string(),
                 default_document: "help/index.html".to_string(),
             }]),
-        );
+        ));
         let p = cfg.scheme_prefix.as_str();
         assert_eq!(
             asset_load_path_from_request_url_with(&format!("{p}help/"), &cfg),
@@ -585,7 +585,8 @@ mod custom_scheme_url_tests {
             ""
         );
 
-        let config = empty.with_scheme_routes(vec![
+        let mut config = empty;
+        config.scheme_routes = vec![
             SchemeRoute {
                 scheme: "file".to_string(),
                 host: "files".to_string(),
@@ -604,7 +605,7 @@ mod custom_scheme_url_tests {
                 register_handler: false,
                 strip_self_host: true,
             },
-        ]);
+        ];
         for (url, expected) in [
             ("file:///tmp/demo.rs", "embedded://files/index.html"),
             ("file:///assets/app.css", "embedded://files/assets/app.css"),

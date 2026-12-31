@@ -170,7 +170,7 @@ fn responser(
     }
     if pending {
         if let Some(wake_policy) = wake_policy {
-            wake_policy.begin_interaction();
+            let () = (&*wake_policy).into();
         }
         if let Some(proxy) = proxy {
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -207,7 +207,7 @@ mod tests {
         let css = "body { background: #123456; }";
         reader.root.insert_asset_text(Path::new("index.css"), css);
         let policy = MessageLoopWake::default();
-        policy.set_min_wake_interval(Duration::from_secs(1));
+        let _ = MessageLoopWake::from((&policy, Duration::from_secs(1)));
         let mut app = App::new();
         app.add_plugins(TaskPoolPlugin::default())
             .register_asset_source(
@@ -228,7 +228,7 @@ mod tests {
 
         app.update();
 
-        assert_eq!(policy.min_wake_interval(), Duration::from_millis(16));
+        assert_eq!(Duration::from(&policy), Duration::from_millis(16));
         let clock = ClockHandle::default();
         let deadline = clock.now() + Duration::from_secs(2);
         let response = loop {
@@ -246,7 +246,7 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         app.update();
 
-        assert_eq!(policy.min_wake_interval(), Duration::from_secs(1));
+        assert_eq!(Duration::from(&policy), Duration::from_secs(1));
     }
 
     #[test]
