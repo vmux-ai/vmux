@@ -79,8 +79,12 @@ pub(super) fn PaletteModalBox(
                             if let Some(value) = ImeInput::from((ime, event.value())).0 {
                                 let _ = send(&CommandPaletteDraftRequest {
                                     open_id,
-                                    query: vmux_api::UrlPresentation::new(&canonical_for_input)
-                                        .edit(&value),
+                                    query: String::from(vmux_api::UrlPresentationEdit {
+                                        presentation: &vmux_api::UrlPresentation::from(
+                                            canonical_for_input.as_str(),
+                                        ),
+                                        edited: &value,
+                                    }),
                                     start: is_start,
                                 });
                             }
@@ -92,8 +96,12 @@ pub(super) fn PaletteModalBox(
                             if let Some(value) = ImeInput::from(ime).0 {
                                 let _ = send(&CommandPaletteDraftRequest {
                                     open_id,
-                                    query: vmux_api::UrlPresentation::new(&canonical_for_commit)
-                                        .edit(&value),
+                                    query: String::from(vmux_api::UrlPresentationEdit {
+                                        presentation: &vmux_api::UrlPresentation::from(
+                                            canonical_for_commit.as_str(),
+                                        ),
+                                        edited: &value,
+                                    }),
                                     start: is_start,
                                 });
                             }

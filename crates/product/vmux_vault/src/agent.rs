@@ -97,7 +97,7 @@ fn send_status_replies(
 ) {
     for (request_id, result) in replies {
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request_id, result),
+            AgentQueryResult::from((request_id, result)),
         )));
     }
 }

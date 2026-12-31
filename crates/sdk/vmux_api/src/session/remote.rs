@@ -2,7 +2,7 @@ pub use crate::composer::ModelOptionEntry;
 
 use serde::{Deserialize, Serialize};
 
-use super::{ClientOpId, ConversationEvent, SessionId};
+use super::{ClientOpId, ConversationEvent, ConversationHistory, SessionId};
 use crate::protocol::{AgentAttachment, AgentRunStatus};
 
 #[vmux_api::contract]
@@ -125,7 +125,11 @@ impl TryFrom<crate::protocol::SharedEvent> for RemoteEvent {
             }
             crate::protocol::SharedEvent::AgentMessagesSnapshot { sid, messages } => {
                 let session_id = SessionId::from(sid);
-                let events = ConversationEvent::from_messages(&session_id, 0, &messages);
+                let events = Vec::<ConversationEvent>::from(ConversationHistory(
+                    &session_id,
+                    0,
+                    messages.as_slice(),
+                ));
                 Ok(Self::Snapshot {
                     session_id,
                     through_seq: events.len() as u64,

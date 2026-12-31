@@ -33,7 +33,7 @@ mod tests {
                 ..Default::default()
             },
             transcript: ChatTranscriptState {
-                items: vec![ChatItem::user("cached message")],
+                items: vec![ChatItem::from("cached message")],
                 ..Default::default()
             },
             transcript_revision: 1,

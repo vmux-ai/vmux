@@ -60,7 +60,10 @@ fn committed(
         next = next.max(order.0.saturating_add(1));
     }
     for event in events.read() {
-        if !event.is_main_frame || event.url.is_empty() || VmuxRoute::parse(&event.url).is_some() {
+        if !event.is_main_frame
+            || event.url.is_empty()
+            || VmuxRoute::try_from(event.url.as_str()).is_ok()
+        {
             continue;
         }
         let mut metadata = PageMetadata {
@@ -118,7 +121,7 @@ fn requested(
     }
     let now = UnixMillis::now().0;
     for event in events.read() {
-        if event.url.is_empty() || VmuxRoute::parse(&event.url).is_some() {
+        if event.url.is_empty() || VmuxRoute::try_from(event.url.as_str()).is_ok() {
             continue;
         }
         commands.spawn((
@@ -182,10 +185,13 @@ fn ready(
         }
     }
     for page in candidates {
-        let Some(route) = VmuxRoute::parse(&page.url) else {
+        let Ok(route) = VmuxRoute::try_from(page.url.as_str()) else {
             continue;
         };
-        if matches!(route.host(), "start" | "history" | "layout" | "command-bar") {
+        if matches!(
+            route.as_ref().host_str(),
+            Some("start" | "history" | "layout" | "command-bar")
+        ) {
             continue;
         }
         commands.spawn((

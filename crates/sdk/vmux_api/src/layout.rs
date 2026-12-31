@@ -1,8 +1,9 @@
 use std::error::Error;
 use std::fmt;
 use std::num::ParseIntError;
+use std::str::FromStr;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NodeKind {
     Tab,
     Pane,
@@ -10,17 +11,39 @@ pub enum NodeKind {
     Stack,
 }
 
-impl NodeKind {
-    pub fn id(self, value: u64) -> String {
-        match self {
-            Self::Tab => format!("tab:{value}"),
-            Self::Pane => format!("pane:{value}"),
-            Self::Split => format!("split:{value}"),
-            Self::Stack => format!("stack:{value}"),
-        }
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NodeId(pub NodeKind, pub u64);
 
-    pub fn parse_id(input: &str) -> Result<(Self, u64), LayoutIdParseError> {
+impl fmt::Display for NodeId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let prefix = match self.0 {
+            NodeKind::Tab => "tab",
+            NodeKind::Pane => "pane",
+            NodeKind::Split => "split",
+            NodeKind::Stack => "stack",
+        };
+        write!(formatter, "{prefix}:{}", self.1)
+    }
+}
+
+impl From<NodeId> for String {
+    fn from(id: NodeId) -> Self {
+        id.to_string()
+    }
+}
+
+impl FromStr for NodeId {
+    type Err = LayoutIdParseError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        Self::try_from(input)
+    }
+}
+
+impl TryFrom<&str> for NodeId {
+    type Error = LayoutIdParseError;
+
+    fn try_from(input: &str) -> Result<Self, Self::Error> {
         let (prefix, rest) =
             input
                 .split_once(':')
@@ -28,10 +51,10 @@ impl NodeKind {
                     input: input.to_string(),
                 })?;
         let kind = match prefix {
-            "tab" => Self::Tab,
-            "pane" => Self::Pane,
-            "split" => Self::Split,
-            "stack" => Self::Stack,
+            "tab" => NodeKind::Tab,
+            "pane" => NodeKind::Pane,
+            "split" => NodeKind::Split,
+            "stack" => NodeKind::Stack,
             _ => {
                 return Err(LayoutIdParseError::UnknownPrefix {
                     input: input.to_string(),
@@ -45,7 +68,7 @@ impl NodeKind {
                 input: input.to_string(),
                 source,
             })?;
-        Ok((kind, value))
+        Ok(Self(kind, value))
     }
 }
 
@@ -269,8 +292,8 @@ mod tests {
             (NodeKind::Split, 17),
             (NodeKind::Stack, 9999),
         ] {
-            let formatted = kind.id(value);
-            let (parsed_kind, parsed_value) = NodeKind::parse_id(&formatted).unwrap();
+            let formatted = String::from(NodeId(kind, value));
+            let NodeId(parsed_kind, parsed_value) = NodeId::try_from(formatted.as_str()).unwrap();
             assert_eq!(parsed_kind, kind);
             assert_eq!(parsed_value, value);
         }
@@ -279,7 +302,7 @@ mod tests {
     #[test]
     fn parse_id_rejects_missing_separator() {
         assert!(matches!(
-            NodeKind::parse_id("pane42"),
+            NodeId::try_from("pane42"),
             Err(LayoutIdParseError::MissingSeparator { .. })
         ));
     }
@@ -287,7 +310,7 @@ mod tests {
     #[test]
     fn parse_id_rejects_unknown_prefix() {
         assert!(matches!(
-            NodeKind::parse_id("window:1"),
+            NodeId::try_from("window:1"),
             Err(LayoutIdParseError::UnknownPrefix { .. })
         ));
     }
@@ -295,7 +318,7 @@ mod tests {
     #[test]
     fn parse_id_rejects_non_numeric_value() {
         assert!(matches!(
-            NodeKind::parse_id("pane:abc"),
+            NodeId::try_from("pane:abc"),
             Err(LayoutIdParseError::InvalidValue { .. })
         ));
     }

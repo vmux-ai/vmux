@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use vmux_api::VmuxRoute;
 use vmux_api::extension::{
     ExtFilterRequest, ExtInstallPhase, ExtInstallProgress, ExtOpenManagerRequest, ExtPinRequest,
     ExtToggleRequest, ExtUninstallRequest, ExtensionsUiState,
 };
+use vmux_api::{CanonicalRoute, VmuxRoute};
 use vmux_contract::layout::projection::ExtensionLayoutProjection;
 use vmux_contract::layout::surface::LayoutCef;
 use vmux_ecs::{
@@ -102,16 +102,16 @@ fn page_ready(
         return;
     };
     let extension = metadata.is_some_and(|metadata| {
-        let Some(route) = VmuxRoute::parse(&metadata.url) else {
+        let Ok(route) = VmuxRoute::try_from(metadata.url.as_str()) else {
             return false;
         };
         let extensions_url = format!("{}{}", VmuxRoute::TOOLS_ROOT, vmux_tool::EXTENSIONS_ROUTE);
-        let Some(expected) = VmuxRoute::parse(&extensions_url) else {
+        let Ok(expected) = VmuxRoute::try_from(extensions_url.as_str()) else {
             return false;
         };
-        let left = route.canonicalized();
-        let right = expected.canonicalized();
-        left.host() == right.host()
+        let left = VmuxRoute::from(CanonicalRoute(&route));
+        let right = VmuxRoute::from(CanonicalRoute(&expected));
+        left.as_ref().host_str() == right.as_ref().host_str()
             && left.as_ref().path().trim_end_matches('/')
                 == right.as_ref().path().trim_end_matches('/')
     });

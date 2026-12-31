@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_api::protocol::NodeKind;
+use vmux_api::protocol::{NodeId, NodeKind};
 use vmux_api::session::SessionId;
 use vmux_contract::agent::AgentRequestRouteSet;
 use vmux_contract::browser::BrowserSource;
@@ -182,8 +182,8 @@ fn sync_activations(
             },
         };
         let pane_id = match stack {
-            Some(stack) => NodeKind::Stack.id(stack.to_bits()),
-            None => NodeKind::Pane.id(pane.to_bits()),
+            Some(stack) => NodeId(NodeKind::Stack, stack.to_bits()).to_string(),
+            None => NodeId(NodeKind::Pane, pane.to_bits()).to_string(),
         };
         target.activation = Some(activation.clone());
         target.claimed_resolution = Some(AgentBrowserPaneResolution {

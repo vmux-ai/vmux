@@ -187,7 +187,7 @@ fn submit<T>(
                     },
                     DispatchCommand {
                         broker,
-                        request_id: AgentRequestId::new(),
+                        request_id: AgentRequestId::default(),
                         anchor: None,
                         request,
                     }

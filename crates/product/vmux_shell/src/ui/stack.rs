@@ -210,7 +210,7 @@ pub(super) fn StackIcon(
     if loading {
         return rsx! { LoadingIcon {} };
     }
-    if let Some(SessionRoute::Session(id)) = SessionRoute::parse(&url) {
+    if let Ok(SessionRoute::Session(id)) = SessionRoute::try_from(url.as_str()) {
         return rsx! {
             IdentityOrb { seed: id.0, alt: title, class: "size-4 shrink-0".to_string() }
         };
@@ -248,10 +248,11 @@ struct StackDisplayTitle(String);
 
 impl From<&StackNode> for StackDisplayTitle {
     fn from(stack: &StackNode) -> Self {
-        let title = if let Some(route) = vmux_api::VmuxRoute::parse(&stack.url) {
-            if route.is_host("start") && route.is_root() {
+        let title = if let Ok(route) = vmux_api::VmuxRoute::try_from(stack.url.as_str()) {
+            if route.as_ref().host_str() == Some("start") && route.as_ref().path() == "/" {
                 translate("start-title")
-            } else if route.is_host("settings") && route.is_root() {
+            } else if route.as_ref().host_str() == Some("settings") && route.as_ref().path() == "/"
+            {
                 translate("settings-title")
             } else if stack.url.is_empty() && stack.title == "New Stack" {
                 translate("layout-new-stack")

@@ -42,7 +42,7 @@ pub use plan::{
 pub use queue::{
     PromptQueue, QueuePlugin, QueuedPrompt, QueuedPromptId, QueuedPromptReads, QueuedPrompts,
 };
-pub use route::Route;
+pub use route::{AgentManagerRoute, Route, SessionManagerFilter, SessionRouteUrl};
 pub use run_state::{
     AgentTurnMeta, Authentication, Failure, FailureKind, Preparation, PreparationPhase,
     RunApproval, RunError, RunState,

@@ -360,10 +360,10 @@ fn route_entity_query(
             });
         } else {
             service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("inspect_entity requires either entity or resource".to_string()),
-                ),
+                )),
             )));
         }
     }

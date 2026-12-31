@@ -84,13 +84,16 @@ mod tests {
         let answered = match registration.claim {
             Some(claim) => entity.contains_id(claim),
             None => {
-                vmux_api::RoutePattern::new(registration.url, registration.owns_subtree)
-                    .matches("vmux://start/")
-                    || vmux_api::RoutePattern::new(
+                bool::from(vmux_api::RouteMatch(
+                    vmux_api::RoutePattern::from((registration.url, registration.owns_subtree)),
+                    "vmux://start/",
+                )) || bool::from(vmux_api::RouteMatch(
+                    vmux_api::RoutePattern::from((
                         registration.document_url,
                         registration.owns_subtree,
-                    )
-                    .matches("vmux://start/")
+                    )),
+                    "vmux://start/",
+                ))
             }
         };
         assert!(answered);

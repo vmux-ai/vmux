@@ -12,7 +12,7 @@ use vmux_api::mcp::{
     McpServerEntry, McpServerOperation, McpServerRequest, McpServerResult, McpServersRequest,
     McpServersUiState,
 };
-use vmux_api::{RoutePattern, VmuxRoute};
+use vmux_api::{RouteMatch, RoutePattern, VmuxRoute};
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationTarget,
     PageOpenRequest, UiEvent, UiIpcEventPlugin, UiIpcReady, UiPageReady, UiStatePlugin,
@@ -155,7 +155,7 @@ fn page_ready(
     let Ok(page) = pages.get(target) else {
         return;
     };
-    let setup = ConnectorSetupRoute::parse(&page.url);
+    let setup = ConnectorSetupRoute::try_from(page.url.as_str()).ok();
     if owners
         .get(target)
         .is_ok_and(|owner| Some(&owner.0) != setup.as_ref())
@@ -178,7 +178,10 @@ fn page_ready(
         commands.entity(target).insert(SetupOwner(setup));
     }
     let connectors_url = format!("{}{}", VmuxRoute::TOOLS_ROOT, crate::CONNECTORS_ROUTE);
-    if RoutePattern::new(&connectors_url, true).matches(&page.url) {
+    if bool::from(RouteMatch(
+        RoutePattern::from((connectors_url.as_str(), true)),
+        &page.url,
+    )) {
         commands.trigger(McpSnapshotRequest { target });
     }
 }

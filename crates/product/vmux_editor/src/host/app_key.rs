@@ -312,7 +312,9 @@ fn apply_status_picks(
         };
         match &message.pick {
             CommandBarPick::Picker(_) => {}
-            CommandBarPick::Typed { picker, value } if picker.is(EditorPicker::GOTO_LINE) => {
+            CommandBarPick::Typed { picker, value }
+                if picker.as_str() == EditorPicker::GOTO_LINE =>
+            {
                 let digits = value
                     .split_once(':')
                     .map_or(value.trim(), |(line, _)| line.trim());
@@ -327,7 +329,7 @@ fn apply_status_picks(
                     },
                 });
             }
-            CommandBarPick::Typed { picker, value } if picker.is(EditorPicker::INDENT) => {
+            CommandBarPick::Typed { picker, value } if picker.as_str() == EditorPicker::INDENT => {
                 let Some((kind, width)) = value.split_once(':') else {
                     continue;
                 };
@@ -351,7 +353,9 @@ fn apply_status_picks(
                     },
                 });
             }
-            CommandBarPick::Typed { picker, value } if picker.is(EditorPicker::LINE_ENDING) => {
+            CommandBarPick::Typed { picker, value }
+                if picker.as_str() == EditorPicker::LINE_ENDING =>
+            {
                 let Ok(edit) = shapes.get(entity) else {
                     continue;
                 };
@@ -370,13 +374,13 @@ fn apply_status_picks(
                 });
             }
             CommandBarPick::Typed { picker, value }
-                if picker.is(EditorPicker::ENCODING_REOPEN)
-                    || picker.is(EditorPicker::ENCODING_SAVE) =>
+                if picker.as_str() == EditorPicker::ENCODING_REOPEN
+                    || picker.as_str() == EditorPicker::ENCODING_SAVE =>
             {
                 let Ok(encoding) = FileEncoding::try_from(value.as_str()) else {
                     continue;
                 };
-                if picker.is(EditorPicker::ENCODING_SAVE) {
+                if picker.as_str() == EditorPicker::ENCODING_SAVE {
                     commands.trigger(UiEvent {
                         page: entity,
                         payload: FileEncodingSaveRequest { encoding },

@@ -340,15 +340,21 @@ impl From<DeclarationWire> for Declaration {
     }
 }
 
-impl Declaration {
-    pub fn is_valid_key(key: &str) -> bool {
-        !key.is_empty()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ValidFlagKey;
+
+impl TryFrom<&str> for ValidFlagKey {
+    type Error = FlagError;
+
+    fn try_from(key: &str) -> Result<Self, Self::Error> {
+        let valid = !key.is_empty()
             && key.len() <= 128
             && key.bytes().all(|byte| {
                 byte.is_ascii_lowercase()
                     || byte.is_ascii_digit()
                     || matches!(byte, b'.' | b'_' | b'-')
-            })
+            });
+        valid.then_some(Self).ok_or(FlagError::InvalidKey)
     }
 }
 
@@ -356,11 +362,9 @@ impl TryFrom<&Declaration> for () {
     type Error = FlagError;
 
     fn try_from(declaration: &Declaration) -> Result<Self, Self::Error> {
-        if !Declaration::is_valid_key(&declaration.key) {
-            return Err(FlagError::InvalidKey);
-        }
+        ValidFlagKey::try_from(declaration.key.as_str())?;
         for (index, prerequisite) in declaration.requires.iter().enumerate() {
-            if !Declaration::is_valid_key(prerequisite) {
+            if ValidFlagKey::try_from(prerequisite.as_str()).is_err() {
                 return Err(FlagError::InvalidPrerequisiteKey {
                     flag: declaration.key.clone(),
                     prerequisite: prerequisite.clone(),

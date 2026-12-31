@@ -8,9 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::command::CommandText;
 use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
-use crate::event::{
-    DiffKind, DiffLine, FileStatus, PathChange, RepositorySnapshot as SnapshotData,
-};
+use crate::event::{DiffKind, FileStatus, PathChange, RepositorySnapshot as SnapshotData};
 use crate::state::BranchFilesPagePatch;
 
 use super::super::branch_diff::BranchDiff;
@@ -420,7 +418,7 @@ fn branch_diff_page_loads_only_requested_files() {
         .unwrap();
     let files = lines
         .iter()
-        .filter_map(DiffLine::file_path)
+        .filter_map(Option::<&str>::from)
         .collect::<Vec<_>>();
 
     assert_eq!(files, ["second.txt"]);
@@ -444,7 +442,7 @@ fn branch_diff_paths_are_literal_git_pathspecs() {
         .unwrap();
     let files = lines
         .iter()
-        .filter_map(DiffLine::file_path)
+        .filter_map(Option::<&str>::from)
         .collect::<Vec<_>>();
 
     assert_eq!(files, [":(glob)**"]);
@@ -463,7 +461,10 @@ fn current_branch_diff_page_includes_untracked_file() {
         .lines_for_paths("feature", &[b"new.txt".to_vec()])
         .unwrap();
 
-    assert_eq!(lines.first().and_then(DiffLine::file_path), Some("new.txt"));
+    assert_eq!(
+        lines.first().and_then(Option::<&str>::from),
+        Some("new.txt")
+    );
     assert!(lines.iter().any(|line| matches!(line.kind, DiffKind::Add)));
 }
 

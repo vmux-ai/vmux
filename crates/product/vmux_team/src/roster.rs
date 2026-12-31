@@ -1,7 +1,7 @@
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Component};
-use vmux_api::page::UiStateEmit;
+use vmux_api::page::{UiStateEmit, UiStateSnapshot};
 use vmux_api::team::TeamUiState;
 pub use vmux_contract::team::{Members, RepublishTeam};
 
@@ -67,7 +67,7 @@ fn emit(
     if !refresh && !team.is_changed() {
         return;
     }
-    let Some(emit) = UiStateEmit::from_state(&team.0) else {
+    let Ok(emit) = UiStateEmit::try_from(UiStateSnapshot(&team.0)) else {
         return;
     };
     emits.write(emit);

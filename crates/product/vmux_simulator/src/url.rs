@@ -115,9 +115,9 @@ impl TryFrom<&str> for SimulatorRoute {
             .ok()
             .map(|page| page.url.as_str())
             .ok_or(InvalidSimulatorRoute)?;
-        let root = VmuxRoute::parse(root_url).ok_or(InvalidSimulatorRoute)?;
-        let route = VmuxRoute::parse(url).ok_or(InvalidSimulatorRoute)?;
-        if route.host() != root.host() {
+        let root = VmuxRoute::try_from(root_url).map_err(|_| InvalidSimulatorRoute)?;
+        let route = VmuxRoute::try_from(url).map_err(|_| InvalidSimulatorRoute)?;
+        if route.as_ref().host_str() != root.as_ref().host_str() {
             return Err(InvalidSimulatorRoute);
         }
         let path = route.as_ref().path();

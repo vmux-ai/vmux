@@ -93,7 +93,7 @@ fn apply_text_chunks(
                 {
                     existing.push_str(&text.text);
                 } else {
-                    spawn_entry(Message::user(text.text.clone()));
+                    spawn_entry(Message::from(text.text.clone()));
                 }
                 if !replay.active {
                     commands.trigger(EmitTranscriptSnapshot { session });

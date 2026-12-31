@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use vmux_api::chat::ChatItem;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
-use vmux_api::prompt_media::{ChatAttachment, PromptMediaPaths};
+use vmux_api::prompt_media::{ChatAttachment, PromptMediaPaths, PromptVideoAppend};
 use vmux_ecs::time::{CivilDateTime, EpochMillis, HourMinute, Local};
 use vmux_markdown::{RichLinkLabel, TextUrlParts};
 use vmux_ui::components::avatar::{Avatar, ProviderThumbnail};
@@ -198,7 +198,7 @@ pub fn ChatItemRow(
             ..
         } => {
             let mut attachments = attachments.clone();
-            PromptMediaPaths(text).append_videos(&mut attachments);
+            let () = PromptVideoAppend(PromptMediaPaths(text), &mut attachments).into();
             rsx! {
             UserBubble {
                 avatar_name: user_name,

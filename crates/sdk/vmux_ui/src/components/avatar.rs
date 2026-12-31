@@ -205,7 +205,7 @@ impl From<ProviderThumbnailBackground<'_>> for String {
         if !input.fallback.trim().is_empty() {
             return input.fallback.to_string();
         }
-        AvatarSpec::agent_color(input.seed)
+        AvatarSpec::from(("", input.seed)).color
     }
 }
 

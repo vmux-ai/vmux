@@ -6,7 +6,7 @@ use vmux_api::target::TargetSpec;
 
 use crate::active_pane::{ActiveStack, LocalActiveStackBundle};
 use crate::pane::{Pane, PaneSplit, PaneSplitDirection};
-use crate::protocol::NodeKind;
+use crate::protocol::{NodeId, NodeKind};
 use crate::space::{Space, SpaceId};
 use crate::stack::Stack;
 use crate::tab::Tab;
@@ -186,20 +186,20 @@ fn resolves_space_window_pane_stack_and_process_from_canonical_ecs() {
     assert_eq!(by_name.pane, Some(fixture.pane_logs));
     assert_eq!(by_name.process_id, Some(fixture.pid_logs));
 
-    let pane_id = NodeKind::Pane.id(fixture.pane_logs.to_bits());
+    let pane_id = NodeId(NodeKind::Pane, fixture.pane_logs.to_bits()).to_string();
     let standalone_pane = fixture.resolve(&pane_id, false).unwrap();
     assert_eq!(standalone_pane.tab, Some(fixture.tab_logs));
     assert_eq!(standalone_pane.tab_index, Some(2));
     assert_eq!(standalone_pane.pane, Some(fixture.pane_logs));
     assert_eq!(standalone_pane.process_id, Some(fixture.pid_logs));
 
-    let stack_id = NodeKind::Stack.id(fixture.stack_logs.to_bits());
+    let stack_id = NodeId(NodeKind::Stack, fixture.stack_logs.to_bits()).to_string();
     let standalone_stack = fixture.resolve(&stack_id, false).unwrap();
     assert_eq!(standalone_stack.tab, Some(fixture.tab_logs));
     assert_eq!(standalone_stack.stack, Some(fixture.stack_logs));
     assert_eq!(standalone_stack.process_id, Some(fixture.pid_logs));
 
-    let explicit_stack_id = NodeKind::Stack.id(fixture.stack_a2.to_bits());
+    let explicit_stack_id = NodeId(NodeKind::Stack, fixture.stack_a2.to_bits()).to_string();
     let explicit_stack = fixture.resolve(&explicit_stack_id, false).unwrap();
     assert_eq!(explicit_stack.pane, Some(fixture.pane_a));
     assert_eq!(explicit_stack.stack, Some(fixture.stack_a2));

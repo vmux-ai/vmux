@@ -1,5 +1,6 @@
 use rkyv::rancor;
 use vmux_api::ProjectRow;
+use vmux_api::git::GitDiffAppend;
 
 use super::*;
 
@@ -319,7 +320,7 @@ fn diff_pages_append_without_discarding_loaded_lines() {
         snapshot
             .diff_viewport
             .as_mut()
-            .is_some_and(|current| current.append(&next))
+            .is_some_and(|current| bool::from(GitDiffAppend(current, &next)))
     );
     let viewport = snapshot.diff_viewport.unwrap();
     assert_eq!(viewport.lines.len(), 4);

@@ -3,6 +3,7 @@ use std::cmp::Reverse;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::CommandBarPage;
+use vmux_api::session::AgentManagerRoute;
 #[cfg(test)]
 use vmux_contract::session::SessionId;
 use vmux_contract::session::{AgentId, Session};
@@ -13,7 +14,6 @@ use super::acp::environment::AcpEnvConfig;
 use super::acp::installed::{InstalledAgent, InstalledSet};
 use super::acp::registry::RegistryAgent;
 use super::local_models::LocalAgentAllowed;
-use vmux_contract::session::Route as SessionRoute;
 
 pub(super) struct CommandBarPlugin;
 
@@ -103,7 +103,10 @@ fn publish(
                 id: agent.id.clone(),
                 rank: 0,
                 page: CommandBarPage {
-                    url: SessionRoute::manager_for_agent("vmux", &agent.id),
+                    url: String::from(AgentManagerRoute {
+                        scheme: "vmux",
+                        agent: &agent.id,
+                    }),
                     title: agent.name.clone(),
                     keywords: vec![agent.id.clone(), "acp".to_string(), "agent".to_string()],
                     icon: agent

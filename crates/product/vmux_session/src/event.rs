@@ -61,7 +61,7 @@ mod tests {
             generation: 3,
             request_id: 7,
             prepend_revision: 2,
-            items: vec![ChatItem::user("older")],
+            items: vec![ChatItem::from("older")],
             loaded_start: 4,
             total: 92,
             loading: true,
@@ -76,7 +76,7 @@ mod tests {
         assert_eq!(back.prepend_revision, 2);
         assert!(back.loading);
         assert_eq!((back.active_subagents, back.active_tasks), (2, 3));
-        assert_eq!(back.items, vec![ChatItem::user("older")]);
+        assert_eq!(back.items, vec![ChatItem::from("older")]);
     }
 
     #[test]

@@ -50,13 +50,13 @@ impl From<(&mut ChatTranscriptProjection, TranscriptTail)> for MergedTranscriptT
         if initialized && tail.total > transcript.state.total {
             let mut positions = HashMap::new();
             for (position, item) in transcript.state.items.iter().enumerate() {
-                for id in item.identity_keys() {
+                for id in Vec::<String>::from(item) {
                     positions.entry(id).or_insert(position as u32);
                 }
             }
             let mut shift = None;
             for (position, item) in tail.items.iter().enumerate() {
-                for id in item.identity_keys() {
+                for id in Vec::<String>::from(item) {
                     if let Some(previous) = positions.get(&id) {
                         let old = transcript.state.loaded_start.saturating_add(*previous);
                         let new = tail.start.saturating_add(position as u32);

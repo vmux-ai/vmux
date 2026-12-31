@@ -11,7 +11,7 @@ use crate::event::{
     ChatRemoveAttachment, ChatStop, ToggleSessionMcpServer,
 };
 use dioxus::prelude::*;
-use vmux_api::space::ProjectRow;
+use vmux_api::space::{ProjectDirectoryMatch, ProjectRow};
 use vmux_ui::agent_accent::AgentAccent;
 use vmux_ui::components::composer::{
     PROMPT_INPUT_ID, PromptComposer, PromptComposerMode, PromptFocus,
@@ -334,10 +334,11 @@ fn ComposerFooter(chat: Chat) -> Element {
             })
         }
     };
-    let project_seed = match ProjectRow::for_directory(&context.projects, &context.cwd) {
-        Some(project) => project.identity_seed(),
-        None => context.cwd.as_str(),
-    };
+    let project_seed =
+        match Option::<&ProjectRow>::from(ProjectDirectoryMatch(&context.projects, &context.cwd)) {
+            Some(project) => project.as_ref(),
+            None => context.cwd.as_str(),
+        };
     let project = if !(chat.composer.ready)() {
         Some(loading_chip)
     } else if context.cwd.is_empty() {

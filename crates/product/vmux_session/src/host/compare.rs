@@ -1,5 +1,6 @@
 use std::env;
 use std::path::PathBuf;
+use vmux_api::session::SessionRouteUrl;
 use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::{App, Plugin, Update};
@@ -161,7 +162,7 @@ fn on_agent(
                         Vec::new(),
                     ));
                     let id = start.create.id.clone();
-                    let url = Route::Session(id.clone()).url("vmux");
+                    let url = String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux"));
                     starts.write(start);
                     launched.push(json!({
                         "sid": id.0,

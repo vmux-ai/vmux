@@ -6,13 +6,11 @@ pub struct OpenId(pub u64);
 
 impl OpenId {
     pub const NONE: Self = Self(0);
+}
 
-    pub const fn is_open(self) -> bool {
-        self.0 != Self::NONE.0
-    }
-
-    pub const fn should_refocus(self, last_focused: Self) -> bool {
-        last_focused.0 != self.0
+impl From<OpenId> for bool {
+    fn from(open_id: OpenId) -> Self {
+        open_id.0 != OpenId::NONE.0
     }
 }
 

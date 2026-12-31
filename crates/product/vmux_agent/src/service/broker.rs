@@ -466,7 +466,7 @@ mod tests {
             outbound: owner.clone(),
         }
         .await;
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         let request = AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
             url: "https://example.test/auth".into(),
             source: Some("source".into()),
@@ -516,7 +516,7 @@ mod tests {
         .unwrap();
         let result = DispatchCommand {
             broker,
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             anchor: None,
             request,
         }
@@ -560,7 +560,7 @@ mod tests {
             outbound: first.clone(),
         }
         .await;
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         let request = AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
             url: "https://example.test/auth".into(),
             source: Some("source".into()),

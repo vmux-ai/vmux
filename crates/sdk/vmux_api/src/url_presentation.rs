@@ -16,8 +16,8 @@ struct Segment {
     embedded_file: bool,
 }
 
-impl<'a> UrlPresentation<'a> {
-    pub fn new(canonical: &'a str) -> Self {
+impl<'a> From<&'a str> for UrlPresentation<'a> {
+    fn from(canonical: &'a str) -> Self {
         let mut presentation = Self {
             canonical,
             text: canonical.to_string(),
@@ -75,26 +75,11 @@ impl<'a> UrlPresentation<'a> {
         presentation.url = Some(url);
         presentation
     }
+}
 
-    pub fn text(&self) -> &str {
+impl AsRef<str> for UrlPresentation<'_> {
+    fn as_ref(&self) -> &str {
         &self.text
-    }
-
-    pub fn ghost(&self, suffix: &str) -> String {
-        let full = format!("{}{suffix}", self.canonical);
-        let display = UrlPresentation::new(&full);
-        display
-            .text()
-            .strip_prefix(self.text())
-            .unwrap_or_default()
-            .to_string()
-    }
-
-    pub fn edit(&self, edited: &str) -> String {
-        String::from(UrlPresentationEdit {
-            presentation: self,
-            edited,
-        })
     }
 }
 
@@ -119,9 +104,10 @@ impl From<DecodedFilePath<'_>> for Option<String> {
     }
 }
 
-struct UrlPresentationEdit<'a> {
-    presentation: &'a UrlPresentation<'a>,
-    edited: &'a str,
+#[derive(Clone, Copy)]
+pub struct UrlPresentationEdit<'a> {
+    pub presentation: &'a UrlPresentation<'a>,
+    pub edited: &'a str,
 }
 
 impl From<UrlPresentationEdit<'_>> for String {
@@ -400,13 +386,17 @@ mod tests {
     #[test]
     fn inserting_query_or_fragment_into_middle_segment_preserves_trailing_segments() {
         assert_eq!(
-            UrlPresentation::new("https://example.com/a%20b/c/d")
-                .edit("https://example.com/a b/c?q=1/d"),
+            String::from(UrlPresentationEdit {
+                presentation: &UrlPresentation::from("https://example.com/a%20b/c/d"),
+                edited: "https://example.com/a b/c?q=1/d",
+            }),
             "https://example.com/a%20b/c?q=1/d"
         );
         assert_eq!(
-            UrlPresentation::new("https://example.com/a%20b/c/d?x=1")
-                .edit("https://example.com/a b/c#frag/d?x=1"),
+            String::from(UrlPresentationEdit {
+                presentation: &UrlPresentation::from("https://example.com/a%20b/c/d?x=1"),
+                edited: "https://example.com/a b/c#frag/d?x=1",
+            }),
             "https://example.com/a%20b/c#frag/d?x=1"
         );
     }
@@ -423,16 +413,22 @@ mod tests {
             let mut draft = String::new();
             for character in target.chars() {
                 let edited = format!("{draft}{character}");
-                draft = UrlPresentation::new(&draft).edit(&edited);
+                draft = String::from(UrlPresentationEdit {
+                    presentation: &UrlPresentation::from(draft.as_str()),
+                    edited: edited.as_str(),
+                });
                 assert_eq!(draft, edited);
-                assert_eq!(UrlPresentation::new(&draft).text(), edited);
+                assert_eq!(UrlPresentation::from(draft.as_str()).as_ref(), edited);
             }
             while !draft.is_empty() {
                 let mut edited = draft.clone();
                 edited.pop();
-                draft = UrlPresentation::new(&draft).edit(&edited);
+                draft = String::from(UrlPresentationEdit {
+                    presentation: &UrlPresentation::from(draft.as_str()),
+                    edited: edited.as_str(),
+                });
                 assert_eq!(draft, edited);
-                assert_eq!(UrlPresentation::new(&draft).text(), edited);
+                assert_eq!(UrlPresentation::from(draft.as_str()).as_ref(), edited);
             }
         }
     }
@@ -444,7 +440,13 @@ mod tests {
             ("https://example.com/path", "https://example.com/path/child"),
             ("https://example.com/path", "https://EXAMPLE.com:443/path"),
         ] {
-            assert_eq!(UrlPresentation::new(original).edit(edited), edited);
+            assert_eq!(
+                String::from(UrlPresentationEdit {
+                    presentation: &UrlPresentation::from(original),
+                    edited,
+                }),
+                edited
+            );
         }
     }
 
@@ -459,17 +461,28 @@ mod tests {
             file.as_str(),
             "feature/topic",
         ]);
-        let presentation = UrlPresentation::new(canonical.as_str());
+        let presentation = UrlPresentation::from(canonical.as_str());
         assert_eq!(
-            presentation.text(),
+            presentation.as_ref(),
             format!(
                 "vmux://git/branch-changes/file://{}/feature/topic",
                 path.display()
             )
         );
-        assert_eq!(presentation.edit(presentation.text()), canonical.as_str());
-        let edited =
-            presentation.edit(&presentation.text().replace("feature/topic", "feature/new"));
+        assert_eq!(
+            String::from(UrlPresentationEdit {
+                presentation: &presentation,
+                edited: presentation.as_ref(),
+            }),
+            canonical.as_str()
+        );
+        let edited_text = presentation
+            .as_ref()
+            .replace("feature/topic", "feature/new");
+        let edited = String::from(UrlPresentationEdit {
+            presentation: &presentation,
+            edited: &edited_text,
+        });
         let parsed = url::Url::parse(&edited).unwrap();
         let parts = parsed.path_segments().unwrap().collect::<Vec<_>>();
         assert_eq!(
@@ -484,7 +497,13 @@ mod tests {
                 .unwrap(),
             "feature/new"
         );
-        let moved = presentation.edit(&presentation.text().replace("a project", "another project"));
+        let moved_text = presentation
+            .as_ref()
+            .replace("a project", "another project");
+        let moved = String::from(UrlPresentationEdit {
+            presentation: &presentation,
+            edited: &moved_text,
+        });
         let parsed = url::Url::parse(&moved).unwrap();
         let file =
             percent_encoding::percent_decode_str(parsed.path_segments().unwrap().nth(1).unwrap())
@@ -499,25 +518,37 @@ mod tests {
     #[test]
     fn plain_queries_and_canonical_pastes_preserve_their_meaning() {
         assert_eq!(
-            UrlPresentation::new("find %20 notes").edit("find %20 other notes"),
+            String::from(UrlPresentationEdit {
+                presentation: &UrlPresentation::from("find %20 notes"),
+                edited: "find %20 other notes",
+            }),
             "find %20 other notes"
         );
-        let presentation = UrlPresentation::new("https://example.com/a%20b");
+        let presentation = UrlPresentation::from("https://example.com/a%20b");
         assert_eq!(
-            presentation.edit("https://other.com/a%20b"),
+            String::from(UrlPresentationEdit {
+                presentation: &presentation,
+                edited: "https://other.com/a%20b",
+            }),
             "https://other.com/a%20b"
         );
         assert_eq!(
-            UrlPresentation::new("https://example.com/%0A").text(),
+            UrlPresentation::from("https://example.com/%0A").as_ref(),
             "https://example.com/%0A"
         );
-        let presentation = UrlPresentation::new("file:///tmp/a%20b/%252F");
+        let presentation = UrlPresentation::from("file:///tmp/a%20b/%252F");
         assert_eq!(
-            presentation.edit("file:///tmp/ab/%2F"),
+            String::from(UrlPresentationEdit {
+                presentation: &presentation,
+                edited: "file:///tmp/ab/%2F",
+            }),
             "file:///tmp/ab/%252F"
         );
         assert_eq!(
-            presentation.edit("file:///tmp/a%20c/%252F"),
+            String::from(UrlPresentationEdit {
+                presentation: &presentation,
+                edited: "file:///tmp/a%20c/%252F",
+            }),
             "file:///tmp/a%20c/%252F"
         );
     }

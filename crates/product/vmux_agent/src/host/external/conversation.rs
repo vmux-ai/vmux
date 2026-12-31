@@ -176,7 +176,7 @@ impl From<ChatJson<'_>> for Vec<Message> {
         let text = text.join("\n");
         let mut messages = Vec::new();
         match role {
-            "user" if !text.is_empty() || results.is_empty() => messages.push(Message::user(text)),
+            "user" if !text.is_empty() || results.is_empty() => messages.push(Message::from(text)),
             "assistant" => {
                 if !text.is_empty() {
                     blocks.insert(0, AssistantBlock::Text(text));
@@ -366,7 +366,7 @@ mod tests {
                 .unwrap();
             found.extend(read.messages());
         }
-        assert!(found.contains(&Message::user("First prompt")));
+        assert!(found.contains(&Message::from("First prompt")));
     }
 
     #[test]
@@ -415,7 +415,7 @@ mod tests {
         assert_eq!(
             messages,
             [
-                Message::user(expected),
+                Message::from(expected),
                 Message::Assistant {
                     blocks: vec![AssistantBlock::Text("Final answer".into())]
                 }
@@ -450,7 +450,7 @@ mod tests {
             )
             .unwrap();
         assert!(!read.history.tail);
-        assert_eq!(read.messages(), [Message::user("New request")]);
+        assert_eq!(read.messages(), [Message::from("New request")]);
         assert!(read.cursor > original.cursor && read.cursor < length);
     }
 }

@@ -89,9 +89,9 @@ impl
         }
         if let Some((profile, _)) = agent {
             let own_session = page_url
-                .and_then(vmux_api::VmuxRoute::parse)
+                .and_then(|url| vmux_api::VmuxRoute::try_from(url).ok())
                 .is_some_and(|route| {
-                    route.host() == "sessions"
+                    route.as_ref().host_str() == Some("sessions")
                         && route
                             .as_ref()
                             .path()

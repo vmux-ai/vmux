@@ -1,6 +1,7 @@
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::{ResMut, Resource};
 use vmux_api::BuiltinIcon;
+use vmux_api::address::AddressEffectMatch;
 use vmux_ecs::UiState;
 use vmux_ecs::page::PagePlacement;
 
@@ -356,7 +357,10 @@ fn intents_reject_stale_sources_and_route_navigation_to_the_owning_stack() {
     assert_eq!(effects[0].0, trail.page);
     assert_eq!(effects[0].1.intent, intent);
     assert_eq!(effects[0].1.revision, 1);
-    assert!(effects[0].1.matches(&trail.address()));
+    assert!(bool::from(AddressEffectMatch(
+        &effects[0].1,
+        &trail.address(),
+    )));
     assert!(
         trail
             .app

@@ -4,9 +4,9 @@ use bevy_ecs::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use std::path::PathBuf;
 use url::form_urlencoded;
-use vmux_api::VmuxRoute;
 use vmux_api::command_bar::{InvokeRequest, OpenRequest as CommandBarPageOpenRequest};
 use vmux_api::open_target::{OpenTarget, PaneDirection};
+use vmux_api::{CanonicalRoute, VmuxRoute};
 use vmux_contract::ContributedCommandChosen;
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_contract::team::User;
@@ -219,16 +219,22 @@ fn open(
         };
         let inline_stack = launcher_stacks.get(webview).ok().map(|parent| parent.0);
         let inline_transitioned = matches!(request.open, None | Some(OpenTarget::InPlace))
-            && VmuxRoute::parse(&url)
-                .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
+            && VmuxRoute::try_from(url.as_str()).ok().is_some_and(|route| {
+                route.as_ref().host_str() == Some("sessions")
+                    && Vec::<&str>::from(&route).get(1).is_none()
+            })
             && inline_stack.is_some();
         if inline_transitioned && let Some(stack) = inline_stack {
             commands.trigger(InlineTransitionWake { stack, webview });
         }
-        let candidate = VmuxRoute::parse(&url).map(|route| route.canonicalized().to_string());
+        let candidate = VmuxRoute::try_from(url.as_str())
+            .ok()
+            .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string());
         let claimed = claimed_urls.iter().any(|claimed| {
             match (
-                VmuxRoute::parse(&claimed.0).map(|route| route.canonicalized().to_string()),
+                VmuxRoute::try_from(claimed.0.as_str())
+                    .ok()
+                    .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string()),
                 candidate.as_ref(),
             ) {
                 (Some(claimed), Some(candidate)) => &claimed == candidate,

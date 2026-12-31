@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::io::Cursor;
 use std::mem;
 use std::path::{Path, PathBuf};
+use vmux_api::media::TypedMediaPath;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -158,7 +159,8 @@ fn submit_thumbnails(
             {
                 continue;
             }
-            let Some(mime) = MediaKind::image_mime(&entry.path) else {
+            let Some(mime) = Option::<&str>::from(TypedMediaPath(MediaKind::Image, &entry.path))
+            else {
                 continue;
             };
             if mime == "image/svg+xml" || mime == "image/avif" {
@@ -228,7 +230,10 @@ struct MediaThumbnailReader<'a>(&'a Path);
 
 impl From<MediaThumbnailReader<'_>> for String {
     fn from(reader: MediaThumbnailReader<'_>) -> Self {
-        let Some(mime) = MediaKind::image_mime(&reader.0.to_string_lossy()) else {
+        let Some(mime) = Option::<&str>::from(TypedMediaPath(
+            MediaKind::Image,
+            &reader.0.to_string_lossy(),
+        )) else {
             return String::new();
         };
         if mime == "image/svg+xml" || mime == "image/avif" {

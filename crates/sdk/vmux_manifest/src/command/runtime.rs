@@ -9,6 +9,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemId;
 use bevy_ecs::world::DeferredWorld;
 use tracing::warn;
+use vmux_api::JsonSchemaValueCheck;
 use vmux_ecs::{CommandSet, DomainSet, PipelinePlugin};
 
 use crate::manifest::{FeatureId, FeatureManifest};
@@ -256,7 +257,10 @@ fn dispatch(
         let mut invocation = invocation.clone();
         invocation.id.clone_from(&definition.id);
         if let Some(mcp) = &definition.mcp
-            && let Err(error) = mcp.input_schema.validate_value(&invocation.arguments.0)
+            && let Err(error) = <()>::try_from(JsonSchemaValueCheck(
+                &mcp.input_schema,
+                &invocation.arguments.0,
+            ))
         {
             warn!(command = %definition.id, %error, "invalid command arguments");
             continue;

@@ -155,11 +155,11 @@ struct CefMetadataUpdate(PageMetadata);
 
 impl From<(bool, PageMetadata, WebviewCefStateEvent)> for CefMetadataUpdate {
     fn from((reports_title, mut meta, ev): (bool, PageMetadata, WebviewCefStateEvent)) -> Self {
-        let on_native_view = VmuxRoute::parse(&meta.url).is_some();
+        let on_native_view = VmuxRoute::try_from(meta.url.as_str()).is_ok();
         let navigating_away = ev
             .url
             .as_deref()
-            .is_some_and(|url| VmuxRoute::parse(url).is_none());
+            .is_some_and(|url| VmuxRoute::try_from(url).is_err());
         if on_native_view && !navigating_away {
             if reports_title && let Some(title) = ev.title {
                 meta.title = title;

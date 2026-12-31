@@ -5,8 +5,8 @@ use vmux_contract::git_url::BuiltGitPageUrl;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::address::{
-    AddressCrumb, AddressIntent, AddressOption, PageAddress, PageAddressRequest,
-    PageAddressUiState, PageAddressUiStatePatch,
+    AddressCrumb, AddressIntent, AddressOption, PageAddress, PageAddressAcceptance,
+    PageAddressRequest, PageAddressUiState, PageAddressUiStatePatch,
 };
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::address::AddressProjectionSet;
@@ -327,19 +327,19 @@ fn publish(
             let pending = source.breadcrumb_path != parent || source.breadcrumb_pending;
             if source.breadcrumb_path == parent {
                 for (name, entry_path, entry_is_dir) in &source.breadcrumb_entries {
-                    options.push(AddressOption::file(
+                    options.push(AddressOption::from((
                         name.clone(),
                         entry_path.clone(),
                         *entry_is_dir,
-                    ));
+                    )));
                 }
             }
             next.paths.push(AddressCrumb {
-                entry: AddressOption::file(
+                entry: AddressOption::from((
                     component.as_os_str().to_string_lossy().into_owned(),
                     target,
                     is_dir || index + 1 < components.len(),
-                ),
+                )),
                 options,
                 on_open: Some(AddressIntent::Siblings { path: parent }),
                 pending,
@@ -388,7 +388,7 @@ fn request(
     let Ok((view, revision)) = views.get(owner) else {
         return;
     };
-    if !address.0.accepts(request)
+    if !bool::from(PageAddressAcceptance(&address.0, request))
         || revision.0 != request.revision
         || address
             .0

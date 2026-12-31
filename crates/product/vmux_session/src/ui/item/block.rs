@@ -24,7 +24,7 @@ pub fn TurnBlock(
     #[props(default)] active: bool,
     #[props(default)] expanded: bool,
 ) -> Element {
-    let key = row.index();
+    let key = u32::from(&row);
     let block_identity = try_consume_context::<BlockIdentity>();
     let source = block_identity.and_then(|id| {
         id.0.read()
@@ -228,10 +228,10 @@ pub(super) fn StandaloneToolResult(result_key: usize, content: String, is_error:
     let incoming = if is_error {
         None
     } else {
-        AgentDelegationEnvelope::new(content).input()
+        Option::<&str>::from(AgentDelegationEnvelope(content))
     };
     let content = match incoming {
-        Some(input) => AgentPromptEnvelope::new(input).display().unwrap_or(input),
+        Some(input) => Option::<&str>::from(AgentPromptEnvelope(input)).unwrap_or(input),
         None => content,
     };
     let preview = OutputPreview::from(content);

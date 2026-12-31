@@ -443,7 +443,7 @@ fn project(
             options.push(PromptMediaOption {
                 key: format!("media-{}", entry.path),
                 name: entry.name.clone(),
-                display_path: entry.display_path(),
+                display_path: String::from(entry),
                 preview_data_url: entry.preview_data_url.clone(),
                 label: String::from(FilePath(&entry.name)),
                 is_dir: entry.is_dir,

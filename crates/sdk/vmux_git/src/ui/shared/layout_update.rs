@@ -1,6 +1,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 
 use crate::event::{DiffKind, DiffLine, GitDiffRow, GitDiffViewport};
 
@@ -62,7 +63,7 @@ impl
                 None => drop(layout.sections.remove(index)),
             }
         }
-        let first = rows.partition_point(|row| row.end() <= rebuild_source);
+        let first = rows.partition_point(|row| Range::from(*row).end <= rebuild_source);
         let tail = DiffLayout::from((lines, &rows[first..], &[][..], fingerprints, hunk_controls))
             .sections;
         for section in tail {
@@ -168,7 +169,7 @@ impl From<(&mut DiffDerivedCache, Option<&GitDiffViewport>, Option<u32>)> for Di
         }
         if cache.processed < lines.len() {
             for line in &lines[cache.processed..] {
-                if let Some(path) = line.file_path() {
+                if let Some(path) = Option::<&str>::from(line) {
                     if let Some((prev_path, hasher)) = cache.current_fingerprint.take() {
                         cache
                             .fingerprints

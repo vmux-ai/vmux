@@ -9,6 +9,7 @@ use self::transcript::ChatTranscript;
 use dioxus::prelude::*;
 use vmux_api::input::KeyStroke;
 use vmux_api::mcp::McpServersUiState;
+use vmux_api::session::SessionRouteUrl;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::components::empty_state::SkeletonRows;
 use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
@@ -63,7 +64,7 @@ pub fn Page() -> Element {
     let details_open = use_signal(|| false);
     let onboarding = use_context::<UiStateBinding<crate::onboarding::OnboardingUiState>>();
     let route = try_consume_context::<vmux_ecs::PageMetadata>()
-        .and_then(|metadata| vmux_session::Route::parse(&metadata.url));
+        .and_then(|metadata| vmux_session::Route::try_from(metadata.url.as_str()).ok());
     match route {
         Some(vmux_session::Route::Manager) => rsx! { manager::SessionsManager {} },
         Some(vmux_session::Route::Provider { kind, sid }) => rsx! { PendingSession { kind, sid } },
@@ -101,7 +102,11 @@ fn PendingSession(kind: String, sid: String) -> Element {
                         title: translate("sessions-history-unavailable"),
                         action_label: Some(translate("sessions-title")),
                         on_action: move |_| {
-                            let () = PageNavigation::from(vmux_session::Route::Manager.url("vmux")).into();
+                            let () = PageNavigation::from(String::from(SessionRouteUrl(
+                                &vmux_session::Route::Manager,
+                                "vmux",
+                            )))
+                            .into();
                         },
                     }
                 } else {

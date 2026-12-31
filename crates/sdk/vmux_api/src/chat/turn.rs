@@ -71,18 +71,18 @@ pub enum ChatTurnRow {
     },
 }
 
-impl ChatTurnRow {
-    pub fn index(&self) -> u32 {
-        match self {
-            Self::Text { index, .. }
-            | Self::Thinking { index, .. }
-            | Self::FinishedTools { index, .. }
-            | Self::Plan { index, .. }
-            | Self::ToolResult { index, .. }
-            | Self::Reconnect { index, .. } => *index,
-            Self::Tool(call) => call.index,
-            Self::Subagent(subagent) => subagent.index,
-            Self::Diff(diff) => diff.index,
+impl From<&ChatTurnRow> for u32 {
+    fn from(row: &ChatTurnRow) -> Self {
+        match row {
+            ChatTurnRow::Text { index, .. }
+            | ChatTurnRow::Thinking { index, .. }
+            | ChatTurnRow::FinishedTools { index, .. }
+            | ChatTurnRow::Plan { index, .. }
+            | ChatTurnRow::ToolResult { index, .. }
+            | ChatTurnRow::Reconnect { index, .. } => *index,
+            ChatTurnRow::Tool(call) => call.index,
+            ChatTurnRow::Subagent(subagent) => subagent.index,
+            ChatTurnRow::Diff(diff) => diff.index,
         }
     }
 }

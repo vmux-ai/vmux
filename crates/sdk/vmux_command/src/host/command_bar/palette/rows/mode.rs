@@ -144,7 +144,7 @@ impl From<ModeInput<'_>> for PaletteMode {
             input
                 .slash_commands
                 .iter()
-                .any(|command| command.command.name().starts_with(&lowered))
+                .any(|command| command.command.as_ref().starts_with(&lowered))
         } else {
             false
         };

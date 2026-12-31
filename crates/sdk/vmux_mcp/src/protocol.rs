@@ -515,7 +515,7 @@ mod tests {
     #[test]
     fn image_query_result_maps_to_text_and_image_blocks() {
         let resp = Response::from(ServiceMessage::AgentQueryResult(AgentQueryResult {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             content: "saved /tmp/shot.png (800×600)".to_string(),
             is_error: false,
             image: Some(AgentImage {
@@ -544,7 +544,7 @@ mod tests {
     #[test]
     fn recording_maps_to_text_block() {
         let v = Response::from(ServiceMessage::AgentQueryResult(AgentQueryResult {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             content: "recorded 7.4s → /tmp/x.mp4 (1000000 bytes) + /tmp/x.gif (auto-stopped)"
                 .to_string(),
             is_error: false,

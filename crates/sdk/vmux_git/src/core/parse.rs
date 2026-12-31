@@ -379,7 +379,7 @@ mod diff_tests {
     #[test]
     fn review_diff_identifies_its_only_file() {
         let lines = crate::DiffLines::from((DIFF, true)).0;
-        assert_eq!(lines[0].file_path(), Some("f.rs"));
+        assert_eq!(Option::<&str>::from(&lines[0]), Some("f.rs"));
     }
 }
 

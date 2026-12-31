@@ -9,7 +9,7 @@ use bevy_ecs::resource::IsResource;
 use bevy_ecs::system::SystemChangeTick;
 use bevy_ecs::world::EntityRef;
 use bevy_time::prelude::*;
-use vmux_api::RoutePattern;
+use vmux_api::{RouteMatch, RoutePattern};
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::layout::surface::{LayoutCef, SurfaceHandoff};
 use vmux_contract::layout::tab::Layer as PresentationLayer;
@@ -88,13 +88,16 @@ impl TryFrom<(EntityRef<'_>, &[PageRegistration], Option<Entity>)> for PageClaim
                     let answered = match registration.claim {
                         Some(claim) => entity.contains_id(claim),
                         None => {
-                            RoutePattern::new(registration.url, registration.owns_subtree)
-                                .matches(&metadata.url)
-                                || RoutePattern::new(
+                            bool::from(RouteMatch(
+                                RoutePattern::from((registration.url, registration.owns_subtree)),
+                                &metadata.url,
+                            )) || bool::from(RouteMatch(
+                                RoutePattern::from((
                                     registration.document_url,
                                     registration.owns_subtree,
-                                )
-                                .matches(&metadata.url)
+                                )),
+                                &metadata.url,
+                            ))
                         }
                     };
                     if !answered {
@@ -109,13 +112,13 @@ impl TryFrom<(EntityRef<'_>, &[PageRegistration], Option<Entity>)> for PageClaim
                 None => (3, registration.url.len()),
                 Some(url) if url == registration.url => (2, registration.url.len()),
                 Some(url)
-                    if RoutePattern::new(registration.url, registration.owns_subtree)
-                        .matches(url)
-                        || RoutePattern::new(
-                            registration.document_url,
-                            registration.owns_subtree,
-                        )
-                        .matches(url) =>
+                    if bool::from(RouteMatch(
+                        RoutePattern::from((registration.url, registration.owns_subtree)),
+                        url,
+                    )) || bool::from(RouteMatch(
+                        RoutePattern::from((registration.document_url, registration.owns_subtree)),
+                        url,
+                    )) =>
                 {
                     (1, registration.url.len())
                 }

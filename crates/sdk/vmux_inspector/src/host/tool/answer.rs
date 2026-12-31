@@ -55,7 +55,7 @@ fn runtimes(
         };
         let payload = serde_json::to_string(&resp.runtimes).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }
@@ -76,7 +76,7 @@ fn graph(
         };
         let payload = serde_json::to_string(&resp.graph).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }
@@ -97,7 +97,7 @@ fn world(
         };
         let payload = serde_json::to_string(&resp.page).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }
@@ -122,7 +122,7 @@ fn entity(
             .ok_or_else(|| "entity not found".to_string())
             .and_then(|detail| serde_json::to_string(detail).map_err(|error| error.to_string()));
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }
@@ -147,7 +147,7 @@ fn resource(
             .ok_or_else(|| "resource not found".to_string())
             .and_then(|detail| serde_json::to_string(detail).map_err(|error| error.to_string()));
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }
@@ -172,7 +172,7 @@ fn snapshot_capture(
             .map_err(Clone::clone)
             .and_then(|summary| serde_json::to_string(summary).map_err(|error| error.to_string()));
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }
@@ -193,7 +193,7 @@ fn snapshot_list(
         };
         let payload = serde_json::to_string(&resp.snapshots).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }
@@ -221,7 +221,7 @@ fn diff(
                 serde_json::to_string(&result).map_err(|error| error.to_string())
             });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }
@@ -242,7 +242,7 @@ fn trace(
         };
         let payload = serde_json::to_string(&resp.page).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(row.reply.request_id, payload),
+            AgentQueryResult::from((row.reply.request_id, payload)),
         )));
         commands.entity(row.entity).try_despawn();
     }

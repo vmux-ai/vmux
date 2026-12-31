@@ -11,7 +11,8 @@ use vmux_ecs::page::{PageManifest, PagePlacement};
 use crate::apply::{ApplyResponseSet, LayoutSnapshotRequest, LayoutSnapshotResponse};
 use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
 use crate::protocol::{
-    Focus, LayoutNode, LayoutSnapshot, NodeKind, SplitDirection, Stack as StackDto, Tab as TabDto,
+    Focus, LayoutNode, LayoutSnapshot, NodeId, NodeKind, SplitDirection, Stack as StackDto,
+    Tab as TabDto,
 };
 use crate::stack::{FocusedStack, Stack};
 use crate::tab::Tab as LayoutTab;
@@ -139,7 +140,7 @@ fn build_leaf_panes(
                 let url = stack_node.page.map_or_else(String::new, |p| p.url.clone());
                 let kind = PagePlacement::from((manifests.iter(), url.as_str())).group;
                 stacks.push(StackDto {
-                    id: Some(NodeKind::Stack.id(child.to_bits())),
+                    id: Some(NodeId(NodeKind::Stack, child.to_bits()).to_string()),
                     title: stack_node
                         .page
                         .map_or_else(String::new, |p| p.title.clone()),
@@ -154,7 +155,7 @@ fn build_leaf_panes(
             leaves.insert(
                 node.entity,
                 LayoutNode::Pane {
-                    id: Some(NodeKind::Pane.id(node.entity.to_bits())),
+                    id: Some(NodeId(NodeKind::Pane, node.entity.to_bits()).to_string()),
                     is_zoomed: zoomed_leaves.contains(&node.entity),
                     stacks,
                 },
@@ -179,9 +180,15 @@ fn build(
         stacks: Vec::new(),
     };
     let focused_dto = Focus {
-        tab: focused.tab.map(|e| NodeKind::Tab.id(e.to_bits())),
-        pane: focused.pane.map(|e| NodeKind::Pane.id(e.to_bits())),
-        stack: focused.stack.map(|e| NodeKind::Stack.id(e.to_bits())),
+        tab: focused
+            .tab
+            .map(|e| NodeId(NodeKind::Tab, e.to_bits()).to_string()),
+        pane: focused
+            .pane
+            .map(|e| NodeId(NodeKind::Pane, e.to_bits()).to_string()),
+        stack: focused
+            .stack
+            .map(|e| NodeId(NodeKind::Stack, e.to_bits()).to_string()),
     };
     for (task_entity, leaf_panes) in &tasks {
         let mut tabs = Vec::with_capacity(leaf_panes.ordered_tabs.len());
@@ -227,7 +234,7 @@ fn build(
                         built.insert(
                             e,
                             LayoutNode::Split {
-                                id: Some(NodeKind::Split.id(e.to_bits())),
+                                id: Some(NodeId(NodeKind::Split, e.to_bits()).to_string()),
                                 direction,
                                 flex_weights,
                                 children,
@@ -242,7 +249,7 @@ fn build(
                 empty_pane()
             };
             tabs.push(TabDto {
-                id: Some(NodeKind::Tab.id(tab_entity.to_bits())),
+                id: Some(NodeId(NodeKind::Tab, tab_entity.to_bits()).to_string()),
                 name: tab.name.clone(),
                 is_active: Some(tab_entity) == focused.tab,
                 root,
@@ -356,8 +363,10 @@ fn finish_requests(
             snapshot.tabs.retain(|tab| {
                 tab.id
                     .as_deref()
-                    .and_then(|id| NodeKind::parse_id(id).ok())
-                    .map(|(_, bits)| space_hierarchy.get(Entity::from_bits(bits)) == Some(target))
+                    .and_then(|id| NodeId::try_from(id).ok())
+                    .map(|NodeId(_, bits)| {
+                        space_hierarchy.get(Entity::from_bits(bits)) == Some(target)
+                    })
                     .unwrap_or(true)
             });
         }
@@ -373,7 +382,7 @@ fn finish_requests(
                 LayoutNode::Pane { stacks, .. } => {
                     for stack in stacks {
                         if let Some(id) = &stack.id
-                            && let Ok((NodeKind::Stack, bits)) = NodeKind::parse_id(id)
+                            && let Ok(NodeId(NodeKind::Stack, bits)) = NodeId::try_from(id.as_str())
                             && let Some(pid) = pid_by_stack.get(&bits)
                         {
                             stack.process_id = Some(pid.clone());

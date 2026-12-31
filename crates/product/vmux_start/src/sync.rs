@@ -3,7 +3,8 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use vmux_api::chat::SlashCommand;
+use vmux_api::ProjectDirectoryMatch;
+use vmux_api::chat::SlashCommands;
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarPromptContext, CommandBarTab, CommandBarUiState, OpenId,
 };
@@ -439,7 +440,8 @@ fn emit_launchers(
         ))
         .0;
         let base = CommandBarPromptContext {
-            slash_commands: SlashCommand::entries(false, |key| locale.translate(key)),
+            slash_commands: SlashCommands::from((false, |key: &str| locale.translate(key)))
+                .commands,
             space_id: spaces.id(entity).unwrap_or_default(),
             offline_only: spaces.offline_only(entity),
             ..Default::default()
@@ -474,8 +476,9 @@ fn emit_launchers(
             .map(|info| <&Path>::from(info).to_string_lossy().into_owned())
             .unwrap_or_else(|| payload.prompt_context.cwd.clone());
         let mut project_rows = rows_projection.0.clone();
-        let selected = ProjectRow::for_directory(&project_rows, &directory)
-            .map(|project| project.path.clone());
+        let selected =
+            Option::<&ProjectRow>::from(ProjectDirectoryMatch(&project_rows, &directory))
+                .map(|project| project.path.clone());
         for project in &mut project_rows {
             project.is_active = selected.as_ref() == Some(&project.path);
         }

@@ -95,7 +95,7 @@ fn begin(
         if let Some(session) = session
             && let Ok((sid, cwd)) = sessions.get(session)
         {
-            let request_id = AgentRequestId::new();
+            let request_id = AgentRequestId::default();
             service.write(ServiceRequest(ClientMessage::RebindAcpWorkspaceWithReply {
                 request_id,
                 sid: sid.0.clone(),

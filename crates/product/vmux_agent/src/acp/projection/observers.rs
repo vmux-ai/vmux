@@ -193,8 +193,7 @@ fn apply_session_info(
     };
     if let SessionUpdate::SessionInfoUpdate(info) = trigger.event().update.as_ref() {
         if let Some(title) = info.title.value() {
-            let unwrapped = AgentPromptEnvelope::new(title)
-                .display()
+            let unwrapped = Option::<&str>::from(AgentPromptEnvelope(title))
                 .unwrap_or(title)
                 .trim();
             if !unwrapped.is_empty() && !unwrapped.contains("<vmux_handoff_context>") {
@@ -308,7 +307,7 @@ fn emit_file_touched(trigger: On<EmitFileTouched>, sessions: Query<&AcpSessionSh
         return;
     };
     let _ = shared.0.stream_tx.send(ServiceMessage::AgentRequest {
-        request_id: AgentRequestId::new(),
+        request_id: AgentRequestId::default(),
         anchor: Some(shared.0.anchor),
         request,
     });
@@ -378,10 +377,10 @@ fn record_user_message(
     };
     commands.spawn((
         AcpTranscriptEntry,
-        AcpMessage(Message::user_with_attachments(
+        AcpMessage(Message::from((
             event.text.clone(),
             event.attachments.clone(),
-        )),
+        ))),
         order,
         ChildOf(event.session),
     ));

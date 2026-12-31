@@ -20,7 +20,7 @@ pub(super) struct PaletteRowRequest<'a> {
 
 impl From<PaletteRowRequest<'_>> for Vec<PaletteRow> {
     fn from(request: PaletteRowRequest<'_>) -> Self {
-        let is_start = request.surface.is_start();
+        let is_start = request.surface == CommandPaletteSurface::Start;
         if let PaletteMode::Picking(_) = request.mode {
             if request.state.picker_typed {
                 return Vec::new();
@@ -47,13 +47,13 @@ impl From<PaletteRowRequest<'_>> for Vec<PaletteRow> {
             let commands = &request.state.prompt_context.slash_commands;
             if commands
                 .iter()
-                .any(|command| command.command.name() == lowered && command.delegated)
+                .any(|command| command.command.as_ref() == lowered && command.delegated)
             {
                 return Vec::new();
             }
             return commands
                 .iter()
-                .filter(|command| command.command.name().starts_with(&lowered))
+                .filter(|command| command.command.as_ref().starts_with(&lowered))
                 .map(PaletteRow::from)
                 .collect();
         }

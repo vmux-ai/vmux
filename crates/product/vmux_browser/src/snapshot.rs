@@ -193,7 +193,7 @@ fn shape_results(
                     let (own, parent) = metadata.get(completed.webview).ok()?;
                     let meta = own
                         .or_else(|| metadata.get(parent?.parent()).ok()?.0)
-                        .filter(|m| VmuxRoute::parse(&m.url).is_some())?;
+                        .filter(|m| VmuxRoute::try_from(m.url.as_str()).is_ok())?;
                     Some(serde_json::json!({ "url": meta.url, "title": meta.title }).to_string())
                 });
                 if let Some(Some(fallback)) = fallback {

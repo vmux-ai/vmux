@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use std::time::Instant;
 use vmux_api::command_bar::{
     CommandBarPicker, CommandBarResultItem, CommandBarUiState, CommandPaletteComposer,
-    CommandPaletteProjection, CommandPaletteUiState, OpenId,
+    CommandPaletteProjection, CommandPaletteSurface, CommandPaletteUiState, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::UiStateWrite;
@@ -98,7 +98,7 @@ fn query(
     mut commands: Commands,
 ) {
     for (target, opened, input, mut published) in &mut palettes {
-        let query = if input.surface.is_start() {
+        let query = if input.surface == CommandPaletteSurface::Start {
             input.result_query.clone()
         } else {
             input.query.clone()
@@ -106,7 +106,7 @@ fn query(
         let next = PublishedQuery {
             open_id: opened.0.open_id,
             query,
-            start: input.surface.is_start(),
+            start: input.surface == CommandPaletteSurface::Start,
             open: opened.0.target,
             picker: opened.0.picker.clone(),
             numbered: opened.0.picker_numbered,
@@ -151,7 +151,7 @@ fn rows(
     )>,
 ) {
     for (opened, input, snapshot, mut projected) in &mut palettes {
-        if !input.surface.is_start() && !opened.0.open_id.is_open() {
+        if input.surface != CommandPaletteSurface::Start && !bool::from(opened.0.open_id) {
             continue;
         }
         if input.open_id != opened.0.open_id || snapshot.open_id != opened.0.open_id {
@@ -178,7 +178,7 @@ fn match_contributions(
 ) {
     let locale = locales.iter().next();
     for (target, opened, input, snapshot, mut projected_contributions) in &mut palettes {
-        if !input.surface.is_start() && !opened.0.open_id.is_open() {
+        if input.surface != CommandPaletteSurface::Start && !bool::from(opened.0.open_id) {
             continue;
         }
         if input.open_id != opened.0.open_id || snapshot.open_id != opened.0.open_id {
@@ -297,7 +297,7 @@ fn project(
         branch_menu,
     ) in &mut palettes
     {
-        if !input.surface.is_start() && !opened.0.open_id.is_open() {
+        if input.surface != CommandPaletteSurface::Start && !bool::from(opened.0.open_id) {
             continue;
         }
         #[cfg(test)]

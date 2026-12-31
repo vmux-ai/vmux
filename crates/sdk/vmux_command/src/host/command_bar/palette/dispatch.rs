@@ -3,8 +3,9 @@ use bevy_ecs::prelude::*;
 use std::path::Path;
 use vmux_api::VmuxRoute;
 use vmux_api::command_bar::{
-    CommandBarPick, CommandPaletteActivateRequest, CommandPaletteSubmitRequest, ExRequest,
-    InvokeRequest, OpenRequest, PaletteMode, PickRequest, PromptRequest, SwitchTabRequest,
+    CommandBarPick, CommandPaletteActivateRequest, CommandPaletteSubmitRequest,
+    CommandPaletteSurface, ExRequest, InvokeRequest, OpenRequest, PaletteMode, PickRequest,
+    PromptRequest, SwitchTabRequest,
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_api::prompt_media::{ChatAttachPaths, ChatSubmitAttachment};
@@ -111,7 +112,7 @@ fn submit_fallback(
     let Ok((opened, mut input, snapshot, rows)) = palettes.get_mut(target) else {
         return;
     };
-    if input.surface.is_start() {
+    if input.surface == CommandPaletteSurface::Start {
         if rows.mode == PaletteMode::Slash && rows.items.is_empty() || rows.numbered {
             return;
         }
@@ -298,13 +299,16 @@ fn submit_input(
     }
     let clamped = selected.min(rows.items.len().saturating_sub(1));
     let trimmed = input.query.trim();
-    if input.surface.is_start() && trimmed.is_empty() && !snapshot.attachments.is_empty() {
+    if input.surface == CommandPaletteSurface::Start
+        && trimmed.is_empty()
+        && !snapshot.attachments.is_empty()
+    {
         commands.trigger(SubmitAttachmentPrompt { target });
         return;
     }
     let beats_guessed_url = rows.items.get(clamped).is_some_and(|row| match row.kind {
         PaletteRowKind::Page => {
-            VmuxRoute::parse(trimmed).is_some() && row.display.url.starts_with(trimmed)
+            VmuxRoute::try_from(trimmed).is_ok() && row.display.url.starts_with(trimmed)
         }
         PaletteRowKind::File => {
             !row.display.directory
@@ -320,7 +324,7 @@ fn submit_input(
         _ => false,
     });
     let activate_selected = rows.items.get(clamped).is_some_and(|selected_row| {
-        if input.surface.is_start() {
+        if input.surface == CommandPaletteSurface::Start {
             if (rows.mode == PaletteMode::Slash && rows.items.is_empty()) || trimmed.is_empty() {
                 return false;
             }
@@ -397,7 +401,7 @@ fn activate(
         return;
     };
     let attachments = &snapshot.attachments;
-    if input.surface.is_start()
+    if input.surface == CommandPaletteSurface::Start
         && input.query.trim_start().starts_with('@')
         && row.kind == PaletteRowKind::File
     {

@@ -145,8 +145,8 @@ fn sync_url(
     mut commands: Commands,
 ) {
     for (entity, meta) in &pages {
-        if let Some(route) = VmuxRoute::parse(&meta.url)
-            && let Some(id) = route.path_segments().next()
+        if let Ok(route) = VmuxRoute::try_from(meta.url.as_str())
+            && let Some(id) = Vec::<&str>::from(&route).first().copied()
         {
             commands.trigger(SelectRequest {
                 entity,

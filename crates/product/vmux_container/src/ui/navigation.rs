@@ -5,7 +5,7 @@ use std::str::FromStr;
 use percent_encoding::percent_decode_str;
 use url::Url;
 use vmux_api::address::PageAddress;
-use vmux_api::{BuiltinIcon, VmuxRoute};
+use vmux_api::{BuiltinIcon, CanonicalRoute, VmuxRoute};
 use vmux_ui::i18n::translate;
 
 use crate::event::ContainerEntry;
@@ -74,13 +74,15 @@ impl From<Option<&PageAddress>> for Level {
         let Some(address) = address else {
             return Self::Containers;
         };
-        let Some(route) = VmuxRoute::parse(&address.url) else {
+        let Ok(route) = VmuxRoute::try_from(address.url.as_str()) else {
             return Self::Containers;
         };
-        if route.is_root() && route.is_host("vm") {
+        if route.as_ref().path() == "/" && route.as_ref().host_str() == Some("vm") {
             return Self::Vm;
         }
-        if route.is_host("vm") && route.as_ref().path().trim_end_matches('/') == "/docker" {
+        if route.as_ref().host_str() == Some("vm")
+            && route.as_ref().path().trim_end_matches('/') == "/docker"
+        {
             return Self::Docker;
         }
         Self::Containers
@@ -117,9 +119,9 @@ impl FromStr for Location {
     type Err = ();
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let route = VmuxRoute::parse(value).ok_or(())?.canonicalized();
-        let segments: Vec<_> = route.path_segments().collect();
-        if route.host() != "vm" {
+        let route = VmuxRoute::from(CanonicalRoute(&VmuxRoute::try_from(value).map_err(|_| ())?));
+        let segments = Vec::<&str>::from(&route);
+        if route.as_ref().host_str() != Some("vm") {
             return Err(());
         }
         let (selection, project, panel) = match segments.as_slice() {

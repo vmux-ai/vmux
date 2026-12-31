@@ -4,7 +4,7 @@ use vmux_api::chat::SlashCommand;
 #[cfg(host)]
 use vmux_api::mcp::McpServersRequest;
 #[cfg(host)]
-use vmux_api::prompt_media::InlineMediaQuery;
+use vmux_api::prompt_media::{InlineMediaQuery, InlineMediaReplacement};
 
 #[cfg(host)]
 use super::session::SessionView;
@@ -125,8 +125,8 @@ fn dismiss_selector(
     let Ok(composer) = composers.get(webview) else {
         return;
     };
-    let draft = if let Some(query) = InlineMediaQuery::parse(&composer.draft) {
-        query.replace(&composer.draft, "")
+    let draft = if let Ok(query) = InlineMediaQuery::try_from(composer.draft.as_str()) {
+        String::from(InlineMediaReplacement(query, &composer.draft, ""))
     } else if SelectorMode::from(composer.draft.as_str()) != SelectorMode::None {
         String::new()
     } else {
@@ -241,7 +241,9 @@ fn project_queries(
             },
         ),
     );
-    let media_query = InlineMediaQuery::parse(&composer.draft).map(|query| query.query.to_string());
+    let media_query = InlineMediaQuery::try_from(composer.draft.as_str())
+        .ok()
+        .map(|query| query.query.to_string());
     if selectors.media_query != media_query {
         selectors.media_query.clone_from(&media_query);
         commands.trigger(super::media::ChatMediaQuery {

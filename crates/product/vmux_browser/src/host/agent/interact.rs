@@ -81,10 +81,10 @@ fn route_scroll(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser scroll target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -142,10 +142,10 @@ fn route_click(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser click target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -201,10 +201,10 @@ fn route_fill(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser fill target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -262,10 +262,10 @@ fn route_press_key(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser press_key target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -322,10 +322,10 @@ fn route_hover(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser hover target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -381,10 +381,10 @@ fn route_select(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser select target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };

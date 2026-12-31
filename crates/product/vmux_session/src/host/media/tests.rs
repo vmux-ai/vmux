@@ -233,7 +233,7 @@ fn project_file_query_lists_source_files_for_bare_and_typed_mentions() {
     });
     assert_eq!(matched.entries[0].name, "main.rs");
     assert_eq!(matched.entries[0].parent, "src");
-    assert_eq!(matched.entries[0].display_path(), "src/main.rs");
+    assert_eq!(String::from(&matched.entries[0]), "src/main.rs");
     fs::remove_dir_all(root).unwrap();
 }
 

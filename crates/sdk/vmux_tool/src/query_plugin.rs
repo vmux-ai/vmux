@@ -57,7 +57,7 @@ fn route_queries<T>(
             Err(message) => {
                 handled.write(QueryHandled(request.request_id));
                 service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                    AgentQueryResult::text(request.request_id, Err(message)),
+                    AgentQueryResult::from((request.request_id, Err(message))),
                 )));
             }
         }

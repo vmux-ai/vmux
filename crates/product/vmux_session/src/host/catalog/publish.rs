@@ -81,7 +81,7 @@ pub(super) struct NavigationProjection<'a> {
 impl From<NavigationProjection<'_>> for SessionDetailUiState {
     fn from(input: NavigationProjection<'_>) -> Self {
         let cat = input.catalog;
-        let Some(Route::Session(id)) = Route::parse(&input.page.url) else {
+        let Some(Route::Session(id)) = Route::try_from(input.page.url.as_str()).ok() else {
             return Self::default();
         };
         let session = cat.sessions.iter().find(|s| s.id == id.0).cloned();
@@ -261,7 +261,7 @@ fn detail(
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });
     for (target, page, _) in &views {
-        let plan = match Route::parse(&page.url) {
+        let plan = match Route::try_from(page.url.as_str()).ok() {
             Some(Route::Session(id)) => plans
                 .iter()
                 .find_map(|(sid, plan)| (*sid == id).then(|| plan.0.clone())),

@@ -14,9 +14,9 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
     fn from(picks: EditorPicks<'_>) -> Self {
         let picker = picks.picker;
         let locale = picks.locale;
-        let rows = if picker.is(EditorPicker::GOTO_LINE) {
+        let rows = if picker.as_str() == EditorPicker::GOTO_LINE {
             Vec::new()
-        } else if picker.is(EditorPicker::INDENT) {
+        } else if picker.as_str() == EditorPicker::INDENT {
             let mut rows = Vec::with_capacity(6);
             for spaces in [true, false] {
                 for width in [2u16, 4, 8] {
@@ -39,7 +39,7 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
                 }
             }
             rows
-        } else if picker.is(EditorPicker::LINE_ENDING) {
+        } else if picker.as_str() == EditorPicker::LINE_ENDING {
             [("LF", "lf"), ("CRLF", "crlf")]
                 .into_iter()
                 .map(|(label, value)| CommandBarPickRow {
@@ -50,7 +50,7 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
                     },
                 })
                 .collect()
-        } else if picker.is(EditorPicker::ENCODING) {
+        } else if picker.as_str() == EditorPicker::ENCODING {
             vec![
                 CommandBarPickRow {
                     label: locale.translate("editor-status-encoding-reopen"),
@@ -65,7 +65,8 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
                     )),
                 },
             ]
-        } else if picker.is(EditorPicker::ENCODING_REOPEN) || picker.is(EditorPicker::ENCODING_SAVE)
+        } else if picker.as_str() == EditorPicker::ENCODING_REOPEN
+            || picker.as_str() == EditorPicker::ENCODING_SAVE
         {
             FileEncoding::ALL
                 .iter()
@@ -89,14 +90,14 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
             EditorPicker::ENCODING_SAVE => locale.translate("editor-status-encoding-save"),
             _ => String::new(),
         };
-        let placeholder = if picker.is(EditorPicker::GOTO_LINE) {
+        let placeholder = if picker.as_str() == EditorPicker::GOTO_LINE {
             locale.translate("editor-status-goto-placeholder")
         } else if bool::from(EditorPickerId(&picker.0)) {
             locale.translate("editor-status-pick-placeholder")
         } else {
             String::new()
         };
-        let is_goto = picker.is(EditorPicker::GOTO_LINE);
+        let is_goto = picker.as_str() == EditorPicker::GOTO_LINE;
         CommandBarOpenRequest::picker_with(picker, rows, label, placeholder, is_goto, false)
     }
 }

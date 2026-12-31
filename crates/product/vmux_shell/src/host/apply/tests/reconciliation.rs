@@ -5,6 +5,7 @@ use bevy_ecs::prelude::{ChildOf, Entity};
 use crate::pane::PaneBundle;
 use crate::protocol as proto;
 use crate::tab::Tab as LayoutTab;
+use vmux_api::layout::NodeId;
 
 use bevy_ecs::message::Messages;
 
@@ -101,8 +102,10 @@ fn wrong_live_entity_kind_refuses_the_whole_intent() {
     let mut fixture = ApplyHarness::new();
     let mut snapshot = fixture.intent();
     snapshot.tabs[0].name = "Refused".into();
-    snapshot.tabs[0].root =
-        ApplyHarness::pane(Some(&NodeKind::Pane.id(fixture.stack.to_bits())), vec![]);
+    snapshot.tabs[0].root = ApplyHarness::pane(
+        Some(&NodeId(NodeKind::Pane, fixture.stack.to_bits()).to_string()),
+        vec![],
+    );
     fixture.submit([1; 16], snapshot);
     fixture.app.update();
     assert!(
@@ -147,7 +150,10 @@ fn foreign_space_identity_refuses_without_touching_either_space() {
         .id();
     let mut snapshot = fixture.intent();
     snapshot.tabs[0].name = "Refused".into();
-    snapshot.tabs[0].root = ApplyHarness::pane(Some(&NodeKind::Pane.id(leaf.to_bits())), vec![]);
+    snapshot.tabs[0].root = ApplyHarness::pane(
+        Some(&NodeId(NodeKind::Pane, leaf.to_bits()).to_string()),
+        vec![],
+    );
     fixture.submit([1; 16], snapshot);
     fixture.app.update();
     assert!(fixture.response([1; 16]).is_err());
@@ -189,8 +195,10 @@ fn protected_descendant_refuses_closure_before_rename_or_archive() {
         .id();
     let mut snapshot = fixture.intent();
     snapshot.tabs[0].name = "Refused".into();
-    snapshot.tabs[0].root =
-        ApplyHarness::pane(Some(&NodeKind::Pane.id(fixture.pane.to_bits())), vec![]);
+    snapshot.tabs[0].root = ApplyHarness::pane(
+        Some(&NodeId(NodeKind::Pane, fixture.pane.to_bits()).to_string()),
+        vec![],
+    );
     fixture.submit([1; 16], snapshot);
     fixture.app.update();
     assert!(
@@ -253,8 +261,10 @@ fn deleting_an_omitted_page_flushes_archive_transfer_before_despawn() {
         },
     ));
     let mut snapshot = fixture.intent();
-    snapshot.tabs[0].root =
-        ApplyHarness::pane(Some(&NodeKind::Pane.id(fixture.pane.to_bits())), vec![]);
+    snapshot.tabs[0].root = ApplyHarness::pane(
+        Some(&NodeId(NodeKind::Pane, fixture.pane.to_bits()).to_string()),
+        vec![],
+    );
     fixture.submit([1; 16], snapshot);
     fixture.app.update();
     assert!(fixture.response([1; 16]).is_ok());
@@ -285,8 +295,10 @@ fn moved_stack_preserves_unsaved_child_and_does_not_reopen_or_archive() {
         .spawn((UnsavedText("unsaved bytes".into()), ChildOf(fixture.stack)))
         .id();
     let mut snapshot = fixture.intent();
-    snapshot.tabs[0].root =
-        ApplyHarness::pane(Some(&NodeKind::Pane.id(fixture.pane.to_bits())), vec![]);
+    snapshot.tabs[0].root = ApplyHarness::pane(
+        Some(&NodeId(NodeKind::Pane, fixture.pane.to_bits()).to_string()),
+        vec![],
+    );
     snapshot.tabs.push(proto::Tab {
         id: None,
         name: "Moved".into(),
@@ -294,7 +306,7 @@ fn moved_stack_preserves_unsaved_child_and_does_not_reopen_or_archive() {
         root: ApplyHarness::pane(
             None,
             vec![StackDto {
-                id: Some(NodeKind::Stack.id(fixture.stack.to_bits())),
+                id: Some(NodeId(NodeKind::Stack, fixture.stack.to_bits()).to_string()),
                 ..Default::default()
             }],
         ),
@@ -386,7 +398,7 @@ fn all_new_tabs_attach_to_captured_space_after_original_tab_is_removed() {
 fn invalid_entity_bits_and_numeric_id_aliases_refuse_without_panicking() {
     for bad in [
         "pane:4294967295".to_string(),
-        NodeKind::Pane.id(Entity::PLACEHOLDER.to_bits()),
+        NodeId(NodeKind::Pane, Entity::PLACEHOLDER.to_bits()).to_string(),
     ] {
         let mut fixture = ApplyHarness::new();
         let mut snapshot = fixture.intent();
@@ -398,7 +410,7 @@ fn invalid_entity_bits_and_numeric_id_aliases_refuse_without_panicking() {
     }
     let mut fixture = ApplyHarness::new();
     let mut snapshot = fixture.intent();
-    let id = NodeKind::Pane.id(fixture.pane.to_bits());
+    let id = NodeId(NodeKind::Pane, fixture.pane.to_bits()).to_string();
     let alias = format!("pane:0{}", fixture.pane.to_bits());
     snapshot.tabs[0].root = ApplyHarness::split(
         None,

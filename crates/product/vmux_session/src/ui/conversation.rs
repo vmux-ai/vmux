@@ -288,7 +288,7 @@ impl From<AssignedTurns<'_>> for () {
                 _ => None,
             });
             for (offset, item) in turn.items.iter().enumerate() {
-                let mut ids = item.identity_keys();
+                let mut ids = Vec::<String>::from(item);
                 if matches!(item, ChatItem::Turn(_))
                     && let Some(anchor) = &turn_anchor
                 {
@@ -404,7 +404,7 @@ mod tests {
     fn sticky_prompts_keep_their_own_message_targets_across_turns() {
         let turns = Vec::from(GroupedTurns {
             items: vec![
-                ChatItem::user("First request"),
+                ChatItem::from("First request"),
                 ChatItem::Turn(ChatTurn {
                     rows: vec![
                         ChatTurnRow::Text {
@@ -418,7 +418,7 @@ mod tests {
                     ],
                     ..Default::default()
                 }),
-                ChatItem::user("Second request"),
+                ChatItem::from("Second request"),
                 ChatItem::Turn(ChatTurn {
                     rows: vec![ChatTurnRow::Text {
                         index: 2,
@@ -449,7 +449,7 @@ mod tests {
                     }],
                     ..Default::default()
                 }),
-                ChatItem::user("Next request"),
+                ChatItem::from("Next request"),
                 ChatItem::Turn(ChatTurn {
                     rows: vec![ChatTurnRow::Text {
                         index: 1,
@@ -504,7 +504,7 @@ mod tests {
         .into();
         let key = original[0].key.clone();
         let mut expanded = Vec::from(GroupedTurns {
-            items: vec![ChatItem::user("Earlier prompt"), item],
+            items: vec![ChatItem::from("Earlier prompt"), item],
             loaded_start: 23,
         });
         let () = AssignedTurns {
@@ -522,14 +522,14 @@ mod tests {
     #[test]
     fn turn_awaits_assistant_only_before_first_reply_block() {
         let waiting = Vec::from(GroupedTurns {
-            items: vec![ChatItem::user("Compare flights")],
+            items: vec![ChatItem::from("Compare flights")],
             loaded_start: 0,
         });
         assert!(bool::from(&waiting[0]));
 
         let answered = Vec::from(GroupedTurns {
             items: vec![
-                ChatItem::user("Compare flights"),
+                ChatItem::from("Compare flights"),
                 ChatItem::Turn(ChatTurn {
                     rows: vec![ChatTurnRow::Text {
                         index: 0,

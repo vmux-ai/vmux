@@ -263,7 +263,7 @@ fn restored_timestamp_only_session_children_are_removed_without_losing_conversat
         .world_mut()
         .spawn((CreatedAt(3), ChildOf(session)))
         .id();
-    let message = Message::user("Keep this conversation");
+    let message = Message::from("Keep this conversation");
     let content = fixture
         .app
         .world_mut()

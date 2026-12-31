@@ -3,6 +3,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::{OpenTarget, PaneOpenMode};
+use vmux_api::session::SessionRouteUrl;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::space::SpaceHierarchy;
 use vmux_contract::layout::surface::SurfaceBlocked;
@@ -110,7 +111,7 @@ fn open_existing(
     else {
         return;
     };
-    let url = Route::Session(id.clone()).url("vmux");
+    let url = String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux"));
     if destination.open == OpenTarget::InNewTab
         && let (Some(space), Some(window)) = (destination.space, destination.window)
     {
@@ -292,7 +293,7 @@ fn resume_sources(
     mut commands: Commands,
 ) {
     for (view, page, pending, status, page_kind, page_sid) in &views {
-        let Some(Route::Provider { kind, sid }) = Route::parse(&page.url) else {
+        let Some(Route::Provider { kind, sid }) = Route::try_from(page.url.as_str()).ok() else {
             if pending || status.is_some() {
                 commands.entity(view).remove::<(
                     ProviderResumePending,
@@ -405,7 +406,7 @@ fn opening(
     ) {
         return;
     }
-    let url = Route::Session(id.clone()).url("vmux");
+    let url = String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux"));
     if destination.open == OpenTarget::InNewTab
         && let (Some(space), Some(window)) = (destination.space, destination.window)
     {
@@ -473,7 +474,7 @@ fn imported(
     if opened.is_some() {
         return;
     }
-    let url = Route::Session(id.clone()).url("vmux");
+    let url = String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux"));
     if destination.open == OpenTarget::InNewTab
         && let (Some(space), Some(window)) = (destination.space, destination.window)
     {

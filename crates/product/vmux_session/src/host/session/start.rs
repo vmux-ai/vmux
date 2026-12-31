@@ -3,9 +3,10 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_api::VmuxRoute;
 use vmux_api::command_bar::PromptRequest;
 use vmux_api::protocol::AgentAttachment;
-use vmux_api::session;
+use vmux_api::session::{self, SessionManagerFilter, SessionManagerRoute, SessionRouteUrl};
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested, WorkspaceSelectionState};
 pub use vmux_contract::session::surface::StartRequest;
 use vmux_contract::{PendingPrompt, PendingPromptAttachments};
@@ -91,10 +92,10 @@ fn activate_started(
             ));
             commands.write_message(vmux_session::ConversationAppendReceived {
                 session: id.clone(),
-                messages: vec![session::Message::user_with_attachments(
+                messages: vec![session::Message::from((
                     request.prompt.clone(),
                     request.attachments.clone(),
-                )],
+                ))],
             });
             if request.background {
                 commands
@@ -122,9 +123,9 @@ fn activate_started(
         commands.write_message(PageOpenRequest {
             target: request.target.clone(),
             url: if request.setup {
-                Route::Setup.url("vmux")
+                String::from(SessionRouteUrl(&Route::Setup, "vmux"))
             } else {
-                Route::Session(id.clone()).url("vmux")
+                String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux"))
             },
             request_id: None,
         });
@@ -345,7 +346,10 @@ fn submit_from_command_bar(
             ContributedPromptUrl::from((contributed_pages.iter(), request.target_url.as_deref())).0
     {
         let mut created = false;
-        if let Some(agent) = Route::requested_agent_id(&url).map(AgentId) {
+        if let Some(agent) =
+            Option::<String>::from(SessionManagerFilter(SessionManagerRoute(&url), "agent"))
+                .map(AgentId)
+        {
             let cwd = if is_launcher && let Some(cwd) = webview_node.and_then(|(_, _, _, cwd)| cwd)
             {
                 PathBuf::from(&cwd.0)
@@ -368,8 +372,10 @@ fn submit_from_command_bar(
             created = true;
         }
         if inline_stack == Some(stack)
-            && vmux_api::VmuxRoute::parse(&url)
-                .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
+            && VmuxRoute::try_from(url.as_str()).ok().is_some_and(|route| {
+                route.as_ref().host_str() == Some("sessions")
+                    && Vec::<&str>::from(&route).get(1).is_none()
+            })
         {
             commands.write_message(InlineTransitionRequested { stack, webview });
             if let Some(wake) = wake.as_deref() {

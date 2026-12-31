@@ -51,14 +51,14 @@ impl SessionViews<'_, '_> {
     pub fn session(&self, webview: Entity) -> Option<Entity> {
         if let Ok(page) = self.pages.get(webview)
             && matches!(
-                SessionRoute::parse(&page.url),
+                SessionRoute::try_from(page.url.as_str()).ok(),
                 Some(SessionRoute::Provider { .. })
             )
         {
             return None;
         }
         if let Ok(page) = self.pages.get(webview)
-            && let Some(SessionRoute::Session(id)) = SessionRoute::parse(&page.url)
+            && let Ok(SessionRoute::Session(id)) = SessionRoute::try_from(page.url.as_str())
         {
             return self
                 .sessions

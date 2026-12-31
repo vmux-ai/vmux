@@ -198,20 +198,18 @@ impl From<Source<'_>> for Option<(String, Option<String>)> {
             return Some((command, shell));
         }
         if bool::from(Source(raw)) {
-            let calls = ScriptCalls::from(raw);
-            let shell = calls
-                .shells
-                .first()
-                .and_then(Option::as_ref)
-                .and_then(|first| {
-                    calls
-                        .shells
-                        .iter()
-                        .all(|value| value.as_ref() == Some(first))
-                        .then(|| first.clone())
-                });
-            if !calls.commands.is_empty() {
-                return Some((calls.commands.join("\n"), shell));
+            let (commands, shells, _, _) =
+                <(Vec<String>, Vec<Option<String>>, Vec<String>, Vec<String>)>::from(ScriptSource(
+                    raw,
+                ));
+            let shell = shells.first().and_then(Option::as_ref).and_then(|first| {
+                shells
+                    .iter()
+                    .all(|value| value.as_ref() == Some(first))
+                    .then(|| first.clone())
+            });
+            if !commands.is_empty() {
+                return Some((commands.join("\n"), shell));
             }
             return Some((raw.to_string(), shell));
         }
@@ -223,7 +221,7 @@ impl From<Source<'_>> for Vec<String> {
     fn from(source: Source<'_>) -> Self {
         let raw = source.0.trim();
         if bool::from(Source(raw)) {
-            return ScriptCalls::from(raw).files;
+            return <(Self, Vec<Option<String>>, Self, Self)>::from(ScriptSource(raw)).3;
         }
         if raw.starts_with('{') {
             let Some(command) =
@@ -277,12 +275,16 @@ impl<'a> From<SourceParts<'a>> for Vec<&'a str> {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct ScriptCalls {
-    commands: Vec<String>,
-    shells: Vec<Option<String>>,
-    pub(crate) edits: Vec<String>,
-    files: Vec<String>,
+#[derive(Clone, Copy)]
+struct ScriptSource<'a>(&'a str);
+
+#[derive(Clone, Copy)]
+pub(crate) struct ScriptEdits<'a>(pub(crate) &'a str);
+
+impl From<ScriptEdits<'_>> for Vec<String> {
+    fn from(input: ScriptEdits<'_>) -> Self {
+        <(Self, Vec<Option<String>>, Self, Self)>::from(ScriptSource(input.0)).2
+    }
 }
 
 struct CommandFiles<'a>(&'a str, Option<&'a str>);
@@ -318,9 +320,13 @@ impl From<CommandFiles<'_>> for Vec<String> {
     }
 }
 
-impl From<&str> for ScriptCalls {
-    fn from(raw: &str) -> Self {
-        let mut calls = Self::default();
+impl From<ScriptSource<'_>> for (Vec<String>, Vec<Option<String>>, Vec<String>, Vec<String>) {
+    fn from(input: ScriptSource<'_>) -> Self {
+        let raw = input.0;
+        let mut commands = Vec::new();
+        let mut shells = Vec::new();
+        let mut edits = Vec::new();
+        let mut files = Vec::new();
         let mut cursor = 0;
         while let Some(remaining) = raw.get(cursor..)
             && let Some(character) = remaining.chars().next()
@@ -345,7 +351,7 @@ impl From<&str> for ScriptCalls {
                                 ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
                             {
                                 if let Some(path) = line.strip_prefix(prefix) {
-                                    calls.edits.push(path.to_string());
+                                    edits.push(path.to_string());
                                 }
                             }
                         }
@@ -363,17 +369,17 @@ impl From<&str> for ScriptCalls {
                         arg_obj,
                         &["cmd", "command", "script"],
                     )) {
-                        calls.shells.push(Option::<String>::from(JsObjectProperty(
+                        shells.push(Option::<String>::from(JsObjectProperty(
                             arg_obj,
                             &["shell"],
                         )));
                         let directory =
                             Option::<String>::from(JsObjectProperty(arg_obj, &["workdir", "cwd"]));
-                        calls.files.extend(Vec::<String>::from(CommandFiles(
+                        files.extend(Vec::<String>::from(CommandFiles(
                             &command,
                             directory.as_deref(),
                         )));
-                        calls.commands.push(command);
+                        commands.push(command);
                     }
                     cursor = raw.len() - arguments.len() + length;
                     continue;
@@ -381,7 +387,7 @@ impl From<&str> for ScriptCalls {
             }
             cursor += character.len_utf8();
         }
-        calls
+        (commands, shells, edits, files)
     }
 }
 
@@ -559,7 +565,7 @@ text(await tools.exec_command({cmd:'ls tests'}));"#;
     #[test]
     fn identifies_files_changed_by_a_wrapped_patch_without_executing_the_script() {
         let raw = r#"text(await tools.apply_patch("*** Begin Patch\n*** Update File: a.rs\n@@\n-old\n+new\n*** Add File: b.rs\n+new\n*** End Patch"));"#;
-        assert_eq!(ScriptCalls::from(raw).edits, ["a.rs", "b.rs"]);
+        assert_eq!(Vec::<String>::from(ScriptEdits(raw)), ["a.rs", "b.rs"]);
     }
 
     #[test]

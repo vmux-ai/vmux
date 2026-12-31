@@ -1,4 +1,9 @@
+#[cfg(any(feature = "ui", test))]
+use std::ops::Range;
 use std::ops::{Index, IndexMut};
+
+#[cfg(any(feature = "ui", test))]
+use vmux_api::git::GitDiffAppend;
 
 use crate::event::{
     BranchFileEntry, GitCatalog, GitDiffRow, GitDiffViewport, GitOperationResult,
@@ -310,17 +315,17 @@ impl TryFrom<(&mut PageSnapshot, GitDiffViewport, &[(usize, usize)])> for DiffAp
         );
         let first = snapshot
             .diff_rows
-            .partition_point(|row| row.end() <= requested_from);
+            .partition_point(|row| Range::from(*row).end <= requested_from);
         let rows_from = snapshot
             .diff_rows
             .get(first)
             .copied()
-            .map(GitDiffRow::start)
+            .map(|row| Range::from(row).start)
             .unwrap_or(requested_from);
         if !snapshot
             .diff_viewport
             .as_mut()
-            .is_some_and(|current| current.append(&next))
+            .is_some_and(|current| bool::from(GitDiffAppend(current, &next)))
         {
             return Err(());
         }
@@ -338,7 +343,9 @@ impl TryFrom<(&mut PageSnapshot, GitDiffViewport, &[(usize, usize)])> for DiffAp
                 .rows
             })
             .unwrap_or_default();
-        snapshot.diff_rows.retain(|row| row.end() <= rows_from);
+        snapshot
+            .diff_rows
+            .retain(|row| Range::from(*row).end <= rows_from);
         snapshot.diff_rows.extend(rows.iter().copied());
         Ok(Self {
             viewport: next,

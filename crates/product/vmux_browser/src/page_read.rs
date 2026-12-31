@@ -101,10 +101,10 @@ fn start(
     for request in reader.read() {
         let Some(webview) = targets.resolve_webview(request.pane.as_deref()) else {
             service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     AgentRequestId(request.request_id),
                     Err("browser page target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -163,10 +163,10 @@ fn step(
             || completed.doc_revision != operation.doc_revision
         {
             service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     AgentRequestId(request_id),
                     Err("page navigated before page read completed".to_string()),
-                ),
+                )),
             )));
             commands.entity(entity).despawn();
             continue;
@@ -233,7 +233,7 @@ fn step(
             });
         }
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(AgentRequestId(request_id), reply),
+            AgentQueryResult::from((AgentRequestId(request_id), reply)),
         )));
         commands.entity(entity).despawn();
     }
@@ -270,7 +270,7 @@ fn on_timeout(
         Err("browser page read timed out".to_string())
     };
     service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-        AgentQueryResult::text(AgentRequestId(operation.request_id), result),
+        AgentQueryResult::from((AgentRequestId(operation.request_id), result)),
     )));
     commands.entity(trigger.entity).despawn();
 }
@@ -291,7 +291,7 @@ fn cancel_missing(
             Err("browser page closed before page read completed".to_string())
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(AgentRequestId(operation.request_id), result),
+            AgentQueryResult::from((AgentRequestId(operation.request_id), result)),
         )));
         commands.entity(entity).despawn();
     }

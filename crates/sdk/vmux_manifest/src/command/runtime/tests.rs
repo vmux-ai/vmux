@@ -1,8 +1,8 @@
 use std::any::TypeId;
 use std::sync::OnceLock;
 
-use vmux_api::JsonSchema;
 use vmux_api::protocol::AgentCommandTool;
+use vmux_api::{JsonSchema, JsonSchemaType};
 
 use super::*;
 use crate::command::{Binding, CommandBindingPlugin, CommandMcp, CommandMessagePlugin};
@@ -263,7 +263,7 @@ impl CommandTestApp {
             CommandDefinition {
                 mcp: Some(CommandMcp {
                     description: "Visible".to_string(),
-                    input_schema: JsonSchema::object(),
+                    input_schema: JsonSchema::from(JsonSchemaType::Object),
                     allow_agent: true,
                 }),
                 ..CommandDefinition::new("agent_visible", "Visible", "Agent")
@@ -274,7 +274,7 @@ impl CommandTestApp {
             CommandDefinition {
                 mcp: Some(CommandMcp {
                     description: "User only".to_string(),
-                    input_schema: JsonSchema::object(),
+                    input_schema: JsonSchema::from(JsonSchemaType::Object),
                     allow_agent: false,
                 }),
                 ..CommandDefinition::new("user_only", "Only", "User")

@@ -18,45 +18,59 @@ use super::super::{SurfaceHandoff, SurfacePaintReady, SurfacePresentationReady};
 #[test]
 fn a_trailing_slash_does_not_decide_which_page_was_asked_for() {
     let page = HostedPage::page("vmux://debug/", "Debug");
+    let pattern = vmux_api::RoutePattern::from((page.url, page.owns_subtree));
 
-    assert!(vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debug/"));
-    assert!(vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debug"));
+    assert!(bool::from(vmux_api::RouteMatch(pattern, "vmux://debug/")));
+    assert!(bool::from(vmux_api::RouteMatch(pattern, "vmux://debug")));
 }
 
 #[test]
 fn a_longer_url_is_a_different_page() {
     let page = HostedPage::page("vmux://debug/", "Debug");
+    let pattern = vmux_api::RoutePattern::from((page.url, page.owns_subtree));
 
-    assert!(!vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debugger/"));
-    assert!(
-        !vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debug/panel")
-    );
+    assert!(!bool::from(vmux_api::RouteMatch(
+        pattern,
+        "vmux://debugger/",
+    )));
+    assert!(!bool::from(vmux_api::RouteMatch(
+        pattern,
+        "vmux://debug/panel",
+    )));
 }
 
 #[test]
 fn a_subtree_page_claims_descendants_without_claiming_a_sibling() {
     let page = HostedPage::subtree("vmux://debug/", "Debug");
+    let pattern = vmux_api::RoutePattern::from((page.url, page.owns_subtree));
 
-    assert!(vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debug/panel"));
-    assert!(!vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://debugger/"));
+    assert!(bool::from(vmux_api::RouteMatch(
+        pattern,
+        "vmux://debug/panel",
+    )));
+    assert!(!bool::from(vmux_api::RouteMatch(
+        pattern,
+        "vmux://debugger/",
+    )));
 }
 
 #[test]
 fn matching_ignores_query_and_fragment_without_widening_the_subtree() {
     let page = HostedPage::subtree("vmux://debug/", "Debug");
+    let pattern = vmux_api::RoutePattern::from((page.url, page.owns_subtree));
 
-    assert!(
-        vmux_api::RoutePattern::new(page.url, page.owns_subtree)
-            .matches("vmux://debug/?section=input#keyboard")
-    );
-    assert!(
-        vmux_api::RoutePattern::new(page.url, page.owns_subtree)
-            .matches("vmux://debug/panel?section=input#keyboard")
-    );
-    assert!(
-        !vmux_api::RoutePattern::new(page.url, page.owns_subtree)
-            .matches("vmux://debugger/?section=input")
-    );
+    assert!(bool::from(vmux_api::RouteMatch(
+        pattern,
+        "vmux://debug/?section=input#keyboard",
+    )));
+    assert!(bool::from(vmux_api::RouteMatch(
+        pattern,
+        "vmux://debug/panel?section=input#keyboard",
+    )));
+    assert!(!bool::from(vmux_api::RouteMatch(
+        pattern,
+        "vmux://debugger/?section=input",
+    )));
 }
 
 #[test]

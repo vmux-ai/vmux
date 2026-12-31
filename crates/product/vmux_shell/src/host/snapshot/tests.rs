@@ -294,7 +294,7 @@ fn zoomed_pane_reports_is_zoomed_true() {
     };
     let zoomed_flag = children.iter().find_map(|c| match c {
         LayoutNode::Pane { id, is_zoomed, .. } => {
-            let expected_id = NodeKind::Pane.id(zoomed_pane.to_bits());
+            let expected_id = NodeId(NodeKind::Pane, zoomed_pane.to_bits()).to_string();
             if id.as_deref() == Some(expected_id.as_str()) {
                 Some(*is_zoomed)
             } else {
@@ -307,7 +307,7 @@ fn zoomed_pane_reports_is_zoomed_true() {
 
     let other_flag = children.iter().find_map(|c| match c {
         LayoutNode::Pane { id, is_zoomed, .. } => {
-            let expected_id = NodeKind::Pane.id(other_pane.to_bits());
+            let expected_id = NodeId(NodeKind::Pane, other_pane.to_bits()).to_string();
             if id.as_deref() == Some(expected_id.as_str()) {
                 Some(*is_zoomed)
             } else {

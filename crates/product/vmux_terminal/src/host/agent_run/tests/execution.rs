@@ -92,7 +92,7 @@ fn a_retired_agent_owner_refuses_placement_before_native_admission() {
 #[test]
 fn a_prepared_run_with_a_retired_owner_replies_and_retires() {
     let mut fixture = PlacementFixture::new();
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     let operation = fixture
         .app
         .world_mut()
@@ -159,7 +159,7 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         },
     ));
     app.update();
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     app.world_mut().write_message(AgentRequestInput {
         request_id,
         origin: CommandOrigin::User,
@@ -254,7 +254,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
     ));
     app.update();
 
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     app.world_mut().write_message(AgentRequestInput {
         request_id,
         origin: CommandOrigin::User,
@@ -587,7 +587,7 @@ fn pending_run_terminal_spawn_uses_selected_shell() {
     ];
     fixture.request("one");
     fixture.app.world_mut().write_message(AgentRequestInput {
-        request_id: AgentRequestId::new(),
+        request_id: AgentRequestId::default(),
         origin: CommandOrigin::User,
         request: AgentRequest::try_from(AgentPayload(&AgentRun {
             anchor: Some(fixture.process),
@@ -647,7 +647,7 @@ fn pending_run_terminal_spawn_rejects_changed_cwd() {
 #[test]
 fn run_placement_policy_rejects_override_by_default() {
     let mut fixture = PlacementFixture::new();
-    let request_id = AgentRequestId::new();
+    let request_id = AgentRequestId::default();
     fixture.app.world_mut().write_message(AgentRequestInput {
         request_id,
         origin: CommandOrigin::User,

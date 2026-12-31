@@ -12,7 +12,7 @@ use agent_client_protocol::schema::v1::{
 use bevy_ecs::system::RunSystemOnce;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{
-    AgentFileTouched, AgentPayload, AgentPromptEnvelope, ServiceMessage, SharedEvent,
+    AgentFileTouched, AgentPayload, AgentPromptComposition, ServiceMessage, SharedEvent,
 };
 use vmux_api::session::{AssistantBlock, ToolKind as SessionToolKind};
 use vmux_ecs::ProcessId;
@@ -424,8 +424,10 @@ fn session_info_update_ignores_truncated_handoff_envelope_and_unwraps_full_envel
             .any(|message| matches!(message, ServiceMessage::AcpSessionTitleUpdated { .. }))
     );
 
-    let full =
-        AgentPromptEnvelope::compose("Plan a relaxed city bike build", Some("private context"));
+    let full = String::from(AgentPromptComposition(
+        "Plan a relaxed city bike build",
+        Some("private context"),
+    ));
     let unwrapped = fixture.apply(SessionUpdate::SessionInfoUpdate(
         SessionInfoUpdate::new().title(full),
     ));

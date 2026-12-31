@@ -268,7 +268,7 @@ fn route_open(
             )));
             continue;
         }
-        let url = match BrowserUrl::parse(&command.url) {
+        let url = match BrowserUrl::try_from(command.url.as_str()) {
             Ok(url) => url,
             Err(error) => {
                 commands
@@ -286,7 +286,7 @@ fn route_open(
                 out_path: None,
             },
             CommandCall(AgentRequest::try_from(AgentPayload(&AgentOpenBrowser {
-                url: url.as_str().to_string(),
+                url: url.as_ref().to_string(),
                 source: command.source.clone(),
             }))),
         ));

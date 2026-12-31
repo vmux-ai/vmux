@@ -103,7 +103,7 @@ impl From<(&PaletteOpen, &PaletteDraftInput, &PaletteSnapshot, &str)> for Palett
         ),
     ) -> Self {
         let state = &opened.0;
-        let is_start = draft.surface.is_start();
+        let is_start = draft.surface == CommandPaletteSurface::Start;
         let mode = OpenSpecModeFn::from(PaletteOpenSpec(state))(query);
         let prompt_targets = Vec::<PaletteRow>::from(PalettePages(&state.pages, ""));
         let offline_only = state.prompt_context.offline_only;
@@ -243,11 +243,15 @@ impl From<PaletteProjectionInput<'_>> for (CommandPaletteProjection, CommandPale
         } else if !composer.permission_agent_key.is_empty() {
             Some(composer.permission_agent_key.clone())
         } else {
-            VmuxRoute::parse(&composer.agent_url).and_then(|route| {
-                form_urlencoded::parse(route.query()?.as_bytes()).find_map(|(key, value)| {
-                    (key == "agent" && !value.is_empty()).then(|| value.into_owned())
+            VmuxRoute::try_from(composer.agent_url.as_str())
+                .ok()
+                .and_then(|route| {
+                    form_urlencoded::parse(route.as_ref().query()?.as_bytes()).find_map(
+                        |(key, value)| {
+                            (key == "agent" && !value.is_empty()).then(|| value.into_owned())
+                        },
+                    )
                 })
-            })
         };
         let row_text = if input.start_prompt_mode {
             None

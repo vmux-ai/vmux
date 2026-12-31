@@ -2,6 +2,7 @@ use super::super::*;
 use crate::protocol::{Focus, LayoutNode, SplitDirection, Stack as StackDto, Tab as TabDto};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{ChildOf, Children, Commands, Component, Entity, On, Query};
+use vmux_api::layout::NodeId;
 use vmux_cef::prelude::HostWindow;
 
 use crate::pane::PaneBundle;
@@ -60,13 +61,13 @@ impl ApplyHarness {
         LayoutSnapshot {
             space_id: None,
             tabs: vec![proto::Tab {
-                id: Some(NodeKind::Tab.id(self.tab.to_bits())),
+                id: Some(NodeId(NodeKind::Tab, self.tab.to_bits()).to_string()),
                 name: "Work".into(),
                 is_active: false,
                 root: ApplyHarness::pane(
-                    Some(&NodeKind::Pane.id(self.pane.to_bits())),
+                    Some(&NodeId(NodeKind::Pane, self.pane.to_bits()).to_string()),
                     vec![StackDto {
-                        id: Some(NodeKind::Stack.id(self.stack.to_bits())),
+                        id: Some(NodeId(NodeKind::Stack, self.stack.to_bits()).to_string()),
                         ..Default::default()
                     }],
                 ),

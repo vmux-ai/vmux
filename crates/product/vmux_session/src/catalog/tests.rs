@@ -159,13 +159,13 @@ fn catalog_tracks_session_metadata() {
         .write(SnapshotReceived {
             session: id.clone(),
             messages: vec![
-                Message::user("Make the session manager useful"),
+                Message::from("Make the session manager useful"),
                 Message::Assistant {
                     blocks: vec![AssistantBlock::Text(
                         "Added conversation previews and metadata pills".into(),
                     )],
                 },
-                Message::user("Make it feel more like Linear"),
+                Message::from("Make it feel more like Linear"),
                 Message::Assistant {
                     blocks: vec![AssistantBlock::Text(
                         "Aligned the session list with Linear".into(),

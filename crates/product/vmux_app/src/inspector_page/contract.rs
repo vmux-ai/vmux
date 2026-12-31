@@ -14,12 +14,12 @@ pub(super) struct DebugRoute {
 
 impl From<&str> for DebugRoute {
     fn from(url: &str) -> Self {
-        let Some(route) = VmuxRoute::parse(url) else {
+        let Ok(route) = VmuxRoute::try_from(url) else {
             return Self {
                 view: InspectorView::Plugins,
             };
         };
-        let view = match route.path_segments().next() {
+        let view = match Vec::<&str>::from(&route).first().copied() {
             Some("ecs" | "world") => InspectorView::Ecs,
             Some("timeline") => InspectorView::Timeline,
             Some("snapshots") => InspectorView::Snapshots,

@@ -137,19 +137,19 @@ fn list(
             .map(|(_, access)| access.clone());
         let Some(access) = access else {
             replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("Conversation connector context is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
         let Some(id) = &request.payload.connector else {
             replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Ok(json!({"connectors": access.0}).to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -167,7 +167,7 @@ fn list(
             Ok(credentials) => credentials,
             Err(error) => {
                 replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                    AgentQueryResult::text(request.request_id, Err(error)),
+                    AgentQueryResult::from((request.request_id, Err(error))),
                 )));
                 continue;
             }
@@ -225,7 +225,7 @@ fn invoke(
             Ok(credentials) => credentials,
             Err(error) => {
                 replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                    AgentQueryResult::text(request.request_id, Err(error)),
+                    AgentQueryResult::from((request.request_id, Err(error))),
                 )));
                 continue;
             }
@@ -273,7 +273,7 @@ fn finish(
             continue;
         };
         replies.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(task.request_id, result),
+            AgentQueryResult::from((task.request_id, result)),
         )));
         commands.entity(entity).despawn();
     }
@@ -292,7 +292,7 @@ mod tests {
             .spawn((anchor, ConnectorAccess(vec!["linear".into()])));
         for id in [None, Some("github".to_string())] {
             app.world_mut().write_message(vmux_tool::QueryRequest {
-                request_id: AgentRequestId::new(),
+                request_id: AgentRequestId::default(),
                 query: AgentRequest::try_from(AgentPayload(&AgentConnectorTools {
                     anchor,
                     connector: id,

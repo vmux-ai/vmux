@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::Entity;
+use vmux_api::session::MemberKind;
 use vmux_api::session::{
     AssistantBlock, ConversationEvent as SerializedEvent, EventId, MemberId, Message,
 };
@@ -53,7 +54,7 @@ impl EventMaterializer<'_, '_> {
         let event = SerializedEvent {
             event_id,
             session_id: session_id.clone(),
-            actor_id: MemberId::agent(&session_id),
+            actor_id: MemberId::from((&session_id, MemberKind::Agent)),
             client_op_id: None,
             server_seq: sequence,
             created_at_ms: index

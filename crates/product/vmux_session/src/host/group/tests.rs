@@ -1,11 +1,12 @@
 use super::*;
 use vmux_api::chat::{ChatToolChild, ChatTurnRow};
+use vmux_api::protocol::AgentPromptComposition;
 
 #[test]
 fn inter_agent_requests_remain_agent_activity_without_creating_user_prompts() {
     let content = "<codex_delegation><source_thread_id>peer</source_thread_id><input>Review the next PR</input></codex_delegation>";
     let messages = vec![
-        Message::user("My actual request"),
+        Message::from("My actual request"),
         Message::ToolResult {
             call_id: "fco_peer".into(),
             content: content.into(),
@@ -43,7 +44,7 @@ fn inter_agent_requests_remain_agent_activity_without_creating_user_prompts() {
 #[test]
 fn splits_steps_and_answer_folds_tool_result() {
     let msgs = vec![
-        Message::user("hi"),
+        Message::from("hi"),
         ChatMessages::assistant(vec![
             AssistantBlock::Thinking("t".into()),
             ChatMessages::tool("c1"),
@@ -70,7 +71,7 @@ fn splits_steps_and_answer_folds_tool_result() {
 
 #[test]
 fn user_attachments_are_projected_into_chat_items() {
-    let messages = vec![Message::user_with_attachments(
+    let messages = vec![Message::from((
         "inspect",
         vec![AgentAttachment {
             path: "/tmp/image.png".into(),
@@ -78,7 +79,7 @@ fn user_attachments_are_projected_into_chat_items() {
             mime_type: "image/png".into(),
             size: 3,
         }],
-    )];
+    ))];
 
     let items = ChatMessages::new(&[], &messages, &[], &[], false).all();
 
@@ -96,9 +97,9 @@ fn user_attachments_are_projected_into_chat_items() {
 #[test]
 fn one_turn_per_user_durations_by_ordinal() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![AssistantBlock::Text("1".into())]),
-        Message::user("b"),
+        Message::from("b"),
         ChatMessages::assistant(vec![AssistantBlock::Text("2".into())]),
     ];
     let items = ChatMessages::new(&[], &msgs, &[], &[5, 9], false).all();
@@ -116,11 +117,11 @@ fn one_turn_per_user_durations_by_ordinal() {
 #[test]
 fn recent_window_retains_the_prompt_for_its_leading_assistant_turn() {
     let messages = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![AssistantBlock::Text("one".into())]),
-        Message::user("b"),
+        Message::from("b"),
         ChatMessages::assistant(vec![AssistantBlock::Text("two".into())]),
-        Message::user("c"),
+        Message::from("c"),
         ChatMessages::assistant(vec![AssistantBlock::Text("three".into())]),
     ];
     let page = ChatMessages::new(&[], &messages, &[], &[], false).tail_with_prompt(3);
@@ -135,11 +136,11 @@ fn recent_window_retains_the_prompt_for_its_leading_assistant_turn() {
 #[test]
 fn tail_page_only_clones_recent_items() {
     let messages = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![AssistantBlock::Text("one".into())]),
-        Message::user("b"),
+        Message::from("b"),
         ChatMessages::assistant(vec![AssistantBlock::Text("two".into())]),
-        Message::user("c"),
+        Message::from("c"),
         ChatMessages::assistant(vec![AssistantBlock::Text("three".into())]),
     ];
 
@@ -158,7 +159,7 @@ fn tail_page_only_clones_recent_items() {
 #[test]
 fn grouped_items_keep_their_message_timestamps() {
     let messages = vec![
-        Message::user("question"),
+        Message::from("question"),
         ChatMessages::assistant(vec![AssistantBlock::Text("answer".into())]),
     ];
 
@@ -185,7 +186,7 @@ fn grouped_items_keep_their_message_timestamps() {
 #[test]
 fn a_turn_keeps_its_first_agent_event_timestamp() {
     let messages = vec![
-        Message::user("question"),
+        Message::from("question"),
         ChatMessages::assistant(vec![AssistantBlock::Thinking("thinking".into())]),
         Message::ToolResult {
             call_id: "call-1".into(),
@@ -211,9 +212,9 @@ fn a_turn_keeps_its_first_agent_event_timestamp() {
 #[test]
 fn older_page_ends_at_requested_cursor() {
     let messages = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![AssistantBlock::Text("one".into())]),
-        Message::user("b"),
+        Message::from("b"),
         ChatMessages::assistant(vec![AssistantBlock::Text("two".into())]),
     ];
 
@@ -226,12 +227,14 @@ fn older_page_ends_at_requested_cursor() {
 
 #[test]
 fn private_continuation_starts_hidden_turn() {
-    let private =
-        AgentPromptEnvelope::compose("", Some("Project selected. Continue the original request."));
+    let private = String::from(AgentPromptComposition(
+        "",
+        Some("Project selected. Continue the original request."),
+    ));
     let messages = vec![
-        Message::user("fix it"),
+        Message::from("fix it"),
         ChatMessages::assistant(vec![AssistantBlock::Text("Choose a project.".into())]),
-        Message::user(private),
+        Message::from(private),
         ChatMessages::assistant(vec![AssistantBlock::Text("Which branch?".into())]),
     ];
 
@@ -253,8 +256,11 @@ fn private_continuation_starts_hidden_turn() {
 
 #[test]
 fn private_context_is_collapsed_separately_from_display_prompt() {
-    let private = AgentPromptEnvelope::compose("show me something fun", Some("project policy"));
-    let messages = vec![Message::user(format!("show me something fun{private}"))];
+    let private = String::from(AgentPromptComposition(
+        "show me something fun",
+        Some("project policy"),
+    ));
+    let messages = vec![Message::from(format!("show me something fun{private}"))];
 
     let items = ChatMessages::new(&[], &messages, &[], &[], false).all();
 
@@ -269,9 +275,9 @@ fn private_context_is_collapsed_separately_from_display_prompt() {
 #[test]
 fn missing_duration_is_none() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![AssistantBlock::Text("1".into())]),
-        Message::user("b"),
+        Message::from("b"),
         ChatMessages::assistant(vec![AssistantBlock::Text("2".into())]),
     ];
     let items = ChatMessages::new(&[], &msgs, &[], &[5], false).all();
@@ -284,7 +290,7 @@ fn missing_duration_is_none() {
 #[test]
 fn running_marks_and_nulls_last_turn() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![AssistantBlock::Text("1".into())]),
     ];
     let items = ChatMessages::new(&[], &msgs, &[], &[5], true).all();
@@ -297,7 +303,7 @@ fn running_marks_and_nulls_last_turn() {
 
 #[test]
 fn running_emits_empty_tail_turn_after_user() {
-    let msgs = vec![Message::user("a")];
+    let msgs = vec![Message::from("a")];
     let items = ChatMessages::new(&[], &msgs, &[], &[], true).all();
     assert_eq!(items.len(), 2);
     let ChatItem::Turn(t) = &items[1] else {
@@ -311,7 +317,7 @@ fn running_emits_empty_tail_turn_after_user() {
 #[test]
 fn preserves_step_and_prose_order() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![
             AssistantBlock::Text("before".into()),
             ChatMessages::tool("c1"),
@@ -330,7 +336,7 @@ fn preserves_step_and_prose_order() {
 #[test]
 fn unmatched_tool_result_remains_a_step() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         Message::ToolResult {
             call_id: "missing".into(),
             content: "output".into(),
@@ -347,7 +353,7 @@ fn unmatched_tool_result_remains_a_step() {
 #[test]
 fn guardian_and_results_count_as_one_tool_step() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![
             AssistantBlock::ToolUse {
                 call_id: "read-1".into(),
@@ -382,7 +388,7 @@ fn guardian_and_results_count_as_one_tool_step() {
 #[test]
 fn subagent_children_and_results_fold_into_one_visible_step() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![
             ChatMessages::subagent("agent-1"),
             AssistantBlock::ToolUse {
@@ -423,7 +429,7 @@ fn subagent_children_and_results_fold_into_one_visible_step() {
 #[test]
 fn collapses_consecutive_reconnect_updates() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![AssistantBlock::Text(
             "Reconnecting... 1/5\n\nReconnecting… 2/5\nReconnecting 3/5".into(),
         )]),
@@ -446,7 +452,7 @@ fn collapses_consecutive_reconnect_updates() {
 #[test]
 fn reconnect_updates_do_not_swallow_prose() {
     let msgs = vec![
-        Message::user("a"),
+        Message::from("a"),
         ChatMessages::assistant(vec![AssistantBlock::Text(
             "before\nReconnecting... 2/5\nafter".into(),
         )]),

@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::media::MediaKind;
+use vmux_api::media::MediaPath;
 use vmux_api::protocol::{AgentAttachment, SharedFailure, SharedResponse};
 use vmux_contract::session::SessionId;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
@@ -119,7 +119,7 @@ fn collect_file(
                 prompt.total = total;
                 prompt.attachments.push(AgentAttachment {
                     name: name.to_string_lossy().into_owned(),
-                    mime_type: MediaKind::attachment_mime(&path.to_string_lossy()).to_string(),
+                    mime_type: <&str>::from(MediaPath(&path.to_string_lossy())).to_string(),
                     path: path.to_string_lossy().into_owned(),
                     size: metadata.len(),
                 });

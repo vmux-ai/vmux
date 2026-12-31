@@ -8,7 +8,7 @@ use bevy_ecs::message::{Message, MessageReader, MessageWriter};
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Query;
-use vmux_api::page::UiStateEmit;
+use vmux_api::page::{UiStateEmit, UiStateSnapshot};
 use vmux_api::session::SessionId;
 
 use vmux_ecs::TextDraft;
@@ -122,7 +122,7 @@ fn project_connection(
         reachable: reachable.0,
         pairing: pairing.0,
     };
-    let Some(emit) = UiStateEmit::from_state(&next) else {
+    let Ok(emit) = UiStateEmit::try_from(UiStateSnapshot(&next)) else {
         return;
     };
     let mut hasher = DefaultHasher::new();
@@ -164,7 +164,7 @@ fn project_session(
             .unwrap_or_default(),
         connected: connected.0,
     };
-    let Some(emit) = UiStateEmit::from_state(&next) else {
+    let Ok(emit) = UiStateEmit::try_from(UiStateSnapshot(&next)) else {
         return;
     };
     let mut hasher = DefaultHasher::new();

@@ -3,7 +3,7 @@ use std::slice;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_api::session::{ConversationEvent as SerializedEvent, EventId};
+use vmux_api::session::{ConversationEvent as SerializedEvent, ConversationHistory, EventId};
 
 use super::index::{EventIndex, SessionHistory};
 use super::materializer::EventMaterializer;
@@ -40,7 +40,11 @@ fn begin(request: On<SnapshotReceived>, history: SessionHistory, mut commands: C
         ))
         .id();
     let now = vmux_ecs::UnixMillis::now().0.max(0) as u64;
-    for event in SerializedEvent::from_messages(&request.session, now, &request.messages) {
+    for event in Vec::<SerializedEvent>::from(ConversationHistory(
+        &request.session,
+        now,
+        &request.messages,
+    )) {
         commands.trigger(SnapshotItem {
             operation,
             event: Some(event),

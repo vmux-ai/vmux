@@ -68,9 +68,9 @@ pub struct CommandPaletteMenus {
     pub branch: bool,
 }
 
-impl CommandPaletteMenus {
-    pub const fn is_open(self) -> bool {
-        self.agent || self.model || self.permission || self.project || self.branch
+impl From<CommandPaletteMenus> for bool {
+    fn from(menus: CommandPaletteMenus) -> Self {
+        menus.agent || menus.model || menus.permission || menus.project || menus.branch
     }
 }
 
@@ -132,10 +132,4 @@ pub enum CommandPaletteSurface {
     #[default]
     Modal,
     Start,
-}
-
-impl CommandPaletteSurface {
-    pub const fn is_start(self) -> bool {
-        matches!(self, Self::Start)
-    }
 }

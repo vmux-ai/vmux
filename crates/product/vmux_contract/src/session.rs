@@ -6,7 +6,10 @@ use std::fmt;
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
-pub use vmux_api::session::{SessionId, SessionManagerRoute, SessionRoute as Route};
+pub use vmux_api::session::{
+    AgentManagerRoute, SessionId, SessionManagerFilter, SessionManagerRoute, SessionRoute as Route,
+    SessionRouteUrl,
+};
 #[cfg(feature = "store")]
 use vmux_ecs::{BaseRevision, CreatedAt, Revision, Uuid};
 #[cfg(feature = "store")]

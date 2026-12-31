@@ -43,7 +43,7 @@ fn remember_viewport(
     let Ok(metadata) = views.get(event.page) else {
         return;
     };
-    let Some(Route::Session(id)) = Route::parse(&metadata.url) else {
+    let Some(Route::Session(id)) = Route::try_from(metadata.url.as_str()).ok() else {
         return;
     };
     if id.0 != event.payload.session {
@@ -332,7 +332,7 @@ mod tests {
         assert!(merge_tail(
             &mut app,
             webview,
-            vec![ChatItem::user("two"), ChatItem::user("three")],
+            vec![ChatItem::from("two"), ChatItem::from("three")],
             2,
             4
         ));
@@ -349,7 +349,7 @@ mod tests {
             generation,
             request_id,
             page: Some(TranscriptPage {
-                items: vec![ChatItem::user("zero"), ChatItem::user("one")],
+                items: vec![ChatItem::from("zero"), ChatItem::from("one")],
                 start: 0,
                 end: before,
                 total: 4,
@@ -378,12 +378,12 @@ mod tests {
         merge_tail(
             &mut app,
             webview,
-            vec![ChatItem::user("two"), ChatItem::user("three")],
+            vec![ChatItem::from("two"), ChatItem::from("three")],
             2,
             4,
         );
         let (stale_gen, stale_req, _) = take_history_query(&mut app, webview);
-        merge_tail(&mut app, webview, vec![ChatItem::user("replacement")], 1, 2);
+        merge_tail(&mut app, webview, vec![ChatItem::from("replacement")], 1, 2);
         app.world_mut().spawn(ChatHistoryOutcome {
             webview,
             generation: stale_gen,
@@ -397,7 +397,7 @@ mod tests {
             generation,
             request_id,
             page: Some(TranscriptPage {
-                items: vec![ChatItem::user("wrong")],
+                items: vec![ChatItem::from("wrong")],
                 start: 0,
                 end: before.saturating_sub(1),
                 total: 4,
@@ -419,7 +419,7 @@ mod tests {
         let total_items: u32 = 2_040;
         let initial_start: u32 = 2_000;
         let tail_items: Vec<ChatItem> = (initial_start..total_items)
-            .map(|idx| ChatItem::user(format!("msg-{idx}")))
+            .map(|idx| ChatItem::from(format!("msg-{idx}")))
             .collect();
         assert!(merge_tail(
             &mut app,
@@ -433,7 +433,7 @@ mod tests {
             let (generation, request_id, before) = take_history_query(&mut app, webview);
             let page_start = before.saturating_sub(CHAT_HISTORY_PAGE_SIZE);
             let page_items: Vec<ChatItem> = (page_start..before)
-                .map(|idx| ChatItem::user(format!("msg-{idx}")))
+                .map(|idx| ChatItem::from(format!("msg-{idx}")))
                 .collect();
             app.world_mut().spawn(ChatHistoryOutcome {
                 webview,
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(state.items.len(), 240);
         for (offset, item) in state.items.iter().enumerate() {
             let expected = format!("msg-{}", 1_800 + offset);
-            assert_eq!(item, &ChatItem::user(expected));
+            assert_eq!(item, &ChatItem::from(expected));
         }
     }
 }

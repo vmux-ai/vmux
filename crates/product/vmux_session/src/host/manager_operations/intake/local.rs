@@ -108,7 +108,7 @@ fn stage(
         || !(is_mgr
             || (is_chat
                 && page.is_some_and(
-                    |p| matches!(Route::parse(&p.url), Some(Route::Session(s)) if s == *id),
+                    |p| matches!(Route::try_from(p.url.as_str()).ok(), Some(Route::Session(s)) if s == *id),
                 ))
             || scope.is_some_and(|s| !cwd.0.as_os_str().is_empty() && cwd.0.starts_with(&s.0)))
     {
@@ -210,7 +210,7 @@ fn archive(
         let allowed = is_mgr
             || (is_chat
                 && page.is_some_and(
-                    |p| matches!(Route::parse(&p.url), Some(Route::Session(s)) if s == *sid),
+                    |p| matches!(Route::try_from(p.url.as_str()).ok(), Some(Route::Session(s)) if s == *sid),
                 ))
             || scope.is_some_and(|s| !cwd.0.as_os_str().is_empty() && cwd.0.starts_with(&s.0));
         if allowed {
@@ -373,7 +373,7 @@ fn cleanup(
         let allowed = is_mgr
             || (is_chat
                 && page.is_some_and(
-                    |p| matches!(Route::parse(&p.url), Some(Route::Session(s)) if s == *sid),
+                    |p| matches!(Route::try_from(p.url.as_str()).ok(), Some(Route::Session(s)) if s == *sid),
                 ))
             || scope.is_some_and(|s| !cwd.0.as_os_str().is_empty() && cwd.0.starts_with(&s.0));
         if !allowed

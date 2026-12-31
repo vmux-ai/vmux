@@ -301,8 +301,8 @@ fn SizingAddress() -> Element {
     rsx! { AddressTrail {
         state: PageAddress {
             paths: vec![
-                AddressCrumb { entry: AddressOption::file("talks".into(), "/repo/talks".into(), true), ..Default::default() },
-                AddressCrumb { entry: AddressOption::file("long-file-name.md".into(), "/repo/talks/long-file-name.md".into(), false), ..Default::default() },
+                AddressCrumb { entry: AddressOption::from(("talks".into(), "/repo/talks".into(), true)), ..Default::default() },
+                AddressCrumb { entry: AddressOption::from(("long-file-name.md".into(), "/repo/talks/long-file-name.md".into(), false)), ..Default::default() },
             ],
             ..Default::default()
         },
@@ -389,11 +389,11 @@ fn address_measurement_keeps_hidden_directories_measurable_and_ignores_detached_
 #[test]
 fn narrow_addresses_hide_whole_directories_and_keep_the_filename() {
     let paths = ["src", "features", "editor", "very-long-file-name.rs"].map(|name| AddressCrumb {
-        entry: AddressOption::file(
+        entry: AddressOption::from((
             name.to_string(),
             format!("/repo/{name}"),
             !name.ends_with(".rs"),
-        ),
+        )),
         ..Default::default()
     });
     let mut widths = HashMap::new();

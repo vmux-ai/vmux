@@ -9,8 +9,8 @@ use vmux_api::command_bar::{
     CommandPaletteRemoveAttachmentRequest,
 };
 use vmux_api::prompt_media::{
-    ChatAttachPaths, ChatAttachments, ChatMediaEntries, ChatMediaListRequest, InlineMediaQuery,
-    PromptComposerAttachment, PromptMediaOption,
+    ChatAttachPaths, ChatAttachments, ChatMediaEntries, ChatMediaListRequest, ChatMediaReference,
+    InlineMediaQuery, InlineMediaReplacement, PromptComposerAttachment, PromptMediaOption,
 };
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiStateWrite};
@@ -98,7 +98,9 @@ impl From<MediaInlineQuery<'_>> for Option<String> {
         if !input.1 || input.0.trim_start().starts_with('@') {
             return None;
         }
-        InlineMediaQuery::parse(input.0).map(|query| query.query.to_string())
+        InlineMediaQuery::try_from(input.0)
+            .ok()
+            .map(|query| query.query.to_string())
     }
 }
 
@@ -255,10 +257,10 @@ fn activate(
     else {
         return;
     };
-    let Some(query) = InlineMediaQuery::parse(&draft.query) else {
+    let Ok(query) = InlineMediaQuery::try_from(draft.query.as_str()) else {
         return;
     };
-    let reference = entry.reference();
+    let reference = String::from(ChatMediaReference(&entry));
     let replacement = if entry.is_dir {
         format!("@{reference}/")
     } else {
@@ -270,11 +272,13 @@ fn activate(
         });
         String::new()
     };
-    draft.query = query.replace(&draft.query, &replacement);
+    draft.query = String::from(InlineMediaReplacement(query, &draft.query, &replacement));
     draft.selected = 0;
     draft.navigating = false;
     draft.input_revision = draft.input_revision.wrapping_add(1).max(1);
-    let next_query = InlineMediaQuery::parse(&draft.query).map(|query| query.query.to_string());
+    let next_query = InlineMediaQuery::try_from(draft.query.as_str())
+        .ok()
+        .map(|query| query.query.to_string());
     commands
         .entity(target)
         .insert(PendingMediaQuery(next_query));
@@ -293,10 +297,10 @@ fn dismiss(
     if media.open != request.open_id || !media.start {
         return;
     }
-    let Some(query) = InlineMediaQuery::parse(&draft.query) else {
+    let Ok(query) = InlineMediaQuery::try_from(draft.query.as_str()) else {
         return;
     };
-    draft.query = query.replace(&draft.query, "");
+    draft.query = String::from(InlineMediaReplacement(query, &draft.query, ""));
     draft.selected = 0;
     draft.navigating = false;
     draft.input_revision = draft.input_revision.wrapping_add(1).max(1);
@@ -493,7 +497,7 @@ fn project(mut snapshots: Query<&mut PaletteSnapshot, Changed<PaletteSnapshot>>)
             .map(|entry| PromptMediaOption {
                 key: format!("media-{}", entry.path),
                 name: entry.name.clone(),
-                display_path: entry.display_path(),
+                display_path: String::from(entry),
                 preview_data_url: entry.preview_data_url.clone(),
                 label: String::from(FileExtensionLabel(&entry.name)),
                 is_dir: entry.is_dir,

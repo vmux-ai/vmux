@@ -3,7 +3,9 @@ use crate::key_stroke::PressedKey;
 use crate::transport::HostBinding;
 use crate::transport::event_listener::send;
 use dioxus::prelude::*;
-use vmux_api::input::{KeyClaimsUiState, KeyContextRequest, KeyStroke};
+use vmux_api::input::{
+    KeyClaimLookup, KeyClaimsUiState, KeyContextRequest, KeyStroke, KeyStrokeKind,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unclaimed {
@@ -50,7 +52,8 @@ impl From<(&KeyClaim, &Event<KeyboardData>)> for ClaimedCommand {
         let Some(stroke) = Option::<KeyStroke>::from(PressedKey(&event.data())) else {
             return Self(None);
         };
-        Self(claim.claims.read().command(&stroke).map(str::to_string))
+        let claims = claim.claims.read();
+        Self(Option::<&str>::from(KeyClaimLookup(&claims, &stroke)).map(str::to_string))
     }
 }
 
@@ -62,12 +65,12 @@ impl<F: FnOnce(KeyStroke) -> bool> From<(&KeyClaim, &Event<KeyboardData>, F)> fo
         let Some(stroke) = Option::<KeyStroke>::from(PressedKey(&data)) else {
             return Self;
         };
-        if stroke.is_modifier_key() {
+        if KeyStrokeKind::from(&stroke) == KeyStrokeKind::Modifier {
             return Self;
         }
         let should_send = if wanted_locally(stroke.clone()) {
             false
-        } else if claim.claims.read().contains(&stroke) {
+        } else if bool::from(KeyClaimLookup(&claim.claims.read(), &stroke)) {
             true
         } else {
             match claim.unclaimed {

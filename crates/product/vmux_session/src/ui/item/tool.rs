@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dioxus::prelude::*;
+use vmux_api::BuiltinIcon;
 use vmux_api::chat::{
-    ChatActivityKind, ChatToolArgument, ChatToolArgumentValue, ChatToolArguments, ChatToolCall,
-    ChatToolKind, ExploreStep,
+    ChatActivityKind, ChatCommand, ChatToolArgument, ChatToolArgumentValue, ChatToolArguments,
+    ChatToolCall, ChatToolEdits, ChatToolKind, ExploreStep,
 };
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
@@ -168,7 +169,7 @@ pub(super) fn FinishedToolCalls(
     let count = calls.len() as i64;
     let mut paths = Vec::new();
     for call in &calls {
-        for path in call.file_paths() {
+        for path in Vec::<String>::from(call) {
             if !paths.contains(&path) {
                 paths.push(path);
             }
@@ -398,14 +399,14 @@ pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> El
     let key = source.clone().unwrap_or_else(|| call.index.to_string());
     let anchor = format!("chat-tool-{}", URL_SAFE_NO_PAD.encode(&key));
     let disclosure = source.map(|id| format!("{id}:tool")).unwrap_or_default();
-    let paths = call.file_paths();
-    let edits = call.edited_paths();
+    let paths = Vec::<String>::from(&call);
+    let edits = Vec::<String>::from(ChatToolEdits(&call.arguments));
     let command = if edits.is_empty() {
-        call.command()
+        ChatCommand::try_from(&call).ok()
     } else {
         None
     };
-    let exploration = command.as_ref().and_then(|command| command.exploration());
+    let exploration = command.as_ref().and_then(Option::<Vec<ExploreStep>>::from);
     let label = if !edits.is_empty() {
         ToolPresentation::from((ChatToolKind::WriteFile, call.fallback_label.as_str())).label
     } else if let Some(steps) = &exploration {
@@ -429,7 +430,7 @@ pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> El
         call.kind
     };
     let icon_path = paths.first().cloned();
-    let shell = command.as_ref().and_then(|command| command.shell_icon());
+    let shell = command.as_ref().and_then(Option::<BuiltinIcon>::from);
     let shimmer = if active || call.live {
         "chat-active-shimmer "
     } else {
@@ -475,14 +476,15 @@ pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> El
                     div { class: "mt-1.5 flex flex-col gap-1",
                         for child in children {
                             {
+                                let child_index = u32::from(&child);
                                 let child_key = identity
                                     .and_then(|id| {
                                         id.0.read()
-                                            .get(child.index() as usize)
+                                            .get(child_index as usize)
                                             .filter(|id| !id.is_empty())
                                             .cloned()
                                     })
-                                    .unwrap_or_else(|| child.index().to_string());
+                                    .unwrap_or_else(|| child_index.to_string());
                                 rsx! { ToolChild { key: "{child_key}", child } }
                             }
                         }

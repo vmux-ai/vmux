@@ -116,7 +116,7 @@ impl PlacementFixture {
     }
 
     fn request(&mut self, command: &str) -> AgentRequestId {
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         self.app.world_mut().write_message(AgentRequestInput {
             request_id,
             origin: CommandOrigin::User,

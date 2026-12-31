@@ -37,7 +37,7 @@ impl ChatLists<'_, '_> {
                 choice.options.iter().map(String::as_str).collect(),
             )));
         }
-        if let Some(query) = InlineMediaQuery::parse(draft) {
+        if let Ok(query) = InlineMediaQuery::try_from(draft) {
             let projection = self.media.get(webview).ok();
             let request_id = projection
                 .map(|projection| projection.0.request_id)

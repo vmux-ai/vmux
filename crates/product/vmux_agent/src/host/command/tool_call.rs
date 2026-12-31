@@ -219,7 +219,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<Messages<AgentToolCallRequest>>()
             .write(AgentToolCallRequest {
-                request_id: AgentRequestId::new(),
+                request_id: AgentRequestId::default(),
                 sid: "agent".to_string(),
                 name: "test_query".to_string(),
                 args: JsonValue::from(serde_json::json!({})),

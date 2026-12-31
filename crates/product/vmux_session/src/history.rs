@@ -54,8 +54,8 @@ impl From<HistoryMessageMatch<'_>> for bool {
                     attachments: y,
                 },
             ) => {
-                let da = AgentPromptEnvelope::new(a).display().unwrap_or(a);
-                let db = AgentPromptEnvelope::new(b).display().unwrap_or(b);
+                let da = Option::<&str>::from(AgentPromptEnvelope(a)).unwrap_or(a);
+                let db = Option::<&str>::from(AgentPromptEnvelope(b)).unwrap_or(b);
                 da == db && x == y
             }
             (Message::Assistant { blocks: a }, Message::Assistant { blocks: b }) => {

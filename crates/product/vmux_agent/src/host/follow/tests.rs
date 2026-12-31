@@ -150,7 +150,7 @@ pub(crate) fn send_file_touch(app: &mut App, anchor: ProcessId, path: &str, kind
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(anchor),
@@ -277,7 +277,7 @@ fn file_search_forwards_results_to_editor() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(anchor),
@@ -463,7 +463,7 @@ fn skill_file_read_does_not_open_follow_pane() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(anchor),
@@ -518,7 +518,7 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(anchor),
@@ -583,7 +583,7 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(ProcessId::default()),
@@ -685,7 +685,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(anchor),
@@ -707,7 +707,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
-            request_id: AgentRequestId::new(),
+            request_id: AgentRequestId::default(),
             origin: CommandOrigin::Agent {
                 sid: None,
                 anchor: Some(anchor),

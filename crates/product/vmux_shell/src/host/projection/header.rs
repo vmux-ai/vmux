@@ -3,10 +3,10 @@ use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::Commands;
-use vmux_api::RoutePattern;
-use vmux_api::address::{AddressIntent, AddressOption, PageAddressRequest};
+use vmux_api::address::{AddressIntent, AddressOption, PageAddressAcceptance, PageAddressRequest};
 use vmux_api::bookmark::{BookmarkNode, BookmarkStateEvent};
 use vmux_api::workflow::WorkflowRow;
+use vmux_api::{RouteMatch, RoutePattern};
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::ActiveWorkflowRun;
 use vmux_contract::browser::{SensitivePaneMask, SensitiveUrl};
@@ -362,9 +362,10 @@ fn project_address(
                     let mut route = None;
                     let mut specificity = None;
                     for candidate in &routes {
-                        let pattern = RoutePattern::new(candidate.route, candidate.owns_subtree);
-                        if pattern.matches(&metadata.url) {
-                            let rank = pattern.specificity(&metadata.url);
+                        let pattern = RoutePattern::from((candidate.route, candidate.owns_subtree));
+                        if bool::from(RouteMatch(pattern, &metadata.url)) {
+                            let rank =
+                                Option::<(bool, usize)>::from(RouteMatch(pattern, &metadata.url));
                             if route.is_none() || rank >= specificity {
                                 route = Some(candidate);
                                 specificity = rank;
@@ -390,7 +391,10 @@ fn project_address(
                             for candidate in &contribution.contextual {
                                 if let Some(AddressIntent::Navigate { url: target }) =
                                     &candidate.intent
-                                    && RoutePattern::new(url, true).matches(target)
+                                    && bool::from(RouteMatch(
+                                        RoutePattern::from((url.as_str(), true)),
+                                        target,
+                                    ))
                                 {
                                     option = candidate.clone();
                                     break;
@@ -432,7 +436,7 @@ fn address_request(
     let Some(address) = &header.0.address else {
         return;
     };
-    if !address.accepts(request) {
+    if !bool::from(PageAddressAcceptance(address, request)) {
         return;
     }
     let Some(owner) = focus.stack.and_then(|stack| surfaces.current(stack)) else {
@@ -444,7 +448,7 @@ fn address_request(
     let Ok((current, metadata)) = addresses.get(owner) else {
         return;
     };
-    if !current.0.accepts(request) || metadata.url != request.url {
+    if !bool::from(PageAddressAcceptance(&current.0, request)) || metadata.url != request.url {
         return;
     }
     commands.trigger(AddressIntentRequest {

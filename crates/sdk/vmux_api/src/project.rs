@@ -18,13 +18,17 @@ pub struct ProjectRow {
     pub expanded: bool,
 }
 
-impl ProjectRow {
-    pub fn for_directory<'a>(projects: &'a [Self], directory: &str) -> Option<&'a Self> {
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectDirectoryMatch<'a>(pub &'a [ProjectRow], pub &'a str);
+
+impl<'a> From<ProjectDirectoryMatch<'a>> for Option<&'a ProjectRow> {
+    fn from(input: ProjectDirectoryMatch<'a>) -> Self {
+        let ProjectDirectoryMatch(projects, directory) = input;
         if directory.is_empty() {
             return None;
         }
         let directory = Path::new(directory);
-        let mut selected: Option<&Self> = None;
+        let mut selected: Option<&'a ProjectRow> = None;
         for project in projects {
             if project.depth != 0
                 || project.path.is_empty()
@@ -38,13 +42,21 @@ impl ProjectRow {
         }
         selected
     }
+}
 
-    pub fn identity_seed(&self) -> &str {
-        if self.identity.is_empty() {
-            &self.path
+impl<'a> From<&'a ProjectRow> for &'a str {
+    fn from(row: &'a ProjectRow) -> Self {
+        if row.identity.is_empty() {
+            &row.path
         } else {
-            &self.identity
+            &row.identity
         }
+    }
+}
+
+impl AsRef<str> for ProjectRow {
+    fn as_ref(&self) -> &str {
+        <&str>::from(self)
     }
 }
 
@@ -110,7 +122,11 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let matched = ProjectRow::for_directory(&projects, "/tmp/repo/nested/src").unwrap();
+        let matched = Option::<&ProjectRow>::from(ProjectDirectoryMatch(
+            projects.as_slice(),
+            "/tmp/repo/nested/src",
+        ))
+        .unwrap();
         assert_eq!(matched.path, "/tmp/repo");
     }
 }

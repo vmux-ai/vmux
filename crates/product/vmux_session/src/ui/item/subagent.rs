@@ -2,8 +2,8 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dioxus::prelude::*;
 use vmux_api::chat::{
-    ChatSubagentState, ChatSubagentStatus, ChatSubagentSummary, ChatToolChild, ChatToolChildCall,
-    ChatToolKind,
+    ChatCommand, ChatSubagentState, ChatSubagentStatus, ChatSubagentSummary, ChatToolChild,
+    ChatToolChildCall, ChatToolEdits, ChatToolKind, ExploreStep,
 };
 use vmux_ui::components::code::ShellCode;
 use vmux_ui::i18n::translate;
@@ -97,14 +97,15 @@ pub(super) fn SubagentRow(subagent: ChatSubagentState, #[props(default)] active:
                     div { class: "mt-2 flex flex-col gap-1 rounded-lg bg-foreground/[0.025] px-2 py-1",
                         for child in children {
                             {
+                                let child_index = u32::from(&child);
                                 let child_key = identity
                                     .and_then(|id| {
                                         id.0.read()
-                                            .get(child.index() as usize)
+                                            .get(child_index as usize)
                                             .filter(|id| !id.is_empty())
                                             .cloned()
                                     })
-                                    .unwrap_or_else(|| child.index().to_string());
+                                    .unwrap_or_else(|| child_index.to_string());
                                 rsx! { ToolChild { key: "{child_key}", child } }
                             }
                         }
@@ -118,14 +119,15 @@ pub(super) fn SubagentRow(subagent: ChatSubagentState, #[props(default)] active:
 #[component]
 pub(super) fn ToolChild(child: ChatToolChild) -> Element {
     let identity = try_consume_context::<BlockIdentity>();
+    let child_index = u32::from(&child);
     let key = identity
         .and_then(|id| {
             id.0.read()
-                .get(child.index() as usize)
+                .get(child_index as usize)
                 .filter(|id| !id.is_empty())
                 .cloned()
         })
-        .unwrap_or_else(|| child.index().to_string());
+        .unwrap_or_else(|| child_index.to_string());
     let anchor = format!("chat-child-{}", URL_SAFE_NO_PAD.encode(&key));
     rsx! { div { id: anchor, "data-vmux-scroll-anchor": "", {match child {
         ChatToolChild::Tool(call) => rsx! { ToolChildCall { call } },
@@ -152,14 +154,14 @@ pub(super) fn ToolChildCall(call: ChatToolChildCall) -> Element {
     let key = source.clone().unwrap_or_else(|| call.index.to_string());
     let anchor = format!("chat-tool-{}", URL_SAFE_NO_PAD.encode(&key));
     let disclosure = source.map(|id| format!("{id}:tool")).unwrap_or_default();
-    let paths = call.file_paths();
-    let edits = call.edited_paths();
+    let paths = Vec::<String>::from(&call);
+    let edits = Vec::<String>::from(ChatToolEdits(&call.arguments));
     let command = if edits.is_empty() {
-        call.command()
+        ChatCommand::try_from(&call).ok()
     } else {
         None
     };
-    let exploration = command.as_ref().and_then(|command| command.exploration());
+    let exploration = command.as_ref().and_then(Option::<Vec<ExploreStep>>::from);
     let label = if !edits.is_empty() {
         ToolPresentation::from((ChatToolKind::WriteFile, call.fallback_label.as_str())).label
     } else if let Some(steps) = &exploration {

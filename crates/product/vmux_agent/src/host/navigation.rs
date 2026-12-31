@@ -1,4 +1,5 @@
 use std::path::Path;
+use vmux_api::session::SessionRouteUrl;
 
 use crate::AgentSettings;
 use bevy_app::prelude::*;
@@ -414,7 +415,7 @@ fn cleanup(
         if Entity::from(*target) == session {
             opens.write(vmux_ecs::PageOpenRequest {
                 target: vmux_ecs::PageOpenTarget::Stack(stack),
-                url: Route::Manager.url("vmux"),
+                url: String::from(SessionRouteUrl(&Route::Manager, "vmux")),
                 request_id: None,
             });
         }

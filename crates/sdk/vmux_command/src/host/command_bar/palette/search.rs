@@ -54,7 +54,7 @@ impl<'a> From<HistoryQuery<'a>> for Option<&'a str> {
             || trimmed.starts_with('>')
             || trimmed.starts_with('/')
             || trimmed.starts_with('~')
-            || VmuxRoute::parse(trimmed).is_some()
+            || VmuxRoute::try_from(trimmed).is_ok()
             || trimmed.starts_with("file:")
         {
             return None;

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use bevy_ecs::prelude::Entity;
 use vmux_ecs::OperationTargetRevision;
 
-use crate::protocol::{LayoutNode, NodeKind};
+use crate::protocol::{LayoutNode, NodeId, NodeKind};
 
 use super::{Reconcile, current::CurrentLayout};
 
@@ -166,7 +166,7 @@ impl TryFrom<NodeIdParser<'_>> for (NodeKind, Entity) {
     type Error = String;
 
     fn try_from(parser: NodeIdParser<'_>) -> Result<Self, Self::Error> {
-        let (kind, bits) = NodeKind::parse_id(parser.0)
+        let NodeId(kind, bits) = NodeId::try_from(parser.0)
             .map_err(|_| format!("update_layout: InvalidIdFormat {}", parser.0))?;
         let entity = Entity::try_from_bits(bits)
             .ok_or_else(|| format!("update_layout: InvalidIdFormat {}", parser.0))?;

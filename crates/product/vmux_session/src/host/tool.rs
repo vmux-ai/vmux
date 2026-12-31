@@ -331,7 +331,7 @@ fn route_queries(
             Err(error) => Err(error.to_string()),
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request.request_id, result),
+            AgentQueryResult::from((request.request_id, result)),
         )));
     }
 }
@@ -377,7 +377,7 @@ mod tests {
         app.world_mut().write_message(SnapshotReceived {
             session: SessionId::new("sess-1"),
             messages: vec![
-                Message::user("hello"),
+                Message::from("hello"),
                 Message::Assistant {
                     blocks: vec![
                         AssistantBlock::Text("checking".into()),

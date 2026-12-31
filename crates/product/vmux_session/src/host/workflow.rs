@@ -1,5 +1,6 @@
 use std::env;
 use std::path::PathBuf;
+use vmux_api::session::{SessionManagerFilter, SessionManagerRoute, SessionRouteUrl};
 use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::{App, Plugin, Startup, Update};
@@ -191,10 +192,11 @@ fn run(
     {
         prompt.push_str(&format!("\nAdditional instructions: {extra}"));
     }
-    let agent = ContributedPromptUrl::from((contributed_pages.iter(), None))
-        .0
-        .and_then(|url| Route::requested_agent_id(&url).map(AgentId))
-        .unwrap_or_else(|| AgentId("claude".to_string()));
+    let prompt_url = ContributedPromptUrl::from((contributed_pages.iter(), None)).0;
+    let agent = prompt_url
+        .as_deref()
+        .and_then(|u| Option::<String>::from(SessionManagerFilter(SessionManagerRoute(u), "agent")))
+        .map_or_else(|| AgentId("claude".to_string()), AgentId);
     let cwd = [
         workspace.and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from)),
         vmux_path::UserHome::current().map(PathBuf::from),
@@ -215,7 +217,7 @@ fn run(
     };
     let session_id = request.create.id.clone();
     let run_id = session_id.0.clone();
-    let session_url = Route::Session(session_id).url("vmux");
+    let session_url = String::from(SessionRouteUrl(&Route::Session(session_id), "vmux"));
     starts.write(request);
     commands.spawn((
         Name::new(format!("Workflow run {workflow_id}")),

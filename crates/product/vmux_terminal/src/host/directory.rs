@@ -210,7 +210,7 @@ fn publish(
                     .to_string_lossy()
                     .into_owned()
             };
-            let mut option = AddressOption::file(label, directory.clone(), true);
+            let mut option = AddressOption::from((label, directory.clone(), true));
             option.intent = listing.ready.then(|| AddressIntent::TerminalDirectory {
                 path: directory.clone(),
             });
@@ -223,7 +223,7 @@ fn publish(
         } else {
             display
         };
-        let mut entry = AddressOption::file(entry_label, path.clone(), true);
+        let mut entry = AddressOption::from((entry_label, path.clone(), true));
         entry.intent = None;
         let mut address = PageAddress {
             owner: entity.to_bits(),

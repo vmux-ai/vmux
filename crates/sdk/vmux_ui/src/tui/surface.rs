@@ -12,7 +12,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use dioxus_core::ElementId;
-use vmux_api::RoutePattern;
+use vmux_api::{RouteMatch, RoutePattern};
 use vmux_ecs::{
     JobWake, KeyboardOwner, PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet, UiPageReady, UiReceiveRaw, UiWireFormat,
@@ -192,7 +192,10 @@ fn resolve_pages(
     }
     for (entity, metadata) in &surfaces {
         if let Some(registration) = registered.iter().find(|registration| {
-            RoutePattern::new(registration.url, registration.owns_subtree).matches(&metadata.url)
+            bool::from(RouteMatch(
+                RoutePattern::from((registration.url, registration.owns_subtree)),
+                &metadata.url,
+            ))
         }) && let Some(&component) = catalog.registered.get(registration.slot)
         {
             store.pending_mounts.insert(entity, component);

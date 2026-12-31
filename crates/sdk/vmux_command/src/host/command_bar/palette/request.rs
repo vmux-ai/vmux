@@ -21,7 +21,7 @@ impl<'a> From<&'a mut OpenVersion> for OpenVersionAcceptFn<'a> {
             if version.initialized && version.open_id == open_id {
                 return Some(false);
             }
-            if !open_id.is_open() {
+            if !bool::from(open_id) {
                 version.initialized = true;
                 version.open_id = open_id;
                 let _ = u64::from(&mut version.generation);

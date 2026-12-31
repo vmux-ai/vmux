@@ -358,7 +358,7 @@ fn project_snapshot(
         agent_name: session.name.clone(),
         conversation_title: session.name.clone(),
         agent_icon,
-        accent_color: AvatarSpec::agent_color(&agent_id),
+        accent_color: AvatarSpec::from(("", agent_id.as_str())).color,
         ..ChatSnapshot::default()
     };
     let () = ChatPresentation {

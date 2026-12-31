@@ -5,7 +5,7 @@ pub use vmux_contract::session::remote::{
 };
 
 use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
-#[cfg(host)]
+#[cfg(all(host, test))]
 use crate::event::SlashCommand;
 use crate::event::{ModeState, ModelState, SlashCommands};
 #[cfg(host)]
@@ -101,13 +101,12 @@ fn publish_state(
         .next()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::current);
-    let commands_list =
-        SlashCommand::entries(!event.state.models.is_empty(), |key| locale.translate(key));
+    let commands_list = SlashCommands::from((!event.state.models.is_empty(), |key: &str| {
+        locale.translate(key)
+    }));
     commands
         .entity(event.webview)
-        .insert(SlashCommandProjection(SlashCommands {
-            commands: commands_list,
-        }));
+        .insert(SlashCommandProjection(commands_list));
 }
 
 #[cfg(host)]

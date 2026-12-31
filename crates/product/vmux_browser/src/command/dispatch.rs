@@ -7,8 +7,8 @@ use super::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use vmux_api::VmuxRoute;
 use vmux_api::deep_link::DeepLinkIntent;
+use vmux_api::{CanonicalRoute, VmuxRoute};
 use vmux_cef::prelude::*;
 use vmux_contract::EffectiveStartupUrl;
 use vmux_contract::event::DeepLinkReceived;
@@ -371,28 +371,28 @@ fn open_pages(
             && !nodes.get(request.origin).is_ok_and(|n| n.is_user)
         {
             hierarchy.get(request.origin).and_then(|_| {
-                let space = scope.current_space(request.origin)?;
-                let node = nodes.get(space).ok()?;
-                node.is_space
-                    .then_some(node.startup_url)
-                    .flatten()
-                    .map(|url| url.0.as_str())
+                let node = nodes.get(scope.current_space(request.origin)?).ok()?;
+                node.startup_url
+                    .filter(|_| node.is_space)
+                    .map(|u| u.0.as_str())
             })
         } else {
             focused_space.startup_url()
         };
-        let Some(resolved) = [request.url.as_deref(), startup_url]
-            .into_iter()
-            .flatten()
-            .find(|url| !url.is_empty())
-        else {
+        let url = request
+            .url
+            .as_deref()
+            .filter(|u| !u.is_empty())
+            .or(startup_url);
+        let Some(resolved) = url.filter(|u| !u.is_empty()) else {
             continue;
         };
-        let url = VmuxRoute::parse(resolved)
-            .map_or_else(|| resolved.trim().into(), |r| r.canonicalized().to_string());
         page_open_requests.write(PageOpenRequest {
             target: PageOpenTarget::Stack(request.stack),
-            url,
+            url: match VmuxRoute::try_from(resolved) {
+                Ok(r) => VmuxRoute::from(CanonicalRoute(&r)).to_string(),
+                Err(_) => resolved.trim().into(),
+            },
             request_id: None,
         });
     }

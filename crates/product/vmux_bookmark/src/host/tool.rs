@@ -374,7 +374,7 @@ fn answer_queries(
     for request in requests.read() {
         let result = serde_json::to_string(&snapshot).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request.request_id, result),
+            AgentQueryResult::from((request.request_id, result)),
         )));
     }
 }

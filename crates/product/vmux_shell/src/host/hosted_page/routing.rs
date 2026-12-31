@@ -123,9 +123,10 @@ fn open(
         let mut selected = None;
         let mut score = (false, 0);
         for page in &pages {
-            let Some(specificity) =
-                vmux_api::RoutePattern::new(page.url, page.owns_subtree).specificity(&task.url)
-            else {
+            let Some(specificity) = Option::<(bool, usize)>::from(vmux_api::RouteMatch(
+                vmux_api::RoutePattern::from((page.url, page.owns_subtree)),
+                &task.url,
+            )) else {
                 continue;
             };
             if selected.is_none() || specificity >= score {
@@ -150,8 +151,10 @@ fn open(
                 .iter()
                 .filter_map(|child| {
                     let (surface, pending) = hosted_browsers.get(child).ok()?;
-                    (vmux_api::RoutePattern::new(page_url, owns_subtree).matches(&surface.0)
-                        || PagePlacement::reuses_urls(manifests.iter(), &task.url, &surface.0))
+                    (bool::from(vmux_api::RouteMatch(
+                        vmux_api::RoutePattern::from((page_url, owns_subtree)),
+                        &surface.0,
+                    )) || PagePlacement::reuses_urls(manifests.iter(), &task.url, &surface.0))
                     .then_some((child, pending))
                 })
                 .max_by_key(|(_, pending)| *pending)
@@ -278,7 +281,7 @@ fn record_history(
         {
             continue;
         }
-        if VmuxRoute::parse(&metadata.url).is_none()
+        if VmuxRoute::try_from(metadata.url.as_str()).is_err()
             || history
                 .entries
                 .get(history.cursor)

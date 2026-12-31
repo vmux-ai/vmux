@@ -1,6 +1,8 @@
 use std::mem;
+use std::ops::Range;
 
 use dioxus::prelude::*;
+use vmux_api::git::GitDiffAppend;
 #[cfg(feature = "ui")]
 use vmux_api::page_location::PageLocationUiState;
 use vmux_ui::hooks::{UiStateBinding, send, use_ui_selector, use_versioned_effect};
@@ -175,9 +177,9 @@ impl
         for update in &updates[start..] {
             if viewport
                 .as_mut()
-                .is_some_and(|vp| vp.append(&update.viewport))
+                .is_some_and(|vp| bool::from(GitDiffAppend(vp, &update.viewport)))
             {
-                let keep = rows.partition_point(|row| row.end() <= update.rows_from);
+                let keep = rows.partition_point(|row| Range::from(*row).end <= update.rows_from);
                 rows.truncate(keep);
                 rows.extend(update.rows.iter().copied());
                 rows_from =

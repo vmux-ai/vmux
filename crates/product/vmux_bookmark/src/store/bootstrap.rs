@@ -6,7 +6,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use std::collections::{HashMap, HashSet};
 use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
-use vmux_api::{BuiltinIcon, PageIcon, VmuxRoute};
+use vmux_api::{BuiltinIcon, CanonicalRoute, PageIcon, VmuxRoute};
 use vmux_contract::{BookmarkOrder, Folder, Pin};
 use vmux_ecs::{PageMetadata, Uuid};
 use vmux_store::{AutoSave, State};
@@ -35,8 +35,9 @@ pub(super) struct BookmarkUrlKey<'a>(pub(super) &'a str);
 
 impl From<BookmarkUrlKey<'_>> for String {
     fn from(BookmarkUrlKey(url): BookmarkUrlKey<'_>) -> Self {
-        if let Some(canonical) =
-            VmuxRoute::parse(url).map(|route| route.canonicalized().to_string())
+        if let Some(canonical) = VmuxRoute::try_from(url)
+            .ok()
+            .map(|route| VmuxRoute::from(CanonicalRoute(&route)).to_string())
         {
             return canonical.trim_end_matches('/').to_ascii_lowercase();
         }

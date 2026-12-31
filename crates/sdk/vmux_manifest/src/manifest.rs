@@ -15,9 +15,9 @@ use ron::value::RawValue;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use vmux_api::address::{AddressIntent, AddressOption};
-use vmux_api::flag::Declaration;
 #[cfg(feature = "ecs")]
 use vmux_api::flag::FlagDeclarations;
+use vmux_api::flag::{Declaration, ValidFlagKey};
 
 use crate::cli::{CliManifest, ValidCliManifest};
 #[cfg(feature = "ecs")]
@@ -210,7 +210,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             Self::try_from(metadata).map_err(fail)?;
         }
         if let Some(flag) = &manifest.flag
-            && !Declaration::is_valid_key(flag)
+            && ValidFlagKey::try_from(flag.as_str()).is_err()
         {
             return Err(fail(format!("invalid feature flag key {flag}")));
         }
@@ -259,7 +259,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
         }
         for command in &manifest.commands {
             if let Some(flag) = &command.flag
-                && !Declaration::is_valid_key(flag)
+                && ValidFlagKey::try_from(flag.as_str()).is_err()
             {
                 return Err(fail(format!("invalid command flag key {flag}")));
             }

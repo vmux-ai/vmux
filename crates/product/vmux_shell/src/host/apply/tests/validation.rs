@@ -9,6 +9,7 @@ use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection};
 use crate::protocol as proto;
 use crate::stack::Stack;
 use crate::tab::Tab as LayoutTab;
+use vmux_api::layout::NodeId;
 use vmux_ecs::LastActivatedAt;
 
 use super::harness::ApplyHarness;
@@ -35,11 +36,11 @@ fn apply_closes_are_scoped_to_active_space() {
     let snapshot = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab_a.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab_a.to_bits()).to_string()),
             name: String::new(),
             is_active: true,
             root: proto::LayoutNode::Pane {
-                id: Some(NodeKind::Pane.id(pane_a.to_bits())),
+                id: Some(NodeId(NodeKind::Pane, pane_a.to_bits()).to_string()),
                 is_zoomed: false,
                 stacks: vec![],
             },
@@ -274,11 +275,11 @@ fn updating_split_direction_changes_component() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
-                id: Some(NodeKind::Split.id(split_e.to_bits())),
+                id: Some(NodeId(NodeKind::Split, split_e.to_bits()).to_string()),
                 direction: proto::SplitDirection::Column,
                 flex_weights: vec![],
                 children: vec![],
@@ -325,21 +326,21 @@ fn updating_flex_weights_writes_pane_size_flex_grow() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
-                id: Some(NodeKind::Split.id(split_e.to_bits())),
+                id: Some(NodeId(NodeKind::Split, split_e.to_bits()).to_string()),
                 direction: proto::SplitDirection::Row,
                 flex_weights: vec![3.0, 1.0],
                 children: vec![
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(pane_a.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, pane_a.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![],
                     },
                     proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(pane_b.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, pane_b.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![],
                     },
@@ -391,19 +392,19 @@ fn moves_pane_to_new_parent() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
-                id: Some(NodeKind::Split.id(split_a.to_bits())),
+                id: Some(NodeId(NodeKind::Split, split_a.to_bits()).to_string()),
                 direction: proto::SplitDirection::Row,
                 flex_weights: vec![],
                 children: vec![proto::LayoutNode::Split {
-                    id: Some(NodeKind::Split.id(split_b.to_bits())),
+                    id: Some(NodeId(NodeKind::Split, split_b.to_bits()).to_string()),
                     direction: proto::SplitDirection::Row,
                     flex_weights: vec![],
                     children: vec![proto::LayoutNode::Pane {
-                        id: Some(NodeKind::Pane.id(moved.to_bits())),
+                        id: Some(NodeId(NodeKind::Pane, moved.to_bits()).to_string()),
                         is_zoomed: false,
                         stacks: vec![],
                     }],
@@ -441,11 +442,11 @@ fn moves_stack_to_new_tab_reparents_it() {
         space_id: None,
         tabs: vec![
             proto::Tab {
-                id: Some(NodeKind::Tab.id(tab.to_bits())),
+                id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
                 name: "S".into(),
                 is_active: false,
                 root: proto::LayoutNode::Pane {
-                    id: Some(NodeKind::Pane.id(pane.to_bits())),
+                    id: Some(NodeId(NodeKind::Pane, pane.to_bits()).to_string()),
                     is_zoomed: false,
                     stacks: vec![],
                 },
@@ -458,7 +459,7 @@ fn moves_stack_to_new_tab_reparents_it() {
                     id: None,
                     is_zoomed: false,
                     stacks: vec![proto::Stack {
-                        id: Some(NodeKind::Stack.id(stack.to_bits())),
+                        id: Some(NodeId(NodeKind::Stack, stack.to_bits()).to_string()),
                         ..Default::default()
                     }],
                 },
@@ -506,11 +507,11 @@ fn snapshot_active_tab_becomes_most_recently_activated() {
         space_id: None,
         tabs: vec![
             proto::Tab {
-                id: Some(NodeKind::Tab.id(active_tab.to_bits())),
+                id: Some(NodeId(NodeKind::Tab, active_tab.to_bits()).to_string()),
                 name: "A".into(),
                 is_active: true,
                 root: proto::LayoutNode::Pane {
-                    id: Some(NodeKind::Pane.id(active_pane.to_bits())),
+                    id: Some(NodeId(NodeKind::Pane, active_pane.to_bits()).to_string()),
                     is_zoomed: false,
                     stacks: vec![],
                 },
@@ -579,11 +580,11 @@ fn new_tab_parented_as_sibling_of_existing() {
         space_id: None,
         tabs: vec![
             proto::Tab {
-                id: Some(NodeKind::Tab.id(tab.to_bits())),
+                id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
                 name: "A".into(),
                 is_active: true,
                 root: proto::LayoutNode::Pane {
-                    id: Some(NodeKind::Pane.id(pane.to_bits())),
+                    id: Some(NodeId(NodeKind::Pane, pane.to_bits()).to_string()),
                     is_zoomed: false,
                     stacks: vec![],
                 },
@@ -649,15 +650,15 @@ fn omitting_pane_from_snapshot_closes_it() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Split {
-                id: Some(NodeKind::Split.id(split_e.to_bits())),
+                id: Some(NodeId(NodeKind::Split, split_e.to_bits()).to_string()),
                 direction: proto::SplitDirection::Row,
                 flex_weights: vec![],
                 children: vec![proto::LayoutNode::Pane {
-                    id: Some(NodeKind::Pane.id(keep.to_bits())),
+                    id: Some(NodeId(NodeKind::Pane, keep.to_bits()).to_string()),
                     is_zoomed: false,
                     stacks: vec![],
                 }],
@@ -698,14 +699,14 @@ fn apply_returns_error_for_stale_tab_id_does_not_panic() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Pane {
-                id: Some(NodeKind::Pane.id(pane_e.to_bits())),
+                id: Some(NodeId(NodeKind::Pane, pane_e.to_bits()).to_string()),
                 is_zoomed: false,
                 stacks: vec![proto::Stack {
-                    id: Some(NodeKind::Stack.id(dead_stack.to_bits())),
+                    id: Some(NodeId(NodeKind::Stack, dead_stack.to_bits()).to_string()),
                     ..Default::default()
                 }],
             },
@@ -736,11 +737,11 @@ fn submitting_new_tab_id_none_spawns_stack_entity() {
     let snap = LayoutSnapshot {
         space_id: None,
         tabs: vec![proto::Tab {
-            id: Some(NodeKind::Tab.id(tab.to_bits())),
+            id: Some(NodeId(NodeKind::Tab, tab.to_bits()).to_string()),
             name: "S".into(),
             is_active: true,
             root: proto::LayoutNode::Pane {
-                id: Some(NodeKind::Pane.id(pane_e.to_bits())),
+                id: Some(NodeId(NodeKind::Pane, pane_e.to_bits()).to_string()),
                 is_zoomed: false,
                 stacks: vec![proto::Stack {
                     id: None,

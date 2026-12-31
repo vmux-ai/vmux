@@ -182,7 +182,10 @@ fn open_file(
     let Ok(metadata) = views.get(event.page) else {
         return;
     };
-    if !matches!(Route::parse(&metadata.url), Some(Route::Session(_))) {
+    if !matches!(
+        Route::try_from(metadata.url.as_str()).ok(),
+        Some(Route::Session(_))
+    ) {
         return;
     }
     let Ok(url) = url::Url::parse(&request.url) else {

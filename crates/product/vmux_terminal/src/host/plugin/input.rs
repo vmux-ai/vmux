@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_input::keyboard::Key;
 use bevy_input::prelude::*;
 use bevy_window::prelude::*;
-use vmux_api::input::KeyStroke;
+use vmux_api::input::{KeyStroke, KeyStrokeKind};
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
 use vmux_contract::layout::pane::SynchronizePanes;
 use vmux_contract::layout::tab::TabHierarchy;
@@ -283,7 +283,7 @@ fn term_key(
         }
         return;
     }
-    if consumed || event.is_modifier_key() {
+    if consumed || KeyStrokeKind::from(event) == KeyStrokeKind::Modifier {
         return;
     }
     let process_id = *pid;

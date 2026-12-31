@@ -72,7 +72,7 @@ fn route_auth(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        if let Err(error) = Url::parse(&request.payload.url) {
+        if let Err(error) = Url::try_from(request.payload.url.as_str()) {
             commands.write_message(AgentCommandResponse::from((
                 request.reply,
                 AgentCommandResult::Error(error.to_string()),
@@ -242,7 +242,7 @@ fn from_page(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        if let Err(error) = Url::parse(&request.url) {
+        if let Err(error) = Url::try_from(request.url.as_str()) {
             bevy_log::warn!("browser page request refused: {error}");
             continue;
         }
@@ -311,7 +311,7 @@ impl TryFrom<&str> for External {
         if !matches!(parsed.scheme(), "http" | "https") {
             return Err(());
         }
-        Url::parse(raw).map(Self).map_err(|_| ())
+        Url::try_from(raw).map(Self).map_err(|_| ())
     }
 }
 
@@ -320,7 +320,7 @@ fn on_external(trigger: On<UiEvent<OpenExternalBrowserRequest>>) {
         bevy_log::warn!("external browser refused unsupported URL scheme");
         return;
     };
-    let mut command = ExternalOpenCommand::from(external.0.as_str()).0;
+    let mut command = ExternalOpenCommand::from(external.0.as_ref()).0;
     let opened = command.spawn().and_then(|mut child| {
         thread::Builder::new()
             .name("external-browser".into())

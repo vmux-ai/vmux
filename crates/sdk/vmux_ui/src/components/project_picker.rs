@@ -93,7 +93,7 @@ pub fn ProjectSelectPopup(
                             title: "{project.display_path}",
                             onclick: move |_| on_pick.call(row.clone()),
                             leading: rsx! { IdentityOrb {
-                                seed: project.identity_seed().to_string(),
+                                seed: project.as_ref().to_string(),
                                 alt: project.label.clone(),
                                 class: "size-5".to_string(),
                             } },
@@ -327,7 +327,7 @@ fn ProjectPickerRow(
                 checkout: String::new(),
             }),
             IdentityOrb {
-                seed: project.identity_seed().to_string(),
+                seed: project.as_ref().to_string(),
                 alt: project.label.clone(),
                 class: "size-4 shrink-0".to_string(),
             }

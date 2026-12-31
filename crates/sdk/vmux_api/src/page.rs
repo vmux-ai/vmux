@@ -12,20 +12,16 @@ pub struct UiPermissionQuery<'a> {
     pub permission: &'a str,
 }
 
-impl<'a> UiPermissionQuery<'a> {
-    pub const fn new(page_url: &'a str, permission: &'a str) -> Self {
-        Self {
-            page_url,
-            permission,
-        }
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct UiPermissionCheck<'a, I>(pub UiPermissionQuery<'a>, pub I);
 
-    pub fn allowed_by_page(&self, page: &UiEventPermissions) -> bool {
-        UiPermissionAllowed::from((page, self.page_url, self.permission)).0
-    }
-
-    pub fn allowed_by<'p>(&self, pages: impl IntoIterator<Item = &'p UiEventPermissions>) -> bool {
-        UiPermissionAllowed::from((pages, self.page_url, self.permission)).0
+impl<'p, I> From<UiPermissionCheck<'_, I>> for bool
+where
+    I: IntoIterator<Item = &'p UiEventPermissions>,
+{
+    fn from(input: UiPermissionCheck<'_, I>) -> Self {
+        let UiPermissionCheck(query, pages) = input;
+        UiPermissionAllowed::from((pages, query.page_url, query.permission)).0
     }
 }
 
@@ -35,16 +31,20 @@ pub struct UiStateEmit {
     pub bytes: Vec<u8>,
 }
 
-impl UiStateEmit {
-    pub fn from_state<T>(state: &T) -> Option<Self>
-    where
-        T: crate::UiState,
-        crate::UiStateFrame<T, T::Update>:
-            for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
-    {
-        let frame = crate::UiStateFrame::<T, T::Update>::Snapshot(state.clone());
-        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).ok()?;
-        Some(Self {
+pub struct UiStateSnapshot<'a, T>(pub &'a T);
+
+impl<T> TryFrom<UiStateSnapshot<'_, T>> for UiStateEmit
+where
+    T: crate::UiState,
+    crate::UiStateFrame<T, T::Update>:
+        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
+{
+    type Error = rancor::Error;
+
+    fn try_from(input: UiStateSnapshot<'_, T>) -> Result<Self, Self::Error> {
+        let frame = crate::UiStateFrame::<T, T::Update>::Snapshot(input.0.clone());
+        let bytes = rkyv::to_bytes::<rancor::Error>(&frame)?;
+        Ok(Self {
             id: T::id().to_string(),
             bytes: bytes.to_vec(),
         })
@@ -62,7 +62,7 @@ mod tests {
 
     #[test]
     fn ui_state_emit_uses_the_shared_frame_contract() {
-        let emit = UiStateEmit::from_state(&TestState { value: 7 }).unwrap();
+        let emit = UiStateEmit::try_from(UiStateSnapshot(&TestState { value: 7 })).unwrap();
         let frame = rkyv::from_bytes::<crate::UiStateFrame<TestState, TestState>, rancor::Error>(
             &emit.bytes,
         )
@@ -79,18 +79,27 @@ mod tests {
             permissions: &["ToolsRefreshRequest"],
         };
 
-        assert!(
-            UiPermissionQuery::new("vmux://tools/npm", "ToolsRefreshRequest")
-                .allowed_by_page(&permissions)
-        );
-        assert!(
-            !UiPermissionQuery::new("vmux://tools/npm", "ToolInstallRequest")
-                .allowed_by_page(&permissions)
-        );
-        assert!(
-            !UiPermissionQuery::new("vmux://layout/", "ToolsRefreshRequest")
-                .allowed_by_page(&permissions)
-        );
+        assert!(bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: "vmux://tools/npm",
+                permission: "ToolsRefreshRequest",
+            },
+            [&permissions],
+        )));
+        assert!(!bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: "vmux://tools/npm",
+                permission: "ToolInstallRequest",
+            },
+            [&permissions],
+        )));
+        assert!(!bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: "vmux://layout/",
+                permission: "ToolsRefreshRequest",
+            },
+            [&permissions],
+        )));
     }
 
     #[test]
@@ -108,8 +117,26 @@ mod tests {
             },
         ];
 
-        assert!(UiPermissionQuery::new("vmux://tools/lsp", "LspRequest").allowed_by(&pages));
-        assert!(!UiPermissionQuery::new("vmux://tools/lsp", "BroadRequest").allowed_by(&pages));
-        assert!(UiPermissionQuery::new("vmux://tools/npm", "BroadRequest").allowed_by(&pages));
+        assert!(bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: "vmux://tools/lsp",
+                permission: "LspRequest",
+            },
+            &pages,
+        )));
+        assert!(!bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: "vmux://tools/lsp",
+                permission: "BroadRequest",
+            },
+            &pages,
+        )));
+        assert!(bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: "vmux://tools/npm",
+                permission: "BroadRequest",
+            },
+            &pages,
+        )));
     }
 }

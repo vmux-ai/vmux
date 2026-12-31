@@ -69,7 +69,7 @@ pub fn Page() -> Element {
         }
     }));
     let setup = try_consume_context::<PageMetadata>()
-        .and_then(|metadata| ConnectorSetupRoute::parse(&metadata.url));
+        .and_then(|metadata| ConnectorSetupRoute::try_from(metadata.url.as_str()).ok());
     let mut toolbar = Vec::new();
     let populated = match route.as_str() {
         "connectors" => connector_state.loaded && !connector_state.servers.is_empty(),

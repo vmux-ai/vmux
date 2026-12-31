@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_api::mcp::{McpServerSelectionRequest, McpServerStatus};
-use vmux_api::prompt_media::InlineMediaQuery;
+use vmux_api::prompt_media::{ChatMediaReference, InlineMediaQuery, InlineMediaReplacement};
 use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 
 use super::super::composer::{ComposerApply, ComposerState};
@@ -45,22 +45,21 @@ impl ChatLists<'_, '_> {
     ) -> Option<Option<String>> {
         match kind {
             ChatListKind::Media => {
-                let media = self.media.get(caller).ok()?;
-                let entry = media.0.entries.get(selected)?;
-                let query = InlineMediaQuery::parse(draft)?;
-                let reference = entry.reference();
-                let replacement = if entry.is_dir {
-                    format!("@{reference}/")
+                let entry = self.media.get(caller).ok()?.0.entries.get(selected)?;
+                let query = InlineMediaQuery::try_from(draft).ok()?;
+                let r = if entry.is_dir {
+                    format!("@{}/", String::from(ChatMediaReference(entry)))
                 } else {
+                    let payload = ChatAttachPaths {
+                        paths: vec![entry.path.clone()],
+                    };
                     commands.trigger(vmux_ecs::UiEvent {
                         page: caller,
-                        payload: ChatAttachPaths {
-                            paths: vec![entry.path.clone()],
-                        },
+                        payload,
                     });
                     String::new()
                 };
-                Some(Some(query.replace(draft, &replacement)))
+                Some(Some(InlineMediaReplacement(query, draft, &r).into()))
             }
             ChatListKind::Mcp => {
                 let state = self.mcp.get(caller).ok()?.retained.as_ref()?;
@@ -70,9 +69,8 @@ impl ChatLists<'_, '_> {
                 let SelectorMode::Mcp(query) = SelectorMode::from(draft) else {
                     return None;
                 };
-                let entries = self.mcp_entries(caller, query);
-                let server = entries.get(selected)?;
-                let id = server.id.clone();
+                let server = self.mcp_entries(caller, query).into_iter().nth(selected)?;
+                let id = server.id;
                 if server.status == McpServerStatus::Configured && !state.selected.contains(&id) {
                     commands.trigger(vmux_ecs::UiEvent {
                         page: caller,

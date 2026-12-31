@@ -7,7 +7,7 @@ use crate::i18n::translate;
 
 #[component]
 pub fn ExternalBrowserMenuItem(url: String, index: usize) -> Element {
-    let available = Url::parse(&url).is_ok();
+    let available = Url::try_from(url.as_str()).is_ok();
     let value = use_memo(use_reactive!(|url| url.clone()));
     if !available {
         return rsx! {};

@@ -331,7 +331,7 @@ fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
             SharedEvent::AgentMessagesSnapshot {
                 sid: sid.clone(),
                 messages: vec![
-                    Message::user("fix the failing test"),
+                    Message::from("fix the failing test"),
                     Message::Assistant {
                         blocks: vec![
                             AssistantBlock::ToolUse {

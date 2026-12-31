@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
-use vmux_api::media::MediaKind;
+use vmux_api::media::MediaPath;
 use vmux_ecs::{AsyncRuntime, AsyncTaskHandle};
 
 use crate::platform::{FileReadAtBytes, RegularReadFile};
@@ -123,7 +123,7 @@ impl TryFrom<(u16, &Path)> for Source {
 
     fn try_from((port, path): (u16, &Path)) -> io::Result<Self> {
         let (file, size) = RegularReadFile::try_from(path)?.0;
-        let mime = MediaKind::mime(&path.to_string_lossy())
+        let mime = Option::<&str>::from(MediaPath(&path.to_string_lossy()))
             .filter(|mime| mime.starts_with("video/"))
             .ok_or_else(|| io::Error::other("unsupported video source"))?;
         let mime = if path

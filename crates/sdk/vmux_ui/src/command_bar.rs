@@ -62,7 +62,7 @@ impl From<()> for CommandBarUi {
 #[component]
 pub fn CommandPalette(props: PaletteProps) -> Element {
     let surface = props.surface;
-    let is_start = surface.is_start();
+    let is_start = surface == CommandPaletteSurface::Start;
     let on_close = props.on_close;
     let on_activity = props.on_activity;
 
@@ -78,7 +78,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
 
     use_effect(move || {
         let opened = state();
-        if !is_start && opened.open_id.should_refocus((input.last_focus_open_id)()) {
+        if !is_start && opened.open_id != (input.last_focus_open_id)() {
             input.last_focus_open_id.set(opened.open_id);
             if opened.caret_at_end {
                 () = <()>::from(FocusClaim {
@@ -152,7 +152,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
     let keys = use_key_claim(Unclaimed::Types, move || {
         let mut context = vec!["command-bar".to_string()];
         let snapshot = host_state.read();
-        if snapshot.open_id == state().open_id && snapshot.projection.menus.is_open() {
+        if snapshot.open_id == state().open_id && bool::from(snapshot.projection.menus) {
             context.push("command-bar.menu".to_string());
         } else {
             if is_start && snapshot.open_id == state().open_id && snapshot.media_query.is_some() {
@@ -171,17 +171,22 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
     };
     let projection = Rc::new(palette_data.projection.clone());
     let canonical_q = projection.query.clone();
-    let url_presentation = vmux_api::UrlPresentation::new(&canonical_q);
+    let url_presentation = vmux_api::UrlPresentation::from(canonical_q.as_str());
     let q = if is_start {
         canonical_q.clone()
     } else {
-        url_presentation.text().to_string()
+        url_presentation.as_ref().to_string()
     };
     let file_only = q.trim_start().starts_with('@');
     let ghost_text = if is_start {
         projection.ghost.clone()
     } else {
-        url_presentation.ghost(&projection.ghost)
+        let full = format!("{canonical_q}{}", projection.ghost);
+        vmux_api::UrlPresentation::from(full.as_str())
+            .as_ref()
+            .strip_prefix(url_presentation.as_ref())
+            .unwrap_or_default()
+            .to_string()
     };
     let media_menu_open = is_start && palette_data.media_query.is_some();
     let media_sel = (palette_data.media_selected as usize)
@@ -263,7 +268,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             let go_down = direction == Some(true);
             let go_up = direction == Some(false);
 
-            if projection.menus.is_open() {
+            if bool::from(projection.menus) {
                 let handled = direction.is_some()
                     || e.key() == Key::Enter && !e.modifiers().shift()
                     || e.key() == Key::Escape
@@ -405,12 +410,15 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             )) {
                 let _ = send(&CommandPaletteDraftRequest {
                     open_id: state().open_id,
-                    query: vmux_api::UrlPresentation::new(&canonical).edit(&edited.value),
+                    query: String::from(vmux_api::UrlPresentationEdit {
+                        presentation: &vmux_api::UrlPresentation::from(canonical.as_str()),
+                        edited: &edited.value,
+                    }),
                     start: is_start,
                 });
                 return;
             }
-            if e.key() == Key::Escape && !projection.menus.is_open() {
+            if e.key() == Key::Escape && !bool::from(projection.menus) {
                 e.prevent_default();
                 on_close.call(());
                 return;

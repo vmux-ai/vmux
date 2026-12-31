@@ -87,10 +87,10 @@ fn reject_unhandled(
             continue;
         }
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(
+            AgentQueryResult::from((
                 request.request_id,
                 Err(format!("unknown agent query: {}", request.query.id)),
-            ),
+            )),
         )));
     }
 }

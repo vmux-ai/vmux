@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use vmux_api::UiEventPermissions;
-use vmux_api::page::UiPermissionQuery;
+use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 use vmux_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCache, ZoomLevel};
 use vmux_contract::layout::surface::{Loading, SurfaceBlocked, WarmPageSpare};
@@ -319,7 +319,13 @@ fn forward_host_emit(
     if blocked.contains(host_emit.webview) {
         return;
     }
-    if !UiPermissionQuery::new(page.page.url, host_emit.permission).allowed_by(permissions.iter()) {
+    if !bool::from(UiPermissionCheck(
+        UiPermissionQuery {
+            page_url: page.page.url,
+            permission: host_emit.permission,
+        },
+        permissions.iter(),
+    )) {
         warn!(
             "blocked binary host event {} for unexpected page URL {}",
             host_emit.id, page.page.url

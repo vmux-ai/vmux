@@ -97,10 +97,10 @@ fn route_snapshot(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser snapshot target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -156,10 +156,10 @@ fn route_page_read(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser page read target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -215,10 +215,10 @@ fn route_wait_for(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser wait_for target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -275,10 +275,10 @@ fn route_console_messages(
             };
         let Some(resolved) = resolved else {
             commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
+                AgentQueryResult::from((
                     request.request_id,
                     Err("browser console_messages target is unavailable".to_string()),
-                ),
+                )),
             )));
             continue;
         };
@@ -352,7 +352,7 @@ fn answer_working_directory(
             }
         });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request.request_id, result),
+            AgentQueryResult::from((request.request_id, result)),
         )));
     }
 }

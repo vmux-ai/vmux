@@ -1,7 +1,7 @@
 use super::*;
 use crate::host::state::ChatUiStatePlugin;
 use vmux_api::chat::ChatBlock;
-use vmux_api::session::{ConversationEvent, RemoteAgent, RemoteSession};
+use vmux_api::session::{ConversationEvent, ConversationHistory, RemoteAgent, RemoteSession};
 
 struct Started {
     app: App,
@@ -95,11 +95,11 @@ impl Started {
         RemoteEvent::Snapshot {
             session_id: SessionId::from("s"),
             through_seq: seq,
-            events: ConversationEvent::from_messages(
+            events: Vec::<ConversationEvent>::from(ConversationHistory(
                 &SessionId::from("s"),
                 seq,
-                &[ConversationMessage::user(text)],
-            ),
+                &[ConversationMessage::from(text)],
+            )),
         }
     }
 }
@@ -138,11 +138,11 @@ fn agents_from<const N: usize>(named: [(&str, &str); N]) -> Agents {
 fn sample_log() -> Log {
     Log {
         through_seq: 0,
-        events: ConversationEvent::from_messages(
+        events: Vec::<ConversationEvent>::from(ConversationHistory(
             &SessionId::from("s"),
             0,
             &[
-                ConversationMessage::user("hello"),
+                ConversationMessage::from("hello"),
                 ConversationMessage::Assistant {
                     blocks: vec![AssistantBlock::Thinking("working".to_string())],
                 },
@@ -155,7 +155,7 @@ fn sample_log() -> Log {
                     blocks: vec![AssistantBlock::Text("answer".to_string())],
                 },
             ],
-        ),
+        )),
     }
 }
 
@@ -205,11 +205,11 @@ fn streaming_delta_extends_the_live_turn() {
 fn live_turn_without_an_agent_event_has_no_timestamp() {
     let log = Log {
         through_seq: 0,
-        events: ConversationEvent::from_messages(
+        events: Vec::<ConversationEvent>::from(ConversationHistory(
             &SessionId::from("s"),
             100,
-            &[ConversationMessage::user("hello")],
-        ),
+            &[ConversationMessage::from("hello")],
+        )),
     };
 
     let items = project_log_items(log, "partial", true);
@@ -338,7 +338,7 @@ fn a_roster_that_arrives_late_still_names_the_speaker() {
     );
     assert_eq!(
         started.snapshot().accent_color,
-        AvatarSpec::agent_color("ada")
+        AvatarSpec::from(("", "ada")).color
     );
 }
 

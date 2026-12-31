@@ -1,7 +1,7 @@
 use std::path::Path;
 
 pub use crate::command::ExploreStep;
-use crate::command::{ScriptCalls, Source};
+use crate::command::{ScriptEdits, Source};
 use preview::CommandPreview;
 pub use session::{
     ChatItem, ChatTurn, PromptHistory, PromptHistoryRequest, ResumableSessionEntry,
@@ -33,40 +33,49 @@ pub struct ChatToolCall {
     pub live: bool,
 }
 
-impl ChatToolCall {
-    pub fn file_paths(&self) -> Vec<String> {
+impl From<&ChatToolCall> for Vec<String> {
+    fn from(call: &ChatToolCall) -> Self {
         if matches!(
-            self.kind,
+            call.kind,
             ChatToolKind::ReadFile | ChatToolKind::ReadSkill | ChatToolKind::WriteFile
-        ) && let ChatToolArguments::Value(ChatToolArgumentValue::Path(path)) = &self.arguments
+        ) && let ChatToolArguments::Value(ChatToolArgumentValue::Path(path)) = &call.arguments
             && !path.trim().is_empty()
         {
             return vec![path.clone()];
         }
-        let mut paths = self.arguments.file_paths();
+        let mut paths = Self::from(&call.arguments);
         if paths.is_empty()
             && matches!(
-                self.kind,
+                call.kind,
                 ChatToolKind::ReadFile | ChatToolKind::ReadSkill | ChatToolKind::WriteFile
             )
-            && let Some(path) = self.file_path.as_deref()
+            && let Some(path) = call.file_path.as_deref()
             && !path.trim().is_empty()
-            && !matches!(&self.arguments, ChatToolArguments::Raw(raw) if bool::from(Source(raw)))
+            && !matches!(&call.arguments, ChatToolArguments::Raw(raw) if bool::from(Source(raw)))
         {
             paths.push(path.to_string());
         }
         paths
     }
+}
 
-    pub fn edited_paths(&self) -> Vec<String> {
-        if let ChatToolArguments::Raw(raw) = &self.arguments {
-            return ScriptCalls::from(raw.as_str()).edits;
-        }
-        Vec::new()
+impl TryFrom<&ChatToolCall> for ChatCommand {
+    type Error = ();
+
+    fn try_from(call: &ChatToolCall) -> Result<Self, Self::Error> {
+        Self::try_from((call.kind, &call.arguments))
     }
+}
 
-    pub fn command(&self) -> Option<ChatCommand> {
-        ChatCommand::try_from((self.kind, &self.arguments)).ok()
+#[derive(Clone, Copy, Debug)]
+pub struct ChatToolEdits<'a>(pub &'a ChatToolArguments);
+
+impl From<ChatToolEdits<'_>> for Vec<String> {
+    fn from(input: ChatToolEdits<'_>) -> Self {
+        if let ChatToolArguments::Raw(raw) = input.0 {
+            return Self::from(ScriptEdits(raw.as_str()));
+        }
+        Self::new()
     }
 }
 
@@ -77,9 +86,9 @@ pub struct ChatCommand {
     pub metadata: ChatToolArguments,
 }
 
-impl ChatCommand {
-    pub fn shell_icon(&self) -> Option<crate::BuiltinIcon> {
-        let program = self
+impl From<&ChatCommand> for Option<crate::BuiltinIcon> {
+    fn from(command: &ChatCommand) -> Self {
+        let program = command
             .source
             .split_whitespace()
             .next()?
@@ -87,7 +96,7 @@ impl ChatCommand {
         if let Ok(icon) = crate::BuiltinIcon::try_from(crate::icon::ShellIcon(program)) {
             return Some(icon);
         }
-        if let ChatToolArguments::Fields(arguments) = &self.metadata {
+        if let ChatToolArguments::Fields(arguments) = &command.metadata {
             for argument in arguments {
                 if argument.name == "shell" {
                     return crate::BuiltinIcon::try_from(crate::icon::ShellIcon(
@@ -99,9 +108,11 @@ impl ChatCommand {
         }
         None
     }
+}
 
-    pub fn exploration(&self) -> Option<Vec<ExploreStep>> {
-        let mut steps = Option::<Vec<ExploreStep>>::from(Source(&self.source))?;
+impl From<&ChatCommand> for Option<Vec<ExploreStep>> {
+    fn from(command: &ChatCommand) -> Self {
+        let mut steps = Self::from(Source(&command.source))?;
         for step in &mut steps {
             match step {
                 ExploreStep::Read { path } | ExploreStep::List { path } => {
@@ -187,12 +198,12 @@ pub enum ChatToolChild {
     },
 }
 
-impl ChatToolChild {
-    pub fn index(&self) -> u32 {
-        match self {
-            Self::Tool(call) => call.index,
-            Self::Subagent(subagent) => subagent.index,
-            Self::Result { index, .. } => *index,
+impl From<&ChatToolChild> for u32 {
+    fn from(child: &ChatToolChild) -> Self {
+        match child {
+            ChatToolChild::Tool(call) => call.index,
+            ChatToolChild::Subagent(subagent) => subagent.index,
+            ChatToolChild::Result { index, .. } => *index,
         }
     }
 }
@@ -208,40 +219,37 @@ pub struct ChatToolChildCall {
     pub arguments: ChatToolArguments,
 }
 
-impl ChatToolChildCall {
-    pub fn file_paths(&self) -> Vec<String> {
+impl From<&ChatToolChildCall> for Vec<String> {
+    fn from(call: &ChatToolChildCall) -> Self {
         if matches!(
-            self.kind,
+            call.kind,
             ChatToolKind::ReadFile | ChatToolKind::ReadSkill | ChatToolKind::WriteFile
-        ) && let ChatToolArguments::Value(ChatToolArgumentValue::Path(path)) = &self.arguments
+        ) && let ChatToolArguments::Value(ChatToolArgumentValue::Path(path)) = &call.arguments
             && !path.trim().is_empty()
         {
             return vec![path.clone()];
         }
-        let mut paths = self.arguments.file_paths();
+        let mut paths = Self::from(&call.arguments);
         if paths.is_empty()
             && matches!(
-                self.kind,
+                call.kind,
                 ChatToolKind::ReadFile | ChatToolKind::ReadSkill | ChatToolKind::WriteFile
             )
-            && let Some(path) = self.file_path.as_deref()
+            && let Some(path) = call.file_path.as_deref()
             && !path.trim().is_empty()
-            && !matches!(&self.arguments, ChatToolArguments::Raw(raw) if bool::from(Source(raw)))
+            && !matches!(&call.arguments, ChatToolArguments::Raw(raw) if bool::from(Source(raw)))
         {
             paths.push(path.to_string());
         }
         paths
     }
+}
 
-    pub fn edited_paths(&self) -> Vec<String> {
-        if let ChatToolArguments::Raw(raw) = &self.arguments {
-            return ScriptCalls::from(raw.as_str()).edits;
-        }
-        Vec::new()
-    }
+impl TryFrom<&ChatToolChildCall> for ChatCommand {
+    type Error = ();
 
-    pub fn command(&self) -> Option<ChatCommand> {
-        ChatCommand::try_from((self.kind, &self.arguments)).ok()
+    fn try_from(call: &ChatToolChildCall) -> Result<Self, Self::Error> {
+        Self::try_from((call.kind, &call.arguments))
     }
 }
 
@@ -272,12 +280,12 @@ pub enum ChatToolArguments {
     Raw(String),
 }
 
-impl ChatToolArguments {
-    pub fn file_paths(&self) -> Vec<String> {
-        let mut paths = Vec::new();
-        if let Self::Raw(raw) = self {
-            paths = ScriptCalls::from(raw.as_str()).edits;
-            for path in Vec::<String>::from(Source(raw)) {
+impl From<&ChatToolArguments> for Vec<String> {
+    fn from(arguments: &ChatToolArguments) -> Self {
+        let mut paths = Self::new();
+        if let ChatToolArguments::Raw(raw) = arguments {
+            paths = Self::from(ScriptEdits(raw.as_str()));
+            for path in Self::from(Source(raw)) {
                 let Some(path) = Option::<String>::from(CommandPreview(&path)) else {
                     continue;
                 };
@@ -288,7 +296,7 @@ impl ChatToolArguments {
             return paths;
         }
         let mut directory = None;
-        if let Self::Fields(arguments) = self {
+        if let ChatToolArguments::Fields(arguments) = arguments {
             for argument in arguments {
                 if matches!(argument.name.as_str(), "workdir" | "cwd") {
                     directory = Option::<&str>::from(&argument.value);
@@ -296,8 +304,8 @@ impl ChatToolArguments {
                 }
             }
         }
-        if let Ok(command) = ChatCommand::try_from((ChatToolKind::Command, self)) {
-            if let Some(steps) = command.exploration() {
+        if let Ok(command) = ChatCommand::try_from((ChatToolKind::Command, arguments)) {
+            if let Some(steps) = Option::<Vec<ExploreStep>>::from(&command) {
                 for mut step in steps {
                     if let Some(directory) = directory {
                         step = ExploreStep::from((step, Path::new(directory)));
@@ -311,24 +319,24 @@ impl ChatToolArguments {
             }
             return paths;
         }
-        match self {
-            Self::Fields(arguments) => {
+        match arguments {
+            ChatToolArguments::Fields(arguments) => {
                 for argument in arguments {
-                    for path in Vec::<String>::from(argument) {
+                    for path in Self::from(argument) {
                         if !paths.contains(&path) {
                             paths.push(path);
                         }
                     }
                 }
             }
-            Self::Value(value) => {
-                for path in Vec::<String>::from(value) {
+            ChatToolArguments::Value(value) => {
+                for path in Self::from(value) {
                     if !paths.contains(&path) {
                         paths.push(path);
                     }
                 }
             }
-            Self::None | Self::Raw(_) => {}
+            ChatToolArguments::None | ChatToolArguments::Raw(_) => {}
         }
         if let Some(directory) = directory {
             for path in &mut paths {

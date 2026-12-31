@@ -8,6 +8,7 @@ use bevy_ecs::system::Commands;
 use vmux_api::bookmark::{BookmarkFolderRow, BookmarkNode, BookmarkRow, BookmarkStateEvent};
 use vmux_api::remote::{RemoteProjectionSet, UiRemote};
 use vmux_api::space::{ProjectRow, ProjectRowKind};
+use vmux_api::{RouteMatch, RoutePattern, VmuxRoute};
 use vmux_contract::address::AddressProjectionSet;
 use vmux_contract::bookmark::BookmarkEditProjection;
 use vmux_contract::layout::BrowserModalProjection;
@@ -250,16 +251,17 @@ fn publish_browser_modal(
 
 impl From<(&BookmarkStateEvent, Option<&StackNode>)> for BookmarkUiProjection {
     fn from((bookmarks, active_page): (&BookmarkStateEvent, Option<&StackNode>)) -> Self {
-        let active_route = active_page.and_then(|page| vmux_api::VmuxRoute::parse(&page.url));
+        let active_route = active_page.and_then(|p| VmuxRoute::try_from(p.url.as_str()).ok());
         let pins = bookmarks
             .pins
             .iter()
             .map(|row| BookmarkPinState {
                 row: row.clone(),
                 active: active_route.as_ref().is_some_and(|active| {
-                    vmux_api::VmuxRoute::parse(&row.metadata.url).is_some()
-                        && vmux_api::RoutePattern::new(&row.metadata.url, false)
-                            .matches(active.as_ref().as_str())
+                    let url = row.metadata.url.as_str();
+                    let pat = RoutePattern::from((url, false));
+                    VmuxRoute::try_from(url).is_ok()
+                        && bool::from(RouteMatch(pat, active.as_ref().as_str()))
                 }),
             })
             .collect();

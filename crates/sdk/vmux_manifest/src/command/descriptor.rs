@@ -1,6 +1,6 @@
-use vmux_api::JsonSchema;
 use vmux_api::json::JsonValue;
 use vmux_api::protocol::AgentCommandTool;
+use vmux_api::{JsonSchema, JsonSchemaType};
 use vmux_i18n::Locale;
 
 use crate::manifest;
@@ -27,7 +27,9 @@ impl From<manifest::CommandMcp> for CommandMcp {
     fn from(mcp: manifest::CommandMcp) -> Self {
         Self {
             description: mcp.description,
-            input_schema: mcp.input_schema.unwrap_or_else(JsonSchema::object),
+            input_schema: mcp
+                .input_schema
+                .unwrap_or_else(|| JsonSchema::from(JsonSchemaType::Object)),
             allow_agent: mcp.allow_agent,
         }
     }

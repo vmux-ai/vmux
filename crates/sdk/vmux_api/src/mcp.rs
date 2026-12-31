@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use url::Url;
 
 const RESERVED_SCHEMES: &[&str] = &[
@@ -69,15 +71,31 @@ pub struct McpAuthorization {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectorSetupRoute(pub String);
 
-impl ConnectorSetupRoute {
-    pub fn url(&self, scheme: &str) -> String {
-        let scheme = scheme.trim().to_ascii_lowercase();
-        format!("{scheme}://tools/connectors/{}/setup", self.0)
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct ConnectorSetupUrl<'a>(pub &'a ConnectorSetupRoute, pub &'a str);
 
-    pub fn parse(value: &str) -> Option<Self> {
-        let parsed = Url::parse(value.trim()).ok()?;
-        String::try_from(CustomScheme(parsed.scheme())).ok()?;
+impl From<ConnectorSetupUrl<'_>> for String {
+    fn from(input: ConnectorSetupUrl<'_>) -> Self {
+        let ConnectorSetupUrl(route, scheme) = input;
+        let scheme = scheme.trim().to_ascii_lowercase();
+        format!("{scheme}://tools/connectors/{}/setup", route.0)
+    }
+}
+
+impl FromStr for ConnectorSetupRoute {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
+    }
+}
+
+impl TryFrom<&str> for ConnectorSetupRoute {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let parsed = Url::parse(value.trim()).map_err(|_| ())?;
+        String::try_from(CustomScheme(parsed.scheme()))?;
         if !parsed.username().is_empty()
             || parsed.password().is_some()
             || parsed.port().is_some()
@@ -87,27 +105,27 @@ impl ConnectorSetupRoute {
             || parsed.query().is_some()
             || parsed.fragment().is_some()
         {
-            return None;
+            return Err(());
         }
         let mut segments = parsed
             .path()
             .split('/')
             .filter(|segment| !segment.is_empty());
-        if segments.next()? != "connectors" {
-            return None;
+        if segments.next() != Some("connectors") {
+            return Err(());
         }
-        let id = segments.next()?;
+        let id = segments.next().ok_or(())?;
         if id.is_empty()
             || !id
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         {
-            return None;
+            return Err(());
         }
-        if segments.next()? != "setup" || segments.next().is_some() {
-            return None;
+        if segments.next() != Some("setup") || segments.next().is_some() {
+            return Err(());
         }
-        Some(Self(id.to_string()))
+        Ok(Self(id.to_string()))
     }
 }
 
@@ -166,7 +184,10 @@ mod tests {
             for id in ["github", "linear"] {
                 let route = super::ConnectorSetupRoute(id.into());
                 assert_eq!(
-                    super::ConnectorSetupRoute::parse(&route.url(scheme)),
+                    super::ConnectorSetupRoute::try_from(
+                        String::from(ConnectorSetupUrl(&route, scheme)).as_str(),
+                    )
+                    .ok(),
                     Some(route)
                 );
             }
@@ -179,7 +200,7 @@ mod tests {
             "vmux://tools/connectors/github/setup?other=1",
             "vmux://tools/connectors/github%2Flinear/setup",
         ] {
-            assert_eq!(super::ConnectorSetupRoute::parse(url), None);
+            assert_eq!(super::ConnectorSetupRoute::try_from(url).ok(), None);
         }
     }
 

@@ -54,7 +54,7 @@ impl From<&ChatMessages<'_>> for usize {
                     if current_turn {
                         count += 1;
                     }
-                    let text = AgentPromptEnvelope::new(text).display().unwrap_or(text);
+                    let text = Option::<&str>::from(AgentPromptEnvelope(text)).unwrap_or(text);
                     if !text.trim().is_empty() || !attachments.is_empty() {
                         count += 1;
                     }
@@ -307,8 +307,7 @@ impl<'b> Extend<(&'b Message, u64, &'b str)> for PageBuilder<'_> {
                         self.turn_ordinal += 1;
                         self.item_index += 1;
                     }
-                    let (context, text) = AgentPromptEnvelope::new(text)
-                        .split()
+                    let (context, text) = Option::<(&str, &str)>::from(AgentPromptEnvelope(text))
                         .map(|(context, display)| (Some(context), display))
                         .unwrap_or((None, text));
                     if !text.trim().is_empty() || !attachments.is_empty() {

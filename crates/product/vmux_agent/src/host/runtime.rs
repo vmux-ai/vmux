@@ -1,4 +1,5 @@
 use std::path::Path;
+use vmux_api::session::SessionRouteUrl;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -326,7 +327,7 @@ fn session(
             commands
                 .entity(session_entity)
                 .insert(AcpSessionId(ev.acp_session_id.clone()));
-            let url = Route::Session(session_id.clone()).url("vmux");
+            let url = String::from(SessionRouteUrl(&Route::Session(session_id.clone()), "vmux"));
             for (target, kids) in &stacks {
                 if Entity::from(*target) != session_entity {
                     continue;

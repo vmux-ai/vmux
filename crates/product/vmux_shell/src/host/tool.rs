@@ -159,7 +159,7 @@ fn route_queries(
                 }
                 Err(error) => {
                     service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                        AgentQueryResult::text(request.request_id, Err(error.to_string())),
+                        AgentQueryResult::from((request.request_id, Err(error.to_string()))),
                     )));
                 }
             }
@@ -175,7 +175,7 @@ fn route_queries(
                         .map_err(|error| error.to_string())
                 });
             service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(request.request_id, result),
+                AgentQueryResult::from((request.request_id, result)),
             )));
         }
     }
@@ -222,7 +222,7 @@ fn forward_snapshots(
                 None => serde_json::to_string(snapshot).map_err(|e| e.to_string()),
             });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(AgentRequestId(response.request_id), result),
+            AgentQueryResult::from((AgentRequestId(response.request_id), result)),
         )));
     }
 }

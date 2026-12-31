@@ -1,6 +1,6 @@
 use std::fmt;
 
-pub use crate::project::{ProjectBranch, ProjectRow, ProjectRowKind};
+pub use crate::project::{ProjectBranch, ProjectDirectoryMatch, ProjectRow, ProjectRowKind};
 
 #[vmux_api::contract(Default, Eq)]
 pub struct SpacesListEvent {

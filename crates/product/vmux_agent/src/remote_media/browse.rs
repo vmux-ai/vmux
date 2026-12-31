@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::media::MediaKind;
+use vmux_api::media::MediaPath;
 use vmux_api::protocol::SharedResponse;
 use vmux_api::session::RemoteMediaEntry;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
@@ -298,7 +298,7 @@ fn collect_batch(
                     let mime_type = if is_dir {
                         String::new()
                     } else {
-                        MediaKind::attachment_mime(&entry.path.to_string_lossy()).to_string()
+                        <&str>::from(MediaPath(&entry.path.to_string_lossy())).to_string()
                     };
                     if !is_dir
                         && !mime_type.starts_with("image/")

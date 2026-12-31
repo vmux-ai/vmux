@@ -16,8 +16,7 @@ use vmux_api::protocol::{
     AcpModeOption, AgentCommandResult, AgentListModels, AgentPayload, AgentSelectModel,
     AgentSetEffort, ClientMessage,
 };
-use vmux_api::session::RemoteModelState;
-use vmux_contract::session::Route as SessionRoute;
+use vmux_api::session::{AgentManagerRoute, RemoteModelState};
 use vmux_contract::session::event::{ModelOptionEntry, SelectMode, SelectModel, SetAgentEffort};
 use vmux_contract::session::surface::SessionViews;
 use vmux_contract::session::{AgentId, Session, SessionId};
@@ -304,7 +303,10 @@ fn remember_model_lists(
             .map(|(_, e)| e.value.as_str())
             .unwrap_or(&model.current_value)
             .to_string();
-        let url = SessionRoute::manager_for_agent("vmux", agent_id);
+        let url = String::from(AgentManagerRoute {
+            scheme: "vmux",
+            agent: &agent_id.0,
+        });
         remembered.write(RememberModels {
             agent_id: agent_id.0.clone(),
             url,
@@ -345,7 +347,10 @@ fn remember_mode_lists(
             .map(|(_, e)| e.value.as_str())
             .unwrap_or(&mode.current_value)
             .to_string();
-        let url = SessionRoute::manager_for_agent("vmux", agent_id);
+        let url = String::from(AgentManagerRoute {
+            scheme: "vmux",
+            agent: &agent_id.0,
+        });
         remembered.write(RememberModes {
             agent_id: agent_id.0.clone(),
             url,

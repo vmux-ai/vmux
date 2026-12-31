@@ -81,7 +81,7 @@ impl IntoFuture for TargetResolver {
             }))?;
             match (DispatchQuery {
                 broker: self.broker,
-                request_id: AgentRequestId::new(),
+                request_id: AgentRequestId::default(),
                 query: resolve_query,
             })
             .await
@@ -182,7 +182,7 @@ impl<'a> IntoFuture for ProcessQuery<'a> {
                     Err(error) => Err(error),
                 };
                 return Ok(Some(ServiceMessage::AgentQueryResult(
-                    AgentQueryResult::text(request_id, content),
+                    AgentQueryResult::from((request_id, content)),
                 )));
             }
             if let Some(request) =
@@ -194,7 +194,7 @@ impl<'a> IntoFuture for ProcessQuery<'a> {
                     .await
                     .map_err(|e| e.to_string());
                 return Ok(Some(ServiceMessage::AgentQueryResult(
-                    AgentQueryResult::text(request_id, res),
+                    AgentQueryResult::from((request_id, res)),
                 )));
             }
             if let Some(request) =
@@ -210,7 +210,7 @@ impl<'a> IntoFuture for ProcessQuery<'a> {
                     })
                     .map_err(|e| e.to_string());
                 return Ok(Some(ServiceMessage::AgentQueryResult(
-                    AgentQueryResult::text(request_id, result),
+                    AgentQueryResult::from((request_id, result)),
                 )));
             }
             if let Some(request) =
@@ -223,7 +223,7 @@ impl<'a> IntoFuture for ProcessQuery<'a> {
                     .map(|r| serde_json::json!({"token": r.token, "exit": r.exit}).to_string())
                     .map_err(|e| e.to_string());
                 return Ok(Some(ServiceMessage::AgentQueryResult(
-                    AgentQueryResult::text(request_id, result),
+                    AgentQueryResult::from((request_id, result)),
                 )));
             }
             Ok(None)
@@ -277,7 +277,7 @@ mod tests {
         app.world_mut().spawn((service.clone(), native));
         let (outbound, mut received) = mpsc::unbounded_channel();
         let mut connection = AcpServiceConnection::from((service, outbound));
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         let (mut client, mut server) = io::duplex(4096);
         ServiceClientWrite {
             codec: ServiceCodec::default(),

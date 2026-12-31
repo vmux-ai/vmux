@@ -46,40 +46,39 @@ pub enum SessionRoute {
 
 impl SessionRoute {
     pub const SETUP_ROUTE: &'static str = "start/onboarding/agent";
+}
 
-    pub fn parse(url: &str) -> Option<Self> {
-        Self::try_from(SessionRouteCodec(url)).ok()
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AgentManagerRoute<'a> {
+    pub scheme: &'a str,
+    pub agent: &'a str,
+}
 
-    pub fn url(&self, scheme: &str) -> String {
-        String::from(SessionRouteUrl(self, scheme))
-    }
-
-    pub fn manager_for_agent(scheme: &str, agent: impl AsRef<str>) -> String {
-        let query = form_urlencoded::Serializer::new(String::new())
-            .append_pair("agent", agent.as_ref())
+impl From<AgentManagerRoute<'_>> for String {
+    fn from(input: AgentManagerRoute<'_>) -> Self {
+        let query = form_urlencoded::Serializer::new(Self::new())
+            .append_pair("agent", input.agent)
             .finish();
-        format!("{}?{query}", Self::Manager.url(scheme))
-    }
-
-    pub fn requested_agent_id(url: &str) -> Option<String> {
-        if Self::parse(url) != Some(Self::Manager) {
-            return None;
-        }
-        let parsed = Url::parse(url.trim()).ok()?;
-        form_urlencoded::parse(parsed.query()?.as_bytes()).find_map(|(key, value)| {
-            (key == "agent" && !value.is_empty()).then(|| value.into_owned())
-        })
+        format!(
+            "{}?{query}",
+            Self::from(SessionRouteUrl(&SessionRoute::Manager, input.scheme))
+        )
     }
 }
 
-struct SessionRouteCodec<'a>(&'a str);
+impl FromStr for SessionRoute {
+    type Err = ();
 
-impl TryFrom<SessionRouteCodec<'_>> for SessionRoute {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
+    }
+}
+
+impl TryFrom<&str> for SessionRoute {
     type Error = ();
 
-    fn try_from(input: SessionRouteCodec<'_>) -> Result<Self, Self::Error> {
-        let parsed = Url::parse(input.0.trim()).map_err(|_| ())?;
+    fn try_from(input: &str) -> Result<Self, Self::Error> {
+        let parsed = Url::parse(input.trim()).map_err(|_| ())?;
         String::try_from(CustomScheme(parsed.scheme()))?;
         if !parsed.username().is_empty() || parsed.password().is_some() || parsed.port().is_some() {
             return Err(());
@@ -95,7 +94,7 @@ impl TryFrom<SessionRouteCodec<'_>> for SessionRoute {
                 ["onboarding", "agent"]
                     if parsed.fragment().is_none()
                         && (parsed.query().is_none()
-                            || AgentSetupRoute::try_from(input.0).is_ok()) =>
+                            || AgentSetupRoute::try_from(input).is_ok()) =>
                 {
                     Ok(Self::Setup)
                 }
@@ -139,12 +138,14 @@ impl TryFrom<SessionRouteCodec<'_>> for SessionRoute {
     }
 }
 
-struct SessionRouteUrl<'a>(&'a SessionRoute, &'a str);
+#[derive(Clone, Copy, Debug)]
+pub struct SessionRouteUrl<'a>(pub &'a SessionRoute, pub &'a str);
 
 impl From<SessionRouteUrl<'_>> for String {
     fn from(input: SessionRouteUrl<'_>) -> Self {
-        let scheme = input.1.trim().to_ascii_lowercase();
-        match input.0 {
+        let SessionRouteUrl(route, scheme) = input;
+        let scheme = scheme.trim().to_ascii_lowercase();
+        match route {
             SessionRoute::Manager => format!("{scheme}://sessions/inbox"),
             SessionRoute::Setup => format!("{scheme}://{}", SessionRoute::SETUP_ROUTE),
             SessionRoute::Session(id) => {
@@ -179,12 +180,16 @@ impl From<SessionRouteUrl<'_>> for String {
 #[derive(Clone, Copy, Debug)]
 pub struct SessionManagerRoute<'a>(pub &'a str);
 
-impl SessionManagerRoute<'_> {
-    pub fn filter(self, key: &str) -> Option<String> {
-        if SessionRoute::parse(self.0) != Some(SessionRoute::Manager) {
+#[derive(Clone, Copy, Debug)]
+pub struct SessionManagerFilter<'a>(pub SessionManagerRoute<'a>, pub &'a str);
+
+impl From<SessionManagerFilter<'_>> for Option<String> {
+    fn from(input: SessionManagerFilter<'_>) -> Self {
+        let SessionManagerFilter(route, key) = input;
+        if SessionRoute::try_from(route.0).ok() != Some(SessionRoute::Manager) {
             return None;
         }
-        let parsed = Url::parse(self.0.trim()).ok()?;
+        let parsed = Url::parse(route.0.trim()).ok()?;
         for (name, value) in form_urlencoded::parse(parsed.query()?.as_bytes()) {
             if name == key && !value.is_empty() {
                 return Some(value.into_owned());
@@ -196,7 +201,7 @@ impl SessionManagerRoute<'_> {
 
 impl From<SessionManagerRoute<'_>> for Option<String> {
     fn from(route: SessionManagerRoute<'_>) -> Self {
-        if SessionRoute::parse(route.0) != Some(SessionRoute::Manager) {
+        if SessionRoute::try_from(route.0).ok() != Some(SessionRoute::Manager) {
             return None;
         }
         let mut url = Url::parse(route.0.trim()).ok()?;
@@ -222,7 +227,7 @@ impl From<SessionManagerRoute<'_>> for bool {
                 && let Some((scheme, rest)) = url.split_once("://")
                 && String::try_from(CustomScheme(scheme)).is_ok()
                 && (rest.starts_with("agent")
-                    || (rest.starts_with("sessions") && SessionRoute::parse(url).is_none()))
+                    || (rest.starts_with("sessions") && SessionRoute::try_from(url).is_err()))
             {
                 return true;
             }
@@ -289,44 +294,48 @@ mod tests {
     fn session_route_parses_manager_setup_session_and_provider_urls() {
         for scheme in ["vmux", "app"] {
             assert_eq!(
-                SessionRoute::parse(&format!("{scheme}://sessions/")),
+                SessionRoute::try_from(format!("{scheme}://sessions/").as_str()).ok(),
                 Some(SessionRoute::Manager)
             );
             assert_eq!(
-                SessionRoute::parse(&format!("{scheme}://sessions/inbox")),
+                SessionRoute::try_from(format!("{scheme}://sessions/inbox").as_str()).ok(),
                 Some(SessionRoute::Manager)
             );
             assert_eq!(
-                SessionRoute::parse(&format!("{scheme}://start/onboarding/agent")),
+                SessionRoute::try_from(format!("{scheme}://start/onboarding/agent").as_str()).ok(),
                 Some(SessionRoute::Setup)
             );
             assert_eq!(
-                SessionRoute::parse(&format!("{scheme}://sessions/setup")),
+                SessionRoute::try_from(format!("{scheme}://sessions/setup").as_str()).ok(),
                 Some(SessionRoute::Setup)
             );
             assert_eq!(
-                SessionRoute::parse(&format!("{scheme}://sessions/task%2Fname%3Fdraft%231")),
+                SessionRoute::try_from(
+                    format!("{scheme}://sessions/task%2Fname%3Fdraft%231").as_str()
+                )
+                .ok(),
                 Some(SessionRoute::Session(SessionId("task/name?draft#1".into())))
             );
             assert_eq!(
-                SessionRoute::parse(&format!(
-                    "{scheme}://sessions/resume%2Facp%253Acodex%2Fthread%252F1"
-                )),
+                SessionRoute::try_from(
+                    format!("{scheme}://sessions/resume%2Facp%253Acodex%2Fthread%252F1").as_str()
+                )
+                .ok(),
                 Some(SessionRoute::Provider {
                     kind: "acp:codex".into(),
                     sid: "thread/1".into(),
                 })
             );
             assert_eq!(
-                SessionRoute::parse(&format!("{scheme}://sessions/a/b")),
+                SessionRoute::try_from(format!("{scheme}://sessions/a/b").as_str()).ok(),
                 None
             );
             assert_eq!(
-                SessionRoute::parse(&format!("{scheme}://sessions/%FF")),
+                SessionRoute::try_from(format!("{scheme}://sessions/%FF").as_str()).ok(),
                 None
             );
         }
-        assert_eq!(SessionRoute::parse("https://sessions/inbox"), None);
+        assert_eq!(SessionRoute::try_from("https://sessions/inbox").ok(), None);
     }
 
     #[test]

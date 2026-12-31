@@ -2,7 +2,7 @@ use std::mem;
 
 use bevy_app::{App, AppExit, Last};
 use bevy_ecs::prelude::{MessageReader, ResMut, Resource};
-use vmux_api::page::UiPermissionQuery;
+use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::time::TimePlugin;
@@ -136,17 +136,45 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
         let mut query = world.query::<&UiEventPermissions>();
         query.iter(world).copied().collect()
     };
-    assert!(UiPermissionQuery::new(url, RepositoryUiState::PERMISSION).allowed_by(&permissions));
-    assert!(UiPermissionQuery::new(url, StageRequest::PERMISSION).allowed_by(&permissions));
+    assert!(bool::from(UiPermissionCheck(
+        UiPermissionQuery {
+            page_url: url,
+            permission: RepositoryUiState::PERMISSION,
+        },
+        &permissions,
+    )));
+    assert!(bool::from(UiPermissionCheck(
+        UiPermissionQuery {
+            page_url: url,
+            permission: StageRequest::PERMISSION,
+        },
+        &permissions,
+    )));
+    assert!(bool::from(UiPermissionCheck(
+        UiPermissionQuery {
+            page_url: url,
+            permission: RepositorySummaryRequest::PERMISSION,
+        },
+        &permissions,
+    )));
     assert!(
-        UiPermissionQuery::new(url, RepositorySummaryRequest::PERMISSION).allowed_by(&permissions)
-    );
-    assert!(
-        !UiPermissionQuery::new(url, FileGitBranchesRequest::PERMISSION).allowed_by(&permissions),
+        !bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: url,
+                permission: FileGitBranchesRequest::PERMISSION,
+            },
+            &permissions,
+        )),
         "git:// must not receive editor-only permissions excluded from git vmux.ron"
     );
     assert!(
-        !UiPermissionQuery::new(url, StartInitRequest::PERMISSION).allowed_by(&permissions),
+        !bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: url,
+                permission: StartInitRequest::PERMISSION,
+            },
+            &permissions,
+        )),
         "git:// must not receive Start page permissions"
     );
 }
@@ -168,17 +196,31 @@ fn workspace_route_scopes_permissions_to_its_own_plugin() {
         let mut query = world.query::<&UiEventPermissions>();
         query.iter(world).copied().collect()
     };
+    assert!(bool::from(UiPermissionCheck(
+        UiPermissionQuery {
+            page_url: EDITOR_PAGE_URL,
+            permission: EditorTuiKeyRequest::PERMISSION,
+        },
+        &permissions,
+    )));
     assert!(
-        UiPermissionQuery::new(EDITOR_PAGE_URL, EditorTuiKeyRequest::PERMISSION)
-            .allowed_by(&permissions)
-    );
-    assert!(
-        !UiPermissionQuery::new(EDITOR_PAGE_URL, ContainersTuiKeyRequest::PERMISSION)
-            .allowed_by(&permissions),
+        !bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: EDITOR_PAGE_URL,
+                permission: ContainersTuiKeyRequest::PERMISSION,
+            },
+            &permissions,
+        )),
         "editor page must not receive sibling workspace page permissions"
     );
     assert!(
-        !UiPermissionQuery::new(EDITOR_PAGE_URL, StageRequest::PERMISSION).allowed_by(&permissions),
+        !bool::from(UiPermissionCheck(
+            UiPermissionQuery {
+                page_url: EDITOR_PAGE_URL,
+                permission: StageRequest::PERMISSION,
+            },
+            &permissions,
+        )),
         "editor page must not receive git permissions"
     );
 }

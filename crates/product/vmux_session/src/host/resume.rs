@@ -1,6 +1,9 @@
 use std::cmp::Reverse;
 use std::mem;
 use std::path::Path;
+#[cfg(test)]
+use vmux_api::session::MemberKind;
+use vmux_api::session::SessionRouteUrl;
 
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::prelude::*;
@@ -160,7 +163,7 @@ fn collect_native(
                 kind: "session".to_string(),
                 sid: id.0.clone(),
                 cwd: cwd_str,
-                url: Route::Session(id.clone()).url("vmux"),
+                url: String::from(SessionRouteUrl(&Route::Session(id.clone()), "vmux")),
                 title: name.as_str().to_string(),
                 latest: description.0.clone(),
                 subtitle,
@@ -448,7 +451,10 @@ fn open(
     };
     opens.write(PageOpenRequest {
         target: PageOpenTarget::Stack(parent.parent()),
-        url: Route::Session(SessionId(request.sid.clone())).url("vmux"),
+        url: String::from(SessionRouteUrl(
+            &Route::Session(SessionId(request.sid.clone())),
+            "vmux",
+        )),
         request_id: None,
     });
 }
@@ -564,12 +570,12 @@ mod tests {
             vmux_session::ConversationEvent,
             vmux_session::EventIdentity {
                 event_id: EventId::new("event-1"),
-                actor_id: MemberId::local(&session_id),
+                actor_id: MemberId::from((&session_id, MemberKind::Human)),
                 client_op_id: None,
                 sequence: 1,
                 reply_to: None,
             },
-            vmux_session::MessageContent(SessionMessage::user("First prompt")),
+            vmux_session::MessageContent(SessionMessage::from("First prompt")),
             vmux_ecs::CreatedAt(3),
             ChildOf(session),
         ));

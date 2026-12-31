@@ -2,6 +2,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::Time;
 use vmux_api::protocol::ProcessId;
+use vmux_api::session::SessionRouteUrl;
 use vmux_contract::agent::AgentSessionRoot;
 use vmux_contract::launcher::{HostsLauncher, StartInlineTransition, StartInlineTransitionView};
 use vmux_contract::layout::surface::{HostedPageBundle, SurfaceBlocked, SurfaceHandoff};
@@ -86,11 +87,11 @@ impl Command for PrepareAttachment {
         }
         let setup = open_id
             .and_then(|id| world.get::<PageOpenTask>(id))
-            .is_some_and(|task| Route::parse(&task.url) == Some(Route::Setup));
+            .is_some_and(|task| Route::try_from(task.url.as_str()).ok() == Some(Route::Setup));
         let url = if setup {
-            Route::Setup.url("vmux")
+            String::from(SessionRouteUrl(&Route::Setup, "vmux"))
         } else {
-            Route::Session(SessionId(sid)).url("vmux")
+            String::from(SessionRouteUrl(&Route::Session(SessionId(sid)), "vmux"))
         };
         let title = if setup {
             translate_with(

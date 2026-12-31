@@ -32,7 +32,7 @@ impl IntoFuture for BlockingRun {
             let connection = ServiceConnect(&socket)
                 .await
                 .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-            let request_id = AgentRequestId::new();
+            let request_id = AgentRequestId::default();
             let mut token = String::with_capacity(32);
             for byte in request_id.0 {
                 let _ = write!(&mut token, "{byte:02x}");
@@ -112,7 +112,7 @@ impl<'a> IntoFuture for AgentQuery<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let request_id = AgentRequestId::new();
+            let request_id = AgentRequestId::default();
             ServiceConnectionSend {
                 connection: self.connection,
                 message: &ClientMessage::AgentQuery {

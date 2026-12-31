@@ -138,7 +138,7 @@ pub(super) struct SessionIdentity<'a>(
 impl From<SessionIdentity<'_>> for (String, String) {
     fn from(identity: SessionIdentity<'_>) -> Self {
         if let Some(session) = identity.0 {
-            let seed = match SessionRoute::parse(&session.page.url) {
+            let seed = match SessionRoute::try_from(session.page.url.as_str()).ok() {
                 Some(SessionRoute::Session(id)) => id.0,
                 _ => session.page.url.clone(),
             };
@@ -149,7 +149,7 @@ impl From<SessionIdentity<'_>> for (String, String) {
             };
             return (seed, title);
         }
-        if let Some(SessionRoute::Session(id)) = SessionRoute::parse(identity.2) {
+        if let Ok(SessionRoute::Session(id)) = SessionRoute::try_from(identity.2) {
             return (id.0, translate("layout-agent-workflows"));
         }
         if let Some(run) = identity.1 {

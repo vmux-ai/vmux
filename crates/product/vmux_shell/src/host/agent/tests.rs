@@ -25,7 +25,7 @@ impl OpenBesideFixture {
     }
 
     fn request(&mut self) -> AgentRequestId {
-        let request_id = AgentRequestId::new();
+        let request_id = AgentRequestId::default();
         self.app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply { request_id },
             origin: CommandOrigin::Agent {
@@ -115,9 +115,9 @@ fn focus_pane_ignores_invalid_entity_bits_and_non_pane_targets() {
     for pane in [
         "pane:4294967295".to_string(),
         "pane:18446744073709551615".to_string(),
-        crate::protocol::NodeKind::Tab.id(valid_pane.to_bits()),
-        crate::protocol::NodeKind::Pane.id(non_pane.to_bits()),
-        crate::protocol::NodeKind::Pane.id(valid_pane.to_bits()),
+        crate::protocol::NodeId(crate::protocol::NodeKind::Tab, valid_pane.to_bits()).to_string(),
+        crate::protocol::NodeId(crate::protocol::NodeKind::Pane, non_pane.to_bits()).to_string(),
+        crate::protocol::NodeId(crate::protocol::NodeKind::Pane, valid_pane.to_bits()).to_string(),
     ] {
         app.world_mut().write_message(FocusPaneRequest { pane });
     }
@@ -133,8 +133,8 @@ fn select_tab_routes_valid_indices_and_rejects_out_of_range() {
         .add_message::<crate::tab::FocusRequest>()
         .add_message::<AgentCommandResponse>()
         .add_systems(Update, select_tab);
-    let ok_id = AgentRequestId::new();
-    let bad_id = AgentRequestId::new();
+    let ok_id = AgentRequestId::default();
+    let bad_id = AgentRequestId::default();
     for (request_id, index) in [(ok_id, 2), (bad_id, 0)] {
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply { request_id },
@@ -243,9 +243,9 @@ fn select_tab_and_open_beside_resolve_targets_in_host_ecs() {
             },
         ));
 
-    let ok_select_id = AgentRequestId::new();
-    let inactive_select_id = AgentRequestId::new();
-    let open_id = AgentRequestId::new();
+    let ok_select_id = AgentRequestId::default();
+    let inactive_select_id = AgentRequestId::default();
+    let open_id = AgentRequestId::default();
 
     app.world_mut().write_message(AgentRequestMessage {
         reply: AgentReply {

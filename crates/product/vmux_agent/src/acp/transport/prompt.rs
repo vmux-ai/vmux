@@ -16,7 +16,7 @@ use base64::engine::general_purpose::STANDARD;
 use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time;
-use vmux_api::protocol::{AgentAttachment, AgentPromptEnvelope, AgentRunStatus, ServiceMessage};
+use vmux_api::protocol::{AgentAttachment, AgentPromptComposition, AgentRunStatus, ServiceMessage};
 use vmux_path::BoundedFile;
 
 use super::protocol::{AcpAttachment, AcpConfigStateInput, AcpSelectedConfigInput};
@@ -64,7 +64,7 @@ impl IntoFuture for PromptBlocks {
         Box::pin(async move {
             let mut blocks = Vec::with_capacity(self.attachments.len() + 1);
             let mut remaining_media_bytes = PROMPT_MEDIA_TOTAL_LIMIT;
-            let text = AgentPromptEnvelope::compose(&self.text, self.context.as_deref());
+            let text = String::from(AgentPromptComposition(&self.text, self.context.as_deref()));
             if !text.is_empty() {
                 blocks.push(ContentBlock::Text(TextContent::new(text)));
             }

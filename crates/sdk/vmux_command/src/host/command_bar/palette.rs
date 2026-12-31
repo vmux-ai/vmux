@@ -151,7 +151,7 @@ struct DraftResultsSynced;
 
 impl From<(&mut PaletteDraftInput, Instant)> for DraftResultsSynced {
     fn from((input, now): (&mut PaletteDraftInput, Instant)) -> Self {
-        if !input.surface.is_start() {
+        if input.surface != CommandPaletteSurface::Start {
             input.result_query.clone_from(&input.query);
             input.result_pending = None;
             input.result_due = None;

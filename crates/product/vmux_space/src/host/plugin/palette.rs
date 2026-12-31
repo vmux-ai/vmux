@@ -91,7 +91,7 @@ fn contribute(
     let picker = request
         .picker
         .as_ref()
-        .is_some_and(|p| p.is(SpaceContribution::PICKER_ID));
+        .is_some_and(|p| p.as_str() == SpaceContribution::PICKER_ID);
     if request.picker.is_some() && !picker {
         return;
     }
