@@ -28,6 +28,12 @@ mod package;
 #[cfg(test)]
 mod tests;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum InstallPhase {
+    Fetch,
+    Commit,
+}
+
 pub(crate) struct InstallPlugin;
 
 impl Plugin for InstallPlugin {
@@ -36,6 +42,13 @@ impl Plugin for InstallPlugin {
             .add_message::<ExtensionInstallRequest>()
             .add_message::<ExtensionInstallCompleted>()
             .add_observer(apply_progress)
+            .configure_sets(
+                Update,
+                (InstallPhase::Fetch, InstallPhase::Commit)
+                    .chain()
+                    .after(ExtensionSet::Step)
+                    .after(JobSet::Collect),
+            )
             .add_systems(
                 Update,
                 (
@@ -44,6 +57,13 @@ impl Plugin for InstallPlugin {
                         .run_if(any_with_component::<Resolved>)
                         .run_if(any_with_component::<InstallOwner>),
                     unpack.run_if(any_with_component::<DownloadProgressChannel>),
+                )
+                    .chain()
+                    .in_set(InstallPhase::Fetch),
+            )
+            .add_systems(
+                Update,
+                (
                     materialize.run_if(
                         any_with_component::<UnpackOutcome>
                             .or_else(any_with_component::<WorkerTaskFailed<UnpackOutcome>>)
@@ -52,8 +72,7 @@ impl Plugin for InstallPlugin {
                     finish.run_if(any_with_component::<ExtensionInstallOperation>),
                 )
                     .chain()
-                    .after(ExtensionSet::Step)
-                    .after(JobSet::Collect),
+                    .in_set(InstallPhase::Commit),
             );
     }
 }

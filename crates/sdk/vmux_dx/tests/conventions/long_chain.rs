@@ -9,45 +9,42 @@ use super::support::ast::{
     expr_attrs, foreign_item_attrs, impl_item_attrs, is_test_only_cfg, is_test_only_cfg_or_test,
     item_attrs, stmt_attrs, trait_item_attrs,
 };
-use super::support::ratchet::{
-    assert_count_baseline_not_grown_vs_merge_base, evaluate_count_baseline_growth,
-    evaluate_count_ratchet, parse_sorted_counts, read_baseline_file,
-};
 use super::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/long_chain.baseline";
 const LONG_CHAIN_THRESHOLD: usize = 5;
 
 #[test]
-fn production_sources_do_not_add_or_retain_stale_long_chains() {
-    let baseline = parse_sorted_counts(
-        &read_baseline_file(BASELINE_REL_PATH),
-        false,
-        validate_crates_rs_path,
-    )
-    .expect("valid long_chain.baseline");
-    let current = collect_workspace_long_chains();
-    let violations = evaluate_count_ratchet(
-        &current,
-        &baseline,
-        "`.chain()` call(s) with >= 5 systems",
-        BASELINE_REL_PATH,
+fn production_sources_have_zero_long_chains() {
+    let baseline_path = workspace_index().root().join(BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; long `.chain()` tuples of >= {LONG_CHAIN_THRESHOLD} systems are permanently locked at 0 (VMX-1047)",
+        baseline_path.display()
     );
+    let current = collect_workspace_long_chains();
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, count)| {
+            format!(
+                "{rel}: found {count} `.chain()` call(s) with >= {LONG_CHAIN_THRESHOLD} systems"
+            )
+        })
+        .collect();
 
     assert!(
         violations.is_empty(),
-        "production sources must not add new `.chain()` calls on tuples of >= {LONG_CHAIN_THRESHOLD} systems or retain stale entries in {BASELINE_REL_PATH}; split long system chains into a chained phase `SystemSet` enum (`configure_sets(..., (Phase::A, Phase::B, ...).chain())`) and register small focused system groups per phase:\n{}",
+        "production sources are permanently locked at 0 `.chain()` calls on tuples of >= {LONG_CHAIN_THRESHOLD} systems (VMX-1047); split long system chains into a chained phase `SystemSet` enum (`configure_sets(..., (Phase::A, Phase::B, ...).chain())`) and register small focused system groups per phase:\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
-fn long_chain_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_count_baseline_not_grown_vs_merge_base(
-        BASELINE_REL_PATH,
-        false,
-        true,
-        validate_crates_rs_path,
+fn long_chain_baseline_is_permanently_retired() {
+    let baseline_path = workspace_index().root().join(BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "long_chain debt is permanently retired; do not restore {BASELINE_REL_PATH}"
     );
 }
 
@@ -100,48 +97,6 @@ fn long_chain_detector_flags_five_plus_tuples_and_allows_four_tuples_configure_s
     )
     .expect("parse test-only file");
     assert_eq!(count_file_long_chains(&test_only_file), 0);
-}
-
-#[test]
-fn long_chain_ratchet_rejects_growth_and_stale_entries() {
-    let baseline = parse_sorted_counts(
-        "crates/product/vmux_demo/src/a.rs|2\ncrates/sdk/vmux_demo/src/b.rs|1\n",
-        false,
-        validate_crates_rs_path,
-    )
-    .expect("valid baseline");
-
-    let matching = baseline.clone();
-    assert!(evaluate_count_ratchet(&matching, &baseline, "site(s)", BASELINE_REL_PATH).is_empty());
-
-    let grown = BTreeMap::from([
-        ("crates/product/vmux_demo/src/a.rs".to_string(), 3),
-        ("crates/sdk/vmux_demo/src/b.rs".to_string(), 1),
-        ("crates/sdk/vmux_demo/src/c.rs".to_string(), 1),
-    ]);
-    assert_eq!(
-        evaluate_count_ratchet(&grown, &baseline, "site(s)", BASELINE_REL_PATH).len(),
-        2
-    );
-    assert_eq!(
-        evaluate_count_baseline_growth(&grown, &baseline, true).len(),
-        2
-    );
-
-    let shrunk = BTreeMap::from([("crates/product/vmux_demo/src/a.rs".to_string(), 1)]);
-    let stale = evaluate_count_ratchet(&shrunk, &baseline, "site(s)", BASELINE_REL_PATH);
-    assert_eq!(stale.len(), 2);
-    assert!(stale.iter().all(|msg| msg.contains("stale")));
-    assert!(evaluate_count_baseline_growth(&shrunk, &baseline, true).is_empty());
-}
-
-fn validate_crates_rs_path(path: &str) -> Result<(), String> {
-    if !path.starts_with("crates/") || !path.ends_with(".rs") {
-        return Err(format!(
-            "invalid baseline path `{path}` (expected `crates/.../*.rs`)"
-        ));
-    }
-    Ok(())
 }
 
 fn collect_workspace_long_chains() -> BTreeMap<String, usize> {

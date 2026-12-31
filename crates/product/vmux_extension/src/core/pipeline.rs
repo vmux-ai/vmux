@@ -21,11 +21,23 @@ use super::{
     Save, Toggle, Uninstall, Writing,
 };
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum AcceptPhase {
+    Intake,
+    Release,
+}
+
 pub(super) struct PipelinePlugin;
 
 impl Plugin for PipelinePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            ExtensionSchedule,
+            (AcceptPhase::Intake, AcceptPhase::Release)
+                .chain()
+                .in_set(ExtensionSet::Accept),
+        )
+        .add_systems(
             ExtensionSchedule,
             (
                 repair.run_if(
@@ -34,11 +46,18 @@ impl Plugin for PipelinePlugin {
                 ),
                 queue.run_if(any_with_component::<Pending>),
                 accept.run_if(any_with_component::<Pending>),
+            )
+                .chain()
+                .in_set(AcceptPhase::Intake),
+        )
+        .add_systems(
+            ExtensionSchedule,
+            (
                 settle.run_if(any_with_component::<PendingInstall>),
                 release.run_if(any_with_component::<ReleasedInstall>),
             )
                 .chain()
-                .in_set(ExtensionSet::Accept),
+                .in_set(AcceptPhase::Release),
         )
         .add_observer(admit)
         .add_observer(write_autosave)

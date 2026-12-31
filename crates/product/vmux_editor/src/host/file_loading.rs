@@ -37,12 +37,25 @@ use crate::encoding::DecodedText;
 use crate::keymap::vim::VimKeymap;
 use crate::rope::LineCount;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum LoadApplyPhase {
+    Inspect,
+    Commit,
+}
+
 pub(super) struct FileLoadingPlugin;
 
 impl Plugin for FileLoadingPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((vmux_ecs::WinitWakePlugin, FileJobsPlugin))
             .add_message::<Failed>()
+            .configure_sets(
+                Update,
+                (LoadApplyPhase::Inspect, LoadApplyPhase::Commit)
+                    .chain()
+                    .in_set(JobSet::Apply)
+                    .in_set(EditorFileLoadedSet),
+            )
             .add_systems(
                 Update,
                 (cancel, accept)
@@ -52,10 +65,15 @@ impl Plugin for FileLoadingPlugin {
             )
             .add_systems(
                 Update,
-                (inspected, classify, prepare, listed, read, loaded, failed)
+                (inspected, classify, prepare)
                     .chain()
-                    .in_set(JobSet::Apply)
-                    .in_set(EditorFileLoadedSet),
+                    .in_set(LoadApplyPhase::Inspect),
+            )
+            .add_systems(
+                Update,
+                (listed, read, loaded, failed)
+                    .chain()
+                    .in_set(LoadApplyPhase::Commit),
             )
             .add_systems(PostUpdate, cancel.before(JobSet::Cleanup));
     }

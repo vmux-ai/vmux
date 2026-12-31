@@ -17,21 +17,33 @@ use crate::ci::runtime::io::fs::{
 };
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum HydratePhase {
+    Apply,
+    Complete,
+}
+
 pub(super) struct HydratePlugin;
 
 impl bevy_app::Plugin for HydratePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                restore_start,
-                restore_capture,
-                restore_apply,
-                restore_record,
-                restore_finish,
-            )
+            (HydratePhase::Apply, HydratePhase::Complete)
                 .chain()
                 .in_set(SourceStep::Restore),
+        )
+        .add_systems(
+            Update,
+            (restore_start, restore_capture, restore_apply)
+                .chain()
+                .in_set(HydratePhase::Apply),
+        )
+        .add_systems(
+            Update,
+            (restore_record, restore_finish)
+                .chain()
+                .in_set(HydratePhase::Complete),
         );
     }
 }

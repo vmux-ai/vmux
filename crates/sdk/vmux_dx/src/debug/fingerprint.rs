@@ -32,21 +32,33 @@ use std::path::PathBuf;
 use vmux_ecs::JobWake;
 use vmux_ecs::Order;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum FingerprintPhase {
+    Hash,
+    Cache,
+}
+
 pub(super) struct FingerprintPlugin;
 
 impl bevy_app::Plugin for FingerprintPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                read_signature_inputs,
-                hash_inputs,
-                inspect_cache,
-                write_stamp,
-                signature_cache,
-            )
+            (FingerprintPhase::Hash, FingerprintPhase::Cache)
                 .chain()
                 .in_set(DecideStep::Fingerprint),
+        )
+        .add_systems(
+            Update,
+            (read_signature_inputs, hash_inputs)
+                .chain()
+                .in_set(FingerprintPhase::Hash),
+        )
+        .add_systems(
+            Update,
+            (inspect_cache, write_stamp, signature_cache)
+                .chain()
+                .in_set(FingerprintPhase::Cache),
         );
     }
 }

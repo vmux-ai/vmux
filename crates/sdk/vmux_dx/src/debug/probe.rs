@@ -23,21 +23,33 @@ use std::ffi::OsStr;
 use std::ffi::OsString;
 use vmux_ecs::JobWake;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum ProbePhase {
+    Frontend,
+    Desktop,
+}
+
 pub(super) struct ProbePlugin;
 
 impl bevy_app::Plugin for ProbePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                prepare_frontend,
-                serve,
-                run_start_binary,
-                run_start,
-                inspect_local,
-            )
+            (ProbePhase::Frontend, ProbePhase::Desktop)
                 .chain()
                 .in_set(DecideStep::Probe),
+        )
+        .add_systems(
+            Update,
+            (prepare_frontend, serve)
+                .chain()
+                .in_set(ProbePhase::Frontend),
+        )
+        .add_systems(
+            Update,
+            (run_start_binary, run_start, inspect_local)
+                .chain()
+                .in_set(ProbePhase::Desktop),
         );
     }
 }

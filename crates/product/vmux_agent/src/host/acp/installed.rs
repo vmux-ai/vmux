@@ -30,6 +30,7 @@ impl Plugin for InstalledPlugin {
             .configure_sets(
                 Update,
                 (
+                    InstalledPhase::Invalidate,
                     InstalledPhase::Scan,
                     InstalledPhase::Resolve,
                     InstalledPhase::Finalize,
@@ -41,15 +42,20 @@ impl Plugin for InstalledPlugin {
             )
             .add_systems(
                 Update,
-                (invalidate_packages, invalidate_stale, queue, lease, receipt)
+                (invalidate_packages, invalidate_stale)
                     .chain()
-                    .in_set(InstalledPhase::Scan),
+                    .in_set(InstalledPhase::Invalidate),
+            )
+            .add_systems(
+                Update,
+                (queue, lease, receipt).chain().in_set(InstalledPhase::Scan),
             );
     }
 }
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum InstalledPhase {
+    Invalidate,
     Scan,
     Resolve,
     Finalize,

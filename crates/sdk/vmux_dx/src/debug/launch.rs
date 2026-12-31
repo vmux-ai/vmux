@@ -23,23 +23,38 @@ use std::ffi::OsString;
 use std::path::Path;
 use vmux_ecs::JobWake;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum LaunchPhase {
+    Select,
+    Execute,
+}
+
 pub(super) struct LaunchPlugin;
 
 impl bevy_app::Plugin for LaunchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (LaunchPhase::Select, LaunchPhase::Execute)
+                .chain()
+                .in_set(DecideStage::Execute),
+        )
+        .add_systems(
             Update,
             (
                 run_select,
                 resolve_missing,
                 inspect_missing_branch,
                 report_missing,
-                run_verify,
-                run_execute,
-                finish_run,
             )
                 .chain()
-                .in_set(DecideStage::Execute),
+                .in_set(LaunchPhase::Select),
+        )
+        .add_systems(
+            Update,
+            (run_verify, run_execute, finish_run)
+                .chain()
+                .in_set(LaunchPhase::Execute),
         );
     }
 }

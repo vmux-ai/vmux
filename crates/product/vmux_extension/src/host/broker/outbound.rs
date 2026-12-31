@@ -15,12 +15,25 @@ use super::{
     MAX_PENDING_EVENTS, MODEL_CHANGED_EVENT, PendingBridgeEvent, ResendPendingEvents,
 };
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum OutboundPhase {
+    Forward,
+    Wake,
+}
+
 pub(super) struct OutboundPlugin;
 
 impl Plugin for OutboundPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
             .add_observer(queue_bridge_event)
+            .configure_sets(
+                PostUpdate,
+                (OutboundPhase::Forward, OutboundPhase::Wake)
+                    .chain()
+                    .in_set(PresentSet::Present)
+                    .after(ExtensionProjectionSet),
+            )
             .add_systems(
                 PostUpdate,
                 (
@@ -31,11 +44,15 @@ impl Plugin for OutboundPlugin {
                             .or_else(on_message::<VirtualWindowModelEvent>),
                     ),
                     ApplyDeferred,
-                    fire_conformance_wake_timer.run_if(any_with_component::<ConformanceWake>),
                 )
                     .chain()
-                    .in_set(PresentSet::Present)
-                    .after(ExtensionProjectionSet),
+                    .in_set(OutboundPhase::Forward),
+            )
+            .add_systems(
+                PostUpdate,
+                fire_conformance_wake_timer
+                    .run_if(any_with_component::<ConformanceWake>)
+                    .in_set(OutboundPhase::Wake),
             );
     }
 }

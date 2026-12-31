@@ -19,15 +19,33 @@ use crate::project_config::DxProjectConfig;
 use crate::repository::CheckoutToolsRoot;
 use crate::storage::Storage;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum SetupPhase {
+    Configure,
+    Acquire,
+}
+
 pub(super) struct SetupPlugin;
 
 impl bevy_app::Plugin for SetupPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (read, configure, prepare, guard, capacity, acquire, adopt)
+            (SetupPhase::Configure, SetupPhase::Acquire)
                 .chain()
                 .in_set(Step::Setup),
+        )
+        .add_systems(
+            Update,
+            (read, configure, prepare, guard)
+                .chain()
+                .in_set(SetupPhase::Configure),
+        )
+        .add_systems(
+            Update,
+            (capacity, acquire, adopt)
+                .chain()
+                .in_set(SetupPhase::Acquire),
         );
     }
 }

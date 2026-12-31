@@ -22,16 +22,37 @@ use super::{
     MAX_MESSAGES_PER_UPDATE, MAX_SEEN_REQUESTS, PendingBridgeEvent, SeenBridgeCall,
 };
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum IngressPhase {
+    Revoke,
+    Drain,
+    Accept,
+}
+
 pub(super) struct IngressPlugin;
 
 impl Plugin for IngressPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(record_and_dispatch).add_systems(
-            Update,
-            (revoke, ApplyDeferred, drain, ApplyDeferred, accept)
-                .chain()
-                .in_set(ExtensionApiSet::Ingress),
-        );
+        app.add_observer(record_and_dispatch)
+            .configure_sets(
+                Update,
+                (
+                    IngressPhase::Revoke,
+                    IngressPhase::Drain,
+                    IngressPhase::Accept,
+                )
+                    .chain()
+                    .in_set(ExtensionApiSet::Ingress),
+            )
+            .add_systems(
+                Update,
+                (revoke, ApplyDeferred).chain().in_set(IngressPhase::Revoke),
+            )
+            .add_systems(
+                Update,
+                (drain, ApplyDeferred).chain().in_set(IngressPhase::Drain),
+            )
+            .add_systems(Update, accept.in_set(IngressPhase::Accept));
     }
 }
 

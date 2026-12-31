@@ -16,23 +16,38 @@ use crate::ci::runtime::io::fs::{
     Bytes, Location, Print, ProbeRead, ProbedBytes, Publish, ReadFile, RemoveLink, Written,
 };
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum StorePhase {
+    Reuse,
+    Publish,
+}
+
 pub(super) struct StorePlugin;
 
 impl bevy_app::Plugin for StorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (StorePhase::Reuse, StorePhase::Publish)
+                .chain()
+                .in_set(ArtifactStep::Store),
+        )
+        .add_systems(
+            Update,
+            (reuse_start, reuse_validate, reuse_finish)
+                .chain()
+                .in_set(StorePhase::Reuse),
+        )
+        .add_systems(
             Update,
             (
-                reuse_start,
-                reuse_validate,
-                reuse_finish,
                 cache_publish_start,
                 cache_publish_repair,
                 cache_publish_write,
                 cache_publish_finish,
             )
                 .chain()
-                .in_set(ArtifactStep::Store),
+                .in_set(StorePhase::Publish),
         );
     }
 }
