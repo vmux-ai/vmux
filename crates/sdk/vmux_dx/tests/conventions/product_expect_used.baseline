@@ -1,9 +1,0 @@
-crates/product/vmux_agent/src/approval/receipts.rs|1
-crates/product/vmux_editor/src/bin/vmux_mock_lsp.rs|3
-crates/product/vmux_editor/src/host/editor.rs|1
-crates/product/vmux_extension/src/core/pipeline.rs|1
-crates/product/vmux_extension/src/core/resolve.rs|1
-crates/product/vmux_extension/src/host/bridge_page.rs|1
-crates/product/vmux_extension/src/host/broker/outbound.rs|2
-crates/product/vmux_extension/src/host/windows/update.rs|1
-crates/product/vmux_service/src/host/control.rs|3

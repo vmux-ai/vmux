@@ -125,7 +125,7 @@ impl From<(&mut MockLsp, Value, &mut io::Stdout)> for MockLspStep {
     }
 }
 
-fn main() {
+fn main() -> io::Result<()> {
     let stdin = io::stdin();
     let mut reader = BufReader::new(stdin.lock());
     let mut stdout = io::stdout();
@@ -135,8 +135,7 @@ fn main() {
             OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open("lsp-wire.jsonl")
-                .expect("open LSP wire recording"),
+                .open("lsp-wire.jsonl")?,
         )
     } else {
         None
@@ -149,13 +148,14 @@ fn main() {
     while let Ok(Some(frame)) = Frame::read(&mut reader) {
         let msg = Value::from(frame);
         if let Some(record) = &mut record {
-            let mut line = serde_json::to_vec(&msg).expect("encode LSP recording line");
+            let mut line = serde_json::to_vec(&msg).map_err(io::Error::other)?;
             line.push(b'\n');
-            record.write_all(&line).expect("record LSP message");
+            record.write_all(&line)?;
         }
         if !MockLspStep::from((&mut server, msg, &mut stdout)).0 {
             break;
         }
         let _ = stdout.flush();
     }
+    Ok(())
 }

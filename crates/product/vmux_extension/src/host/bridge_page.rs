@@ -158,38 +158,56 @@ fn spawn_bridge_pages(
             if !desired.remove(&(runtime.extension_id.clone(), role)) {
                 continue;
             }
-            let mut entity = commands.spawn((
-                ExtensionBridgeWebview {
-                    extension_id: runtime.extension_id.clone(),
-                    role,
-                },
-                InfrastructureWebview,
-                WebviewSize(Vec2::ONE),
-                WebviewMaxFrameRate(1),
-                Visibility::Hidden,
-            ));
             match role {
                 ExtensionBridgeRole::Transport => {
-                    entity.insert((
+                    let script = match String::try_from(&BridgeConfig {
+                        endpoint: endpoint.to_string(),
+                        extension: identity.extension_id.clone(),
+                        profile: identity.profile_id.clone(),
+                        token: identity.token.clone(),
+                        conformance,
+                    }) {
+                        Ok(script) => script,
+                        Err(error) => {
+                            bevy_log::error!(
+                                %error,
+                                extension_id = %runtime.extension_id,
+                                "failed to render extension bridge preload script"
+                            );
+                            continue;
+                        }
+                    };
+                    commands.spawn((
+                        ExtensionBridgeWebview {
+                            extension_id: runtime.extension_id.clone(),
+                            role,
+                        },
+                        InfrastructureWebview,
+                        WebviewSize(Vec2::ONE),
+                        WebviewMaxFrameRate(1),
+                        Visibility::Hidden,
                         WebviewSource::from(format!(
                             "chrome-extension://{}/vmux_bridge.html",
                             runtime.extension_id
                         )),
-                        PrivatePreloadScripts::from([String::try_from(&BridgeConfig {
-                            endpoint: endpoint.to_string(),
-                            extension: identity.extension_id.clone(),
-                            profile: identity.profile_id.clone(),
-                            token: identity.token.clone(),
-                            conformance,
-                        })
-                        .expect("valid embedded extension bridge template")]),
+                        PrivatePreloadScripts::from([script]),
                     ));
                 }
                 ExtensionBridgeRole::ConformanceEcho => {
-                    entity.insert(WebviewSource::from(format!(
-                        "chrome-extension://{}/echo.html",
-                        runtime.extension_id
-                    )));
+                    commands.spawn((
+                        ExtensionBridgeWebview {
+                            extension_id: runtime.extension_id.clone(),
+                            role,
+                        },
+                        InfrastructureWebview,
+                        WebviewSize(Vec2::ONE),
+                        WebviewMaxFrameRate(1),
+                        Visibility::Hidden,
+                        WebviewSource::from(format!(
+                            "chrome-extension://{}/echo.html",
+                            runtime.extension_id
+                        )),
+                    ));
                 }
             }
         }

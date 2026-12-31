@@ -107,7 +107,7 @@ impl From<(Ticket, String, &'static str)> for PendingBundle {
     fn from((ticket, profile, kind): (Ticket, String, &'static str)) -> Self {
         let owner = ticket.owner;
         Self {
-            operation: OperationBundle::try_new(kind).unwrap(),
+            operation: OperationBundle::named(kind),
             target: OperationTarget::new(owner),
             parts: PendingParts::from((ticket, profile)),
         }
@@ -271,7 +271,7 @@ impl From<(Ticket, String, ExtEntry)> for InstallBundle {
     fn from((ticket, profile, entry): (Ticket, String, ExtEntry)) -> Self {
         let owner = ticket.owner;
         Self {
-            operation: OperationBundle::try_new("extension.install").unwrap(),
+            operation: OperationBundle::named("extension.install"),
             target: OperationTarget::new(owner),
             prepared: PreparedInstallBundle::from((ticket, profile, entry)),
         }

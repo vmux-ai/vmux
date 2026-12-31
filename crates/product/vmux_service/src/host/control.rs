@@ -244,22 +244,21 @@ fn receive(
     for (source, mut inbox) in &mut sources {
         while let Ok(input) = inbox.hello.try_recv() {
             commands.spawn((
-                OperationBundle::try_new("control.hello").expect("Control hello kind"),
+                OperationBundle::named("control.hello"),
                 ChildOf(source),
                 input,
             ));
         }
         while let Ok(input) = inbox.offer.try_recv() {
             commands.spawn((
-                OperationBundle::try_new("control.credential.offer").expect("Control offer kind"),
+                OperationBundle::named("control.credential.offer"),
                 ChildOf(source),
                 input,
             ));
         }
         while let Ok(input) = inbox.withdraw.try_recv() {
             commands.spawn((
-                OperationBundle::try_new("control.credential.withdraw")
-                    .expect("Control withdraw kind"),
+                OperationBundle::named("control.credential.withdraw"),
                 ChildOf(source),
                 input,
             ));

@@ -51,7 +51,7 @@ fn load(
             file.loaded = false;
             file.read_failed = true;
             let op_error = OperationError::new(error)
-                .unwrap_or_else(|_| OperationError::new("approval read failed").unwrap());
+                .unwrap_or_else(|_| OperationError("approval read failed".to_string()));
             commands
                 .entity(receipt.operation)
                 .insert((OperationState::Failed, op_error.clone()));
@@ -163,7 +163,7 @@ fn scope(
             .remove::<PendingScope>()
             .insert((
                 OperationState::Failed,
-                OperationError::new("approval scope is unavailable").unwrap(),
+                OperationError("approval scope is unavailable".to_string()),
             ));
         return;
     }
@@ -272,11 +272,12 @@ fn apply(
         let Ok(mut revision) = revisions.get_mut(grant.file) else {
             return;
         };
-        revision.0 = revision
-            .0
-            .checked_add(1)
-            .expect("approval revision exhausted");
-        revision.0
+        let Some(next) = revision.0.checked_add(1) else {
+            tracing::error!("approval revision exhausted");
+            return;
+        };
+        revision.0 = next;
+        next
     } else {
         0
     };
@@ -357,7 +358,7 @@ fn saved(
                 file.write_failed = true;
             }
             let op_error = OperationError::new(error)
-                .unwrap_or_else(|_| OperationError::new("approval write failed").unwrap());
+                .unwrap_or_else(|_| OperationError("approval write failed".to_string()));
             commands
                 .entity(receipt.operation)
                 .insert((OperationState::Failed, op_error.clone()));

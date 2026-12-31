@@ -368,14 +368,21 @@ struct RecordCommit {
 
 fn record_commit(event: On<RecordCommit>, mut commands: Commands) {
     let request = &event.request;
-    let record = RecordBundle::try_new(
+    let Ok(record) = RecordBundle::try_new(
         event.entity,
         Uuid(request.operation.clone()),
         event.current,
         event.next,
         CreatedAt(UnixMillis::now().0),
-    )
-    .unwrap();
+    ) else {
+        tracing::error!(
+            operation = %request.operation,
+            current = event.current.0,
+            next = event.next.0,
+            "non-advancing revision while recording session commit"
+        );
+        return;
+    };
     commands.spawn((record, request.mutation.clone()));
     if event.created {
         commands.trigger(Created {

@@ -209,9 +209,7 @@ fn write_autosave(
     }
     let operation = commands
         .spawn((
-            OperationBundle::try_new("extension.save")
-                .unwrap()
-                .running(),
+            OperationBundle::named("extension.save").running(),
             OperationTarget::new(owner),
             OperationTargetRevision(request.revision),
         ))
@@ -240,11 +238,16 @@ fn queue(
     mut commands: Commands,
 ) {
     for entity in &requests {
-        clock.order = clock
-            .order
-            .checked_add(1)
-            .expect("extension order exhausted");
-        commands.entity(entity).insert(Queued(clock.order));
+        let Some(order) = clock.order.checked_add(1) else {
+            commands.trigger(OperationCompleted {
+                entity,
+                result: Err("extension order exhausted".into()),
+            });
+            commands.entity(entity).remove::<Pending>();
+            continue;
+        };
+        clock.order = order;
+        commands.entity(entity).insert(Queued(order));
     }
 }
 
@@ -359,21 +362,23 @@ fn admit(
         commands.entity(operation).remove::<(Pending, Queued)>();
         return;
     }
+    if state.phase != vmux_store::Phase::Ready || state.saving.is_some() {
+        commands.trigger(OperationCompleted {
+            entity: operation,
+            result: Err("extension store is busy".into()),
+        });
+        commands.entity(operation).remove::<(Pending, Queued)>();
+        return;
+    }
     let before = state.clone();
     let revision = state
         .loaded
         .unwrap_or_default()
         .max(state.dirty.unwrap_or_default())
-        .max(state.saving.unwrap_or_default());
-    state.dirty = Some(revision.saturating_add(1));
-    let revision = if state.phase == vmux_store::Phase::Ready && state.saving.is_none() {
-        let revision = state.dirty.take();
-        state.saving = revision;
-        revision
-    } else {
-        None
-    }
-    .unwrap();
+        .max(state.saving.unwrap_or_default())
+        .saturating_add(1);
+    state.dirty = None;
+    state.saving = Some(revision);
     commands
         .entity(operation)
         .insert((OperationState::Running, OperationTargetRevision(revision)));

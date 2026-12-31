@@ -298,15 +298,17 @@ fn queue(
             Runtime::Node => Some("node"),
             Runtime::Uv => Some("uv"),
         };
-        if let Some(runtime) = runtime {
-            let path = PackageDir::from((&store, &PackageName::try_from(runtime).unwrap())).0;
+        if let Some(runtime) = runtime
+            && let Ok(runtime_name) = PackageName::try_from(runtime)
+        {
+            let path = PackageDir::from((&store, &runtime_name)).0;
             if !scopes.contains(&path) {
                 scopes.push(path);
             }
         }
         commands.spawn((
             Name::new(format!("Observe installed ACP {}", agent.id)),
-            OperationBundle::try_new("acp.installed").unwrap(),
+            OperationBundle::named("acp.installed"),
             OperationRetained,
             OperationTarget::new(entity),
             Selected(agent.clone()),

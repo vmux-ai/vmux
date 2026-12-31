@@ -74,10 +74,22 @@ fn reset(
                 commands.entity(entity).despawn();
             }
         }
-        clock.generation = clock
-            .generation
-            .checked_add(1)
-            .expect("extension generation exhausted");
+        let Some(generation) = clock.generation.checked_add(1) else {
+            let mut state = State {
+                phase: vmux_store::Phase::Failed,
+                error: Some("extension generation exhausted".into()),
+                ..Default::default()
+            };
+            if writing.is_some() || repair_required || repair_suspended {
+                state.dirty = Some(1);
+            }
+            commands
+                .entity(owner)
+                .remove::<(Loaded, CatalogSnapshot, Writing, Seed)>()
+                .insert(state);
+            continue;
+        };
+        clock.generation = generation;
         let ticket = Ticket {
             owner,
             directory: root.0.clone(),
