@@ -1,23 +1,24 @@
+use std::time::Instant;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use std::time::Instant;
 use vmux_api::command_bar::{
     CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent, CommandBarUiState,
     DeactivateRequest,
 };
-use vmux_cef::prelude::*;
-use vmux_contract::launcher::{RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::time::Clock;
-use vmux_flex::{Display, Node, Visibility};
+use vmux_layout::{CloseOverlay, OverlayOpen, OverlayPreviousFocus, ResizeOverlay};
+use vmux_manifest::command::{
+    CommandBar, CommandBarDismiss, CommandBarEmitReady, CommandBarFocusRequested,
+    CommandBarNativeSize, CommandBarSet, CommandBarWindowed, PendingCommandBarReveal,
+    RendersLauncherPanel, RestoreKeyboardToStack,
+};
 
 use super::{
-    CommandBarNativeSize, CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady,
-    CommandBarRecreating, CommandBarRenderedOpen, ControllerSet, OPEN_RETRY_INTERVAL,
-    PendingCommandBarReveal,
+    CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady, CommandBarRecreating,
+    CommandBarRenderedOpen, OPEN_RETRY_INTERVAL,
 };
-use crate::CommandBar;
-use crate::host::command_bar::CommandBarDismiss;
 use crate::host::snapshot::CommandBarWorkspaceSnapshot;
 
 pub(super) struct SurfacePlugin;
@@ -29,7 +30,7 @@ impl Plugin for SurfacePlugin {
             .add_observer(ready)
             .add_observer(rendered)
             .add_observer(resize)
-            .add_systems(Update, retry.after(ControllerSet::Open));
+            .add_systems(Update, retry.after(CommandBarSet::Open));
     }
 }
 
@@ -49,15 +50,8 @@ fn close(
     trigger: On<CommandBarDismiss>,
     panels: Query<(), With<RendersLauncherPanel>>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
-    mut bars: Query<
-        (
-            Entity,
-            &mut Node,
-            &mut Visibility,
-            Has<WebviewNativeOverlay>,
-        ),
-        With<CommandBar>,
-    >,
+    bars: Query<Entity, With<CommandBar>>,
+    mut close_overlays: MessageWriter<CloseOverlay>,
     mut restore_keyboard: MessageWriter<RestoreKeyboardToStack>,
     mut commands: Commands,
 ) {
@@ -65,20 +59,15 @@ fn close(
     if panels.contains(webview) {
         commands.trigger(CommandBarPanelClose { layout: webview });
     }
-    if let Ok((modal_e, mut node, mut visibility, native_overlay)) = bars.single_mut() {
-        if native_overlay {
-            node.display = Display::Flex;
-            *visibility = Visibility::Visible;
-        } else {
-            node.display = Display::None;
-            *visibility = Visibility::Hidden;
-        }
+    if let Ok(modal_e) = bars.single() {
         commands
             .entity(modal_e)
             .remove::<KeyboardOwner>()
             .remove::<CommandBarRenderedOpen>()
             .remove::<PendingCommandBarReveal>()
-            .remove::<CommandBarRecreating>();
+            .remove::<CommandBarRecreating>()
+            .remove::<OverlayPreviousFocus>();
+        close_overlays.write(CloseOverlay { overlay: modal_e });
     }
     if trigger.event().restore_keyboard
         && let Some(stack) = workspace.stack
@@ -109,19 +98,9 @@ fn ready(
         .remove::<CommandBarRecreating>();
 }
 
-fn rendered(
-    trigger: On<vmux_ecs::UiEvent<CommandBarRenderedEvent>>,
-    browsers: Option<NonSend<Browsers>>,
-    mut commands: Commands,
-) {
+fn rendered(trigger: On<vmux_ecs::UiEvent<CommandBarRenderedEvent>>, mut commands: Commands) {
     let webview = trigger.event().page;
-    if let Some(browsers) = browsers.as_deref() {
-        browsers.set_windowed_focus(&webview, true);
-        browsers.execute_js(
-            &webview,
-            "const input = document.getElementById('command-bar-input'); if (input) { input.focus({ preventScroll: true }); }",
-        );
-    }
+    commands.trigger(CommandBarFocusRequested { target: webview });
     commands.entity(webview).insert((
         CommandBarRenderedOpen(trigger.event().payload.open_id),
         CommandBarOpenedOnce,
@@ -130,20 +109,22 @@ fn rendered(
 
 fn resize(
     trigger: On<vmux_ecs::UiEvent<CommandBarSizeEvent>>,
-    browsers: Option<NonSend<Browsers>>,
     state: Query<(
-        &Visibility,
+        &OverlayOpen,
         Option<&PendingCommandBarReveal>,
         Option<&CommandBarNativeSize>,
-        Has<WebviewWindowed>,
+        Has<CommandBarWindowed>,
     )>,
+    mut resize_overlays: MessageWriter<ResizeOverlay>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    let Ok((visibility, pending_reveal, current_size, native_windowed)) = state.get(webview) else {
+    let Ok((overlay_open, pending_reveal, current_size, native_windowed)) = state.get(webview)
+    else {
         return;
     };
-    if *visibility == Visibility::Hidden
+    let visible = overlay_open.0 && pending_reveal.is_none();
+    if !visible
         && !pending_reveal
             .is_some_and(|pending| pending.open_id.is_open() && pending.payload.is_some())
     {
@@ -155,40 +136,44 @@ fn resize(
             .filter(|pending| pending.open_id.is_open())
             .map(|pending| pending.open_id)
     {
-        if let Some(browsers) = browsers.as_deref() {
-            browsers.set_windowed_focus(&webview, true);
-            browsers.execute_js(
-                &webview,
-                "const input = document.getElementById('command-bar-input'); if (input) { input.focus({ preventScroll: true }); }",
-            );
-        }
+        commands.trigger(CommandBarFocusRequested { target: webview });
         commands
             .entity(webview)
             .insert((CommandBarRenderedOpen(open_id), CommandBarOpenedOnce));
     }
+    let width = payload.width.max(1) as f32;
+    let height = payload.height.max(1) as f32;
+    let shell_left = payload.shell_left as f32;
+    let shell_top = payload.shell_top as f32;
+    let shell_width = payload.shell_width.max(1) as f32;
+    let shell_height = payload.shell_height.max(1) as f32;
     if current_size.is_some_and(|size| {
-        size.width == payload.width.max(1) as f32
-            && size.height == payload.height.max(1) as f32
-            && size.shell_left == payload.shell_left as f32
-            && size.shell_top == payload.shell_top as f32
-            && size.shell_width == payload.shell_width.max(1) as f32
-            && size.shell_height == payload.shell_height.max(1) as f32
+        size.width == width
+            && size.height == height
+            && size.shell_left == shell_left
+            && size.shell_top == shell_top
+            && size.shell_width == shell_width
+            && size.shell_height == shell_height
     }) {
         return;
     }
     commands.entity(webview).insert(CommandBarNativeSize {
-        width: payload.width.max(1) as f32,
-        height: payload.height.max(1) as f32,
-        shell_left: payload.shell_left as f32,
-        shell_top: payload.shell_top as f32,
-        shell_width: payload.shell_width.max(1) as f32,
-        shell_height: payload.shell_height.max(1) as f32,
+        width,
+        height,
+        shell_left,
+        shell_top,
+        shell_width,
+        shell_height,
+    });
+    resize_overlays.write(ResizeOverlay {
+        overlay: webview,
+        width,
+        height,
     });
 }
 
 fn retry(
     mut commands: Commands,
-    browsers: Option<NonSend<Browsers>>,
     clock: Option<Res<Clock>>,
     mut query: Populated<
         (
@@ -196,6 +181,7 @@ fn retry(
             &mut PendingCommandBarReveal,
             Option<&CommandBarRenderedOpen>,
             Has<CommandBarRecreating>,
+            Has<CommandBarEmitReady>,
         ),
         With<CommandBar>,
     >,
@@ -203,7 +189,7 @@ fn retry(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    for (entity, mut pending, rendered, recreating) in &mut query {
+    for (entity, mut pending, rendered, recreating, emit_ready) in &mut query {
         if recreating {
             continue;
         }
@@ -215,10 +201,7 @@ fn retry(
             pending.last_retry = None;
             continue;
         }
-        if !browsers
-            .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity))
-        {
+        if !emit_ready {
             continue;
         }
         if pending

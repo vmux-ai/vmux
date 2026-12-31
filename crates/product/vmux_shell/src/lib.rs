@@ -1,15 +1,16 @@
 #[cfg(feature = "host")]
 pub use host::{
-    Browser, BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
-    CloseRequiresConfirmation, CloseStackReason, CloseStackRequest, ContributedCommandChosen,
-    ErrorPage, Header, HostedPageBundle, LauncherDismissRequest, LayoutCef, LayoutCefBundle,
-    LayoutCefPlugin, LayoutCefStateSet, LayoutRestoreCommitted, LayoutRestoreRequest,
-    LayoutRuntimePlugin, LayoutStoreSet, LayoutUiStateUpdates, Loading, NavigationState, Open,
-    OpenBesideRequest, OpenInNewStackRequest, PendingWebviewReveal, ReloadRevision,
-    TabLayoutSpawnContent, TabLayoutSpawnRequest, TerminalLayoutSpawnRequest, active, active_pane,
-    apply, archive, cef, hosted_page, overlay, page_context, page_slot, pane, placement, plugin,
-    presentation, profile, projection, side_sheet, snapshot, space, stack, state_source, tab,
-    target, toggle, tool, warm_page, window, workspace_snapshot_publish, worktree, zen_peek,
+    AgentInvokeCommand, Browser, BrowserGoBackRequest, BrowserGoForwardRequest,
+    BrowserNavigateRequest, CloseRequiresConfirmation, CloseStackReason, CloseStackRequest,
+    CommandToolPlugin, ContributedCommandChosen, ErrorPage, Header, HostedPageBundle,
+    LauncherDismissRequest, LayoutCef, LayoutCefBundle, LayoutCefPlugin, LayoutCefStateSet,
+    LayoutRestoreCommitted, LayoutRestoreRequest, LayoutRuntimePlugin, LayoutStoreSet,
+    LayoutUiStateUpdates, Loading, NavigationState, Open, OpenBesideRequest, OpenInNewStackRequest,
+    PendingWebviewReveal, ReloadRevision, TabLayoutSpawnContent, TabLayoutSpawnRequest,
+    TerminalLayoutSpawnRequest, active, active_pane, apply, archive, cef, command_tool,
+    hosted_page, overlay, page_context, page_slot, pane, placement, plugin, presentation, profile,
+    projection, side_sheet, snapshot, space, stack, state_source, tab, target, toggle, tool,
+    warm_page, window, workspace_snapshot_publish, worktree, zen_peek,
 };
 #[cfg(feature = "host")]
 pub use vmux_contract::LayoutStartupSet;

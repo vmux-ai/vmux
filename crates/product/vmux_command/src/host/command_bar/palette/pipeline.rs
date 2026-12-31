@@ -13,10 +13,10 @@ use vmux_api::command_bar::{
     CommandPaletteProjection, CommandPaletteUiState, OpenId,
 };
 use vmux_api::open_target::OpenTarget;
-use vmux_contract::launcher::{CommandBarContribution, CommandBarQueryChanged};
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::time::Clock;
-use vmux_ui::i18n::translate;
+use vmux_i18n::translate;
+use vmux_manifest::{CommandBarContribution, CommandBarQueryChanged};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct PaletteProjection;

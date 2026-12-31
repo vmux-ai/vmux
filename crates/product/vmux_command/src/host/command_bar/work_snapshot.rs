@@ -7,8 +7,8 @@ use bevy_ecs::prelude::{Added, Changed, Commands};
 use std::cmp::{Ordering, Reverse};
 use std::path::Path;
 use vmux_api::command_bar::{CommandBarRecentFile, CommandBarWorkDir, SearchEngine};
-use vmux_contract::{Url, VisitCount};
-use vmux_ecs::{LastActivatedAt, LastVisitedAt, PageMetadata, UnixMillis};
+use vmux_ecs::{LastActivatedAt, UnixMillis};
+use vmux_manifest::command::CommandBarVisitedUrl;
 use vmux_manifest::manifest::FeatureManifest;
 use vmux_path::DirectoryEntries;
 
@@ -111,8 +111,8 @@ fn directories(
 }
 
 fn recent(
-    changed: Query<(), Or<(Added<Url>, Changed<LastVisitedAt>)>>,
-    urls: Query<(&PageMetadata, &VisitCount, &LastVisitedAt), With<Url>>,
+    changed: Query<(), Or<(Added<CommandBarVisitedUrl>, Changed<CommandBarVisitedUrl>)>>,
+    urls: Query<&CommandBarVisitedUrl>,
     manifests: Query<Ref<FeatureManifest>>,
     state: Single<(&mut CommandBarWorkSnapshot, &mut RecentFilesState)>,
 ) {
@@ -126,20 +126,20 @@ fn recent(
     recent_state.initialized = true;
     let now = UnixMillis::now().0;
     let mut scored = Vec::new();
-    for (metadata, visit_count, last_visited_at) in &urls {
-        let Some(path) = vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path()) else {
+    for entry in &urls {
+        let Some(path) = vmux_path::FileUrl::parse(&entry.url).and_then(|url| url.path()) else {
             continue;
         };
         if path.is_dir() {
             continue;
         }
-        let age_hours = ((now - last_visited_at.0).max(0) as f32) / 3_600_000.0;
+        let age_hours = ((now - entry.last_visited_at).max(0) as f32) / 3_600_000.0;
         let decay = 1.0 / (1.0 + age_hours / 24.0);
         scored.push((
-            (visit_count.0 as f32) * decay,
+            (entry.visit_count as f32) * decay,
             CommandBarRecentFile {
-                url: metadata.url.clone(),
-                title: metadata.title.clone(),
+                url: entry.url.clone(),
+                title: entry.title.clone(),
             },
         ));
     }
@@ -169,15 +169,15 @@ fn recent(
     let mut engine_recency = Vec::new();
     for engine in catalog {
         let mut latest = i64::MIN;
-        for (metadata, _, visited) in &urls {
-            if let Ok(parsed) = url::Url::parse(&metadata.url)
+        for entry in &urls {
+            if let Ok(parsed) = url::Url::parse(&entry.url)
                 && let Some(host) = parsed.host_str()
                 && engine
                     .hosts
                     .iter()
                     .any(|candidate| candidate == host.trim_start_matches("www."))
             {
-                latest = latest.max(visited.0);
+                latest = latest.max(entry.last_visited_at);
             }
         }
         engine_recency.push((engine, latest));
@@ -198,7 +198,6 @@ fn recent(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::CreatedAt;
     use vmux_test::TempDir;
 
     #[test]
@@ -292,17 +291,12 @@ mod tests {
         app.world_mut().spawn(CommandBarWorkDirectory(
             root.path().to_string_lossy().into_owned(),
         ));
-        app.world_mut().spawn((
-            Url,
-            PageMetadata {
-                url: "file:///work/main.rs".into(),
-                title: "main.rs".into(),
-                ..Default::default()
-            },
-            VisitCount(1),
-            LastVisitedAt(1000),
-            CreatedAt(0),
-        ));
+        app.world_mut().spawn(CommandBarVisitedUrl {
+            url: "file:///work/main.rs".into(),
+            title: "main.rs".into(),
+            visit_count: 1,
+            last_visited_at: 1000,
+        });
         app.update();
 
         let old = app
@@ -338,27 +332,18 @@ mod tests {
     fn recent_files_only_file_urls_ranked() {
         let mut app = App::new();
         app.add_plugins(WorkSnapshotPlugin);
-        app.world_mut().spawn((
-            Url,
-            PageMetadata {
-                url: "https://example.com".into(),
-                ..Default::default()
-            },
-            VisitCount(9),
-            LastVisitedAt(1000),
-            CreatedAt(0),
-        ));
-        app.world_mut().spawn((
-            Url,
-            PageMetadata {
-                url: "file:///work/main.rs".into(),
-                title: "main.rs".into(),
-                ..Default::default()
-            },
-            VisitCount(1),
-            LastVisitedAt(1000),
-            CreatedAt(0),
-        ));
+        app.world_mut().spawn(CommandBarVisitedUrl {
+            url: "https://example.com".into(),
+            title: String::new(),
+            visit_count: 9,
+            last_visited_at: 1000,
+        });
+        app.world_mut().spawn(CommandBarVisitedUrl {
+            url: "file:///work/main.rs".into(),
+            title: "main.rs".into(),
+            visit_count: 1,
+            last_visited_at: 1000,
+        });
         app.update();
         let snap = app
             .world_mut()
@@ -390,16 +375,12 @@ mod tests {
             ("https://kagi.com/search?q=new", 3000),
             ("https://search.brave.com/search?q=middle", 2000),
         ] {
-            app.world_mut().spawn((
-                Url,
-                PageMetadata {
-                    url: url.into(),
-                    ..Default::default()
-                },
-                VisitCount(1),
-                LastVisitedAt(visited),
-                CreatedAt(0),
-            ));
+            app.world_mut().spawn(CommandBarVisitedUrl {
+                url: url.into(),
+                title: String::new(),
+                visit_count: 1,
+                last_visited_at: visited,
+            });
         }
         app.update();
 

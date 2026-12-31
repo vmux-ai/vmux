@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use vmux_api::command_bar::{
     CommandBarUiState, PathCompleteRequest, PathCompleteResponse, PathEntry,
 };
-use vmux_cef::prelude::Browsers;
 use vmux_ecs::{JobWake, TaskPoll, UiEvent, UiStateWrite};
+use vmux_manifest::command::CommandBarEmitReady;
 use vmux_path::DirectoryEntries;
 
 use super::{
@@ -45,13 +45,13 @@ fn request(
     workspace: Single<&CommandBarWorkspaceSnapshot>,
     projects: Single<&CommandBarProjectRoots>,
     work: Single<&CommandBarWorkSnapshot>,
-    If(browsers): If<NonSend<Browsers>>,
+    emit_ready: Query<(), With<CommandBarEmitReady>>,
     index: Single<&CompletionIndex>,
     roots: Query<(&CompletionRoot, Option<&RootWalkOutcome>, Has<RootWalkTask>)>,
     mut commands: Commands,
 ) {
     let asking = trigger.event().page;
-    if !browsers.can_emit_to(&asking) {
+    if !emit_ready.contains(asking) {
         return;
     }
     let query = &trigger.event().payload.query;
@@ -154,7 +154,6 @@ fn answer_index(
     workspace: Single<&CommandBarWorkspaceSnapshot>,
     projects: Single<&CommandBarProjectRoots>,
     work: Single<&CommandBarWorkSnapshot>,
-    browsers: Option<NonSend<Browsers>>,
     index: Single<&CompletionIndex>,
     existing_roots: Query<(
         Entity,
@@ -163,18 +162,19 @@ fn answer_index(
         Option<&RootWalkBuiltAt>,
         Has<RootWalkTask>,
     )>,
-    mut pending: Populated<(Entity, &mut PendingProjectCompletion)>,
+    mut pending: Populated<(
+        Entity,
+        &mut PendingProjectCompletion,
+        Has<CommandBarEmitReady>,
+    )>,
     mut commands: Commands,
 ) {
     let all_roots = Vec::<PathBuf>::from(CompletionRoots(*workspace, *projects));
     let active = Option::<PathBuf>::from(ActiveCompletionRoot(*workspace, *projects));
     let recent = Vec::<String>::from(RecentFilePaths(work.recent_files.as_slice()));
     let generation = index.generation;
-    for (webview, mut waiting) in &mut pending {
-        if !browsers
-            .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&webview))
-        {
+    for (webview, mut waiting, emit_ready) in &mut pending {
+        if !emit_ready {
             commands
                 .entity(webview)
                 .remove::<PendingProjectCompletion>()
@@ -337,20 +337,20 @@ fn start_paths(
 }
 
 fn answer_paths(
-    browsers: Option<NonSend<Browsers>>,
-    mut paths: Populated<(Entity, &mut PathCompletionOperation)>,
+    mut paths: Populated<(
+        Entity,
+        &mut PathCompletionOperation,
+        Has<CommandBarEmitReady>,
+    )>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let poll = TaskPoll(wake.as_deref());
-    for (webview, mut pending) in &mut paths {
+    for (webview, mut pending, emit_ready) in &mut paths {
         let Some(response) = poll.poll(&mut pending.task) else {
             continue;
         };
-        if browsers
-            .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&webview))
-        {
+        if emit_ready {
             commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
                 webview, &response,
             ));

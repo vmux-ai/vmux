@@ -10,8 +10,7 @@ use vmux_api::command_bar::{
 };
 use vmux_api::space::ProjectRow;
 use vmux_api::{BuiltinIcon, PageIcon};
-use vmux_ui::favicon::FaviconSource;
-use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_i18n::{TranslationValue, translate, translate_with};
 
 impl From<(String, bool)> for PaletteRow {
     fn from((url, is_url): (String, bool)) -> Self {
@@ -323,7 +322,14 @@ impl From<(&SearchEngine, &str)> for PaletteRow {
     fn from((engine, query): (&SearchEngine, &str)) -> Self {
         let encoded: String = form_urlencoded::byte_serialize(query.trim().as_bytes()).collect();
         let url = engine.query_url.replace("{query}", &encoded);
-        let favicon_url = FaviconSource::resolve("", &url, "vmux").unwrap_or_default();
+        let favicon_url = url::Url::parse(&url)
+            .ok()
+            .filter(|parsed| matches!(parsed.scheme(), "http" | "https"))
+            .and_then(|parsed| {
+                let host = parsed.host_str()?;
+                Some(format!("{}://{host}/favicon.ico", parsed.scheme()))
+            })
+            .unwrap_or_default();
         let display = CommandBarResultItem {
             title: format!("Search with {}", engine.name),
             url,

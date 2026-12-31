@@ -3,10 +3,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
-pub use vmux_contract::command_bar::CommandBarPanelActive;
-use vmux_contract::launcher::RendersLauncherPanel;
-use vmux_contract::overlay::OverlayShownInline;
 use vmux_ecs::UiStateWrite;
+use vmux_manifest::command::{CommandBarPanelActive, OverlayShownInline, RendersLauncherPanel};
 
 pub(super) struct PanelPlugin;
 

@@ -11,6 +11,8 @@ use vmux_manifest::settings::{SettingsLoadSet, SettingsSectionPlugin};
 use super::agent::LayoutAgentPlugin;
 use super::bookmark_bridge::BookmarkBridgePlugin;
 use super::command::LayoutRequestPlugin;
+use super::command_bar_surface::CommandBarSurfacePlugin;
+use super::command_bridge::CommandBridgePlugin;
 use super::projection::LayoutUiProjectionPlugin;
 use super::state_source::LayoutStateSourcePlugin;
 use super::store::LayoutStorePlugin;
@@ -77,6 +79,8 @@ impl Plugin for LayoutRuntimePlugin {
             .add_plugins((
                 LayoutCefPlugin,
                 LayoutRequestPlugin,
+                CommandBarSurfacePlugin,
+                CommandBridgePlugin,
                 LayoutAgentPlugin,
                 FeedbackPlugin,
                 SettingsSectionPlugin::<settings::LayoutSettings>::default(),

@@ -4,11 +4,10 @@ use super::*;
 use crate::host::snapshot::CommandBarWorkSnapshot;
 use vmux_api::UiStatePatch;
 use vmux_api::command_bar::{CommandBarUiState, CommandBarUiStatePatch, PathCompleteRequest};
-use vmux_cef::prelude::BinIpcEventRawChannel;
-use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::search::{Ready, Request, SearchPlugin, State};
 use vmux_ecs::time::TimePlugin;
+use vmux_manifest::command::CommandBarEmitReady;
 use vmux_project::search::WorkspaceFilePush;
 use vmux_test::{Driver, JobWake, TempDir};
 
@@ -17,20 +16,16 @@ fn completion_app(roots: CommandBarProjectRoots) -> (App, Entity) {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         TimePlugin,
+        vmux_ecs::UiIpcPlugin,
         CompletionPlugin,
     ))
-    .init_resource::<BinIpcEventRawChannel>()
     .init_resource::<RecordedResponses>()
     .add_observer(RecordedResponses::capture);
-    app.insert_non_send(Browsers::default());
     app.world_mut()
         .spawn(CommandBarWorkspaceSnapshot::default());
     app.world_mut().spawn(CommandBarWorkSnapshot::default());
     app.world_mut().spawn(roots);
-    let surface = app.world_mut().spawn_empty().id();
-    app.world_mut()
-        .non_send_mut::<Browsers>()
-        .set_externally_hosted(surface);
+    let surface = app.world_mut().spawn(CommandBarEmitReady).id();
     app.update();
     (app, surface)
 }

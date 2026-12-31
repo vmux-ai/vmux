@@ -1,26 +1,25 @@
-use crate::CommandBar;
-use crate::host::command_bar::panel::CommandBarPanelActive;
-use crate::host::snapshot::CommandBarWorkspaceSnapshot;
-use crate::{CommandBarDismiss, CommandBarOpenRequest, ReadCommandRequests};
+use std::time::{Duration, Instant};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_window::Window;
-use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent,
     CommandBarUiState, DeactivateRequest, DismissRequest, OpenId,
 };
-use vmux_cef::prelude::*;
-pub use vmux_contract::command_bar::{CommandBarNativeSize, PendingCommandBarReveal};
-use vmux_contract::launcher::{
-    LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack,
-};
-use vmux_contract::workspace::{ComputeFocusSet, StackCommandSet, TabCommandSet};
-use vmux_ecs::page::HostsPage;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, UiStateWrite};
-use vmux_flex::prelude::*;
+use vmux_layout::{
+    CloseOverlay, OpenOverlay, OverlayClosed, OverlayOpen, OverlayPlugin, OverlayPreviousFocus,
+    OverlaySet,
+};
+use vmux_manifest::command::{
+    CommandBar, CommandBarDismiss, CommandBarNativeOverlay, CommandBarNativeSize,
+    CommandBarOpenRequest, CommandBarPanelActive, CommandBarPanelFocused, CommandBarSet,
+    CommandBarWindowed, ContributedCommandChosen, LauncherDismissRequest, PendingCommandBarReveal,
+    ReadCommandRequests, RendersLauncherPanel, RestoreKeyboardToStack,
+};
 
+use crate::host::snapshot::CommandBarWorkspaceSnapshot;
 use requests::{
     CommandBarCommandsRequest, CommandBarEditPageRequest, CommandBarOpenIntent,
     CommandBarPathRequest, CommandBarToggleRequest, DismissOnCloseRequest,
@@ -36,7 +35,7 @@ struct CommandBarRevealTick;
 
 pub(super) struct ControllerPlugin;
 
-impl bevy_app::Plugin for ControllerPlugin {
+impl Plugin for ControllerPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<CommandBarToggleRequest>()
             .add_plugins((
@@ -78,7 +77,7 @@ impl bevy_app::Plugin for ControllerPlugin {
                 ),
             )
             .add_message::<LauncherDismissRequest>()
-            .add_message::<vmux_contract::ContributedCommandChosen>()
+            .add_message::<ContributedCommandChosen>()
             .add_message::<RestoreKeyboardToStack>()
             .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
                 DismissRequest,
@@ -92,42 +91,45 @@ impl bevy_app::Plugin for ControllerPlugin {
             .add_observer(close_panel)
             .configure_sets(
                 Update,
-                (ControllerSet::ReadIntents, ControllerSet::Open)
+                (CommandBarSet::ReadIntents, CommandBarSet::Open)
                     .chain()
                     .in_set(ApplyCommandBarRequests)
-                    .after(ControllerSet::Prewarm)
-                    .after(TabCommandSet)
-                    .after(StackCommandSet),
+                    .after(CommandBarSet::Prewarm)
+                    .before(OverlaySet::Apply),
             )
+            .configure_sets(
+                Update,
+                CommandBarSet::Dismiss
+                    .after(CommandSet::ReadRequests)
+                    .before(OverlaySet::Apply),
+            )
+            .add_systems(Update, prewarm.in_set(CommandBarSet::Prewarm))
             .add_systems(
                 Update,
-                prewarm
-                    .in_set(ControllerSet::Prewarm)
-                    .before(WebviewSet::CreateAndResize),
-            )
-            .add_systems(
-                Update,
-                open.in_set(ControllerSet::Open)
-                    .after(TabCommandSet)
-                    .after(StackCommandSet),
+                (open, ApplyDeferred).chain().in_set(CommandBarSet::Open),
             )
             .add_systems(
                 Update,
                 dismiss_requested
-                    .after(CommandSet::ReadRequests)
-                    .before(ComputeFocusSet)
+                    .in_set(CommandBarSet::Dismiss)
                     .run_if(on_message::<LauncherDismissRequest>),
             )
-            .add_systems(PostUpdate, reveal.chain().after(LayoutSystems::Layout))
+            .add_systems(
+                Update,
+                on_overlay_closed
+                    .in_set(OverlaySet::AfterApply)
+                    .run_if(on_message::<OverlayClosed>),
+            )
+            .add_systems(PostUpdate, reveal.in_set(CommandBarSet::Reveal))
             .add_systems(Update, schedule_reveal_tick.after(CommandSet::ReadRequests));
     }
-}
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum ControllerSet {
-    Prewarm,
-    ReadIntents,
-    Open,
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<OverlayPlugin>(),
+            "ControllerPlugin requires vmux_layout::OverlayPlugin"
+        );
+    }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -189,36 +191,13 @@ fn schedule_reveal_tick(
 fn prewarm(
     mut commands: Commands,
     If(modal): If<
-        Single<
-            (
-                Entity,
-                &mut Node,
-                &mut Visibility,
-                Has<KeyboardOwner>,
-                Has<PendingCommandBarReveal>,
-                Has<WebviewNativeOverlay>,
-            ),
-            With<CommandBar>,
-        >,
+        Single<(Entity, Has<KeyboardOwner>, Has<PendingCommandBarReveal>), With<CommandBar>>,
     >,
 ) {
-    let (
-        modal_e,
-        mut modal_node,
-        mut modal_vis,
-        has_keyboard_target,
-        pending_reveal,
-        native_overlay,
-    ) = modal.into_inner();
+    let (modal_e, has_keyboard_target, pending_reveal) = modal.into_inner();
     if has_keyboard_target || pending_reveal {
         return;
     }
-    modal_node.display = Display::Flex;
-    *modal_vis = if native_overlay {
-        Visibility::Visible
-    } else {
-        Visibility::Hidden
-    };
     commands.entity(modal_e).insert(PendingCommandBarReveal {
         frames: 0,
         open_id: OpenId::NONE,
@@ -231,14 +210,17 @@ fn prewarm(
 fn open(
     mut intents: PopulatedMessageReader<CommandBarOpenIntent>,
     layouts: Query<
-        (Entity, Has<CommandBarPanelActive>, Option<&HostWindow>),
+        (
+            Entity,
+            Has<CommandBarPanelActive>,
+            Has<CommandBarPanelFocused>,
+        ),
         With<RendersLauncherPanel>,
     >,
-    windows: Query<&Window>,
+    bars: Query<Entity, With<CommandBar>>,
     children: Query<&Children>,
-    metadata: Query<&PageMetadata, Or<(With<WebviewSource>, With<HostsPage>)>>,
+    metadata: Query<&PageMetadata>,
     workspace: Query<&CommandBarWorkspaceSnapshot>,
-    mut restore_keyboard: MessageWriter<RestoreKeyboardToStack>,
     mut commands: Commands,
 ) {
     let mut should_toggle = false;
@@ -277,9 +259,7 @@ fn open(
 
     let Some((layout_e, is_open)) = layouts
         .iter()
-        .find(|(_, _, host)| {
-            host.is_some_and(|host| windows.get(host.0).is_ok_and(|window| window.focused))
-        })
+        .find(|(_, _, focused)| *focused)
         .or_else(|| layouts.iter().next())
         .map(|(entity, open, _)| (entity, open))
     else {
@@ -288,16 +268,17 @@ fn open(
     let workspace = workspace.iter().next();
     let toggle_closes = should_toggle && is_open && !request.keep_open && request.picker.is_none();
 
-    if (should_dismiss || toggle_closes) && is_open {
+    if (should_dismiss || toggle_closes || should_dismiss_nav) && is_open {
         commands.trigger(CommandBarPanelClose { layout: layout_e });
-        if let Some(stack) = workspace.and_then(|snapshot| snapshot.stack) {
-            restore_keyboard.write(RestoreKeyboardToStack { stack });
+        for overlay in &bars {
+            commands.entity(overlay).remove::<OverlayPreviousFocus>();
+            commands.write_message(CloseOverlay { overlay });
         }
-        return;
-    }
-
-    if should_dismiss_nav && is_open {
-        commands.trigger(CommandBarPanelClose { layout: layout_e });
+        if (should_dismiss || toggle_closes)
+            && let Some(stack) = workspace.and_then(|snapshot| snapshot.stack)
+        {
+            commands.write_message(RestoreKeyboardToStack { stack });
+        }
         return;
     }
 
@@ -305,9 +286,15 @@ fn open(
         return;
     }
 
+    let stack = workspace.and_then(|snapshot| snapshot.stack);
+    for overlay in &bars {
+        commands.write_message(OpenOverlay {
+            overlay,
+            previous_focus: stack,
+        });
+    }
     let url = request.query.unwrap_or_else(|| {
-        workspace
-            .and_then(|snapshot| snapshot.stack)
+        stack
             .and_then(|stack| {
                 let Ok(stack_children) = children.get(stack) else {
                     return None;
@@ -343,37 +330,49 @@ fn close_panel(trigger: On<CommandBarPanelClose>, mut commands: Commands) {
 }
 
 fn dismiss_requested(
-    mut bars: Query<
-        (
-            Entity,
-            &mut Node,
-            &mut Visibility,
-            Has<WebviewNativeOverlay>,
-        ),
-        With<CommandBar>,
-    >,
+    bars: Query<Entity, With<CommandBar>>,
     panel_q: Query<Entity, (With<RendersLauncherPanel>, With<CommandBarPanelActive>)>,
+    mut close_overlays: MessageWriter<CloseOverlay>,
     mut commands: Commands,
 ) {
     for layout_e in &panel_q {
         commands.trigger(CommandBarPanelClose { layout: layout_e });
     }
-    if let Ok((modal_e, mut node, mut visibility, native_overlay)) = bars.single_mut()
-        && node.display != Display::None
-    {
-        if native_overlay {
-            node.display = Display::Flex;
-            *visibility = Visibility::Visible;
-        } else {
-            node.display = Display::None;
-            *visibility = Visibility::Hidden;
-        }
+    if let Ok(modal_e) = bars.single() {
         commands
             .entity(modal_e)
             .remove::<KeyboardOwner>()
             .remove::<CommandBarRenderedOpen>()
             .remove::<PendingCommandBarReveal>()
+            .remove::<CommandBarRecreating>()
+            .remove::<OverlayPreviousFocus>();
+        close_overlays.write(CloseOverlay { overlay: modal_e });
+    }
+}
+
+fn on_overlay_closed(
+    mut closed: PopulatedMessageReader<OverlayClosed>,
+    bars: Query<(), With<CommandBar>>,
+    panel_q: Query<Entity, (With<RendersLauncherPanel>, With<CommandBarPanelActive>)>,
+    mut restore_keyboard: MessageWriter<RestoreKeyboardToStack>,
+    mut commands: Commands,
+) {
+    for event in closed.read() {
+        if !bars.contains(event.overlay) {
+            continue;
+        }
+        for layout_e in &panel_q {
+            commands.trigger(CommandBarPanelClose { layout: layout_e });
+        }
+        commands
+            .entity(event.overlay)
+            .remove::<KeyboardOwner>()
+            .remove::<CommandBarRenderedOpen>()
+            .remove::<PendingCommandBarReveal>()
             .remove::<CommandBarRecreating>();
+        if let Some(stack) = event.restore_focus {
+            restore_keyboard.write(RestoreKeyboardToStack { stack });
+        }
     }
 }
 
@@ -383,12 +382,12 @@ fn reveal(
     mut bars: Populated<
         (
             Entity,
-            &mut Visibility,
+            &mut OverlayOpen,
             &mut PendingCommandBarReveal,
             Option<&CommandBarRenderedOpen>,
             Option<&CommandBarNativeSize>,
-            Has<WebviewWindowed>,
-            Has<WebviewNativeOverlay>,
+            Has<CommandBarWindowed>,
+            Has<CommandBarNativeOverlay>,
         ),
         With<CommandBar>,
     >,
@@ -396,8 +395,15 @@ fn reveal(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    for (entity, mut vis, mut pending, rendered, native_size, native_windowed, native_overlay) in
-        &mut bars
+    for (
+        entity,
+        mut overlay_open,
+        mut pending,
+        rendered,
+        native_size,
+        native_windowed,
+        native_overlay,
+    ) in &mut bars
     {
         let rendered_open_id = rendered.map(|rendered| rendered.0);
         let has_native_size = native_size.is_some();
@@ -409,6 +415,7 @@ fn reveal(
             .map(|started_at| now.duration_since(started_at))
             .unwrap_or_default();
         if waiting_native && elapsed >= NATIVE_REVEAL_TIMEOUT {
+            overlay_open.0 = false;
             commands.entity(entity).remove::<PendingCommandBarReveal>();
             commands.trigger(vmux_ecs::UiEvent::<DismissRequest> {
                 page: entity,
@@ -428,7 +435,7 @@ fn reveal(
         match next {
             Some(frames) => pending.frames = frames,
             None => {
-                *vis = Visibility::Visible;
+                overlay_open.0 = true;
                 commands.entity(entity).remove::<PendingCommandBarReveal>();
             }
         }

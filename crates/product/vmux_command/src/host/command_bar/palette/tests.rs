@@ -1,4 +1,5 @@
 use super::*;
+use crate::CommandBarPanelActive;
 use crate::CommandInvocation;
 use crate::host::command_bar::CommandBarDismiss;
 use crate::host::snapshot::CommandBarWorkspaceSnapshot;
@@ -10,7 +11,6 @@ use vmux_api::command_bar::{
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_api::prompt_media::ChatAttachPaths;
-use vmux_cef::prelude::{BinIpcEventRawChannel, Browsers};
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::time::{Deadline, TimePlugin};
 
@@ -94,9 +94,10 @@ impl CapturedPaletteOutputs {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_manifest::RegistryPlugin,
             crate::CommandRuntimePlugin,
         ))
-        .init_resource::<BinIpcEventRawChannel>()
         .add_plugins(PalettePlugin)
         .add_observer(Self::capture_invoke)
         .add_observer(Self::capture_open)
@@ -481,7 +482,8 @@ fn palette_history_is_recalled_in_host_state() {
 fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
     for keyboard in [false, true] {
         let mut app = CapturedPaletteOutputs::app();
-        app.init_non_send::<Browsers>().add_plugins((
+        app.add_plugins((
+            vmux_layout::OverlayPlugin,
             super::super::controller::ControllerPlugin,
             super::super::panel::PanelPlugin,
         ));
@@ -496,10 +498,7 @@ fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
             .id();
         let other = app
             .world_mut()
-            .spawn((
-                RendersLauncherPanel,
-                super::super::panel::CommandBarPanelActive,
-            ))
+            .spawn((RendersLauncherPanel, CommandBarPanelActive))
             .id();
         app.update();
         let open_id = OpenId(11);
@@ -520,11 +519,7 @@ fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
                 },
             ));
         app.update();
-        assert!(
-            app.world()
-                .get::<super::super::panel::CommandBarPanelActive>(page)
-                .is_some()
-        );
+        assert!(app.world().get::<CommandBarPanelActive>(page).is_some());
         let index = app
             .world()
             .get::<PaletteSnapshot>(page)
@@ -557,16 +552,8 @@ fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
             });
         }
         app.world_mut().flush();
-        assert!(
-            app.world()
-                .get::<super::super::panel::CommandBarPanelActive>(page)
-                .is_none()
-        );
-        assert!(
-            app.world()
-                .get::<super::super::panel::CommandBarPanelActive>(other)
-                .is_some()
-        );
+        assert!(app.world().get::<CommandBarPanelActive>(page).is_none());
+        assert!(app.world().get::<CommandBarPanelActive>(other).is_some());
         assert!(
             !app.world()
                 .get::<PaletteOpen>(page)

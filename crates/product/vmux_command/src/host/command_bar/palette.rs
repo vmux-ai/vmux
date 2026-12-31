@@ -22,9 +22,9 @@ use vmux_api::prompt_media::{
     ChatAttachment, ChatMediaEntry, PromptComposerAttachment, PromptMediaOption,
 };
 use vmux_api::space::ProjectBranch;
-use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::search::State as SearchState;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_manifest::command::{HostsLauncher, RendersLauncherPanel};
 #[cfg(test)]
 use vmux_manifest::manifest::ManifestPlugin;
 

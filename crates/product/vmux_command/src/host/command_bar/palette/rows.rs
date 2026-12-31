@@ -13,7 +13,7 @@ use vmux_api::command_bar::{
     CommandPaletteProjection, PaletteGlyph, PaletteMode, ProviderHealth,
 };
 use vmux_api::{PageIcon, VmuxRoute};
-use vmux_ui::i18n::translate;
+use vmux_i18n::translate;
 
 mod collect;
 mod files;

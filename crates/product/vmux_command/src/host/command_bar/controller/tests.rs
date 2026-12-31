@@ -5,25 +5,23 @@ use crate::host::snapshot::{
 };
 use crate::{
     CommandBarContribution, CommandBarContributionFilter, CommandBarOpenProjection,
-    CommandDefinition, CommandInvocation, CommandPlugin, LocalizedCommandName,
-    ProjectedCommandBarOpen, ReadCommandRequests,
+    CommandDefinition, CommandInvocation, CommandPlugin, HostsLauncher, LocalizedCommandName,
+    ProjectedCommandBarOpen,
 };
-use bevy_ecs::schedule::{NodeId, Schedules, SystemSet};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarSizeEvent, CommandBarUiState, CommandBarUiStatePatch,
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::AgentCommandTool;
-use vmux_cef::prelude::BinIpcEventRawChannel;
-use vmux_contract::agent::AgentRequestDispatchPlugin;
-use vmux_contract::launcher::HostsLauncher;
-use vmux_contract::overlay::{OverlayShownInline, OverlayState};
-use vmux_contract::workspace::StackCommandSet;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageMetadata, UiStateWrite};
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
+use vmux_layout::{DismissTopOverlay, Overlay, OverlayBehavior, OverlaySize};
+use vmux_manifest::command::{
+    CommandBarEmitReady, CommandBarFocusRequested, CommandBarNativeOverlay, CommandBarWindowed,
+};
 
 #[test]
 fn command_bar_mcp_definitions_are_the_dispatchable_command_set() {
@@ -152,7 +150,7 @@ impl RevealFixture {
 
     fn reveal_app() -> App {
         let mut app = App::new();
-        app.add_plugins(bevy_app::TaskPoolPlugin::default())
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), OverlayPlugin))
             .add_systems(Update, reveal);
         app
     }
@@ -170,21 +168,22 @@ impl RevealFixture {
 }
 
 #[test]
-fn command_bar_open_payload_retries_until_rendered_ack() {
+fn command_bar_open_payload_retries_only_when_surface_is_emit_ready() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         vmux_ecs::UiIpcPlugin,
+        OverlayPlugin,
         surface::SurfacePlugin,
     ))
-    .insert_non_send(Browsers::default())
     .insert_resource(EmittedToPage::default())
     .add_observer(EmittedToPage::capture);
     let bar = app
         .world_mut()
         .spawn((
             CommandBar,
-            Visibility::Hidden,
+            Overlay,
+            OverlayOpen(false),
             RevealFixture::waiting(0, OpenId(7)),
             CommandBarRenderedOpen(OpenId(7)),
         ))
@@ -209,59 +208,34 @@ fn command_bar_open_payload_retries_until_rendered_ack() {
             .last_retry
             .is_none()
     );
-}
 
-#[test]
-fn hidden_prewarmed_modal_is_not_command_bar_open() {
-    let mut app = App::new();
-    app.add_plugins(bevy_app::TaskPoolPlugin::default());
-    app.world_mut().spawn((
-        CommandBar,
-        Node {
-            display: Display::Flex,
-            ..Default::default()
-        },
-        Visibility::Hidden,
-    ));
-
+    app.world_mut().entity_mut(bar).insert(CommandBarEmitReady);
     app.update();
-
-    let mut query = app.world_mut().query_filtered::<(
-        &Node,
-        &Visibility,
-        Has<KeyboardOwner>,
-        Has<OverlayShownInline>,
-    ), With<CommandBar>>();
-    let open = query.iter(app.world()).collect::<OverlayState>() != OverlayState::Closed;
-    assert!(!open);
+    assert!(
+        app.world()
+            .get::<PendingCommandBarReveal>(bar)
+            .unwrap()
+            .last_retry
+            .is_some()
+    );
+    assert_eq!(EmittedToPage::targets(&app), vec![bar]);
 }
 
 #[test]
-fn command_bar_modal_prewarms_hidden_and_renderable() {
+fn command_bar_modal_prewarms_without_claiming_open_or_keyboard() {
     let mut app = App::new();
     app.add_plugins(bevy_app::TaskPoolPlugin::default())
         .add_systems(Update, prewarm);
     let modal = app
         .world_mut()
-        .spawn((
-            CommandBar,
-            Node {
-                display: Display::None,
-                ..Default::default()
-            },
-            Visibility::Hidden,
-        ))
+        .spawn((CommandBar, Overlay, OverlayOpen(false)))
         .id();
 
     app.update();
 
-    let node = app.world().get::<Node>(modal).unwrap();
-    let visibility = app.world().get::<Visibility>(modal).unwrap();
     let reveal = app.world().get::<PendingCommandBarReveal>(modal).unwrap();
-
-    assert_eq!(node.display, Display::Flex);
-    assert_eq!(*visibility, Visibility::Hidden);
     assert_eq!(reveal.open_id, OpenId::NONE);
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
     assert!(app.world().get::<KeyboardOwner>(modal).is_none());
 }
 
@@ -272,26 +246,14 @@ fn ready_command_bar_modal_still_prewarms_hidden_and_renderable() {
         .add_systems(Update, prewarm);
     let modal = app
         .world_mut()
-        .spawn((
-            CommandBar,
-            CommandBarReady,
-            Node {
-                display: Display::None,
-                ..Default::default()
-            },
-            Visibility::Hidden,
-        ))
+        .spawn((CommandBar, CommandBarReady, Overlay, OverlayOpen(false)))
         .id();
 
     app.update();
 
-    let node = app.world().get::<Node>(modal).unwrap();
-    let visibility = app.world().get::<Visibility>(modal).unwrap();
     let reveal = app.world().get::<PendingCommandBarReveal>(modal).unwrap();
-
-    assert_eq!(node.display, Display::Flex);
-    assert_eq!(*visibility, Visibility::Hidden);
     assert_eq!(reveal.open_id, OpenId::NONE);
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -301,7 +263,8 @@ fn command_bar_reveal_waits_for_matching_open_id() {
         .world_mut()
         .spawn((
             CommandBar,
-            Visibility::Hidden,
+            Overlay,
+            OverlayOpen(false),
             RevealFixture::waiting(1, OpenId(7)),
             CommandBarRenderedOpen(OpenId(6)),
         ))
@@ -314,20 +277,14 @@ fn command_bar_reveal_waits_for_matching_open_id() {
             .frames,
         2
     );
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Hidden)
-    );
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
 
     app.world_mut()
         .entity_mut(modal)
         .insert(CommandBarRenderedOpen(OpenId(7)));
     app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Visible)
-    );
+    assert!(app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -337,16 +294,14 @@ fn command_bar_reveal_falls_back_when_rendered_event_is_missing() {
         .world_mut()
         .spawn((
             CommandBar,
-            Visibility::Hidden,
+            Overlay,
+            OverlayOpen(false),
             RevealFixture::waiting(10, OpenId(7)),
         ))
         .id();
     app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Visible)
-    );
+    assert!(app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -356,17 +311,15 @@ fn command_bar_reveal_does_not_require_texture_after_rendered_event() {
         .world_mut()
         .spawn((
             CommandBar,
-            Visibility::Hidden,
+            Overlay,
+            OverlayOpen(false),
             RevealFixture::waiting(2, OpenId(7)),
             CommandBarRenderedOpen(OpenId(7)),
         ))
         .id();
     app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Visible)
-    );
+    assert!(app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -376,8 +329,9 @@ fn native_command_bar_waits_for_size_and_rendered_ack() {
         .world_mut()
         .spawn((
             CommandBar,
-            WebviewWindowed,
-            Visibility::Hidden,
+            CommandBarWindowed,
+            Overlay,
+            OverlayOpen(false),
             RevealFixture::waiting(10, OpenId(7)),
             CommandBarNativeSize {
                 width: 640.0,
@@ -403,10 +357,7 @@ fn native_command_bar_waits_for_size_and_rendered_ack() {
         .insert(CommandBarRenderedOpen(OpenId(7)));
     app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Visible)
-    );
+    assert!(app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -417,7 +368,13 @@ fn native_command_bar_aborts_stalled_reveal() {
     pending.started_at = Some(now - (NATIVE_REVEAL_TIMEOUT - Duration::from_secs(1)));
     let modal = app
         .world_mut()
-        .spawn((CommandBar, WebviewWindowed, Visibility::Hidden, pending))
+        .spawn((
+            CommandBar,
+            CommandBarWindowed,
+            Overlay,
+            OverlayOpen(false),
+            pending,
+        ))
         .id();
     app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_some());
@@ -428,10 +385,7 @@ fn native_command_bar_aborts_stalled_reveal() {
         .started_at = Some(now - NATIVE_REVEAL_TIMEOUT);
     app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Hidden)
-    );
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -441,8 +395,9 @@ fn native_overlay_waits_for_rendered_ack() {
         .world_mut()
         .spawn((
             CommandBar,
-            WebviewNativeOverlay,
-            Visibility::Hidden,
+            CommandBarNativeOverlay,
+            Overlay,
+            OverlayOpen(false),
             RevealFixture::waiting(10, OpenId(7)),
         ))
         .id();
@@ -460,10 +415,7 @@ fn native_overlay_waits_for_rendered_ack() {
         .insert(CommandBarRenderedOpen(OpenId(7)));
     app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Visible)
-    );
+    assert!(app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -473,14 +425,17 @@ fn native_command_bar_stalled_reveal_stays_hidden() {
     pending.started_at = Some(Instant::now() - NATIVE_REVEAL_TIMEOUT);
     let modal = app
         .world_mut()
-        .spawn((CommandBar, WebviewWindowed, Visibility::Hidden, pending))
+        .spawn((
+            CommandBar,
+            CommandBarWindowed,
+            Overlay,
+            OverlayOpen(false),
+            pending,
+        ))
         .id();
     app.update();
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Hidden)
-    );
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -490,8 +445,9 @@ fn native_command_bar_does_not_timeout_from_rapid_updates() {
         .world_mut()
         .spawn((
             CommandBar,
-            WebviewWindowed,
-            Visibility::Hidden,
+            CommandBarWindowed,
+            Overlay,
+            OverlayOpen(false),
             RevealFixture::waiting(0, OpenId(7)),
         ))
         .id();
@@ -499,10 +455,7 @@ fn native_command_bar_does_not_timeout_from_rapid_updates() {
         app.update();
     }
     assert!(app.world().get::<PendingCommandBarReveal>(modal).is_some());
-    assert_eq!(
-        app.world().get::<Visibility>(modal),
-        Some(&Visibility::Hidden)
-    );
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
 }
 
 #[test]
@@ -513,7 +466,9 @@ fn command_bar_reveal_without_payload_rejects_size() {
         .world_mut()
         .spawn((
             CommandBar,
-            Visibility::Hidden,
+            Overlay,
+            OverlayOpen(false),
+            OverlaySize::default(),
             PendingCommandBarReveal {
                 payload: None,
                 ..RevealFixture::waiting(0, OpenId(7))
@@ -530,16 +485,29 @@ fn command_bar_reveal_without_payload_rejects_size() {
     assert!(app.world().get::<CommandBarNativeSize>(modal).is_none());
 }
 
+#[derive(Resource, Default)]
+struct FocusRequests(Vec<Entity>);
+
+impl FocusRequests {
+    fn capture(trigger: On<CommandBarFocusRequested>, mut requests: ResMut<Self>) {
+        requests.0.push(trigger.event().target);
+    }
+}
+
 #[test]
-fn native_command_bar_accepts_hidden_open_size() {
+fn native_command_bar_accepts_hidden_open_size_and_resizes_overlay() {
     let mut app = RevealFixture::reveal_app();
-    app.add_plugins((vmux_ecs::UiIpcPlugin, surface::SurfacePlugin));
+    app.add_plugins((vmux_ecs::UiIpcPlugin, surface::SurfacePlugin))
+        .init_resource::<FocusRequests>()
+        .add_observer(FocusRequests::capture);
     let modal = app
         .world_mut()
         .spawn((
             CommandBar,
-            WebviewWindowed,
-            Visibility::Hidden,
+            CommandBarWindowed,
+            Overlay,
+            OverlayOpen(false),
+            OverlaySize::default(),
             RevealFixture::waiting(0, OpenId(7)),
         ))
         .id();
@@ -551,6 +519,7 @@ fn native_command_bar_accepts_hidden_open_size() {
     });
     app.world_mut().flush();
     assert!(app.world().get::<CommandBarNativeSize>(modal).is_some());
+    assert_eq!(app.world().resource::<FocusRequests>().0, vec![modal]);
     assert_eq!(
         app.world()
             .get::<CommandBarRenderedOpen>(modal)
@@ -558,6 +527,13 @@ fn native_command_bar_accepts_hidden_open_size() {
         Some(OpenId(7))
     );
     app.update();
+    assert_eq!(
+        app.world().get::<OverlaySize>(modal),
+        Some(&OverlaySize {
+            width: 500.0,
+            height: 300.0,
+        })
+    );
     assert_eq!(
         app.world()
             .get::<PendingCommandBarReveal>(modal)
@@ -579,7 +555,8 @@ impl EmittedToPage {
 
     fn panel_app() -> App {
         let mut app = App::new();
-        app.add_message::<CommandInvocation>()
+        app.add_plugins(OverlayPlugin)
+            .add_message::<CommandInvocation>()
             .add_message::<CommandBarToggleRequest>()
             .add_message::<CommandBarEditPageRequest>()
             .add_message::<CommandBarPathRequest>()
@@ -594,9 +571,14 @@ impl EmittedToPage {
             .add_observer(close_panel)
             .configure_sets(
                 Update,
-                (ControllerSet::ReadIntents, ControllerSet::Open).chain(),
+                (CommandBarSet::ReadIntents, CommandBarSet::Open)
+                    .chain()
+                    .before(OverlaySet::Apply),
             )
-            .add_systems(Update, open.in_set(ControllerSet::Open));
+            .add_systems(
+                Update,
+                (open, ApplyDeferred).chain().in_set(CommandBarSet::Open),
+            );
         app.world_mut().spawn((
             CommandBarWorkspaceSnapshot::default(),
             CommandBarProjectRoots::default(),
@@ -652,13 +634,66 @@ impl EmittedToPage {
 }
 
 #[test]
-fn opening_the_command_bar_pushes_the_payload_to_the_layout_page() {
+fn opening_the_command_bar_pushes_the_payload_and_opens_overlay() {
     let mut app = EmittedToPage::panel_app();
+    let bar = app
+        .world_mut()
+        .spawn((CommandBar, Overlay, OverlayOpen(false)))
+        .id();
     let layout = app.world_mut().spawn(RendersLauncherPanel).id();
 
     EmittedToPage::send(&mut app, "command_bar_open");
 
     assert_eq!(EmittedToPage::targets(&app), vec![layout]);
+    assert!(app.world().get::<OverlayOpen>(bar).unwrap().0);
+}
+
+#[test]
+fn dismissing_top_overlay_closes_command_bar_panel_and_restores_focus() {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_manifest::RegistryPlugin,
+        OverlayPlugin,
+        CommandPlugin { command_bar: true },
+    ))
+    .init_resource::<EmittedToPage>()
+    .add_observer(EmittedToPage::capture);
+    let stack = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn(CommandBarWorkspaceSnapshot {
+        stack: Some(stack),
+        ..Default::default()
+    });
+    app.world_mut().spawn(CommandBarProjectRoots::default());
+    app.world_mut().spawn(CommandBarContextSnapshot::default());
+    let layout = app.world_mut().spawn(RendersLauncherPanel).id();
+    app.update();
+
+    app.world_mut()
+        .write_message(CommandBarOpenRequest::query("hello"));
+    app.update();
+    let bar = app
+        .world_mut()
+        .query_filtered::<Entity, With<CommandBar>>()
+        .single(app.world())
+        .unwrap();
+    assert!(app.world().get::<OverlayOpen>(bar).unwrap().0);
+    assert!(app.world().get::<CommandBarPanelActive>(layout).is_some());
+
+    app.world_mut().write_message(DismissTopOverlay);
+    app.update();
+
+    assert!(!app.world().get::<OverlayOpen>(bar).unwrap().0);
+    assert!(app.world().get::<CommandBarPanelActive>(layout).is_none());
+    let restored: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<RestoreKeyboardToStack>>()
+        .drain()
+        .map(|msg| msg.stack)
+        .collect();
+    assert_eq!(restored, vec![stack]);
 }
 
 #[test]
@@ -690,6 +725,10 @@ fn the_start_page_gets_the_same_empty_command_bar_as_every_other_page() {
 #[test]
 fn toggling_an_open_command_bar_asks_the_page_to_close_it() {
     let mut app = EmittedToPage::panel_app();
+    let bar = app
+        .world_mut()
+        .spawn((CommandBar, Overlay, OverlayOpen(true)))
+        .id();
     let layout = app
         .world_mut()
         .spawn((RendersLauncherPanel, CommandBarPanelActive))
@@ -699,6 +738,7 @@ fn toggling_an_open_command_bar_asks_the_page_to_close_it() {
 
     assert_eq!(EmittedToPage::targets(&app), vec![layout]);
     assert!(!EmittedToPage::open_payload(&app).open_id.is_open());
+    assert!(!app.world().get::<OverlayOpen>(bar).unwrap().0);
 }
 
 #[test]
@@ -722,7 +762,11 @@ fn opening_with_a_query_keeps_an_open_command_bar_open_and_updates_query() {
 #[test]
 fn a_surface_opening_under_the_launcher_closes_the_panel_too() {
     let mut app = EmittedToPage::panel_app();
-    app.add_systems(Update, dismiss_requested);
+    app.add_systems(Update, dismiss_requested.before(OverlaySet::Apply));
+    let bar = app
+        .world_mut()
+        .spawn((CommandBar, Overlay, OverlayOpen(true)))
+        .id();
     let layout = app
         .world_mut()
         .spawn((RendersLauncherPanel, CommandBarPanelActive))
@@ -731,13 +775,9 @@ fn a_surface_opening_under_the_launcher_closes_the_panel_too() {
 
     app.update();
 
-    assert_eq!(
-        EmittedToPage::targets(&app),
-        vec![layout],
-        "the launcher is drawn by the layout page here, so closing only the overlay window \
-         leaves it on screen"
-    );
+    assert_eq!(EmittedToPage::targets(&app), vec![layout]);
     assert!(!EmittedToPage::open_payload(&app).open_id.is_open());
+    assert!(!app.world().get::<OverlayOpen>(bar).unwrap().0);
 }
 
 #[test]
@@ -748,14 +788,8 @@ fn page_dismiss_request_closes_the_panel() {
         vmux_ecs::UiIpcEventPlugin::<(DismissRequest,)>::default(),
     ))
     .add_observer(dismiss);
-    app.world_mut().spawn((
-        CommandBar,
-        Node {
-            display: Display::None,
-            ..Default::default()
-        },
-        Visibility::Hidden,
-    ));
+    app.world_mut()
+        .spawn((CommandBar, Overlay, OverlayOpen(false)));
     let layout = app.world_mut().spawn(RendersLauncherPanel).id();
 
     app.world_mut()
@@ -789,12 +823,11 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
         bevy_app::TaskPoolPlugin::default(),
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        AgentRequestDispatchPlugin,
         vmux_manifest::RegistryPlugin,
+        OverlayPlugin,
         CommandPlugin::default(),
         ControllerPlugin,
     ))
-    .init_resource::<BinIpcEventRawChannel>()
     .init_resource::<EmittedToPage>()
     .add_observer(EmittedToPage::capture);
     let stack = app.world_mut().spawn_empty().id();
@@ -806,11 +839,9 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
         .world_mut()
         .spawn((
             CommandBar,
-            Node {
-                display: Display::Flex,
-                ..Default::default()
-            },
-            Visibility::Visible,
+            Overlay,
+            OverlayOpen(true),
+            OverlayBehavior::default(),
             KeyboardOwner,
             CommandBarRenderedOpen(OpenId(1)),
         ))
@@ -824,15 +855,8 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
             page: layout,
             payload: DeactivateRequest,
         });
-    app.world_mut().flush();
-    assert_eq!(
-        *app.world().get::<Visibility>(modal).unwrap(),
-        Visibility::Hidden
-    );
-    assert_eq!(
-        app.world().get::<Node>(modal).unwrap().display,
-        Display::None
-    );
+    app.update();
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
     assert!(app.world().get::<KeyboardOwner>(modal).is_none());
     assert!(!EmittedToPage::open_payload(&app).open_id.is_open());
     assert!(
@@ -849,13 +873,12 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
         bevy_app::TaskPoolPlugin::default(),
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        AgentRequestDispatchPlugin,
         vmux_manifest::RegistryPlugin,
+        OverlayPlugin,
         CommandPlugin::default(),
     ))
     .add_plugins(ControllerPlugin)
-    .add_message::<RestoreKeyboardToStack>()
-    .init_resource::<BinIpcEventRawChannel>();
+    .add_message::<RestoreKeyboardToStack>();
     app.world_mut()
         .spawn(CommandBarWorkspaceSnapshot::default());
 
@@ -863,11 +886,9 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
         .world_mut()
         .spawn((
             CommandBar,
-            Node {
-                display: Display::Flex,
-                ..Default::default()
-            },
-            Visibility::Visible,
+            Overlay,
+            OverlayOpen(true),
+            OverlayBehavior::default(),
             KeyboardOwner,
             CommandBarRenderedOpen(OpenId(1)),
         ))
@@ -878,104 +899,23 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
             page: modal,
             payload: DismissRequest,
         });
-    app.world_mut().flush();
+    app.update();
 
-    let vis_after_close = *app.world().get::<Visibility>(modal).unwrap();
-    let display_after_close = app.world().get::<Node>(modal).unwrap().display;
-    let has_kb_after_close = app.world().get::<KeyboardOwner>(modal).is_some();
-    let has_rendered_after_close = app.world().get::<CommandBarRenderedOpen>(modal).is_some();
-    let has_pending_after_close = app.world().get::<PendingCommandBarReveal>(modal).is_some();
-
-    assert_eq!(
-        vis_after_close,
-        Visibility::Hidden,
-        "modal should be hidden after dismiss"
-    );
-    assert_eq!(
-        display_after_close,
-        Display::None,
-        "modal should have display None after dismiss"
-    );
-    assert!(
-        !has_kb_after_close,
-        "KeyboardOwner should be removed after dismiss"
-    );
-    assert!(
-        !has_rendered_after_close,
-        "CommandBarRenderedOpen should be cleared after dismiss"
-    );
-    assert!(
-        !has_pending_after_close,
-        "PendingCommandBarReveal should be cleared after dismiss"
-    );
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
+    assert!(app.world().get::<KeyboardOwner>(modal).is_none());
+    assert!(app.world().get::<CommandBarRenderedOpen>(modal).is_none());
+    assert!(app.world().get::<PendingCommandBarReveal>(modal).is_none());
 
     app.world_mut().run_system_once(prewarm).unwrap();
 
-    let vis_after_prewarm = *app.world().get::<Visibility>(modal).unwrap();
-    let display_after_prewarm = app.world().get::<Node>(modal).unwrap().display;
-    let has_kb_after_prewarm = app.world().get::<KeyboardOwner>(modal).is_some();
-    let pending_open_id_after_prewarm = app
-        .world()
-        .get::<PendingCommandBarReveal>(modal)
-        .map(|p| p.open_id);
-
+    assert!(!app.world().get::<OverlayOpen>(modal).unwrap().0);
+    assert!(app.world().get::<KeyboardOwner>(modal).is_none());
     assert_eq!(
-        vis_after_prewarm,
-        Visibility::Hidden,
-        "modal must stay hidden after prewarm"
+        app.world()
+            .get::<PendingCommandBarReveal>(modal)
+            .map(|p| p.open_id),
+        Some(OpenId::NONE)
     );
-    assert!(
-        !has_kb_after_prewarm,
-        "KeyboardOwner must not return after prewarm"
-    );
-    assert!(
-        OverlayState::from((
-            display_after_prewarm,
-            Visibility::Hidden,
-            has_kb_after_prewarm,
-            false
-        )) == OverlayState::Closed,
-        "is_command_bar_open must report false after dismiss + prewarm"
-    );
-    if let Some(open_id) = pending_open_id_after_prewarm {
-        assert_eq!(
-            open_id,
-            OpenId::NONE,
-            "prewarm should re-arm reveal at OpenId::NONE until open bumps it"
-        );
-    }
-}
-
-#[test]
-fn command_bar_open_runs_after_tab_commands() {
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        TimePlugin,
-        vmux_ecs::UiIpcPlugin,
-        AgentRequestDispatchPlugin,
-        vmux_manifest::RegistryPlugin,
-        CommandPlugin::default(),
-    ))
-    .add_plugins(ControllerPlugin);
-
-    let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
-    let mut update = schedules.remove(Update).unwrap();
-    update.initialize(app.world_mut()).unwrap();
-    let graph = update.graph();
-    let tab_command_set = graph.system_sets.get_key(StackCommandSet.intern()).unwrap();
-    let read_command_systems = graph.systems_in_set(ReadCommandRequests.intern()).unwrap();
-    let tab_command_systems = graph.systems_in_set(StackCommandSet.intern()).unwrap();
-    let command_bar_open_system = read_command_systems
-        .iter()
-        .copied()
-        .find(|system| !tab_command_systems.contains(system))
-        .unwrap();
-
-    assert!(graph.dependency().graph().contains_edge(
-        NodeId::Set(tab_command_set),
-        NodeId::System(command_bar_open_system)
-    ));
 }
 
 #[test]

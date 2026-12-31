@@ -1,5 +1,6 @@
 use bevy_ecs::prelude::{Component, Message};
 use vmux_flex::prelude::*;
+pub use vmux_manifest::OverlayShownInline;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowOverlay;
@@ -9,10 +10,6 @@ pub struct FixedWindowOverlay;
 
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct PopupDismissRequest;
-
-#[derive(Component, Clone, Copy, Debug)]
-#[component(storage = "SparseSet")]
-pub struct OverlayShownInline;
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ActiveAnnotationSpace(pub String);

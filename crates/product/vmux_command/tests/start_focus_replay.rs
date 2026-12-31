@@ -1,4 +1,4 @@
-#![cfg(feature = "host")]
+#![cfg(all(feature = "host", feature = "ui"))]
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -11,7 +11,6 @@ use vmux_api::command_bar::{
     CommandPaletteComposer, CommandPaletteProjection, CommandPaletteUiState, OpenId,
 };
 use vmux_api::{BinEvent, UiStateFrame};
-use vmux_cef::prelude::Browsers;
 use vmux_command::{CommandBarUi, CommandPalette, CommandPaletteSurface};
 use vmux_ecs::{UiStatePlugin, UiStateWrite};
 use vmux_ui::components::composer::PROMPT_INPUT_ID;
@@ -116,9 +115,9 @@ impl Cache {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
             UiStatePlugin::<CommandBarUiState>::default(),
         ))
-        .insert_non_send(Browsers::default())
         .init_resource::<Emitted>()
         .add_observer(Emitted::record);
         app.world_mut().spawn(vmux_api::UiEventPermissions {
@@ -130,8 +129,7 @@ impl Cache {
     }
 
     fn page(&mut self) -> Entity {
-        let view = self
-            .app
+        self.app
             .world_mut()
             .spawn((
                 vmux_ecs::PageMetadata {
@@ -143,12 +141,7 @@ impl Cache {
                 vmux_ecs::UiIpcEpoch(1),
                 vmux_ecs::UiIpcReady,
             ))
-            .id();
-        self.app
-            .world_mut()
-            .non_send_mut::<Browsers>()
-            .set_externally_hosted(view);
-        view
+            .id()
     }
 
     fn take(&mut self, view: Entity) -> Vec<u8> {

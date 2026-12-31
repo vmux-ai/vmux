@@ -8,6 +8,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
+use vmux_manifest::command::CommandDefinition;
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
     AddedTool, CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall,
@@ -73,7 +74,7 @@ fn dispatch(
 
 fn answer(
     mut queries: PopulatedMessageReader<QueryMessage<AgentListCommands>>,
-    commands: Query<&crate::CommandDefinition>,
+    commands: Query<&CommandDefinition>,
 ) -> Vec<(AgentRequestId, Result<String, String>)> {
     let mut replies = Vec::new();
     for request in queries.read() {
@@ -296,7 +297,11 @@ mod tests {
     impl CommandToolFixture {
         fn app() -> App {
             let mut app = App::new();
-            app.add_plugins((ToolRegistryPlugin, CommandToolPlugin));
+            app.add_plugins((
+                vmux_manifest::RegistryPlugin,
+                ToolRegistryPlugin,
+                CommandToolPlugin,
+            ));
             app.update();
             app
         }
@@ -340,10 +345,9 @@ mod tests {
 
     #[test]
     fn manifest_registers_command_tools() {
-        assert_eq!(
-            CommandToolFixture::definitions(),
-            ["open_command_bar", "notify"]
-        );
+        let definitions = CommandToolFixture::definitions();
+        assert!(definitions.iter().any(|name| name == "open_command_bar"));
+        assert!(definitions.iter().any(|name| name == "notify"));
     }
 
     #[test]
@@ -354,7 +358,7 @@ mod tests {
             ("path", "command_bar_open_path"),
         ] {
             assert_eq!(
-                CommandToolFixture::dispatch("open_command_bar", json!({"mode": mode}),),
+                CommandToolFixture::dispatch("open_command_bar", json!({"mode": mode})),
                 AgentRequest::try_from(AgentPayload(&AgentInvokeCommand {
                     id: id.to_string(),
                     args: JsonValue::Object(Vec::new()),
@@ -362,14 +366,14 @@ mod tests {
             );
         }
         assert!(
-            CommandToolFixture::dispatch("open_command_bar", json!({"mode": "other"}),).is_err()
+            CommandToolFixture::dispatch("open_command_bar", json!({"mode": "other"})).is_err()
         );
     }
 
     #[test]
     fn notify_dispatches_optional_content() {
         assert_eq!(
-            CommandToolFixture::dispatch("notify", json!({"title": "done", "body": "built X"}),),
+            CommandToolFixture::dispatch("notify", json!({"title": "done", "body": "built X"})),
             AgentRequest::try_from(AgentPayload(&AgentNotify {
                 title: Some("done".to_string()),
                 body: Some("built X".to_string()),
@@ -387,7 +391,7 @@ mod tests {
     #[test]
     fn ui_list_formatting_produces_concise_default_and_skips_json() {
         let mut app = App::new();
-        app.add_plugins(CommandToolPlugin);
+        app.add_plugins((vmux_manifest::RegistryPlugin, CommandToolPlugin));
         let payload = r#"[{"name":"browser_reload","description":"Reload","input_schema":{}}]"#;
         let plain = app
             .world_mut()

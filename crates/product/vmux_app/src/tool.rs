@@ -15,7 +15,7 @@ impl Plugin for VmuxToolPlugin {
             vmux_annotation::AnnotationToolPlugin,
         ))
         .add_plugins((
-            vmux_command::CommandToolPlugin,
+            vmux_shell::CommandToolPlugin,
             vmux_team::TeamToolPlugin,
             vmux_browser::BrowserToolPlugin,
             vmux_extension::ExtensionToolPlugin,
