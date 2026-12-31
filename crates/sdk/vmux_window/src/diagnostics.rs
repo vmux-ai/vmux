@@ -39,11 +39,6 @@ impl From<&ServicePaths> for DiagnosticsConfig {
 
 impl DiagnosticsConfig {
     pub const DEFAULT_LOG_FILTER: &str = "bevy_camera_controller=warn,dioxus_document=off";
-
-    pub fn with_log_plugin(mut self, install: bool) -> Self {
-        self.install_log_plugin = install;
-        self
-    }
 }
 
 impl From<&DiagnosticsConfig> for RollingLog {
@@ -151,7 +146,10 @@ mod tests {
         assert_eq!(app.world().resource::<DiagnosticsConfig>(), &config);
 
         let mut existing_log_app = App::new();
-        let without_log_plugin = config.clone().with_log_plugin(false);
+        let without_log_plugin = DiagnosticsConfig {
+            install_log_plugin: false,
+            ..config.clone()
+        };
         existing_log_app
             .add_plugins(bevy_log::LogPlugin::from(&config))
             .add_plugins(DiagnosticsPlugin::new(without_log_plugin.clone()));

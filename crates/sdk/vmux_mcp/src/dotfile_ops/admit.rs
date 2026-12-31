@@ -143,7 +143,7 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
             ));
             return;
         }
-        let paths = match NativePaths::capture(&store) {
+        let paths = match NativePaths::try_from(&store) {
             Ok(paths) => paths,
             Err(error) => {
                 world

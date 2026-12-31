@@ -126,7 +126,7 @@ impl Command for LspPendingRequest {
 
     fn apply(self, world: &mut World) {
         world.spawn((
-            self.request.bundle(),
+            vmux_lsp::PendingCallBundle::from(self.request),
             self.buffers.unwrap_or_default(),
             self.projection,
         ));
@@ -249,7 +249,7 @@ impl From<LspRequestInput<'_, '_, '_>> for BuiltLspRequest {
         let Some(client) = input.lookup.transport(server) else {
             return Self(None);
         };
-        if !client.provides(input.method) {
+        if !vmux_lsp::MethodProvided::from((&**client, input.method)).0 {
             return Self(None);
         }
         let mut params = serde_json::json!({ "textDocument": { "uri": uri } });
@@ -326,14 +326,14 @@ fn submit_server_starts(
             Lane::Long,
             move |_| {
                 ServerStartOutcome(Some(
-                    ServerClient::spawn_with_wake(
+                    ServerClient::try_from((
                         &request.spec,
-                        &request.root,
+                        request.root.as_path(),
                         request.diagnostics,
                         request.inputs,
                         request.wake,
                         &env_config,
-                    )
+                    ))
                     .map_err(|error| error.to_string()),
                 ))
             },
@@ -403,7 +403,10 @@ pub struct LspSemantic {
 }
 
 fn start(inputs: Single<&ServerInputSender>, mut commands: Commands) {
-    let (diagnostics, diagnostics_inbox) = LspDiagnosticsSender::channel();
+    let vmux_lsp::DiagnosticsChannel {
+        sender: diagnostics,
+        inbox: diagnostics_inbox,
+    } = vmux_lsp::DiagnosticsChannel::default();
     let (lint_tx, lint_rx) = ChannelSender::unbounded();
     let (lint, lint_inbox) = (
         LintDiagnosticsSender(lint_tx),

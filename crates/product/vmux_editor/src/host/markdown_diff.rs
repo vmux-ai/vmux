@@ -61,7 +61,7 @@ fn sync_baseline(
     mut commands: Commands,
 ) {
     for (entity, file, edit, baseline) in &mut files {
-        if !MarkdownParser::supports_path(&file.path) {
+        if MarkdownParser::try_from(&file.path).is_err() {
             if baseline.is_some() {
                 commands.entity(entity).remove::<MarkdownRevisionBaseline>();
             }
@@ -93,7 +93,7 @@ fn publish_diff(
     mut commands: Commands,
 ) {
     for (entity, file, edit, mut baseline) in &mut files {
-        if !MarkdownParser::supports_path(&file.path) || !browsers.can_emit_to(&entity) {
+        if MarkdownParser::try_from(&file.path).is_err() || !browsers.can_emit_to(&entity) {
             continue;
         }
         let current = edit.core.buffer.rope.to_string();

@@ -697,7 +697,7 @@ fn diff_lines_fully_staged_shows_code_without_signs() {
 fn file_diff_windows_defer_highlighting_and_preserve_staged_hunks_and_line_numbers() {
     for staged_only in [false, true] {
         let repo = test_repo::init();
-        let repository = Repository::at(repo.path());
+        let repository = Repository(repo.path().to_path_buf());
         let body = "line\n".repeat(2_000);
         let file = test_repo::write(repo.path(), "large.txt", &body);
         test_repo::run(repo.path(), &["add", "large.txt"]);

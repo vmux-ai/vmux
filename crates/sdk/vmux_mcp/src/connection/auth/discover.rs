@@ -6,8 +6,8 @@ use super::super::{CatalogServerRule, McpCatalogServer};
 use super::{ActiveIdle, Phase, PhaseState, PrimaryFailure, Stage};
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use crate::oauth::{
-    AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
-    OauthCallbackPoller, OauthClient, OauthTransport as Http, ProtectedResource,
+    AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener, OauthClient,
+    OauthTransport as Http, ProtectedResource,
 };
 use vmux_tool::Store;
 
@@ -101,9 +101,9 @@ fn bind(
         } else if result.is_some() {
             commands.entity(entity).insert(PhaseState(Phase::Client));
         } else {
-            commands
-                .entity(entity)
-                .insert(AsyncIoTask::spawn(async { OauthCallbackPoller::bind() }));
+            commands.entity(entity).insert(AsyncIoTask::spawn(async {
+                crate::oauth::OauthCallback::try_from(())
+            }));
         }
     }
 }

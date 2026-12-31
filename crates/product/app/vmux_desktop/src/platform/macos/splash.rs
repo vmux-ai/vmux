@@ -48,7 +48,7 @@ fn show(
         return;
     }
     commands.entity(owner).insert(SplashPanel {
-        title: vmux_profile::Product::name().to_string(),
+        title: vmux_profile::Product::NAME.to_string(),
         status: String::from(BootStatusText {
             phase: *phase.get(),
             ready: pages.ready,

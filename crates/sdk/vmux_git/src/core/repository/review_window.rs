@@ -128,7 +128,7 @@ impl TryFrom<(RepositoryDiff<'_>, &Path)> for crate::DiffLines {
 
     fn try_from((diff, file): (RepositoryDiff<'_>, &Path)) -> Result<Self, Self::Error> {
         let source = DiffSource::try_from((ReviewWindow(diff.0), file))?;
-        ReviewDiffWindow::try_from((&source, &Repository::at(diff.0), 0, u32::MAX))
+        ReviewDiffWindow::try_from((&source, &Repository(diff.0.to_path_buf()), 0, u32::MAX))
             .map(|window| Self(window.lines))
     }
 }
@@ -140,7 +140,7 @@ impl TryFrom<(RepositoryDiff<'_>, &Path, &str)> for crate::DiffLines {
         (diff, file, content): (RepositoryDiff<'_>, &Path, &str),
     ) -> Result<Self, Self::Error> {
         let source = DiffSource::try_from((ContentDiff(diff.0), file, content))?;
-        ReviewDiffWindow::try_from((&source, &Repository::at(diff.0), 0, u32::MAX))
+        ReviewDiffWindow::try_from((&source, &Repository(diff.0.to_path_buf()), 0, u32::MAX))
             .map(|window| Self(window.lines))
     }
 }
@@ -150,7 +150,7 @@ impl TryFrom<(RepositoryDiff<'_>, &str)> for crate::DiffLines {
 
     fn try_from((diff, reference): (RepositoryDiff<'_>, &str)) -> Result<Self, Self::Error> {
         let source = DiffSource::try_from((ReviewWindow(diff.0), reference))?;
-        ReviewDiffWindow::try_from((&source, &Repository::at(diff.0), 0, u32::MAX))
+        ReviewDiffWindow::try_from((&source, &Repository(diff.0.to_path_buf()), 0, u32::MAX))
             .map(|window| Self(window.lines))
     }
 }

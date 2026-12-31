@@ -13,7 +13,7 @@ pub use checkout_query::{
     WorktreeRegistration,
 };
 use info::MainWorktreeRoot;
-pub use info::{RepoInfo, RepoLabel};
+pub use info::{RepoInfo, RepoLabel, RepoName};
 
 mod branches;
 mod checkout_query;

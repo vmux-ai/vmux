@@ -116,18 +116,6 @@ pub struct FolderPickSpec {
     pub directory: Option<PathBuf>,
 }
 
-impl FolderPickSpec {
-    pub fn titled(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
-    pub fn in_directory(mut self, directory: impl Into<PathBuf>) -> Self {
-        self.directory = Some(directory.into());
-        self
-    }
-}
-
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct FilePickSpec {
     pub title: Option<String>,
@@ -135,45 +123,12 @@ pub struct FilePickSpec {
     pub multiple: bool,
 }
 
-impl FilePickSpec {
-    pub fn in_directory(mut self, directory: impl Into<PathBuf>) -> Self {
-        self.directory = Some(directory.into());
-        self
-    }
-
-    pub fn multiple(mut self, multiple: bool) -> Self {
-        self.multiple = multiple;
-        self
-    }
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct MessageDialogSpec {
     pub title: String,
     pub description: String,
     pub level: DialogLevel,
     pub buttons: DialogButtons,
-}
-
-impl MessageDialogSpec {
-    pub fn new(title: impl Into<String>, description: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            description: description.into(),
-            level: DialogLevel::Info,
-            buttons: DialogButtons::Ok,
-        }
-    }
-
-    pub fn level(mut self, level: DialogLevel) -> Self {
-        self.level = level;
-        self
-    }
-
-    pub fn buttons(mut self, buttons: DialogButtons) -> Self {
-        self.buttons = buttons;
-        self
-    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -548,7 +503,10 @@ mod tests {
             .spawn((
                 OperationBundle::named("dialog.folder"),
                 OperationTarget::new(owner),
-                FolderPickSpec::default().titled("First"),
+                FolderPickSpec {
+                    title: Some("First".into()),
+                    ..Default::default()
+                },
             ))
             .id();
         app.update();
@@ -558,7 +516,10 @@ mod tests {
             .spawn((
                 OperationBundle::named("dialog.folder"),
                 OperationTarget::new(owner),
-                FolderPickSpec::default().titled("Choose"),
+                FolderPickSpec {
+                    title: Some("Choose".into()),
+                    ..Default::default()
+                },
             ))
             .id();
         app.update();
@@ -582,7 +543,12 @@ mod tests {
             .world_mut()
             .spawn((
                 OperationBundle::named("dialog.message"),
-                MessageDialogSpec::new("Confirm", "Proceed?").buttons(DialogButtons::YesNo),
+                MessageDialogSpec {
+                    title: "Confirm".into(),
+                    description: "Proceed?".into(),
+                    buttons: DialogButtons::YesNo,
+                    ..Default::default()
+                },
             ))
             .id();
         app.update();
@@ -644,7 +610,10 @@ mod tests {
             .world_mut()
             .spawn((
                 OperationBundle::named("dialog.folder"),
-                FolderPickSpec::default().titled("Folder"),
+                FolderPickSpec {
+                    title: Some("Folder".into()),
+                    ..Default::default()
+                },
             ))
             .id();
         let file_op = app
@@ -662,14 +631,23 @@ mod tests {
             .world_mut()
             .spawn((
                 OperationBundle::named("dialog.message.fail"),
-                MessageDialogSpec::new("Error", "Fail"),
+                MessageDialogSpec {
+                    title: "Error".into(),
+                    description: "Fail".into(),
+                    ..Default::default()
+                },
             ))
             .id();
         let ok_msg_op = app
             .world_mut()
             .spawn((
                 OperationBundle::named("dialog.message.ok"),
-                MessageDialogSpec::new("Confirm", "Proceed?").buttons(DialogButtons::YesNo),
+                MessageDialogSpec {
+                    title: "Confirm".into(),
+                    description: "Proceed?".into(),
+                    buttons: DialogButtons::YesNo,
+                    ..Default::default()
+                },
             ))
             .id();
 

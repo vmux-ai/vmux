@@ -14,7 +14,7 @@ use vmux_flag::Provider;
 #[cfg(feature = "feature-flags")]
 use vmux_flag::http::{AdminEndpoint, AdminEndpointSpec, Endpoint, LoopbackAdminEndpoint};
 #[cfg(feature = "cloud")]
-use vmux_profile::account_credentials::AccountCredentials;
+use vmux_profile::account_credentials::{AccountCredentials, LoadedAccountCredentials};
 #[cfg(feature = "cloud")]
 use zeroize::Zeroizing;
 
@@ -51,9 +51,9 @@ impl TryFrom<(PathBuf, String, &[u8])> for AccountCredentialMaterial {
     type Error = String;
 
     fn try_from((data, scope, proposed): (PathBuf, String, &[u8])) -> Result<Self, String> {
-        AccountCredentials::from((data, scope))
-            .load_or_create(proposed)
-            .map(Self)
+        let credentials = AccountCredentials::from((data, scope));
+        LoadedAccountCredentials::try_from((&credentials, proposed))
+            .map(|loaded| Self((loaded.bytes, loaded.existed)))
             .map_err(|error| error.to_string())
     }
 }

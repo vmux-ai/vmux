@@ -365,7 +365,7 @@ fn file_property_edit(
     if revision.0 != trigger.event().payload.revision {
         return;
     }
-    if !vmux_markdown::Parser::supports_path(&edit.core.buffer.path) {
+    if vmux_markdown::Parser::try_from(&edit.core.buffer.path).is_err() {
         return;
     }
     let text = edit.core.buffer.rope.to_string();
@@ -510,7 +510,7 @@ fn file_pointer(
     } {
         let _ = document::ModeChanged::from((&mut edit.core, mode));
     }
-    if vmux_markdown::Parser::supports_path(&edit.core.buffer.path) {
+    if vmux_markdown::Parser::try_from(&edit.core.buffer.path).is_ok() {
         commands.entity(entity).remove::<NoteSent>();
     }
     commands.trigger(CursorRenderRequest::from(entity));

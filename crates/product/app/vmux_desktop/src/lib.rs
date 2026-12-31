@@ -85,7 +85,10 @@ impl Plugin for VmuxDesktopPlugin {
                 DesktopCorePlugins
                     .set(window::DesktopWindow::primary_plugin())
                     .set(bevy_log::LogPlugin::from(&diagnostics)),
-                vmux_window::DiagnosticsPlugin::new(diagnostics.with_log_plugin(false)),
+                vmux_window::DiagnosticsPlugin::new(vmux_window::DiagnosticsConfig {
+                    install_log_plugin: false,
+                    ..diagnostics
+                }),
                 vmux_app::DesktopAppPlugins,
                 DesktopPluginGroup,
             ));

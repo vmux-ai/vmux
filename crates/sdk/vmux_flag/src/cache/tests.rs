@@ -27,6 +27,8 @@ use crate::{Current, Definition, FlagDeclarations, Generation, Receive, Tick};
 use io::tests::run_blocking;
 #[cfg(feature = "http")]
 use io::{Write, WriteOutcome};
+#[cfg(feature = "http")]
+use vmux_test::ReceivedMockHttpRequest;
 
 fn fixture_declarations() -> Vec<Declaration> {
     vec![
@@ -321,10 +323,10 @@ impl Fixture {
             );
             thread::sleep(Duration::from_millis(1));
         }
-        let request = server
-            .requests()
-            .recv_timeout(Duration::from_secs(1))
-            .unwrap();
+        let request =
+            ReceivedMockHttpRequest::try_from((server.requests(), Duration::from_secs(1)))
+                .unwrap()
+                .0;
         assert!(
             request
                 .to_lowercase()

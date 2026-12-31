@@ -239,7 +239,7 @@ fn poll_loads(
         let repo_root = repo_root.to_string_lossy().into_owned();
         commands.trigger(UiEvent {
             page: entity,
-            payload: RepositoryRequest::at(repo_root),
+            payload: RepositoryRequest::from(repo_root),
         });
     }
 }

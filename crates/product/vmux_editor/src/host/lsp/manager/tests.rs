@@ -56,7 +56,7 @@ impl DocumentFixture {
         ));
         let version = Edit::read(world, owner).unwrap().core.revision.content;
         world.entity_mut(owner).insert((
-            ServerBinding::new(source.server),
+            ServerBinding(source.server),
             LspSynced(version, protocol_version),
         ));
     }
@@ -69,7 +69,11 @@ impl DocumentFixture {
         let root = world
             .spawn((WorkspaceRoot, vmux_ecs::Cwd(directory.clone())))
             .id();
-        let key = ServerKey::new(directory, "fixture-server");
+        let key = ServerKey {
+            root: directory,
+            command: "fixture-server".into(),
+            ..Default::default()
+        };
         let transport = ProbeTransport::transport(Default::default(), Default::default()).0;
         let server = world
             .spawn((Server, key.clone(), transport, ChildOf(root)))
@@ -83,7 +87,7 @@ impl DocumentFixture {
             .id();
         world
             .entity_mut(owner)
-            .insert((DocumentBinding::new(document), ServerBinding::new(server)));
+            .insert((DocumentBinding(document), ServerBinding(server)));
         Self { document, server }
     }
 
@@ -134,14 +138,14 @@ impl ProbeTransport {
     ) -> (Transport, Arc<Mutex<mpsc::Receiver<serde_json::Value>>>) {
         let (outgoing_tx, outgoing_rx) = mpsc::sync_channel(256);
         let outgoing_rx = Arc::new(Mutex::new(outgoing_rx));
-        let handle = vmux_lsp::TransportHandle::new(
+        let handle = vmux_lsp::TransportHandle::from((
             outgoing_tx,
             replies,
             Arc::new(AtomicI64::new(1)),
             capabilities,
             Arc::new(AtomicBool::new(false)),
-            Some(outgoing_rx.clone()),
-        );
+            Some(outgoing_rx.clone() as Arc<dyn Send + Sync>),
+        ));
         (Transport::from(handle), outgoing_rx)
     }
 }
@@ -312,7 +316,8 @@ impl DiagnosticFixture {
             DiagnosticsPlugin,
         ))
         .insert_non_send(Browsers::default());
-        let (sender, inbox) = LspDiagnosticsSender::channel();
+        let vmux_lsp::DiagnosticsChannel { sender, inbox } =
+            vmux_lsp::DiagnosticsChannel::default();
         let (_, lint_rx) = ChannelSender::unbounded();
         app.world_mut().spawn(inbox);
         app.world_mut()
@@ -326,7 +331,11 @@ impl DiagnosticFixture {
                 .world_mut()
                 .spawn((WorkspaceRoot, vmux_ecs::Cwd(root.into())))
                 .id();
-            let key = ServerKey::new(root, "test-server");
+            let key = ServerKey {
+                root: root.into(),
+                command: "test-server".into(),
+                ..Default::default()
+            };
             let server = app
                 .world_mut()
                 .spawn((Server, key.clone(), ChildOf(owner)))
@@ -361,8 +370,8 @@ impl DiagnosticFixture {
                         HighlightCache::from((path.as_path(), true, true)),
                         crate::fold::FoldState::default(),
                     )),
-                    DocumentBinding::new(document),
-                    ServerBinding::new(server),
+                    DocumentBinding(document),
+                    ServerBinding(server),
                 ))
                 .id();
             servers.push(server);
@@ -379,16 +388,20 @@ impl DiagnosticFixture {
     }
 
     fn queue(&self, source: usize, version: Option<i32>, message: &str) {
-        self.sender
-            .scoped(self.servers[source])
-            .with_transport(
+        let scoped = LspDiagnosticsSender {
+            server: Some(self.servers[source]),
+            transport: Some(
                 self.app
                     .world()
                     .get::<Transport>(self.servers[source])
                     .unwrap()
                     .identity,
-            )
-            .send(PathDiagnostics {
+            ),
+            ..self.sender.clone()
+        };
+        let _ = vmux_lsp::DiagnosticsSent::from((
+            &scoped,
+            PathDiagnostics {
                 path: "/workspace/shared.rs".into(),
                 diagnostics: vec![lsp_types::Diagnostic {
                     message: message.into(),
@@ -397,7 +410,8 @@ impl DiagnosticFixture {
                 version,
                 server: None,
                 transport: None,
-            });
+            },
+        ));
     }
 
     fn publish(&mut self, source: usize, version: Option<i32>, message: &str) {
@@ -429,7 +443,11 @@ impl RequestFixture {
             .world_mut()
             .spawn((WorkspaceRoot, vmux_ecs::Cwd("/workspace".into())))
             .id();
-        let key = ServerKey::new("/workspace", "test-server");
+        let key = ServerKey {
+            root: "/workspace".into(),
+            command: "test-server".into(),
+            ..Default::default()
+        };
         let replies: vmux_lsp::PendingReplies = Default::default();
         let server = app
             .world_mut()
@@ -458,8 +476,8 @@ impl RequestFixture {
         let view = app
             .world_mut()
             .spawn((
-                DocumentBinding::new(document),
-                ServerBinding::new(server),
+                DocumentBinding(document),
+                ServerBinding(server),
                 FileView {
                     path: "/workspace/file.rs".into(),
                 },
@@ -523,7 +541,7 @@ impl RequestFixture {
             .app
             .world_mut()
             .spawn((
-                request.bundle(),
+                vmux_lsp::PendingCallBundle::from(request),
                 buffers,
                 LspRequestOperation {
                     target: self.view,

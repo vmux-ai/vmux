@@ -58,7 +58,10 @@ impl ApplyEdit {
         inputs
             .apply_edits
             .send(ApplyEditInput {
-                reply: ReplyHandle::new(RequestId::Number(1000), outgoing),
+                reply: ReplyHandle {
+                    id: RequestId::Number(1000),
+                    outgoing,
+                },
                 root: path.parent().unwrap_or(path).to_path_buf(),
                 server: None,
                 transport: None,
@@ -361,7 +364,10 @@ fn server_edits_and_replies_refuse_replaced_transports_on_the_same_entity() {
         inputs
             .apply_edits
             .send(ApplyEditInput {
-                reply: ReplyHandle::new(RequestId::Number(1000), outgoing),
+                reply: ReplyHandle {
+                    id: RequestId::Number(1000),
+                    outgoing,
+                },
                 root: temp.path().into(),
                 server: Some(fixture.server),
                 transport: Some(identity),

@@ -10,8 +10,9 @@ pub use host::{
     GIT_COMMAND_IDS, GitReviewPlugin, RepositoryDirectoryPickRequest, RepositoryDirectoryPicked,
 };
 pub use host::{
-    GitPlugin, GitTask, RepoInfoCache, RepositoryProvisionCompleted, RepositoryProvisionOperation,
-    RepositoryProvisionRequest, RepositorySource, Runtime,
+    GitPlugin, GitTask, RepoInfoCache, RepoInfoCached, RepoInfoLeaseReleased,
+    RepoInfoPathsObserved, RepoInfoSnapshot, RepositoryProvisionCompleted,
+    RepositoryProvisionOperation, RepositoryProvisionRequest, RepositorySource, Runtime,
 };
 pub use routes::{
     AttachedRouteMatch, BuiltRoute, CommandInvocation, DEFAULT_ROUTE_PREFIX, DEFAULT_ROUTE_SCHEME,

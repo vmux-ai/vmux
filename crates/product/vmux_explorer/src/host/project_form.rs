@@ -15,7 +15,7 @@ use vmux_project::contract::{
     ProjectFormRepositoryRequest, ProjectFormSourceRequest, ProjectFormUiState, ProjectSaveRequest,
     ProjectSessionsViewRequest, ProjectSource,
 };
-use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute};
+use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute, RoutePath};
 use vmux_window::dialog::NativeDialogPlugin;
 
 use super::project::{GitHubRepository, ProjectName};
@@ -169,8 +169,8 @@ impl
                     ))
                     .map(|route| route.0)
                     .map_err(ProjectRegistrations::localize_error)?;
-                    ProjectRoute(&url)
-                        .route_path(&root)
+                    RoutePath::from((ProjectRoute(&url), root.as_path()))
+                        .0
                         .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))??
                 } else {
                     directory
@@ -313,7 +313,7 @@ mod tests {
             app.world_mut()
                 .spawn(vmux_contract::AppearanceState::default());
             app.world_mut().spawn(vmux_profile::ProjectsRoot(
-                vmux_profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
+                vmux_profile::ProjectsDirectory::try_from(root.to_path_buf()).unwrap(),
             ));
             let view = app
                 .world_mut()

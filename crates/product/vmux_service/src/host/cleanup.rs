@@ -23,7 +23,7 @@ impl TryFrom<&Path> for LegacyRegistrations {
         if !dir.exists() {
             return Ok(Self(paths));
         }
-        let prefix = Product::service_id();
+        let prefix = Product::SERVICE_ID;
         let dotted = format!("{prefix}.");
         for path in Vec::<PathBuf>::try_from(ServiceFs(dir))? {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {

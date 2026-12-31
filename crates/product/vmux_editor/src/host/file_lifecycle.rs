@@ -180,7 +180,7 @@ fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut comman
         .remove::<LspStatusSent>()
         .remove::<DiagSent>()
         .insert(Dirty::<ExplorerState>::new());
-    if vmux_markdown::Parser::supports_path(&file.path) {
+    if vmux_markdown::Parser::try_from(&file.path).is_ok() {
         commands.entity(entity).insert(Dirty::<OutlineRows>::new());
     }
 }

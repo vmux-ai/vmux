@@ -10,7 +10,9 @@ use crate::flag::{
 use crate::runtime::Lease;
 use crate::snapshot::Document;
 use crate::{Current, Definition, FlagDeclarations, Tick};
-use vmux_test::{Driver, JobWake, MockHttpRequests, MockHttpServer};
+use vmux_test::{
+    Driver, JobWake, MockHttpReply, MockHttpRequests, MockHttpServer, ReceivedMockHttpRequest,
+};
 
 fn fixture_declarations() -> Vec<Declaration> {
     vec![Declaration {
@@ -34,17 +36,17 @@ pub(crate) struct Server {
 
 impl Server {
     pub(crate) fn new(replies: Vec<String>) -> Self {
-        let inner = MockHttpServer::new("/v1/flags/snapshot", replies);
-        let url = inner.url().to_string();
+        let inner = MockHttpServer::from(("/v1/flags/snapshot", replies));
+        let url = inner.url.clone();
         Self { url, inner }
     }
 
     pub(crate) fn reply(status: u16, body: &str, etag: &str) -> String {
-        MockHttpServer::reply(status, body, &[("ETag", etag)])
+        MockHttpReply::from((status, body, [("ETag", etag)].as_slice())).0
     }
 
     pub(crate) fn requests(&self) -> &MockHttpRequests {
-        self.inner.requests()
+        &self.inner.requests
     }
 }
 
@@ -124,11 +126,9 @@ impl Fixture {
                 state.pending.is_none() && state.next_at > 0
             })
             .expect("production HTTP plugin did not complete its fetch");
-        self.server
-            .inner
-            .requests()
-            .recv_timeout(Duration::from_secs(1))
+        ReceivedMockHttpRequest::try_from((&self.server.inner.requests, Duration::from_secs(1)))
             .unwrap()
+            .0
     }
 
     fn enabled(&self) -> bool {

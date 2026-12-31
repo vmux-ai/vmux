@@ -4,17 +4,19 @@ use std::fmt;
 use std::path::PathBuf;
 
 use vmux_profile::mcp_credentials::{
-    McpCredentialAccess, McpCredentialAccessError, McpOauthCredentials,
+    McpCredentialAccess, McpCredentialAccessError, McpCredentialRead, McpCredentialRefresh,
+    McpCredentialWrite, McpOauthCredentials, McpTokenExpiringSoon, McpTokenExpiry,
 };
 use vmux_profile::{Paths, Profile};
 use zeroize::Zeroize;
 
-use crate::mcp_config::ResolvedServer;
+use crate::mcp_config::{ResolvedServer, ServerOauthConfig};
 use crate::mcp_oauth_storage::{LoadedOauthCredentials, McpOauthStorage, OauthStorageOutcome};
 use crate::oauth::{
     AuthorizationServer, ClientRegistration, OauthAuthorizationRequest, OauthAuthorizationUrl,
-    OauthCallbackPoller, OauthClient, OauthResourceAuthorized, PkceChallenge, PkceVerifier,
-    ProtectedResource, RefreshedOauthCredentials, TokenExchangeRequest, TokenResponse,
+    OauthCallback, OauthCallbackCode, OauthCallbackPoller, OauthClient, OauthResourceAuthorized,
+    PkceChallenge, PkceVerifier, ProtectedResource, RefreshedOauthCredentials,
+    TokenExchangeRequest, TokenResponse,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,7 +137,7 @@ impl From<(&OauthFlow, &str, &str)> for OauthStatus {
         };
         if !OauthResourceAuthorized::from((&flow.client, &credentials.0, resource_url)).0 {
             Self::ResourceMismatch
-        } else if credentials.0.expires_soon() {
+        } else if McpTokenExpiringSoon::from(&credentials.0).0 {
             Self::Expired
         } else {
             Self::Connected
@@ -149,10 +151,11 @@ impl TryFrom<(&OauthFlow, &str)> for OauthLoggedOut {
     type Error = McpOauthError;
 
     fn try_from((flow, server_id): (&OauthFlow, &str)) -> Result<Self, Self::Error> {
-        flow.access
-            .write(|| OauthStorageOutcome::try_from((&flow.storage, server_id)))
-            .map(|_| Self)
-            .map_err(|error| McpOauthError::Storage(error.to_string()))
+        McpCredentialWrite::try_from((&flow.access, || {
+            OauthStorageOutcome::try_from((&flow.storage, server_id))
+        }))
+        .map(|_| Self)
+        .map_err(|error| McpOauthError::Storage(error.to_string()))
     }
 }
 
@@ -170,12 +173,13 @@ impl<F: FnOnce(&str) -> Result<(), String>> TryFrom<(&OauthFlow, &[ResolvedServe
         if !server.trusted {
             return Err(McpOauthError::ServerUntrusted(server_id.to_string()));
         }
-        let (resource_url, scopes) = server
-            .spec
-            .oauth_config()
-            .ok_or_else(|| McpOauthError::NotConfiguredForOauth(server_id.to_string()))?;
+        let ServerOauthConfig {
+            url: resource_url,
+            scopes,
+        } = ServerOauthConfig::try_from(&server.spec)
+            .map_err(|()| McpOauthError::NotConfiguredForOauth(server_id.to_string()))?;
         let err = McpOauthError::Authorization;
-        let callback = OauthCallbackPoller::bind().map_err(err)?;
+        let callback = OauthCallback::try_from(()).map_err(err)?;
         let protected = ProtectedResource::try_from((&flow.client, resource_url)).map_err(err)?;
         let issuer = protected
             .authorization_servers
@@ -208,9 +212,10 @@ impl<F: FnOnce(&str) -> Result<(), String>> TryFrom<(&OauthFlow, &[ResolvedServe
         .0;
         open_url(auth_url.as_str()).map_err(err)?;
         let redirect_uri = callback.redirect.clone();
-        let code = OauthCallbackPoller::from(callback)
-            .wait(&state)
-            .map_err(err)?;
+        let code =
+            OauthCallbackCode::try_from((OauthCallbackPoller::from(callback), state.as_str()))
+                .map_err(err)?
+                .0;
         let token = TokenResponse::try_from(TokenExchangeRequest {
             client: &flow.client,
             endpoint: &authorization.token_endpoint,
@@ -228,14 +233,14 @@ impl<F: FnOnce(&str) -> Result<(), String>> TryFrom<(&OauthFlow, &[ResolvedServe
             client_secret: registration.client_secret,
             access_token: token.access_token,
             refresh_token: token.refresh_token,
-            expires_at: McpOauthCredentials::expires_at(token.expires_in),
+            expires_at: McpTokenExpiry::from(token.expires_in).0,
             scope: token.scope.unwrap_or_else(|| scopes.join(" ")),
             resource: resource_url.to_string(),
         }))
     }
 }
 
-struct OauthAccessToken(String);
+pub struct OauthAccessToken(pub String);
 
 impl TryFrom<(&OauthFlow, &str, &str, bool)> for OauthAccessToken {
     type Error = McpOauthError;
@@ -258,10 +263,14 @@ impl TryFrom<(&OauthFlow, &str, &str, bool)> for OauthAccessToken {
             }
             Ok(Some(ZeroizedCredentials(raw)))
         };
-        let read = || flow.access.read(load_for).map_err(McpOauthError::from);
+        let read = || {
+            McpCredentialRead::try_from((&flow.access, load_for))
+                .map(|read| read.0)
+                .map_err(McpOauthError::from)
+        };
         let current = read()?.ok_or_else(|| McpOauthError::NotAuthenticated(server_id.into()))?;
         let usable = |c: &ZeroizedCredentials| {
-            (!force_refresh && !c.0.expires_soon() && !c.0.access_token.is_empty())
+            (!force_refresh && !McpTokenExpiringSoon::from(&c.0).0 && !c.0.access_token.is_empty())
                 .then(|| c.0.access_token.clone())
         };
         if let Some(token) = usable(&current) {
@@ -287,45 +296,44 @@ impl TryFrom<(&OauthFlow, &str, &str, bool)> for OauthAccessToken {
                     .map_err(McpOauthError::Storage)?;
                 Ok(refreshed.0.access_token.clone())
             };
-            flow.access.write(commit).map_err(McpOauthError::from)
+            McpCredentialWrite::try_from((&flow.access, commit))
+                .map(|written| written.0)
+                .map_err(McpOauthError::from)
         };
-        flow.access
-            .refresh(refresh)
-            .map(Self)
+        McpCredentialRefresh::try_from((&flow.access, refresh))
+            .map(|refreshed| Self(refreshed.0))
             .map_err(McpOauthError::from)
     }
 }
 
-impl OauthFlow {
-    pub fn for_profile(profile: Profile, paths: Paths) -> Result<Self, McpOauthError> {
+impl TryFrom<(Profile, Paths)> for OauthFlow {
+    type Error = McpOauthError;
+
+    fn try_from((profile, paths): (Profile, Paths)) -> Result<Self, Self::Error> {
         Ok(Self {
             storage: McpOauthStorage::from((profile, paths)),
             access: McpCredentialAccess::default(),
             client: OauthClient::try_from(()).map_err(McpOauthError::ClientInit)?,
         })
     }
+}
 
-    pub fn authorize_resolved(
-        &self,
-        servers: &[ResolvedServer],
-        server_id: &str,
-        open_url: impl FnOnce(&str) -> Result<(), String>,
-    ) -> Result<(), McpOauthError> {
-        let credentials = ZeroizedCredentials::try_from((self, servers, server_id, open_url))?;
-        self.access
-            .write(|| OauthStorageOutcome::try_from((&self.storage, server_id, &credentials.0)))
-            .map(|_| ())
-            .map_err(|error| McpOauthError::Storage(error.to_string()))
-    }
+pub struct OauthAuthorized;
 
-    pub fn access_token(
-        &self,
-        server_id: &str,
-        resource_url: &str,
-        force_refresh: bool,
-    ) -> Result<String, McpOauthError> {
-        OauthAccessToken::try_from((self, server_id, resource_url, force_refresh))
-            .map(|token| token.0)
+impl<F: FnOnce(&str) -> Result<(), String>> TryFrom<(&OauthFlow, &[ResolvedServer], &str, F)>
+    for OauthAuthorized
+{
+    type Error = McpOauthError;
+
+    fn try_from(
+        (flow, servers, server_id, open_url): (&OauthFlow, &[ResolvedServer], &str, F),
+    ) -> Result<Self, Self::Error> {
+        let credentials = ZeroizedCredentials::try_from((flow, servers, server_id, open_url))?;
+        McpCredentialWrite::try_from((&flow.access, || {
+            OauthStorageOutcome::try_from((&flow.storage, server_id, &credentials.0))
+        }))
+        .map(|_| Self)
+        .map_err(|error| McpOauthError::Storage(error.to_string()))
     }
 }
 
@@ -341,7 +349,7 @@ mod tests {
         pub(crate) fn for_loopback_test(profile_dir: PathBuf, profile_name: String) -> Self {
             let profile = Profile::named(&profile_name);
             let paths = Paths::at(profile.clone(), profile_dir);
-            let mut flow = Self::for_profile(profile, paths).unwrap();
+            let mut flow = Self::try_from((profile, paths)).unwrap();
             flow.client.allow_loopback_http = true;
             flow
         }
@@ -416,10 +424,13 @@ mod tests {
             OauthStatus::from((&flow, "linear-vmx", resource.as_str())),
             OauthStatus::Expired
         );
-        let tok_vmx = flow.access_token("linear-vmx", &resource, false).unwrap();
-        let tok_mistral = flow
-            .access_token("linear-mistral", &resource, false)
-            .unwrap();
+        let tok_vmx = OauthAccessToken::try_from((&flow, "linear-vmx", resource.as_str(), false))
+            .unwrap()
+            .0;
+        let tok_mistral =
+            OauthAccessToken::try_from((&flow, "linear-mistral", resource.as_str(), false))
+                .unwrap()
+                .0;
         assert_eq!(tok_vmx, "tok-vmx-2");
         assert_eq!(tok_mistral, "tok-mistral-2");
         assert_eq!(
@@ -433,7 +444,9 @@ mod tests {
             OauthStatus::Missing
         );
         assert_eq!(
-            flow.access_token("linear-vmx", &resource, false).unwrap(),
+            OauthAccessToken::try_from((&flow, "linear-vmx", resource.as_str(), false))
+                .unwrap()
+                .0,
             "tok-vmx-2"
         );
         server_thread.join().unwrap();

@@ -148,8 +148,10 @@ struct NativePaths {
     boundary: Option<PathBuf>,
 }
 
-impl NativePaths {
-    fn capture(store: &Store) -> Result<Self, String> {
+impl TryFrom<&Store> for NativePaths {
+    type Error = String;
+
+    fn try_from(store: &Store) -> Result<Self, Self::Error> {
         let cwd = env::current_dir().map_err(|error| error.to_string())?;
         let packages = if store.paths.dotfiles_dir().is_absolute() {
             store.paths.dotfiles_dir()
@@ -161,7 +163,7 @@ impl NativePaths {
         } else {
             cwd.join(store.paths.home())
         };
-        let isolated = vmux_profile::Environment::current().data_dir.is_some();
+        let isolated = vmux_profile::Environment::from(()).data_dir.is_some();
         let boundary = isolated.then(|| vmux_profile::Paths::current().shared_data());
         Ok(Self {
             packages,

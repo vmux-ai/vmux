@@ -144,7 +144,7 @@ pub struct RemoteAuthorizationStore {
 
 impl Default for RemoteAuthorizationStore {
     fn default() -> Self {
-        Self::from(RemotePaths::current().authorizations())
+        Self::from(RemotePaths::default().authorizations)
     }
 }
 

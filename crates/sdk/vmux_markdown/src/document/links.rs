@@ -153,7 +153,8 @@ impl From<(&SourceLines<'_>, &str, bool, LinkSpan, &[Inline])> for DocumentLink 
         ),
     ) -> Self {
         let target = href.trim().to_string();
-        let (note, anchor) = Self::split_target(&target);
+        let parsed = Self::from(target.as_str());
+        let (note, anchor) = (parsed.note, parsed.anchor);
         let label = if has_pothole {
             let mut text = String::new();
             for inline in inlines {
@@ -222,7 +223,8 @@ impl
             }
             _ => (0, 0),
         };
-        let (note, anchor) = Self::split_target(href);
+        let parsed = Self::from(href);
+        let (note, anchor) = (parsed.note, parsed.anchor);
         let line = match lines.starts.binary_search(&span.start) {
             Ok(index) => index as u32,
             Err(index) => index.saturating_sub(1) as u32,

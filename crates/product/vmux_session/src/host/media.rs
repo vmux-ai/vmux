@@ -190,10 +190,11 @@ fn query(
 
 fn pick_files(trigger: On<vmux_ecs::UiEvent<ChatPickFiles>>, mut commands: Commands) {
     let webview = trigger.event().page;
-    let mut request = FilePickSpec::default().multiple(true);
-    if let Some(home) = vmux_path::UserHome::current() {
-        request = request.in_directory(PathBuf::from(home));
-    }
+    let request = FilePickSpec {
+        directory: vmux_path::UserHome::current().map(PathBuf::from),
+        multiple: true,
+        ..Default::default()
+    };
     commands.spawn((
         OperationBundle::named("session.pick_files"),
         OperationTarget::new(webview),

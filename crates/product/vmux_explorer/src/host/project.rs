@@ -11,7 +11,7 @@ use vmux_project::contract::{
     ProjectCreateRequest, ProjectDeleteRequest, ProjectEntry, ProjectImportRequest, ProjectUiState,
     ProjectView,
 };
-use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute};
+use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute, RoutePath};
 use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
 use super::project_form::ProjectFormPlugin;
@@ -205,8 +205,8 @@ impl ProjectImport<'_> {
         let url = AttachedProjectRoute::try_from(("vmux", self.0, selected.as_path()))
             .map(|route| route.0)
             .map_err(ProjectRegistrations::localize_error)?;
-        ProjectRoute(&url)
-            .route_path(self.0)
+        RoutePath::from((ProjectRoute(&url), self.0))
+            .0
             .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))??;
         Ok(PendingSource::from((self.0, selected.as_path(), None)).0)
     }

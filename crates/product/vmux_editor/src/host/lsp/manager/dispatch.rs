@@ -1,5 +1,4 @@
 use crate::host::editing::document::{CompletionInsertRequest, InsertTextRequest};
-use crate::lsp::client::ServerClient;
 use crate::lsp::semantic::{DeltaTokens, SemanticHighlight, SemanticLegend, SemanticToken};
 use crate::lsp::uri::FileUri as LspFileUri;
 use std::path::{Path, PathBuf};
@@ -15,6 +14,7 @@ use vmux_lsp::lsp_types::GotoDefinitionResponse::*;
 use vmux_lsp::lsp_types::{
     DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier, TextDocumentEdit,
 };
+use vmux_lsp::uri::FilePath as LspFilePath;
 use vmux_path::PathIdentity;
 
 use super::lines::LspFoldsParser;
@@ -76,7 +76,7 @@ struct DecodedLocation(Option<(PathBuf, u32, u32)>);
 
 impl From<(&lsp_types::Uri, lsp_types::Position)> for DecodedLocation {
     fn from((uri, pos): (&lsp_types::Uri, lsp_types::Position)) -> Self {
-        let Some(path) = ServerClient::path_from_uri(uri.as_str()) else {
+        let Ok(LspFilePath(path)) = LspFilePath::try_from(uri.as_str()) else {
             return Self(None);
         };
         Self(Some((path, pos.line, pos.character)))
@@ -412,7 +412,7 @@ fn publish_message_response(
             let legend = lookup
                 .server(key)
                 .and_then(|server| lookup.transport(server))
-                .and_then(|client| SemanticLegend::from_capabilities(client.capabilities()));
+                .and_then(|client| SemanticLegend::try_from(client.as_ref()).ok());
             semantic.write(LspSemantic {
                 entity: event.target,
                 path: path.clone(),

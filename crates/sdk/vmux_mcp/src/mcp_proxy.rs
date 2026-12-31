@@ -1,6 +1,6 @@
 use std::error::Error;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use vmux_ecs::AsyncRuntime;
@@ -9,7 +9,7 @@ use vmux_profile::{Paths, Profile};
 
 use crate::mcp_config::{ResolvedServer, ServerSpec};
 use crate::mcp_oauth::{McpOauthError, OauthFlow};
-use crate::proxy::{McpConfigLoader, StdioRelay};
+use crate::proxy::StdioRelay;
 
 use relay::ProxyHeaderBuilder;
 pub(crate) use relay::{
@@ -73,8 +73,8 @@ impl TryFrom<(ResolvedServer, Profile, Paths, Option<PathBuf>)> for Proxy {
             ..Default::default()
         })
         .map_err(|error| McpProxyError::HttpClient(error.to_string()))?;
-        let oauth = if server.spec.oauth_config().is_some() {
-            Some(OauthFlow::for_profile(profile, paths)?)
+        let oauth = if crate::mcp_config::ServerOauthConfig::try_from(&server.spec).is_ok() {
+            Some(OauthFlow::try_from((profile, paths))?)
         } else {
             None
         };
@@ -117,65 +117,42 @@ impl TryFrom<Proxy> for ProxyStdioOutcome {
                         (Some(root), false) => root.join(path),
                         _ => path,
                     });
-                StdioRelay {
+                <()>::try_from(StdioRelay {
                     command,
                     args,
                     env,
                     cwd,
                     runtime: proxy.runtime.handle.clone(),
-                }
-                .run()
+                })
                 .map_err(McpProxyError::Relay)?;
                 Ok(Self)
             }
             spec => {
-                stdio::RemoteStdioLoop::new(&proxy.relay, &spec, &proxy.runtime.handle)
-                    .run()
-                    .map_err(McpProxyError::Relay)?;
+                <()>::try_from(stdio::RemoteStdioLoop {
+                    relay: &proxy.relay,
+                    spec: &spec,
+                    runtime: &proxy.runtime.handle,
+                })
+                .map_err(McpProxyError::Relay)?;
                 Ok(Self)
             }
         }
-    }
-}
-
-pub(crate) struct ProxyServerTarget {
-    pub(crate) server: ResolvedServer,
-    pub(crate) workspace_root: Option<PathBuf>,
-}
-
-impl TryFrom<(&Path, &Path, Option<&Path>, &str)> for ProxyServerTarget {
-    type Error = McpProxyError;
-
-    fn try_from(
-        (config_dir, profile_dir, cwd, server_id): (&Path, &Path, Option<&Path>, &str),
-    ) -> Result<Self, Self::Error> {
-        let (server, workspace_root) = McpConfigLoader {
-            config_dir: config_dir.to_path_buf(),
-            profile_dir: profile_dir.to_path_buf(),
-            cwd: cwd.map(Path::to_path_buf),
-        }
-        .resolve_server(server_id)
-        .map_err(McpProxyError::Resolve)?;
-        Ok(Self {
-            server,
-            workspace_root,
-        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::io::{self, BufReader, Cursor, Read, Write};
+    use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
     use std::time::Instant;
 
     use serde_json::{Value, json};
-    use vmux_profile::mcp_credentials::McpOauthCredentials;
+    use vmux_profile::mcp_credentials::{McpOauthCredentials, McpTokenExpiry};
 
-    use super::stdio::{HttpStdioLoop, SseStdioLoop};
+    use super::stdio::{HttpStdioDone, HttpStdioLoop, SseStdioDone, SseStdioLoop};
     use super::*;
     use crate::mcp_config::AuthSpec;
 
@@ -230,7 +207,7 @@ mod tests {
                     client_secret: None,
                     access_token: "expired-token".into(),
                     refresh_token: Some("refresh-tok-1".into()),
-                    expires_at: McpOauthCredentials::expires_at(Some(3600)),
+                    expires_at: McpTokenExpiry::from(Some(3600)).0,
                     scope: "read write".into(),
                     resource: url.clone(),
                 },
@@ -243,17 +220,21 @@ mod tests {
         ));
         let mut input = Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n");
         let mut output = Vec::new();
-        HttpStdioLoop::new(
-            &relay,
-            &url,
-            &BTreeMap::new(),
-            &BTreeMap::new(),
-            None,
-            &AuthSpec::OAuth {
+        let http_loop = HttpStdioLoop {
+            relay: &relay,
+            url: &url,
+            headers: &BTreeMap::new(),
+            header_env: &BTreeMap::new(),
+            bearer_env: None,
+            auth: &AuthSpec::OAuth {
                 scopes: vec!["read".into()],
             },
-        )
-        .run(&mut input, &mut output)
+        };
+        HttpStdioDone::try_from((
+            &http_loop,
+            &mut input as &mut dyn BufRead,
+            &mut output as &mut dyn Write,
+        ))
         .unwrap();
         let line = String::from_utf8(output).unwrap();
         let decoded: Value = serde_json::from_str(line.trim()).unwrap();
@@ -347,7 +328,7 @@ mod tests {
                     client_secret: None,
                     access_token: "sse-tok".into(),
                     refresh_token: Some("rt".into()),
-                    expires_at: McpOauthCredentials::expires_at(Some(3600)),
+                    expires_at: McpTokenExpiry::from(Some(3600)).0,
                     scope: String::new(),
                     resource: sse_url.clone(),
                 },
@@ -372,16 +353,20 @@ mod tests {
             wait_on_eof: Some(eof_rx),
         });
         let runtime = vmux_ecs::AsyncRuntime::new();
-        SseStdioLoop::new(
-            &relay,
-            &sse_url,
-            &BTreeMap::new(),
-            &BTreeMap::new(),
-            None,
-            &AuthSpec::OAuth { scopes: Vec::new() },
-            &runtime.handle,
-        )
-        .run(&mut input, Arc::clone(&output))
+        let sse_loop = SseStdioLoop {
+            relay: &relay,
+            url: &sse_url,
+            headers: &BTreeMap::new(),
+            header_env: &BTreeMap::new(),
+            bearer_env: None,
+            auth: &AuthSpec::OAuth { scopes: Vec::new() },
+            runtime: &runtime.handle,
+        };
+        SseStdioDone::try_from((
+            &sse_loop,
+            &mut input as &mut dyn BufRead,
+            Arc::clone(&output),
+        ))
         .unwrap();
         watcher.join().unwrap();
         let _ = done_tx.send(());
@@ -407,17 +392,17 @@ mod tests {
         });
         let mut empty_in = Cursor::new(b"");
         let out2 = Arc::new(Mutex::new(Vec::<u8>::new()));
-        let err = SseStdioLoop::new(
-            &relay,
-            &bad_url,
-            &BTreeMap::new(),
-            &BTreeMap::new(),
-            None,
-            &AuthSpec::None,
-            &runtime.handle,
-        )
-        .run(&mut empty_in, out2)
-        .unwrap_err();
+        let bad_loop = SseStdioLoop {
+            relay: &relay,
+            url: &bad_url,
+            headers: &BTreeMap::new(),
+            header_env: &BTreeMap::new(),
+            bearer_env: None,
+            auth: &AuthSpec::None,
+            runtime: &runtime.handle,
+        };
+        let err = SseStdioDone::try_from((&bad_loop, &mut empty_in as &mut dyn BufRead, out2))
+            .unwrap_err();
         assert!(err.contains("origin"));
         bad_thread.join().unwrap();
     }

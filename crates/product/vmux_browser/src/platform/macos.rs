@@ -19,7 +19,7 @@ use vmux_page::webview::mailbox::{
     PageMetadataReceiver, PageMetadataSender,
 };
 use vmux_page::{WryWebViewPlugin, WryWebViewSet};
-use vmux_profile::safe_storage::SafeStorage;
+use vmux_profile::safe_storage::BrowserKey;
 
 use super::{ConfiguredCefPlugin, ExternalOpenCommand, WindowedViewWindowMatch};
 pub(crate) use host_focus::HostFocusPlatformPlugin;
@@ -92,8 +92,8 @@ impl TryFrom<LoopbackHttpRequest> for Vec<u8> {
 impl From<&mut CefPlugin> for ConfiguredCefPlugin {
     fn from(plugin: &mut CefPlugin) -> Self {
         plugin.os_crypt_key_provider = Some(|| {
-            let key = SafeStorage::browser_key().map_err(|error| error.to_string())?;
-            Ok(vmux_cef::OsCryptKey::new(*key.as_bytes()))
+            let key = BrowserKey::try_from(()).map_err(|error| error.to_string())?;
+            Ok(vmux_cef::OsCryptKey::new(*key.as_ref()))
         });
         Self(())
     }

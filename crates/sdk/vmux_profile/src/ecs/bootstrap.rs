@@ -56,7 +56,7 @@ fn seed_default(existing: Query<Entity, With<BootstrapSpec>>, mut commands: Comm
         BootstrapSpec {
             profile,
             paths,
-            test: SessionEnvironment::is_test(),
+            test: SessionEnvironment::from(()).test,
             projects_root,
         },
         BootstrapPending,
@@ -117,7 +117,7 @@ fn publish_active(
     for (entity, spec, label) in &specs {
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),
-            storage: McpCredentialStorage::at(spec.profile.clone(), spec.paths.clone()),
+            storage: McpCredentialStorage::from((spec.profile.clone(), spec.paths.clone())),
         };
         let mut active = commands.spawn((
             Name::new(label.0.clone()),
@@ -125,7 +125,7 @@ fn publish_active(
             ProfileDirectories(spec.paths.clone()),
             credentials,
         ));
-        match ProjectsDirectory::ensure_at(spec.projects_root.clone()) {
+        match ProjectsDirectory::try_from(spec.projects_root.clone()) {
             Ok(directory) => {
                 active.insert(ProjectsRoot(directory));
             }
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn migration_relocates_nested_spaces_recording_managed_dirs_and_profiles_in_order() {
         let fixture = ProfileFixture::new();
-        let config = fixture.home().join(Product::config_name());
+        let config = fixture.home().join(Product::CONFIG_NAME);
         fs::create_dir_all(config.join("profiles/personal/spaces/shared")).unwrap();
         fs::write(
             config.join("profiles/personal/spaces/shared/space.ron"),
@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn symlinks_are_relocated_without_traversal_and_never_pruned() {
         let fixture = ProfileFixture::new();
-        let config = fixture.home().join(Product::config_name());
+        let config = fixture.home().join(Product::CONFIG_NAME);
         let external = fixture.temp.path().join("external");
         fs::create_dir_all(&external).unwrap();
         fs::write(external.join("secret.txt"), b"stay").unwrap();
@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn disabled_migration_leaves_legacy_sources_untouched_while_preserving_display_name() {
         let fixture = ProfileFixture::new();
-        let config = fixture.home().join(Product::config_name());
+        let config = fixture.home().join(Product::CONFIG_NAME);
         fs::create_dir_all(config.join("spaces/legacy")).unwrap();
         fs::write(config.join("spaces/legacy/space.ron"), b"legacy").unwrap();
         fs::create_dir_all(fixture.data().join("profiles/personal")).unwrap();
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn test_label_mode_falls_back_to_capitalized_profile_id_and_tolerates_migration_refusal() {
         let fixture = ProfileFixture::new();
-        let config = fixture.home().join(Product::config_name());
+        let config = fixture.home().join(Product::CONFIG_NAME);
         fs::create_dir_all(config.join("recording")).unwrap();
         fs::write(config.join("recording/clip.mp4"), b"new").unwrap();
         fs::create_dir_all(fixture.data().join("profiles/personal")).unwrap();

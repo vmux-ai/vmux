@@ -12,10 +12,10 @@ use vmux_markdown::{FrontmatterMetadata, Parser};
 
 fn main() {
     let source = "---\ntitle: Vmux Notes\n---\n\n# Overview\n\n- [x] Pure Rust parser\n";
-    assert!(Parser::supports_path(Path::new("overview.md")));
+    assert!(Parser::try_from(Path::new("overview.md")).is_ok());
 
-    let doc = Parser::parse_document(source);
-    let frontmatter = FrontmatterMetadata::parse(source);
+    let doc = Document::from((Parser::DOCUMENT, source));
+    let frontmatter = FrontmatterMetadata::from(source);
     let _ = (doc.blocks.len(), doc.headings.len(), frontmatter);
 }
 ```
@@ -32,7 +32,7 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 
 ## Core API Surface
 
-- **Parsing & AST**: `Parser` (`parse_document`, `parse_prose`, `supports_path`), `Document`, `Block`, `PositionedBlock`, `BlockAnchor`, `Heading`, `CodeBlock`, `ListItem`, `TableAlign`, `Inline`, `DocumentLink`, `LinkSyntax`.
+- **Parsing & AST**: `Parser`, `Document`, `Block`, `PositionedBlock`, `BlockAnchor`, `Heading`, `CodeBlock`, `ListItem`, `TableAlign`, `Inline`, `DocumentLink`, `LinkSyntax`.
 - **Inline spans**: `InlineSource`, `InlineSpanKind`, `InlineSpanNode`.
 - **Frontmatter**: `FrontmatterMetadata`, `FrontmatterProperty`, `FrontmatterSlot`, `FrontmatterEditor`, `FrontmatterEdit`, `FrontmatterEditError`, `PropertyKind`.
 - **URLs & map blocks**: `Url`, `RichLinkLabel`, `TextUrlParts`, `MapStop`, `MapTile`, `MapViewport`, `ProjectedPin`.

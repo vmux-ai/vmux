@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::marker::PhantomData;
 use std::time::Duration;
 
@@ -5,7 +6,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
-use crate::scheduler::{DeadlineSchedulerIndex, Key};
+use crate::scheduler::{DeadlineSchedulerIndex, Key, Slot};
 use crate::{Clock, DeadlineScheduler, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,9 +245,14 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
+        let key = Key {
+            entity: context.entity,
+            kind: TypeId::of::<T>(),
+            slot: Slot::Throttle,
+        };
         match trailing {
-            Some(at) => scheduler.schedule(Key::throttle::<T>(context.entity), at, !is_fake),
-            None => scheduler.cancel(Key::throttle::<T>(context.entity)),
+            Some(at) => scheduler.schedule(key, at, !is_fake),
+            None => scheduler.cancel(key),
         }
     }
 }
@@ -256,7 +262,11 @@ fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookConte
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        scheduler.cancel(Key::throttle::<T>(context.entity));
+        scheduler.cancel(Key {
+            entity: context.entity,
+            kind: TypeId::of::<T>(),
+            slot: Slot::Throttle,
+        });
     }
 }
 

@@ -10,7 +10,7 @@ use vmux_api::VmuxRoute;
 use vmux_contract::notify::{AgentDoneUnseen, TerminalAlertUnseen};
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::{LastActivatedAt, PageIdentity, PageMetadata, UiStateWrite};
-use vmux_git::RepoInfoCache;
+use vmux_git::{RepoInfoCache, RepoInfoSnapshot};
 
 use crate::NavigationState;
 use crate::cef::Browser;
@@ -86,7 +86,9 @@ impl
                     .is_dir()
                     .then_some(path.as_path())
                     .or_else(|| path.parent());
-                if let Some(info) = dir.and_then(|d| repos.as_mut()?.store.snapshot(d)) {
+                if let Some(info) =
+                    dir.and_then(|d| RepoInfoSnapshot::from((&mut repos.as_mut()?.store, d)).0)
+                {
                     AddressParts::from((
                         path.as_path(),
                         info.repo_root.as_path(),

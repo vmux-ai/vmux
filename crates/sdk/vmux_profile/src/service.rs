@@ -106,12 +106,40 @@ impl From<Option<&str>> for ServicePaths {
 
 #[derive(Clone, Debug)]
 pub struct RemotePaths {
-    service: ServicePaths,
+    pub legacy_authorizations: PathBuf,
+    pub relay_token: PathBuf,
+    pub authorizations: PathBuf,
+    pub state: PathBuf,
+    pub certificate: PathBuf,
+    pub key: PathBuf,
+    pub fingerprint: PathBuf,
+    pub relay_device: PathBuf,
+    pub relay_url: PathBuf,
+    pub relay_registration: PathBuf,
+    pub relay_assertion: PathBuf,
+}
+
+impl Default for RemotePaths {
+    fn default() -> Self {
+        Self::from(ServicePaths::current())
+    }
 }
 
 impl From<ServicePaths> for RemotePaths {
     fn from(service: ServicePaths) -> Self {
-        Self { service }
+        Self {
+            legacy_authorizations: ServiceRuntimePath::from((&service, "remote-authorizations")).0,
+            relay_token: ServiceRuntimePath::from((&service, "remote-token")).0,
+            authorizations: ServiceRuntimePath::from((&service, "remote-authorizations.ron")).0,
+            state: ServiceRuntimePath::from((&service, "remote-state")).0,
+            certificate: ServiceRuntimePath::from((&service, "remote-cert")).0,
+            key: ServiceRuntimePath::from((&service, "remote-key")).0,
+            fingerprint: ServiceRuntimePath::from((&service, "remote-fingerprint")).0,
+            relay_device: ServiceRuntimePath::from((&service, "remote-device")).0,
+            relay_url: ServiceRuntimePath::from((&service, "remote-relay-url")).0,
+            relay_registration: ServiceRuntimePath::from((&service, "remote-relay-registration")).0,
+            relay_assertion: ServiceRuntimePath::from((&service, "remote-relay-assertion")).0,
+        }
     }
 }
 
@@ -119,53 +147,7 @@ pub struct LegacyAuthorizationsPath(pub PathBuf);
 
 impl From<&RemotePaths> for LegacyAuthorizationsPath {
     fn from(paths: &RemotePaths) -> Self {
-        Self(ServiceRuntimePath::from((&paths.service, "remote-authorizations")).0)
-    }
-}
-
-impl RemotePaths {
-    pub fn current() -> Self {
-        Self::from(ServicePaths::current())
-    }
-
-    pub fn relay_token(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-token")).0
-    }
-
-    pub fn authorizations(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-authorizations.ron")).0
-    }
-
-    pub fn state(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-state")).0
-    }
-
-    pub fn certificate(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-cert")).0
-    }
-
-    pub fn key(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-key")).0
-    }
-
-    pub fn fingerprint(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-fingerprint")).0
-    }
-
-    pub fn relay_device(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-device")).0
-    }
-
-    pub fn relay_url(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-relay-url")).0
-    }
-
-    pub fn relay_registration(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-relay-registration")).0
-    }
-
-    pub fn relay_assertion(&self) -> PathBuf {
-        ServiceRuntimePath::from((&self.service, "remote-relay-assertion")).0
+        Self(paths.legacy_authorizations.clone())
     }
 }
 
@@ -191,7 +173,7 @@ mod tests {
 
     #[test]
     fn remote_token_uses_profile_file_name() {
-        let path = RemotePaths::current().relay_token();
+        let path = RemotePaths::default().relay_token;
         assert_eq!(
             path.extension().and_then(|value| value.to_str()),
             Some("remote-token")
@@ -200,7 +182,7 @@ mod tests {
 
     #[test]
     fn remote_assertion_uses_profile_file_name() {
-        let path = RemotePaths::current().relay_assertion();
+        let path = RemotePaths::default().relay_assertion;
         assert_eq!(
             path.extension().and_then(|value| value.to_str()),
             Some("remote-relay-assertion")
@@ -209,13 +191,13 @@ mod tests {
 
     #[test]
     fn remote_authorizations_use_profile_file_name() {
-        let path = RemotePaths::current().authorizations();
+        let path = RemotePaths::default().authorizations;
         assert!(
             path.file_name()
                 .and_then(|value| value.to_str())
                 .is_some_and(|name| name.ends_with(".remote-authorizations.ron"))
         );
-        let legacy = LegacyAuthorizationsPath::from(&RemotePaths::current()).0;
+        let legacy = LegacyAuthorizationsPath::from(&RemotePaths::default()).0;
         assert_eq!(
             legacy.extension().and_then(|value| value.to_str()),
             Some("remote-authorizations")

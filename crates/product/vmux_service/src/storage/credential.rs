@@ -69,7 +69,7 @@ pub(crate) struct CurrentAccountRelayCredential(pub(crate) Option<AccountRelayCr
 
 impl From<()> for CurrentAccountRelayCredential {
     fn from((): ()) -> Self {
-        let path = RemotePaths::current().relay_assertion();
+        let path = RemotePaths::default().relay_assertion;
         Self(AccountRelayCredential::try_from(path.as_path()).ok())
     }
 }
@@ -80,7 +80,7 @@ impl TryFrom<Duration> for WaitedAccountRelayCredential {
     type Error = io::Error;
 
     fn try_from(timeout: Duration) -> io::Result<Self> {
-        let path = RemotePaths::current().relay_assertion();
+        let path = RemotePaths::default().relay_assertion;
         let deadline = Instant::now() + timeout;
         loop {
             if let Ok(credential) = AccountRelayCredential::try_from(path.as_path()) {
@@ -123,14 +123,14 @@ impl TryFrom<(&DeviceId, &str)> for CurrentAccountRelayCredentialWritten {
     type Error = io::Error;
 
     fn try_from((device_id, assertion): (&DeviceId, &str)) -> io::Result<Self> {
-        let paths = RemotePaths::current();
+        let paths = RemotePaths::default();
         let _ = AccountRelayCredentialWritten::try_from((
-            paths.relay_assertion().as_path(),
+            paths.relay_assertion.as_path(),
             device_id,
             assertion,
         ))?;
-        let _ = RemoteFileRemoved::try_from(paths.relay_token().as_path());
-        let _ = RemoteFileRemoved::try_from(paths.relay_device().as_path());
+        let _ = RemoteFileRemoved::try_from(paths.relay_token.as_path());
+        let _ = RemoteFileRemoved::try_from(paths.relay_device.as_path());
         Ok(Self)
     }
 }
@@ -139,10 +139,10 @@ pub(crate) struct CurrentAccountRelayCredentialCleared;
 
 impl From<()> for CurrentAccountRelayCredentialCleared {
     fn from((): ()) -> Self {
-        let paths = RemotePaths::current();
-        let _ = fs::remove_file(paths.relay_assertion());
-        let _ = fs::remove_file(paths.relay_token());
-        let _ = fs::remove_file(paths.relay_device());
+        let paths = RemotePaths::default();
+        let _ = fs::remove_file(paths.relay_assertion);
+        let _ = fs::remove_file(paths.relay_token);
+        let _ = fs::remove_file(paths.relay_device);
         Self
     }
 }

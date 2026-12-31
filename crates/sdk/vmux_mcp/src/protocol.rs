@@ -54,8 +54,8 @@ impl Error for McpCommandError {}
 
 pub struct Response(pub Value);
 
-impl Response {
-    pub fn error(message: &str) -> Self {
+impl From<&str> for Response {
+    fn from(message: &str) -> Self {
         Self(json!({ "isError": true, "content": [{ "type": "text", "text": message }] }))
     }
 }
@@ -73,10 +73,10 @@ impl TryFrom<AgentCommandResult> for Response {
 impl From<ServiceMessage> for Response {
     fn from(response: ServiceMessage) -> Self {
         let ServiceMessage::AgentQueryResult(result) = response else {
-            return Self::error("unexpected agent query response");
+            return Self::from("unexpected agent query response");
         };
         if result.is_error {
-            return Self::error(&result.content);
+            return Self::from(result.content.as_str());
         }
         let mut content = vec![json!({"type": "text", "text": result.content})];
         if let Some(image) = result.image {
@@ -238,7 +238,7 @@ fn route_request(
                         commands.queue(AttachCatalog { entity, config });
                     })
                     .err(),
-                qualified if crate::Gateway::split_qualified_name(qualified).is_some() => {
+                qualified if crate::mcp_gateway::QualifiedToolName::try_from(qualified).is_ok() => {
                     if let Some(gateway) = config.gateway.clone() {
                         let call =
                             move || ExternalToolOutput::try_from((&gateway, name, arguments));
@@ -498,7 +498,7 @@ fn build_result_responses(
                 json!({ "jsonrpc": "2.0", "id": id.0, "error": { "code": -32603, "message": message } })
             }
             Err(message) => {
-                json!({ "jsonrpc": "2.0", "id": id.0, "result": Response::error(message).0 })
+                json!({ "jsonrpc": "2.0", "id": id.0, "result": Response::from(message.as_str()).0 })
             }
         };
         output.write(McpOutput(response));
@@ -526,13 +526,19 @@ fn build_error_responses(
 
 #[cfg(test)]
 mod tests {
+    use std::io::BufRead;
+
     use super::*;
     use vmux_api::protocol::{AgentImage, AgentQueryResult, AgentRequestId};
 
     #[test]
     fn newline_framing_reads_single_json_message() {
         let mut lines = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n".as_slice();
-        let request = McpInput::read(&mut lines).unwrap().unwrap().0;
+        let request = crate::request::ReadMcpInput::try_from(&mut lines as &mut dyn BufRead)
+            .unwrap()
+            .0
+            .unwrap()
+            .0;
 
         assert_eq!(request["method"], "tools/list");
     }

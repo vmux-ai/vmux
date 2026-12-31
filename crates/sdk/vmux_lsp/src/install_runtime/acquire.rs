@@ -215,7 +215,7 @@ fn executed(
             )),
             (Some(ExecuteOutcome(Ok(None))), _) => Some(format!(
                 "requires {}",
-                source.purl.toolchain().unwrap_or("toolchain")
+                <&'static str>::try_from(&source.purl).unwrap_or("toolchain")
             )),
             (Some(ExecuteOutcome(Err(error))), _) => Some(error.clone()),
             (None, Some(failed)) => Some(failed.error.to_string()),
@@ -443,7 +443,7 @@ mod tests {
     fn toolchain_commands_wire_subpath_qualifiers_and_scoped_npm() {
         let pkg = Path::new("/tmp/pkg");
 
-        let gopls = Purl::parse("pkg:golang/golang.org/x/tools@v0.16.2#gopls").unwrap();
+        let gopls = Purl::try_from("pkg:golang/golang.org/x/tools@v0.16.2#gopls").unwrap();
         let (prog, args, env): (String, Vec<String>, Vec<(String, String)>) = (ToolchainPlan {
             purl: &gopls,
             package: pkg,
@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(args, vec!["install", "golang.org/x/tools/gopls@v0.16.2"]);
         assert_eq!(env, vec![("GOBIN".into(), "/tmp/pkg/bin".into())]);
 
-        let taplo = Purl::parse("pkg:cargo/taplo-cli@0.9.3?features=lsp&locked=true").unwrap();
+        let taplo = Purl::try_from("pkg:cargo/taplo-cli@0.9.3?features=lsp&locked=true").unwrap();
         let (prog, args, env): (String, Vec<String>, Vec<(String, String)>) = (ToolchainPlan {
             purl: &taplo,
             package: pkg,
@@ -479,7 +479,7 @@ mod tests {
         );
         assert!(env.is_empty());
 
-        let npm = Purl::parse("pkg:npm/%40tailwindcss/language-server@0.0.27").unwrap();
+        let npm = Purl::try_from("pkg:npm/%40tailwindcss/language-server@0.0.27").unwrap();
         let (prog, args, env): (String, Vec<String>, Vec<(String, String)>) = (ToolchainPlan {
             purl: &npm,
             package: pkg,

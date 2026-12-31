@@ -39,7 +39,7 @@ impl AsRef<str> for LaunchAgent {
 
 impl fmt::Display for LaunchAgent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let product = Product::service_id();
+        let product = Product::SERVICE_ID;
         match self.profile.as_str() {
             "release" => f.write_str(product),
             "local" => write!(f, "{product}.{GIT_HASH}"),

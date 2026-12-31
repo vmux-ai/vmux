@@ -42,7 +42,7 @@ pub(super) struct NamedPipeSpec {
 impl From<(&str, &str)> for NamedPipeSpec {
     fn from((profile, role): (&str, &str)) -> Self {
         Self {
-            product: Product::config_name().to_string(),
+            product: Product::CONFIG_NAME.to_string(),
             profile: profile.to_string(),
             role: role.to_string(),
         }
@@ -175,7 +175,7 @@ mod tests {
     use super::*;
 
     fn product_slug() -> String {
-        Product::config_name()
+        Product::CONFIG_NAME
             .trim_start_matches('.')
             .to_ascii_lowercase()
     }

@@ -93,7 +93,7 @@ mod tests {
             .id();
         app.world_mut().spawn((
             GitJob { webview: page },
-            Repository::at(repo_root.clone()),
+            Repository::from(repo_root.clone()),
             DiffJob {
                 path: repo_root.join("file.rs"),
                 scope: DiffScope::FILE,
@@ -114,7 +114,7 @@ mod tests {
         ));
         app.world_mut().spawn((
             GitJob { webview: page },
-            Repository::at(PathBuf::from("/tmp/other-repo")),
+            Repository::from(PathBuf::from("/tmp/other-repo")),
             CommitJob {
                 path: PathBuf::from("/tmp/other-repo"),
                 message: "feat: wip".to_string(),

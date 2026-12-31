@@ -99,7 +99,7 @@ impl From<FileViewPath<'_>> for vmux_api::PageIcon {
 
 impl From<FileViewPath<'_>> for FileDocumentKind {
     fn from(path: FileViewPath<'_>) -> Self {
-        if MarkdownParser::supports_path(path.0) {
+        if MarkdownParser::try_from(path.0).is_ok() {
             Self::Markdown
         } else if ConfigFormat::try_from(ConfigPath(path.0)).is_ok() {
             Self::Config
@@ -150,7 +150,8 @@ impl
             crate::fold::FoldState,
         ),
     ) -> Self {
-        let parsed_note = MarkdownParser::supports_path(&core.buffer.path)
+        let parsed_note = MarkdownParser::try_from(&core.buffer.path)
+            .is_ok()
             .then(|| ParsedNote::from((core.buffer.rope.to_string().as_str(), hl.dark)));
         let indent_width = crate::shape::BufferShape::from(&core.buffer.rope)
             .indent

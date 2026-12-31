@@ -173,7 +173,7 @@ fn begin(
         let Ok(package) = packages.get(request.package) else {
             continue;
         };
-        let Some(purl) = Purl::parse(&package.source_id) else {
+        let Ok(purl) = Purl::try_from(package.source_id.as_str()) else {
             commands
                 .entity(entity)
                 .insert((Outcome(Err("bad purl".into())), OperationState::Failed));
@@ -192,19 +192,23 @@ fn begin(
             Progress::from((&source, InstallPhase::Resolving, None, "selecting source")),
         ));
         if source.purl.kind == "github" {
-            let Some(asset) = PlatformTarget::current().select(&source.assets).cloned() else {
+            let Ok(crate::target::SelectedAsset(asset)) = crate::target::SelectedAsset::try_from((
+                PlatformTarget::default(),
+                source.assets.as_slice(),
+            )) else {
                 owner.insert((
                     Outcome(Err("no prebuilt asset for this platform".into())),
                     OperationState::Failed,
                 ));
                 continue;
             };
+            let asset = asset.clone();
             let binary = asset
                 .bin
                 .clone()
                 .unwrap_or_else(|| PackagePath::from(&package.name));
             owner.insert(SelectedAsset { asset, binary });
-        } else if source.purl.toolchain().is_some() {
+        } else if <&'static str>::try_from(&source.purl).is_ok() {
             owner.insert(Toolchain);
         } else {
             owner.insert((

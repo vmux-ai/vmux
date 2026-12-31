@@ -11,18 +11,22 @@ use serde_json::Value;
 pub use lsp_types;
 
 pub use diagnostics::{
-    DiagnosticPath, Diagnostics, DiagnosticsInbox, DiagnosticsSender, ReceivedDiagnostics,
+    DiagnosticPath, Diagnostics, DiagnosticsChannel, DiagnosticsInbox, DiagnosticsSender,
+    DiagnosticsSent, ReceivedDiagnostics,
 };
 pub use document::{ChangeDocument, CloseDocument, DocumentApplied, DocumentFailure, OpenDocument};
 #[cfg(feature = "runtime")]
 pub use platform::EnvConfig;
-pub use request::{PendingCall, RequestPolicy, Response};
+pub use request::{PendingCall, PendingCallBundle, RequestPolicy, Response};
 #[cfg(feature = "runtime")]
 pub use runtime::LspRuntimePlugin;
 pub use server::{
     LaunchServer, RestartServer, ServerCompleted, ServerFailure, StartServer, StopServer, Stopped,
 };
-pub use transport::{Capabilities, PendingReplies, Transport, TransportHandle, WireReply};
+pub use transport::{
+    Capabilities, MethodProvided, PendingReplies, Transport, TransportHandle, WireNotificationSent,
+    WireReply,
+};
 #[cfg(feature = "runtime")]
 pub use vmux_os::installer::{
     activation, activation_io, archive, download, install_io, package_path,
@@ -110,27 +114,12 @@ pub struct Root;
 #[derive(Component)]
 pub struct Server;
 
-#[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[component(immutable)]
 pub struct ServerKey {
     pub root: PathBuf,
     pub command: String,
     pub arguments: Vec<String>,
-}
-
-impl ServerKey {
-    pub fn new(root: impl Into<PathBuf>, command: impl Into<String>) -> Self {
-        Self {
-            root: root.into(),
-            command: command.into(),
-            arguments: Vec::new(),
-        }
-    }
-
-    pub fn with_arguments(mut self, arguments: Vec<String>) -> Self {
-        self.arguments = arguments;
-        self
-    }
 }
 
 #[derive(Component)]
@@ -170,12 +159,6 @@ impl From<DocumentUri<'_>> for Option<String> {
 #[relationship(relationship_target = DocumentViews)]
 pub struct DocumentBinding(pub Entity);
 
-impl DocumentBinding {
-    pub const fn new(document: Entity) -> Self {
-        Self(document)
-    }
-}
-
 #[derive(Component)]
 #[relationship_target(relationship = DocumentBinding)]
 pub struct DocumentViews(Vec<Entity>);
@@ -198,12 +181,6 @@ fn renew(mut world: DeferredWorld, context: HookContext) {
 #[derive(Component, Clone, Copy)]
 #[relationship(relationship_target = ServerUsers)]
 pub struct ServerBinding(pub Entity);
-
-impl ServerBinding {
-    pub const fn new(server: Entity) -> Self {
-        Self(server)
-    }
-}
 
 #[derive(Component)]
 #[relationship_target(relationship = ServerBinding)]
@@ -326,9 +303,9 @@ impl Lookup<'_, '_> {
     ) -> Option<PendingCall> {
         let stamp = self.document(owner, path)?;
         let transport = self.transport(stamp.server)?.clone();
-        let wire = transport
-            .provides(method)
-            .then(|| transport.request(method, params))?;
+        let wire = MethodProvided::from((&*transport, method))
+            .0
+            .then(|| WireReply::from((&*transport, method, params)))?;
         Some(PendingCall::from((owner, stamp, transport, wire)))
     }
 }

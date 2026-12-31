@@ -32,23 +32,28 @@ impl Default for FileWalkConfig {
     }
 }
 
-impl FileWalkConfig {
-    pub fn find_first(
-        self,
-        root: &Path,
-        mut predicate: impl FnMut(&Path, bool) -> bool,
-    ) -> Option<PathBuf> {
+pub struct FileWalkMatch(pub PathBuf);
+
+impl<F> TryFrom<(FileWalkConfig, &Path, F)> for FileWalkMatch
+where
+    F: FnMut(&Path, bool) -> bool,
+{
+    type Error = ();
+
+    fn try_from(
+        (config, root, mut predicate): (FileWalkConfig, &Path, F),
+    ) -> Result<Self, Self::Error> {
         let mut builder = WalkBuilder::new(root);
         builder
-            .hidden(self.hidden)
-            .parents(self.respect_gitignore)
-            .git_ignore(self.respect_gitignore)
-            .git_global(self.respect_gitignore)
-            .git_exclude(self.respect_gitignore)
-            .ignore(self.respect_gitignore)
-            .follow_links(self.follow_links)
-            .max_depth(self.max_depth)
-            .max_filesize(self.max_filesize);
+            .hidden(config.hidden)
+            .parents(config.respect_gitignore)
+            .git_ignore(config.respect_gitignore)
+            .git_global(config.respect_gitignore)
+            .git_exclude(config.respect_gitignore)
+            .ignore(config.respect_gitignore)
+            .follow_links(config.follow_links)
+            .max_depth(config.max_depth)
+            .max_filesize(config.max_filesize);
         for entry in builder.build() {
             let Ok(entry) = entry else {
                 continue;
@@ -60,14 +65,14 @@ impl FileWalkConfig {
                 continue;
             };
             let is_dir = kind.is_dir();
-            if is_dir && !self.include_dirs {
+            if is_dir && !config.include_dirs {
                 continue;
             }
             if predicate(entry.path(), is_dir) {
-                return Some(entry.into_path());
+                return Ok(Self(entry.into_path()));
             }
         }
-        None
+        Err(())
     }
 }
 
@@ -156,28 +161,40 @@ impl From<(&Path, FileWalkConfig, Option<&AtomicBool>)> for WorkspaceFileIndex {
     }
 }
 
-impl WorkspaceFileIndex {
-    pub fn scan(root: &Path, config: FileWalkConfig) -> Self {
+impl From<(&Path, FileWalkConfig)> for WorkspaceFileIndex {
+    fn from((root, config): (&Path, FileWalkConfig)) -> Self {
         Self::from((root, config, None))
     }
+}
 
-    pub fn push_capped(&mut self, relative: String, is_dir: bool, ceiling: usize) -> bool {
-        if self.paths.len() >= ceiling {
-            self.partial = true;
-            return false;
+pub struct WorkspaceFilePush;
+
+impl TryFrom<(&mut WorkspaceFileIndex, String, bool, usize)> for WorkspaceFilePush {
+    type Error = ();
+
+    fn try_from(
+        (index, relative, is_dir, ceiling): (&mut WorkspaceFileIndex, String, bool, usize),
+    ) -> Result<Self, Self::Error> {
+        if index.paths.len() >= ceiling {
+            index.partial = true;
+            return Err(());
         }
-        self.paths.push(IndexedPath::from((relative, is_dir)));
-        true
+        index.paths.push(IndexedPath::from((relative, is_dir)));
+        Ok(Self)
     }
+}
 
-    pub fn search(
-        &self,
-        matcher: &FuzzyMatcher,
-        max_results: usize,
-    ) -> (Vec<(i32, &IndexedPath)>, usize) {
-        let mut best: Vec<(i32, &IndexedPath)> = Vec::with_capacity(max_results.saturating_add(1));
+pub struct WorkspaceFileSearch<'a> {
+    pub hits: Vec<(i32, &'a IndexedPath)>,
+    pub total: usize,
+}
+
+impl<'a> From<(&'a WorkspaceFileIndex, &FuzzyMatcher, usize)> for WorkspaceFileSearch<'a> {
+    fn from((index, matcher, max_results): (&'a WorkspaceFileIndex, &FuzzyMatcher, usize)) -> Self {
+        let mut best: Vec<(i32, &'a IndexedPath)> =
+            Vec::with_capacity(max_results.saturating_add(1));
         let mut seen = 0usize;
-        for path in &self.paths {
+        for path in &index.paths {
             let folded = path.folded.as_deref().unwrap_or(path.relative.as_str());
             let Ok(hit) = FuzzyMatch::try_from((matcher, folded, path.mask)) else {
                 continue;
@@ -208,6 +225,9 @@ impl WorkspaceFileIndex {
             best.insert(at, candidate);
             best.truncate(max_results);
         }
-        (best, seen)
+        Self {
+            hits: best,
+            total: seen,
+        }
     }
 }

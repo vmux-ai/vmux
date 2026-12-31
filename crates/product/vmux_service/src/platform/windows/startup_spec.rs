@@ -46,9 +46,9 @@ pub(super) struct WindowsStartupSpec {
 impl From<(&str, &Path)> for WindowsStartupSpec {
     fn from((profile, binary): (&str, &Path)) -> Self {
         let value_name = match profile {
-            "release" => Product::service_name().to_string(),
-            "local" => format!("{} ({GIT_HASH})", Product::service_name()),
-            other => format!("{} ({other})", Product::service_name()),
+            "release" => Product::SERVICE_NAME.to_string(),
+            "local" => format!("{} ({GIT_HASH})", Product::SERVICE_NAME),
+            other => format!("{} ({other})", Product::SERVICE_NAME),
         };
         Self {
             value_name,
@@ -74,7 +74,7 @@ where
                 let mut found = None;
                 if let Some(dir) = binary.parent() {
                     let candidates = [
-                        dir.join(format!("{}.exe", Product::service_name())),
+                        dir.join(format!("{}.exe", Product::SERVICE_NAME)),
                         dir.join("vmux_service.exe"),
                     ];
                     for candidate in candidates {
@@ -227,15 +227,15 @@ mod tests {
     fn value_names_and_run_key_entry_match_profiles_and_quote_paths() {
         assert_eq!(
             WindowsStartupSpec::from(("release", Path::new(""))).value_name,
-            Product::service_name()
+            Product::SERVICE_NAME
         );
         assert_eq!(
             WindowsStartupSpec::from(("dev", Path::new(""))).value_name,
-            format!("{} (dev)", Product::service_name())
+            format!("{} (dev)", Product::SERVICE_NAME)
         );
         let local_name = WindowsStartupSpec::from(("local", Path::new(""))).value_name;
-        assert!(local_name.starts_with(Product::service_name()));
-        assert_ne!(local_name, format!("{} (local)", Product::service_name()));
+        assert!(local_name.starts_with(Product::SERVICE_NAME));
+        assert_ne!(local_name, format!("{} (local)", Product::SERVICE_NAME));
 
         let mut spec = WindowsStartupSpec::from((
             "release",
@@ -248,7 +248,7 @@ mod tests {
         ];
         let entry = WindowsRunKeyEntry::try_from(&spec).expect("valid startup entry");
         assert_eq!(entry.key_path, RUN_REGISTRY_KEY);
-        assert_eq!(entry.value_name, Product::service_name());
+        assert_eq!(entry.value_name, Product::SERVICE_NAME);
         assert_eq!(
             entry.command_line,
             r#""C:\Program Files\Vmux\Vmux Service.exe" --profile "my \"dev\" dir\\" """#
@@ -261,7 +261,7 @@ mod tests {
                 "add",
                 RUN_REGISTRY_KEY,
                 "/v",
-                Product::service_name(),
+                Product::SERVICE_NAME,
                 "/t",
                 "REG_SZ",
                 "/d",
@@ -276,13 +276,13 @@ mod tests {
                 "delete",
                 RUN_REGISTRY_KEY,
                 "/v",
-                Product::service_name(),
+                Product::SERVICE_NAME,
                 "/f",
             ]
         );
         assert_eq!(
             PathBuf::from(&entry),
-            PathBuf::from(format!(r"{RUN_REGISTRY_KEY}\{}", Product::service_name()))
+            PathBuf::from(format!(r"{RUN_REGISTRY_KEY}\{}", Product::SERVICE_NAME))
         );
     }
 
@@ -299,12 +299,12 @@ mod tests {
 
         let resolved_named =
             WindowsStartupSpec::from(("release", missing_ext.as_path(), |p: &Path| {
-                p == dir.join(format!("{}.exe", Product::service_name()))
+                p == dir.join(format!("{}.exe", Product::SERVICE_NAME))
             }))
             .binary;
         assert_eq!(
             resolved_named,
-            dir.join(format!("{}.exe", Product::service_name()))
+            dir.join(format!("{}.exe", Product::SERVICE_NAME))
         );
     }
 

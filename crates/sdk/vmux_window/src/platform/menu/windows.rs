@@ -282,7 +282,7 @@ fn present_context(
         if chosen > 0
             && let Some(id) = popup.command_ids.get(&(chosen as u16))
         {
-            sender.send(id.clone());
+            let _ = sender.send(id.clone());
         }
     }
 }

@@ -185,48 +185,62 @@ impl TryFrom<(&RepoInfoStore, &Path)> for Repository {
             .values()
             .filter(|info| path.starts_with(&info.repo_root))
             .max_by_key(|info| info.repo_root.as_os_str().len())
-            .map(|info| Self(info.main_worktree_root().to_path_buf()))
+            .map(|info| Self(<&Path>::from(info).to_path_buf()))
             .ok_or(())
     }
 }
 
-impl RepoInfoStore {
-    pub fn snapshot(&mut self, path: &Path) -> Option<RepoInfo> {
-        let entry = Repository::from((&mut self.index, path)).0;
-        RepoInfoLookup::from((self, entry, true)).0
-    }
+pub struct RepoInfoSnapshot(pub Option<RepoInfo>);
 
-    pub fn cached(&mut self, path: &Path) -> Option<RepoInfo> {
-        let path = Repository::from((&mut self.index, path)).0;
-        RepoInfoLookup::from((self, path, false)).0
+impl From<(&mut RepoInfoStore, &Path)> for RepoInfoSnapshot {
+    fn from((store, path): (&mut RepoInfoStore, &Path)) -> Self {
+        let entry = Repository::from((&mut store.index, path)).0;
+        Self(RepoInfoLookup::from((store, entry, true)).0)
     }
+}
 
-    pub fn observe_active_paths(
-        &mut self,
-        owner: Entity,
-        paths: impl IntoIterator<Item = PathBuf>,
-    ) {
+pub struct RepoInfoCached(pub Option<RepoInfo>);
+
+impl From<(&mut RepoInfoStore, &Path)> for RepoInfoCached {
+    fn from((store, path): (&mut RepoInfoStore, &Path)) -> Self {
+        let path = Repository::from((&mut store.index, path)).0;
+        Self(RepoInfoLookup::from((store, path, false)).0)
+    }
+}
+
+pub struct RepoInfoPathsObserved;
+
+impl<I: IntoIterator<Item = PathBuf>> From<(&mut RepoInfoStore, Entity, I)>
+    for RepoInfoPathsObserved
+{
+    fn from((store, owner, paths): (&mut RepoInfoStore, Entity, I)) -> Self {
         let mut observed = HashSet::new();
         for path in paths {
-            observed.insert(Repository::from((&mut self.index, path.as_path())).0);
+            observed.insert(Repository::from((&mut store.index, path.as_path())).0);
             if observed.len() >= RepoInfoCache::OWNER_PATH_LIMIT {
                 break;
             }
         }
         let lease = (observed.clone(), true);
-        if self.leases.get(&owner) != Some(&lease) {
-            self.maintenance_dirty = true;
+        if store.leases.get(&owner) != Some(&lease) {
+            store.maintenance_dirty = true;
         }
-        self.leases.insert(owner, lease);
+        store.leases.insert(owner, lease);
         for path in observed {
-            let _ = RepoInfoLookup::from((&mut *self, path, true));
+            let _ = RepoInfoLookup::from((&mut *store, path, true));
         }
+        Self
     }
+}
 
-    pub fn release(&mut self, owner: Entity) {
-        if self.leases.remove(&owner).is_some() {
-            self.maintenance_dirty = true;
+pub struct RepoInfoLeaseReleased;
+
+impl From<(&mut RepoInfoStore, Entity)> for RepoInfoLeaseReleased {
+    fn from((store, owner): (&mut RepoInfoStore, Entity)) -> Self {
+        if store.leases.remove(&owner).is_some() {
+            store.maintenance_dirty = true;
         }
+        Self
     }
 }
 

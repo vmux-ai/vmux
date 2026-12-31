@@ -78,7 +78,7 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
     fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
         let file = ProtectedFile::from((
             context,
-            PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
+            PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::from(vault_id).0)),
         ));
         let envelope = ProtectedFileBytes::try_from(&file)
             .map_err(|error| error.to_string())?
@@ -96,7 +96,7 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
     fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
         let file = ProtectedFile::from((
             context,
-            PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
+            PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::from(vault_id).0)),
         ));
         let Some(envelope) = ProtectedFileBytes::try_from(&file)
             .map_err(|error| error.to_string())?
@@ -135,7 +135,7 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
     fn try_from((context, vault_id, key): (&VaultKeyContext, &str, &[u8])) -> Result<Self, String> {
         let file = ProtectedFile::from((
             context,
-            PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
+            PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::from(vault_id).0)),
         ));
         let created = ProtectedFileBytes::try_from(&file)
             .map_err(|error| error.to_string())?

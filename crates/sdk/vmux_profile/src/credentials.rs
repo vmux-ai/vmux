@@ -116,7 +116,7 @@ impl From<(&CredentialStore, &str)> for ProtectedFile {
     fn from((store, account): (&CredentialStore, &str)) -> Self {
         Self::from((
             &store.context,
-            PathBuf::from("credentials").join(format!("{}.bin", SafeStorageName::of(account))),
+            PathBuf::from("credentials").join(format!("{}.bin", SafeStorageName::from(account).0)),
         ))
     }
 }

@@ -25,15 +25,17 @@ impl<'a> From<Frontmatter<'a>> for FrontmatterApply<'a> {
                 KnowledgePropertyKind::Link => PropertyKind::Link,
                 KnowledgePropertyKind::Tags => PropertyKind::Tags,
             };
-            FrontmatterEditor::from(frontmatter.0)
-                .apply(&FrontmatterEdit {
+            String::try_from(FrontmatterEditor(
+                frontmatter.0,
+                &FrontmatterEdit {
                     original_key: &edit.original_key,
                     key: &edit.key,
                     kind,
                     values: &edit.values,
                     remove: edit.remove,
-                })
-                .map_err(|error| error.to_string())
+                },
+            ))
+            .map_err(|error| error.to_string())
         })
     }
 }

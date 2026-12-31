@@ -474,18 +474,18 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
     fs::create_dir_all(&official).unwrap();
     let mut fixture = Fixture::start("work");
     fixture.select(&history.to_string_lossy());
-    let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
+    let directory = ProjectsDirectory::try_from(root.path().to_path_buf()).unwrap();
     let owner = fixture
         .app
         .world_mut()
         .spawn((
             ProjectsRoot(directory.clone()),
-            Root(directory.path().to_path_buf()),
+            Root(directory.0.clone()),
             Ready,
         ))
         .id();
     fixture.app.world_mut().write_message(ProjectChanged {
-        root: directory.path().to_path_buf(),
+        root: directory.0.clone(),
     });
     fixture.app.update();
     assert_eq!(
@@ -520,7 +520,7 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
         ChildOf(owner),
     ));
     fixture.app.world_mut().write_message(ProjectChanged {
-        root: directory.path().to_path_buf(),
+        root: directory.0.clone(),
     });
     fixture.app.update();
     let rows = fixture
@@ -554,12 +554,12 @@ fn active_project_tree_is_visible_without_a_persisted_toggle() {
     app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, SpaceProjectPlugin))
         .add_message::<SettingsSaveRequest>();
     app.world_mut().spawn(settings);
-    let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
+    let directory = ProjectsDirectory::try_from(root.path().to_path_buf()).unwrap();
     let owner = app
         .world_mut()
         .spawn((
             ProjectsRoot(directory.clone()),
-            Root(directory.path().to_path_buf()),
+            Root(directory.0.clone()),
             Ready,
         ))
         .id();
@@ -754,13 +754,13 @@ fn canonical_project_entities_scan_git_facts_and_project_rows_without_cached_reg
         .world_mut()
         .entity_mut(fixture.space)
         .insert(Active);
-    let directory = ProjectsDirectory::ensure_at(git._root.path().to_path_buf()).unwrap();
+    let directory = ProjectsDirectory::try_from(git._root.path().to_path_buf()).unwrap();
     let owner = fixture
         .app
         .world_mut()
         .spawn((
             ProjectsRoot(directory.clone()),
-            Root(directory.path().to_path_buf()),
+            Root(directory.0.clone()),
             Ready,
         ))
         .id();
@@ -862,12 +862,12 @@ fn configured_space_projects_filter_visible_projects_per_space() {
     app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, SpaceProjectPlugin))
         .add_message::<SettingsSaveRequest>();
     app.world_mut().spawn(settings);
-    let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
+    let directory = ProjectsDirectory::try_from(root.path().to_path_buf()).unwrap();
     let owner = app
         .world_mut()
         .spawn((
             ProjectsRoot(directory.clone()),
-            Root(directory.path().to_path_buf()),
+            Root(directory.0.clone()),
             Ready,
         ))
         .id();

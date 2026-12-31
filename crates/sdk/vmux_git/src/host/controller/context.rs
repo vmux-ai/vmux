@@ -163,7 +163,11 @@ fn workspace_changed(
     *page.directory = GitDirectoryNavigation::default();
     commands.trigger(UiEvent {
         page: webview,
-        payload: RepositoryRequest::project(path.clone(), String::new(), branch.clone()),
+        payload: RepositoryRequest {
+            path: path.clone(),
+            branch: branch.clone(),
+            ..Default::default()
+        },
     });
 }
 
@@ -457,7 +461,11 @@ fn deliver_repository_probes(
                 .then(|| controller.selected_commit.clone());
             commands.trigger(UiEvent {
                 page: probe.owner,
-                payload: RepositoryRequest::at(probe.path.clone()).with_commit(selected_commit),
+                payload: RepositoryRequest {
+                    path: probe.path.clone(),
+                    commit: selected_commit.unwrap_or_default(),
+                    ..Default::default()
+                },
             });
         } else {
             commands.trigger(UiEvent {

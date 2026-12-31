@@ -6,7 +6,7 @@ use vmux_job::process::Reaper;
 #[cfg(all(target_os = "linux", test))]
 use vmux_process::Signal;
 #[cfg(target_os = "linux")]
-use vmux_profile::{ServicePaths, SessionEnvironment};
+use vmux_profile::{InheritedServiceEnvironment, ServicePaths};
 
 #[cfg(target_os = "linux")]
 use super::{
@@ -38,9 +38,7 @@ pub(crate) struct ManagedAgent(Option<SystemdAgent>);
 #[cfg(target_os = "linux")]
 impl From<()> for DefaultManagedAgent {
     fn from((): ()) -> Self {
-        if ServicePaths::build_profile() == "release"
-            && !SessionEnvironment::requires_inherited_service_environment()
-        {
+        if ServicePaths::build_profile() == "release" && !InheritedServiceEnvironment::from(()).0 {
             Self(ManagedAgent(Some(SystemdAgent::from("release"))))
         } else {
             Self(ManagedAgent(None))
@@ -96,8 +94,8 @@ impl TryFrom<()> for CliBeforeStop {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let detached = ServicePaths::build_profile() != "release"
-            || SessionEnvironment::requires_inherited_service_environment();
+        let detached =
+            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
         if !detached {
             let _ = SystemdStopped::try_from(&SystemdAgent::default())?;
         }
@@ -114,8 +112,8 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
             return Ok(Self(0));
         }
         let binary = DaemonBinary::current()?;
-        let detached = ServicePaths::build_profile() != "release"
-            || SessionEnvironment::requires_inherited_service_environment();
+        let detached =
+            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
         if detached {
             Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
         } else {

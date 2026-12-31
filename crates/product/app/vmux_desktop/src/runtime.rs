@@ -148,9 +148,12 @@ fn start_quit_confirmation(
         };
         commands.entity(entity).insert((
             OperationBundle::named("desktop.quit_confirmation"),
-            MessageDialogSpec::new("Quit Vmux?", description)
-                .level(DialogLevel::Warning)
-                .buttons(DialogButtons::OkCancel),
+            MessageDialogSpec {
+                title: "Quit Vmux?".into(),
+                description,
+                level: DialogLevel::Warning,
+                buttons: DialogButtons::OkCancel,
+            },
         ));
     }
 }

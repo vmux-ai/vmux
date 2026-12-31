@@ -177,7 +177,9 @@ fn drain(
             {
                 return cached;
             }
-            if SessionEnvironment::is_test() && Paths::current().isolates_agent_home() {
+            if SessionEnvironment::from(()).test
+                && vmux_profile::AgentHomeIsolated::from(&Paths::current()).0
+            {
                 return TRANSPARENT_PNG.to_vec();
             }
             let Some(client) = client.as_ref() else {

@@ -61,7 +61,7 @@ fn queue(
             .and_then(|space| collection_views.get(space).ok())
             .copied()
             .unwrap_or_default();
-        if !ProjectRoute(&url).is_page() {
+        if <&str>::try_from(ProjectRoute(&url)).is_err() {
             let Some(mut revision) = revision else {
                 continue;
             };
@@ -150,7 +150,9 @@ fn apply_queued_pages(
         let Ok((mut page, page_choices, has_catalog)) = pages.get_mut(entity) else {
             continue;
         };
-        let should_spawn = if ProjectRoute(&url).is_root() {
+        let should_spawn = if <&str>::try_from(ProjectRoute(&url))
+            .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+        {
             page.title = vmux_i18n::translate("layout-projects");
             page.icon = PageIcon::Builtin(BuiltinIcon::Project);
             commands.trigger(ScopeProjectionRequest {
@@ -244,7 +246,7 @@ fn sync_icons(
         return;
     }
     for (entity, mut page, state) in &mut pages {
-        if !ProjectRoute(&page.url).is_page() {
+        if <&str>::try_from(ProjectRoute(&page.url)).is_err() {
             continue;
         }
         let Some(current) = state.retained.as_ref() else {
@@ -312,14 +314,16 @@ fn finish_catalogs(
     let poll = TaskPoll(wake.as_deref());
     let mut finished = Vec::new();
     for (entity, mut task, page, revision, id, epoch) in &mut tasks {
-        if !ProjectRoute(&page.url).is_page() || revision.value != task.revision {
+        if <&str>::try_from(ProjectRoute(&page.url)).is_err() || revision.value != task.revision {
             commands.entity(entity).remove::<ProjectCatalogTask>();
             continue;
         }
         if epoch.is_some_and(|epoch| epoch.0 == 0) {
             continue;
         }
-        if !ProjectRoute(&page.url).is_root() {
+        if !<&str>::try_from(ProjectRoute(&page.url))
+            .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+        {
             let expected = registrations
                 .canonical_id(root, &page.url)
                 .unwrap_or_else(|| ProjectId(page.url.clone()));
@@ -337,7 +341,9 @@ fn finish_catalogs(
             .and_then(|space| collection_views.get(space).ok())
             .copied()
             .unwrap_or_default();
-        let mut state = if ProjectRoute(&page.url).is_root() {
+        let mut state = if <&str>::try_from(ProjectRoute(&page.url))
+            .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+        {
             let mut state =
                 ProjectUiState::from(ProjectPageCatalog::from((catalog, sessions.iter())));
             state.collection_view = collection_view;

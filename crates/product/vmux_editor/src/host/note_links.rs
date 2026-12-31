@@ -50,7 +50,7 @@ impl From<NoteBlockLinkCollector<'_>> for Vec<(bool, String)> {
                     } => {
                         if let Some(target) = knowledge {
                             links.push((true, target.target.clone()));
-                        } else if DocumentLink::is_internal_markdown_href(href, false) {
+                        } else if DocumentLink::try_from((href.as_str(), false)).is_ok() {
                             links.push((false, href.clone()));
                         }
                         inline_stack.extend(children.iter().rev());
@@ -126,7 +126,7 @@ impl From<NoteBlockLinkApplier<'_>> for () {
                                     children.push(NoteInline::Text(title.clone()));
                                 }
                             }
-                        } else if DocumentLink::is_internal_markdown_href(href, false)
+                        } else if DocumentLink::try_from((href.as_str(), false)).is_ok()
                             && let Some((path, _, line, exists)) = iter.next()
                         {
                             *knowledge = Some(NoteLinkTarget {

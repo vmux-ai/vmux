@@ -9,8 +9,8 @@ use crate::event::{DiffKind, DiffLine};
 
 pub use controller::{
     BranchCheckout, BranchCollection, BranchPrompt, CheckedOutBranch, CommandLogEntry,
-    DirectoryState, OperationEligibility, PageContext, PageControllerState, Panel, Projects,
-    RepositoryName, RepositoryPath, RepositoryPicked, SelectionReveal, WorkspaceChanged,
+    DirectoryState, OperationEligibility, PageContext, PageControllerState, Panel, PanelRoute,
+    Projects, RepositoryName, RepositoryPath, RepositoryPicked, SelectionReveal, WorkspaceChanged,
 };
 pub use patch::{
     BranchFilesPagePatch, BranchFilesPatch, CatalogEntries, CatalogPatch, DiffAppend,

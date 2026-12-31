@@ -17,8 +17,8 @@ use vmux_contract::layout::{ProjectionReceipt, StateRevision};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{CascadeRemovePlugin, LayoutProjectionSet};
-use vmux_git::RepoInfoCache;
 use vmux_git::worktree::RepoInfo;
+use vmux_git::{RepoInfoCache, RepoInfoLeaseReleased};
 use vmux_path::DisplayPath;
 
 use super::project::{ExpandedProjectDirs, SpaceLayoutProjects};
@@ -199,7 +199,7 @@ fn build_snapshot(
         let mut branches = Vec::new();
         if let Some(cache) = repos.as_mut() {
             let cache = cache.bypass_change_detection();
-            cache.store.release(entity);
+            let _ = RepoInfoLeaseReleased::from((&mut cache.store, entity));
             for row in projects
                 .iter_mut()
                 .filter(|r| !r.missing && r.kind == ProjectRowKind::Project && r.is_active)
@@ -229,13 +229,12 @@ fn build_snapshot(
                 }));
                 boundary = Some(TabBoundary {
                     effective_dir: row.path.clone(),
-                    project_dir: info
-                        .main_worktree_root()
+                    project_dir: <&Path>::from(&info)
                         .join(relative)
                         .to_string_lossy()
                         .into_owned(),
                     source: "project".to_string(),
-                    repository: info.main_worktree_name(),
+                    repository: String::from(&info),
                     is_git_repo: true,
                     is_worktree: info.is_worktree,
                     branch: info.branch.clone(),

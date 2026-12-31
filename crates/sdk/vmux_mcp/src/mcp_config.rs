@@ -5,10 +5,10 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::ManagedMcpDisclosure;
 
-pub use file::{ConfigFile, ConfigScope, TrustStore};
+pub use file::{ConfigFile, ConfigScope, ServerEntryDigest, TrustStore, ValidatedServerId};
 #[cfg(test)]
-pub(crate) use resolve::ManagedServer;
-pub(crate) use resolve::ManagedServers;
+pub(crate) use resolve::ManagedServerQuery;
+pub(crate) use resolve::ManagedServersQuery;
 pub use resolve::{LayerInput, ResolvedServer};
 pub(crate) use store::{McpConfigLoaded, McpConfigStore, McpConfigWritten};
 pub(crate) use workspace::ResolvedWorkspaceRoot;
@@ -144,16 +144,20 @@ impl ServerSpec {
     fn default_enabled() -> bool {
         true
     }
+}
 
-    pub fn validate(&self) -> Result<(), McpConfigError> {
-        match self {
-            Self::Stdio { command, .. } => {
+impl TryFrom<&ServerSpec> for () {
+    type Error = McpConfigError;
+
+    fn try_from(spec: &ServerSpec) -> Result<Self, Self::Error> {
+        match spec {
+            ServerSpec::Stdio { command, .. } => {
                 if command.trim().is_empty() {
                     return Err(McpConfigError::MissingCommand);
                 }
                 Ok(())
             }
-            Self::Http { url, .. } | Self::Sse { url, .. } => {
+            ServerSpec::Http { url, .. } | ServerSpec::Sse { url, .. } => {
                 let parsed = url::Url::parse(url.trim())
                     .map_err(|error| McpConfigError::InvalidUrl(error.to_string()))?;
                 if !matches!(parsed.scheme(), "http" | "https") {
@@ -163,70 +167,93 @@ impl ServerSpec {
             }
         }
     }
+}
 
-    pub fn is_enabled(&self) -> bool {
-        match self {
-            Self::Stdio { enabled, .. }
-            | Self::Http { enabled, .. }
-            | Self::Sse { enabled, .. } => *enabled,
+impl From<&ServerSpec> for bool {
+    fn from(spec: &ServerSpec) -> Self {
+        match spec {
+            ServerSpec::Stdio { enabled, .. }
+            | ServerSpec::Http { enabled, .. }
+            | ServerSpec::Sse { enabled, .. } => *enabled,
         }
     }
+}
 
-    pub fn set_enabled(&mut self, value: bool) {
-        match self {
-            Self::Stdio { enabled, .. }
-            | Self::Http { enabled, .. }
-            | Self::Sse { enabled, .. } => *enabled = value,
+pub(crate) struct ServerEnabledSet;
+
+impl From<(&mut ServerSpec, bool)> for ServerEnabledSet {
+    fn from((spec, value): (&mut ServerSpec, bool)) -> Self {
+        match spec {
+            ServerSpec::Stdio { enabled, .. }
+            | ServerSpec::Http { enabled, .. }
+            | ServerSpec::Sse { enabled, .. } => *enabled = value,
         }
+        Self
     }
+}
 
-    pub fn matches_agent(&self, agent_id: &str) -> bool {
-        let agents = match self {
-            Self::Stdio { agents, .. } | Self::Http { agents, .. } | Self::Sse { agents, .. } => {
-                agents
-            }
+pub(crate) struct AgentMatch(pub(crate) bool);
+
+impl From<(&ServerSpec, &str)> for AgentMatch {
+    fn from((spec, agent_id): (&ServerSpec, &str)) -> Self {
+        let agents = match spec {
+            ServerSpec::Stdio { agents, .. }
+            | ServerSpec::Http { agents, .. }
+            | ServerSpec::Sse { agents, .. } => agents,
         };
-        agents.is_empty() || agents.iter().any(|candidate| candidate == agent_id)
+        Self(agents.is_empty() || agents.iter().any(|candidate| candidate == agent_id))
     }
+}
 
-    pub fn apply_patch(&mut self, patch: &ServerPatch) {
-        let _ = ServerPatchApplied::from((self, patch));
-    }
-
-    pub fn transport_label(&self) -> &'static str {
-        match self {
-            Self::Stdio { .. } => "stdio",
-            Self::Http { .. } => "http",
-            Self::Sse { .. } => "sse",
+impl From<&ServerSpec> for &'static str {
+    fn from(spec: &ServerSpec) -> Self {
+        match spec {
+            ServerSpec::Stdio { .. } => "stdio",
+            ServerSpec::Http { .. } => "http",
+            ServerSpec::Sse { .. } => "sse",
         }
     }
+}
 
-    pub fn target_summary(&self) -> String {
-        match self {
-            Self::Stdio { command, args, .. } => {
+impl From<&ServerSpec> for String {
+    fn from(spec: &ServerSpec) -> Self {
+        match spec {
+            ServerSpec::Stdio { command, args, .. } => {
                 if args.is_empty() {
                     command.clone()
                 } else {
                     format!("{command} {}", args.join(" "))
                 }
             }
-            Self::Http { url, .. } | Self::Sse { url, .. } => url.clone(),
+            ServerSpec::Http { url, .. } | ServerSpec::Sse { url, .. } => url.clone(),
         }
     }
+}
 
-    pub fn oauth_config(&self) -> Option<(&str, &[String])> {
-        match self {
-            Self::Http {
+pub struct ServerOauthConfig<'a> {
+    pub url: &'a str,
+    pub scopes: &'a [String],
+}
+
+impl<'a> TryFrom<&'a ServerSpec> for ServerOauthConfig<'a> {
+    type Error = ();
+
+    fn try_from(spec: &'a ServerSpec) -> Result<Self, Self::Error> {
+        match spec {
+            ServerSpec::Http {
                 url,
                 auth: AuthSpec::OAuth { scopes },
                 ..
             }
-            | Self::Sse {
+            | ServerSpec::Sse {
                 url,
                 auth: AuthSpec::OAuth { scopes },
                 ..
-            } => Some((url.as_str(), scopes.as_slice())),
-            _ => None,
+            } => Ok(Self {
+                url: url.as_str(),
+                scopes: scopes.as_slice(),
+            }),
+            _ => Err(()),
         }
     }
 }
@@ -241,12 +268,12 @@ impl From<&ServerSpec> for Disclosure {
     }
 }
 
-struct ServerPatchApplied;
+pub(crate) struct ServerPatchApplied;
 
 impl From<(&mut ServerSpec, &ServerPatch)> for ServerPatchApplied {
     fn from((spec, patch): (&mut ServerSpec, &ServerPatch)) -> Self {
         if let Some(value) = patch.enabled {
-            spec.set_enabled(value);
+            let _ = ServerEnabledSet::from((&mut *spec, value));
         }
         match spec {
             ServerSpec::Stdio {
@@ -341,7 +368,7 @@ mod tests {
     use std::fs;
 
     use ring::digest::{SHA256, digest};
-    use vmux_api::protocol::ManagedMcpTransport;
+    use vmux_api::protocol::{ManagedMcpServer, ManagedMcpTransport};
 
     use super::*;
 
@@ -388,7 +415,7 @@ mod tests {
             .insert("linear-mistral".to_string(), ServerOverride::Disable);
 
         let encoded = String::try_from(&config).unwrap();
-        let decoded = ConfigFile::parse(&encoded).unwrap();
+        let decoded = ConfigFile::try_from(encoded.as_str()).unwrap();
         assert!(!decoded.servers.contains_key("vmux"));
         assert_eq!(
             decoded.servers.get("linear-vmx"),
@@ -448,15 +475,21 @@ mod tests {
             .unwrap();
         assert!(!repo_docs.trusted);
         assert!(
-            ManagedServer::from((repo_docs, "claude-acp", |_: &str| None))
-                .0
-                .is_none()
+            Option::<ManagedMcpServer>::from(ManagedServerQuery(
+                repo_docs,
+                "claude-acp",
+                |_: &str| None
+            ))
+            .is_none()
         );
 
-        let digest = TrustStore::digest_entry(&project_entry).unwrap();
+        let digest = ServerEntryDigest::try_from(&project_entry).unwrap().0;
         input
             .trust
-            .trust("/repos/app".to_string(), "repo-docs".to_string(), digest);
+            .repositories
+            .entry("/repos/app".to_string())
+            .or_default()
+            .insert("repo-docs".to_string(), digest);
         let after_trust = Vec::<ResolvedServer>::from(&input);
         let repo_docs = after_trust
             .iter()
@@ -464,9 +497,12 @@ mod tests {
             .unwrap();
         assert!(repo_docs.trusted);
         assert!(
-            ManagedServer::from((repo_docs, "claude-acp", |_: &str| None))
-                .0
-                .is_some()
+            Option::<ManagedMcpServer>::from(ManagedServerQuery(
+                repo_docs,
+                "claude-acp",
+                |_: &str| None
+            ))
+            .is_some()
         );
 
         input.project.servers.insert(
@@ -499,7 +535,10 @@ mod tests {
         for byte in hash.as_ref() {
             let _ = fmt::Write::write_fmt(&mut legacy_digest, format_args!("{byte:02x}"));
         }
-        assert_ne!(legacy_digest, TrustStore::digest_entry(&entry).unwrap());
+        assert_ne!(
+            legacy_digest,
+            ServerEntryDigest::try_from(&entry).unwrap().0
+        );
 
         let mut input = LayerInput {
             repo_root: Some("/repos/app".to_string()),
@@ -509,11 +548,12 @@ mod tests {
             .project
             .servers
             .insert("remote-http".to_string(), entry);
-        input.trust.trust(
-            "/repos/app".to_string(),
-            "remote-http".to_string(),
-            legacy_digest,
-        );
+        input
+            .trust
+            .repositories
+            .entry("/repos/app".to_string())
+            .or_default()
+            .insert("remote-http".to_string(), legacy_digest);
         let resolved = Vec::<ResolvedServer>::from(&input);
         let server = resolved
             .iter()
@@ -605,16 +645,22 @@ mod tests {
             digest: None,
         };
         assert!(
-            ManagedServer::from((&resolved, "codex-acp", |_: &str| None))
-                .0
-                .is_none()
+            Option::<ManagedMcpServer>::from(ManagedServerQuery(
+                &resolved,
+                "codex-acp",
+                |_: &str| None
+            ))
+            .is_none()
         );
-        let managed = ManagedServer::from((&resolved, "claude-acp", |key: &str| match key {
-            "ENV_VAL" => Some("from-env".to_string()),
-            "LINEAR_TOKEN" => Some("secret".to_string()),
-            _ => None,
-        }))
-        .0
+        let managed = Option::<ManagedMcpServer>::from(ManagedServerQuery(
+            &resolved,
+            "claude-acp",
+            |key: &str| match key {
+                "ENV_VAL" => Some("from-env".to_string()),
+                "LINEAR_TOKEN" => Some("secret".to_string()),
+                _ => None,
+            },
+        ))
         .unwrap();
         assert_eq!(managed.name, "linear-vmx");
         assert_eq!(managed.transport, ManagedMcpTransport::Http);

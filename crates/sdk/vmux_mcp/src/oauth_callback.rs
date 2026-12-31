@@ -48,16 +48,26 @@ impl From<OauthCallback> for OauthCallbackPoller {
     }
 }
 
-impl OauthCallbackPoller {
-    pub(crate) fn bind() -> Result<OauthCallback, String> {
+impl TryFrom<()> for OauthCallback {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
         let BoundOauthCallback(listener, redirect) =
             BoundOauthCallback::try_from(OauthCallbackBind(()))?;
-        Ok(OauthCallback { listener, redirect })
+        Ok(Self { listener, redirect })
     }
+}
 
-    pub(crate) fn receive_once(&self, expected_state: &str) -> Result<Option<String>, String> {
+pub(crate) struct OauthCallbackPoll(pub(crate) Option<String>);
+
+impl TryFrom<(&OauthCallbackPoller, &str)> for OauthCallbackPoll {
+    type Error = String;
+
+    fn try_from(
+        (poller, expected_state): (&OauthCallbackPoller, &str),
+    ) -> Result<Self, Self::Error> {
         let outcome = OauthCallbackOutcome::try_from(OauthCallbackExchange {
-            listener: &self.callback.listener,
+            listener: &poller.callback.listener,
             read_timeout: READ_TIMEOUT,
             max_bytes: MAX_REQUEST_LINE_BYTES,
             handle: |request: &str| {
@@ -98,15 +108,21 @@ impl OauthCallbackPoller {
                 (result.map(Some), response)
             },
         })?;
-        Ok(outcome.0)
+        Ok(Self(outcome.0))
     }
+}
 
-    pub(crate) fn wait(self, expected_state: &str) -> Result<String, String> {
+impl TryFrom<(OauthCallbackPoller, &str)> for OauthCallbackCode {
+    type Error = String;
+
+    fn try_from(
+        (poller, expected_state): (OauthCallbackPoller, &str),
+    ) -> Result<Self, Self::Error> {
         let clock = Clock::real();
         let deadline = clock.now() + WAIT_TIMEOUT;
         loop {
-            if let Some(code) = self.receive_once(expected_state)? {
-                return Ok(code);
+            if let Some(code) = OauthCallbackPoll::try_from((&poller, expected_state))?.0 {
+                return Ok(Self(code));
             }
             if clock.now() >= deadline {
                 return Err("Authentication timed out".to_string());
@@ -120,17 +136,22 @@ pub(crate) struct CancelledWait {
     pub(crate) duration: Duration,
 }
 
-impl CancelledWait {
-    pub(crate) fn run(self, cancelled: &AtomicBool) -> Result<(), String> {
+#[derive(Debug)]
+pub(crate) struct CancelledWaitDone;
+
+impl TryFrom<(CancelledWait, &AtomicBool)> for CancelledWaitDone {
+    type Error = String;
+
+    fn try_from((wait, cancelled): (CancelledWait, &AtomicBool)) -> Result<Self, Self::Error> {
         let clock = Clock::real();
-        let deadline = clock.now() + self.duration;
+        let deadline = clock.now() + wait.duration;
         loop {
             if cancelled.load(Ordering::Acquire) {
                 return Err("Authentication cancelled".to_string());
             }
             let remaining = deadline.saturating_duration_since(clock.now());
             if remaining.is_zero() {
-                return Ok(());
+                return Ok(Self);
             }
             thread::sleep(remaining.min(Duration::from_millis(50)));
         }
@@ -180,20 +201,26 @@ mod tests {
 
     #[test]
     fn non_utf8_probe_is_ignored_without_aborting_oauth_listener() {
-        let callback = OauthCallbackPoller::bind().unwrap();
+        let callback = OauthCallback::try_from(()).unwrap();
         let addr = callback.listener.local_addr().unwrap();
         let poller = OauthCallbackPoller::from(callback);
 
         let mut probe = TcpStream::connect(addr).unwrap();
         probe.write_all(b"\x16\x03\x01\x00\x05\xff\xff\n").unwrap();
         probe.flush().unwrap();
-        assert_eq!(poller.receive_once("s1"), Ok(None));
+        assert_eq!(
+            OauthCallbackPoll::try_from((&poller, "s1")).map(|poll| poll.0),
+            Ok(None)
+        );
 
         let mut valid = TcpStream::connect(addr).unwrap();
         valid
             .write_all(b"GET /callback?code=abc123&state=s1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
             .unwrap();
         valid.flush().unwrap();
-        assert_eq!(poller.wait("s1"), Ok("abc123".to_string()));
+        assert_eq!(
+            OauthCallbackCode::try_from((poller, "s1")).map(|code| code.0),
+            Ok("abc123".to_string())
+        );
     }
 }

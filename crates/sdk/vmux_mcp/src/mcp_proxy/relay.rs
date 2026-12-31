@@ -79,9 +79,14 @@ impl TryFrom<&HeaderBuildRequest<'_>> for BuiltProxyHeaders {
                 .oauth
                 .as_ref()
                 .ok_or_else(|| "OAuth flow is unavailable".to_string())?;
-            let token = oauth
-                .access_token(&req.builder.server_id, req.url, req.force_refresh)
-                .map_err(|error| error.to_string())?;
+            let token = crate::mcp_oauth::OauthAccessToken::try_from((
+                oauth,
+                req.builder.server_id.as_str(),
+                req.url,
+                req.force_refresh,
+            ))
+            .map_err(|error| error.to_string())?
+            .0;
             resolved.retain(|name, _| !name.eq_ignore_ascii_case("authorization"));
             resolved.insert("Authorization".to_string(), format!("Bearer {token}"));
         }
@@ -132,10 +137,13 @@ impl TryFrom<(HttpResponseParser, Response)> for ParsedHttpResponse {
         let frames = if status == StatusCode::ACCEPTED || text.trim().is_empty() {
             Vec::new()
         } else if content_type.contains("text/event-stream") {
-            SseFramePump {
-                max_bytes: MAX_EVENT_BYTES,
-            }
-            .parse_frames(&text)?
+            crate::proxy::SseFrames::try_from((
+                &SseFramePump {
+                    max_bytes: MAX_EVENT_BYTES,
+                },
+                text.as_str(),
+            ))?
+            .0
         } else {
             let value: Value = serde_json::from_str(&text)
                 .map_err(|error| format!("invalid MCP JSON response: {error}"))?;

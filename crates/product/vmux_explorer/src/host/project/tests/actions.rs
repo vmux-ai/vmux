@@ -57,7 +57,9 @@ fn legacy_project_removal_keeps_files_and_refreshes_the_catalog() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-actions").unwrap();
     let checkout = root.path().join("checkout");
     fs::create_dir_all(checkout.join(".git")).unwrap();
-    let url = ProjectRoute::from_path("vmux", root.path(), &checkout).unwrap();
+    let url = vmux_project::FormattedRoute::try_from(("vmux", root.path(), checkout.as_path()))
+        .unwrap()
+        .0;
     ProjectPage::seed(
         Snapshot {
             projects: BTreeMap::from([(

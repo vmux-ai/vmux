@@ -53,7 +53,7 @@ impl From<FrontmatterMetadata> for MarkdownMetadata {
 
 impl From<&str> for MarkdownMetadata {
     fn from(text: &str) -> Self {
-        Self::from(FrontmatterMetadata::parse(text))
+        Self::from(FrontmatterMetadata::from(text))
     }
 }
 

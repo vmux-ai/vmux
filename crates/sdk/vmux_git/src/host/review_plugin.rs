@@ -276,7 +276,7 @@ mod tests {
             page,
             &page_url,
             (1, 1, 1),
-            &RepositoryRequest::at(repo.path().to_string_lossy().into_owned()),
+            &RepositoryRequest::from(repo.path().to_string_lossy().into_owned()),
         ));
 
         let deadline = Instant::now() + Duration::from_secs(5);

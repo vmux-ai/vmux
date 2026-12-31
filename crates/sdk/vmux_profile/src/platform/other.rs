@@ -18,7 +18,7 @@ use super::unix::{
 };
 use super::{
     AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
-    LockDowngradedToShared, McpAccountLoaded, McpAccountRemoved, McpAccountStored,
+    LockDowngradedToShared, McpAccountLoadRequest, McpAccountRemoved, McpAccountStored,
     McpBackendHandle, McpCredentialBackend, NativeHome, RestrictedFileWritten, SafeStorageRootData,
     SafeStorageRootExistsSilently, SafeStorageRootWritten,
 };
@@ -188,22 +188,20 @@ impl From<&Paths> for McpBackendHandle {
     }
 }
 
-impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountLoaded {
+impl TryFrom<McpAccountLoadRequest<'_>> for Option<McpOauthCredentials> {
     type Error = McpCredentialStorageError;
 
     fn try_from(
-        (_backend, paths, account): (&McpCredentialBackend, &Paths, &str),
+        McpAccountLoadRequest(_backend, paths, account): McpAccountLoadRequest<'_>,
     ) -> Result<Self, Self::Error> {
         let path = paths
             .profile()
             .join("mcp-credentials")
-            .join(format!("{}.json", SafeStorageName::of(account)));
+            .join(format!("{}.json", SafeStorageName::from(account).0));
         let Some(bytes) = OptionalProtectedBytes::try_from(path.as_path())?.0 else {
-            return Ok(Self(None));
+            return Ok(None);
         };
-        McpOauthCredentials::try_from(bytes.as_slice())
-            .map(Some)
-            .map(Self)
+        McpOauthCredentials::try_from(bytes.as_slice()).map(Some)
     }
 }
 
@@ -216,9 +214,9 @@ impl TryFrom<(&McpCredentialBackend, &Paths, &str, &[u8])> for McpAccountStored 
         let path = paths
             .profile()
             .join("mcp-credentials")
-            .join(format!("{}.json", SafeStorageName::of(account)));
+            .join(format!("{}.json", SafeStorageName::from(account).0));
         let _ = RestrictedFileWritten::try_from((path.as_path(), bytes))?;
-        Ok(Self(()))
+        Ok(Self)
     }
 }
 
@@ -231,8 +229,8 @@ impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountRemoved {
         let path = paths
             .profile()
             .join("mcp-credentials")
-            .join(format!("{}.json", SafeStorageName::of(account)));
+            .join(format!("{}.json", SafeStorageName::from(account).0));
         RemovedOptionalFile::try_from(path.as_path()).map_err(McpCredentialStorageError::from)?;
-        Ok(Self(()))
+        Ok(Self)
     }
 }

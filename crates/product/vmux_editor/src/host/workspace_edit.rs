@@ -216,7 +216,8 @@ impl<'a>
         ),
     ) -> Result<Self, String> {
         let edit = request.result.as_ref().map_err(Clone::clone)?;
-        let plan = WorkspaceEditPlan::within(&request.root, edit).map_err(|e| e.to_string())?;
+        let plan = WorkspaceEditPlan::try_from((request.root.as_path(), edit))
+            .map_err(|e| e.to_string())?;
         let mut prepared: Vec<PreparedDocument> = Vec::with_capacity(plan.documents.len());
         for document in plan.documents {
             let wanted = PathIdentity::resolve(document.path.as_path());

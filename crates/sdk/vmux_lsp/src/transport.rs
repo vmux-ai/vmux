@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -43,17 +42,28 @@ pub struct TransportHandle {
     next_id: Arc<AtomicI64>,
     capabilities: Arc<ServerCapabilities>,
     pub(crate) exited: Arc<AtomicBool>,
-    _guard: Option<Arc<dyn Any + Send + Sync>>,
+    _guard: Option<Arc<dyn Send + Sync>>,
 }
 
-impl TransportHandle {
-    pub fn new(
-        outgoing: mpsc::SyncSender<Value>,
-        pending: PendingReplies,
-        next_id: Arc<AtomicI64>,
-        capabilities: ServerCapabilities,
-        exited: Arc<AtomicBool>,
-        guard: Option<Arc<dyn Any + Send + Sync>>,
+impl
+    From<(
+        mpsc::SyncSender<Value>,
+        PendingReplies,
+        Arc<AtomicI64>,
+        ServerCapabilities,
+        Arc<AtomicBool>,
+        Option<Arc<dyn Send + Sync>>,
+    )> for TransportHandle
+{
+    fn from(
+        (outgoing, pending, next_id, capabilities, exited, guard): (
+            mpsc::SyncSender<Value>,
+            PendingReplies,
+            Arc<AtomicI64>,
+            ServerCapabilities,
+            Arc<AtomicBool>,
+            Option<Arc<dyn Send + Sync>>,
+        ),
     ) -> Self {
         Self {
             outgoing,
@@ -64,15 +74,24 @@ impl TransportHandle {
             _guard: guard,
         }
     }
+}
 
-    pub fn request(&self, method: &str, params: Value) -> WireReply {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+impl AsRef<ServerCapabilities> for TransportHandle {
+    fn as_ref(&self) -> &ServerCapabilities {
+        &self.capabilities
+    }
+}
+
+impl From<(&TransportHandle, &str, Value)> for WireReply {
+    fn from((handle, method, params): (&TransportHandle, &str, Value)) -> Self {
+        let id = handle.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = mpsc::channel();
-        self.pending
+        handle
+            .pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(id, sender);
-        if self
+        if handle
             .outgoing
             .try_send(serde_json::json!({
                 "jsonrpc": "2.0",
@@ -82,65 +101,76 @@ impl TransportHandle {
             }))
             .is_err()
         {
-            self.pending
+            handle
+                .pending
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .remove(&id);
         }
-        WireReply {
+        Self {
             id,
             receiver: Mutex::new(receiver),
         }
     }
+}
 
-    pub fn capabilities(&self) -> &ServerCapabilities {
-        &self.capabilities
+pub struct MethodProvided(pub bool);
+
+impl From<(&TransportHandle, &str)> for MethodProvided {
+    fn from((handle, method): (&TransportHandle, &str)) -> Self {
+        Self::from((Capabilities(handle.as_ref()), method))
     }
+}
 
-    pub fn provides(&self, method: &str) -> bool {
-        Capabilities::new(self.capabilities()).provides(method)
-    }
+pub struct WireNotificationSent;
 
-    pub fn did_open(&self, uri: &str, language: &str, version: i32, text: &str) {
-        let _ = self.outgoing.try_send(serde_json::json!({
+impl From<(&TransportHandle, &str, &str, i32, &str)> for WireNotificationSent {
+    fn from(
+        (handle, uri, language, version, text): (&TransportHandle, &str, &str, i32, &str),
+    ) -> Self {
+        let _ = handle.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didOpen",
             "params": { "textDocument": { "uri": uri, "languageId": language, "version": version, "text": text } },
         }));
+        Self
     }
+}
 
-    pub fn did_change(&self, uri: &str, version: i32, text: &str) {
-        let _ = self.outgoing.try_send(serde_json::json!({
+impl From<(&TransportHandle, &str, i32, &str)> for WireNotificationSent {
+    fn from((handle, uri, version, text): (&TransportHandle, &str, i32, &str)) -> Self {
+        let _ = handle.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didChange",
             "params": { "textDocument": { "uri": uri, "version": version }, "contentChanges": [{ "text": text }] },
         }));
+        Self
     }
+}
 
-    pub fn did_close(&self, uri: &str) {
-        let _ = self.outgoing.try_send(serde_json::json!({
+impl From<(&TransportHandle, &str)> for WireNotificationSent {
+    fn from((handle, uri): (&TransportHandle, &str)) -> Self {
+        let _ = handle.outgoing.try_send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didClose",
             "params": { "textDocument": { "uri": uri } },
         }));
+        Self
     }
 }
 
 #[derive(Component, Clone)]
 pub struct Transport {
     pub identity: uuid::Uuid,
-    handle: TransportHandle,
-}
-
-impl Transport {
-    pub fn with_identity(handle: TransportHandle, identity: uuid::Uuid) -> Self {
-        Self { identity, handle }
-    }
+    pub handle: TransportHandle,
 }
 
 impl From<TransportHandle> for Transport {
     fn from(handle: TransportHandle) -> Self {
-        Self::with_identity(handle, uuid::Uuid::new_v4())
+        Self {
+            identity: uuid::Uuid::new_v4(),
+            handle,
+        }
     }
 }
 
@@ -152,16 +182,11 @@ impl Deref for Transport {
     }
 }
 
-pub struct Capabilities<'a>(&'a ServerCapabilities);
+pub struct Capabilities<'a>(pub &'a ServerCapabilities);
 
-impl<'a> Capabilities<'a> {
-    pub fn new(capabilities: &'a ServerCapabilities) -> Self {
-        Self(capabilities)
-    }
-
-    pub fn provides(&self, method: &str) -> bool {
-        let caps = self.0;
-        match method {
+impl From<(Capabilities<'_>, &str)> for MethodProvided {
+    fn from((Capabilities(caps), method): (Capabilities<'_>, &str)) -> Self {
+        let provided = match method {
             "textDocument/hover" => match &caps.hover_provider {
                 Some(lsp_types::HoverProviderCapability::Simple(yes)) => *yes,
                 Some(_) => true,
@@ -187,7 +212,7 @@ impl<'a> Capabilities<'a> {
                             options,
                         ),
                     ) => &options.semantic_tokens_options.full,
-                    None => return false,
+                    None => return Self(false),
                 };
                 matches!(
                     full,
@@ -238,6 +263,7 @@ impl<'a> Capabilities<'a> {
                 Some(lsp_types::OneOf::Left(true) | lsp_types::OneOf::Right(_))
             ),
             _ => true,
-        }
+        };
+        Self(provided)
     }
 }

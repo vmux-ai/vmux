@@ -10,7 +10,7 @@ use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutco
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
 use vmux_git::event::RepositoryRequest;
-use vmux_git::state::Panel;
+use vmux_git::state::{Panel, PanelRoute};
 use vmux_manifest::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_ui::tui::{
     ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
@@ -104,12 +104,12 @@ impl TryFrom<&CliInvocation> for PageLaunch {
                 let path = PathBuf::from(resolve_workspace()?);
                 let commit = CliArgValue::from((invocation, "commit")).0;
                 let panel = match CliArgValue::from((invocation, "view")).0 {
-                    Some(route) => Panel::from_route(route)
-                        .ok_or_else(|| format!("unknown git view `{route}`"))?,
+                    Some(route) => Panel::try_from(PanelRoute(route))
+                        .map_err(|()| format!("unknown git view `{route}`"))?,
                     None if commit.is_some() => Panel::Commits,
                     None => Panel::Files,
                 };
-                let url = BuiltGitPageUrl::from((path.as_path(), panel.route(), commit))
+                let url = BuiltGitPageUrl::from((path.as_path(), <&str>::from(panel), commit))
                     .0
                     .ok_or_else(|| format!("cannot build git page URL for {}", path.display()))?;
                 Ok(Self::from((url, mouse_enabled)))
@@ -472,9 +472,9 @@ impl From<WorkspacePageInit<'_>> for Option<UiReceiveRaw> {
             ));
         }
         let repo_path = ParsedGitUrl::from(url).path?;
-        let mut request = RepositoryRequest::at(repo_path.to_string_lossy().into_owned());
+        let mut request = RepositoryRequest::from(repo_path.to_string_lossy().into_owned());
         if let Some(commit) = ParsedGitUrl::from(url).commit {
-            request = request.with_commit(Some(commit));
+            request.commit = commit;
         }
         Some(UiReceiveRaw::from_event(page, url, (1, 1, 1), &request))
     }

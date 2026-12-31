@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{AsyncIoTask, TaskError};
 use vmux_profile::McpCredentials;
+use vmux_profile::mcp_credentials::{McpCredentialTransactionFuture, McpCredentialsLoaded};
 
 use super::super::auth::{Credentials, Source};
 use super::super::{CatalogServerRule, McpCatalogServer};
@@ -95,8 +96,7 @@ fn credential_lock(
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
-                    access
-                        .transaction()
+                    McpCredentialTransactionFuture::from(&access)
                         .await
                         .map(|lease| CredentialLease { _lease: lease })
                         .map_err(|error| error.to_string())
@@ -174,9 +174,8 @@ fn read_credential(
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
-                    storage
-                        .load(&id)
-                        .map(Credential)
+                    McpCredentialsLoaded::try_from((&storage, id.as_str()))
+                        .map(|loaded| Credential(loaded.0))
                         .map_err(|error| error.to_string())
                 }));
         }

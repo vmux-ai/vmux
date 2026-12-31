@@ -763,8 +763,10 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(add).unwrap().0, Ok(0));
-    let global = crate::ConfigFile::parse(
-        &fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
+    let global = crate::ConfigFile::try_from(
+        fs::read_to_string(store.paths.config_dir().join("mcp.ron"))
+            .unwrap()
+            .as_str(),
     )
     .unwrap();
     assert!(global.servers.contains_key("linear-vmx"));
@@ -792,8 +794,12 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(disable).unwrap().0, Ok(0));
-    let project =
-        crate::ConfigFile::parse(&fs::read_to_string(repo.join(".vmux/mcp.ron")).unwrap()).unwrap();
+    let project = crate::ConfigFile::try_from(
+        fs::read_to_string(repo.join(".vmux/mcp.ron"))
+            .unwrap()
+            .as_str(),
+    )
+    .unwrap();
     assert_eq!(
         project.servers.get("linear-vmx"),
         Some(&crate::ServerOverride::Disable)
@@ -819,8 +825,10 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(remove).unwrap().0, Ok(0));
-    let global = crate::ConfigFile::parse(
-        &fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
+    let global = crate::ConfigFile::try_from(
+        fs::read_to_string(store.paths.config_dir().join("mcp.ron"))
+            .unwrap()
+            .as_str(),
     )
     .unwrap();
     assert!(!global.servers.contains_key("linear-vmx"));

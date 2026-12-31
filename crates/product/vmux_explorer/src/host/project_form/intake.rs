@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationTarget, UiEvent};
@@ -24,7 +26,7 @@ fn pick(
     let event = trigger.event();
     if !pages
         .get(event.page)
-        .is_ok_and(|page| ProjectRoute(&page.url).is_page())
+        .is_ok_and(|page| <&str>::try_from(ProjectRoute(&page.url)).is_ok())
     {
         return;
     }
@@ -58,10 +60,11 @@ fn pick(
     commands.trigger(vmux_ecs::UiStateWrite::<ProjectFormUiState>::from_event(
         event.page, &published,
     ));
-    let mut request = FolderPickSpec::default().titled(vmux_i18n::translate("project-import"));
-    if !event.payload.directory.is_empty() {
-        request = request.in_directory(event.payload.directory.clone());
-    }
+    let request = FolderPickSpec {
+        title: Some(vmux_i18n::translate("project-import")),
+        directory: (!event.payload.directory.is_empty())
+            .then(|| PathBuf::from(event.payload.directory.clone())),
+    };
     commands.spawn((
         OperationBundle::named("explorer.project_folder_picker"),
         OperationTarget::new(event.page),
@@ -84,7 +87,7 @@ fn save(
     let event = trigger.event();
     if !pages
         .get(event.page)
-        .is_ok_and(|page| ProjectRoute(&page.url).is_page())
+        .is_ok_and(|page| <&str>::try_from(ProjectRoute(&page.url)).is_ok())
     {
         return;
     }

@@ -27,7 +27,7 @@ impl TryFrom<(Option<&str>, &str)> for McpClient {
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
             .or_else(|| {
-                vmux_profile::Environment::current()
+                vmux_profile::Environment::from(())
                     .profile_raw
                     .map(|value| value.trim().to_owned())
                     .filter(|value| !value.is_empty())

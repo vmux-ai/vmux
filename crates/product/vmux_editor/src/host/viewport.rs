@@ -377,7 +377,8 @@ fn rehighlight_on_color_scheme(
         let _ = HighlightSchemeUpdated::from((&mut *edit.hl, dark));
         if edit.cache.parsed_note.is_some() {
             let text = edit.core.buffer.rope.to_string();
-            edit.cache.parsed_note = MarkdownParser::supports_path(&edit.core.buffer.path)
+            edit.cache.parsed_note = MarkdownParser::try_from(&edit.core.buffer.path)
+                .is_ok()
                 .then(|| ParsedNote::from((text.as_str(), edit.hl.dark)));
             commands.trigger(super::note::RenderRequest::from(entity));
         }

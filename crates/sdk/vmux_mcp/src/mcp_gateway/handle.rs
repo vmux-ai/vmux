@@ -4,7 +4,9 @@ use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_ecs::AsyncRuntime;
 
-use super::{ExternalListOutcome, Gateway, McpGatewayError};
+use super::{
+    ExternalListOutcome, ExternalToolCall, Gateway, GatewayRuntimeAttached, McpGatewayError,
+};
 
 enum GatewayCommand {
     List {
@@ -39,7 +41,8 @@ impl From<(Gateway, AsyncRuntime)> for GatewayHandle {
     fn from((mut gateway, runtime): (Gateway, AsyncRuntime)) -> Self {
         let (sender, mut receiver) = unbounded_channel::<GatewayCommand>();
         let handle = runtime.handle.clone();
-        gateway.attach_runtime(AsyncRuntime::from_handle(handle.clone()));
+        let _ =
+            GatewayRuntimeAttached::from((&mut gateway, AsyncRuntime::from_handle(handle.clone())));
         handle.spawn_blocking(move || {
             while let Some(command) = receiver.blocking_recv() {
                 match command {
@@ -47,17 +50,30 @@ impl From<(Gateway, AsyncRuntime)> for GatewayHandle {
                         server_filter,
                         reply,
                     } => {
-                        let _ = reply.send(gateway.list_tools(server_filter.as_deref()));
+                        let _ = reply.send(ExternalListOutcome::from((
+                            &mut gateway,
+                            server_filter.as_deref(),
+                        )));
                     }
                     GatewayCommand::Describe { servers, reply } => {
-                        let _ = reply.send(gateway.describe_servers(&servers));
+                        let _ = reply.send(ExternalListOutcome::from((
+                            &mut gateway,
+                            servers.as_slice(),
+                        )));
                     }
                     GatewayCommand::Call {
                         qualified_name,
                         arguments,
                         reply,
                     } => {
-                        let _ = reply.send(gateway.call_tool(&qualified_name, arguments));
+                        let _ = reply.send(
+                            ExternalToolCall::try_from((
+                                &mut gateway,
+                                qualified_name.as_str(),
+                                arguments,
+                            ))
+                            .map(|output| output.0),
+                        );
                     }
                 }
             }

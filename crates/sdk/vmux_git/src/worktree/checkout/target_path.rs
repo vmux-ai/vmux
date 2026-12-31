@@ -50,9 +50,9 @@ fn choose_path(
             continue;
         }
         let base = match (hint, branch) {
-            (Some(hint), _) => WorktreeName::sanitized(&hint.0).0,
+            (Some(hint), _) => WorktreeName::from(hint.0.as_str()).0,
             (_, Some(branch)) => {
-                WorktreeName::sanitized(branch.0.strip_prefix("vmux/").unwrap_or(&branch.0)).0
+                WorktreeName::from(branch.0.strip_prefix("vmux/").unwrap_or(&branch.0)).0
             }
             _ => "task".into(),
         };

@@ -72,7 +72,12 @@ mod tests {
         let selected = app
             .world_mut()
             .spawn((
-                Entry::new("selected".to_string(), true),
+                Entry {
+                    id: None,
+                    label: "selected".to_string(),
+                    enabled: true,
+                    accelerator: None,
+                },
                 BookmarkMenuMessage(PinRequest {
                     uuid: "pin".to_string(),
                 }),
@@ -84,14 +89,19 @@ mod tests {
         let disabled = app
             .world_mut()
             .spawn((
-                Entry::new("disabled".to_string(), false),
+                Entry {
+                    id: None,
+                    label: "disabled".to_string(),
+                    enabled: false,
+                    accelerator: None,
+                },
                 BookmarkMenuMessage(PinRequest {
                     uuid: "disabled".to_string(),
                 }),
             ))
             .id();
 
-        app.world_mut().write_message(Selection::new(selected));
+        app.world_mut().write_message(Selection(selected));
         app.world_mut().run_schedule(Update);
 
         let pins = app

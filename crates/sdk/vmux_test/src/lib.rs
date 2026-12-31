@@ -36,10 +36,10 @@ pub use golden::{
 };
 pub use harness::App;
 #[cfg(feature = "http-bridge")]
-pub use http_bridge::{HttpApp, HttpBridge};
+pub use http_bridge::{HttpApp, HttpBridge, HttpBridgePollJson, HttpBridgeResponse};
 pub use leak::{EntityLeakAssertion, EntityLeakCheck};
 pub use message_recorder::{MessageRecorder, MessageRecorderPlugin};
-pub use mock_http::{MockHttpRequests, MockHttpServer};
+pub use mock_http::{MockHttpReply, MockHttpRequests, MockHttpServer, ReceivedMockHttpRequest};
 pub use page_harness::PageHandle;
 pub use replay::{
     REPLAY_SCRIPT_VERSION, ReplayCompleted, ReplayScript, ReplayScriptError, ReplayScriptRon,

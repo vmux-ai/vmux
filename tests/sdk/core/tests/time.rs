@@ -192,9 +192,9 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
 
     let endpoint = app
         .world_mut()
-        .spawn(RateLimiter::<String>::new(RateLimitPolicy {
+        .spawn(RateLimiter::<String>::from(RateLimitPolicy {
             max_entries: 2,
-            ..RateLimitPolicy::per_second(2, 2)
+            ..RateLimitPolicy::from((2, 2))
         }))
         .id();
 
@@ -246,8 +246,7 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
                     RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())).allowed
                 );
                 assert!(
-                    RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string()))
-                        .is_limited()
+                    !RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())).allowed
                 );
             },
         )

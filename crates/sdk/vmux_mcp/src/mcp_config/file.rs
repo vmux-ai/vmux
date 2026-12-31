@@ -56,10 +56,9 @@ impl TryFrom<&ServerManifest> for ServerSpec {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ConfigFile {
-    #[serde(default = "ConfigFile::default_version")]
     pub version: u32,
-    #[serde(default)]
     pub servers: BTreeMap<String, ServerOverride>,
 }
 
@@ -74,24 +73,14 @@ impl Default for ConfigFile {
 
 impl ConfigFile {
     const VERSION: u32 = 1;
+}
 
-    fn default_version() -> u32 {
-        Self::VERSION
-    }
+pub struct ValidatedServerId(pub String);
 
-    pub fn parse(source: &str) -> Result<Self, McpConfigError> {
-        let mut config: Self =
-            ron::from_str(source).map_err(|error| McpConfigError::Parse(error.to_string()))?;
-        if config.version != Self::VERSION {
-            return Err(McpConfigError::UnsupportedConfigVersion(config.version));
-        }
-        config
-            .servers
-            .retain(|id, _| id == id.trim() && Self::validate_server_id(id).is_ok());
-        Ok(config)
-    }
+impl TryFrom<&str> for ValidatedServerId {
+    type Error = McpConfigError;
 
-    pub fn validate_server_id(id: &str) -> Result<String, McpConfigError> {
+    fn try_from(id: &str) -> Result<Self, Self::Error> {
         let trimmed = id.trim();
         if trimmed.is_empty() {
             return Err(McpConfigError::EmptyServerId);
@@ -105,7 +94,23 @@ impl ConfigFile {
         if trimmed.contains("__") {
             return Err(McpConfigError::ServerIdContainsSeparator);
         }
-        Ok(trimmed.to_string())
+        Ok(Self(trimmed.to_string()))
+    }
+}
+
+impl TryFrom<&str> for ConfigFile {
+    type Error = McpConfigError;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
+        let mut config: Self =
+            ron::from_str(source).map_err(|error| McpConfigError::Parse(error.to_string()))?;
+        if config.version != Self::VERSION {
+            return Err(McpConfigError::UnsupportedConfigVersion(config.version));
+        }
+        config
+            .servers
+            .retain(|id, _| id == id.trim() && ValidatedServerId::try_from(id.as_str()).is_ok());
+        Ok(config)
     }
 }
 
@@ -135,7 +140,7 @@ impl TryFrom<&ConfigFile> for String {
         config.version = ConfigFile::VERSION;
         config
             .servers
-            .retain(|id, _| id == id.trim() && ConfigFile::validate_server_id(id).is_ok());
+            .retain(|id, _| id == id.trim() && ValidatedServerId::try_from(id.as_str()).is_ok());
         let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
@@ -154,43 +159,39 @@ pub enum ConfigScope {
     ProjectLocal,
 }
 
-impl ConfigScope {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Global => "global · mcp.ron",
-            Self::Profile => "profile · mcp.ron",
-            Self::Project => "project · .vmux/mcp.ron",
-            Self::ProjectLocal => "local · .vmux/mcp.local.ron",
+impl From<ConfigScope> for &'static str {
+    fn from(scope: ConfigScope) -> Self {
+        match scope {
+            ConfigScope::Global => "global · mcp.ron",
+            ConfigScope::Profile => "profile · mcp.ron",
+            ConfigScope::Project => "project · .vmux/mcp.ron",
+            ConfigScope::ProjectLocal => "local · .vmux/mcp.local.ron",
         }
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TrustStore {
-    #[serde(default = "ConfigFile::default_version")]
     pub version: u32,
-    #[serde(default)]
     pub repositories: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-impl TrustStore {
-    pub fn parse(source: &str) -> Result<Self, McpConfigError> {
-        let store: Self =
-            ron::from_str(source).map_err(|error| McpConfigError::Parse(error.to_string()))?;
-        if store.version != ConfigFile::VERSION {
-            return Err(McpConfigError::UnsupportedTrustVersion(store.version));
+impl Default for TrustStore {
+    fn default() -> Self {
+        Self {
+            version: ConfigFile::VERSION,
+            repositories: BTreeMap::new(),
         }
-        Ok(store)
     }
+}
 
-    pub fn trust(&mut self, repo_root: String, server_id: String, entry_digest: String) {
-        self.repositories
-            .entry(repo_root)
-            .or_default()
-            .insert(server_id, entry_digest);
-    }
+pub struct ServerEntryDigest(pub String);
 
-    pub fn digest_entry(entry: &ServerOverride) -> Result<String, McpConfigError> {
+impl TryFrom<&ServerOverride> for ServerEntryDigest {
+    type Error = McpConfigError;
+
+    fn try_from(entry: &ServerOverride) -> Result<Self, Self::Error> {
         let canonical =
             ron::to_string(entry).map_err(|error| McpConfigError::Serialize(error.to_string()))?;
         let hash = digest(&SHA256, canonical.as_bytes());
@@ -198,18 +199,39 @@ impl TrustStore {
         for byte in hash.as_ref() {
             let _ = write!(&mut hex, "{byte:02x}");
         }
-        Ok(hex)
+        Ok(Self(hex))
     }
+}
 
-    pub(super) fn evaluate(
-        &self,
-        repo_root: &Option<String>,
-        server_id: &str,
-        entry: &ServerOverride,
-    ) -> (bool, Option<String>, Option<String>) {
-        let entry_digest = Self::digest_entry(entry).ok();
+impl TryFrom<&str> for TrustStore {
+    type Error = McpConfigError;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
+        let store: Self =
+            ron::from_str(source).map_err(|error| McpConfigError::Parse(error.to_string()))?;
+        if store.version != ConfigFile::VERSION {
+            return Err(McpConfigError::UnsupportedTrustVersion(store.version));
+        }
+        Ok(store)
+    }
+}
+
+pub(super) struct TrustEvaluation(
+    pub(super) bool,
+    pub(super) Option<String>,
+    pub(super) Option<String>,
+);
+
+impl From<(&TrustStore, &Option<String>, &str, &ServerOverride)> for TrustEvaluation {
+    fn from(
+        (store, repo_root, server_id, entry): (&TrustStore, &Option<String>, &str, &ServerOverride),
+    ) -> Self {
+        let entry_digest = ServerEntryDigest::try_from(entry)
+            .ok()
+            .map(|digest| digest.0);
         let is_trusted = |repo: &str, expected: &str| {
-            self.repositories
+            store
+                .repositories
                 .get(repo)
                 .and_then(|servers| servers.get(server_id))
                 .is_some_and(|saved| saved == expected)
@@ -256,7 +278,7 @@ impl TrustStore {
             }
             _ => false,
         };
-        (approved, entry_digest, repo_root.clone())
+        Self(approved, entry_digest, repo_root.clone())
     }
 }
 

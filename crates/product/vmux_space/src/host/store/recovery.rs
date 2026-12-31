@@ -52,7 +52,7 @@ impl Command for Warning {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        if cfg!(test) || SessionEnvironment::is_test() {
+        if cfg!(test) || SessionEnvironment::from(()).test {
             return;
         }
         let path = self.path.to_string_lossy();
@@ -60,8 +60,12 @@ impl Command for Warning {
             translate_with(self.message, &[("path", TranslationValue::String(&path))]);
         world.spawn((
             OperationBundle::named("space.store_warning"),
-            MessageDialogSpec::new(translate("workspace-store-title"), description)
-                .level(DialogLevel::Warning),
+            MessageDialogSpec {
+                title: translate("workspace-store-title"),
+                description,
+                level: DialogLevel::Warning,
+                ..Default::default()
+            },
         ));
     }
 }
@@ -207,7 +211,7 @@ fn load_on_startup(
     owner: Single<Entity, With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
-    if SessionEnvironment::is_test() {
+    if SessionEnvironment::from(()).test {
         restore.complete = true;
         restore.store_present = false;
         return;

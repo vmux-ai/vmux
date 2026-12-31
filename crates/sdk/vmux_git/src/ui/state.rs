@@ -23,8 +23,8 @@ pub struct PageState {
     repository_request_sequence: Signal<u64>,
 }
 
-impl PageState {
-    pub fn use_state() -> Self {
+impl From<()> for PageState {
+    fn from((): ()) -> Self {
         let binding = use_context::<UiStateBinding<RepositoryUiState>>();
         let mut root = binding.state;
         let diff = DiffState {
@@ -105,16 +105,21 @@ impl PageState {
         );
         state
     }
+}
 
-    pub fn request_repository(mut self, mut request: RepositoryRequest) {
-        let retained = self.root.peek().snapshot.repository_request_id;
-        let request_id = (*self.repository_request_sequence.peek())
+pub struct RepositoryRequested;
+
+impl From<(PageState, RepositoryRequest)> for RepositoryRequested {
+    fn from((mut state, mut request): (PageState, RepositoryRequest)) -> Self {
+        let retained = state.root.peek().snapshot.repository_request_id;
+        let request_id = (*state.repository_request_sequence.peek())
             .max(retained)
             .wrapping_add(1)
             .max(1);
         request.request_id = request_id;
-        self.repository_request_sequence.set(request_id);
+        state.repository_request_sequence.set(request_id);
         let _ = send(&request);
+        Self
     }
 }
 

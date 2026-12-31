@@ -152,7 +152,7 @@ fn seed_host_configs(
 ) {
     if let Ok(mut crash) = crashes.single_mut() {
         if crash.app_name.is_empty() {
-            crash.app_name = vmux_profile::Product::name().to_string();
+            crash.app_name = vmux_profile::Product::NAME.to_string();
         }
         if crash.app_version.is_empty() {
             crash.app_version = env!("CARGO_PKG_VERSION").to_string();
@@ -163,7 +163,7 @@ fn seed_host_configs(
             autostart.app_id = DESKTOP_APP_ID.to_string();
         }
         if autostart.display_name.is_empty() {
-            autostart.display_name = vmux_profile::Product::name().to_string();
+            autostart.display_name = vmux_profile::Product::NAME.to_string();
         }
     }
     if let Ok(mut update) = update.single_mut()

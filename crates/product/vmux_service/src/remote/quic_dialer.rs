@@ -39,14 +39,13 @@ impl IntoFuture for RemoteDialer {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let _ =
-                ReleasedRegistration::from(RemotePaths::current().relay_registration().as_path());
+            let _ = ReleasedRegistration::from(RemotePaths::default().relay_registration.as_path());
             let mut backoff = Backoff::default();
             loop {
                 if !*self.liveness.borrow() {
                     return;
                 }
-                let ended = match LoadedIdentity::try_from(&IdentityStore(RemotePaths::current())) {
+                let ended = match LoadedIdentity::try_from(&IdentityStore(RemotePaths::default())) {
                     Err(error) => SessionEnd::Unregistered(format!("desktop identity: {error}")),
                     Ok(LoadedIdentity(identity)) => {
                         let opened = tokio::select! {
@@ -278,7 +277,7 @@ impl TryFrom<(&RemotePaths, &str)> for PersistedFingerprint {
     type Error = io::Error;
 
     fn try_from((paths, fingerprint): (&RemotePaths, &str)) -> io::Result<Self> {
-        let path = paths.fingerprint();
+        let path = &paths.fingerprint;
         if RemoteFileText::try_from(path.as_path())
             .is_ok_and(|existing| existing.0.trim() == fingerprint)
         {
@@ -295,8 +294,8 @@ impl TryFrom<&IdentityStore> for LoadedIdentity {
     type Error = io::Error;
 
     fn try_from(store: &IdentityStore) -> io::Result<Self> {
-        let cert_path = store.0.certificate();
-        let key_path = store.0.key();
+        let cert_path = &store.0.certificate;
+        let key_path = &store.0.key;
         if let (Ok(RemoteFileText(certificate_pem)), Ok(RemoteFileText(private_key_pem))) = (
             RemoteFileText::try_from(cert_path.as_path()),
             RemoteFileText::try_from(key_path.as_path()),
@@ -448,7 +447,7 @@ impl TryFrom<&DeviceId> for RegisteredDevice {
     type Error = io::Error;
 
     fn try_from(device_id: &DeviceId) -> io::Result<Self> {
-        let path = RemotePaths::current().relay_registration();
+        let path = RemotePaths::default().relay_registration;
         let _ = PrivateFileWritten::try_from((path.as_path(), device_id.as_ref().as_bytes()))?;
         Ok(Self { path })
     }

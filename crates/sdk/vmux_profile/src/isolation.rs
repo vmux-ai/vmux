@@ -5,15 +5,15 @@ use crate::platform::NativeHome;
 use crate::storage::fs::PreparedBrowserProfile;
 use crate::{Environment, Paths};
 
-pub(crate) struct CefDirectory(pub(crate) PathBuf);
+pub(crate) struct CefDirectory<'a>(pub(crate) &'a Paths);
 
-impl From<&Paths> for CefDirectory {
-    fn from(paths: &Paths) -> Self {
+impl From<CefDirectory<'_>> for PathBuf {
+    fn from(CefDirectory(paths): CefDirectory<'_>) -> Self {
         let profile = paths.profile();
         if paths.test || paths.build == "release" {
-            Self(profile)
+            profile
         } else {
-            Self(profile.join("cef").join("local"))
+            profile.join("cef").join("local")
         }
     }
 }
@@ -24,7 +24,7 @@ impl TryFrom<&Paths> for BrowserProfilePrepared {
     type Error = io::Error;
 
     fn try_from(paths: &Paths) -> io::Result<Self> {
-        let destination = CefDirectory::from(paths).0;
+        let destination = PathBuf::from(CefDirectory(paths));
         let mut existing = destination.as_path();
         while !existing.exists() {
             let Some(parent) = existing.parent() else {
@@ -50,36 +50,52 @@ impl TryFrom<&Paths> for BrowserProfilePrepared {
     }
 }
 
-impl Paths {
-    pub fn tool_home(&self) -> PathBuf {
-        if self.isolated() {
-            self.profile().join("home")
+pub struct ToolHome(pub PathBuf);
+
+impl From<&Paths> for ToolHome {
+    fn from(paths: &Paths) -> Self {
+        if PathsIsolated::from(paths).0 {
+            Self(paths.profile().join("home"))
         } else {
-            self.home.clone()
+            Self(paths.home.clone())
         }
     }
+}
 
-    pub fn isolated(&self) -> bool {
-        self.test || self.config == self.data.join("config")
+pub struct PathsIsolated(pub bool);
+
+impl From<&Paths> for PathsIsolated {
+    fn from(paths: &Paths) -> Self {
+        Self(paths.test || paths.config == paths.data.join("config"))
     }
+}
 
-    pub fn isolates_agent_home(&self) -> bool {
-        self.isolated() && !Environment::current().demo_agent_auth
+pub struct AgentHomeIsolated(pub bool);
+
+impl From<&Paths> for AgentHomeIsolated {
+    fn from(paths: &Paths) -> Self {
+        Self(PathsIsolated::from(paths).0 && !Environment::from(()).demo_agent_auth)
     }
+}
 
-    pub fn agent_config_directory(&self, configured: Option<PathBuf>, name: &str) -> PathBuf {
-        if self.isolates_agent_home() {
-            return self.tool_home().join(name);
+pub struct AgentConfigDirectory(pub PathBuf);
+
+impl From<(&Paths, Option<PathBuf>, &str)> for AgentConfigDirectory {
+    fn from((paths, configured, name): (&Paths, Option<PathBuf>, &str)) -> Self {
+        if AgentHomeIsolated::from(paths).0 {
+            return Self(ToolHome::from(paths).0.join(name));
         }
-        configured
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or_else(|| NativeHome::from(()).0.join(name))
+        Self(
+            configured
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or_else(|| NativeHome::from(()).0.join(name)),
+        )
     }
 }
 
 impl From<&Paths> for Option<String> {
     fn from(paths: &Paths) -> Self {
-        let dir = CefDirectory::from(paths).0;
+        let dir = PathBuf::from(CefDirectory(paths));
         let resolved = dir.canonicalize().unwrap_or(dir);
         resolved.to_str().map(str::to_owned)
     }

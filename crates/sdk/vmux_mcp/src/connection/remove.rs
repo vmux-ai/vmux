@@ -172,7 +172,10 @@ mod tests {
     use std::time::{Duration, Instant};
     use vmux_ecs::time::TimePlugin;
     use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState, TaskError};
-    use vmux_profile::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
+    use vmux_profile::mcp_credentials::{
+        McpCredentialAccess, McpCredentialStableRevision, McpCredentialStorage,
+        McpCredentialTransactionFuture,
+    };
     use vmux_tool::io::ObservationIoPlugin;
 
     #[test]
@@ -198,14 +201,14 @@ mod tests {
             .write(&ConfigFile::default())
             .unwrap();
         let access = McpCredentialAccess::default();
-        let transaction = future::block_on(access.transaction()).unwrap();
+        let transaction = future::block_on(McpCredentialTransactionFuture::from(&access)).unwrap();
         let store_lease = future::block_on(store.execution.lease_async());
         let credentials = McpCredentials {
             access: access.clone(),
-            storage: McpCredentialStorage::at(
+            storage: McpCredentialStorage::from((
                 vmux_profile::Profile::named("native-disconnect-contract"),
                 vmux_profile::Paths::current(),
-            ),
+            )),
         };
         let mut app = App::new();
         app.add_plugins((
@@ -281,7 +284,12 @@ mod tests {
         assert!(app.world().get::<StoreLease>(operation).is_none());
         assert!(app.world().get::<CredentialLease>(operation).is_none());
         assert!(app.world().get::<OperationRetained>(operation).is_none());
-        assert!(access.stable_revision().unwrap().is_multiple_of(2));
+        assert!(
+            McpCredentialStableRevision::try_from(&access)
+                .unwrap()
+                .0
+                .is_multiple_of(2)
+        );
     }
 
     #[test]
@@ -293,7 +301,7 @@ mod tests {
         let expected_store = Store::new(paths.config(), paths.home());
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),
-            storage: McpCredentialStorage::at(profile, paths.clone()),
+            storage: McpCredentialStorage::from((profile, paths.clone())),
         };
         let mut app = App::new();
         app.add_plugins((

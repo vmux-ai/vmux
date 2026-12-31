@@ -47,8 +47,10 @@ pub struct RateLimitPolicy {
 
 impl RateLimitPolicy {
     pub const DEFAULT_MAX_ENTRIES: usize = 10_000;
+}
 
-    pub const fn per_second(burst: u32, per_second: u32) -> Self {
+impl From<(u32, u32)> for RateLimitPolicy {
+    fn from((burst, per_second): (u32, u32)) -> Self {
         Self {
             burst,
             refill_per_interval: per_second,
@@ -79,12 +81,6 @@ impl From<Duration> for RateLimitDecision {
             allowed: false,
             retry_after,
         }
-    }
-}
-
-impl RateLimitDecision {
-    pub const fn is_limited(self) -> bool {
-        !self.allowed
     }
 }
 
@@ -121,8 +117,8 @@ pub struct RateLimiter<K: Eq + Hash + Send + Sync + 'static> {
     buckets: HashMap<K, Bucket>,
 }
 
-impl<K: Eq + Hash + Send + Sync + 'static> RateLimiter<K> {
-    pub fn new(policy: RateLimitPolicy) -> Self {
+impl<K: Eq + Hash + Send + Sync + 'static> From<RateLimitPolicy> for RateLimiter<K> {
+    fn from(policy: RateLimitPolicy) -> Self {
         Self {
             policy,
             buckets: HashMap::new(),
@@ -365,7 +361,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((TimePlugin, RateLimitPlugin::<K>::default()));
-        let entity = app.world_mut().spawn(RateLimiter::<K>::new(policy)).id();
+        let entity = app.world_mut().spawn(RateLimiter::<K>::from(policy)).id();
         (app, clock, entity)
     }
 
@@ -433,27 +429,27 @@ mod tests {
 
     #[test]
     fn burst_exhaustion_and_deterministic_fractional_refill() {
-        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::per_second(2, 3));
+        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::from((2, 3)));
 
         assert_eq!(check(&mut app, entity, "a"), RateLimitDecision::default());
         assert_eq!(check(&mut app, entity, "a"), RateLimitDecision::default());
         let limited = check(&mut app, entity, "a");
-        assert!(limited.is_limited());
+        assert!(!limited.allowed);
         assert_eq!(limited.retry_after, Duration::from_nanos(333_333_334));
 
         for _ in 0..3 {
             clock.advance(Duration::from_millis(100));
-            assert!(peek(&mut app, entity, "a").is_limited());
+            assert!(!peek(&mut app, entity, "a").allowed);
         }
         clock.advance(Duration::from_nanos(33_333_333));
         let almost = check(&mut app, entity, "a");
-        assert!(almost.is_limited());
+        assert!(!almost.allowed);
         assert_eq!(almost.retry_after, Duration::from_nanos(1));
 
         clock.advance(Duration::from_nanos(1));
         assert!(peek(&mut app, entity, "a").allowed);
         assert!(check(&mut app, entity, "a").allowed);
-        assert!(check(&mut app, entity, "a").is_limited());
+        assert!(!check(&mut app, entity, "a").allowed);
 
         clock.advance(Duration::from_nanos(333_333_333));
         assert!(check(&mut app, entity, "a").allowed);
@@ -492,12 +488,12 @@ mod tests {
 
     #[test]
     fn independent_keys_do_not_interfere() {
-        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::per_second(1, 1));
+        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::from((1, 1)));
 
         assert!(check(&mut app, entity, "alpha").allowed);
-        assert!(check(&mut app, entity, "alpha").is_limited());
+        assert!(!check(&mut app, entity, "alpha").allowed);
         assert!(check(&mut app, entity, "beta").allowed);
-        assert!(check(&mut app, entity, "beta").is_limited());
+        assert!(!check(&mut app, entity, "beta").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 2);
 
         clock.advance(Duration::from_secs(1));
@@ -509,7 +505,7 @@ mod tests {
     fn max_entries_evicts_idle_buckets_first_then_fails_open() {
         let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy {
             max_entries: 2,
-            ..RateLimitPolicy::per_second(2, 2)
+            ..RateLimitPolicy::from((2, 2))
         });
 
         assert!(check(&mut app, entity, "k1").allowed);
@@ -526,7 +522,7 @@ mod tests {
         assert!(check(&mut app, entity, "k3").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 1);
         assert!(check(&mut app, entity, "k3").allowed);
-        assert!(check(&mut app, entity, "k3").is_limited());
+        assert!(!check(&mut app, entity, "k3").allowed);
 
         app.world_mut()
             .run_system_once(move |mut limiters: Query<&mut RateLimiter<&'static str>>| {
@@ -535,7 +531,7 @@ mod tests {
                         &mut *limiter,
                         RateLimitPolicy {
                             max_entries: 0,
-                            ..RateLimitPolicy::per_second(2, 2)
+                            ..RateLimitPolicy::from((2, 2))
                         },
                     ));
                 }
@@ -548,7 +544,7 @@ mod tests {
 
     #[test]
     fn check_cost_handles_multi_token_requests_without_partial_consumption() {
-        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::per_second(5, 2));
+        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::from((5, 2)));
 
         assert_eq!(
             check_cost(&mut app, entity, "job", 6),
@@ -573,7 +569,7 @@ mod tests {
 
     #[test]
     fn zero_refill_enforces_fixed_burst_without_idle_eviction() {
-        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::per_second(2, 0));
+        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::from((2, 0)));
 
         assert!(check(&mut app, entity, "key").allowed);
         assert!(check(&mut app, entity, "key").allowed);
@@ -621,9 +617,7 @@ mod tests {
 
         let entity = app
             .world_mut()
-            .spawn(RateLimiter::<String>::new(RateLimitPolicy::per_second(
-                2, 1,
-            )))
+            .spawn(RateLimiter::<String>::from(RateLimitPolicy::from((2, 1))))
             .id();
 
         assert!(check(&mut app, entity, "first".to_string()).allowed);

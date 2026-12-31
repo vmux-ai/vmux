@@ -296,7 +296,7 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
 async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
     let identity = test_identity();
     let clock = Clock::fake(1_000);
-    let policy = RateLimitPolicy::per_second(2, 1);
+    let policy = RateLimitPolicy::from((2, 1));
     let server_spec = QuicServer {
         addr: Some("127.0.0.1:0".parse().unwrap()),
         server_config: Some(QuicServerConfig::try_from(&identity).unwrap().0),

@@ -28,47 +28,44 @@ pub struct ReceivedDiagnostics {
 
 #[derive(Clone)]
 pub struct DiagnosticsSender {
-    sender: ChannelSender<ReceivedDiagnostics>,
-    server: Option<Entity>,
-    transport: Option<Uuid>,
+    pub sender: ChannelSender<ReceivedDiagnostics>,
+    pub server: Option<Entity>,
+    pub transport: Option<Uuid>,
 }
 
-impl DiagnosticsSender {
-    pub fn channel() -> (Self, DiagnosticsInbox) {
+pub struct DiagnosticsChannel {
+    pub sender: DiagnosticsSender,
+    pub inbox: DiagnosticsInbox,
+}
+
+impl Default for DiagnosticsChannel {
+    fn default() -> Self {
         let (sender, receiver) = ChannelSender::unbounded();
-        (
-            Self {
+        Self {
+            sender: DiagnosticsSender {
                 sender,
                 server: None,
                 transport: None,
             },
-            DiagnosticsInbox(receiver.0),
-        )
-    }
-
-    pub fn scoped(&self, server: Entity) -> Self {
-        Self {
-            sender: self.sender.clone(),
-            server: Some(server),
-            transport: self.transport,
+            inbox: DiagnosticsInbox(receiver.0),
         }
     }
+}
 
-    pub fn with_transport(mut self, transport: Uuid) -> Self {
-        self.transport = Some(transport);
-        self
-    }
+pub struct DiagnosticsSent;
 
-    pub fn send(&self, mut diagnostics: ReceivedDiagnostics) {
-        diagnostics.server = self.server;
-        diagnostics.transport = self.transport;
-        let _ = self.sender.send(diagnostics);
+impl From<(&DiagnosticsSender, ReceivedDiagnostics)> for DiagnosticsSent {
+    fn from((sender, mut diagnostics): (&DiagnosticsSender, ReceivedDiagnostics)) -> Self {
+        diagnostics.server = sender.server;
+        diagnostics.transport = sender.transport;
+        let _ = sender.sender.send(diagnostics);
+        Self
     }
 }
 
 impl Default for DiagnosticsSender {
     fn default() -> Self {
-        Self::channel().0
+        DiagnosticsChannel::default().sender
     }
 }
 
@@ -133,6 +130,7 @@ impl TryFrom<(&Lookup<'_, '_>, Entity, &Path, Uuid)> for Ticket {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct TicketCurrent(pub(crate) bool);
 
 impl From<(&Lookup<'_, '_>, &Ticket)> for TicketCurrent {

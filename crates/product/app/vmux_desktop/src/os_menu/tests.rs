@@ -124,7 +124,7 @@ fn menu_bar_has_exact_curated_top_level_menus_and_excludes_feature_groups() {
     let titles = top_level_titles(app.world_mut());
     assert_eq!(titles.len(), 6);
     assert!(
-        titles[0].starts_with(vmux_profile::Product::name()),
+        titles[0].starts_with(vmux_profile::Product::NAME),
         "app menu title should start with product name, got {}",
         titles[0]
     );
@@ -307,7 +307,7 @@ fn command_menu_selection_emits_command_invocation() {
         ))
         .id();
 
-    app.world_mut().write_message(Selection::new(command));
+    app.world_mut().write_message(Selection(command));
     app.world_mut().run_schedule(Update);
 
     let invocations = app
@@ -337,7 +337,7 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     app.world_mut().run_schedule(PreUpdate);
 
     let sender = app.world().resource::<EventSender>().clone();
-    sender.send("browser_reload");
+    let _ = sender.send("browser_reload".into());
     assert_eq!(wakes.try_iter().count(), 1);
 
     app.world_mut().run_schedule(Update);
@@ -360,7 +360,7 @@ fn close_menu_selection_emits_hide_windows_request() {
     app.world_mut().run_schedule(PreStartup);
     let close = app.world_mut().spawn(HideWindowsMenuEntry).id();
 
-    app.world_mut().write_message(Selection::new(close));
+    app.world_mut().write_message(Selection(close));
     app.world_mut().run_schedule(Update);
 
     let requests = app
@@ -378,7 +378,7 @@ fn quit_menu_selection_emits_quit_request() {
     app.world_mut().run_schedule(PreStartup);
     let quit = app.world_mut().spawn(QuitAppMenuEntry).id();
 
-    app.world_mut().write_message(Selection::new(quit));
+    app.world_mut().write_message(Selection(quit));
     app.world_mut().run_schedule(Update);
 
     let requests = app
@@ -615,7 +615,7 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
     app.update();
 
     let quit = app.world_mut().spawn(QuitAppMenuEntry).id();
-    app.world_mut().write_message(Selection::new(quit));
+    app.world_mut().write_message(Selection(quit));
     app.update();
 
     assert_eq!(app.should_exit(), Some(AppExit::Success));

@@ -188,7 +188,7 @@ impl From<MenuCapabilities<'_, '_, '_>> for Vec<EditorCapability> {
         ];
         let mut operations = Vec::new();
         for (operation, method) in offered {
-            if client.provides(method) {
+            if vmux_lsp::MethodProvided::from((&**client, method)).0 {
                 operations.push(operation);
             }
         }

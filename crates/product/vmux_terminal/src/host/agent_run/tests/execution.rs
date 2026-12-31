@@ -296,10 +296,15 @@ fn run_terminal_cwd_prefers_tab_dir() {
 #[test]
 fn projects_directory_is_created_and_contains_only_its_tree() {
     let root = TempDir::new("vmux-projects-dir").unwrap();
-    let projects = ProjectsDirectory::ensure_at(root.join("projects")).unwrap();
+    let projects = ProjectsDirectory::try_from(root.join("projects")).unwrap();
 
-    assert!(projects.contains(&projects.path().join("github.com/vmux-ai/vmux")));
-    assert!(!projects.contains(root.path()));
+    assert!(
+        projects
+            .0
+            .join("github.com/vmux-ai/vmux")
+            .starts_with(&projects.0)
+    );
+    assert!(!root.path().starts_with(&projects.0));
     assert!(PathBuf::from(projects).is_dir());
 }
 

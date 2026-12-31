@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use vmux_job::process::Reaper;
 #[cfg(test)]
 use vmux_process::Signal;
-use vmux_profile::{Product, ServicePaths, SessionEnvironment};
+use vmux_profile::{InheritedServiceEnvironment, Product, ServicePaths};
 use vmux_transport::DeviceId;
 
 use super::sm_app_service::AppService;
@@ -191,9 +191,7 @@ impl TryFrom<(&LaunchAgent, &Path)> for RunningAgent {
 
 impl From<()> for DefaultManagedAgent {
     fn from((): ()) -> Self {
-        if ServicePaths::build_profile() == "release"
-            && !SessionEnvironment::requires_inherited_service_environment()
-        {
+        if ServicePaths::build_profile() == "release" && !InheritedServiceEnvironment::from(()).0 {
             Self(ManagedAgent(Some(LaunchAgent::from("release"))))
         } else {
             Self(ManagedAgent(None))
@@ -222,7 +220,7 @@ impl TryFrom<&ManagedAgent> for ManagedAgentBootedOut {
 
 impl From<&DaemonBinary> for DetachedSpawnPrepared {
     fn from(binary: &DaemonBinary) -> Self {
-        if !SessionEnvironment::requires_inherited_service_environment()
+        if !InheritedServiceEnvironment::from(()).0
             && AppBundle::try_from(binary.0.as_path()).is_ok()
             && let Err(error) = <()>::try_from(AppService::from(EMBEDDED_AGENT_PLIST))
         {
@@ -240,7 +238,7 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
             let step_result = match step {
                 RegistrationStep::CleanupLegacy => {
                     match LegacyRegistrations::try_from(()).and_then(|registrations| {
-                        let prefix = Product::service_id();
+                        let prefix = Product::SERVICE_ID;
                         let dotted = format!("{prefix}.");
                         for path in registrations.as_ref() {
                             if let Some(name) = path.file_name().and_then(|name| name.to_str())
@@ -302,8 +300,8 @@ impl TryFrom<()> for CliBeforeStop {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let detached = ServicePaths::build_profile() != "release"
-            || SessionEnvironment::requires_inherited_service_environment();
+        let detached =
+            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
         if !detached {
             let _ = BootedOutAgent::try_from(&LaunchAgent::default())?;
         }
@@ -319,8 +317,8 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
             return Ok(Self(0));
         }
         let binary = DaemonBinary::current()?;
-        let detached = ServicePaths::build_profile() != "release"
-            || SessionEnvironment::requires_inherited_service_environment();
+        let detached =
+            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
         if detached {
             Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
         } else {
@@ -360,15 +358,15 @@ impl TryFrom<bool> for CliRemotePair {
     fn try_from(reset: bool) -> io::Result<Self> {
         let agent = LaunchAgent::default();
         if reset {
-            let remote = RemotePaths::current();
+            let remote = RemotePaths::default();
             let _ = BootedOutAgent::try_from(&agent);
-            let _ = fs::remove_file(remote.relay_token());
+            let _ = fs::remove_file(remote.relay_token);
             let _ = <()>::try_from(&RemoteAuthorizationStoreIo(
                 &RemoteAuthorizationStore::default(),
             ));
-            let _ = fs::remove_file(remote.relay_device());
-            let _ = fs::remove_file(remote.relay_url());
-            let _ = fs::remove_file(remote.relay_registration());
+            let _ = fs::remove_file(remote.relay_device);
+            let _ = fs::remove_file(remote.relay_url);
+            let _ = fs::remove_file(remote.relay_registration);
         }
         let prepared = PreparedPairing::try_from((
             &RemoteAuthorizationStore::default(),

@@ -241,10 +241,10 @@ fn admit_folder(
             .map(|home| home.join("Library/CloudStorage"))
             .filter(|path| path.is_dir())
             .or_else(|| env_config.home_dir.clone());
-        let mut dialog_request = FolderPickSpec::default();
-        if let Some(initial_dir) = initial_dir {
-            dialog_request = dialog_request.in_directory(initial_dir);
-        }
+        let dialog_request = FolderPickSpec {
+            title: None,
+            directory: initial_dir,
+        };
         let dialog = commands
             .spawn((
                 OperationBundle::named("vault.connect_folder.dialog"),
@@ -400,10 +400,10 @@ fn admit_choose_cloud_folder(
             wake.0.clone(),
         ));
         let initial_root = PathBuf::from(&request.0.root);
-        let mut dialog_request = FolderPickSpec::default();
-        if initial_root.is_dir() {
-            dialog_request = dialog_request.in_directory(initial_root);
-        }
+        let dialog_request = FolderPickSpec {
+            title: None,
+            directory: initial_root.is_dir().then_some(initial_root),
+        };
         let dialog = commands
             .spawn((
                 OperationBundle::named("vault.choose_cloud_folder.dialog"),

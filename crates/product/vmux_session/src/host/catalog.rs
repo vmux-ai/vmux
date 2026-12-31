@@ -11,7 +11,7 @@ use vmux_ecs::{
     CascadeRemovePlugin, KeyboardOwner, OperationBundle, OperationState, OperationTarget,
     PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget, UiStatePlugin, UiStateWrite,
 };
-use vmux_git::RepoInfoCache;
+use vmux_git::{RepoInfoCache, RepoInfoCached, RepoInfoPathsObserved};
 use vmux_session::{CatalogSnapshot, CreateRequest, Created, Route, SessionId};
 use vmux_ui::i18n::translate;
 use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin, NativeDialogSet};
@@ -268,9 +268,10 @@ fn choose_directory(
         OperationBundle::named("session.directory_picker"),
         OperationTarget::new(webview),
         PendingDirectoryPicker { webview },
-        FolderPickSpec::default()
-            .titled(translate("sessions-directory-choose"))
-            .in_directory(initial),
+        FolderPickSpec {
+            title: Some(translate("sessions-directory-choose")),
+            directory: Some(initial),
+        },
     ));
 }
 
@@ -350,15 +351,15 @@ impl From<RepositorySnapshot<'_>> for SessionRepositories {
             let path = Path::new(&session.cwd);
             let info = cache
                 .as_deref_mut()
-                .and_then(|cache| cache.store.cached(path));
+                .and_then(|cache| RepoInfoCached::from((&mut cache.store, path)).0);
             let repository = match info {
                 Some(info) => SessionRepository {
-                    project_identity: info.main_worktree_root().to_string_lossy().into_owned(),
+                    project_identity: <&Path>::from(&info).to_string_lossy().into_owned(),
                     id: session.id.clone(),
-                    project: info.main_worktree_name(),
+                    project: String::from(&info),
                     project_url: String::from(ProjectUrl {
                         root: projects_root,
-                        path: info.main_worktree_root(),
+                        path: <&Path>::from(&info),
                     }),
                     branch: info.branch,
                     url: BuiltGitPageUrl::from(info.repo_root.as_path())
@@ -443,9 +444,7 @@ fn observe_repositories(
         }
     }
     for owner in &active {
-        cache
-            .store
-            .observe_active_paths(owner, paths.iter().cloned());
+        let _ = RepoInfoPathsObserved::from((&mut cache.store, owner, paths.iter().cloned()));
     }
 }
 

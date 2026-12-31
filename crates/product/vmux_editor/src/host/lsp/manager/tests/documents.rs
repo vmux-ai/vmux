@@ -47,23 +47,30 @@ fn resolved_diagnostic_paths_reach_views_opened_through_a_file_alias() {
         .identity;
     let sender = {
         let mut contexts = fixture.app.world_mut().query::<&LspContext>();
-        contexts
+        let base = contexts
             .single(fixture.app.world())
             .unwrap()
             .diagnostics
-            .scoped(server)
-            .with_transport(transport)
+            .clone();
+        vmux_lsp::DiagnosticsSender {
+            server: Some(server),
+            transport: Some(transport),
+            ..base
+        }
     };
-    sender.send(PathDiagnostics {
-        path: PathBuf::from(PathIdentity::resolve(&path)),
-        diagnostics: vec![lsp_types::Diagnostic {
-            message: "resolved diagnostic".into(),
-            ..Default::default()
-        }],
-        version: Some(1),
-        server: None,
-        transport: None,
-    });
+    let _ = vmux_lsp::DiagnosticsSent::from((
+        &sender,
+        PathDiagnostics {
+            path: PathBuf::from(PathIdentity::resolve(&path)),
+            diagnostics: vec![lsp_types::Diagnostic {
+                message: "resolved diagnostic".into(),
+                ..Default::default()
+            }],
+            version: Some(1),
+            server: None,
+            transport: None,
+        },
+    ));
     fixture.app.update();
     assert_eq!(
         fixture

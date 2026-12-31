@@ -55,7 +55,7 @@ impl From<BranchCheckout<'_>> for Vec<(PathBuf, Repository, String)> {
             .map(|submodule| {
                 (
                     submodule.relative,
-                    Repository::at(submodule.root),
+                    Repository::from(submodule.root),
                     submodule.branch,
                 )
             })
@@ -76,7 +76,7 @@ impl TryFrom<(BranchCheckout<'_>, &str)> for Repository {
             .ok_or(())?;
         let path = holder.checkout.ok_or(())?.canonicalize().map_err(|_| ())?;
         if path != root {
-            Ok(Self::at(path))
+            Ok(Self(path))
         } else {
             Err(())
         }

@@ -287,7 +287,7 @@ mod tests {
         app.world_mut().write_message(DisplayPanesRequest);
         app.update();
         app.world_mut()
-            .trigger(DeadlineReached::<DisplayPanesTimeout>::new(tab));
+            .trigger(DeadlineReached::<DisplayPanesTimeout>::from(tab));
         app.update();
         assert!(app.world().get::<DisplayPanesOverlay>(tab).is_none());
     }

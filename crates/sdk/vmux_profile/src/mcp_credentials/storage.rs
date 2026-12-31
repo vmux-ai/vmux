@@ -3,7 +3,8 @@ use std::{fmt, io};
 
 use super::McpOauthCredentials;
 use crate::platform::{
-    McpAccountLoaded, McpAccountRemoved, McpAccountStored, McpBackendHandle, McpCredentialBackend,
+    McpAccountLoadRequest, McpAccountRemoved, McpAccountStored, McpBackendHandle,
+    McpCredentialBackend,
 };
 #[cfg(all(
     any(target_os = "macos", target_os = "linux", target_os = "windows"),
@@ -59,60 +60,76 @@ pub struct McpCredentialStorage {
     backend: McpCredentialBackend,
 }
 
-impl McpCredentialStorage {
-    pub fn at(profile: Profile, paths: Paths) -> Self {
+impl From<(Profile, Paths)> for McpCredentialStorage {
+    fn from((profile, paths): (Profile, Paths)) -> Self {
         Self {
             backend: McpBackendHandle::from(&paths).0,
             profile,
             paths,
         }
     }
+}
 
-    #[cfg(all(
-        any(target_os = "macos", target_os = "linux", target_os = "windows"),
-        test
-    ))]
-    pub(crate) fn with_context(
-        profile: Profile,
-        paths: Paths,
-        context: SafeStorageContext,
-    ) -> Self {
+#[cfg(all(
+    any(target_os = "macos", target_os = "linux", target_os = "windows"),
+    test
+))]
+impl From<(Profile, Paths, SafeStorageContext)> for McpCredentialStorage {
+    fn from((profile, paths, backend): (Profile, Paths, SafeStorageContext)) -> Self {
         Self {
             profile,
             paths,
-            backend: context,
+            backend,
         }
     }
+}
 
-    pub fn load(
-        &self,
-        server: &str,
-    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
-        let account = format!("{}:{server}", self.profile);
-        McpAccountLoaded::try_from((&self.backend, &self.paths, account.as_str()))
-            .map(|loaded| loaded.0)
+pub struct McpCredentialsLoaded(pub Option<McpOauthCredentials>);
+
+impl TryFrom<(&McpCredentialStorage, &str)> for McpCredentialsLoaded {
+    type Error = McpCredentialStorageError;
+
+    fn try_from((storage, server): (&McpCredentialStorage, &str)) -> Result<Self, Self::Error> {
+        let account = format!("{}:{server}", storage.profile);
+        Option::<McpOauthCredentials>::try_from(McpAccountLoadRequest(
+            &storage.backend,
+            &storage.paths,
+            account.as_str(),
+        ))
+        .map(Self)
     }
+}
 
-    pub fn store(
-        &self,
-        server: &str,
-        credentials: &McpOauthCredentials,
-    ) -> Result<(), McpCredentialStorageError> {
-        let account = format!("{}:{server}", self.profile);
+pub struct McpCredentialsStored;
+
+impl TryFrom<(&McpCredentialStorage, &str, &McpOauthCredentials)> for McpCredentialsStored {
+    type Error = McpCredentialStorageError;
+
+    fn try_from(
+        (storage, server, credentials): (&McpCredentialStorage, &str, &McpOauthCredentials),
+    ) -> Result<Self, Self::Error> {
+        let account = format!("{}:{server}", storage.profile);
         let bytes = serde_json::to_vec(credentials)
             .map_err(|error| McpCredentialStorageError::Encoding(error.to_string()))?;
         McpAccountStored::try_from((
-            &self.backend,
-            &self.paths,
+            &storage.backend,
+            &storage.paths,
             account.as_str(),
             bytes.as_slice(),
         ))
-        .map(|_| ())
+        .map(|_| Self)
     }
+}
 
-    pub fn remove(&self, server: &str) -> Result<(), McpCredentialStorageError> {
-        let account = format!("{}:{server}", self.profile);
-        McpAccountRemoved::try_from((&self.backend, &self.paths, account.as_str())).map(|_| ())
+pub struct McpCredentialsRemoved;
+
+impl TryFrom<(&McpCredentialStorage, &str)> for McpCredentialsRemoved {
+    type Error = McpCredentialStorageError;
+
+    fn try_from((storage, server): (&McpCredentialStorage, &str)) -> Result<Self, Self::Error> {
+        let account = format!("{}:{server}", storage.profile);
+        McpAccountRemoved::try_from((&storage.backend, &storage.paths, account.as_str()))
+            .map(|_| Self)
     }
 }
 
@@ -142,12 +159,12 @@ mod tests {
     #[test]
     fn credential_file_names_preserve_distinct_accounts() {
         assert_ne!(
-            SafeStorageName::of("work.dev"),
-            SafeStorageName::of("work-dev")
+            SafeStorageName::from("work.dev").0,
+            SafeStorageName::from("work-dev").0
         );
         assert_ne!(
-            SafeStorageName::of("linear"),
-            SafeStorageName::of("linear.")
+            SafeStorageName::from("linear").0,
+            SafeStorageName::from("linear.").0
         );
     }
 }

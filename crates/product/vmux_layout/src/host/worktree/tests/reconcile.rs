@@ -18,10 +18,10 @@ use crate::tab::{Tab, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 
 #[test]
 fn sanitize_slug_normalizes() {
-    assert_eq!(WorktreeName::sanitized("Auth Refactor!").0, "auth-refactor");
-    assert_eq!(WorktreeName::sanitized("  a//b  ").0, "a-b");
-    assert_eq!(WorktreeName::sanitized("***").0, "task");
-    assert_eq!(WorktreeName::sanitized("").0, "task");
+    assert_eq!(WorktreeName::from("Auth Refactor!").0, "auth-refactor");
+    assert_eq!(WorktreeName::from("  a//b  ").0, "a-b");
+    assert_eq!(WorktreeName::from("***").0, "task");
+    assert_eq!(WorktreeName::from("").0, "task");
 }
 
 #[test]

@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 
-use vmux_profile::SessionEnvironment;
+use vmux_profile::InheritedServiceEnvironment;
 
 use crate::DaemonBinary;
 use crate::bundle::AppBundle;
@@ -54,7 +54,7 @@ impl<'a> From<&'a Backend> for RequiresRegistrationFn<'a> {
     fn from(backend: &'a Backend) -> Self {
         Box::new(move |profile| {
             profile == "release"
-                && !SessionEnvironment::requires_inherited_service_environment()
+                && !InheritedServiceEnvironment::from(()).0
                 && matches!(backend, Backend::SmAppService)
         })
     }

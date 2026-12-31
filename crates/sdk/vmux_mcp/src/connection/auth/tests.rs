@@ -10,7 +10,10 @@ use super::*;
 use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_profile::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
+use vmux_profile::mcp_credentials::{
+    McpCredentialAccess, McpCredentialRevisionCheck, McpCredentialStableRevision,
+    McpCredentialStorage, McpCredentialTransactionFuture, McpCredentialsLoaded,
+};
 use vmux_tool::io::ObservationIoPlugin;
 
 #[test]
@@ -101,7 +104,7 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
                 ..Default::default()
             },
             http,
-            crate::oauth::OauthCallbackPoller::bind().unwrap(),
+            crate::oauth::OauthCallback::try_from(()).unwrap(),
         ))
         .id();
 
@@ -273,10 +276,10 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
     ));
     let credentials = McpCredentials {
         access: McpCredentialAccess::default(),
-        storage: McpCredentialStorage::at(
+        storage: McpCredentialStorage::from((
             vmux_profile::Profile::named("native-commit-contract"),
             vmux_profile::Paths::current(),
-        ),
+        )),
     };
     let owner = app.world_mut().spawn(credentials.clone()).id();
     let server = McpCatalogServer {
@@ -341,7 +344,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
 #[test]
 fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
-    let listener = crate::oauth::OauthCallbackPoller::bind().unwrap();
+    let listener = crate::oauth::OauthCallback::try_from(()).unwrap();
     let address = listener
         .redirect
         .strip_prefix("http://")
@@ -428,8 +431,8 @@ fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange()
 fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
     let access = McpCredentialAccess::default();
-    let before = access.stable_revision().unwrap();
-    let transaction = future::block_on(access.transaction()).unwrap();
+    let before = McpCredentialStableRevision::try_from(&access).unwrap().0;
+    let transaction = future::block_on(McpCredentialTransactionFuture::from(&access)).unwrap();
     let mut app = App::new();
     app.add_plugins((
         TimePlugin,
@@ -495,7 +498,12 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
             .get::<AsyncIoTask<CredentialWritten>>(operation)
             .is_some()
     );
-    assert_eq!(access.with_revision(before, || "stale").unwrap(), None);
+    assert_eq!(
+        McpCredentialRevisionCheck::try_from((&access, before, || "stale"))
+            .unwrap()
+            .0,
+        None
+    );
     release.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     while app.world().get::<Active>(operation).is_some() {
@@ -512,10 +520,12 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
         app.world().get::<OperationState>(operation),
         Some(&OperationState::Succeeded)
     );
-    let after = access.stable_revision().unwrap();
+    let after = McpCredentialStableRevision::try_from(&access).unwrap().0;
     assert!(after > before);
     assert_eq!(
-        access.with_revision(after, || "current").unwrap(),
+        McpCredentialRevisionCheck::try_from((&access, after, || "current"))
+            .unwrap()
+            .0,
         Some("current")
     );
 }
@@ -604,7 +614,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         .write(&original)
         .unwrap();
     let access = McpCredentialAccess::default();
-    let transaction = future::block_on(access.transaction()).unwrap();
+    let transaction = future::block_on(McpCredentialTransactionFuture::from(&access)).unwrap();
     let store_lease = future::block_on(store.execution.lease_async());
     let mut app = App::new();
     app.add_plugins((
@@ -618,7 +628,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     let profile = vmux_profile::Profile::named("native-auth-contract");
     let credentials = McpCredentials {
         access: access.clone(),
-        storage: McpCredentialStorage::at(profile, vmux_profile::Paths::current()),
+        storage: McpCredentialStorage::from((profile, vmux_profile::Paths::current())),
     };
     let owner = app.world_mut().spawn_empty().id();
     let server = app
@@ -696,7 +706,12 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     );
     assert!(app.world().get::<CredentialLease>(operation).is_none());
     assert!(app.world().get::<StoreLease>(operation).is_none());
-    assert!(access.stable_revision().unwrap().is_multiple_of(2));
+    assert!(
+        McpCredentialStableRevision::try_from(&access)
+            .unwrap()
+            .0
+            .is_multiple_of(2)
+    );
 }
 
 #[test]
@@ -717,10 +732,10 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
     let profile = vmux_profile::Profile::named("cancel-acquire-contract");
     let credentials = McpCredentials {
         access: access.clone(),
-        storage: McpCredentialStorage::at(
+        storage: McpCredentialStorage::from((
             profile.clone(),
             vmux_profile::Paths::at(profile, temp.path().join("profiles")),
-        ),
+        )),
     };
     let owner = app.world_mut().spawn(credentials.clone()).id();
     let server = app
@@ -782,5 +797,10 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
         app.world().get::<OperationState>(operation),
         Some(&OperationState::Failed)
     );
-    assert!(credentials.storage.load("linear").unwrap().is_none());
+    assert!(
+        McpCredentialsLoaded::try_from((&credentials.storage, "linear"))
+            .unwrap()
+            .0
+            .is_none()
+    );
 }

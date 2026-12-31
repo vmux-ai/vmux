@@ -37,7 +37,7 @@ struct ResolvedProfileData {
 
 impl Default for ResolvedProfileData {
     fn default() -> Self {
-        let env = Environment::current();
+        let env = Environment::from(());
         let env_test = env.test;
         if let Some(mut data) = env.data_dir {
             assert!(data.is_absolute(), "VMUX_DATA_DIR must be an absolute path");

@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{AsyncIoTask, OperationCompleted, TaskError};
+use vmux_profile::mcp_credentials::{McpCredentialsRemoved, McpCredentialsStored};
 
 use super::super::{Cancellation, McpCatalogServer, McpCompletion};
 use super::{
@@ -66,8 +67,7 @@ fn credential_write(
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
-                    storage
-                        .store(&id, &proposed)
+                    McpCredentialsStored::try_from((&storage, id.as_str(), &proposed))
                         .map(|_| CredentialWritten)
                         .map_err(|error| error.to_string())
                 }));
@@ -219,8 +219,11 @@ fn rollback(
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
                     let result = match old {
-                        Some(old) => storage.store(&id, &old),
-                        None => storage.remove(&id),
+                        Some(old) => McpCredentialsStored::try_from((&storage, id.as_str(), &old))
+                            .map(|_| ()),
+                        None => {
+                            McpCredentialsRemoved::try_from((&storage, id.as_str())).map(|_| ())
+                        }
                     };
                     result
                         .map(|_| CredentialRestored)

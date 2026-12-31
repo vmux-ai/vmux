@@ -7,7 +7,7 @@ use vmux_cef::prelude::Browsers;
 
 use vmux_ecs::{OperationState, UiEvent};
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
-use vmux_project::filesystem::FileStore;
+use vmux_project::filesystem::{FileStore, WrittenStore};
 
 use super::*;
 
@@ -25,14 +25,18 @@ impl ProjectPage {
     }
 
     fn seed(snapshot: Snapshot, root: &Path) -> Result<BTreeSet<String>, vmux_project::Error> {
-        FileStore(root).write(vmux_project::WriteTaskRequest {
-            ticket: vmux_project::Ticket {
-                owner: Entity::PLACEHOLDER,
-                directory: root.to_path_buf(),
-                generation: 0,
+        WrittenStore::try_from((
+            FileStore(root),
+            vmux_project::WriteTaskRequest {
+                ticket: vmux_project::Ticket {
+                    owner: Entity::PLACEHOLDER,
+                    directory: root.to_path_buf(),
+                    generation: 0,
+                },
+                snapshot,
             },
-            snapshot,
-        })
+        ))
+        .map(|written| written.0)
     }
 
     fn registered_at(root: &Path, url: &str, projects: &[(&str, &str, &Path)]) -> Self {
@@ -67,7 +71,7 @@ impl ProjectPage {
         app.world_mut()
             .spawn(vmux_contract::AppearanceState::default());
         app.world_mut().spawn(vmux_profile::ProjectsRoot(
-            vmux_profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
+            vmux_profile::ProjectsDirectory::try_from(root.to_path_buf()).unwrap(),
         ));
         let mut registrations = SystemState::<
             Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,

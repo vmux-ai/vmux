@@ -9,7 +9,7 @@ use bevy_reflect::Reflect;
 
 pub use crate::core::worktree::{
     BaseRef, BranchChange, BranchHolder, CheckoutInfo, LinkedRepoRoot, LinkedWorkspaceError,
-    RepoInfo, RepoLabel, ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo,
+    RepoInfo, RepoLabel, RepoName, ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo,
     WorktreeRegistration,
 };
 use fingerprint::{CheckoutFingerprint, PathFingerprint};
@@ -220,8 +220,8 @@ pub struct TabDirectoryObserved {
 #[derive(Component)]
 pub struct WorktreeName(pub String);
 
-impl WorktreeName {
-    pub fn sanitized(name: &str) -> Self {
+impl From<&str> for WorktreeName {
+    fn from(name: &str) -> Self {
         let mut slug = String::new();
         let mut previous_dash = false;
         for character in name.trim().chars() {

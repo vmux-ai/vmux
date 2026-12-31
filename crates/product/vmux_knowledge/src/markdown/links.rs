@@ -228,7 +228,8 @@ impl NoteBlocks<'_> {
                 } => {
                     Self::resolve_inlines(children, resolve);
                     if let Some(target) = knowledge.as_mut() {
-                        let (note, anchor) = DocumentLink::split_target(&target.target);
+                        let parsed = DocumentLink::from(target.target.as_str());
+                        let (note, anchor) = (parsed.note, parsed.anchor);
                         let resolved = resolve(LinkSyntax::Wiki, &note, anchor.as_deref());
                         target.path = resolved.path.to_string_lossy().into_owned();
                         target.line = resolved.line;
@@ -236,8 +237,8 @@ impl NoteBlocks<'_> {
                         if children.is_empty() && !resolved.title.is_empty() {
                             children.push(NoteInline::Text(resolved.title));
                         }
-                    } else if DocumentLink::is_internal_markdown_href(href, false) {
-                        let (note, anchor) = DocumentLink::split_target(href);
+                    } else if let Ok(parsed) = DocumentLink::try_from((href.as_str(), false)) {
+                        let (note, anchor) = (parsed.note, parsed.anchor);
                         let resolved = resolve(LinkSyntax::Markdown, &note, anchor.as_deref());
                         *knowledge = Some(NoteLinkTarget {
                             target: href.clone(),

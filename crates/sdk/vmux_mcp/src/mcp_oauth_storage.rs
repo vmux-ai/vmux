@@ -1,7 +1,8 @@
 use std::io::ErrorKind;
 
 use vmux_profile::mcp_credentials::{
-    McpCredentialStorage, McpCredentialStorageError, McpOauthCredentials,
+    McpCredentialStorage, McpCredentialStorageError, McpCredentialsLoaded, McpCredentialsRemoved,
+    McpCredentialsStored, McpOauthCredentials,
 };
 use vmux_profile::safe_storage::{SafeStorageError, SafeStorageName};
 use vmux_profile::{Paths, Profile};
@@ -17,7 +18,7 @@ pub(crate) struct McpOauthStorage {
 
 impl From<(Profile, Paths)> for McpOauthStorage {
     fn from((profile, paths): (Profile, Paths)) -> Self {
-        let storage = McpCredentialStorage::at(profile.clone(), paths.clone());
+        let storage = McpCredentialStorage::from((profile.clone(), paths.clone()));
         Self {
             profile,
             paths,
@@ -38,7 +39,10 @@ impl TryFrom<(&McpOauthStorage, &str)> for LoadedOauthCredentials {
                 .paths
                 .profile()
                 .join("mcp-credentials")
-                .join(format!("{}.json", SafeStorageName::of(&account)))
+                .join(format!(
+                    "{}.json",
+                    SafeStorageName::from(account.as_str()).0
+                ))
         };
         let read_fallback = || match LocalFs(&fallback_path()).read() {
             Ok(bytes) => serde_json::from_slice(&bytes)
@@ -47,9 +51,9 @@ impl TryFrom<(&McpOauthStorage, &str)> for LoadedOauthCredentials {
             Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self(None)),
             Err(err) => Err(err.to_string()),
         };
-        match storage.storage.load(server_id) {
-            Ok(Some(value)) => Ok(Self(Some(value))),
-            Ok(None) => read_fallback(),
+        match McpCredentialsLoaded::try_from((&storage.storage, server_id)) {
+            Ok(McpCredentialsLoaded(Some(value))) => Ok(Self(Some(value))),
+            Ok(McpCredentialsLoaded(None)) => read_fallback(),
             Err(McpCredentialStorageError::SafeStorage(
                 SafeStorageError::DesktopProcessRequired,
             )) => read_fallback(),
@@ -71,9 +75,12 @@ impl TryFrom<(&McpOauthStorage, &str, &McpOauthCredentials)> for OauthStorageOut
             .paths
             .profile()
             .join("mcp-credentials")
-            .join(format!("{}.json", SafeStorageName::of(&account)));
-        match storage.storage.store(server_id, credentials) {
-            Ok(()) => {
+            .join(format!(
+                "{}.json",
+                SafeStorageName::from(account.as_str()).0
+            ));
+        match McpCredentialsStored::try_from((&storage.storage, server_id, credentials)) {
+            Ok(_) => {
                 let _ = ClearedFallbackOauthCredentials::from(fallback.as_path());
                 Ok(Self)
             }
@@ -100,9 +107,12 @@ impl TryFrom<(&McpOauthStorage, &str)> for OauthStorageOutcome {
             .paths
             .profile()
             .join("mcp-credentials")
-            .join(format!("{}.json", SafeStorageName::of(&account)));
-        let primary = match storage.storage.remove(server_id) {
-            Ok(())
+            .join(format!(
+                "{}.json",
+                SafeStorageName::from(account.as_str()).0
+            ));
+        let primary = match McpCredentialsRemoved::try_from((&storage.storage, server_id)) {
+            Ok(_)
             | Err(McpCredentialStorageError::SafeStorage(
                 SafeStorageError::DesktopProcessRequired,
             )) => Ok(()),

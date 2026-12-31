@@ -442,7 +442,7 @@ fn a_held_branch_reports_what_it_changed_since_the_base() {
 
     let info = RepoInfo::try_from(wt.as_path()).unwrap();
     assert_eq!(
-        info.main_worktree_name(),
+        String::from(&info),
         repo.path().file_name().unwrap().to_string_lossy()
     );
     assert_eq!(info.base_ref, "main");
@@ -632,8 +632,8 @@ fn submodule_project_roots_use_the_primary_checkout_instead_of_git_modules() {
     );
     let checkout = parent.path().join("client").canonicalize().unwrap();
     let info = RepoInfo::try_from(checkout.as_path()).unwrap();
-    assert_eq!(info.main_worktree_root(), checkout);
-    assert_eq!(info.main_worktree_name(), "client");
+    assert_eq!(<&Path>::from(&info), checkout);
+    assert_eq!(String::from(&info), "client");
     let linked = parent.path().join("linked-client");
     test_repo::run(
         &checkout,
@@ -647,7 +647,7 @@ fn submodule_project_roots_use_the_primary_checkout_instead_of_git_modules() {
         ],
     );
     let info = RepoInfo::try_from(linked.as_path()).unwrap();
-    assert_eq!(info.main_worktree_root(), checkout);
+    assert_eq!(<&Path>::from(&info), checkout);
     assert_eq!(
         LinkedRepoRoot::try_from(linked.as_path()).unwrap().0,
         checkout

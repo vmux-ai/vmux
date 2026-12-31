@@ -36,7 +36,9 @@ fn sync_session_counts(
         return;
     }
     for (entity, page, state) in &pages {
-        if !ProjectRoute(&page.url).is_root() {
+        if !<&str>::try_from(ProjectRoute(&page.url))
+            .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
+        {
             continue;
         }
         let Some(current) = state.retained.as_ref() else {
@@ -96,8 +98,9 @@ fn saved(
             continue;
         }
         for (entity, mut page, _, id, page_choices, has_pending) in &mut pages {
-            if !ProjectRoute(&page.url).is_page()
-                || ProjectRoute(&page.url).is_root()
+            if <&str>::try_from(ProjectRoute(&page.url)).is_err()
+                || <&str>::try_from(ProjectRoute(&page.url))
+                    .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
                 || *id != event.id
                 || registrations.canonical_id(root, &page.url).as_ref() != Some(id)
             {
@@ -167,10 +170,11 @@ fn reload(
     let registrations = ProjectRegistrations(&registrations);
     let snapshot = registrations.snapshot(root);
     for (entity, page, revision) in &pages {
-        if !ProjectRoute(&page.url).is_page() {
+        if <&str>::try_from(ProjectRoute(&page.url)).is_err() {
             continue;
         }
-        if !ProjectRoute(&page.url).is_root()
+        if !<&str>::try_from(ProjectRoute(&page.url))
+            .is_ok_and(|tail| tail.trim_end_matches('/').is_empty())
             && registrations.canonical_id(root, &page.url).is_none()
         {
             commands.entity(entity).remove::<ProjectCatalogTask>();

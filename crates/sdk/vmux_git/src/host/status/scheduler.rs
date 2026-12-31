@@ -139,7 +139,7 @@ impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
         let mut repositories = HashMap::<PathBuf, (Repository, Vec<GitStatusRequestInput>)>::new();
         for request in requests {
             let repository = match request.repo_root.as_ref() {
-                Some(root) => Ok(Repository::at(root.clone())),
+                Some(root) => Ok(Repository::from(root.clone())),
                 None => Repository::try_from(request.path.as_path()),
             };
             match repository {

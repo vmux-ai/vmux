@@ -32,23 +32,29 @@ impl From<Panel> for vmux_api::BuiltinIcon {
     }
 }
 
-impl Panel {
-    pub fn route(self) -> &'static str {
-        match self {
-            Self::Files => "changes",
-            Self::Branches => "branch-changes",
-            Self::Commits => "commits",
-            Self::Stash => "stashes",
+pub struct PanelRoute<'a>(pub &'a str);
+
+impl From<Panel> for &'static str {
+    fn from(panel: Panel) -> Self {
+        match panel {
+            Panel::Files => "changes",
+            Panel::Branches => "branch-changes",
+            Panel::Commits => "commits",
+            Panel::Stash => "stashes",
         }
     }
+}
 
-    pub fn from_route(route: &str) -> Option<Self> {
-        match route {
-            "changes" => Some(Self::Files),
-            "branch-changes" => Some(Self::Branches),
-            "commits" => Some(Self::Commits),
-            "stashes" => Some(Self::Stash),
-            _ => None,
+impl TryFrom<PanelRoute<'_>> for Panel {
+    type Error = ();
+
+    fn try_from(route: PanelRoute<'_>) -> Result<Self, Self::Error> {
+        match route.0 {
+            "changes" => Ok(Self::Files),
+            "branch-changes" => Ok(Self::Branches),
+            "commits" => Ok(Self::Commits),
+            "stashes" => Ok(Self::Stash),
+            _ => Err(()),
         }
     }
 }

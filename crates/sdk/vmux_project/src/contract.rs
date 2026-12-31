@@ -24,21 +24,21 @@ pub struct ProjectEntry {
     pub revision: u64,
 }
 
-impl ProjectEntry {
-    pub fn identity_seed(&self) -> &str {
-        if !self.identity.is_empty() {
-            return &self.identity;
+impl<'a> From<&'a ProjectEntry> for &'a str {
+    fn from(entry: &'a ProjectEntry) -> Self {
+        if !entry.identity.is_empty() {
+            return &entry.identity;
         }
-        if !self.id.0.trim().is_empty() {
-            return &self.id.0;
+        if !entry.id.0.trim().is_empty() {
+            return &entry.id.0;
         }
-        if !self.path.trim().is_empty() {
-            return &self.path;
+        if !entry.path.trim().is_empty() {
+            return &entry.path;
         }
-        if !self.url.trim().is_empty() {
-            return &self.url;
+        if !entry.url.trim().is_empty() {
+            return &entry.url;
         }
-        &self.name
+        &entry.name
     }
 }
 

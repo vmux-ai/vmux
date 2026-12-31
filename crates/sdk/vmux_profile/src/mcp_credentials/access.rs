@@ -2,7 +2,7 @@ use std::convert::Infallible;
 use std::error::Error;
 use std::fmt;
 use std::future::Future;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::task::{Context, Poll, Wake, Waker};
@@ -93,97 +93,152 @@ impl Drop for McpCredentialTransaction {
     }
 }
 
-impl McpCredentialAccess {
-    pub fn read<T, E>(
-        &self,
-        operation: impl FnOnce() -> Result<T, E>,
-    ) -> Result<T, McpCredentialAccessError<E>> {
-        let _serial =
-            SerialPermit::try_from(&self.serial).map_err(McpCredentialAccessError::LockPoisoned)?;
-        let _access = self
-            .transaction
-            .lock()
-            .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
-        operation().map_err(McpCredentialAccessError::Operation)
-    }
+pub struct McpCredentialRead<T>(pub T);
 
-    pub fn write<T, E>(
-        &self,
-        operation: impl FnOnce() -> Result<T, E>,
-    ) -> Result<T, McpCredentialAccessError<E>> {
-        let _serial =
-            SerialPermit::try_from(&self.serial).map_err(McpCredentialAccessError::LockPoisoned)?;
-        let _access = self
+impl<T, E, F: FnOnce() -> Result<T, E>> TryFrom<(&McpCredentialAccess, F)>
+    for McpCredentialRead<T>
+{
+    type Error = McpCredentialAccessError<E>;
+
+    fn try_from((access, operation): (&McpCredentialAccess, F)) -> Result<Self, Self::Error> {
+        let _serial = SerialPermit::try_from(&access.serial)
+            .map_err(McpCredentialAccessError::LockPoisoned)?;
+        let _access = access
             .transaction
             .lock()
             .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
-        self.revision.fetch_add(1, Ordering::AcqRel);
-        let result = operation().map_err(McpCredentialAccessError::Operation);
-        self.revision.fetch_add(1, Ordering::AcqRel);
+        operation()
+            .map(Self)
+            .map_err(McpCredentialAccessError::Operation)
+    }
+}
+
+pub struct McpCredentialWrite<T>(pub T);
+
+impl<T, E, F: FnOnce() -> Result<T, E>> TryFrom<(&McpCredentialAccess, F)>
+    for McpCredentialWrite<T>
+{
+    type Error = McpCredentialAccessError<E>;
+
+    fn try_from((access, operation): (&McpCredentialAccess, F)) -> Result<Self, Self::Error> {
+        let _serial = SerialPermit::try_from(&access.serial)
+            .map_err(McpCredentialAccessError::LockPoisoned)?;
+        let _access = access
+            .transaction
+            .lock()
+            .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
+        access.revision.fetch_add(1, Ordering::AcqRel);
+        let result = operation()
+            .map(Self)
+            .map_err(McpCredentialAccessError::Operation);
+        access.revision.fetch_add(1, Ordering::AcqRel);
         result
     }
+}
 
-    pub async fn transaction(&self) -> Result<McpCredentialTransaction, McpCredentialAccessError> {
-        let guard = Arc::clone(&self.serial)
-            .acquire_owned()
-            .await
-            .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
-        drop(
-            self.transaction
-                .lock()
-                .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?,
-        );
-        self.revision.fetch_add(1, Ordering::AcqRel);
-        Ok(McpCredentialTransaction {
-            access: self.clone(),
-            _guard: guard,
-        })
+pub struct McpCredentialTransactionFuture(
+    Pin<
+        Box<dyn Future<Output = Result<McpCredentialTransaction, McpCredentialAccessError>> + Send>,
+    >,
+);
+
+impl From<&McpCredentialAccess> for McpCredentialTransactionFuture {
+    fn from(access: &McpCredentialAccess) -> Self {
+        let access = access.clone();
+        Self(Box::pin(async move {
+            let guard = Arc::clone(&access.serial)
+                .acquire_owned()
+                .await
+                .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
+            drop(
+                access
+                    .transaction
+                    .lock()
+                    .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?,
+            );
+            access.revision.fetch_add(1, Ordering::AcqRel);
+            Ok(McpCredentialTransaction {
+                access,
+                _guard: guard,
+            })
+        }))
     }
+}
 
-    pub fn refresh<T, E>(
-        &self,
-        operation: impl FnOnce() -> Result<T, E>,
-    ) -> Result<T, McpCredentialAccessError<E>> {
-        let _access = self
+impl Future for McpCredentialTransactionFuture {
+    type Output = Result<McpCredentialTransaction, McpCredentialAccessError>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        self.0.as_mut().poll(context)
+    }
+}
+
+pub struct McpCredentialRefresh<T>(pub T);
+
+impl<T, E, F: FnOnce() -> Result<T, E>> TryFrom<(&McpCredentialAccess, F)>
+    for McpCredentialRefresh<T>
+{
+    type Error = McpCredentialAccessError<E>;
+
+    fn try_from((access, operation): (&McpCredentialAccess, F)) -> Result<Self, Self::Error> {
+        let _access = access
             .refresh
             .lock()
             .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
-        operation().map_err(McpCredentialAccessError::Operation)
+        operation()
+            .map(Self)
+            .map_err(McpCredentialAccessError::Operation)
     }
+}
 
-    pub fn stable_revision(&self) -> Result<u64, McpCredentialAccessError> {
-        let _serial =
-            SerialPermit::try_from(&self.serial).map_err(McpCredentialAccessError::LockPoisoned)?;
-        let _access = self
+pub struct McpCredentialRevision(pub u64);
+
+impl From<&McpCredentialAccess> for McpCredentialRevision {
+    fn from(access: &McpCredentialAccess) -> Self {
+        Self(access.revision.load(Ordering::Acquire))
+    }
+}
+
+pub struct McpCredentialStableRevision(pub u64);
+
+impl TryFrom<&McpCredentialAccess> for McpCredentialStableRevision {
+    type Error = McpCredentialAccessError;
+
+    fn try_from(access: &McpCredentialAccess) -> Result<Self, Self::Error> {
+        let _serial = SerialPermit::try_from(&access.serial)
+            .map_err(McpCredentialAccessError::LockPoisoned)?;
+        let _access = access
             .transaction
             .lock()
             .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
-        Ok(self.revision())
+        Ok(Self(McpCredentialRevision::from(access).0))
     }
+}
 
-    pub fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Acquire)
-    }
+pub struct McpCredentialRevisionCheck<T>(pub Option<T>);
 
-    pub fn with_revision<T>(
-        &self,
-        revision: u64,
-        operation: impl FnOnce() -> T,
-    ) -> Result<Option<T>, McpCredentialAccessError> {
-        let Ok(_serial) = Arc::clone(&self.serial).try_acquire_owned() else {
-            return Ok(None);
+impl<T, F: FnOnce() -> T> TryFrom<(&McpCredentialAccess, u64, F)>
+    for McpCredentialRevisionCheck<T>
+{
+    type Error = McpCredentialAccessError;
+
+    fn try_from(
+        (access, revision, operation): (&McpCredentialAccess, u64, F),
+    ) -> Result<Self, Self::Error> {
+        let Ok(_serial) = Arc::clone(&access.serial).try_acquire_owned() else {
+            return Ok(Self(None));
         };
-        let _access = match self.transaction.try_lock() {
+        let _access = match access.transaction.try_lock() {
             Ok(access) => access,
-            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::WouldBlock) => return Ok(Self(None)),
             Err(TryLockError::Poisoned(error)) => {
                 return Err(McpCredentialAccessError::LockPoisoned(error.to_string()));
             }
         };
-        if self.revision() != revision || !revision.is_multiple_of(2) {
-            return Ok(None);
+        if McpCredentialRevision::from(access).0 != revision || !revision.is_multiple_of(2) {
+            return Ok(Self(None));
         }
-        Ok(Some(operation()))
+        Ok(Self(Some(operation())))
     }
 }
 
@@ -197,42 +252,58 @@ mod tests {
     #[test]
     fn writes_invalidate_prepared_launches() {
         let access = McpCredentialAccess::default();
-        let revision = access.stable_revision().unwrap();
+        let revision = McpCredentialStableRevision::try_from(&access).unwrap().0;
         assert_eq!(
-            access.with_revision(revision, || "current").unwrap(),
+            McpCredentialRevisionCheck::try_from((&access, revision, || "current"))
+                .unwrap()
+                .0,
             Some("current")
         );
 
-        access.write(|| Ok::<_, String>(())).unwrap();
+        McpCredentialWrite::try_from((&access, || Ok::<_, String>(()))).unwrap();
 
-        assert_eq!(access.with_revision(revision, || "stale").unwrap(), None);
+        assert_eq!(
+            McpCredentialRevisionCheck::try_from((&access, revision, || "stale"))
+                .unwrap()
+                .0,
+            None
+        );
 
-        let revision = access.stable_revision().unwrap();
-        let result: Result<(), McpCredentialAccessError<String>> =
-            access.write(|| Err("possibly changed".to_string()));
+        let revision = McpCredentialStableRevision::try_from(&access).unwrap().0;
+        let result: Result<McpCredentialWrite<()>, McpCredentialAccessError<String>> =
+            McpCredentialWrite::try_from((&access, || Err("possibly changed".to_string())));
         assert!(result.is_err());
-        assert_eq!(access.with_revision(revision, || "current").unwrap(), None);
+        assert_eq!(
+            McpCredentialRevisionCheck::try_from((&access, revision, || "current"))
+                .unwrap()
+                .0,
+            None
+        );
     }
 
     #[test]
     fn launch_validation_does_not_wait_for_writes() {
         let access = McpCredentialAccess::default();
-        let revision = access.stable_revision().unwrap();
+        let revision = McpCredentialStableRevision::try_from(&access).unwrap().0;
         let (started_tx, started_rx) = mpsc::channel();
         let (finish_tx, finish_rx) = mpsc::channel();
         let writer_access = access.clone();
         let writer = thread::spawn(move || {
-            writer_access
-                .write(|| {
-                    started_tx.send(()).unwrap();
-                    finish_rx.recv().unwrap();
-                    Ok::<_, String>(())
-                })
-                .unwrap();
+            McpCredentialWrite::try_from((&writer_access, || {
+                started_tx.send(()).unwrap();
+                finish_rx.recv().unwrap();
+                Ok::<_, String>(())
+            }))
+            .unwrap();
         });
         started_rx.recv().unwrap();
 
-        assert_eq!(access.with_revision(revision, || "stale").unwrap(), None);
+        assert_eq!(
+            McpCredentialRevisionCheck::try_from((&access, revision, || "stale"))
+                .unwrap()
+                .0,
+            None
+        );
 
         finish_tx.send(()).unwrap();
         writer.join().unwrap();
@@ -240,11 +311,11 @@ mod tests {
     #[test]
     fn owned_transaction_retains_exclusion_and_invalidates_prior_revisions_until_release() {
         let access = McpCredentialAccess::default();
-        let before = access.stable_revision().unwrap();
+        let before = McpCredentialStableRevision::try_from(&access).unwrap().0;
         let transaction = thread::scope(|threads| {
             threads
                 .spawn(|| {
-                    let mut future = pin!(access.transaction());
+                    let mut future = pin!(McpCredentialTransactionFuture::from(&access));
                     let waker = Waker::noop();
                     let mut context = Context::from_waker(waker);
                     match Future::poll(future.as_mut(), &mut context) {
@@ -257,13 +328,20 @@ mod tests {
                 .join()
                 .unwrap()
         });
-        assert_eq!(access.with_revision(before, || "stale").unwrap(), None);
+        assert_eq!(
+            McpCredentialRevisionCheck::try_from((&access, before, || "stale"))
+                .unwrap()
+                .0,
+            None
+        );
         let (started, entered) = mpsc::channel();
         let (finished, result) = mpsc::channel();
         let reader_access = access.clone();
         let reader = thread::spawn(move || {
             started.send(()).unwrap();
-            let value = reader_access.read(|| Ok::<_, String>("released"));
+            let value =
+                McpCredentialRead::try_from((&reader_access, || Ok::<_, String>("released")))
+                    .map(|read| read.0);
             finished.send(value).unwrap();
         });
         entered.recv().unwrap();
@@ -277,11 +355,18 @@ mod tests {
             "released"
         );
         reader.join().unwrap();
-        let after = access.stable_revision().unwrap();
+        let after = McpCredentialStableRevision::try_from(&access).unwrap().0;
         assert!(after > before);
-        assert_eq!(access.with_revision(before, || "old").unwrap(), None);
         assert_eq!(
-            access.with_revision(after, || "current").unwrap(),
+            McpCredentialRevisionCheck::try_from((&access, before, || "old"))
+                .unwrap()
+                .0,
+            None
+        );
+        assert_eq!(
+            McpCredentialRevisionCheck::try_from((&access, after, || "current"))
+                .unwrap()
+                .0,
             Some("current")
         );
     }

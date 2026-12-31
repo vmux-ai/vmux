@@ -66,12 +66,14 @@ pub struct MenuWake(pub Waker);
 
 #[derive(Clone)]
 pub struct EventQueue {
-    sender: ChannelSender<String>,
+    pub sender: ChannelSender<String>,
 }
 
-impl EventQueue {
-    pub fn send(&self, id: impl Into<String>) {
-        let _ = self.sender.send(id.into());
+impl Deref for EventQueue {
+    type Target = ChannelSender<String>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.sender
     }
 }
 
@@ -101,27 +103,18 @@ pub struct Submenu {
     pub enabled: bool,
 }
 
-impl Submenu {
-    pub fn new(title: impl Into<String>) -> Self {
+impl From<String> for Submenu {
+    fn from(title: String) -> Self {
         Self {
-            title: title.into(),
+            title,
             enabled: true,
         }
     }
+}
 
-    pub fn standard_edit(title: impl Into<String>) -> impl Bundle {
-        (
-            Self::new(title),
-            children![
-                Predefined::Undo,
-                Predefined::Redo,
-                Separator,
-                Predefined::Cut,
-                Predefined::Copy,
-                Predefined::Paste,
-                Predefined::SelectAll,
-            ],
-        )
+impl From<&str> for Submenu {
+    fn from(title: &str) -> Self {
+        Self::from(title.to_string())
     }
 }
 
@@ -131,27 +124,6 @@ pub struct Entry {
     pub label: String,
     pub enabled: bool,
     pub accelerator: Option<String>,
-}
-
-impl Entry {
-    pub fn new(label: impl Into<String>, enabled: bool) -> Self {
-        Self {
-            id: None,
-            label: label.into(),
-            enabled,
-            accelerator: None,
-        }
-    }
-
-    pub fn with_id(mut self, id: impl Into<String>) -> Self {
-        self.id = Some(id.into());
-        self
-    }
-
-    pub fn with_accelerator(mut self, accelerator: impl Into<String>) -> Self {
-        self.accelerator = Some(accelerator.into());
-        self
-    }
 }
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,8 +167,8 @@ pub struct ContextMenu {
     pub view: usize,
 }
 
-impl ContextMenu {
-    pub fn new(view: *mut c_void) -> Self {
+impl From<*mut c_void> for ContextMenu {
+    fn from(view: *mut c_void) -> Self {
         Self {
             view: view as usize,
         }
@@ -208,12 +180,6 @@ pub struct Transient;
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selection(pub Entity);
-
-impl Selection {
-    pub fn new(entity: Entity) -> Self {
-        Self(entity)
-    }
-}
 
 fn sync_job_wake(
     job_wake: Option<Res<JobWake>>,
@@ -254,7 +220,7 @@ fn forward_events(
             .iter()
             .find_map(|(entity, entry)| (entry.id.as_deref() == Some(&event_id)).then_some(entity));
         if let Some(entity) = selected {
-            selections.write(Selection::new(entity));
+            selections.write(Selection(entity));
         }
     }
 }
@@ -362,30 +328,38 @@ mod tests {
         let bar = app.world_mut().spawn(MenuBar).id();
         let file = app
             .world_mut()
-            .spawn((Submenu::new("File"), ChildOf(bar)))
+            .spawn((Submenu::from("File"), ChildOf(bar)))
             .id();
         let open = app
             .world_mut()
             .spawn((
-                Entry::new("Open", true)
-                    .with_id("file_open")
-                    .with_accelerator("super+o"),
+                Entry {
+                    id: Some("file_open".into()),
+                    label: "Open".into(),
+                    enabled: true,
+                    accelerator: Some("super+o".into()),
+                },
                 ChildOf(file),
             ))
             .id();
         let transient = app
             .world_mut()
             .spawn((
-                Entry::new("Ephemeral", true).with_id("ctx_ephemeral"),
+                Entry {
+                    id: Some("ctx_ephemeral".into()),
+                    label: "Ephemeral".into(),
+                    enabled: true,
+                    accelerator: None,
+                },
                 Transient,
             ))
             .id();
 
         app.update();
         let sender = app.world().resource::<EventSender>().clone();
-        sender.send("file_open");
-        sender.send("unknown_id");
-        sender.send("ctx_ephemeral");
+        let _ = sender.send("file_open".into());
+        let _ = sender.send("unknown_id".into());
+        let _ = sender.send("ctx_ephemeral".into());
         assert_eq!(wakes.count(), 3);
 
         app.update();
@@ -420,8 +394,8 @@ mod tests {
         assert_eq!(predefined_count, 7);
 
         let sender = app.world().resource::<EventSender>().clone();
-        sender.send(SampleMenu::Open);
-        sender.send(SampleMenu::Quit);
+        let _ = sender.send(SampleMenu::Open.into());
+        let _ = sender.send(SampleMenu::Quit.into());
 
         app.update();
         assert_eq!(

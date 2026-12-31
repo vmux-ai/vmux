@@ -154,7 +154,7 @@ fn read(
             let parsed = bytes.and_then(|bytes| match bytes {
                 Some(bytes) => str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
-                    .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
+                    .and_then(|text| ConfigFile::try_from(text).map_err(|error| error.to_string()))
                     .map(Some),
                 None => Ok(None),
             });
@@ -325,8 +325,12 @@ fn publish(
                     } else {
                         Status::Available
                     };
-                    let mut detail = format!("{} · {}", s.spec.transport_label(), s.source.label());
-                    let target = s.spec.target_summary();
+                    let mut detail = format!(
+                        "{} · {}",
+                        <&'static str>::from(&s.spec),
+                        <&'static str>::from(s.source)
+                    );
+                    let target = String::from(&s.spec);
                     if !target.is_empty() {
                         detail.push_str(&format!(" · {target}"));
                     }

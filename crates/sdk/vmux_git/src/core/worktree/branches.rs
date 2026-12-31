@@ -5,7 +5,7 @@ use crate::core::repository::{CommandOutput, CommandText};
 use crate::platform::PlatformPath;
 
 use super::CheckoutInfo;
-use super::info::{MainWorktreeRoot, RepoInfo};
+use super::info::{MainWorktreeRoot, RepoInfo, RepoName};
 
 const BASE_REF_FALLBACKS: &[&str] = &[
     "refs/remotes/origin/main",
@@ -356,7 +356,7 @@ impl TryFrom<(&Path, Option<Arc<[BranchHolder]>>)> for RepoInfo {
             common: &common_dir,
         });
         Ok(Self {
-            name: Self::name_at(&repo_root),
+            name: RepoName::from(repo_root.as_path()).0,
             branch,
             branches,
             base_ref: BaseRef::try_from(repo_root.as_path())

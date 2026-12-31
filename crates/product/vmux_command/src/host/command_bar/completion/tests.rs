@@ -9,6 +9,7 @@ use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::search::{Ready, Request, SearchPlugin, State};
 use vmux_ecs::time::TimePlugin;
+use vmux_project::search::WorkspaceFilePush;
 use vmux_test::{Driver, JobWake, TempDir};
 
 fn completion_app(roots: CommandBarProjectRoots) -> (App, Entity) {
@@ -168,10 +169,10 @@ fn the_prefilter_never_rejects_a_path_the_scorer_would_have_matched() {
         "router.ts",
     ];
     for term in terms {
-        let matcher = FuzzyMatcher::new(term);
+        let matcher = FuzzyMatcher::from(term);
         let needed = matcher.mask;
         for path in &walked.0.paths {
-            if matcher.match_text(&path.relative).is_none() {
+            if FuzzyMatch::try_from((&matcher, path.relative.as_str())).is_err() {
                 continue;
             }
             assert_eq!(
@@ -272,8 +273,8 @@ fn a_path_fragment_query_matches_across_separators() {
 #[test]
 fn a_query_whose_letters_are_out_of_order_does_not_match() {
     assert!(
-        FuzzyMatcher::new("rendlah")
-            .match_text("src/handler.rs")
+        FuzzyMatch::try_from((&FuzzyMatcher::from("rendlah"), "src/handler.rs"))
+            .ok()
             .is_none()
     );
 }
@@ -498,7 +499,7 @@ fn the_walk_indexes_folders_beside_the_files_they_hold() {
     dir.write_file("apps/mobile/index.ts", "").unwrap();
 
     let mut named = Vec::new();
-    for path in &WorkspaceFileIndex::scan(dir.path(), FileWalkConfig::default()).paths {
+    for path in &WorkspaceFileIndex::from((dir.path(), FileWalkConfig::default())).paths {
         let suffix = if path.is_dir { "/" } else { "" };
         named.push(format!("{}{suffix}", path.relative));
     }
@@ -523,7 +524,7 @@ fn the_walk_obeys_gitignore_instead_of_a_hardcoded_name_list() {
     dir.write_file("src/main.rs", "").unwrap();
 
     let mut named = Vec::new();
-    for path in &WorkspaceFileIndex::scan(dir.path(), FileWalkConfig::default()).paths {
+    for path in &WorkspaceFileIndex::from((dir.path(), FileWalkConfig::default())).paths {
         let suffix = if path.is_dir { "/" } else { "" };
         named.push(format!("{}{suffix}", path.relative));
     }
@@ -542,11 +543,17 @@ fn the_walk_obeys_gitignore_instead_of_a_hardcoded_name_list() {
 #[test]
 fn a_walk_that_hits_its_ceiling_drops_the_rest_and_owns_up_to_it() {
     let mut walk = WorkspaceFileIndex::default();
-    assert!(walk.push_capped("apps/mobile".to_string(), true, 2));
-    assert!(walk.push_capped("apps/mobile/index.ts".to_string(), false, 2));
+    assert!(WorkspaceFilePush::try_from((&mut walk, "apps/mobile".to_string(), true, 2,)).is_ok());
+    assert!(
+        WorkspaceFilePush::try_from((&mut walk, "apps/mobile/index.ts".to_string(), false, 2,))
+            .is_ok()
+    );
     assert!(!walk.partial);
 
-    assert!(!walk.push_capped("apps/mobile/late.ts".to_string(), false, 2));
+    assert!(
+        WorkspaceFilePush::try_from((&mut walk, "apps/mobile/late.ts".to_string(), false, 2,))
+            .is_err()
+    );
     assert!(walk.partial);
     assert_eq!(walk.paths.len(), 2);
 }

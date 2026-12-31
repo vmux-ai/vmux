@@ -8,8 +8,8 @@ pub use registration::{
     WriteCompleted, WriteResult, WriteTaskRequest,
 };
 #[cfg(feature = "filesystem")]
-pub use route::AttachedProjectRoute;
-pub use route::ProjectRoute;
+pub use route::{AttachedProjectRoute, ResolvedRoute};
+pub use route::{FormattedRoute, ProjectRoute, RoutePath};
 pub use snapshot::{Record, Snapshot};
 pub use vmux_ecs::Revision;
 

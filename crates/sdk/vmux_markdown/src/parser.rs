@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use pulldown_cmark::Options;
 
@@ -16,22 +16,30 @@ impl Parser {
 
     pub const DOCUMENT_OPTIONS: Options = Self::BASE_OPTIONS.union(Options::ENABLE_WIKILINKS);
 
-    pub fn parse_document(source: &str) -> Document {
-        Document::from((Self(Self::DOCUMENT_OPTIONS), source))
-    }
+    pub const DOCUMENT: Self = Self(Self::DOCUMENT_OPTIONS);
+    pub const PROSE: Self = Self(Self::BASE_OPTIONS);
+}
 
-    pub fn parse_prose(source: &str) -> Document {
-        Document::from((Self(Self::BASE_OPTIONS), source))
-    }
+impl TryFrom<&Path> for Parser {
+    type Error = ();
 
-    pub fn supports_path(path: &Path) -> bool {
-        let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
-            return false;
-        };
-        matches!(
-            extension.to_ascii_lowercase().as_str(),
-            "md" | "markdown" | "mdx"
-        )
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .ok_or(())?;
+        match extension.to_ascii_lowercase().as_str() {
+            "md" | "markdown" | "mdx" => Ok(Self::DOCUMENT),
+            _ => Err(()),
+        }
+    }
+}
+
+impl TryFrom<&PathBuf> for Parser {
+    type Error = ();
+
+    fn try_from(path: &PathBuf) -> Result<Self, Self::Error> {
+        Self::try_from(path.as_path())
     }
 }
 

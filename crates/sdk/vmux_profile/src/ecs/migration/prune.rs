@@ -55,7 +55,7 @@ fn admit_spaces(
             .entity(root)
             .remove::<MigratingLegacyProfiles>()
             .insert(PruningLegacyProfiles);
-        let legacy_profiles = spec.home.join(Product::config_name()).join("profiles");
+        let legacy_profiles = spec.home.join(Product::CONFIG_NAME).join("profiles");
         match EntryObservation::try_from(legacy_profiles.as_path()) {
             Ok(obs) if obs.exists && obs.is_dir && !obs.is_symlink => {
                 commands.spawn((

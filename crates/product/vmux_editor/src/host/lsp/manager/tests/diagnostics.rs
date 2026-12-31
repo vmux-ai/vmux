@@ -34,17 +34,19 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
     let text = (Edit::read(fixture.app.world(), owner).unwrap().core.buffer)
         .rope
         .to_string();
-    fixture
+    let transport = fixture
         .app
         .world()
         .get::<Transport>(document.server)
-        .unwrap()
-        .did_open(
-            &LspFileUri::try_from(path.as_path()).unwrap().0,
-            "rust",
-            1,
-            &text,
-        );
+        .unwrap();
+    let uri = LspFileUri::try_from(path.as_path()).unwrap().0;
+    let _ = vmux_lsp::WireNotificationSent::from((
+        &**transport,
+        uri.as_str(),
+        "rust",
+        1,
+        text.as_str(),
+    ));
     let reopened = fixture
         .app
         .world_mut()
@@ -59,7 +61,7 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
         .app
         .world_mut()
         .entity_mut(owner)
-        .insert(DocumentBinding::new(reopened));
+        .insert(DocumentBinding(reopened));
     fixture.publish(0, Some(1), "replacement transport");
     assert_eq!(fixture.message(0), Some("replacement transport"));
 }
@@ -169,7 +171,8 @@ fn restarting_one_server_cancels_its_work_without_disturbing_another_server() {
         .get::<ChildOf>(fixture.server)
         .unwrap()
         .parent();
-    let key = fixture.key.clone().with_arguments(vec!["other".into()]);
+    let mut key = fixture.key.clone();
+    key.arguments = vec!["other".into()];
     let other_server = fixture
         .app
         .world_mut()
@@ -188,8 +191,8 @@ fn restarting_one_server_cancels_its_work_without_disturbing_another_server() {
         .app
         .world_mut()
         .spawn((
-            DocumentBinding::new(other_document),
-            ServerBinding::new(other_server),
+            DocumentBinding(other_document),
+            ServerBinding(other_server),
             LspOpened,
         ))
         .id();
@@ -313,7 +316,7 @@ fn request_results_only_reach_the_current_document_server_and_view_binding() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.view)
-                    .insert(DocumentBinding::new(replacement));
+                    .insert(DocumentBinding(replacement));
             }
             4 => {
                 fixture.app.world_mut().entity_mut(fixture.server).despawn();
@@ -449,16 +452,22 @@ fn multiline_range_underlines_first_line_to_eol() {
 #[test]
 fn drain_empties_outbox() {
     let mut app = App::new();
-    let (outbox, inbox) = LspDiagnosticsSender::channel();
+    let vmux_lsp::DiagnosticsChannel {
+        sender: outbox,
+        inbox,
+    } = vmux_lsp::DiagnosticsChannel::default();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let entity = app.world_mut().spawn(inbox).id();
-    outbox.send(PathDiagnostics {
-        path: PathBuf::from("/x.rs"),
-        diagnostics: vec![],
-        version: None,
-        server: None,
-        transport: None,
-    });
+    let _ = vmux_lsp::DiagnosticsSent::from((
+        &outbox,
+        PathDiagnostics {
+            path: PathBuf::from("/x.rs"),
+            diagnostics: vec![],
+            version: None,
+            server: None,
+            transport: None,
+        },
+    ));
     app.add_systems(Update, |inbox: Single<&LspDiagnosticsInbox>| {
         let _ = inbox.0.drain();
     });
@@ -488,7 +497,10 @@ fn char_utf16_roundtrip_surrogate_pair() {
 fn diagnostics_map_through_editor() {
     let path = PathBuf::from("/tmp/vmux_lsp_editor.rs");
     let mut app = App::new();
-    let (outbox, inbox) = LspDiagnosticsSender::channel();
+    let vmux_lsp::DiagnosticsChannel {
+        sender: outbox,
+        inbox,
+    } = vmux_lsp::DiagnosticsChannel::default();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_test::TestCorePlugins,
@@ -510,7 +522,11 @@ fn diagnostics_map_through_editor() {
         .world_mut()
         .spawn((
             Server,
-            ServerKey::new("/tmp", "test-server"),
+            ServerKey {
+                root: "/tmp".into(),
+                command: "test-server".into(),
+                ..Default::default()
+            },
             transport,
             ChildOf(root),
         ))
@@ -536,8 +552,8 @@ fn diagnostics_map_through_editor() {
         .spawn((
             FileView { path: path.clone() },
             EditorBundle::from((core, hl, crate::fold::FoldState::default())),
-            DocumentBinding::new(document),
-            ServerBinding::new(server),
+            DocumentBinding(document),
+            ServerBinding(server),
         ))
         .id();
 
@@ -555,16 +571,21 @@ fn diagnostics_map_through_editor() {
         message: "boom".into(),
         ..Default::default()
     };
-    outbox
-        .scoped(server)
-        .with_transport(identity)
-        .send(PathDiagnostics {
+    let scoped = LspDiagnosticsSender {
+        server: Some(server),
+        transport: Some(identity),
+        ..outbox
+    };
+    let _ = vmux_lsp::DiagnosticsSent::from((
+        &scoped,
+        PathDiagnostics {
             path: path.clone(),
             diagnostics: vec![diag],
             version: None,
             server: None,
             transport: None,
-        });
+        },
+    ));
     app.update();
 
     let mapped = &app
@@ -582,7 +603,7 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
     let tmp = vmux_test::TempDir::new("vmux-ed-lint").unwrap();
     let path = tmp.write_file("sample.py", "import os\n").unwrap();
     let mut app = App::new();
-    let (_outbox, inbox) = LspDiagnosticsSender::channel();
+    let vmux_lsp::DiagnosticsChannel { inbox, .. } = vmux_lsp::DiagnosticsChannel::default();
     let (lint_tx, lint_rx) = ChannelSender::unbounded();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),

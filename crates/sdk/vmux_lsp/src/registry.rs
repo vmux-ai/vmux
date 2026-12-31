@@ -117,7 +117,7 @@ impl From<(&Registry, &str)> for ResolvedLinter {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ServerSpec {
     #[serde(default)]
     pub extensions: Vec<String>,
@@ -131,34 +131,20 @@ pub struct ServerSpec {
     pub package: Option<String>,
 }
 
-impl ServerSpec {
-    pub fn new(
-        command: String,
-        args: Vec<String>,
-        language_id: String,
-        root_markers: Vec<String>,
-    ) -> Self {
-        Self {
-            extensions: Vec::new(),
-            command,
-            args,
-            language_id,
-            root_markers,
-            package: None,
-        }
-    }
+pub struct WorkspaceRoot(pub PathBuf);
 
-    pub fn workspace_root(&self, start: &Path) -> PathBuf {
+impl From<(&ServerSpec, &Path)> for WorkspaceRoot {
+    fn from((spec, start): (&ServerSpec, &Path)) -> Self {
         let mut directory = Some(start);
         while let Some(path) = directory {
-            for marker in &self.root_markers {
+            for marker in &spec.root_markers {
                 if path.join(marker).exists() {
-                    return path.to_path_buf();
+                    return Self(path.to_path_buf());
                 }
             }
             directory = path.parent();
         }
-        start.to_path_buf()
+        Self(start.to_path_buf())
     }
 }
 
@@ -350,15 +336,14 @@ mod tests {
         fs::write(root.join("Cargo.toml"), "").unwrap();
         let nested = root.join("crates").join("a").join("src");
         fs::create_dir_all(&nested).unwrap();
-        let found = ServerSpec {
-            extensions: Vec::new(),
-            command: String::new(),
-            args: Vec::new(),
-            language_id: String::new(),
-            root_markers: vec!["Cargo.toml".into(), ".git".into()],
-            package: None,
-        }
-        .workspace_root(&nested);
+        let found = WorkspaceRoot::from((
+            &ServerSpec {
+                root_markers: vec!["Cargo.toml".into(), ".git".into()],
+                ..Default::default()
+            },
+            nested.as_path(),
+        ))
+        .0;
         assert_eq!(found, root);
     }
 
@@ -368,15 +353,14 @@ mod tests {
         let start = tmp.path().join("no").join("markers");
         fs::create_dir_all(&start).unwrap();
         assert_eq!(
-            ServerSpec {
-                extensions: Vec::new(),
-                command: String::new(),
-                args: Vec::new(),
-                language_id: String::new(),
-                root_markers: vec!["Cargo.toml".into()],
-                package: None,
-            }
-            .workspace_root(&start),
+            WorkspaceRoot::from((
+                &ServerSpec {
+                    root_markers: vec!["Cargo.toml".into()],
+                    ..Default::default()
+                },
+                start.as_path(),
+            ))
+            .0,
             start
         );
     }

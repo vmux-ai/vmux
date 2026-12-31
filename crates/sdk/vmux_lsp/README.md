@@ -28,7 +28,11 @@ fn spawn_server(mut commands: Commands) {
     commands.spawn((
         ChildOf(root),
         Server,
-        ServerKey::new(root_path, "rust-analyzer"),
+        ServerKey {
+            root: root_path.into(),
+            command: "rust-analyzer".into(),
+            ..Default::default()
+        },
         StartServer,
     ));
 }

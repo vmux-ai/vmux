@@ -191,14 +191,14 @@ impl Drop for DataDirGuard {
 async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
     let mut fixture = Fixture::new().await;
     let _data_dir = DataDirGuard::set(fixture._directory.path());
-    let paths = crate::RemotePaths::current();
-    if let Some(parent) = paths.state().parent() {
+    let paths = crate::RemotePaths::default();
+    if let Some(parent) = paths.state.parent() {
         fs::create_dir_all(parent).unwrap();
     }
-    fs::write(paths.state(), b"enabled\n").unwrap();
+    fs::write(&paths.state, b"enabled\n").unwrap();
     let device_id = vmux_transport::DeviceId::from(uuid::Uuid::new_v4().to_string());
     let _ = AccountRelayCredentialWritten::try_from((
-        paths.relay_assertion().as_path(),
+        paths.relay_assertion.as_path(),
         &device_id,
         "a1.deadbeef.cafebabe",
     ))
@@ -288,14 +288,14 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
 async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fresh_one() {
     let mut fixture = Fixture::new().await;
     let _data_dir = DataDirGuard::set(fixture._directory.path());
-    let paths = crate::RemotePaths::current();
-    if let Some(parent) = paths.state().parent() {
+    let paths = crate::RemotePaths::default();
+    if let Some(parent) = paths.state.parent() {
         fs::create_dir_all(parent).unwrap();
     }
-    fs::write(paths.state(), b"enabled\n").unwrap();
+    fs::write(&paths.state, b"enabled\n").unwrap();
     let device_id = vmux_transport::DeviceId::from(uuid::Uuid::new_v4().to_string());
     let _ = AccountRelayCredentialWritten::try_from((
-        paths.relay_assertion().as_path(),
+        paths.relay_assertion.as_path(),
         &device_id,
         "a1.aaaa1111.bbbb2222",
     ))
@@ -343,7 +343,7 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
     assert!(fixture.app.world().get_entity(old_dialer).is_ok());
 
     let _ = AccountRelayCredentialWritten::try_from((
-        paths.relay_assertion().as_path(),
+        paths.relay_assertion.as_path(),
         &device_id,
         "a1.cccc3333.dddd4444",
     ))
@@ -369,7 +369,7 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
     assert_eq!(fresh_token, "a1.cccc3333.dddd4444");
     assert!(fixture.app.world().get_entity(old_dialer).is_err());
 
-    fs::write(paths.state(), b"disabled\n").unwrap();
+    fs::write(paths.state, b"disabled\n").unwrap();
     fixture.app.update();
     fixture.stop().await;
 }

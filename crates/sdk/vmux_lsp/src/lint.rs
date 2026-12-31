@@ -158,27 +158,31 @@ impl From<ShellcheckOutput<'_>> for Vec<FileDiagnostic> {
 impl LinterSpec {
     const MAX_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
     const TIMEOUT: Duration = Duration::from_secs(15);
+}
 
-    pub fn run(&self, path: &Path, program: &Path, path_env: &OsStr) -> Vec<FileDiagnostic> {
+pub struct LintDiagnostics(pub Vec<FileDiagnostic>);
+
+impl From<(&LinterSpec, &Path, &Path, &OsStr)> for LintDiagnostics {
+    fn from((spec, path, program, path_env): (&LinterSpec, &Path, &Path, &OsStr)) -> Self {
         let mut command = LinterCommand::from(program).0;
         let _ = LoginShellEnvironment::from(&mut command);
         command
-            .args(&self.args)
+            .args(&spec.args)
             .arg("--")
             .arg(path)
             .env("PATH", path_env);
         let Some(output) = LinterOutput::from(LinterRunSpec {
             command,
-            timeout: Self::TIMEOUT,
-            max_output_bytes: Self::MAX_OUTPUT_BYTES as usize,
+            timeout: LinterSpec::TIMEOUT,
+            max_output_bytes: LinterSpec::MAX_OUTPUT_BYTES as usize,
         })
         .0
         else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         let (status, stdout, stderr) = (output.status, output.stdout, output.stderr);
         let text = String::from_utf8_lossy(&stdout);
-        let diagnostics = match self.format {
+        let diagnostics = match spec.format {
             LintFormat::Ruff => Vec::from(RuffOutput(&text)),
             LintFormat::Eslint => Vec::from(EslintOutput(&text)),
             LintFormat::Shellcheck => Vec::from(ShellcheckOutput(&text)),
@@ -187,14 +191,14 @@ impl LinterSpec {
             let stderr = String::from_utf8_lossy(&stderr);
             if !stderr.trim().is_empty() {
                 tracing::debug!(
-                    linter = %self.command,
+                    linter = %spec.command,
                     code = ?status.code(),
                     "lint produced no diagnostics: {}",
                     stderr.trim()
                 );
             }
         }
-        diagnostics
+        Self(diagnostics)
     }
 }
 
@@ -280,11 +284,13 @@ mod tests {
         else {
             panic!("expected managed linter binary");
         };
-        let diags = spec.run(
-            &target,
-            &program,
-            &crate::store::ServerPathEnv::from(&store).0,
-        );
+        let diags = LintDiagnostics::from((
+            &spec,
+            target.as_path(),
+            program.as_path(),
+            crate::store::ServerPathEnv::from(&store).0.as_os_str(),
+        ))
+        .0;
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].line, 0);
         assert_eq!(diags[0].start_col, 1);

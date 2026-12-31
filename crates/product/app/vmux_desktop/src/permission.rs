@@ -100,7 +100,7 @@ impl From<OriginPolicy<'_>> for (String, String) {
             "media-permission-remember",
             &[(
                 "product",
-                TranslationValue::String(vmux_profile::Product::name()),
+                TranslationValue::String(vmux_profile::Product::NAME),
             )],
         );
         (title, description)

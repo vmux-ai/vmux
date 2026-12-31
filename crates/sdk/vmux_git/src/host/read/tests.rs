@@ -56,7 +56,7 @@ impl ReadPages {
             page,
             payload: RepositoryRequest {
                 request_id,
-                ..RepositoryRequest::at(path.to_string_lossy().into_owned())
+                ..RepositoryRequest::from(path.to_string_lossy().into_owned())
             },
         });
     }

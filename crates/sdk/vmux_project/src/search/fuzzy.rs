@@ -48,8 +48,8 @@ impl TryFrom<(&FuzzyMatcher, &str, u64)> for FuzzyMatch {
     }
 }
 
-impl FuzzyMatcher {
-    pub fn new(query: &str) -> Self {
+impl From<&str> for FuzzyMatcher {
+    fn from(query: &str) -> Self {
         let mut terms = Vec::new();
         let mut mask = 0u64;
         for term in query.split_whitespace() {
@@ -59,21 +59,27 @@ impl FuzzyMatcher {
         }
         Self { terms, mask }
     }
+}
 
-    pub fn match_text(&self, candidate: &str) -> Option<FuzzyMatch> {
+impl TryFrom<(&FuzzyMatcher, &str)> for FuzzyMatch {
+    type Error = ();
+
+    fn try_from((matcher, candidate): (&FuzzyMatcher, &str)) -> Result<Self, Self::Error> {
         let lowered = candidate.to_lowercase();
         let candidate_mask = CharMask::from(lowered.as_str()).0;
-        if candidate_mask & self.mask != self.mask {
-            return None;
+        if candidate_mask & matcher.mask != matcher.mask {
+            return Err(());
         }
         let mut score = 0i32;
         let mut indices = Vec::new();
-        for term in &self.terms {
-            score += TermMatcher::from((lowered.as_str(), term.as_str(), Some(&mut indices))).0?;
+        for term in &matcher.terms {
+            score += TermMatcher::from((lowered.as_str(), term.as_str(), Some(&mut indices)))
+                .0
+                .ok_or(())?;
         }
         indices.sort_unstable();
         indices.dedup();
-        Some(FuzzyMatch { score, indices })
+        Ok(Self { score, indices })
     }
 }
 

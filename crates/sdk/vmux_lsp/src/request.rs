@@ -97,16 +97,28 @@ impl From<(Entity, Stamp, Transport, WireReply)> for PendingCall {
     }
 }
 
-impl PendingCall {
-    pub fn bundle(self) -> impl Bundle {
-        (
-            OperationBundle::named("lsp.request"),
-            OperationTarget::new(self.stamp.document),
-            OperationTargetRevision(self.stamp.version as u64),
-            self.stamp,
-            RequestOwner(self.owner),
-            self,
-        )
+#[derive(Bundle)]
+pub struct PendingCallBundle {
+    operation: OperationBundle,
+    target: OperationTarget,
+    revision: OperationTargetRevision,
+    stamp: Stamp,
+    owner: RequestOwner,
+    call: PendingCall,
+}
+
+impl From<PendingCall> for PendingCallBundle {
+    fn from(call: PendingCall) -> Self {
+        let stamp = call.stamp;
+        let owner = call.owner;
+        Self {
+            operation: OperationBundle::named("lsp.request"),
+            target: OperationTarget::new(stamp.document),
+            revision: OperationTargetRevision(stamp.version as u64),
+            stamp,
+            owner: RequestOwner(owner),
+            call,
+        }
     }
 }
 

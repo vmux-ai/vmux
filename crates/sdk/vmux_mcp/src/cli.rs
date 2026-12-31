@@ -1,5 +1,5 @@
 use std::env;
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
@@ -157,14 +157,14 @@ fn start_stdio(
                 let stdin = io::stdin();
                 let mut reader = stdin.lock();
                 loop {
-                    match McpInput::read(&mut reader) {
-                        Ok(Some(McpInput(value))) => {
+                    match crate::request::ReadMcpInput::try_from(&mut reader as &mut dyn BufRead) {
+                        Ok(crate::request::ReadMcpInput(Some(McpInput(value)))) => {
                             if sender.send(Ok(Some(value))).is_err() {
                                 return;
                             }
                             wake.0.unpark();
                         }
-                        Ok(None) => {
+                        Ok(crate::request::ReadMcpInput(None)) => {
                             let _ = sender.send(Ok(None));
                             wake.0.unpark();
                             return;

@@ -75,7 +75,7 @@ impl From<CompletionRanker<'_>> for Option<PathCompleteResponse> {
                     .then(left.2.relative.len().cmp(&right.2.relative.len()))
                     .then(left.2.relative.cmp(&right.2.relative))
             };
-        let matcher = FuzzyMatcher::new(ranker.query);
+        let matcher = FuzzyMatcher::from(ranker.query);
         let mut partial = false;
         let mut seen = 0usize;
         let mut best: Vec<(i32, &Path, &IndexedPath)> =
@@ -167,8 +167,10 @@ impl From<(&Path, Option<&JobWake>)> for RootWalkTask {
         let walked = root.to_path_buf();
         let wake = wake.map(|wake: &JobWake| wake.0.clone());
         Self(IoTaskPool::get().spawn(async move {
-            let result =
-                RootWalkOutcome(WorkspaceFileIndex::scan(&walked, FileWalkConfig::default()));
+            let result = RootWalkOutcome(WorkspaceFileIndex::from((
+                walked.as_path(),
+                FileWalkConfig::default(),
+            )));
             if let Some(wake) = wake {
                 wake.wake();
             }

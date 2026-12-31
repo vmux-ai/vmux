@@ -389,11 +389,12 @@ fn start_dialogs(
     commands.spawn((
         OperationBundle::named("layout.close_pane_confirm"),
         CloseDialogOperation { target },
-        MessageDialogSpec::new(
-            "Close terminal?",
-            "A process is still running in this terminal. Close anyway?",
-        )
-        .buttons(DialogButtons::YesNo),
+        MessageDialogSpec {
+            title: "Close terminal?".into(),
+            description: "A process is still running in this terminal. Close anyway?".into(),
+            buttons: DialogButtons::YesNo,
+            ..Default::default()
+        },
     ));
     if let Some(wake) = wake.as_deref() {
         wake.0.wake_by_ref();

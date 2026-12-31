@@ -388,7 +388,7 @@ fn request_completion(
     };
     if let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded)
         && edit.core.buffer.path.starts_with(&vault.root)
-        && vmux_markdown::Parser::supports_path(&edit.core.buffer.path)
+        && vmux_markdown::Parser::try_from(&edit.core.buffer.path).is_ok()
         && let Some((line, replace_from_col, prefix)) = WikiPrefix::from((
             edit.core.buffer,
             PrimarySelection::from(edit.core.carets).0.head,

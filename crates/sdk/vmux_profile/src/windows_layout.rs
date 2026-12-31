@@ -60,7 +60,7 @@ impl
             local_app_data: resolved_local,
             home: resolved_home,
             product_data_name: Product::DATA_NAME.to_string(),
-            product_config_name: Product::config_name().to_string(),
+            product_config_name: Product::CONFIG_NAME.to_string(),
             remote_data_name: Product::REMOTE_DATA_NAME.to_string(),
         }
     }
@@ -172,7 +172,7 @@ mod tests {
         );
         assert_eq!(
             layout.home.join(&layout.product_config_name),
-            PathBuf::from(r"C:\Users\alice").join(Product::config_name())
+            PathBuf::from(r"C:\Users\alice").join(Product::CONFIG_NAME)
         );
         assert_eq!(
             layout.local_app_data.join(&layout.remote_data_name),

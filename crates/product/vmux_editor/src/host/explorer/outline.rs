@@ -30,7 +30,7 @@ pub(crate) struct OutlineRows(Vec<OutlineRow>);
 
 impl From<&str> for OutlineRows {
     fn from(text: &str) -> Self {
-        let document = vmux_markdown::Parser::parse_document(text);
+        let document = vmux_markdown::Document::from((vmux_markdown::Parser::DOCUMENT, text));
         let mut rows = Vec::with_capacity(document.headings.len());
         for heading in document.headings {
             rows.push(OutlineRow {
@@ -117,7 +117,7 @@ fn emit_markdown(
     mut commands: Commands,
 ) {
     for (entity, edit, file) in &query {
-        if !MarkdownParser::supports_path(&file.path) {
+        if MarkdownParser::try_from(&file.path).is_err() {
             commands.entity(entity).remove::<Dirty<OutlineRows>>();
             continue;
         }

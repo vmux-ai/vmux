@@ -5,10 +5,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, Dirty, JobWake, KeyboardOwner, OperationState};
 use vmux_job::JobSet;
+use vmux_lsp::registry::WorkspaceRoot as ResolvedWorkspaceRoot;
 use vmux_lsp::{
-    DiagnosticPath, DocumentApplied, DocumentBinding, DocumentPath, LaunchServer, Lookup,
-    OpenDocument, Root as WorkspaceRoot, Server, ServerBinding, ServerFailure, Set as LspSet,
-    StartServer, Stopped,
+    DiagnosticPath, DiagnosticsSender as LspDiagnosticsSender, DocumentApplied, DocumentBinding,
+    DocumentPath, LaunchServer, Lookup, OpenDocument, Root as WorkspaceRoot, Server, ServerBinding,
+    ServerFailure, Set as LspSet, StartServer, Stopped,
 };
 use vmux_path::PathIdentity;
 use vmux_profile::Paths;
@@ -77,18 +78,20 @@ fn launch_servers(
             continue;
         };
         let key = &launch.key;
-        let spec = ServerSpec::new(
-            key.command.clone(),
-            key.arguments.clone(),
-            String::new(),
-            Vec::new(),
-        );
+        let spec = ServerSpec {
+            command: key.command.clone(),
+            args: key.arguments.clone(),
+            ..Default::default()
+        };
         commands.entity(launch.operation).insert((
             LspServerStartTask(launch.clone()),
             PendingServerStart {
                 spec,
                 root: key.root.clone(),
-                diagnostics: context.diagnostics.scoped(launch.server),
+                diagnostics: LspDiagnosticsSender {
+                    server: Some(launch.server),
+                    ..context.diagnostics.clone()
+                },
                 inputs: ServerInputSender {
                     server: Some(launch.server),
                     ..context.inputs.clone()
@@ -167,14 +170,18 @@ fn prepare_servers(
                 continue;
             }
         }
-        let root = spec.workspace_root(view.path.parent().unwrap_or(&view.path));
-        let key = ServerKey::new(&root, &spec.command).with_arguments(spec.args.clone());
+        let root = ResolvedWorkspaceRoot::from((&spec, view.path.parent().unwrap_or(&view.path))).0;
+        let key = ServerKey {
+            root: root.clone(),
+            command: spec.command.clone(),
+            arguments: spec.args.clone(),
+        };
         commands
             .entity(entity)
             .insert(DocumentLanguage(spec.language_id));
         let existing = lookup.server(&key);
         if let Some(server) = existing {
-            commands.entity(entity).insert(ServerBinding::new(server));
+            commands.entity(entity).insert(ServerBinding(server));
         }
         if unavailable
             .iter()
@@ -196,7 +203,7 @@ fn prepare_servers(
             .iter()
             .find(|(candidate, _)| *candidate == key)
         {
-            commands.entity(entity).insert(ServerBinding::new(*server));
+            commands.entity(entity).insert(ServerBinding(*server));
         } else {
             let owner = roots
                 .iter()
@@ -226,7 +233,7 @@ fn prepare_servers(
                     Name::new(format!("Starting LSP server {}", spec.command)),
                 ))
                 .id();
-            commands.entity(entity).insert(ServerBinding::new(server));
+            commands.entity(entity).insert(ServerBinding(server));
             pending_servers.push((key.clone(), server));
             if let Some(wake) = &wake {
                 wake.0.wake_by_ref();
@@ -410,7 +417,7 @@ fn initialize_views(
         {
             commands.queue(request);
         }
-        if !vmux_markdown::Parser::supports_path(&fv.path)
+        if vmux_markdown::Parser::try_from(&fv.path).is_err()
             && let Some(request) = BuiltLspRequest::from(LspRequestInput {
                 entity,
                 path: &fv.path,

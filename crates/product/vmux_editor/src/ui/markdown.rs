@@ -486,12 +486,15 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
             }
         },
         NoteInline::Image { src, alt } => {
-            if let Some(safe_src) = vmux_markdown::Url(src).sanitize_link().filter(|safe| {
-                !safe.is_empty()
-                    && !safe
-                        .split_once(':')
-                        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("mailto"))
-            }) {
+            if let Some(safe_src) = <&str>::try_from(vmux_markdown::Url(src))
+                .ok()
+                .filter(|safe| {
+                    !safe.is_empty()
+                        && !safe
+                            .split_once(':')
+                            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("mailto"))
+                })
+            {
                 rsx! {
                     img { key: "{key}", src: "{safe_src}", alt: "{alt}", class: "inline max-h-6 align-middle" }
                 }

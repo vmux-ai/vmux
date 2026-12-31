@@ -1,8 +1,15 @@
 use std::fmt::{self, Debug, Formatter};
 
-pub use access::{McpCredentialAccess, McpCredentialAccessError, McpCredentialTransaction};
+pub use access::{
+    McpCredentialAccess, McpCredentialAccessError, McpCredentialRead, McpCredentialRefresh,
+    McpCredentialRevision, McpCredentialRevisionCheck, McpCredentialStableRevision,
+    McpCredentialTransaction, McpCredentialTransactionFuture, McpCredentialWrite,
+};
 use serde::{Deserialize, Serialize};
-pub use storage::{McpCredentialStorage, McpCredentialStorageError};
+pub use storage::{
+    McpCredentialStorage, McpCredentialStorageError, McpCredentialsLoaded, McpCredentialsRemoved,
+    McpCredentialsStored,
+};
 use vmux_time::{UnixEpoch, WallClock};
 
 mod access;
@@ -51,25 +58,38 @@ impl Debug for McpOauthCredentials {
     }
 }
 
-impl McpOauthCredentials {
-    pub fn expires_soon(&self) -> bool {
-        self.expires_at != 0 && self.expires_at <= UnixEpoch::from(WallClock).secs + 60
-    }
+pub struct McpTokenExpiringSoon(pub bool);
 
-    pub fn expires_at(expires_in: Option<u64>) -> i64 {
+impl From<&McpOauthCredentials> for McpTokenExpiringSoon {
+    fn from(credentials: &McpOauthCredentials) -> Self {
+        Self(
+            credentials.expires_at != 0
+                && credentials.expires_at <= UnixEpoch::from(WallClock).secs + 60,
+        )
+    }
+}
+
+pub struct McpTokenExpiry(pub i64);
+
+impl From<Option<u64>> for McpTokenExpiry {
+    fn from(expires_in: Option<u64>) -> Self {
         let lifetime = expires_in.unwrap_or(DEFAULT_TOKEN_LIFETIME_SECS);
         let lifetime = i64::try_from(lifetime).unwrap_or(i64::MAX);
-        UnixEpoch::from(WallClock).secs.saturating_add(lifetime)
+        Self(UnixEpoch::from(WallClock).secs.saturating_add(lifetime))
     }
+}
 
-    pub fn authorizes(&self, resource: &str) -> bool {
-        let Ok(stored) = url::Url::parse(&self.resource) else {
-            return false;
+pub struct McpResourceAuthorized(pub bool);
+
+impl From<(&McpOauthCredentials, &str)> for McpResourceAuthorized {
+    fn from((credentials, resource): (&McpOauthCredentials, &str)) -> Self {
+        let Ok(stored) = url::Url::parse(&credentials.resource) else {
+            return Self(false);
         };
         let Ok(requested) = url::Url::parse(resource) else {
-            return false;
+            return Self(false);
         };
-        stored.scheme() == "https" && requested.scheme() == "https" && stored == requested
+        Self(stored.scheme() == "https" && requested.scheme() == "https" && stored == requested)
     }
 }
 
@@ -84,7 +104,7 @@ mod tests {
             ..McpOauthCredentials::default()
         };
 
-        assert!(!credentials.expires_soon());
+        assert!(!McpTokenExpiringSoon::from(&credentials).0);
     }
 
     #[test]
@@ -94,13 +114,13 @@ mod tests {
             ..McpOauthCredentials::default()
         };
 
-        assert!(credentials.expires_soon());
+        assert!(McpTokenExpiringSoon::from(&credentials).0);
     }
 
     #[test]
     fn missing_expiry_uses_a_bounded_lifetime() {
         let before = UnixEpoch::from(WallClock).secs + DEFAULT_TOKEN_LIFETIME_SECS as i64;
-        let expires_at = McpOauthCredentials::expires_at(None);
+        let expires_at = McpTokenExpiry::from(None).0;
         let after = UnixEpoch::from(WallClock).secs + DEFAULT_TOKEN_LIFETIME_SECS as i64;
 
         assert!((before..=after).contains(&expires_at));
@@ -113,10 +133,10 @@ mod tests {
             ..McpOauthCredentials::default()
         };
 
-        assert!(credentials.authorizes("https://mcp.linear.app/mcp"));
-        assert!(credentials.authorizes("https://MCP.LINEAR.APP:443/mcp"));
-        assert!(!credentials.authorizes("https://example.com/mcp"));
-        assert!(!credentials.authorizes("http://mcp.linear.app/mcp"));
+        assert!(McpResourceAuthorized::from((&credentials, "https://mcp.linear.app/mcp")).0);
+        assert!(McpResourceAuthorized::from((&credentials, "https://MCP.LINEAR.APP:443/mcp")).0);
+        assert!(!McpResourceAuthorized::from((&credentials, "https://example.com/mcp")).0);
+        assert!(!McpResourceAuthorized::from((&credentials, "http://mcp.linear.app/mcp")).0);
     }
 
     #[test]

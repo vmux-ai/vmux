@@ -65,7 +65,7 @@ fn a_new_diff_request_replaces_the_queued_request() {
         .world_mut()
         .spawn((
             GitJob { webview: page },
-            Repository::at(repo.path()),
+            Repository(repo.path().to_path_buf()),
             DiffJob {
                 path: PathBuf::new(),
                 scope: target.scope,
@@ -99,7 +99,7 @@ fn a_new_diff_request_replaces_the_queued_request() {
 fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
     let repo = test_repo::init();
     let repo_root = repo.path().to_path_buf();
-    let request = crate::event::RepositoryRequest::at(repo.path().to_string_lossy().into_owned());
+    let request = crate::event::RepositoryRequest::from(repo.path().to_string_lossy().into_owned());
     let mut repository = crate::event::RepositorySnapshot::from(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
@@ -167,7 +167,7 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
         .world_mut()
         .spawn((
             GitJob { webview: page },
-            Repository::at(repo_root),
+            Repository::from(repo_root),
             DiffJob {
                 path: PathBuf::new(),
                 scope: DiffScope {
@@ -202,7 +202,7 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
 fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "file.rs", "fn main() {}\n");
-    let request = crate::event::RepositoryRequest::at(repo.path().to_string_lossy().into_owned());
+    let request = crate::event::RepositoryRequest::from(repo.path().to_string_lossy().into_owned());
     let mut repository = crate::event::RepositorySnapshot::from(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);

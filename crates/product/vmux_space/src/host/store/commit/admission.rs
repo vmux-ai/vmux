@@ -74,7 +74,7 @@ fn admit(
             profile.entity == request.profile
                 && profile.directories.0.store().join("store.ron") == request.path
         });
-        let blocked = SessionEnvironment::is_test()
+        let blocked = SessionEnvironment::from(()).test
             || refused.is_some()
             || stores
                 .iter()

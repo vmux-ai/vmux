@@ -119,9 +119,11 @@ pub(super) fn NoteExternalLink(href: String, inlines: Vec<NoteInline>) -> Elemen
     let is_pdf_cite = parsed
         .as_ref()
         .is_some_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"));
-    let safe_timestamp_href = vmux_markdown::Url(&href).sanitize_link().filter(|safe| {
-        url::Url::parse(safe).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
-    });
+    let safe_timestamp_href = <&str>::try_from(vmux_markdown::Url(&href))
+        .ok()
+        .filter(|safe| {
+            url::Url::parse(safe).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+        });
     let is_timestamp = safe_timestamp_href.as_ref().is_some_and(|safe| {
         let lower = safe.to_ascii_lowercase();
         let has_time_param =
@@ -167,7 +169,7 @@ pub(super) fn NoteExternalLink(href: String, inlines: Vec<NoteInline>) -> Elemen
             }
         };
     }
-    if let Some(safe_href) = vmux_markdown::Url(&href).sanitize_link() {
+    if let Ok(safe_href) = <&str>::try_from(vmux_markdown::Url(&href)) {
         rsx! {
             a {
                 href: "{safe_href}",

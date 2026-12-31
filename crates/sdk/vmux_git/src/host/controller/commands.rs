@@ -163,7 +163,7 @@ fn apply_repository(
             }
             "git_refresh" => commands.trigger(UiEvent {
                 page,
-                payload: RepositoryRequest::at(path),
+                payload: RepositoryRequest::from(path),
             }),
             _ => {}
         }

@@ -143,7 +143,7 @@ fn visit_template_node(node: &TemplateNode, out: &mut String) {
 fn CachedDiffPreview() -> Element {
     use_ui_state::<RepositoryUiState>();
     use_ui_state::<PageLocationUiState>();
-    let state = PageState::use_state();
+    let state = PageState::from(());
     let viewport = (state.diff.viewport)();
     let rows = (state.diff.rows)();
     rsx! { div {

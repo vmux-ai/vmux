@@ -256,11 +256,12 @@ fn retained_pages_evict_the_least_recently_used_repository() {
 
 #[test]
 fn repository_matches_requested_path_and_discovered_root_only() {
-    let request = RepositoryRequest::project(
-        "/tmp/repository/project".into(),
-        "project".into(),
-        "main".into(),
-    );
+    let request = RepositoryRequest {
+        path: "/tmp/repository/project".into(),
+        label: "project".into(),
+        branch: "main".into(),
+        ..Default::default()
+    };
     let mut repository = RepositorySnapshot::from(&request);
     repository.repo_root = "/tmp/repository".into();
     let state = GitState {
@@ -280,7 +281,7 @@ fn repository_matches_requested_path_and_discovered_root_only() {
 #[test]
 fn workspace_reset_preserves_the_repository_epoch() {
     let mut state = GitState::from(("/tmp/repository".to_string(), 7));
-    let request = RepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::from("/tmp/repository");
     let nonce = state.snapshot.nonce.wrapping_add(1).max(1);
     state.snapshot = PageSnapshot::from((&request, nonce));
 
@@ -301,14 +302,14 @@ fn workspace_reset_does_not_coalesce_the_first_repository_request() {
     let mut state = GitState::default();
     let mut revision = GitRepositoryLoadRevision::default();
     let _ = RepositoryReset::from((&mut state, &mut revision, "/tmp/repository".to_string()));
-    let request = RepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::from("/tmp/repository");
 
     assert!(!RepositoryLoadingRequest::from((&state, &request)).0);
 }
 
 #[test]
 fn cached_repository_keeps_the_page_renderable_while_refreshing() {
-    let request = RepositoryRequest::at("/tmp/repository");
+    let request = RepositoryRequest::from("/tmp/repository");
     let mut state = GitState::default();
     let nonce = state.snapshot.nonce.wrapping_add(1).max(1);
     state.snapshot = PageSnapshot::from((&request, nonce));

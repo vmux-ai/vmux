@@ -251,7 +251,8 @@ fn drain(
             {
                 return Some((cached, mime));
             }
-            if SessionEnvironment::is_test() && paths.isolates_agent_home() {
+            if SessionEnvironment::from(()).test && vmux_profile::AgentHomeIsolated::from(&paths).0
+            {
                 return None;
             }
             let client = client.as_ref()?;

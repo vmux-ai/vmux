@@ -8,8 +8,10 @@ pub struct WorkspaceEditPlan {
     pub documents: Vec<PlannedDocument>,
 }
 
-impl WorkspaceEditPlan {
-    pub fn within(root: &Path, edit: &lsp_types::WorkspaceEdit) -> Result<Self, PlanRefusal> {
+impl TryFrom<(&Path, &lsp_types::WorkspaceEdit)> for WorkspaceEditPlan {
+    type Error = PlanRefusal;
+
+    fn try_from((root, edit): (&Path, &lsp_types::WorkspaceEdit)) -> Result<Self, Self::Error> {
         let mut documents = Vec::new();
         match &edit.document_changes {
             Some(lsp_types::DocumentChanges::Edits(edits)) => {
@@ -149,7 +151,7 @@ mod tests {
         let canonical_root = root.path().canonicalize().unwrap();
         let a = canonical_root.join("a.rs");
         let b = canonical_root.join("b.rs");
-        let plan = WorkspaceEditPlan::within(
+        let plan = WorkspaceEditPlan::try_from((
             root.path(),
             &lsp_types::WorkspaceEdit {
                 changes: Some(WorkspaceEditPlan::changes(vec![
@@ -158,7 +160,7 @@ mod tests {
                 ])),
                 ..Default::default()
             },
-        )
+        ))
         .unwrap();
         let paths: Vec<_> = plan
             .documents
@@ -175,7 +177,7 @@ mod tests {
     #[test]
     fn document_changes_carry_the_version() {
         let root = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
-        let plan = WorkspaceEditPlan::within(
+        let plan = WorkspaceEditPlan::try_from((
             root.path(),
             &lsp_types::WorkspaceEdit {
                 document_changes: Some(lsp_types::DocumentChanges::Edits(vec![
@@ -183,7 +185,7 @@ mod tests {
                 ])),
                 ..Default::default()
             },
-        )
+        ))
         .unwrap();
         assert_eq!(plan.documents[0].version, Some(4));
     }
@@ -194,7 +196,7 @@ mod tests {
         let canonical_root = root.path().canonicalize().unwrap();
         let legacy = canonical_root.join("legacy.rs");
         let modern = canonical_root.join("modern.rs");
-        let plan = WorkspaceEditPlan::within(
+        let plan = WorkspaceEditPlan::try_from((
             root.path(),
             &lsp_types::WorkspaceEdit {
                 changes: Some(WorkspaceEditPlan::changes(vec![(
@@ -206,7 +208,7 @@ mod tests {
                 ])),
                 ..Default::default()
             },
-        )
+        ))
         .unwrap();
         let paths: Vec<_> = plan
             .documents
@@ -234,13 +236,13 @@ mod tests {
             )),
             rename,
         ];
-        let refusal = WorkspaceEditPlan::within(
+        let refusal = WorkspaceEditPlan::try_from((
             root.path(),
             &lsp_types::WorkspaceEdit {
                 document_changes: Some(lsp_types::DocumentChanges::Operations(ops)),
                 ..Default::default()
             },
-        )
+        ))
         .unwrap_err();
         assert_eq!(refusal, PlanRefusal::ResourceOperation);
     }
@@ -254,13 +256,13 @@ mod tests {
         });
         let mut doc = WorkspaceEditPlan::document(&root.path().join("a.rs"), None);
         doc.edits = vec![annotated];
-        let plan = WorkspaceEditPlan::within(
+        let plan = WorkspaceEditPlan::try_from((
             root.path(),
             &lsp_types::WorkspaceEdit {
                 document_changes: Some(lsp_types::DocumentChanges::Edits(vec![doc])),
                 ..Default::default()
             },
-        )
+        ))
         .unwrap();
         assert_eq!(plan.documents[0].edits[0].new_text, "annotated");
     }
@@ -269,7 +271,7 @@ mod tests {
     fn document_outside_server_root_is_refused() {
         let root = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
         let outside = vmux_test::TempDir::new("vmux-ed-host-lsp-workspace-edit").unwrap();
-        let refusal = WorkspaceEditPlan::within(
+        let refusal = WorkspaceEditPlan::try_from((
             root.path(),
             &lsp_types::WorkspaceEdit {
                 document_changes: Some(lsp_types::DocumentChanges::Edits(vec![
@@ -277,7 +279,7 @@ mod tests {
                 ])),
                 ..Default::default()
             },
-        )
+        ))
         .unwrap_err();
         assert_eq!(refusal, PlanRefusal::OutsideWorkspace);
     }

@@ -255,7 +255,7 @@ fn join(
             continue;
         }
         let source = discovery.source.clone();
-        let repository = Repository::at(PathBuf::from(source.path.clone()));
+        let repository = Repository::from(PathBuf::from(source.path.clone()));
         let started = Instant::now();
         let is_worktree = discovery.is_worktree;
         let Some(task) = runtime

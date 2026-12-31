@@ -8,10 +8,10 @@ use serde_json::Value;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::lsp::LspPlugin;
 use vmux_app::lsp::{
-    ChangeDocument, CloseDocument, Diagnostics, DiagnosticsSender, DocumentBinding, LaunchServer,
-    Lookup, OpenDocument, PendingReplies, ReceivedDiagnostics, Response, RestartServer, Root,
-    Server, ServerCompleted, ServerFailure, ServerKey, StartServer, StopServer, Stopped, Transport,
-    TransportHandle,
+    ChangeDocument, CloseDocument, Diagnostics, DiagnosticsChannel, DiagnosticsSender,
+    DiagnosticsSent, DocumentBinding, LaunchServer, Lookup, OpenDocument, PendingCallBundle,
+    PendingReplies, ReceivedDiagnostics, Response, RestartServer, Root, Server, ServerCompleted,
+    ServerFailure, ServerKey, StartServer, StopServer, Stopped, Transport, TransportHandle,
 };
 use vmux_ecs::{Cwd, OperationState};
 
@@ -40,7 +40,7 @@ impl LanguageWorkspace {
                 Name::new(directory.to_string()),
             ))
             .id();
-        let handle = TransportHandle::new(
+        let handle = TransportHandle::from((
             outgoing_tx,
             replies.clone(),
             Arc::new(AtomicI64::new(1)),
@@ -50,12 +50,16 @@ impl LanguageWorkspace {
             },
             Arc::new(AtomicBool::new(false)),
             None,
-        );
+        ));
         let server = app
             .world_mut()
             .spawn((
                 Server,
-                ServerKey::new(directory, "language-server").with_arguments(vec!["--stdio".into()]),
+                ServerKey {
+                    root: directory.into(),
+                    command: "language-server".into(),
+                    arguments: vec!["--stdio".into()],
+                },
                 StartServer,
                 ChildOf(root),
             ))
@@ -73,12 +77,14 @@ impl LanguageWorkspace {
             .entity_mut(launch.operation)
             .insert(ServerCompleted::from((launch, Ok(Transport::from(handle)))));
         app.update();
-        let (diagnostics, inbox) = DiagnosticsSender::channel();
+        let DiagnosticsChannel {
+            sender: mut diagnostics,
+            inbox,
+        } = DiagnosticsChannel::default();
         app.world_mut()
             .spawn((Name::new("Language diagnostics"), inbox));
-        let diagnostics = diagnostics
-            .scoped(server)
-            .with_transport(app.world().get::<Transport>(server).unwrap().identity);
+        diagnostics.server = Some(server);
+        diagnostics.transport = Some(app.world().get::<Transport>(server).unwrap().identity);
         let owner = app
             .world_mut()
             .spawn(OpenDocument {
@@ -126,16 +132,19 @@ impl LanguageWorkspace {
     }
 
     fn publish(&self, version: Option<i32>, message: &str) {
-        self.diagnostics.send(ReceivedDiagnostics {
-            path: "/shared.rs".into(),
-            diagnostics: vec![lsp_types::Diagnostic {
-                message: message.into(),
-                ..Default::default()
-            }],
-            version,
-            server: None,
-            transport: None,
-        });
+        let _ = DiagnosticsSent::from((
+            &self.diagnostics,
+            ReceivedDiagnostics {
+                path: "/shared.rs".into(),
+                diagnostics: vec![lsp_types::Diagnostic {
+                    message: message.into(),
+                    ..Default::default()
+                }],
+                version,
+                server: None,
+                transport: None,
+            },
+        ));
     }
 
     fn definition(&self, app: &mut App) -> Entity {
@@ -151,7 +160,7 @@ impl LanguageWorkspace {
             )
             .unwrap();
         self.drain_outgoing();
-        app.world_mut().spawn(request.bundle()).id()
+        app.world_mut().spawn(PendingCallBundle::from(request)).id()
     }
 
     fn complete(&self, response: Value) {

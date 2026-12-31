@@ -150,7 +150,7 @@ fn spawn(
         WorkspaceRestore::default(),
         StorePath::new(path),
     ));
-    if SessionEnvironment::is_test() {
+    if SessionEnvironment::from(()).test {
         store.insert(AutoSavePaused);
     }
     if let Some(profile) = current.map(|current| current.entity) {
@@ -172,7 +172,7 @@ fn sync_gate(
     >,
     mut commands: Commands,
 ) {
-    let blocked = SessionEnvironment::is_test() || refused.is_some() || spaces.is_empty();
+    let blocked = SessionEnvironment::from(()).test || refused.is_some() || spaces.is_empty();
     for (entity, restore, failure, paused) in &stores {
         let should_pause =
             blocked || !restore.complete || failure.is_some_and(|failure| failure.backup.is_none());
@@ -192,7 +192,7 @@ fn write_autosave(
     stores: Query<(&SnapshotFilter, Has<PendingWrite>), With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
-    let blocked = SessionEnvironment::is_test()
+    let blocked = SessionEnvironment::from(()).test
         || refused.is_some()
         || store_states
             .iter()

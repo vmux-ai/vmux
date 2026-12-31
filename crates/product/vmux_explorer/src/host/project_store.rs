@@ -8,7 +8,7 @@ use vmux_project::contract::{ProjectDetailView, ProjectEntry};
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};
 use vmux_project::{
     DirectoryLookup, ProjectId, ProjectPlugin, ProjectRoute, RecordLookup, RegistrationData,
-    RegistrationFilter, Root, UrlLookup,
+    RegistrationFilter, ResolvedRoute, Root, RoutePath, UrlLookup,
 };
 
 pub(super) use vmux_project::{
@@ -36,10 +36,8 @@ fn bind(
     mut commands: Commands,
 ) {
     for (entity, directory, current) in &profiles {
-        if current.is_none_or(|root| root.0 != directory.0.path()) {
-            commands
-                .entity(entity)
-                .insert(Root(directory.0.path().to_path_buf()));
+        if current.is_none_or(|root| root.0 != directory.0.0) {
+            commands.entity(entity).insert(Root(directory.0.0.clone()));
         }
     }
     if wake.is_none()
@@ -73,10 +71,10 @@ impl ProjectRegistrations<'_, '_, '_> {
     pub(super) fn resolve(&self, url: &str, root: &Path) -> Option<Result<PathBuf, String>> {
         let root = PathBuf::from(vmux_path::PathIdentity::resolve(root));
         let root = root.as_path();
-        if !ProjectRoute(url).is_page() {
+        if <&str>::try_from(ProjectRoute(url)).is_err() {
             return None;
         }
-        if let Err(error) = ProjectRoute(url).route_path(root)? {
+        if let Err(error) = RoutePath::from((ProjectRoute(url), root)).0? {
             return Some(Err(error));
         }
         let directory = match DirectoryLookup::try_from((self.0, root, url)) {
@@ -86,7 +84,9 @@ impl ProjectRegistrations<'_, '_, '_> {
         if let Some(directory) = directory {
             return Some(Ok(directory));
         }
-        ProjectRoute(url).resolve(root)
+        ResolvedRoute::try_from((ProjectRoute(url), root))
+            .map(|resolved| resolved.0)
+            .transpose()
     }
 
     pub(super) fn canonical_id(&self, root: &Path, url: &str) -> Option<ProjectId> {

@@ -11,10 +11,10 @@ use vmux_api::JsonSchema;
 use vmux_manifest::manifest::ToolDisclosure;
 use vmux_tool::{Catalog, CatalogQuery, Definition, Executor};
 
+use crate::ExternalListOutcome;
 use crate::bridge::MergedLiveCommands;
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 use crate::protocol::{McpConfig, McpRequestId, McpSet};
-use crate::{ExternalListOutcome, Gateway};
 
 #[cfg(test)]
 mod tests;
@@ -466,7 +466,9 @@ fn start_discovery_describe(
         let mut external_servers = BTreeSet::new();
         let mut needs_builtin = false;
         for name in &query.names {
-            if let Some((server, _)) = Gateway::split_qualified_name(name.trim()) {
+            if let Ok(crate::mcp_gateway::QualifiedToolName(server, _)) =
+                crate::mcp_gateway::QualifiedToolName::try_from(name.trim())
+            {
                 external_servers.insert(server.to_string());
             } else {
                 needs_builtin = true;

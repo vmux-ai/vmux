@@ -7,7 +7,10 @@ use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
 use tokio::sync::Semaphore;
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{EntityTarget, OperationBundle};
-use vmux_profile::mcp_credentials::McpCredentialAccess;
+use vmux_profile::mcp_credentials::{
+    McpCredentialAccess, McpCredentialRevision, McpCredentialRevisionCheck,
+    McpCredentialStableRevision, McpCredentialTransactionFuture,
+};
 use vmux_tool::io::ObservationIoPlugin;
 
 use super::super::{McpCatalogServer, McpConfiguredServer, McpServerFacts};
@@ -35,10 +38,10 @@ impl Fixture {
         let profile = vmux_profile::Profile::named("snapshot-contract");
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),
-            storage: McpCredentialStorage::at(
+            storage: McpCredentialStorage::from((
                 profile.clone(),
                 vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
-            ),
+            )),
         };
         let access = credentials.access.clone();
         let mut app = App::new();
@@ -144,7 +147,7 @@ impl Fixture {
             digest: None,
         }];
         let store_lease = self.store.execution.lease().unwrap();
-        let lease = future::block_on(self.access.transaction()).unwrap();
+        let lease = future::block_on(McpCredentialTransactionFuture::from(&self.access)).unwrap();
         self.app.world_mut().entity_mut(operation).insert((
             SnapshotMcp(Ok(resolved)),
             Reading,
@@ -341,7 +344,7 @@ fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentia
     fixture.finish(operation);
     assert_eq!(fs::read(&mcp_path).unwrap(), before);
     assert!(fixture.store.execution.lease().is_some());
-    assert_eq!(fixture.access.revision(), 0);
+    assert_eq!(McpCredentialRevision::from(&fixture.access).0, 0);
     assert!(
         !fixture
             .app
@@ -360,7 +363,9 @@ fn native_credential_facts_authorize_only_the_owned_https_resource() {
         ("http://mcp.linear.app/mcp", false),
     ] {
         let mut fixture = Fixture::new();
-        let revision = fixture.access.stable_revision().unwrap();
+        let revision = McpCredentialStableRevision::try_from(&fixture.access)
+            .unwrap()
+            .0;
         let (operation, read, gate) = fixture.blocked_read(resource);
         fixture.app.update();
         assert!(
@@ -371,10 +376,9 @@ fn native_credential_facts_authorize_only_the_owned_https_resource() {
                 .is_none()
         );
         assert_eq!(
-            fixture
-                .access
-                .with_revision(revision, || "prepared")
-                .unwrap(),
+            McpCredentialRevisionCheck::try_from((&fixture.access, revision, || "prepared"))
+                .unwrap()
+                .0,
             None
         );
         gate.add_permits(1);
@@ -396,15 +400,18 @@ fn native_credential_facts_authorize_only_the_owned_https_resource() {
         );
         assert!(fixture.store.execution.lease().is_some());
         assert_eq!(
-            fixture.access.with_revision(revision, || "stale").unwrap(),
+            McpCredentialRevisionCheck::try_from((&fixture.access, revision, || "stale"))
+                .unwrap()
+                .0,
             None
         );
-        let revision = fixture.access.stable_revision().unwrap();
+        let revision = McpCredentialStableRevision::try_from(&fixture.access)
+            .unwrap()
+            .0;
         assert_eq!(
-            fixture
-                .access
-                .with_revision(revision, || "reprepared")
-                .unwrap(),
+            McpCredentialRevisionCheck::try_from((&fixture.access, revision, || "reprepared"))
+                .unwrap()
+                .0,
             Some("reprepared")
         );
     }
@@ -444,13 +451,13 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
             "same-owner" => {
                 let credentials = McpCredentials {
                     access: McpCredentialAccess::default(),
-                    storage: McpCredentialStorage::at(
+                    storage: McpCredentialStorage::from((
                         vmux_profile::Profile::named("replacement"),
                         vmux_profile::Paths::at(
                             vmux_profile::Profile::named("replacement"),
                             fixture.directory.path().to_path_buf(),
                         ),
-                    ),
+                    )),
                 };
                 fixture
                     .app
@@ -539,11 +546,14 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
             "{retirement}"
         );
         assert!(
-            fixture
-                .access
-                .with_revision(fixture.access.revision(), || ())
-                .unwrap()
-                .is_none()
+            McpCredentialRevisionCheck::try_from((
+                &fixture.access,
+                McpCredentialRevision::from(&fixture.access).0,
+                || ()
+            ))
+            .unwrap()
+            .0
+            .is_none()
         );
         gate.add_permits(1);
         fixture.finish(operation);
@@ -557,7 +567,12 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
             "{retirement}"
         );
         assert!(fixture.store.execution.lease().is_some());
-        assert!(fixture.access.stable_revision().unwrap().is_multiple_of(2));
+        assert!(
+            McpCredentialStableRevision::try_from(&fixture.access)
+                .unwrap()
+                .0
+                .is_multiple_of(2)
+        );
         assert_eq!(
             fs::read(fixture.store.paths.config_dir().join("mcp.ron")).unwrap(),
             before
@@ -585,7 +600,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
 fn canceled_queued_credentials_never_start_native_storage() {
     let mut fixture = Fixture::new();
     let operation = fixture.snapshot();
-    let lease = future::block_on(fixture.access.transaction()).unwrap();
+    let lease = future::block_on(McpCredentialTransactionFuture::from(&fixture.access)).unwrap();
     fixture.app.world_mut().entity_mut(operation).insert((
         SnapshotMcp(Ok(Vec::new())),
         Reading,
@@ -710,13 +725,13 @@ fn failed_manifest_read_drains_without_credential_io_or_authorization() {
     );
     assert!(fixture.store.execution.lease().is_some());
     assert_eq!(fs::read_to_string(&mcp_path).unwrap(), "(version: 999)\n");
-    assert_eq!(fixture.access.revision(), 0);
+    assert_eq!(McpCredentialRevision::from(&fixture.access).0, 0);
 }
 
 #[test]
 fn profile_replacement_while_waiting_for_a_credential_lease_drains_the_accepted_acquisition() {
     let mut fixture = Fixture::new();
-    let blocker = future::block_on(fixture.access.transaction()).unwrap();
+    let blocker = future::block_on(McpCredentialTransactionFuture::from(&fixture.access)).unwrap();
     let operation = fixture.snapshot();
     fixture.app.world_mut().entity_mut(operation).insert((
         SnapshotMcp(Ok(Vec::new())),
@@ -745,7 +760,12 @@ fn profile_replacement_while_waiting_for_a_credential_lease_drains_the_accepted_
     drop(blocker);
     fixture.finish(operation);
     assert!(fixture.store.execution.lease().is_some());
-    assert!(fixture.access.stable_revision().unwrap().is_multiple_of(2));
+    assert!(
+        McpCredentialStableRevision::try_from(&fixture.access)
+            .unwrap()
+            .0
+            .is_multiple_of(2)
+    );
     assert!(
         !fixture
             .app

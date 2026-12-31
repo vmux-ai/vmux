@@ -14,7 +14,7 @@ fn write_file(root: &Path, relative: &str, contents: &[u8]) {
 
 #[test]
 fn fuzzy_matcher_scores_exact_prefix_boundary_and_subsequence_in_deterministic_order() {
-    let matcher = FuzzyMatcher::new("handler");
+    let matcher = FuzzyMatcher::from("handler");
     let candidates = [
         "docs/h/a/n/dler.md",
         "src/my_handler_util.rs",
@@ -24,7 +24,12 @@ fn fuzzy_matcher_scores_exact_prefix_boundary_and_subsequence_in_deterministic_o
     ];
     let mut scored: Vec<(i32, &str)> = candidates
         .iter()
-        .filter_map(|candidate| Some((matcher.match_text(candidate)?.score, *candidate)))
+        .filter_map(|candidate| {
+            Some((
+                FuzzyMatch::try_from((&matcher, *candidate)).ok()?.score,
+                *candidate,
+            ))
+        })
         .collect();
     scored.sort_by(|left, right| {
         right
@@ -48,7 +53,7 @@ fn fuzzy_matcher_scores_exact_prefix_boundary_and_subsequence_in_deterministic_o
 
 #[test]
 fn fuzzy_matcher_returns_accurate_highlight_indices_and_score_parity() {
-    let matcher = FuzzyMatcher::new("cmd bar");
+    let matcher = FuzzyMatcher::from("cmd bar");
     let path = "crates/vmux_command/src/command_bar.rs";
     let indexed = IndexedPath::from((path.to_string(), false));
     let folded = indexed
@@ -58,7 +63,7 @@ fn fuzzy_matcher_returns_accurate_highlight_indices_and_score_parity() {
     let fast_score = FuzzyMatch::try_from((&matcher, folded, indexed.mask))
         .expect("fast path matches")
         .score;
-    let full = matcher.match_text(path).expect("full path matches");
+    let full = FuzzyMatch::try_from((&matcher, path)).expect("full path matches");
     assert_eq!(full.score, fast_score);
 
     let chars: Vec<char> = path.to_lowercase().chars().collect();
@@ -92,7 +97,7 @@ fn fuzzy_matcher_prefilter_never_rejects_unicode_or_ascii_matches() {
         "router.ts",
     ];
     for query in queries {
-        let matcher = FuzzyMatcher::new(query);
+        let matcher = FuzzyMatcher::from(query);
         for path in paths {
             let indexed = IndexedPath::from((path.to_string(), false));
             let folded = indexed
@@ -102,7 +107,9 @@ fn fuzzy_matcher_prefilter_never_rejects_unicode_or_ascii_matches() {
             let fast = FuzzyMatch::try_from((&matcher, folded, indexed.mask))
                 .ok()
                 .map(|hit| hit.score);
-            let full = matcher.match_text(path).map(|hit| hit.score);
+            let full = FuzzyMatch::try_from((&matcher, path))
+                .ok()
+                .map(|hit| hit.score);
             assert_eq!(
                 fast, full,
                 "parity mismatch for query={query:?} path={path:?}"
@@ -113,14 +120,14 @@ fn fuzzy_matcher_prefilter_never_rejects_unicode_or_ascii_matches() {
 
 #[test]
 fn fuzzy_matcher_tie_breaks_deterministically_by_length_then_lexicographically() {
-    let matcher = FuzzyMatcher::new("main");
+    let matcher = FuzzyMatcher::from("main");
     let mut index = WorkspaceFileIndex::default();
     for path in ["b/main.rs", "a/main.rs", "deep/dir/main.rs"] {
         index
             .paths
             .push(IndexedPath::from((path.to_string(), false)));
     }
-    let (hits, total) = index.search(&matcher, 10);
+    let WorkspaceFileSearch { hits, total } = WorkspaceFileSearch::from((&index, &matcher, 10));
     assert_eq!(total, 3);
     let names: Vec<&str> = hits.into_iter().map(|(_, p)| p.relative.as_str()).collect();
     assert_eq!(names, vec!["a/main.rs", "b/main.rs", "deep/dir/main.rs"]);
@@ -137,7 +144,7 @@ fn workspace_file_index_respects_gitignore_hidden_max_entries_and_cancellation()
     write_file(dir.path(), "src/main.rs", b"fn main() {}");
     write_file(dir.path(), "src/lib.rs", b"pub fn lib() {}");
 
-    let index = WorkspaceFileIndex::scan(dir.path(), FileWalkConfig::default());
+    let index = WorkspaceFileIndex::from((dir.path(), FileWalkConfig::default()));
     let mut rels: Vec<String> = index
         .paths
         .iter()
@@ -154,13 +161,13 @@ fn workspace_file_index_respects_gitignore_hidden_max_entries_and_cancellation()
     assert!(!index.partial);
     assert!(!index.canceled);
 
-    let capped = WorkspaceFileIndex::scan(
+    let capped = WorkspaceFileIndex::from((
         dir.path(),
         FileWalkConfig {
             max_entries: Some(1),
             ..FileWalkConfig::default()
         },
-    );
+    ));
     assert_eq!(capped.paths.len(), 1);
     assert!(capped.partial);
     assert!(!capped.canceled);
@@ -186,7 +193,7 @@ fn content_search_matches_literal_regex_whole_word_utf16_and_skips_binary_and_ig
     );
 
     let cancel = AtomicBool::new(false);
-    let search = ContentSearch::compile(
+    let search = ContentSearch::try_from((
         dir.path().to_path_buf(),
         "needle",
         ContentSearchConfig {
@@ -194,7 +201,7 @@ fn content_search_matches_literal_regex_whole_word_utf16_and_skips_binary_and_ig
             whole_word: true,
             ..ContentSearchConfig::default()
         },
-    )
+    ))
     .unwrap();
     let result = ContentSearchResult::from((&search, &cancel));
     assert!(!result.capped);
@@ -216,31 +223,31 @@ fn content_search_honors_cancellation_and_rejects_empty_or_invalid_queries() {
     write_file(dir.path(), "b.rs", b"needle\n");
 
     assert_eq!(
-        ContentSearch::compile(
+        ContentSearch::try_from((
             dir.path().to_path_buf(),
             "   ",
             ContentSearchConfig::default(),
-        )
+        ))
         .err(),
         Some(ContentSearchError::EmptyQuery)
     );
     assert!(matches!(
-        ContentSearch::compile(
+        ContentSearch::try_from((
             dir.path().to_path_buf(),
             "[unclosed",
             ContentSearchConfig {
                 regex: true,
                 ..ContentSearchConfig::default()
             },
-        ),
+        )),
         Err(ContentSearchError::InvalidPattern(_))
     ));
 
-    let search = ContentSearch::compile(
+    let search = ContentSearch::try_from((
         dir.path().to_path_buf(),
         "needle",
         ContentSearchConfig::default(),
-    )
+    ))
     .unwrap();
     let pre_canceled = AtomicBool::new(true);
     let canceled = ContentSearchResult::from((&search, &pre_canceled));
@@ -249,14 +256,18 @@ fn content_search_honors_cancellation_and_rejects_empty_or_invalid_queries() {
 
     let mid_cancel = AtomicBool::new(false);
     let mut streamed = 0usize;
-    let (_, was_canceled) = search.stream_with_reader(
+    let ContentSearchStream {
+        canceled: was_canceled,
+        ..
+    } = ContentSearchStream::from((
+        &search,
         &mid_cancel,
-        |path| fs::read_to_string(path).ok(),
-        |_file| {
+        |path: &Path| fs::read_to_string(path).ok(),
+        |_file: ContentSearchFile| {
             streamed += 1;
             mid_cancel.store(true, Ordering::Relaxed);
         },
-    );
+    ));
     assert_eq!(streamed, 1);
     assert!(was_canceled);
 }
@@ -268,14 +279,19 @@ fn file_walk_find_first_skips_hidden_and_directories() {
     write_file(dir.path(), "notes/guide.md", b"# Guide");
     write_file(dir.path(), "notes/code.rs", b"fn main() {}");
 
-    let found = FileWalkConfig {
-        include_dirs: false,
-        max_entries: None,
-        ..FileWalkConfig::default()
-    }
-    .find_first(dir.path(), |path, is_dir| {
-        !is_dir && path.extension().and_then(|ext| ext.to_str()) == Some("md")
-    });
+    let found = FileWalkMatch::try_from((
+        FileWalkConfig {
+            include_dirs: false,
+            max_entries: None,
+            ..FileWalkConfig::default()
+        },
+        dir.path(),
+        |path: &Path, is_dir: bool| {
+            !is_dir && path.extension().and_then(|ext| ext.to_str()) == Some("md")
+        },
+    ))
+    .ok()
+    .map(|found| found.0);
     assert_eq!(found, Some(dir.path().join("notes/guide.md")));
 }
 
@@ -287,7 +303,7 @@ fn content_search_enforces_per_file_and_global_match_caps() {
     write_file(dir.path(), "b.rs", b"hit\nhit\nhit\n");
 
     let cancel = AtomicBool::new(false);
-    let search = ContentSearch::compile(
+    let search = ContentSearch::try_from((
         dir.path().to_path_buf(),
         "hit",
         ContentSearchConfig {
@@ -295,7 +311,7 @@ fn content_search_enforces_per_file_and_global_match_caps() {
             max_matches_per_file: 2,
             ..ContentSearchConfig::default()
         },
-    )
+    ))
     .unwrap();
     let result = ContentSearchResult::from((&search, &cancel));
     let total_hits: usize = result.files.iter().map(|file| file.matches.len()).sum();

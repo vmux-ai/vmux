@@ -10,7 +10,7 @@ use std::time::Duration;
 #[cfg(target_os = "windows")]
 use vmux_job::process::Reaper;
 #[cfg(target_os = "windows")]
-use vmux_profile::{ServicePaths, SessionEnvironment};
+use vmux_profile::{InheritedServiceEnvironment, ServicePaths};
 
 #[cfg(target_os = "windows")]
 use super::{
@@ -101,9 +101,7 @@ impl TryFrom<i32> for ProcessKilled {
 #[cfg(target_os = "windows")]
 impl From<()> for DefaultManagedAgent {
     fn from((): ()) -> Self {
-        if ServicePaths::build_profile() == "release"
-            && !SessionEnvironment::requires_inherited_service_environment()
-        {
+        if ServicePaths::build_profile() == "release" && !InheritedServiceEnvironment::from(()).0 {
             Self(ManagedAgent(Some(WindowsStartupAgent {
                 profile: "release".to_string(),
             })))
@@ -184,8 +182,8 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
             return Ok(Self(0));
         }
         let binary = DaemonBinary::current()?;
-        let detached = ServicePaths::build_profile() != "release"
-            || SessionEnvironment::requires_inherited_service_environment();
+        let detached =
+            ServicePaths::build_profile() != "release" || InheritedServiceEnvironment::from(()).0;
         if !detached {
             let spec = WindowsStartupSpec::from((
                 ServicePaths::build_profile(),

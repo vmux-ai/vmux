@@ -4,11 +4,12 @@ use std::task::Waker;
 
 use serde_json::Value;
 
-use crate::client::ServerClient;
-use crate::server_request::{ApplyEditInput, ReplyHandle, ServerInputSender, ServerLogInput};
-use crate::uri::FileUri;
-use crate::wire::{ErrorCode, Incoming};
-use crate::{DiagnosticsSender, PendingReplies, ReceivedDiagnostics};
+use crate::server_request::{
+    ApplyEditInput, ErrorReplySent, ReplyHandle, ServerInputSender, ServerLogInput,
+};
+use crate::uri::{FilePath, FileUri};
+use crate::wire::{ErrorCode, Incoming, JsonRpcReply, RequestId};
+use crate::{DiagnosticsSender, DiagnosticsSent, PendingReplies, ReceivedDiagnostics};
 
 pub struct Reader {
     pub(crate) pending: PendingReplies,
@@ -65,10 +66,86 @@ pub(crate) struct ServerResponder<'a> {
     pub(crate) message: Value,
 }
 
+struct ServerRequestReply<'a> {
+    reader: &'a Reader,
+    id: RequestId,
+    method: String,
+    params: Value,
+}
+
+impl From<ServerRequestReply<'_>> for () {
+    fn from(request: ServerRequestReply<'_>) -> Self {
+        let ServerRequestReply {
+            reader,
+            id,
+            method,
+            params,
+        } = request;
+        match method.as_str() {
+            "client/registerCapability"
+            | "client/unregisterCapability"
+            | "window/workDoneProgress/create"
+            | "workspace/semanticTokens/refresh"
+            | "workspace/codeLens/refresh"
+            | "workspace/inlayHint/refresh"
+            | "workspace/diagnostic/refresh" => {
+                let _ = reader
+                    .outgoing
+                    .try_send(JsonRpcReply::from((&id, Value::Null)).0);
+            }
+            "workspace/workspaceFolders" => {
+                let folders =
+                    serde_json::json!([{ "uri": reader.root_uri, "name": reader.root_name }]);
+                let _ = reader
+                    .outgoing
+                    .try_send(JsonRpcReply::from((&id, folders)).0);
+            }
+            "workspace/configuration" => {
+                let sections = params
+                    .get("items")
+                    .and_then(|v| v.as_array())
+                    .map_or(0, |items| items.len());
+                let _ = reader.outgoing.try_send(
+                    JsonRpcReply::from((&id, Value::Array(vec![Value::Null; sections]))).0,
+                );
+            }
+            "workspace/applyEdit" => {
+                if let Ok(params) =
+                    serde_json::from_value::<lsp_types::ApplyWorkspaceEditParams>(params)
+                {
+                    let reply = ReplyHandle {
+                        id,
+                        outgoing: reader.outgoing.clone(),
+                    };
+                    let input = ApplyEditInput {
+                        reply: reply.clone(),
+                        root: reader.root.clone(),
+                        params,
+                        server: reader.inputs.server,
+                        transport: reader.inputs.transport,
+                    };
+                    if reader.inputs.apply_edits.send(input).is_err() {
+                        let _ = ErrorReplySent::from((&reply, ErrorCode::RequestCancelled));
+                    }
+                } else {
+                    let _ = reader
+                        .outgoing
+                        .try_send(JsonRpcReply::from((&id, ErrorCode::InvalidParams)).0);
+                }
+            }
+            _ => {
+                let _ = reader
+                    .outgoing
+                    .try_send(JsonRpcReply::from((&id, ErrorCode::MethodNotFound)).0);
+            }
+        }
+    }
+}
+
 impl From<ServerResponder<'_>> for () {
     fn from(responder: ServerResponder<'_>) -> Self {
         let reader = responder.reader;
-        match Incoming::parse(responder.message) {
+        match Incoming::from(responder.message) {
             Incoming::Response { id, body } => {
                 if let Ok(key) = i64::try_from(&id)
                     && let Some(tx) = reader
@@ -80,66 +157,31 @@ impl From<ServerResponder<'_>> for () {
                     let _ = tx.send(body);
                 }
             }
-            Incoming::Request { id, method, params } => match method.as_str() {
-                "client/registerCapability"
-                | "client/unregisterCapability"
-                | "window/workDoneProgress/create"
-                | "workspace/semanticTokens/refresh"
-                | "workspace/codeLens/refresh"
-                | "workspace/inlayHint/refresh"
-                | "workspace/diagnostic/refresh" => {
-                    let _ = reader.outgoing.try_send(id.ok(Value::Null));
+            Incoming::Request { id, method, params } => {
+                let () = ServerRequestReply {
+                    reader,
+                    id,
+                    method,
+                    params,
                 }
-                "workspace/workspaceFolders" => {
-                    let folders =
-                        serde_json::json!([{ "uri": reader.root_uri, "name": reader.root_name }]);
-                    let _ = reader.outgoing.try_send(id.ok(folders));
-                }
-                "workspace/configuration" => {
-                    let sections = params
-                        .get("items")
-                        .and_then(|v| v.as_array())
-                        .map_or(0, |items| items.len());
-                    let _ = reader
-                        .outgoing
-                        .try_send(id.ok(Value::Array(vec![Value::Null; sections])));
-                }
-                "workspace/applyEdit" => {
-                    if let Ok(params) =
-                        serde_json::from_value::<lsp_types::ApplyWorkspaceEditParams>(params)
-                    {
-                        let reply = ReplyHandle::new(id, reader.outgoing.clone());
-                        let input = ApplyEditInput {
-                            reply: reply.clone(),
-                            root: reader.root.clone(),
-                            params,
-                            server: reader.inputs.server,
-                            transport: reader.inputs.transport,
-                        };
-                        if reader.inputs.apply_edits.send(input).is_err() {
-                            reply.err(ErrorCode::RequestCancelled);
-                        }
-                    } else {
-                        let _ = reader.outgoing.try_send(id.err(ErrorCode::InvalidParams));
-                    }
-                }
-                _ => {
-                    let _ = reader.outgoing.try_send(id.err(ErrorCode::MethodNotFound));
-                }
-            },
+                .into();
+            }
             Incoming::Notification { method, params } => match method.as_str() {
                 "textDocument/publishDiagnostics" => {
                     if let Ok(parsed) =
                         serde_json::from_value::<lsp_types::PublishDiagnosticsParams>(params)
-                        && let Some(path) = ServerClient::path_from_uri(parsed.uri.as_str())
+                        && let Ok(FilePath(path)) = FilePath::try_from(parsed.uri.as_str())
                     {
-                        reader.diagnostics.send(ReceivedDiagnostics {
-                            path,
-                            diagnostics: parsed.diagnostics,
-                            version: parsed.version,
-                            server: None,
-                            transport: None,
-                        });
+                        let _ = DiagnosticsSent::from((
+                            &reader.diagnostics,
+                            ReceivedDiagnostics {
+                                path,
+                                diagnostics: parsed.diagnostics,
+                                version: parsed.version,
+                                server: None,
+                                transport: None,
+                            },
+                        ));
                     }
                 }
                 "window/showMessage" | "window/logMessage" => {
@@ -187,7 +229,10 @@ mod tests {
             let (outgoing, sent) = mpsc::sync_channel(64);
             let (apply_edit_tx, apply_edits) = ChannelSender::<ApplyEditInput>::unbounded();
             let (log_tx, logs) = ChannelSender::<ServerLogInput>::unbounded();
-            let (diagnostics, inbox) = DiagnosticsSender::channel();
+            let crate::DiagnosticsChannel {
+                sender: diagnostics,
+                inbox,
+            } = crate::DiagnosticsChannel::default();
             let reader = Reader::from((
                 PendingReplies::default(),
                 diagnostics,

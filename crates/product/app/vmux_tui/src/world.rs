@@ -222,10 +222,10 @@ fn bind_projects_root(
     mut commands: Commands,
 ) {
     for (entity, directory, current) in &profiles {
-        if current.is_none_or(|root| root.0 != directory.0.path()) {
+        if current.is_none_or(|root| root.0 != directory.0.0) {
             commands
                 .entity(entity)
-                .insert(vmux_project::Root(directory.0.path().to_path_buf()));
+                .insert(vmux_project::Root(directory.0.0.clone()));
         }
     }
 }

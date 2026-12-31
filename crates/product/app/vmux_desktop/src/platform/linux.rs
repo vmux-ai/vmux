@@ -63,9 +63,12 @@ impl From<Entity> for WindowFocused {
 impl From<MediaPermissionPromptRequest<'_>> for MediaPermissionPromptOutcome {
     fn from(request: MediaPermissionPromptRequest<'_>) -> Self {
         let _ = (request.allow_label, request.block_label, request.symbol);
-        let dialog = MessageDialogSpec::new(request.title, request.description)
-            .level(DialogLevel::Info)
-            .buttons(DialogButtons::YesNo);
+        let dialog = MessageDialogSpec {
+            title: request.title.into(),
+            description: request.description.into(),
+            level: DialogLevel::Info,
+            buttons: DialogButtons::YesNo,
+        };
         Self(Some(MessageDialogOutcome::from(dialog).0))
     }
 }

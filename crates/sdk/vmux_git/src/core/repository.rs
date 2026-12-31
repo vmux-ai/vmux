@@ -53,9 +53,15 @@ pub struct GitError(pub String);
 #[derive(Clone, Component, Debug)]
 pub struct Repository(pub PathBuf);
 
-impl Repository {
-    pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self(root.into())
+impl From<PathBuf> for Repository {
+    fn from(root: PathBuf) -> Self {
+        Self(root)
+    }
+}
+
+impl From<String> for Repository {
+    fn from(root: String) -> Self {
+        Self(PathBuf::from(root))
     }
 }
 

@@ -22,11 +22,13 @@ pub struct MapStop {
     pub note: Option<String>,
 }
 
-impl MapStop {
-    pub fn parse(line: &str) -> Option<Self> {
+impl TryFrom<&str> for MapStop {
+    type Error = ();
+
+    fn try_from(line: &str) -> Result<Self, Self::Error> {
         let trimmed = line.trim().trim_start_matches(['-', '*', '•']).trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
-            return None;
+            return Err(());
         }
         let parse_coords = |raw: &str| {
             let cleaned = raw
@@ -77,27 +79,29 @@ impl MapStop {
                 }
                 _ => (None, *single, None, None),
             },
-            [] => return None,
+            [] => return Err(()),
         };
         if name.is_empty() {
-            return None;
+            return Err(());
         }
-        Some(Self {
+        Ok(Self {
             day,
             name: name.to_string(),
             coords,
             note,
         })
     }
+}
 
-    pub fn open_url(&self) -> String {
-        if let Some((lat, lon)) = self.coords {
+impl From<&MapStop> for String {
+    fn from(stop: &MapStop) -> Self {
+        if let Some((lat, lon)) = stop.coords {
             return format!(
                 "https://www.openstreetmap.org/?mlat={lat:.5}&mlon={lon:.5}#map=15/{lat:.5}/{lon:.5}"
             );
         }
-        let mut out = String::from("https://www.openstreetmap.org/search?query=");
-        for byte in self.name.bytes() {
+        let mut out = Self::from("https://www.openstreetmap.org/search?query=");
+        for byte in stop.name.bytes() {
             if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
                 out.push(char::from(byte));
             } else if byte == b' ' {
@@ -278,19 +282,23 @@ impl TryFrom<MapViewportSpec<'_>> for MapViewport {
     }
 }
 
-impl MapViewport {
-    pub fn fit(stops: &[MapStop], width: f64, height: f64) -> Option<Self> {
+impl TryFrom<(&[MapStop], f64, f64)> for MapViewport {
+    type Error = ();
+
+    fn try_from((stops, width, height): (&[MapStop], f64, f64)) -> Result<Self, Self::Error> {
         Self::try_from(MapViewportSpec {
             stops,
             width,
             height,
             tile_scheme: DEFAULT_TILE_SCHEME,
         })
-        .ok()
     }
+}
 
-    pub fn polyline_points(&self) -> String {
-        self.pins
+impl From<&MapViewport> for String {
+    fn from(viewport: &MapViewport) -> Self {
+        viewport
+            .pins
             .iter()
             .map(|pin| format!("{:.1},{:.1}", pin.x, pin.y))
             .collect::<Vec<_>>()
@@ -346,7 +354,7 @@ impl From<MapHtmlRenderer<'_>> for String {
                 viewport.width, viewport.height
             ));
             if viewport.pins.len() > 1 {
-                let points = viewport.polyline_points();
+                let points = Self::from(&viewport);
                 out.push_str(&format!(
                     "<polyline class=\"chat-map-route-halo\" points=\"{points}\" fill=\"none\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polyline class=\"chat-map-route\" points=\"{points}\" fill=\"none\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
                 ));
@@ -361,7 +369,7 @@ impl From<MapHtmlRenderer<'_>> for String {
         }
         out.push_str("<div class=\"chat-map-list\">");
         for (idx, stop) in stops.iter().enumerate() {
-            let href = escape(&stop.open_url());
+            let href = escape(&Self::from(stop));
             let name = escape(&stop.name);
             out.push_str("<div class=\"chat-map-stop\"><div class=\"chat-map-stop-main\"><span class=\"chat-map-num\">");
             out.push_str(&(idx + 1).to_string());
@@ -400,17 +408,17 @@ mod tests {
 
     #[test]
     fn map_stop_parses_formats_and_builds_osm_links() {
-        let full = MapStop::parse("Day 1 | Alfama | 38.7117, -9.1303 | Tram 28 walk").unwrap();
+        let full = MapStop::try_from("Day 1 | Alfama | 38.7117, -9.1303 | Tram 28 walk").unwrap();
         assert_eq!(full.day.as_deref(), Some("Day 1"));
         assert_eq!(full.name, "Alfama");
         assert_eq!(full.coords, Some((38.7117, -9.1303)));
         assert_eq!(full.note.as_deref(), Some("Tram 28 walk"));
-        assert!(full.open_url().contains("mlat=38.71170&mlon=-9.13030"));
+        assert!(String::from(&full).contains("mlat=38.71170&mlon=-9.13030"));
 
-        let named = MapStop::parse("Day 2 | Sintra Palace | Scenic view").unwrap();
+        let named = MapStop::try_from("Day 2 | Sintra Palace | Scenic view").unwrap();
         assert!(named.coords.is_none());
         assert_eq!(
-            named.open_url(),
+            String::from(&named),
             "https://www.openstreetmap.org/search?query=Sintra+Palace"
         );
     }
@@ -421,9 +429,11 @@ mod tests {
              Day 1 | Alfama Viewpoint | 38.7117, -9.1303 | Sunset over the Tagus\n\
              Day 2 | Belem Tower | 38.6916, -9.2160 | Morning waterfront walk"
             .lines()
-            .filter_map(MapStop::parse)
+            .filter_map(|line| MapStop::try_from(line).ok())
             .collect();
-        let viewport = MapViewport::fit(&stops, MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT).unwrap();
+        let viewport =
+            MapViewport::try_from((stops.as_slice(), MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT))
+                .unwrap();
         assert!((10..=15).contains(&viewport.zoom), "zoom={}", viewport.zoom);
         assert_eq!(viewport.pins.len(), 3);
         for pin in &viewport.pins {
@@ -464,11 +474,11 @@ mod tests {
     fn mercator_viewport_rejects_non_finite_dimensions_and_nan_coords() {
         let valid: Vec<_> = "Day 1 | Alfama | 38.7117, -9.1303 | View"
             .lines()
-            .filter_map(MapStop::parse)
+            .filter_map(|line| MapStop::try_from(line).ok())
             .collect();
-        assert!(MapViewport::fit(&valid, f64::NAN, 220.0).is_none());
-        assert!(MapViewport::fit(&valid, f64::INFINITY, 220.0).is_none());
-        assert!(MapViewport::fit(&valid, 560.0, f64::INFINITY).is_none());
+        assert!(MapViewport::try_from((valid.as_slice(), f64::NAN, 220.0)).is_err());
+        assert!(MapViewport::try_from((valid.as_slice(), f64::INFINITY, 220.0)).is_err());
+        assert!(MapViewport::try_from((valid.as_slice(), 560.0, f64::INFINITY)).is_err());
 
         let nan_stop = vec![MapStop {
             day: None,
@@ -476,6 +486,6 @@ mod tests {
             coords: Some((f64::NAN, 0.0)),
             note: None,
         }];
-        assert!(MapViewport::fit(&nan_stop, 560.0, 220.0).is_none());
+        assert!(MapViewport::try_from((nan_stop.as_slice(), 560.0, 220.0)).is_err());
     }
 }
