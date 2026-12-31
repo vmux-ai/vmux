@@ -217,7 +217,7 @@ vmux_agent = { version = "=0.0.35", path = "../vmux_agent", default-features = f
 vmux_annotation = { version = "=0.0.35", path = "../vmux_annotation", default-features = false, optional = true }
 vmux_bookmark = { version = "=0.0.35", path = "../vmux_bookmark", default-features = false, optional = true }
 vmux_browser = { version = "=0.0.35", path = "../vmux_browser", default-features = false, optional = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
+vmux_command = { version = "=0.0.35", path = "../../sdk/vmux_command", default-features = false, optional = true }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", optional = true }
 vmux_editor = { version = "=0.0.35", path = "../vmux_editor", default-features = false, optional = true }
