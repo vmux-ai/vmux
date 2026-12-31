@@ -18,6 +18,7 @@ impl Bundle {
         "../vmux_mcp/src",
         "../vmux_git/src",
         "../vmux_workflow/src",
+        "../vmux_shortcut/src",
         "src",
     ];
 
