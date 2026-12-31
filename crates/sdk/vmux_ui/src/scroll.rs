@@ -45,51 +45,53 @@ pub fn use_section_navigation() -> SectionNavigation {
     SectionNavigation::from(use_signal(String::new))
 }
 
-impl SectionNavigation {
-    pub fn select(mut self, target: String, fragment: String) {
-        self.active.set(target.clone());
-        {
-            let mut reveal = self.reveal.write();
-            reveal.target = target;
-            reveal.revision = reveal.revision.wrapping_add(1).max(1);
-            reveal.behavior = ScrollBehavior::Smooth;
+pub struct SectionNavigated;
+
+impl From<(SectionNavigation, String, String, bool)> for SectionNavigated {
+    fn from(
+        (mut navigation, target, fragment, reveal): (SectionNavigation, String, String, bool),
+    ) -> Self {
+        if reveal {
+            navigation.active.set(target.clone());
+            let mut slot = navigation.reveal.write();
+            slot.target = target;
+            slot.revision = slot.revision.wrapping_add(1).max(1);
+            slot.behavior = ScrollBehavior::Smooth;
+        } else if *navigation.active.peek() != target {
+            navigation.active.set(target);
         }
         if let Ok(PublishedLocation(request)) =
-            PublishedLocation::try_from((&mut *self.cursor.write(), fragment))
+            PublishedLocation::try_from((&mut *navigation.cursor.write(), fragment))
         {
             let _ = crate::hooks::send(&request);
         }
+        Self
     }
+}
 
-    pub fn follow(mut self, target: String, fragment: String) {
-        if *self.active.peek() != target {
-            self.active.set(target);
-        }
-        if let Ok(PublishedLocation(request)) =
-            PublishedLocation::try_from((&mut *self.cursor.write(), fragment))
-        {
-            let _ = crate::hooks::send(&request);
-        }
-    }
+pub struct SectionSynced(pub bool);
 
-    pub fn receive(mut self, fragment: &str, target: String) -> bool {
-        if !ReceivedLocation::from((&mut *self.cursor.write(), fragment)).0 {
-            return false;
+impl From<(SectionNavigation, &str, String)> for SectionSynced {
+    fn from((mut navigation, fragment, target): (SectionNavigation, &str, String)) -> Self {
+        if !ReceivedLocation::from((&mut *navigation.cursor.write(), fragment)).0 {
+            return Self(false);
         }
-        self.active.set(target.clone());
+        navigation.active.set(target.clone());
         {
-            let mut reveal = self.reveal.write();
+            let mut reveal = navigation.reveal.write();
             reveal.target = target;
             reveal.revision = reveal.revision.wrapping_add(1).max(1);
             reveal.behavior = ScrollBehavior::Instant;
         }
-        true
+        Self(true)
     }
+}
 
-    pub fn reset(mut self) {
-        self.active.set(String::new());
-        self.reveal.set(Target::default());
-        self.cursor.set(LocationCursor::default());
+impl From<SectionNavigation> for () {
+    fn from(mut navigation: SectionNavigation) -> Self {
+        navigation.active.set(String::new());
+        navigation.reveal.set(Target::default());
+        navigation.cursor.set(LocationCursor::default());
     }
 }
 
@@ -255,7 +257,8 @@ impl IntoFuture for ScrollIntoView<'_> {
     type IntoFuture = Pin<Box<dyn Future<Output = Option<u32>>>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        HostBinding::current()
+        HostBinding::try_from(())
+            .ok()
             .and_then(|binding| {
                 binding.0.measure.as_ref().map(|handler| {
                     handler(HostMeasurement::SectionAtTop {
@@ -267,13 +270,15 @@ impl IntoFuture for ScrollIntoView<'_> {
     }
 }
 
-impl<'a> ScrollIntoView<'a> {
-    pub fn element_to_smooth(element_id: &'a str, top: f64) {
-        let target = Self(element_id);
+pub struct ScrolledIntoView;
+
+impl From<(ScrollIntoView<'_>, f64)> for ScrolledIntoView {
+    fn from((target, top): (ScrollIntoView<'_>, f64)) -> Self {
         let _ = bool::from(HostEffect::ScrollToSmooth {
             element: target.0.to_string(),
             top: top.max(0.0),
         });
+        Self
     }
 }
 

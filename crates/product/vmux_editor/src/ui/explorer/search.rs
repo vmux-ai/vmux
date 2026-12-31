@@ -12,7 +12,7 @@ use vmux_ui::components::tree_row::FILE_TREE_LIST_GROUP;
 use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 
 use super::{SEARCH_INPUT_ID, SidebarView};
 
@@ -127,8 +127,12 @@ pub(super) fn SearchInput(search: SearchState, view: ReadSignal<SidebarView>) ->
     rsx! {
         div {
             class: "contents",
-            oncompositionstart: move |_| ime.start(),
-            oncompositionend: move |_| ime.commit(),
+            oncompositionstart: move |_| {
+                let _ = ImeComposition::from((ime, true));
+            },
+            oncompositionend: move |_| {
+                let _ = ImeComposition::from((ime, false));
+            },
             vmux_ui::components::manager::ManagerSearchRow { ManagerSearch {
                 id: Some(SEARCH_INPUT_ID.to_string()),
                 value: query,
@@ -146,7 +150,7 @@ pub(super) fn SearchInput(search: SearchState, view: ReadSignal<SidebarView>) ->
                     }
                 },
                 onkeydown: move |event: KeyboardEvent| {
-                    if ime.swallows(&event) {
+                    if ImeKeyHandled::from((ime, &event)).0 {
                         return;
                     }
                     match event.key() {

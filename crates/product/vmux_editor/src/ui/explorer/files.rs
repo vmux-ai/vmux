@@ -6,7 +6,7 @@ use vmux_ui::components::tree_row::{FILE_TREE_LIST_GROUP, FILE_TREE_ROW_BASE, Tr
 use vmux_ui::components::tree_view::{FlatTreeRow, VirtualTree};
 use vmux_ui::components::virtual_list::{VirtualListRow, VirtualRange};
 use vmux_ui::file_icon::TypeIcon;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_ui_selector};
 use vmux_ui::i18n::translate;
 
 use super::outline::{SectionHeader, StickyFolders, TitleButton, TitleGlyph};
@@ -103,12 +103,8 @@ pub(super) fn ExplorerFilesSection(
     menu: Signal<Option<TreeMenu>>,
 ) -> Element {
     let ui = FileUi::from(());
-    let tree_state = ui
-        .binding
-        .use_selector(|state| state.explorer.explorer_tree.clone());
-    let focus_state = ui
-        .binding
-        .use_selector(|state| state.explorer.explorer_focus.clone());
+    let tree_state = use_ui_selector(ui.binding, |state| state.explorer.explorer_tree.clone());
+    let focus_state = use_ui_selector(ui.binding, |state| state.explorer.explorer_focus.clone());
     let root_name = tree_state
         .read()
         .as_ref()

@@ -81,8 +81,8 @@ impl From<NoteActivate> for () {
     fn from(activate: NoteActivate) -> Self {
         let _ = send(&FileNoteEditRequest);
         spawn(async move {
-            Platform::sleep(0).await;
-            FocusClaim::from(EditorFocus::FILE).request();
+            Platform::Sleep(0).await;
+            () = <()>::from(FocusClaim::from(EditorFocus::FILE));
             if activate.center {
                 let anchors = [
                     CaretStyle::ID.to_string(),
@@ -159,7 +159,7 @@ impl From<RenderedPlacement> for () {
                 extend: placement.extend,
                 add: false,
             });
-            FocusClaim::from(EditorFocus::FILE).request();
+            () = <()>::from(FocusClaim::from(EditorFocus::FILE));
         });
     }
 }
@@ -323,7 +323,7 @@ impl From<SourcePlacement> for () {
                 extend: placement.extend,
                 add: false,
             });
-            FocusClaim::from(EditorFocus::FILE).request();
+            () = <()>::from(FocusClaim::from(EditorFocus::FILE));
         });
     }
 }
@@ -365,7 +365,7 @@ impl From<ListPlacement> for () {
                 extend: false,
                 add: false,
             });
-            FocusClaim::from(EditorFocus::FILE).request();
+            () = <()>::from(FocusClaim::from(EditorFocus::FILE));
         });
     }
 }
@@ -408,7 +408,7 @@ impl From<BlockPlacement> for () {
                 extend: false,
                 add: false,
             });
-            FocusClaim::from(EditorFocus::FILE).request();
+            () = <()>::from(FocusClaim::from(EditorFocus::FILE));
         });
     }
 }

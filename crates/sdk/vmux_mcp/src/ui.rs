@@ -20,7 +20,9 @@ use vmux_ui::components::manager::{
     ManagerList, ManagerPage, ManagerSearch, ManagerSearchRow, ManagerSidebarItem,
     ManagerThumbnail, ManagerView, WorkspaceLayout,
 };
-use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
+use vmux_ui::components::page_address::{
+    PageBreadcrumbs, PageToolbar, ToolbarControl, ToolbarViewControls,
+};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::LineIcon;
@@ -75,24 +77,27 @@ pub fn Page() -> Element {
         _ => state.snapshot.loaded && state.view.visible_count > 0,
     };
     if populated {
-        toolbar.extend(ToolbarControl::view(
-            manager_view,
-            translate("tools-view-list"),
-            translate("tools-view-grid"),
-            move |view| {
-                let _ = send(&ToolsViewModeRequest {
-                    grid: view == ManagerView::Grid,
-                });
-            },
-        ));
+        toolbar.extend(
+            ToolbarViewControls::from((
+                manager_view,
+                translate("tools-view-list"),
+                translate("tools-view-grid"),
+                move |view| {
+                    let _ = send(&ToolsViewModeRequest {
+                        grid: view == ManagerView::Grid,
+                    });
+                },
+            ))
+            .0,
+        );
     }
     if route == "connectors" {
-        toolbar.push(
-            ToolbarControl::button(translate("common-refresh"), move |_| {
+        toolbar.push(ToolbarControl {
+            icon: Some(LineIcon::RefreshCw),
+            ..ToolbarControl::from((translate("common-refresh"), move |_| {
                 let _ = send(&McpServersRequest);
-            })
-            .icon(LineIcon::RefreshCw),
-        );
+            }))
+        });
     } else if route != "extensions"
         && let Some(provider) = state.view.apply_provider.clone()
     {
@@ -101,14 +106,14 @@ pub fn Page() -> Element {
             OperationKind::Apply,
             "",
         ));
-        toolbar.push(
-            ToolbarControl::button(translate("tools-apply"), move |_| {
+        toolbar.push(ToolbarControl {
+            disabled: pending,
+            ..ToolbarControl::from((translate("tools-apply"), move |_| {
                 let _ = send(&ApplyRequest {
                     provider: provider.clone(),
                 });
-            })
-            .disabled(pending),
-        );
+            }))
+        });
     }
     if let Some(setup) = setup {
         return rsx! { Setup { id: setup.0, state: connector_state } };
@@ -273,10 +278,10 @@ impl From<ToolsAddress<'_>> for PageAddress {
                 ..Default::default()
             },
             fixed: vec![AddressCrumb {
-                entry: BreadcrumbOption::from(selected).address(),
+                entry: AddressOption::from(BreadcrumbOption::from(selected)),
                 options: options
                     .into_iter()
-                    .map(|option| BreadcrumbOption::from(option).address())
+                    .map(|option| AddressOption::from(BreadcrumbOption::from(option)))
                     .collect(),
                 active: true,
                 ..Default::default()
@@ -353,7 +358,9 @@ fn ToolsSidebar(
                             .sum(),
                     },
                     builtin_icon: Some(option.icon),
-                    onclick: move |event| PageNavigation::click(option.url.clone(), &event),
+                    onclick: move |event| {
+                        let () = PageNavigation::from((option.url.clone(), &event)).into();
+                    },
                 }
             }
         }

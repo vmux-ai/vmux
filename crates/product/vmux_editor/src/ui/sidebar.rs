@@ -6,7 +6,7 @@ use vmux_contract::event::{
 use vmux_ui::components::page::PageSidebarToggle;
 use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{KeyClaimed, send};
 use vmux_ui::i18n::translate;
 use vmux_ui::motion::Motion;
 
@@ -78,7 +78,7 @@ pub(super) fn ExplorerSidebar(
             class: wrapper_class,
             style: "{wrapper_style}",
             onkeydown: move |event| {
-                keys.claim.on_keydown(&event, |_| false);
+                let _ = KeyClaimed::from((&keys.claim, &event, |_| false));
             },
             div { class: "absolute inset-0 overflow-hidden",
                 div { class: "{panel_class}", style: "{panel_style}", ExplorerPanel { visible: pane.visible, caret_line, view } }
@@ -140,8 +140,8 @@ pub(super) fn ExplorerToggleButton(pane: ExplorerPane, mode: Memo<Mode>) -> Elem
                     return;
                 }
                 match mode() {
-                    Mode::Text => FocusClaim::from(EditorFocus::FILE).request(),
-                    Mode::Dir | Mode::Media(_) => FocusClaim::from(EditorFocus::CONTAINER).request(),
+                    Mode::Text => <()>::from(FocusClaim::from(EditorFocus::FILE)),
+                    Mode::Dir | Mode::Media(_) => <()>::from(FocusClaim::from(EditorFocus::CONTAINER)),
                 }
             },
         }

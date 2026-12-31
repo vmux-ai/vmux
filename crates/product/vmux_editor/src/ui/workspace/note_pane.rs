@@ -1,10 +1,13 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::editor::KeymapKind;
+use vmux_api::input::KeyStroke;
 use vmux_contract::event::{CompletionItem, FileNoteEditDismissRequest, KnowledgeLinkOpen};
+use vmux_ui::dom::DocumentSelection;
 use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::{PressedKey, send};
+use vmux_ui::hooks::{KeyClaimed, PressedKey, send};
 use vmux_ui::i18n::translate;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled};
 
 use super::SCROLL_ID;
 use super::model::WorkspaceState;
@@ -82,7 +85,7 @@ pub(super) fn WorkspaceNotePane(
                 let () = From::from(OutlineMeasure(ws.outline_navigation));
             },
             onclick: move |event| {
-                if vmux_ui::dom::DomSelection::in_document() {
+                if bool::from(DocumentSelection) {
                     return;
                 }
                 let () = From::from(NearestBlockPlacement {
@@ -178,9 +181,11 @@ pub(super) fn WorkspaceNotePane(
                     autocomplete: "off",
                     autocapitalize: "off",
                     spellcheck: "false",
-                    oncompositionstart: move |_| ws.ime.start(),
+                    oncompositionstart: move |_| {
+                        let _ = ImeComposition::from((ws.ime, true));
+                    },
                     oncompositionend: move |event: Event<CompositionData>| {
-                        ws.ime.commit();
+                        let _ = ImeComposition::from((ws.ime, false));
                         let text = event.data().data();
                         if !text.is_empty()
                             && send(&DocumentTextInput {
@@ -194,7 +199,7 @@ pub(super) fn WorkspaceNotePane(
                         }
                     },
                     oninput: move |event: Event<FormData>| {
-                        if ws.ime.active() {
+                        if bool::from(ws.ime) {
                             return;
                         }
                         let text = event.value();
@@ -211,10 +216,10 @@ pub(super) fn WorkspaceNotePane(
                     },
                     onkeydown: move |event: Event<KeyboardData>| {
                         event.stop_propagation();
-                        if ws.ime.swallows(&event) {
+                        if ImeKeyHandled::from((ws.ime, &event)).0 {
                             return;
                         }
-                        ws.keys.claim.on_keydown(&event, |_| false);
+                        let _ = KeyClaimed::from((&ws.keys.claim, &event, |_| false));
                         if !event.default_action_enabled() {
                             return;
                         }
@@ -223,13 +228,14 @@ pub(super) fn WorkspaceNotePane(
                             if (ws.cn.keymap)() != KeymapKind::Vim {
                                 let _ = send(&FileNoteEditDismissRequest);
                             }
-                            if let Some(stroke) = PressedKey::new(&event.data()).stroke() {
+                            if let Some(stroke) = Option::<KeyStroke>::from(PressedKey(&event.data()))
+                            {
                                 let _ = send(&stroke);
                             }
                             if (ws.cn.keymap)() == KeymapKind::Vim {
-                                FocusClaim::from(EditorFocus::FILE).request();
+                                () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                             } else {
-                                FocusClaim::from(EditorFocus::CONTAINER).request();
+                                () = <()>::from(FocusClaim::from(EditorFocus::CONTAINER));
                             }
                             return;
                         }

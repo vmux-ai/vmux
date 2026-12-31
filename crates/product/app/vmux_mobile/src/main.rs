@@ -17,6 +17,7 @@ use dioxus::mobile::{self, Config};
 use dioxus::prelude::*;
 #[cfg(target_os = "ios")]
 use objc2_ui_kit::{UITraitCollection, UIUserInterfaceStyle};
+use vmux_api::inspect::RuntimeKind;
 use vmux_app::host::Product;
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelSet, ChannelWake};
@@ -75,7 +76,7 @@ impl Plugin for MobilePlugin {
     fn build(&self, app: &mut BevyApp) {
         app.world_mut().spawn((
             Name::new("Mobile runtime"),
-            vmux_inspect::RuntimeIdentity::local_mobile(),
+            vmux_inspect::RuntimeIdentity::from(RuntimeKind::Mobile),
             vmux_inspect::MobileInspectOptIn { enabled: false },
         ));
         app.add_message::<InstallWindowWake>()

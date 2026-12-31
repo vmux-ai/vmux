@@ -235,20 +235,24 @@ fn surface_settle_deadline_is_canceled_on_surface_teardown() {
         ))
         .id();
     assert_eq!(
-        app.world()
-            .iter_entities()
-            .find_map(|entity| entity.get::<DeadlineScheduler>())
-            .expect("deadline scheduler")
-            .pending_count(),
+        usize::from(
+            &app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<DeadlineScheduler>())
+                .expect("deadline scheduler")
+                .0
+        ),
         1
     );
     app.world_mut().despawn(entity);
     assert_eq!(
-        app.world()
-            .iter_entities()
-            .find_map(|entity| entity.get::<DeadlineScheduler>())
-            .expect("deadline scheduler")
-            .pending_count(),
+        usize::from(
+            &app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<DeadlineScheduler>())
+                .expect("deadline scheduler")
+                .0
+        ),
         0
     );
 }

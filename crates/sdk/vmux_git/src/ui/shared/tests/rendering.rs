@@ -36,7 +36,7 @@ struct ReadRequests(RefCell<Vec<(String, Vec<u8>)>>);
 impl ReadRequests {
     fn binding(self: &Rc<Self>) -> HostBinding {
         let host = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| {
                 host.0.borrow_mut().push((id.to_string(), bytes.to_vec()));
                 Ok(())
@@ -49,7 +49,7 @@ impl ReadRequests {
 impl ScrollRequests {
     fn binding(self: &Rc<Self>) -> HostBinding {
         let host = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             effect: Some(Box::new(move |effect| match effect {
                 HostEffect::ScrollTo { element, top } => host.0.borrow_mut().push((element, top)),
                 HostEffect::ScrollToSmooth { element, top } => {

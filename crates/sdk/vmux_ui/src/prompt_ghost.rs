@@ -166,7 +166,7 @@ mod component {
 
         use_future(move || async move {
             loop {
-                Platform::sleep(50).await;
+                Platform::Sleep(50).await;
                 let current = *typewriter.peek();
                 let candidate = pick_index(current.examples.len());
                 typewriter.set(PromptTypewriter::from((current, candidate)));

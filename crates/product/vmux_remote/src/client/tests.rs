@@ -300,27 +300,23 @@ fn two_mounts_keep_independent_scopes_and_unmount_prunes_old_listeners() {
     let seen_b = Rc::new(RefCell::new(Vec::<MobileConnectionUiState>::new()));
 
     let sink_a = seen_a.clone();
-    host_a
-        .0
-        .listen(
-            MobileConnectionUiState::ID,
-            Box::new(move |bytes| {
-                sink_a.borrow_mut().push(MobileFixture::decode_state(bytes));
-                true
-            }),
-        )
-        .unwrap();
+    (host_a.0.listen)(
+        MobileConnectionUiState::ID,
+        Box::new(move |bytes| {
+            sink_a.borrow_mut().push(MobileFixture::decode_state(bytes));
+            true
+        }),
+    )
+    .unwrap();
     let sink_b = seen_b.clone();
-    host_b
-        .0
-        .listen(
-            MobileConnectionUiState::ID,
-            Box::new(move |bytes| {
-                sink_b.borrow_mut().push(MobileFixture::decode_state(bytes));
-                true
-            }),
-        )
-        .unwrap();
+    (host_b.0.listen)(
+        MobileConnectionUiState::ID,
+        Box::new(move |bytes| {
+            sink_b.borrow_mut().push(MobileFixture::decode_state(bytes));
+            true
+        }),
+    )
+    .unwrap();
     fixture.tick();
 
     assert_eq!(
@@ -354,16 +350,14 @@ fn two_mounts_keep_independent_scopes_and_unmount_prunes_old_listeners() {
     let (host_c, _lease_c) = fixture.mount();
     let seen_c = Rc::new(RefCell::new(Vec::<MobileConnectionUiState>::new()));
     let sink_c = seen_c.clone();
-    host_c
-        .0
-        .listen(
-            MobileConnectionUiState::ID,
-            Box::new(move |bytes| {
-                sink_c.borrow_mut().push(MobileFixture::decode_state(bytes));
-                true
-            }),
-        )
-        .unwrap();
+    (host_c.0.listen)(
+        MobileConnectionUiState::ID,
+        Box::new(move |bytes| {
+            sink_c.borrow_mut().push(MobileFixture::decode_state(bytes));
+            true
+        }),
+    )
+    .unwrap();
     fixture.tick();
     assert_eq!(
         seen_c.borrow().last().unwrap().auth,
@@ -379,17 +373,16 @@ fn canonical_catalog_drives_launcher_order_and_switch_tab_resolves_displayed_ide
 
     let session_states = Rc::new(RefCell::new(Vec::<MobileSessionUiState>::new()));
     let session_sink = session_states.clone();
-    host.0
-        .listen(
-            MobileSessionUiState::ID,
-            Box::new(move |bytes| {
-                session_sink
-                    .borrow_mut()
-                    .push(MobileFixture::decode_state(bytes));
-                true
-            }),
-        )
-        .unwrap();
+    (host.0.listen)(
+        MobileSessionUiState::ID,
+        Box::new(move |bytes| {
+            session_sink
+                .borrow_mut()
+                .push(MobileFixture::decode_state(bytes));
+            true
+        }),
+    )
+    .unwrap();
 
     fixture.pair_and_connect(
         1,
@@ -413,7 +406,7 @@ fn canonical_catalog_drives_launcher_order_and_switch_tab_resolves_displayed_ide
     assert_eq!(latest.agents.len(), 1);
 
     let bytes = rkyv::to_bytes::<rancor::Error>(&SwitchTabRequest { pane: 0, index: 1 }).unwrap();
-    host.0.send(SwitchTabRequest::ID, &bytes).unwrap();
+    (host.0.send)(SwitchTabRequest::ID, &bytes).unwrap();
     fixture.tick();
 
     let session_state = session_states.borrow().last().unwrap().clone();
@@ -638,7 +631,7 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
     let fixture = MobileFixture::start();
     fixture.complete_initial_load(Ok(None));
     let (host, _lease) = fixture.mount();
-    host.0.listen(ChatUiState::ID, Box::new(|_| true)).unwrap();
+    (host.0.listen)(ChatUiState::ID, Box::new(|_| true)).unwrap();
 
     fixture.pair_and_connect(
         1,
@@ -668,7 +661,7 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
         text: "inspect @img".to_string(),
     })
     .unwrap();
-    host.0.send(ChatDraftChanged::ID, &draft_bytes).unwrap();
+    (host.0.send)(ChatDraftChanged::ID, &draft_bytes).unwrap();
     fixture.tick();
     let media_a = fixture.pending_job::<ReadMediaJob>().unwrap();
 
@@ -676,7 +669,7 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
         text: "hello".to_string(),
     })
     .unwrap();
-    host.0.send(ChatSubmit::ID, &submit_bytes).unwrap();
+    (host.0.send)(ChatSubmit::ID, &submit_bytes).unwrap();
     fixture.tick();
     let prompt_a = fixture.pending_job::<SendPromptJob>().unwrap();
 

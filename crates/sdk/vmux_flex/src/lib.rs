@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use taffy::style_helpers;
 
-pub use computed::{ComputedNode, Insets, LogicalComputedNode, NodeRect};
+pub use computed::{ComputedNode, Insets, LogicalComputedNode, NodeRect, NodeRectPoint};
 pub use node::{AlignItems, Direction, Display, JustifyContent, Node, PositionType, UiRect, Val};
 pub use tree::{LayoutContext, Tree};
 pub use visibility::Visibility;
@@ -24,8 +24,8 @@ pub mod prelude {
     pub use crate::WindowViewportPlugin;
     pub use crate::{
         AlignItems, ComputedNode, Direction, Display, FlexPlugin, Insets, JustifyContent,
-        LayoutContext, LayoutSystems, LogicalComputedNode, Node, NodeRect, PositionType,
-        PrimaryViewport, UiRect, Val, Viewport, Visibility,
+        LayoutContext, LayoutSystems, LogicalComputedNode, Node, NodeRect, NodeRectPoint,
+        PositionType, PrimaryViewport, UiRect, Val, Viewport, Visibility,
     };
 }
 

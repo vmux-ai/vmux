@@ -249,7 +249,7 @@ fn hidden_panes_clear_motion_and_restore_their_rectangle_immediately() {
         window: None,
     });
     app.update();
-    assert!(NodeRect::from(app.world().get::<StackRect>(stack).unwrap().0).is_empty());
+    assert!(NodeRect::from(app.world().get::<StackRect>(stack).unwrap().0).is_empty);
     assert!(app.world().get::<RectMotion>(stack).is_none());
     app.world_mut().entity_mut(pane).insert(node);
     app.update();
@@ -320,7 +320,7 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
     ));
     app.update();
     let first_node = app.world().get::<StackRect>(stack).unwrap().0;
-    assert_eq!(NodeRect::from(first_node).min(), Vec2::ZERO);
+    assert_eq!(NodeRect::from(first_node).min, Vec2::ZERO);
     assert!(app.world().get::<RectMotion>(stack).is_some());
 
     app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(

@@ -105,7 +105,7 @@ fn FeaturesToolbar(state: FeaturesUiState) -> Element {
                 onselect:move |environment| { let _=send(&FeaturesOpenRequest {environment}); } }
             span { class:"text-xs text-muted-foreground", "{revision}" }
             if state.loaded && !state.can_edit { span { class:"text-xs text-muted-foreground", {translate("features-read-only")} } }
-            PageToolbar { controls:vec![ToolbarControl::button(translate("common-refresh"),move |_| { let _=send(&FeaturesOpenRequest::default()); }).disabled(state.busy)] }
+            PageToolbar { controls:vec![ToolbarControl { disabled: state.busy, ..ToolbarControl::from((translate("common-refresh"),move |_| { let _=send(&FeaturesOpenRequest::default()); })) }] }
         }
     }
 }

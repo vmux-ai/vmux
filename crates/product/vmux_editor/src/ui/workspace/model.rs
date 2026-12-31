@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use vmux_ui::hooks::use_ui_selector;
 
 use crate::EXPLORER_DEFAULT_WIDTH;
 use dioxus::prelude::*;
@@ -54,12 +55,12 @@ pub(super) struct DocumentSignals {
 fn use_document_signals(ui: FileUi) -> DocumentSignals {
     let b = ui.binding;
     let handled_revision = use_signal(|| 0u64);
-    let meta_state = b.use_selector(|s| s.document.meta.clone());
-    let checkout_state = b.use_selector(|s| s.document.checkout.clone());
+    let meta_state = use_ui_selector(b, |s| s.document.meta.clone());
+    let checkout_state = use_ui_selector(b, |s| s.document.checkout.clone());
     let read_only = use_memo(move || checkout_state.read().as_ref().is_some_and(|s| s.read_only));
     let (path, git_path, mode, media, dir_entries, parent_entries, selected, doc_title) =
         use_document_identity(ui, meta_state);
-    let error_state = b.use_selector(|s| s.document.error.clone());
+    let error_state = use_ui_selector(b, |s| s.document.error.clone());
     let error = use_memo(move || {
         error_state
             .read()
@@ -74,10 +75,10 @@ fn use_document_signals(ui: FileUi) -> DocumentSignals {
     let (preview, thumbs, theme_style, file_view_mode, view_mode_revision, edit_notice) =
         use_document_presentation(ui);
     let is_markdown = use_memo(move || document_kind() == FileDocumentKind::Markdown);
-    let config = b.use_selector(|s| s.document.config.clone());
+    let config = use_ui_selector(b, |s| s.document.config.clone());
     let reading_note = use_memo(move || file_view_mode() == FileViewMode::Note && is_markdown());
-    let kanban = b.use_selector(|s| s.document.kanban.clone());
-    let markdown_diff = b.use_selector(|s| s.document.markdown_diff.clone());
+    let kanban = use_ui_selector(b, |s| s.document.kanban.clone());
+    let markdown_diff = use_ui_selector(b, |s| s.document.markdown_diff.clone());
     DocumentSignals {
         handled_revision,
         read_only,
@@ -124,9 +125,9 @@ fn use_document_identity(
     Memo<String>,
 ) {
     let b = ui.binding;
-    let directory_state = b.use_selector(|s| s.document.directory.clone());
-    let media_state = b.use_selector(|s| s.document.media.clone());
-    let note_state = b.use_selector(|s| s.document.note.clone());
+    let directory_state = use_ui_selector(b, |s| s.document.directory.clone());
+    let media_state = use_ui_selector(b, |s| s.document.media.clone());
+    let note_state = use_ui_selector(b, |s| s.document.note.clone());
     let path = use_memo(move || {
         directory_state
             .read()
@@ -212,8 +213,8 @@ fn use_document_format(
     Memo<FileLineEnding>,
     Memo<FileEncoding>,
 ) {
-    let shape_state = ui.binding.use_selector(|state| state.document.shape);
-    let encoding_state = ui.binding.use_selector(|state| state.document.encoding);
+    let shape_state = use_ui_selector(ui.binding, |state| state.document.shape);
+    let encoding_state = use_ui_selector(ui.binding, |state| state.document.encoding);
     let document_kind = use_memo(move || {
         meta_state
             .read()
@@ -266,8 +267,8 @@ fn use_document_presentation(
     Memo<Option<FileEditNotice>>,
 ) {
     let b = ui.binding;
-    let edit_notice = b.use_selector(|s| Some(s.document.edit_notice.clone()));
-    let preview_state = b.use_selector(|s| s.document.preview.clone());
+    let edit_notice = use_ui_selector(b, |s| Some(s.document.edit_notice.clone()));
+    let preview_state = use_ui_selector(b, |s| s.document.preview.clone());
     let preview = use_memo(move || {
         preview_state
             .read()
@@ -287,7 +288,7 @@ fn use_document_presentation(
             })
             .unwrap_or_default()
     });
-    let theme = b.use_selector(|s| s.document.theme.clone());
+    let theme = use_ui_selector(b, |s| s.document.theme.clone());
     let theme_style = use_memo(move || {
         let Some(theme) = theme.read().as_ref().cloned() else {
             return String::new();
@@ -307,7 +308,7 @@ fn use_document_presentation(
         }
         style
     });
-    let view_mode = ui.binding.use_selector(|state| state.document.view_mode);
+    let view_mode = use_ui_selector(ui.binding, |state| state.document.view_mode);
     let file_view_mode = use_memo(move || {
         view_mode
             .read()
@@ -347,8 +348,8 @@ pub(super) struct ViewportSignals {
 
 fn use_viewport_signals(ui: FileUi) -> ViewportSignals {
     let b = ui.binding;
-    let meta_state = b.use_selector(|s| s.document.meta.clone());
-    let viewport_state = b.use_selector(|s| s.viewport.content.clone());
+    let meta_state = use_ui_selector(b, |s| s.document.meta.clone());
+    let viewport_state = use_ui_selector(b, |s| s.viewport.content.clone());
     let total_lines = use_memo(move || {
         viewport_state
             .read()
@@ -443,7 +444,7 @@ pub(super) fn use_workspace_state(ui: FileUi) -> WorkspaceState {
     let lg = use_language_git_signals(ui, doc.git_path);
     let cn = use_cursor_note_signals(ui);
     let b = ui.binding;
-    let explorer_panel = b.use_selector(|s| s.explorer.explorer_panel);
+    let explorer_panel = use_ui_selector(b, |s| s.explorer.explorer_panel);
     let mode = doc.mode;
     let explorer_visible = use_memo(move || {
         let panel = explorer_panel.read();
@@ -470,9 +471,9 @@ pub(super) fn use_workspace_state(ui: FileUi) -> WorkspaceState {
             SidebarView::Explorer
         }
     });
-    let panel_state = b.use_selector(|s| s.panel.panel.clone());
+    let panel_state = use_ui_selector(b, |s| s.panel.panel.clone());
     let panel = use_memo(move || panel_state.read().as_ref().cloned().unwrap_or_default());
-    let outline = b.use_selector(|s| s.explorer.outline.clone());
+    let outline = use_ui_selector(b, |s| s.explorer.outline.clone());
     let outline_rows = use_memo(move || {
         outline
             .read()
@@ -492,8 +493,8 @@ pub(super) fn use_workspace_state(ui: FileUi) -> WorkspaceState {
         sidebar_view,
         explorer: use_explorer_pane(explorer_visible, explorer_width),
         explorer_search_focus_revision: use_signal(|| 0u64),
-        open_editors: b.use_selector(|s| s.explorer.open_editors.clone()),
-        tidy: b.use_selector(|s| Some(s.explorer.tidy)),
+        open_editors: use_ui_selector(b, |s| s.explorer.open_editors.clone()),
+        tidy: use_ui_selector(b, |s| Some(s.explorer.tidy)),
         panel,
         panel_focus_revision: use_signal(|| 0u64),
         ime: use_ime_guard(),

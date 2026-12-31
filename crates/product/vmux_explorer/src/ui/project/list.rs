@@ -13,7 +13,7 @@ use vmux_ui::components::manager::{
     ManagerAddButton, ManagerCollection, ManagerEmpty, ManagerFilterSearch, ManagerGridSize,
     ManagerList, ManagerPage, ManagerSidebarItem, ManagerSkeleton, ManagerView, WorkspaceLayout,
 };
-use vmux_ui::components::page_address::{PageToolbar, ToolbarControl};
+use vmux_ui::components::page_address::{PageToolbar, ToolbarControl, ToolbarViewControls};
 use vmux_ui::components::tooltip::Tooltip;
 use vmux_ui::hooks::{CollectionController, send, use_collection_controller, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -101,28 +101,31 @@ fn ProjectManagerActions(
 ) -> Element {
     let mut toolbar = Vec::new();
     for (index, filter) in presentation.selected_filters.iter().enumerate() {
-        toolbar.push(
-            ToolbarControl::button(filter.label.clone(), move |_| {
+        toolbar.push(ToolbarControl {
+            icon: Some(LineIcon::X),
+            show_label: true,
+            ..ToolbarControl::from((filter.label.clone(), move |_| {
                 let mut filters = controls.filters.write();
                 if index < filters.len() {
                     filters.remove(index);
                 }
-            })
-            .icon(LineIcon::X)
-            .text(),
-        );
+            }))
+        });
     }
     if !entries.is_empty() {
-        toolbar.extend(ToolbarControl::view(
-            (controls.view)(),
-            translate("tools-view-list"),
-            translate("tools-view-grid"),
-            move |view| {
-                controls.view.set(view);
-                let request: ProjectCollectionViewRequest = ViewPreference::from(view).into();
-                let _ = send(&request);
-            },
-        ));
+        toolbar.extend(
+            ToolbarViewControls::from((
+                (controls.view)(),
+                translate("tools-view-list"),
+                translate("tools-view-grid"),
+                move |view| {
+                    controls.view.set(view);
+                    let request: ProjectCollectionViewRequest = ViewPreference::from(view).into();
+                    let _ = send(&request);
+                },
+            ))
+            .0,
+        );
     }
     rsx! {
         ProjectAdd { pending, toolbar: Some(toolbar) }
@@ -206,7 +209,7 @@ fn ProjectItem(entry: ProjectEntry, view: ManagerView) -> Element {
             div { class: "flex min-w-0 flex-1 items-center gap-3",
                 IdentityOrb { seed: <&str>::from(&entry).to_string(), alt: entry.name.clone(), class: "size-6 shrink-0".to_string() }
                 a { href: url.clone(), class: "min-w-0 flex-1 hover:text-primary",
-                    onclick: move |event: MouseEvent| { event.prevent_default(); PageNavigation::click(url.clone(), &event); },
+                    onclick: move |event: MouseEvent| { event.prevent_default(); let () = PageNavigation::from((url.clone(), &event)).into(); },
                     div { class: "truncate text-sm font-medium text-foreground", "{entry.name}" }
                     div { class: "mt-0.5 truncate text-[11px] text-muted-foreground", "{entry.source}" }
                 }
@@ -255,7 +258,7 @@ fn ProjectSessionLink(project: String, status: String, count: u32, label: String
     };
     rsx! {
         a { href: url.clone(), class: "flex items-center gap-1.5 rounded-md py-1 text-xs text-muted-foreground transition-colors hover:text-primary hover:underline",
-            onclick: move |event: MouseEvent| { event.prevent_default(); event.stop_propagation(); PageNavigation::click(url.clone(), &event); },
+            onclick: move |event: MouseEvent| { event.prevent_default(); event.stop_propagation(); let () = PageNavigation::from((url.clone(), &event)).into(); },
             span { class: "tabular-nums text-foreground/80", "{count}" }
             span { "{label}" }
             LineIconView { icon: LineIcon::ChevronDown, class: "size-3 -rotate-90 shrink-0 opacity-60" }
@@ -316,7 +319,7 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                         danger: false,
                         onclick: move |_| {
                             let _ = send(&ProjectActionMenuRequest { url: None });
-                            PageNavigation::replace(resume_url.clone());
+                            let () = PageNavigation::from(resume_url.clone()).into();
                         },
                     }
                     ProjectActionMenuItem {
@@ -402,9 +405,13 @@ fn ProjectAdd(
     rsx! {
         if let Some(mut controls) = toolbar {
             {
-                controls.push(ToolbarControl::button(translate("common-add"), move |_| {
-                    let _ = send(&ProjectFormOpenRequest { project: None });
-                }).icon(LineIcon::Plus).disabled(pending));
+                controls.push(ToolbarControl {
+                    icon: Some(LineIcon::Plus),
+                    disabled: pending,
+                    ..ToolbarControl::from((translate("common-add"), move |_| {
+                        let _ = send(&ProjectFormOpenRequest { project: None });
+                    }))
+                });
                 rsx! { PageToolbar { controls } }
             }
         } else if compact {

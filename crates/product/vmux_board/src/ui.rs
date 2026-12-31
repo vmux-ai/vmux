@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_api::input::KeyContextRequest;
+use vmux_api::input::{KeyContextRequest, KeyStroke};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::error_boundary::PaneErrorBoundary;
 use vmux_ui::components::form_field::{FieldLayout, FormField, FormFooter, FormSection};
@@ -10,11 +10,13 @@ use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::status_bar::{StatusBar, StatusBarItem, StatusDotTone};
 use vmux_ui::components::tab_strip::{TabStrip, TabStripItem};
-use vmux_ui::dom::DomSelection;
-use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
+use vmux_ui::dom::DocumentSelection;
+use vmux_ui::hooks::{
+    ClaimedCommand, KeyClaimed, Unclaimed, send, use_key_claim, use_theme, use_ui_state,
+};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 
 use crate::{
     TaskFormState, TaskItem, TaskPriority, TaskViewMode, TasksFilterCycleRequest,
@@ -107,14 +109,18 @@ pub fn Page() -> Element {
                 div {
                 class: "flex h-full min-h-0 flex-1 flex-col bg-background text-foreground outline-none",
                 tabindex: "0",
-                oncompositionstart: move |_| ime.start(),
-                oncompositionend: move |_| ime.commit(),
+                oncompositionstart: move |_| {
+                    let _ = ImeComposition::from((ime, true));
+                },
+                oncompositionend: move |_| {
+                    let _ = ImeComposition::from((ime, false));
+                },
                 onkeydown: move |event: KeyboardEvent| {
-                    if ime.swallows(&event) {
+                    if ImeKeyHandled::from((ime, &event)).0 {
                         return;
                     }
-                    let claimed = keys.command(&event).is_some();
-                    keys.on_keydown(&event, |stroke| {
+                    let claimed = ClaimedCommand::from((&keys, &event)).0.is_some();
+                    let _ = KeyClaimed::from((&keys, &event, |stroke: KeyStroke| {
                         let navigation = !stroke.mods.alt
                             && !stroke.mods.super_key
                             && !stroke.mods.ctrl
@@ -130,12 +136,12 @@ pub fn Page() -> Element {
                             && !stroke.mods.alt
                             && !stroke.mods.super_key
                             && stroke.code == "KeyC"
-                            && DomSelection::in_document()
+                            && bool::from(DocumentSelection)
                         {
                             return true;
                         }
                         (stroke.mods.super_key || stroke.mods.alt) && !claimed
-                    });
+                    }));
                 },
                 PageBreadcrumbs { state: current.address.clone() }
                 header {

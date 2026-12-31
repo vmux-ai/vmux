@@ -4,6 +4,7 @@ use crate::components::motion::use_presence;
 use crate::components::popup::use_dismissal;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+use crate::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 use crate::transport::{DismissWatch, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
@@ -30,7 +31,7 @@ pub fn Combobox(
     let mut open = use_signal(|| false);
     let mut query = use_signal(String::new);
     let mut active_idx = use_signal(|| 0usize);
-    let ime = crate::ime::use_ime_guard();
+    let ime = use_ime_guard();
     let scope_id = use_hook(|| current_scope_id().0);
     let root_id = format!("vmux-combobox-{scope_id}");
     let listbox_id = format!("vmux-combobox-list-{scope_id}");
@@ -156,15 +157,19 @@ pub fn Combobox(
                             open.set(true);
                         }
                     },
-                    oncompositionstart: move |_| ime.start(),
-                    oncompositionend: move |_| ime.commit(),
+                    oncompositionstart: move |_| {
+                        let _ = ImeComposition::from((ime, true));
+                    },
+                    oncompositionend: move |_| {
+                        let _ = ImeComposition::from((ime, false));
+                    },
                     oninput: move |event: FormEvent| {
                         query.set(event.value());
                         active_idx.set(0);
                         open.set(true);
                     },
                     onkeydown: move |event: KeyboardEvent| {
-                        if disabled || ime.swallows(&event) {
+                        if disabled || ImeKeyHandled::from((ime, &event)).0 {
                             return;
                         }
                         match event.key() {

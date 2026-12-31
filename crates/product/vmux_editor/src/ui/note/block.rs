@@ -9,7 +9,7 @@ use vmux_contract::event::{
 use vmux_git::event::GitLineStatus;
 use vmux_markdown::InlineSource;
 use vmux_ui::diff::DiffTone;
-use vmux_ui::dom::DomSelection;
+use vmux_ui::dom::DocumentSelection;
 use vmux_ui::hooks::send;
 
 use super::inline::{NoteCaret, NoteInlineNodes, RenderedNoteBlock};
@@ -245,7 +245,7 @@ pub(in crate::ui) fn NoteBlockView(
                     });
                     return;
                 }
-                if DomSelection::in_document() {
+                if bool::from(DocumentSelection) {
                     return;
                 }
                 let at = event.client_coordinates();

@@ -111,7 +111,7 @@ fn place_pane_with_url(app: &mut App, parent: Entity, seq: u64, size: Vec2, url:
             Node::default(),
             LastActivatedAt(vmux_ecs::UnixMillis::now().0),
             ChildOf(parent),
-            ComputedNode::from_origin(size),
+            ComputedNode::from(size),
         ))
         .id();
     let stack = app

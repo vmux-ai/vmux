@@ -133,11 +133,10 @@ fn submit_load(
         let job = job.clone();
         if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let result = (|| -> Result<LoadedPage, String> {
-                let mut db = SyncDb(
+                let mut db = SyncDb::try_from(
                     Connection::open(job.data.join("accounts.sqlite"))
                         .map_err(|error| error.to_string())?,
-                );
-                db.ensure_schema()?;
+                )?;
                 let transaction = db.0.transaction().map_err(|error| error.to_string())?;
                 let through = match job.inventory.through {
                     Some(value) => value,

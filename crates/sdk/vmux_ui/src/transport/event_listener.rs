@@ -44,27 +44,25 @@ where
 {
     let bytes = rkyv::to_bytes::<rancor::Error>(payload)
         .map_err(|_| EventListenerError::SerializePayload)?;
-    let binding = HostBinding::current().ok_or(EventListenerError::NoHost)?;
+    let binding = HostBinding::try_from(()).map_err(|()| EventListenerError::NoHost)?;
     (binding.0.send)(T::id(), &bytes)
 }
 
-pub struct DeferredSend<'a, T>(&'a T);
+pub struct DeferredSend<'a, T>(pub &'a T);
 
-impl<'a, T> DeferredSend<'a, T> {
-    pub fn new(payload: &'a T) -> Self {
-        Self(payload)
-    }
+impl<T> TryFrom<DeferredSend<'_, T>> for ()
+where
+    T: UiEvent
+        + for<'allocator> rkyv::Serialize<
+            HighSerializer<AlignedVec, ArenaHandle<'allocator>, rancor::Error>,
+        >,
+{
+    type Error = EventListenerError;
 
-    pub fn send(self) -> Result<(), EventListenerError>
-    where
-        T: UiEvent
-            + for<'allocator> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'allocator>, rancor::Error>,
-            >,
-    {
-        let bytes = rkyv::to_bytes::<rancor::Error>(self.0)
+    fn try_from(send: DeferredSend<'_, T>) -> Result<Self, Self::Error> {
+        let bytes = rkyv::to_bytes::<rancor::Error>(send.0)
             .map_err(|_| EventListenerError::SerializePayload)?;
-        let binding = HostBinding::current().ok_or(EventListenerError::NoHost)?;
+        let binding = HostBinding::try_from(()).map_err(|()| EventListenerError::NoHost)?;
         match &binding.0.send_deferred {
             Some(handler) => handler(T::id(), &bytes),
             None => (binding.0.send)(T::id(), &bytes),

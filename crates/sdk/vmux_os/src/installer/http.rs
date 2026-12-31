@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use url::{Host, Origin, Url};
 use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationState};
-use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
+use vmux_http::client::{Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue};
 use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_path::EnvText;
@@ -169,9 +169,11 @@ impl TryFrom<(&Authorization, ClientRequest, &Url)> for AuthorizedRequest {
         let mut value = HeaderValue::from_str(&encoded)
             .map_err(|_| ArtifactHttpError::InvalidAuthorizationHeader)?;
         value.set_sensitive(true);
-        Ok(Self(
-            request.header(HeaderName::from_static("authorization"), value),
-        ))
+        Ok(Self(ClientRequest::from((
+            request,
+            HeaderName::from_static("authorization"),
+            value,
+        ))))
     }
 }
 
@@ -221,7 +223,7 @@ impl TryFrom<&Get> for ClientRequest {
 
     fn try_from(input: &Get) -> Result<Self, Self::Error> {
         let url = Url::parse(&input.url).map_err(|error| error.to_string())?;
-        let request = Self::get(url.clone());
+        let request = Self::from(url.clone());
         match &input.authorization {
             Some(authorization) => AuthorizedRequest::try_from((authorization, request, &url))
                 .map(|authorized| authorized.0)
@@ -261,11 +263,11 @@ fn submit_get(
                     if cancel.is_canceled() {
                         return Err("HTTP request canceled".into());
                     }
-                    let client = Client::new(ClientConfig::try_from(&job)?)
+                    let client = Client::try_from(ClientConfig::try_from(&job)?)
                         .map_err(|error| error.to_string())?;
-                    let mut response = client
-                        .send(ClientRequest::try_from(&job)?)
-                        .map_err(|error| error.to_string())?;
+                    let mut response =
+                        ClientResponse::try_from((&client, ClientRequest::try_from(&job)?))
+                            .map_err(|error| error.to_string())?;
                     if response.status.is_client_error() || response.status.is_server_error() {
                         return Err(format!("HTTP {} for {}", response.status, response.url));
                     }
@@ -370,16 +372,16 @@ fn submit_loopback_get(
                         return Err("HTTP request canceled".into());
                     }
                     let url = Url::try_from(&job)?;
-                    let client = Client::new(ClientConfig {
+                    let client = Client::try_from(ClientConfig {
                         user_agent: Some("vmux".into()),
                         redirect: RedirectPolicy::None,
                         timeout: Duration::from_secs(3),
                         ..Default::default()
                     })
                     .map_err(|error| error.to_string())?;
-                    let mut response = client
-                        .send(ClientRequest::get(url))
-                        .map_err(|error| error.to_string())?;
+                    let mut response =
+                        ClientResponse::try_from((&client, ClientRequest::from(url)))
+                            .map_err(|error| error.to_string())?;
                     if response.status.is_client_error() || response.status.is_server_error() {
                         return Err(format!("HTTP {} for {}", response.status, response.url));
                     }

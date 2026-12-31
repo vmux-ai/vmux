@@ -12,7 +12,7 @@ use vmux_ui::components::virtual_list::{
 };
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-use vmux_ui::scroll::{ScrollIntoView, ScrollPreload, Target};
+use vmux_ui::scroll::{ScrollIntoView, ScrollPreload, ScrolledIntoView, Target};
 
 use crate::event::{
     DiffNextRequest as DiffNextEvent, DiffRetryRequest, DiffSeekRequest, GitDiffRow,
@@ -224,7 +224,7 @@ pub fn DiffView(
         let offset = VirtualScrollOffset::from((&cache.model.virtual_layout, header_index)).0;
         revealed_file.set(key);
         if request.behavior == ScrollBehavior::Smooth {
-            ScrollIntoView::element_to_smooth("git-diff-viewport", offset);
+            let _ = ScrolledIntoView::from((ScrollIntoView("git-diff-viewport"), offset));
         } else {
             reveal_scroll_target.set(Some(header_index));
         }

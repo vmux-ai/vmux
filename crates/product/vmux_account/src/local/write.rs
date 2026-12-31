@@ -13,7 +13,7 @@ use vmux_job::{
 use super::db::AccountDb;
 use crate::storage::{LocalAccountStorage, PreparedProfileDirectory};
 #[cfg(feature = "profile-sync")]
-use crate::sync_runtime::store::{SyncDb, SyncTx};
+use crate::sync_runtime::store::{PendingEnqueued, PendingRecord, SyncDb, SyncTx};
 use crate::{Commit, WriteFailure, WriteRequest};
 
 pub(super) struct LocalWritePlugin;
@@ -137,15 +137,15 @@ impl TryFrom<(Transaction<'_>, &WriteRequest, EncodedRecords, &CancelToken)> for
         }
         #[cfg(feature = "profile-sync")]
         {
-            let sync_tx = SyncTx(&tx);
             if let Some(outbound) = &request.outbound {
-                sync_tx.enqueue(outbound).map_err(WriteFailure::Storage)?;
+                PendingEnqueued::try_from((SyncTx(&tx), outbound))
+                    .map_err(WriteFailure::Storage)?;
             }
             if let Some((scope, change)) = request.scope.as_ref().zip(request.checkpoint.as_ref()) {
                 if let Some(operation) = change.resolves {
-                    let pending = sync_tx
-                        .entry(&scope.origin, operation)
+                    let pending = PendingRecord::try_from((SyncTx(&tx), &scope.origin, operation))
                         .map_err(WriteFailure::Storage)?
+                        .0
                         .ok_or_else(|| WriteFailure::Storage("Profile conflict changed".into()))?;
                     let conflict_rev = pending.conflict.as_ref().map_or(0, |r| r.revision);
                     if !pending.conflicted

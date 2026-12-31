@@ -20,7 +20,7 @@ pub use rate_limit::{
     RateLimitBucketCount, RateLimitCleared, RateLimitDecision, RateLimitIdleEvicted,
     RateLimitPlugin, RateLimitPolicy, RateLimitPolicyApplied, RateLimiter,
 };
-use scheduler::DeadlineSchedulerIndex;
+use scheduler::{DeadlineSchedulerIndex, ScheduleUpdate};
 #[cfg(not(target_arch = "wasm32"))]
 pub use std::time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
@@ -87,7 +87,7 @@ fn bind_wake(world: DeferredWorld, context: HookContext) {
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        scheduler.set_waker(Some(waker), !is_fake);
+        let _ = ScheduleUpdate::from((&scheduler.0, Some(waker), !is_fake));
     }
 }
 
@@ -99,7 +99,7 @@ fn unbind_wake(world: DeferredWorld, _context: HookContext) {
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
     {
-        scheduler.set_waker(None, !is_fake);
+        let _ = ScheduleUpdate::from((&scheduler.0, None, !is_fake));
     }
 }
 
@@ -110,10 +110,10 @@ fn sync_wake(
 ) {
     let handle = &scheduler.0;
     if let Some(wake) = wake {
-        if wake.is_changed() || scheduler.is_added() || !handle.has_waker() {
-            handle.set_waker(Some(wake.0.clone()), !clock.is_fake());
+        if wake.is_changed() || scheduler.is_added() || !bool::from(handle) {
+            let _ = ScheduleUpdate::from((handle, Some(wake.0.clone()), !clock.is_fake()));
         }
-    } else if handle.has_waker() {
-        handle.set_waker(None, !clock.is_fake());
+    } else if bool::from(handle) {
+        let _ = ScheduleUpdate::from((handle, None, !clock.is_fake()));
     }
 }

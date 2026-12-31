@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 use vmux_api::editor::EditMode;
+use vmux_api::input::KeyStroke;
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::{PressedKey, send};
 
@@ -27,7 +28,7 @@ impl EditorFocus {
 
 impl From<EditorFocus> for FocusClaim {
     fn from(focus: EditorFocus) -> Self {
-        Self::new(focus.input_id)
+        Self::from(focus.input_id)
     }
 }
 
@@ -40,7 +41,7 @@ pub(super) struct EditorInput<'a>(
 
 impl From<EditorInput<'_>> for bool {
     fn from(input: EditorInput<'_>) -> Self {
-        let Some(stroke) = PressedKey::new(&input.1.data()).stroke() else {
+        let Some(stroke) = Option::<KeyStroke>::from(PressedKey(&input.1.data())) else {
             return false;
         };
         if matches!(input.2, EditMode::Insert | EditMode::Replace) && stroke.is_text_input() {

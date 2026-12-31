@@ -200,11 +200,11 @@ impl ResizeScene<'_, '_> {
                 ) else {
                     continue;
                 };
-                if NodeRect::from(previous).is_empty() || NodeRect::from(next).is_empty() {
+                if NodeRect::from(previous).is_empty || NodeRect::from(next).is_empty {
                     continue;
                 }
                 let grip = ResizeGrip::from((split.direction, *previous, *next));
-                if !NodeRect::from(grip.bounds).contains(hit) {
+                if !bool::from(NodeRectPoint(NodeRect::from(grip.bounds), hit)) {
                     continue;
                 }
                 let icon = if pressed {
@@ -378,7 +378,7 @@ impl ResizeDrag<'_, '_> {
                 .get(drag.previous)
                 .ok()
                 .zip(scene.layouts.get(drag.next).ok())
-                .filter(|(p, n)| !NodeRect::from(*p).is_empty() && !NodeRect::from(*n).is_empty())
+                .filter(|(p, n)| !NodeRect::from(*p).is_empty && !NodeRect::from(*n).is_empty)
             else {
                 control.commands.entity(entity).remove::<PaneDrag>();
                 if let Ok(mut capture) = control.captures.get_mut(window)

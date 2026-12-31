@@ -14,7 +14,7 @@ use vmux_job::{
 };
 
 use super::Configured;
-use crate::storage::InstallationIdentityFile;
+use crate::storage::{InstallationIdentityFile, InstallationIdentityWrite};
 
 #[derive(Clone, Component)]
 #[component(immutable)]
@@ -102,8 +102,7 @@ fn submit_read(
             entity,
             Lane::Short,
             move |_| {
-                let result = InstallationIdentityFile(&path)
-                    .read()
+                let result = Option::<Vec<u8>>::try_from(InstallationIdentityFile(&path))
                     .map_err(|error| error.to_string());
                 ReadOutcome(Some(result))
             },
@@ -148,8 +147,7 @@ fn submit_create(
             entity,
             Lane::Short,
             move |_| {
-                let result = InstallationIdentityFile(&path)
-                    .create_if_missing(&identity)
+                let result = bool::try_from(InstallationIdentityWrite(&path, identity.as_str()))
                     .map_err(|error| error.to_string());
                 CreateOutcome(Some(result))
             },

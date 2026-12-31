@@ -37,12 +37,14 @@ impl TryFrom<&str> for &'static Logo {
     }
 }
 
-impl Logo {
-    pub fn of(agent_id: &str) -> Option<&'static Self> {
+pub struct MatchedLogo(pub Option<&'static Logo>);
+
+impl From<&str> for MatchedLogo {
+    fn from(agent_id: &str) -> Self {
         let id = agent_id.to_ascii_lowercase();
         for logo in &CATALOG.logos {
             if logo.id == id || logo.aliases.iter().any(|alias| alias == &id) {
-                return Some(logo);
+                return Self(Some(logo));
             }
         }
         for token in id.split(|character: char| !character.is_ascii_alphanumeric()) {
@@ -55,15 +57,17 @@ impl Logo {
             };
             for logo in &CATALOG.logos {
                 if logo.id == canonical {
-                    return Some(logo);
+                    return Self(Some(logo));
                 }
             }
         }
-        None
+        Self(None)
     }
+}
 
-    pub fn source(&self) -> String {
-        let mut svg = self.svg.clone();
+impl From<&Logo> for String {
+    fn from(logo: &Logo) -> Self {
+        let mut svg = logo.svg.clone();
         if svg.contains("currentColor")
             && let Some(root) = svg.find("<svg")
             && let Some(end) = svg.get(root..).and_then(|rest| rest.find('>'))
@@ -86,7 +90,7 @@ mod tests {
             ("gemini-cli", "#3186FF"),
             ("mistral-vibe", "#FA500F"),
         ] {
-            let source = Logo::of(id).unwrap().source();
+            let source = String::from(MatchedLogo::from(id).0.unwrap());
             let data = source.strip_prefix("data:image/svg+xml;base64,").unwrap();
             let svg = String::from_utf8(STANDARD.decode(data).unwrap()).unwrap();
             assert!(
@@ -149,9 +153,9 @@ mod tests {
         let actual: Vec<_> = CATALOG.logos.iter().map(|logo| logo.id.as_str()).collect();
         assert_eq!(actual, expected);
         for id in ["bob", "nova", "pi-acp"] {
-            let logo = Logo::of(id).unwrap();
+            let logo = MatchedLogo::from(id).0.unwrap();
             assert!(logo.svg.contains("currentColor"));
-            let encoded = logo.source();
+            let encoded = String::from(logo);
             let svg = STANDARD.decode(encoded.split(',').nth(1).unwrap()).unwrap();
             assert!(
                 String::from_utf8(svg)
@@ -159,6 +163,6 @@ mod tests {
                     .contains("prefers-color-scheme:dark")
             );
         }
-        assert!(Logo::of("unknown-provider").is_none());
+        assert!(MatchedLogo::from("unknown-provider").0.is_none());
     }
 }

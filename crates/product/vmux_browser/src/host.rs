@@ -30,11 +30,9 @@ pub(crate) struct CefPointerHitCheck<'a>(pub(crate) &'a CefPointerHitRegions, pu
 
 impl From<CefPointerHitCheck<'_>> for bool {
     fn from(CefPointerHitCheck(regions, cursor): CefPointerHitCheck<'_>) -> Self {
-        if regions
-            .rects
-            .iter()
-            .any(|rect| rect.interactive && NodeRect::from(rect.rect).contains(cursor))
-        {
+        if regions.rects.iter().any(|rect| {
+            rect.interactive && bool::from(NodeRectPoint(NodeRect::from(rect.rect), cursor))
+        }) {
             return true;
         }
         if regions
@@ -58,7 +56,7 @@ pub(crate) struct CefPointerHitRect {
 #[cfg(test)]
 impl CefPointerHitRect {
     pub(crate) fn contains(self, point: Vec2) -> bool {
-        self.interactive && NodeRect::from(self.rect).contains(point)
+        self.interactive && bool::from(NodeRectPoint(NodeRect::from(self.rect), point))
     }
 }
 
@@ -86,7 +84,7 @@ impl
             && open
             && node.display != Display::None
             && !matches!(visibility, Some(Visibility::Hidden))
-            && !NodeRect::from(rect).is_empty();
+            && !NodeRect::from(rect).is_empty;
         Self {
             rect: *rect,
             interactive,

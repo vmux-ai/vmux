@@ -53,9 +53,10 @@ impl Deref for DeadlineScheduler {
 #[derive(Clone, Default)]
 pub struct DeadlineSchedulerHandle(Arc<WakeHandle>);
 
-impl DeadlineSchedulerHandle {
-    pub fn pending_count(&self) -> usize {
-        self.0
+impl From<&DeadlineSchedulerHandle> for usize {
+    fn from(handle: &DeadlineSchedulerHandle) -> Self {
+        handle
+            .0
             .shared
             .0
             .lock()
@@ -63,9 +64,12 @@ impl DeadlineSchedulerHandle {
             .owners
             .len()
     }
+}
 
-    pub fn earliest(&self) -> Option<Instant> {
-        self.0
+impl From<&DeadlineSchedulerHandle> for Option<Instant> {
+    fn from(handle: &DeadlineSchedulerHandle) -> Self {
+        handle
+            .0
             .shared
             .0
             .lock()
@@ -75,9 +79,12 @@ impl DeadlineSchedulerHandle {
             .next()
             .copied()
     }
+}
 
-    pub(crate) fn has_waker(&self) -> bool {
-        self.0
+impl From<&DeadlineSchedulerHandle> for bool {
+    fn from(handle: &DeadlineSchedulerHandle) -> Self {
+        handle
+            .0
             .shared
             .0
             .lock()
@@ -85,9 +92,15 @@ impl DeadlineSchedulerHandle {
             .waker
             .is_some()
     }
+}
 
-    pub(crate) fn set_waker(&self, waker: Option<Waker>, allow_worker: bool) {
-        let (mutex, wake) = &*self.0.shared;
+pub(crate) struct ScheduleUpdate;
+
+impl From<(&DeadlineSchedulerHandle, Option<Waker>, bool)> for ScheduleUpdate {
+    fn from(
+        (handle, waker, allow_worker): (&DeadlineSchedulerHandle, Option<Waker>, bool),
+    ) -> Self {
+        let (mutex, wake) = &*handle.0.shared;
         let mut state = mutex
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -98,21 +111,26 @@ impl DeadlineSchedulerHandle {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if allow_worker && has_work && !state.stopped && state.worker.is_none() {
-            let (pool, task) = WakeWorker(Arc::clone(&self.0.shared)).into();
+            let (pool, task) = WakeWorker(Arc::clone(&handle.0.shared)).into();
             state.pool = Some(pool);
             state.worker = Some(task);
         }
         #[cfg(target_arch = "wasm32")]
         let _ = allow_worker;
+        Self
     }
+}
 
-    pub(crate) fn schedule(&self, key: Key, at: Instant, allow_worker: bool) {
-        let (mutex, wake) = &*self.0.shared;
+impl From<(&DeadlineSchedulerHandle, Key, Instant, bool)> for ScheduleUpdate {
+    fn from(
+        (handle, key, at, allow_worker): (&DeadlineSchedulerHandle, Key, Instant, bool),
+    ) -> Self {
+        let (mutex, wake) = &*handle.0.shared;
         let mut state = mutex
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if state.stopped || state.owners.get(&key) == Some(&at) {
-            return;
+            return Self;
         }
         let earliest = state.deadlines.keys().next().copied();
         if let Some(previous) = state.owners.remove(&key)
@@ -130,16 +148,19 @@ impl DeadlineSchedulerHandle {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if allow_worker && state.waker.is_some() && state.worker.is_none() {
-            let (pool, task) = WakeWorker(Arc::clone(&self.0.shared)).into();
+            let (pool, task) = WakeWorker(Arc::clone(&handle.0.shared)).into();
             state.pool = Some(pool);
             state.worker = Some(task);
         }
         #[cfg(target_arch = "wasm32")]
         let _ = allow_worker;
+        Self
     }
+}
 
-    pub(crate) fn cancel(&self, key: Key) {
-        let (state, wake) = &*self.0.shared;
+impl From<(&DeadlineSchedulerHandle, Key)> for ScheduleUpdate {
+    fn from((handle, key): (&DeadlineSchedulerHandle, Key)) -> Self {
+        let (state, wake) = &*handle.0.shared;
         let mut state = state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -155,6 +176,7 @@ impl DeadlineSchedulerHandle {
         if state.deadlines.keys().next().copied() != earliest {
             wake.notify_one();
         }
+        Self
     }
 }
 

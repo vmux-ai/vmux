@@ -11,7 +11,7 @@ use vmux_ui::components::address::AddressTrail;
 use vmux_ui::components::avatar::Avatar;
 use vmux_ui::components::dropdown::{DropdownAlign, DropdownOption, DropdownPopup};
 use vmux_ui::components::page_address::AddressSurface;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_ui_selector};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -73,9 +73,9 @@ fn HeaderAddressReadout(
     bg_color: Option<String>,
     page_address: Option<PageAddress>,
 ) -> Element {
-    let dismiss_revision = use_context::<LayoutUi>()
-        .binding
-        .use_selector(|state| state.overlay_dismiss_revision)();
+    let dismiss_revision = use_ui_selector(use_context::<LayoutUi>().binding, |state| {
+        state.overlay_dismiss_revision
+    })();
     if let Some(address) = page_address {
         return rsx! {
             div { class: "flex h-8 min-w-0 flex-1 items-center",

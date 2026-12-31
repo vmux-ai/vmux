@@ -99,7 +99,7 @@ fn SessionListItem(
             class: "group relative flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-xs transition-colors hover:bg-foreground/[0.03]",
             onclick: move |event| {
                 if !leaving {
-                    PageNavigation::click(String::from(&open_session), &event);
+                    let () = PageNavigation::from((String::from(&open_session), &event)).into();
                 }
             },
             if let Some(selection) = selection {
@@ -176,7 +176,7 @@ fn SessionBoardItem(
             class: "group relative cursor-pointer rounded-lg border border-border/60 bg-card/55 px-2.5 py-2.5 transition-colors hover:border-foreground/20 hover:bg-card",
             onclick: move |event| {
                 if !leaving {
-                    PageNavigation::click(String::from(&open_session), &event);
+                    let () = PageNavigation::from((String::from(&open_session), &event)).into();
                 }
             },
             div { class: "flex items-start gap-2",

@@ -37,7 +37,7 @@ impl FocusHost {
     fn binding(self: &Rc<Self>) -> HostBinding {
         let listen_host = Rc::clone(self);
         let effect_host = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             listen: Box::new(move |id, listener| {
                 if id == CommandBarUiState::id() {
                     listen_host.listeners.borrow_mut().push(listener);

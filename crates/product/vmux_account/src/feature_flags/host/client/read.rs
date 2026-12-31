@@ -5,7 +5,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_flag::snapshot::Document;
 use vmux_http::Method;
-use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
+use vmux_http::client::{
+    BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy,
+};
 use vmux_job::{JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskRunning, WorkerTaskSpawned};
 
 use crate::feature_flags::administration;
@@ -62,24 +64,27 @@ fn submit_inspect(
                 let result = (|| {
                     let path = format!("/v1/flags/snapshot?environment={}", client.environment);
                     let url = client.url.join(&path).map_err(|error| error.to_string())?;
-                    let http = Client::new(ClientConfig {
+                    let http = Client::try_from(ClientConfig {
                         redirect: RedirectPolicy::None,
                         connect_timeout: Duration::from_secs(3),
                         timeout: Duration::from_secs(8),
                         ..Default::default()
                     })
                     .map_err(|error| error.to_string())?;
-                    let mut request = ClientRequest::new(Method::GET, url);
+                    let mut request = ClientRequest::from((Method::GET, url));
                     if let Some(credential) = &client.bearer {
-                        request = request
-                            .bearer_auth(credential)
+                        request = ClientRequest::try_from((request, credential.as_str()))
                             .map_err(|error| error.to_string())?;
                     }
-                    let response = http.send(request).map_err(|error| error.to_string())?;
-                    let status = response.status();
-                    let bytes = response
-                        .read_bounded(2 * 1024 * 1024, "Feature response")
+                    let response = ClientResponse::try_from((&http, request))
                         .map_err(|error| error.to_string())?;
+                    let status = response.status;
+                    let bytes = Vec::<u8>::try_from(BoundedResponse(
+                        response,
+                        2 * 1024 * 1024,
+                        "Feature response",
+                    ))
+                    .map_err(|error| error.to_string())?;
                     if !status.is_success() {
                         let detail = match serde_json::from_slice::<administration::Refusal>(&bytes)
                         {
@@ -210,24 +215,27 @@ fn submit_audit(
                         path.push_str(&format!("&before={before}"));
                     }
                     let url = client.url.join(&path).map_err(|error| error.to_string())?;
-                    let http = Client::new(ClientConfig {
+                    let http = Client::try_from(ClientConfig {
                         redirect: RedirectPolicy::None,
                         connect_timeout: Duration::from_secs(3),
                         timeout: Duration::from_secs(8),
                         ..Default::default()
                     })
                     .map_err(|error| error.to_string())?;
-                    let mut req = ClientRequest::new(Method::GET, url);
+                    let mut req = ClientRequest::from((Method::GET, url));
                     if let Some(credential) = &client.bearer {
-                        req = req
-                            .bearer_auth(credential)
+                        req = ClientRequest::try_from((req, credential.as_str()))
                             .map_err(|error| error.to_string())?;
                     }
-                    let response = http.send(req).map_err(|error| error.to_string())?;
-                    let status = response.status();
-                    let bytes = response
-                        .read_bounded(2 * 1024 * 1024, "Feature response")
+                    let response = ClientResponse::try_from((&http, req))
                         .map_err(|error| error.to_string())?;
+                    let status = response.status;
+                    let bytes = Vec::<u8>::try_from(BoundedResponse(
+                        response,
+                        2 * 1024 * 1024,
+                        "Feature response",
+                    ))
+                    .map_err(|error| error.to_string())?;
                     if !status.is_success() {
                         let detail = match serde_json::from_slice::<administration::Refusal>(&bytes)
                         {

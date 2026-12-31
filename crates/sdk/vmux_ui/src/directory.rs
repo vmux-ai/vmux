@@ -88,7 +88,7 @@ pub fn DirectoryNavigator(
             tabindex: "-1",
             autofocus: true,
             class: "grid min-h-0 flex-1 grid-cols-1 gap-3 px-2.5 py-2.5 font-sans outline-none sm:grid-cols-[minmax(10rem,16rem)_minmax(0,1fr)] sm:gap-4 sm:px-3 sm:py-3 md:grid-cols-[minmax(8rem,13rem)_minmax(10rem,16rem)_minmax(0,1fr)] lg:grid-cols-[minmax(8rem,14rem)_minmax(10rem,18rem)_minmax(12rem,1fr)]",
-            onmousedown: move |_| FocusClaim::new(DirectoryKeys::ELEMENT_ID).request(),
+            onmousedown: move |_| <()>::from(FocusClaim::from(DirectoryKeys::ELEMENT_ID)),
             onclick: move |event: Event<MouseData>| {
                 take_open(event.client_coordinates());
             },

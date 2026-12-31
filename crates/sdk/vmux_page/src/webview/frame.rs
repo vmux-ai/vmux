@@ -59,10 +59,10 @@ impl From<(PageFrame, (u64, u64, u64, u64), bool)> for InitialFrame {
     }
 }
 
-impl InitialFrame {
-    pub(crate) fn script(&self) -> String {
-        let frame = serde_json::to_string(self).expect("initial page frame is serializable");
-        format!("globalThis.__vmuxInitialFrame={frame};")
+impl From<&InitialFrame> for String {
+    fn from(frame: &InitialFrame) -> Self {
+        let encoded = serde_json::to_string(frame).unwrap_or_else(|_| "{}".to_string());
+        format!("globalThis.__vmuxInitialFrame={encoded};")
     }
 }
 

@@ -108,13 +108,12 @@ impl From<(Viewport, f64)> for ViewportAnnounced {
         {
             return Self(false);
         }
-        let result = DeferredSend::new(&TermResizeEvent {
+        let result = <()>::try_from(DeferredSend(&TermResizeEvent {
             char_width: cw as f32,
             char_height: ch as f32,
             viewport_width: (viewport.client.0 - 2.0 * padding) as f32,
             viewport_height: (viewport.client.1 - 2.0 * padding) as f32,
-        })
-        .send();
+        }));
         #[cfg(feature = "host")]
         if let Err(error) = &result {
             bevy_log::warn!(%error, "terminal viewport report failed");
@@ -158,7 +157,7 @@ impl From<ContainerLocator> for ContainerLocation {
                         return;
                     }
                 }
-                Platform::sleep(32).await;
+                Platform::Sleep(32).await;
             }
         });
         Self
@@ -530,7 +529,7 @@ mod tests {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let send_host = Rc::clone(self);
             let rev_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == TermResizeEvent::id() {
                         let event =

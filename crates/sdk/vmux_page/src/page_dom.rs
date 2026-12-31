@@ -25,15 +25,15 @@ pub struct PageDom {
     component: PageComponent,
     contexts: crate::instance::Contexts,
     mutations: MutationState,
-    unflushed: bool,
+    pub unflushed: bool,
     rebuilt: bool,
     snapshots: UiStateSnapshots,
     host: Option<HostBinding>,
     pub(crate) waker: Waker,
 }
 
-impl PageDom {
-    pub fn mount(app: PageComponent, instance: Instance) -> Self {
+impl From<(PageComponent, Instance)> for PageDom {
+    fn from((app, instance): (PageComponent, Instance)) -> Self {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::default())));
         let snapshots = UiStateSnapshots::default();
@@ -56,78 +56,81 @@ impl PageDom {
             waker: Waker::noop().clone(),
         }
     }
+}
 
-    pub fn mount_with_host(app: PageComponent, instance: Instance, host: HostBinding) -> Self {
-        let mut page = Self::mount(app, instance);
+impl From<(PageComponent, Instance, HostBinding)> for PageDom {
+    fn from((app, instance, host): (PageComponent, Instance, HostBinding)) -> Self {
+        let mut page = Self::from((app, instance));
         page.dom.provide_root_context(host.clone());
         page.host = Some(host);
         page
     }
+}
 
-    pub fn rebuild(&mut self) -> Vec<u8> {
-        if self.rebuilt {
-            let readers = mem::take(&mut self.snapshots.0.borrow_mut().readers);
+impl From<&mut PageDom> for Vec<u8> {
+    fn from(page: &mut PageDom) -> Self {
+        if page.rebuilt {
+            let readers = mem::take(&mut page.snapshots.0.borrow_mut().readers);
             let mut values = HashMap::new();
             for (id, read) in readers {
                 if let Some(value) = read() {
                     values.insert(id, value);
                 }
             }
-            self.snapshots.0.borrow_mut().values = values;
-            let (c, s, h) = (self.component, self.snapshots.clone(), self.host.clone());
-            self.dom = VirtualDom::from(PageMountConfig::from((c, Renderer::Html, s, h)));
-            for provide in self.contexts.0.borrow().iter() {
-                provide(&self.dom);
+            page.snapshots.0.borrow_mut().values = values;
+            let (c, s, h) = (page.component, page.snapshots.clone(), page.host.clone());
+            page.dom = VirtualDom::from(PageMountConfig::from((c, Renderer::Html, s, h)));
+            for provide in page.contexts.0.borrow().iter() {
+                provide(&page.dom);
             }
         }
-        self.rebuilt = true;
-        self.mutations = MutationState::default();
-        self.dom.rebuild(&mut self.mutations);
-        self.snapshots.0.borrow_mut().values.clear();
-        self.unflushed = true;
-        let mutations = self.mutations.export_memory();
-        let mut ctx = Context::from_waker(&self.waker);
-        let _ = pin!(self.dom.wait_for_work()).poll(&mut ctx);
+        page.rebuilt = true;
+        page.mutations = MutationState::default();
+        page.dom.rebuild(&mut page.mutations);
+        page.snapshots.0.borrow_mut().values.clear();
+        page.unflushed = true;
+        let mutations = page.mutations.export_memory();
+        let mut ctx = Context::from_waker(&page.waker);
+        let _ = pin!(page.dom.wait_for_work()).poll(&mut ctx);
         mutations
     }
+}
 
-    pub fn render(&mut self) -> Option<Vec<u8>> {
-        if self.unflushed {
+impl From<&mut PageDom> for Option<Vec<u8>> {
+    fn from(page: &mut PageDom) -> Self {
+        if page.unflushed {
             return None;
         }
-        let mut ctx = Context::from_waker(&self.waker);
+        let mut ctx = Context::from_waker(&page.waker);
         if !matches!(
-            pin!(self.dom.wait_for_work()).poll(&mut ctx),
+            pin!(page.dom.wait_for_work()).poll(&mut ctx),
             Poll::Ready(())
         ) {
             return None;
         }
-        self.dom.render_immediate(&mut self.mutations);
-        self.unflushed = true;
-        let mutations = self.mutations.export_memory();
-        let mut ctx = Context::from_waker(&self.waker);
-        let _ = pin!(self.dom.wait_for_work()).poll(&mut ctx);
+        page.dom.render_immediate(&mut page.mutations);
+        page.unflushed = true;
+        let mutations = page.mutations.export_memory();
+        let mut ctx = Context::from_waker(&page.waker);
+        let _ = pin!(page.dom.wait_for_work()).poll(&mut ctx);
         Some(mutations)
     }
+}
 
-    pub fn update_instance(&mut self, instance: Instance) {
-        self.contexts = crate::instance::Contexts::from((instance, &self.dom));
-        self.dom.mark_all_dirty();
+pub struct PageDomRebound;
+
+impl From<(&mut PageDom, Instance)> for PageDomRebound {
+    fn from((page, instance): (&mut PageDom, Instance)) -> Self {
+        page.contexts = crate::instance::Contexts::from((instance, &page.dom));
+        page.dom.mark_all_dirty();
+        Self
     }
+}
 
-    pub fn flushed(&mut self) {
-        self.unflushed = false;
-    }
-
-    pub fn awaiting_flush(&self) -> bool {
-        self.unflushed
-    }
-
-    pub fn handle(
-        &mut self,
-        event: HtmlEvent,
-        backing: impl RenderedElementBacking + Clone + 'static,
-    ) -> EventOutcome {
+impl<B: RenderedElementBacking + Clone + 'static> From<(&mut PageDom, HtmlEvent, B)>
+    for EventOutcome
+{
+    fn from((page, event, backing): (&mut PageDom, HtmlEvent, B)) -> Self {
         let data: Rc<dyn Any> = match event.data {
             EventData::Mounted => Rc::new(PlatformEventData::new(Box::new(MountedBacking::from(
                 backing,
@@ -135,10 +138,10 @@ impl PageDom {
             data => data.into_any(),
         };
         let dom_event = Event::new(data, event.bubbles);
-        self.dom
+        page.dom
             .runtime()
             .handle_event(&event.name, dom_event.clone(), event.element);
-        EventOutcome::from((!dom_event.default_action_enabled(), !dom_event.propagates()))
+        Self::from((!dom_event.default_action_enabled(), !dom_event.propagates()))
     }
 }
 

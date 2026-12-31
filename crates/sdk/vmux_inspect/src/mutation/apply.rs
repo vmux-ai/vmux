@@ -136,7 +136,7 @@ impl Command for ResolveComponentCommand {
                 continue;
             };
             let full_name = info.name().to_string();
-            let short = TypeName(&full_name).short();
+            let short = String::from(TypeName(&full_name));
             if full_name == self.requested || short == self.requested {
                 let type_id = info
                     .type_id()

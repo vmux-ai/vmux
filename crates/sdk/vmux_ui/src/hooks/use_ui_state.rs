@@ -26,16 +26,15 @@ pub struct UiStateBinding<T> {
     pub error: Signal<Option<String>>,
 }
 
-impl<T> UiStateBinding<T>
+pub fn use_ui_selector<T, S>(
+    binding: UiStateBinding<T>,
+    select: impl Fn(&T) -> S + 'static,
+) -> Memo<S>
 where
     T: 'static,
+    S: Clone + PartialEq + 'static,
 {
-    pub fn use_selector<S>(self, select: impl Fn(&T) -> S + 'static) -> Memo<S>
-    where
-        S: Clone + PartialEq + 'static,
-    {
-        use_memo(move || select(&self.state.read()))
-    }
+    use_memo(move || select(&binding.state.read()))
 }
 
 impl<T> Clone for UiStateBinding<T> {
@@ -122,7 +121,7 @@ where
         let scope = current_scope_id();
         let typed_listener = listener.clone();
         let typed_runtime = runtime.clone();
-        let listen_result = match HostBinding::current() {
+        let listen_result = match HostBinding::try_from(()).ok() {
             Some(binding) => {
                 let host = binding.0.as_ref();
                 let typed = if let Some(handler) = &host.listen_typed {
@@ -200,7 +199,7 @@ mod tests {
     impl PreviewHost {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 listen: Box::new(move |id, listener| {
                     if id == SharedState::id() {
                         host.listeners.borrow_mut().push(listener);
@@ -272,7 +271,7 @@ mod tests {
     #[component]
     fn Child() -> Element {
         let binding = use_ui_state::<SharedState>();
-        let value = binding.use_selector(|state| state.value);
+        let value = use_ui_selector(binding, |state| state.value);
         rsx! { span { "value={value}" } }
     }
 

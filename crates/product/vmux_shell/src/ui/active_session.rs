@@ -12,7 +12,7 @@ use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::dropdown::{DropdownPlacement, DropdownPopup};
 use vmux_ui::components::project_picker::ProjectSelectPopup;
 use vmux_ui::components::sheet::SheetSelectorRow;
-use vmux_ui::hooks::{OptimisticMap, Pending, send, use_optimistic_map};
+use vmux_ui::hooks::{OptimisticMap, Pending, send, use_optimistic_map, use_ui_selector};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -35,9 +35,9 @@ pub(crate) fn ActiveSessionPanel(session: ActiveSession) -> Element {
         pane_id,
         ..
     } = session;
-    let projects = use_context::<LayoutUi>()
-        .binding
-        .use_selector(|state| state.projects.clone())();
+    let projects = use_ui_selector(use_context::<LayoutUi>().binding, |state| {
+        state.projects.clone()
+    })();
     let project =
         project.unwrap_or_else(|| ActiveWorkspaceProject::from((projects, boundary.as_ref())));
     let title = if let Some(task) = task.as_ref().filter(|task| !task.name.trim().is_empty()) {

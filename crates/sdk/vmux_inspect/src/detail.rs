@@ -220,7 +220,7 @@ impl Command for EntityDetailRead {
                 continue;
             };
             let full_name = info.name().to_string();
-            let short = TypeName(&full_name).short();
+            let short = String::from(TypeName(&full_name));
             let storage = match info.storage_type() {
                 StorageType::Table => "Table",
                 StorageType::SparseSet => "SparseSet",
@@ -291,7 +291,7 @@ impl Command for ResourceDetailRead {
                 continue;
             };
             let full_name = info.name().to_string();
-            let short = TypeName(&full_name).short();
+            let short = String::from(TypeName(&full_name));
             if full_name != resource_name && short != resource_name {
                 continue;
             }
@@ -409,11 +409,11 @@ impl Command for RelationshipsRead {
 #[derive(Clone, Copy)]
 pub struct TypeName<'a>(pub &'a str);
 
-impl TypeName<'_> {
-    pub fn short(self) -> String {
-        let mut output = String::with_capacity(self.0.len());
-        let mut token = String::new();
-        for ch in self.0.chars() {
+impl From<TypeName<'_>> for String {
+    fn from(name: TypeName<'_>) -> Self {
+        let mut output = Self::with_capacity(name.0.len());
+        let mut token = Self::new();
+        for ch in name.0.chars() {
             if ch.is_alphanumeric() || ch == '_' || ch == ':' {
                 token.push(ch);
             } else {

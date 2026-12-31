@@ -156,12 +156,14 @@ fn select(
                     if delta <= 0.0 {
                         continue;
                     }
+                    let current_rect = NodeRect::from(current_layout);
+                    let candidate_rect = NodeRect::from(candidate_layout);
                     let overlaps = if direction.x.abs() > 0.5 {
-                        NodeRect::from(current_layout)
-                            .overlaps_rows(NodeRect::from(candidate_layout))
+                        current_rect.min.y.max(candidate_rect.min.y)
+                            < current_rect.max.y.min(candidate_rect.max.y)
                     } else {
-                        NodeRect::from(current_layout)
-                            .overlaps_columns(NodeRect::from(candidate_layout))
+                        current_rect.min.x.max(candidate_rect.min.x)
+                            < current_rect.max.x.min(candidate_rect.max.x)
                     };
                     if overlaps {
                         let gap = (delta
@@ -338,7 +340,7 @@ fn from_pointer(
         }
         if let Ok((Some(layout), _, true, false)) = panes.get(pane) {
             let rect = NodeRect::from(layout);
-            if !rect.is_empty() && rect.contains(position) {
+            if !rect.is_empty && bool::from(NodeRectPoint(rect, position)) {
                 target = Some(pane);
                 break;
             }
@@ -372,7 +374,7 @@ fn warp_cursor_to_active(
     mut commands: Commands,
 ) {
     for (target, layout) in &pane_layout {
-        if NodeRect::from(layout).is_empty() {
+        if NodeRect::from(layout).is_empty {
             continue;
         }
         let Some(window_entity) = hierarchy.get(target) else {

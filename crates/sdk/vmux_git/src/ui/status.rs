@@ -39,7 +39,7 @@ pub(super) fn RepositoryHeader(
     });
     let mut toolbar = Vec::new();
     if focused_panel == Panel::Branches && viewed_total > 0 {
-        toolbar.push(ToolbarControl::badge(format!(
+        toolbar.push(ToolbarControl::from(format!(
             "{viewed_count} / {viewed_total} {}",
             translate("git-viewed")
         )));
@@ -48,8 +48,10 @@ pub(super) fn RepositoryHeader(
     if focused_panel == Panel::Branches
         && let Some(checkout) = branch_checkout
     {
-        toolbar.push(
-            ToolbarControl::button(translate("git-checkout"), move |_| {
+        toolbar.push(ToolbarControl {
+            icon: Some(LineIcon::GitBranch),
+            primary: true,
+            ..ToolbarControl::from((translate("git-checkout"), move |_| {
                 if checkout.start_point.is_empty() {
                     let _ = send(&ProjectActivateRequest {
                         path: toolbar_root.clone(),
@@ -64,21 +66,19 @@ pub(super) fn RepositoryHeader(
                         start_point: checkout.start_point.clone(),
                     });
                 }
-            })
-            .icon(LineIcon::GitBranch)
-            .primary(),
-        );
+            }))
+        });
     } else {
-        toolbar.push(
-            ToolbarControl::button(translate("git-push-label"), move |_| {
+        toolbar.push(ToolbarControl {
+            icon: Some(LineIcon::Upload),
+            primary: true,
+            disabled: !can_push,
+            ..ToolbarControl::from((translate("git-push-label"), move |_| {
                 let _ = send(&PushRequest {
                     path: toolbar_root.clone(),
                 });
-            })
-            .icon(LineIcon::Upload)
-            .primary()
-            .disabled(!can_push),
-        );
+            }))
+        });
     }
     let picker_root = repository.repo_root.clone();
     let first_commit = repository

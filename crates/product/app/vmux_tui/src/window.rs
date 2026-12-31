@@ -7,7 +7,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::prelude::*;
 use bevy_window::{PrimaryWindow, WindowCloseRequested, WindowPosition, WindowResolution};
-use vmux_api::protocol::AgentCommandResult;
 use vmux_contract::TuiWindow;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,

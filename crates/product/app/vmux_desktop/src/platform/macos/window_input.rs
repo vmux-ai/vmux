@@ -9,7 +9,7 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventType, NSWindowStyleMask};
 use objc2_foundation::{NSString, NSUserDefaults};
-use vmux_flex::{ComputedNode, NodeRect};
+use vmux_flex::{ComputedNode, NodeRect, NodeRectPoint};
 
 use super::window_interaction::WindowFrame;
 pub(super) use plugin::{WindowInput, WindowInputKind, WindowInputPlugin};
@@ -245,7 +245,8 @@ impl From<(&WindowInputInbox, Entity, &NSEvent, Option<Vec2>)> for SuppressedInp
                 });
                 let pane = position.is_some_and(|position| {
                     mailbox.pane_grips.iter().any(|(owner, grip)| {
-                        *owner == window && NodeRect::from(grip).contains(position)
+                        *owner == window
+                            && bool::from(NodeRectPoint(NodeRect::from(grip), position))
                     })
                 });
                 if drag || edge || pane {

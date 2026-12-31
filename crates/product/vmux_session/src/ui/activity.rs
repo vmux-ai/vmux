@@ -69,7 +69,7 @@ pub(super) fn ToolActivityIcon(
     if kind == ChatToolKind::Search {
         return rsx! { ActivityIconView { kind: ActivityIcon::Search } };
     }
-    if matches!(FilePath(&name).icon(false), FileIcon::Logo(_)) {
+    if matches!(FileIcon::from((FilePath(&name), false)), FileIcon::Logo(_)) {
         return rsx! { FileActivityIcon { path: name, write: false } };
     }
     rsx! { ActivityIconView { kind: ActivityIcon::from(activity) } }

@@ -294,7 +294,7 @@ impl From<SurfaceBridge> for HostBinding {
                 host.ipc_epoch.get(),
             )
         };
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| send_direct(&send_host, id, bytes)),
             send_deferred: Some(Box::new(move |id, bytes| {
                 if !deferred_host.blocked.get() || id == vmux_api::PageReady::id() {

@@ -11,7 +11,10 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use url::{ParseError, Url};
-use vmux_http::client::{Client, ClientConfig, ClientRequest, HttpClientError, RedirectPolicy};
+use vmux_http::client::{
+    BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse, HttpClientError,
+    RedirectPolicy,
+};
 
 use crate::installer::package_path::{PackagePathError, Sha256Digest};
 
@@ -117,13 +120,14 @@ impl TryFrom<ManifestChecksumRequest<'_>> for Sha256Digest {
     type Error = DownloadError;
 
     fn try_from(request: ManifestChecksumRequest<'_>) -> Result<Self, Self::Error> {
-        let req = ClientRequest::get(CheckedDownloadUrl::try_from(request.url)?.0);
-        let response = DownloadHttpClient::try_from(())?.0.send(req)?;
-        if !response.status().is_success() {
-            return Err(DownloadError::HttpStatus(response.status().as_u16()));
+        let req = ClientRequest::from(CheckedDownloadUrl::try_from(request.url)?.0);
+        let client = DownloadHttpClient::try_from(())?.0;
+        let response = ClientResponse::try_from((&client, req))?;
+        if !response.status.is_success() {
+            return Err(DownloadError::HttpStatus(response.status.as_u16()));
         }
         let limit = usize::try_from(request.max_bytes).unwrap_or(usize::MAX);
-        let bytes = response.read_bounded(limit, "checksum manifest")?;
+        let bytes = Vec::<u8>::try_from(BoundedResponse(response, limit, "checksum manifest"))?;
         for line in str::from_utf8(&bytes)?.lines() {
             let mut fields = line.split_whitespace();
             if let (Some(digest), Some(name)) = (fields.next(), fields.next())
@@ -216,11 +220,10 @@ where
             return Err(DownloadError::Canceled);
         }
         let url = CheckedDownloadUrl::try_from(request.url)?.0;
-        let mut response = DownloadHttpClient::try_from(())?
-            .0
-            .send(ClientRequest::get(url))?;
-        if !response.status().is_success() {
-            return Err(DownloadError::HttpStatus(response.status().as_u16()));
+        let client = DownloadHttpClient::try_from(())?.0;
+        let mut response = ClientResponse::try_from((&client, ClientRequest::from(url)))?;
+        if !response.status.is_success() {
+            return Err(DownloadError::HttpStatus(response.status.as_u16()));
         }
         let total = response.content_length;
         if total.is_some_and(|total| total > request.max_bytes) {
@@ -308,7 +311,7 @@ impl TryFrom<()> for DownloadHttpClient {
             })),
             ..Default::default()
         };
-        Ok(Self(Client::new(cfg)?))
+        Ok(Self(Client::try_from(cfg)?))
     }
 }
 
@@ -441,12 +444,9 @@ mod tests {
     #[test]
     fn bounded_responses_reject_declared_overflow() {
         let url = Url::parse(&serve_once(b"oversized")).unwrap();
-        let declared = DownloadHttpClient::try_from(())
-            .unwrap()
-            .0
-            .send(ClientRequest::get(url))
-            .unwrap();
-        assert!(declared.read_bounded(3, "response").is_err());
+        let client = DownloadHttpClient::try_from(()).unwrap().0;
+        let declared = ClientResponse::try_from((&client, ClientRequest::from(url))).unwrap();
+        assert!(Vec::<u8>::try_from(BoundedResponse(declared, 3, "response")).is_err());
     }
 
     #[test]

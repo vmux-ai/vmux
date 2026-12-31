@@ -3,11 +3,13 @@
 use dioxus::prelude::*;
 use vmux_api::address::PageAddressUiState;
 use vmux_api::annotation::AnnotationUiState;
-use vmux_api::input::KeyContextRequest;
+use vmux_api::input::{KeyContextRequest, KeyStroke};
 use vmux_api::page_location::PageLocationUiState;
 use vmux_ui::components::error_boundary::PaneErrorBoundary;
-use vmux_ui::dom::DomSelection;
-use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
+use vmux_ui::dom::DocumentSelection;
+use vmux_ui::hooks::{
+    ClaimedCommand, KeyClaimed, Unclaimed, send, use_key_claim, use_theme, use_ui_state,
+};
 use vmux_ui::i18n::translate;
 
 use super::branches::BranchPromptDialog;
@@ -59,8 +61,8 @@ pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
             tabindex: "-1",
             autofocus: true,
             onkeydown: move |event: KeyboardEvent| {
-                let claimed = keys.command(&event).is_some();
-                keys.on_keydown(&event, |stroke| {
+                let claimed = ClaimedCommand::from((&keys, &event)).0.is_some();
+                let _ = KeyClaimed::from((&keys, &event, |stroke: KeyStroke| {
                     if branch_prompt_visible() {
                         return true;
                     }
@@ -82,12 +84,12 @@ pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
                         && !stroke.mods.alt
                         && !stroke.mods.super_key
                         && stroke.code == "KeyC"
-                        && DomSelection::in_document()
+                        && bool::from(DocumentSelection)
                     {
                         return true;
                     }
                     (stroke.mods.super_key || stroke.mods.alt) && !claimed
-                });
+                }));
             },
             PaneErrorBoundary {
                 title: translate("git-title"),

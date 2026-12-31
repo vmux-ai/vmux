@@ -278,7 +278,7 @@ fn mount(
         }
         let resolved_bounds = page
             .computed
-            .filter(|node| !vmux_flex::NodeRect::from(*node).is_empty())
+            .filter(|node| !vmux_flex::NodeRect::from(*node).is_empty)
             .map(PageBounds::from)
             .or_else(|| {
                 target_window

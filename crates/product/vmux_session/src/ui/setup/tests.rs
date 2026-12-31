@@ -69,7 +69,7 @@ struct Host(RefCell<Vec<String>>);
 impl Host {
     fn binding(self: &Rc<Self>) -> HostBinding {
         let host = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| {
                 if id == ChatAuthenticate::id() {
                     let request =

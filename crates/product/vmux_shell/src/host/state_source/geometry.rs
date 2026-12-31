@@ -80,15 +80,15 @@ impl TryFrom<(&ComputedNode, f32)> for LayoutFixedOffsets {
     type Error = ();
 
     fn try_from((rect, window_width_px): (&ComputedNode, f32)) -> Result<Self, Self::Error> {
-        if NodeRect::from(rect).is_empty() || window_width_px <= 0.0 {
+        if NodeRect::from(rect).is_empty || window_width_px <= 0.0 {
             return Err(());
         }
         let logical = NodeRect::from(LogicalComputedNode::from(rect).0);
         let window_width = window_width_px * rect.inverse_scale_factor.max(1.0e-6);
         Ok(Self {
-            left: logical.min().x,
-            top: logical.min().y,
-            right: window_width - logical.max().x,
+            left: logical.min.x,
+            top: logical.min.y,
+            right: window_width - logical.max.x,
             height: logical.size.y,
         })
     }

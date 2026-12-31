@@ -59,7 +59,8 @@ pub fn use_dismissal(open: bool, on_dismiss: EventHandler<()>) {
         }
         task.set(Some(spawn(async move {
             loop {
-                let answer = HostBinding::current()
+                let answer = HostBinding::try_from(())
+                    .ok()
                     .and_then(|binding| {
                         binding
                             .0

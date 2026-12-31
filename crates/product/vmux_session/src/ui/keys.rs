@@ -1,12 +1,11 @@
 use super::format::PromptHistoryDirection;
 use super::state::Chat;
 use dioxus::prelude::*;
-use vmux_api::input::KeyContextRequest;
+use vmux_api::input::{KeyContextRequest, KeyStroke};
 use vmux_ui::components::composer::PROMPT_INPUT_ID;
 use vmux_ui::components::composer_bar::ComposerMenuKind;
-use vmux_ui::dom::DomSelection;
-use vmux_ui::hooks::Unclaimed;
-use vmux_ui::hooks::{KeyClaim, send, use_key_claim};
+use vmux_ui::dom::{DocumentSelection, DomSelection};
+use vmux_ui::hooks::{KeyClaim, KeyClaimed, Unclaimed, send, use_key_claim};
 
 #[derive(Clone, Copy)]
 pub struct ChatKeys {
@@ -42,13 +41,13 @@ pub fn use_chat_keys(chat: Chat) -> ChatKeys {
             return;
         }
         if claim.resolves {
-            claim.on_keydown(&event, |stroke| {
+            let _ = KeyClaimed::from((&claim, &event, |stroke: KeyStroke| {
                 let copies = stroke.mods.ctrl
                     && !stroke.mods.alt
                     && !stroke.mods.super_key
                     && stroke.code == "KeyC";
                 if copies {
-                    return DomSelection::in_document();
+                    return bool::from(DocumentSelection);
                 }
                 let moves_caret = !(stroke.mods.super_key || stroke.mods.alt)
                     && match stroke.code.as_str() {
@@ -70,7 +69,7 @@ pub fn use_chat_keys(chat: Chat) -> ChatKeys {
                 ))
                 .ok()
                 .is_none()
-            });
+            }));
         }
     });
     use_drop(move || {

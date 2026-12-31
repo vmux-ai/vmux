@@ -16,9 +16,10 @@ use vmux_browser::{
 };
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_ecs::time::Clock;
-use vmux_flex::NodeRect;
+use vmux_flex::{NodeRect, NodeRectPoint};
 use vmux_input::{
-    NativeWheelInput, PointerButtons, PointerInbox, PointerInput, WheelInbox, WheelPhase,
+    NativeWheelInput, PointerButtons, PointerInbox, PointerInput, PointerMailboxUpdate,
+    PointerPosition, PointerWindow, WheelInbox, WheelPhase, WheelQueued,
 };
 use vmux_shell::pane::RESIZE_GRIP_MINIMUM_WIDTH;
 
@@ -145,12 +146,11 @@ impl
                 margin: RESIZE_GRIP_MINIMUM_WIDTH * scale * 0.5,
             })
         });
-        let over_grip =
-            position.is_some_and(|position| {
-                windows.borrow().pane_grips.iter().any(|(owner, grip)| {
-                    *owner == source && NodeRect::from(grip).contains(position)
-                })
-            });
+        let over_grip = position.is_some_and(|position| {
+            windows.borrow().pane_grips.iter().any(|(owner, grip)| {
+                *owner == source && bool::from(NodeRectPoint(NodeRect::from(grip), position))
+            })
+        });
         let sampled = position.is_some_and(|position| {
             bool::from(WindowedPagePointQuery(
                 &wake.windowed_frames.0,
@@ -199,9 +199,9 @@ struct PointerOrigin(Option<(Entity, bool)>);
 impl From<(&PointerMonitor, &NSEvent)> for PointerOrigin {
     fn from((monitor, event): (&PointerMonitor, &NSEvent)) -> Self {
         let native_window = MainThreadMarker::new().and_then(|mtm| event.window(mtm));
-        let direct = native_window
-            .as_ref()
-            .and_then(|window| monitor.0.0.source((&**window as *const NSWindow) as isize));
+        let direct = native_window.as_ref().and_then(|window| {
+            PointerWindow::from((&monitor.0.0, (&**window as *const NSWindow) as isize)).0
+        });
         let mut source = direct;
         let mut parent = native_window;
         for _ in 0..8 {
@@ -212,9 +212,9 @@ impl From<(&PointerMonitor, &NSEvent)> for PointerOrigin {
                 return Self(None);
             };
             parent = window.parentWindow();
-            source = parent
-                .as_ref()
-                .and_then(|window| monitor.0.0.source((&**window as *const NSWindow) as isize));
+            source = parent.as_ref().and_then(|window| {
+                PointerWindow::from((&monitor.0.0, (&**window as *const NSWindow) as isize)).0
+            });
         }
         Self(source.map(|source| (source, direct.is_some())))
     }
@@ -268,7 +268,7 @@ impl From<(&PointerMonitor, &NSEvent, Entity, Option<Vec2>, u64)> for PointerMot
                 alt: flags.contains(NSEventModifierFlags::Option),
                 super_key: flags.contains(NSEventModifierFlags::Command),
             });
-            monitor.0.0.send(sample);
+            let _ = PointerMailboxUpdate::from((&monitor.0.0, sample));
         }
         Self(motion)
     }
@@ -281,16 +281,19 @@ pub(super) struct WheelRecorded;
 
 impl From<(&WheelHistoryScroll, Option<Entity>)> for WheelRecorded {
     fn from((wheel, window): (&WheelHistoryScroll, Option<Entity>)) -> Self {
-        wheel.0.queue.record(NativeWheelInput {
-            window,
-            position: Vec2::ZERO,
-            delta: Vec2::ZERO,
-            phase: WheelPhase::Cancel,
-            at: Clock::real().now(),
-            has_native_event: false,
-            precise: false,
-            modifiers: KeyModifiers::default(),
-        });
+        let _ = WheelQueued::from((
+            &wheel.0.queue,
+            NativeWheelInput {
+                window,
+                position: Vec2::ZERO,
+                delta: Vec2::ZERO,
+                phase: WheelPhase::Cancel,
+                at: Clock::real().now(),
+                has_native_event: false,
+                precise: false,
+                modifiers: KeyModifiers::default(),
+            },
+        ));
         Self
     }
 }
@@ -350,21 +353,24 @@ impl From<(&WheelHistoryScroll, &NSEvent, Entity)> for WheelRecorded {
             -event.scrollingDeltaX() as f32,
             -event.scrollingDeltaY() as f32,
         );
-        wheel.0.queue.record(NativeWheelInput {
-            window: Some(window),
-            position,
-            delta,
-            phase,
-            at: Clock::real().now(),
-            has_native_event: source.is_some(),
-            precise: event.hasPreciseScrollingDeltas(),
-            modifiers: KeyModifiers {
-                shift: flags.contains(NSEventModifierFlags::Shift),
-                ctrl: flags.contains(NSEventModifierFlags::Control),
-                alt: flags.contains(NSEventModifierFlags::Option),
-                super_key: flags.contains(NSEventModifierFlags::Command),
+        let _ = WheelQueued::from((
+            &wheel.0.queue,
+            NativeWheelInput {
+                window: Some(window),
+                position,
+                delta,
+                phase,
+                at: Clock::real().now(),
+                has_native_event: source.is_some(),
+                precise: event.hasPreciseScrollingDeltas(),
+                modifiers: KeyModifiers {
+                    shift: flags.contains(NSEventModifierFlags::Shift),
+                    ctrl: flags.contains(NSEventModifierFlags::Control),
+                    alt: flags.contains(NSEventModifierFlags::Option),
+                    super_key: flags.contains(NSEventModifierFlags::Command),
+                },
             },
-        });
+        ));
         Self
     }
 }
@@ -438,7 +444,7 @@ impl From<(&InputMonitor, NonNull<NSEvent>)> for HandledNativeEvent {
         ) {
             let _ = WheelRecorded::from((&monitor.wheel, Some(source)));
         }
-        let previous = monitor.pointer.0.0.position(source);
+        let previous = PointerPosition::from((&monitor.pointer.0.0, source)).0;
         let motion = PointerMotion::from((&monitor.pointer, native, source, position, token)).0;
         let _ = InputWakeNotified::from((
             &monitor.wake,

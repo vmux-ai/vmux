@@ -132,7 +132,7 @@ mod disclosure_tests {
     impl FileHost {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == crate::event::ChatToolFileOpen::id() {
                         let request = rkyv::from_bytes::<

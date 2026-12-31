@@ -8,7 +8,7 @@ use vmux_session::manager::StageGroup;
 use vmux_session::state::SessionScopeUiState;
 use vmux_session::ui::SessionCollection;
 use vmux_ui::components::manager::{ManagerView, ManagerViewToggle};
-use vmux_ui::hooks::{send, use_ui_state};
+use vmux_ui::hooks::{send, use_ui_selector, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::LineIcon;
 
@@ -45,7 +45,7 @@ fn ProjectsPageView() -> Element {
 #[component]
 fn ProjectSessionsPanel() -> Element {
     let sessions = use_ui_state::<SessionScopeUiState>();
-    let projection = sessions.use_selector(|state| ProjectSessionList {
+    let projection = use_ui_selector(sessions, |state| ProjectSessionList {
         groups: state.groups.clone(),
         stages: state.stages.clone(),
         visible: state.visible_count,
@@ -132,7 +132,7 @@ mod tests {
         let listen_ref = Rc::clone(&listeners);
         let emit_listeners = Rc::clone(&listeners);
         let emit_state = Rc::clone(&current);
-        let binding = HostBinding::new(PageHost {
+        let binding = HostBinding::from(PageHost {
             listen: Box::new(move |id, listener| {
                 if id == ProjectFormUiState::id() {
                     listen_ref.borrow_mut().push(listener);

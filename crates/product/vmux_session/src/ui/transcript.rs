@@ -11,7 +11,7 @@ use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::hooks::use_ui_state;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::scroll::{ScrollIntoView, StickySections};
+use vmux_ui::scroll::{ScrollIntoView, ScrolledIntoView, StickySections};
 use vmux_ui::transport::HostEffect;
 
 mod jump_rail;
@@ -210,10 +210,10 @@ pub(super) fn ChatTranscript(
                 anchors: turn_anchors,
                 on_jump: move |(turn_index, target): (usize, String)| {
                     chat.transcript.reveal.call(target);
-                    ScrollIntoView::element_to_smooth(
-                        "chat-transcript-virtual-list",
+                    let _ = ScrolledIntoView::from((
+                        ScrollIntoView("chat-transcript-virtual-list"),
                         turn_index as f64 * TRANSCRIPT_TURN_HEIGHT,
-                    );
+                    ));
                 },
             }
         }

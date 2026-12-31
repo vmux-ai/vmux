@@ -18,7 +18,7 @@ struct BindingHost(Cell<usize>);
 impl BindingHost {
     fn binding(self: &Rc<Self>) -> HostBinding {
         let host = Rc::clone(self);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |_, _| {
                 host.0.set(host.0.get() + 1);
                 Ok(())
@@ -30,18 +30,19 @@ impl BindingHost {
 
 #[component]
 fn BoundPage() -> Element {
-    consume_context::<HostBinding>()
-        .0
-        .send("binding", &[])
-        .unwrap();
+    (consume_context::<HostBinding>().0.send)("binding", &[]).unwrap();
     rsx! {}
 }
 
 #[component]
 fn MountWithinAnotherPage() -> Element {
     let host = consume_context::<Rc<BindingHost>>();
-    let mut page = PageDom::mount_with_host(BoundPage, crate::Instance::default(), host.binding());
-    page.rebuild();
+    let mut page = PageDom::from((
+        BoundPage as PageComponent,
+        crate::Instance::default(),
+        host.binding(),
+    ));
+    let _ = Vec::<u8>::from(&mut page);
     rsx! {}
 }
 
@@ -81,10 +82,10 @@ fn ClickableAddress() -> Element {
 fn address_background_and_navigation_buttons_have_independent_click_events() {
     let clicks = AddressClicks::default();
     let provided = clicks.clone();
-    let mut page = PageDom::mount(
-        ClickableAddress,
+    let mut page = PageDom::from((
+        ClickableAddress as PageComponent,
         crate::Instance::from(move |scope: crate::PageScope<'_>| (&scope).extend([provided])),
-    );
+    ));
     let initial = page.dom.rebuild_to_vec();
     let background = initial
         .edits
@@ -112,10 +113,10 @@ fn address_background_and_navigation_buttons_have_independent_click_events() {
             _ => None,
         })
         .unwrap();
-    page.handle(click_on(background), ());
+    let _ = EventOutcome::from((&mut page, click_on(background), ()));
     assert_eq!(clicks.url.get(), 1);
     assert_eq!(clicks.item.get(), 0);
-    page.handle(click_on(navigation), ());
+    let _ = EventOutcome::from((&mut page, click_on(navigation), ()));
     assert_eq!(clicks.item.get(), 1);
     assert_eq!(clicks.url.get(), 1);
 }
@@ -157,16 +158,16 @@ fn Tracked() -> Element {
 fn full_rebuild_releases_the_previous_component_scopes() {
     let scopes = ActiveScopes::default();
     let provided = scopes.clone();
-    let mut page = PageDom::mount(
-        Tracked,
+    let mut page = PageDom::from((
+        Tracked as PageComponent,
         crate::Instance::from(move |scope: crate::PageScope<'_>| {
             (&scope).extend([provided.clone()]);
         }),
-    );
-    page.rebuild();
+    ));
+    let _ = Vec::<u8>::from(&mut page);
     assert_eq!(scopes.0.get(), 1);
-    page.flushed();
-    page.rebuild();
+    page.unflushed = false;
+    let _ = Vec::<u8>::from(&mut page);
 
     assert_eq!(scopes.0.get(), 1);
     drop(page);
@@ -175,16 +176,19 @@ fn full_rebuild_releases_the_previous_component_scopes() {
 
 #[test]
 fn document_recovery_reapplies_the_latest_instance_context() {
-    let mut page = PageDom::mount(
-        InstanceContext,
+    let mut page = PageDom::from((
+        InstanceContext as PageComponent,
         crate::Instance::from(|scope: crate::PageScope<'_>| (&scope).extend(["first".to_string()])),
-    );
-    page.rebuild();
-    page.flushed();
-    page.update_instance(crate::Instance::from(|scope: crate::PageScope<'_>| {
-        (&scope).extend(["updated".to_string()]);
-    }));
-    let recovered = page.rebuild();
+    ));
+    let _ = Vec::<u8>::from(&mut page);
+    page.unflushed = false;
+    let _ = PageDomRebound::from((
+        &mut page,
+        crate::Instance::from(|scope: crate::PageScope<'_>| {
+            (&scope).extend(["updated".to_string()]);
+        }),
+    ));
+    let recovered = Vec::<u8>::from(&mut page);
 
     assert!(String::from_utf8_lossy(&recovered).contains("updated"));
     assert!(!String::from_utf8_lossy(&recovered).contains("first"));
@@ -192,22 +196,22 @@ fn document_recovery_reapplies_the_latest_instance_context() {
 
 #[test]
 fn a_first_render_describes_a_document_that_does_not_exist_yet() {
-    let mut page = PageDom::mount(Static, crate::Instance::default());
+    let mut page = PageDom::from((Static as PageComponent, crate::Instance::default()));
 
     assert!(
-        !page.rebuild().is_empty(),
+        !Vec::<u8>::from(&mut page).is_empty(),
         "the document starts empty, so the first render has to say how to fill it"
     );
 }
 
 #[test]
 fn a_render_that_changes_nothing_sends_nothing() {
-    let mut page = PageDom::mount(Static, crate::Instance::default());
-    page.rebuild();
-    page.flushed();
+    let mut page = PageDom::from((Static as PageComponent, crate::Instance::default()));
+    let _ = Vec::<u8>::from(&mut page);
+    page.unflushed = false;
 
     assert!(
-        page.render().is_none(),
+        Option::<Vec<u8>>::from(&mut page).is_none(),
         "an unchanged page must not keep the document busy applying empty batches"
     );
 }
@@ -220,18 +224,18 @@ fn no_further_batch_is_produced_until_the_last_one_is_acknowledged() {
         rsx! { button { onclick: move |_| count += 1, "{count}" } }
     }
 
-    let mut page = PageDom::mount(Counting, crate::Instance::default());
-    page.rebuild();
-    page.handle(click_on(ElementId(1)), ());
+    let mut page = PageDom::from((Counting as PageComponent, crate::Instance::default()));
+    let _ = Vec::<u8>::from(&mut page);
+    let _ = EventOutcome::from((&mut page, click_on(ElementId(1)), ()));
 
     assert!(
-        page.render().is_none(),
+        Option::<Vec<u8>>::from(&mut page).is_none(),
         "the first batch is still unacknowledged, so the effects of this render would read a stale document"
     );
 
-    page.flushed();
+    page.unflushed = false;
     assert!(
-        page.render().is_some(),
+        Option::<Vec<u8>>::from(&mut page).is_some(),
         "once acknowledged, the pending change has to reach the document"
     );
 }
@@ -247,12 +251,11 @@ fn a_controlled_field_carries_its_new_value_to_the_document() {
         }
     }
 
-    let mut page = PageDom::mount(Field, crate::Instance::default());
-    page.rebuild();
-    page.flushed();
-    page.handle(click_on(ElementId(1)), ());
-    let batch = page
-        .render()
+    let mut page = PageDom::from((Field as PageComponent, crate::Instance::default()));
+    let _ = Vec::<u8>::from(&mut page);
+    page.unflushed = false;
+    let _ = EventOutcome::from((&mut page, click_on(ElementId(1)), ()));
+    let batch = Option::<Vec<u8>>::from(&mut page)
         .expect("the press changed the field, so something must go out");
 
     assert!(
@@ -264,17 +267,20 @@ fn a_controlled_field_carries_its_new_value_to_the_document() {
 
 #[test]
 fn updating_an_instance_renders_again_without_rebuilding_the_dom() {
-    let mut page = PageDom::mount(
-        InstanceContext,
+    let mut page = PageDom::from((
+        InstanceContext as PageComponent,
         crate::Instance::from(|scope: crate::PageScope<'_>| (&scope).extend(["first".to_string()])),
-    );
-    page.rebuild();
-    page.flushed();
-    page.update_instance(crate::Instance::from(|scope: crate::PageScope<'_>| {
-        (&scope).extend(["second".to_string()])
-    }));
+    ));
+    let _ = Vec::<u8>::from(&mut page);
+    page.unflushed = false;
+    let _ = PageDomRebound::from((
+        &mut page,
+        crate::Instance::from(|scope: crate::PageScope<'_>| {
+            (&scope).extend(["second".to_string()])
+        }),
+    ));
 
-    let batch = page.render().expect("the changed context dirties the page");
+    let batch = Option::<Vec<u8>>::from(&mut page).expect("the changed context dirties the page");
     assert!(String::from_utf8_lossy(&batch).contains("second"));
 }
 
@@ -285,11 +291,11 @@ fn a_handler_that_prevents_the_default_is_reported_to_the_page() {
         rsx! { a { onclick: |event: Event<MouseData>| event.prevent_default(), "link" } }
     }
 
-    let mut page = PageDom::mount(Preventing, crate::Instance::default());
-    page.rebuild();
+    let mut page = PageDom::from((Preventing as PageComponent, crate::Instance::default()));
+    let _ = Vec::<u8>::from(&mut page);
 
     assert!(
-        page.handle(click_on(ElementId(1)), ()).prevent_default,
+        EventOutcome::from((&mut page, click_on(ElementId(1)), ())).prevent_default,
         "a page that blocks navigation depends on this answer arriving before it returns"
     );
 }
@@ -301,19 +307,19 @@ fn a_handler_that_does_not_prevent_the_default_lets_the_browser_act() {
         rsx! { a { onclick: |_| {}, "link" } }
     }
 
-    let mut page = PageDom::mount(Plain, crate::Instance::default());
-    page.rebuild();
+    let mut page = PageDom::from((Plain as PageComponent, crate::Instance::default()));
+    let _ = Vec::<u8>::from(&mut page);
 
-    assert!(!page.handle(click_on(ElementId(1)), ()).prevent_default);
+    assert!(!EventOutcome::from((&mut page, click_on(ElementId(1)), ())).prevent_default);
 }
 
 #[test]
 fn an_event_for_an_element_that_has_no_handler_is_answered_rather_than_dropped() {
-    let mut page = PageDom::mount(Static, crate::Instance::default());
-    page.rebuild();
+    let mut page = PageDom::from((Static as PageComponent, crate::Instance::default()));
+    let _ = Vec::<u8>::from(&mut page);
 
     assert!(
-        !page.handle(click_on(ElementId(9999)), ()).prevent_default,
+        !EventOutcome::from((&mut page, click_on(ElementId(9999)), ())).prevent_default,
         "the page blocks on the reply, so an unrecognised element still has to be answered"
     );
 }
@@ -349,9 +355,10 @@ fn a_mounted_element_reaches_the_page_able_to_answer_for_itself() {
     }
 
     let backing = Focusable::default();
-    let mut page = PageDom::mount(Mounting, crate::Instance::default());
-    page.rebuild();
-    page.handle(
+    let mut page = PageDom::from((Mounting as PageComponent, crate::Instance::default()));
+    let _ = Vec::<u8>::from(&mut page);
+    let _ = EventOutcome::from((
+        &mut page,
         HtmlEvent {
             element: ElementId(1),
             name: "mounted".to_string(),
@@ -359,7 +366,7 @@ fn a_mounted_element_reaches_the_page_able_to_answer_for_itself() {
             data: EventData::Mounted,
         },
         backing.clone(),
-    );
+    ));
 
     assert!(
         backing.0.get(),

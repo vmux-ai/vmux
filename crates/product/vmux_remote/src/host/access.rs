@@ -19,9 +19,16 @@ use vmux_ecs::time::{
 use vmux_ecs::{CreatedAt, JobWake, Order, UiEvent};
 use vmux_transport::DeviceId;
 
-pub(super) const AUTHORIZATION_POLL_POLICY: ThrottlePolicy =
-    ThrottlePolicy::new(Duration::from_secs(1));
-const IDLE_POLL_POLICY: ThrottlePolicy = ThrottlePolicy::leading_only(Duration::from_secs(1));
+pub(super) const AUTHORIZATION_POLL_POLICY: ThrottlePolicy = ThrottlePolicy {
+    interval: Duration::from_secs(1),
+    leading: true,
+    trailing: true,
+};
+const IDLE_POLL_POLICY: ThrottlePolicy = ThrottlePolicy {
+    interval: Duration::from_secs(1),
+    leading: true,
+    trailing: false,
+};
 
 pub(super) struct PairingExpiryDeadline;
 
@@ -234,7 +241,7 @@ fn poll_authorizations(
         IDLE_POLL_POLICY
     };
     let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
-    if !ThrottleDecision::from((&mut throttles, &mut commands, entity, policy, now)).should_fire() {
+    if !ThrottleDecision::from((&mut throttles, &mut commands, entity, policy, now)).fire_now {
         return;
     }
     if active_pairing {

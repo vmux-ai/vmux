@@ -14,21 +14,41 @@ pub enum Caret {
     ToEnd,
 }
 
-impl FocusClaim {
-    pub fn new(element_id: impl Into<Cow<'static, str>>) -> Self {
+impl From<&'static str> for FocusClaim {
+    fn from(element_id: &'static str) -> Self {
         Self {
-            element_id: element_id.into(),
+            element_id: Cow::Borrowed(element_id),
             caret: Caret::AsIs,
         }
     }
+}
 
-    pub fn request(self) {
+impl From<String> for FocusClaim {
+    fn from(element_id: String) -> Self {
+        Self {
+            element_id: Cow::Owned(element_id),
+            caret: Caret::AsIs,
+        }
+    }
+}
+
+impl From<Cow<'static, str>> for FocusClaim {
+    fn from(element_id: Cow<'static, str>) -> Self {
+        Self {
+            element_id,
+            caret: Caret::AsIs,
+        }
+    }
+}
+
+impl From<FocusClaim> for () {
+    fn from(claim: FocusClaim) -> Self {
         let _ = bool::from(HostEffect::Focus {
-            element: self.element_id.to_string(),
+            element: claim.element_id.to_string(),
         });
-        if self.caret == Caret::ToEnd {
+        if claim.caret == Caret::ToEnd {
             let _ = bool::from(HostEffect::CaretToEnd {
-                element: self.element_id.into_owned(),
+                element: claim.element_id.into_owned(),
             });
         }
     }

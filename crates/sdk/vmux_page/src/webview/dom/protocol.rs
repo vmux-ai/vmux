@@ -3,11 +3,11 @@ use wry::RequestAsyncResponder;
 use wry::http::{HeaderMap, Request, Response, StatusCode, header::CONTENT_TYPE};
 
 use super::{CancelledReads, Dom, NextFrame, RestartedRendering};
-use crate::EventRequest;
 use crate::webview::dom_request::{DomRequest, QueuedDomRequest, TakenDomRequests};
 use crate::webview::embed::LifecycleUpdate;
 use crate::webview::event_selection::EventSelection;
 use crate::webview::frame::PageFrame;
+use crate::{EventRequest, PageDomRebound};
 
 pub(super) const FRAME_APPLIED: &str = "x-vmux-applied-frame";
 pub(super) const FRAME_FAILED: &str = "x-vmux-failed-frame";
@@ -201,7 +201,7 @@ impl From<(&FramePoll, &Dom)> for FramePollAcknowledged {
             return Self(false);
         };
         if let Ok(mut page) = dom.page.try_borrow_mut() {
-            page.flushed();
+            page.unflushed = false;
         }
         (dom.lifecycle.0)(LifecycleUpdate::FrameApplied(revision));
         Self(true)
@@ -358,9 +358,9 @@ impl From<(&Dom, &Request<Vec<u8>>, RequestAsyncResponder)> for FrameResponse {
                 *dom.selection.borrow_mut() = EventSelection::default();
                 let mut page = dom.page.borrow_mut();
                 if let Some(instance) = dom.pending_instance.borrow_mut().take() {
-                    page.update_instance(instance);
+                    let _ = PageDomRebound::from((&mut *page, instance));
                 }
-                let batch = page.rebuild();
+                let batch = Vec::<u8>::from(&mut *page);
                 dom.mounted.set(true);
                 drop(page);
                 if dom.ready_requested.replace(false) {

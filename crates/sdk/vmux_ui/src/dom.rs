@@ -19,7 +19,8 @@ pub struct DomSelection {
 
 impl From<&str> for DomSelection {
     fn from(element_id: &str) -> Self {
-        let (start, end) = HostBinding::current()
+        let (start, end) = HostBinding::try_from(())
+            .ok()
             .and_then(|binding| {
                 binding
                     .0
@@ -32,9 +33,12 @@ impl From<&str> for DomSelection {
     }
 }
 
-impl DomSelection {
-    pub fn in_document() -> bool {
-        HostBinding::current().is_some_and(|binding| {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DocumentSelection;
+
+impl From<DocumentSelection> for bool {
+    fn from(_: DocumentSelection) -> Self {
+        HostBinding::try_from(()).ok().is_some_and(|binding| {
             binding
                 .0
                 .document_has_selection

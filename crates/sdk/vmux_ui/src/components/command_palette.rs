@@ -1,6 +1,7 @@
 use crate::cn::cn;
 use crate::components::virtual_list::{VirtualList, VirtualListRow};
 use crate::i18n::translate;
+use crate::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,7 +60,7 @@ pub fn CommandPalette(
         }
     };
     let highlight_query = query.clone();
-    let ime = crate::ime::use_ime_guard();
+    let ime = use_ime_guard();
 
     rsx! {
         div {
@@ -73,11 +74,15 @@ pub fn CommandPalette(
                     value: "{query}",
                     placeholder: "{placeholder_text}",
                     class: "w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground",
-                    oncompositionstart: move |_| ime.start(),
-                    oncompositionend: move |_| ime.commit(),
+                    oncompositionstart: move |_| {
+                        let _ = ImeComposition::from((ime, true));
+                    },
+                    oncompositionend: move |_| {
+                        let _ = ImeComposition::from((ime, false));
+                    },
                     oninput: move |event: FormEvent| on_query_change.call(event.value()),
                     onkeydown: move |event: KeyboardEvent| {
-                        if ime.swallows(&event) {
+                        if ImeKeyHandled::from((ime, &event)).0 {
                             return;
                         }
                         let Some(handler) = on_navigate else {

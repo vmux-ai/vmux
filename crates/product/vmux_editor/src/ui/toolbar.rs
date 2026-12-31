@@ -6,7 +6,7 @@ use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 use vmux_ui::transport::HostEffect;
 
 use super::EditorFocus;
@@ -67,11 +67,15 @@ pub(super) fn FindBar(
                         forward,
                     });
                 },
-                oncompositionstart: move |_| ime.start(),
-                oncompositionend: move |_| ime.commit(),
+                oncompositionstart: move |_| {
+                    let _ = ImeComposition::from((ime, true));
+                },
+                oncompositionend: move |_| {
+                    let _ = ImeComposition::from((ime, false));
+                },
                 onkeydown: move |event: Event<KeyboardData>| {
                     event.stop_propagation();
-                    if ime.swallows(&event) {
+                    if ImeKeyHandled::from((ime, &event)).0 {
                         return;
                     }
                     match event.key() {
@@ -87,7 +91,7 @@ pub(super) fn FindBar(
                                 forward,
                             });
                             if vim {
-                                FocusClaim::from(EditorFocus::FILE).request();
+                                () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                             }
                         }
                         Key::Escape => {
@@ -97,7 +101,7 @@ pub(super) fn FindBar(
                                 done: true,
                                 ..Default::default()
                             });
-                            FocusClaim::from(EditorFocus::FILE).request();
+                            () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                         }
                         _ => {}
                     }
@@ -176,7 +180,7 @@ pub(super) fn FindBar(
                         done: true,
                         ..Default::default()
                     });
-                    FocusClaim::from(EditorFocus::FILE).request();
+                    () = <()>::from(FocusClaim::from(EditorFocus::FILE));
                 },
                 "✕"
             }

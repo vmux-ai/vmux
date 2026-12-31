@@ -1,3 +1,5 @@
+use std::future::{Future, IntoFuture};
+use std::pin::Pin;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -8,6 +10,7 @@ use tokio::time::sleep;
 
 pub enum Platform {
     Now,
+    Sleep(u32),
 }
 
 impl From<Platform> for i64 {
@@ -24,14 +27,26 @@ impl From<Platform> for i64 {
     }
 }
 
-impl Platform {
-    #[cfg(target_arch = "wasm32")]
-    pub async fn sleep(ms: u32) {
-        TimeoutFuture::new(ms).await;
-    }
+impl IntoFuture for Platform {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()>>>;
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub async fn sleep(ms: u32) {
-        sleep(Duration::from_millis(u64::from(ms))).await;
+    fn into_future(self) -> Self::IntoFuture {
+        let ms = match self {
+            Self::Now => 0,
+            Self::Sleep(ms) => ms,
+        };
+        #[cfg(target_arch = "wasm32")]
+        {
+            Box::pin(async move {
+                TimeoutFuture::new(ms).await;
+            })
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Box::pin(async move {
+                sleep(Duration::from_millis(u64::from(ms))).await;
+            })
+        }
     }
 }

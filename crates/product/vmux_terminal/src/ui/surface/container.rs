@@ -2,7 +2,6 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::event::{TerminalHighlightRequest, TerminalHighlightUiState};
 use dioxus::prelude::*;
 use regex::RegexBuilder;
 use vmux_api::command_bar::PromptRequest;
@@ -12,10 +11,12 @@ use vmux_ui::agent_accent::AgentAccent;
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::input::{Input, InputSize};
-use vmux_ui::favicon::{Favicon, FaviconSource};
-use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
+use vmux_ui::favicon::{AgentFavicon, Favicon};
+use vmux_ui::hooks::{
+    ClaimedCommand, KeyClaimed, Unclaimed, send, use_key_claim, use_theme, use_ui_state,
+};
 use vmux_ui::i18n::translate;
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 use vmux_ui::matrix_rain::MatrixRain;
 use vmux_ui::prompt_ghost::PromptGhost;
 use vmux_ui::transport::HostBinding;
@@ -26,12 +27,17 @@ use super::{
     TerminalTitle, ThemeStyle, Viewport, ViewportAnnounced, ViewportResizeApplied,
     ViewportScrollApplied, ViewportScrollInput, ViewportWheelInput,
 };
-use crate::event::{TermCursor, TermSelectionRange, TermThemeEvent};
+use crate::event::{
+    TermCursor, TermSelectionRange, TermThemeEvent, TerminalHighlightRequest,
+    TerminalHighlightUiState,
+};
 use crate::ui::state::{TerminalRowState, use_terminal_state};
 
 #[component]
 pub(super) fn ViewportSizing(viewport: Signal<Viewport>, padding: f64) -> Element {
-    let revision = HostBinding::current().map_or(0, |binding| binding.navigation_revision());
+    let revision = HostBinding::try_from(())
+        .ok()
+        .map_or(0, |binding| u64::from(&binding));
     let reported = use_hook(|| Rc::new(Cell::new(None)));
     use_effect(use_reactive!(|revision, padding| {
         let view = viewport();
@@ -130,8 +136,8 @@ pub fn Page() -> Element {
                 });
             },
             onkeydown: move |e: Event<KeyboardData>| {
-                if keys.command(&e).is_some() {
-                    keys.on_keydown(&e, |_| false);
+                if ClaimedCommand::from((&keys, &e)).0.is_some() {
+                    let _ = KeyClaimed::from((&keys, &e, |_| false));
                     return;
                 }
                 let (mods, key_text) = (e.modifiers(), e.key().to_string());
@@ -157,7 +163,7 @@ pub fn Page() -> Element {
                     }
                     return;
                 }
-                keys.on_keydown(&e, |_| false);
+                let _ = KeyClaimed::from((&keys, &e, |_| false));
             },
             onmouseup: move |e: Event<MouseData>| {
                 let _ = MouseEventDispatch::from(MouseButtonInput {
@@ -288,7 +294,7 @@ fn TerminalSurfaceBody(
                 onmousemove: move |event: MouseEvent| event.stop_propagation(),
                 onkeydown: move |event: KeyboardEvent| {
                     event.stop_propagation();
-                    if ime.swallows(&event) {
+                    if ImeKeyHandled::from((ime, &event)).0 {
                         return;
                     }
                     if event.key() == Key::Escape {
@@ -302,8 +308,12 @@ fn TerminalSurfaceBody(
                     value: pattern_text.clone(),
                     size: InputSize::Sm,
                     placeholder: translate("logs-regex-placeholder"),
-                    oncompositionstart: move |_| ime.start(),
-                    oncompositionend: move |_| ime.commit(),
+                    oncompositionstart: move |_| {
+                        let _ = ImeComposition::from((ime, true));
+                    },
+                    oncompositionend: move |_| {
+                        let _ = ImeComposition::from((ime, false));
+                    },
                     oninput: move |event: FormEvent| {
                         let _ = send(&TerminalHighlightRequest {
                             open: true,
@@ -445,13 +455,11 @@ fn TerminalLoadingOverlay(
     } else {
         label
     };
-    let favicon_url = FaviconSource::agent(&segment).unwrap_or_default();
-    let words = vec![display_label.to_uppercase()];
-    let composing = !draft_skipped && !draft_text.is_empty();
+    let favicon_url = AgentFavicon::from(segment.as_str()).0.unwrap_or_default();
     rsx! {
         div {
             class: "pointer-events-none absolute inset-0 z-40 overflow-hidden bg-term-bg",
-            MatrixRain { accent_rgb: accent.rain_rgb.to_string(), words }
+            MatrixRain { accent_rgb: accent.rain_rgb.to_string(), words: vec![display_label.to_uppercase()] }
             div {
                 class: "relative z-10 flex h-full w-full items-center justify-center",
                 div {
@@ -467,34 +475,20 @@ fn TerminalLoadingOverlay(
                     }
                     div {
                         div { class: "text-sm font-semibold {accent.accent_text}", "{display_label}" }
-                        if composing {
-                            div {
-                                class: "mt-0.5 w-80 whitespace-pre-wrap break-words font-mono text-sm text-foreground",
+                        if !draft_skipped && !draft_text.is_empty() {
+                            div { class: "mt-0.5 w-80 whitespace-pre-wrap break-words font-mono text-sm text-foreground",
                                 "{draft_text}"
                                 span { class: "ml-px inline-block h-3.5 w-1.5 align-middle animate-pulse {accent.accent_bg}" }
                             }
-                            div {
-                                class: "mt-1 text-[10px] text-muted-foreground/70",
-                                {translate("terminal-runs-when-ready")}
-                            }
+                            div { class: "mt-1 text-[10px] text-muted-foreground/70", {translate("terminal-runs-when-ready")} }
                         } else if draft_skipped {
-                            div {
-                                class: "flex items-center gap-1.5 text-xs text-muted-foreground",
+                            div { class: "flex items-center gap-1.5 text-xs text-muted-foreground",
                                 span { class: "font-mono", {format!("> {}", translate("terminal-booting"))} }
                                 span { class: "inline-block h-3.5 w-2 animate-pulse {accent.accent_bg}" }
                             }
                         } else {
-                            div {
-                                class: "mt-0.5",
-                                PromptGhost {
-                                    accent_bg: accent.accent_bg.to_string(),
-                                    terminal: true,
-                                }
-                            }
-                            div {
-                                class: "mt-1 text-[10px] text-muted-foreground/70",
-                                {translate("terminal-type-command")}
-                            }
+                            div { class: "mt-0.5", PromptGhost { accent_bg: accent.accent_bg.to_string(), terminal: true } }
+                            div { class: "mt-1 text-[10px] text-muted-foreground/70", {translate("terminal-type-command")} }
                         }
                     }
                 }

@@ -50,19 +50,45 @@ impl From<PageNavigation> for OpenRequest {
     }
 }
 
-impl PageNavigation {
-    pub fn click(url: impl Into<String>, event: &MouseEvent) {
-        let _ = send(&OpenRequest::from(Self {
-            url: url.into(),
+impl From<(&str, &MouseEvent)> for PageNavigation {
+    fn from((url, event): (&str, &MouseEvent)) -> Self {
+        Self {
+            url: url.to_string(),
             target: OpenTarget::from(NavigationGesture::from(event)),
-        }));
+        }
     }
+}
 
-    pub fn replace(url: impl Into<String>) {
-        let _ = send(&OpenRequest::from(Self {
-            url: url.into(),
+impl From<(String, &MouseEvent)> for PageNavigation {
+    fn from((url, event): (String, &MouseEvent)) -> Self {
+        Self {
+            url,
+            target: OpenTarget::from(NavigationGesture::from(event)),
+        }
+    }
+}
+
+impl From<&str> for PageNavigation {
+    fn from(url: &str) -> Self {
+        Self {
+            url: url.to_string(),
             target: OpenTarget::InPlace,
-        }));
+        }
+    }
+}
+
+impl From<String> for PageNavigation {
+    fn from(url: String) -> Self {
+        Self {
+            url,
+            target: OpenTarget::InPlace,
+        }
+    }
+}
+
+impl From<PageNavigation> for () {
+    fn from(navigation: PageNavigation) -> Self {
+        let _ = send(&OpenRequest::from(navigation));
     }
 }
 

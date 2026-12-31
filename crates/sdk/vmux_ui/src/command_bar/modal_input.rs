@@ -4,7 +4,7 @@ use crate::command_bar::input::CommandBarField;
 use crate::components::prompt_box::PromptBox;
 use crate::dom::DomSelection;
 use crate::hooks::send;
-use crate::ime::ImeInput;
+use crate::ime::{ImeComposition, ImeInput};
 use crate::transport::HostEffect;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
@@ -85,7 +85,9 @@ pub(super) fn PaletteModalBox(
                                 });
                             }
                         },
-                        oncompositionstart: move |_| ime.start(),
+                        oncompositionstart: move |_| {
+                            let _ = ImeComposition::from((ime, true));
+                        },
                         oncompositionend: move |_| {
                             if let Some(value) = ImeInput::from(ime).0 {
                                 let _ = send(&CommandPaletteDraftRequest {

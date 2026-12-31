@@ -7,7 +7,7 @@ use vmux_api::bookmark::{
     BookmarkContextMenuRequest, BookmarkDropRequest, BookmarkDropSource, BookmarkDropTarget,
 };
 use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_ui_selector};
 use vmux_ui::i18n::translate;
 use vmux_ui::platform::Platform;
 use vmux_ui::transport::HostEffect;
@@ -39,7 +39,7 @@ fn SideSheetGrab(mut resizing: Signal<bool>) -> Element {
 #[component]
 pub(super) fn SideSheetView() -> Element {
     let layout = use_context::<LayoutUi>();
-    let geometry = layout.binding.use_selector(|ui| ui.layout);
+    let geometry = use_ui_selector(layout.binding, |ui| ui.layout);
     let Some(state) = geometry() else {
         return rsx! {};
     };
@@ -53,7 +53,7 @@ pub(super) fn SideSheetView() -> Element {
 #[component]
 fn SideSheetContent() -> Element {
     let layout = use_context::<LayoutUi>();
-    let sheet = layout.binding.use_selector(|ui| {
+    let sheet = use_ui_selector(layout.binding, |ui| {
         (
             ui.layout,
             ui.side_sheet.clone(),
@@ -81,7 +81,7 @@ fn SideSheetContent() -> Element {
     let panes = side_sheet.panes;
     let side_sheet_error = (layout.binding.error)();
     let mut settled_reveal = use_signal(|| None::<StackRevealTarget>);
-    let reveal_target = layout.binding.use_selector(|ui| {
+    let reveal_target = use_ui_selector(layout.binding, |ui| {
         (
             ui.layout.unwrap_or_default().side_sheet_open,
             ui.side_sheet.as_ref().and_then(|sheet| sheet.reveal),
@@ -185,7 +185,7 @@ fn SideSheetContent() -> Element {
                 }
                 drag_state.set(Some(drag));
                 spawn(async move {
-                    Platform::sleep(0).await;
+                    Platform::Sleep(0).await;
                     drag_state.set(None);
                 });
             }),
@@ -295,10 +295,9 @@ mod tests {
         let layout = LayoutUi::from(());
         use_context_provider(|| layout);
         use_context_provider(|| Signal::new(None::<BookmarkDragState>));
-        let panes = layout
-            .binding
-            .use_selector(|state| state.side_sheet.clone().unwrap_or_default().panes)(
-        );
+        let panes = use_ui_selector(layout.binding, |state| {
+            state.side_sheet.clone().unwrap_or_default().panes
+        })();
         rsx! {
             for pane in panes {
                 PaneSection { pane, index: 0 }
@@ -316,7 +315,7 @@ mod tests {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let send_host = Rc::clone(self);
             let listen_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == SideSheetStackActivateRequest::id() {
                         let request =

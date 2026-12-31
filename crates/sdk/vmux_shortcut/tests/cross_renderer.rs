@@ -112,7 +112,7 @@ fn TestShortcutPage() -> Element {
 fn render_html() -> String {
     let listeners: Rc<RefCell<Vec<(String, BytesListener)>>> = Rc::new(RefCell::new(Vec::new()));
     let listen_store = Rc::clone(&listeners);
-    let host = HostBinding::new(PageHost {
+    let host = HostBinding::from(PageHost {
         listen: Box::new(move |id, listener| {
             listen_store.borrow_mut().push((id.to_string(), listener));
             Ok(())

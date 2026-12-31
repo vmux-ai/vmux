@@ -7,13 +7,14 @@ use self::keys::use_chat_keys;
 use self::state::use_chat;
 use self::transcript::ChatTranscript;
 use dioxus::prelude::*;
+use vmux_api::input::KeyStroke;
 use vmux_api::mcp::McpServersUiState;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::components::empty_state::SkeletonRows;
 use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
-use vmux_ui::dom::DomSelection;
+use vmux_ui::dom::{DocumentSelection, DomSelection};
 use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::{UiStateBinding, use_theme, use_ui_state};
+use vmux_ui::hooks::{KeyClaimed, UiStateBinding, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::navigation::PageNavigation;
 use vmux_ui::prompt_recall::PromptHistoryDirection;
@@ -99,7 +100,9 @@ fn PendingSession(kind: String, sid: String) -> Element {
                         tone: NoticeTone::Warning,
                         title: translate("sessions-history-unavailable"),
                         action_label: Some(translate("sessions-title")),
-                        on_action: move |_| PageNavigation::replace(vmux_session::Route::Manager.url("vmux")),
+                        on_action: move |_| {
+                            let () = PageNavigation::from(vmux_session::Route::Manager.url("vmux")).into();
+                        },
                     }
                 } else {
                     transcript::TranscriptSkeleton {}
@@ -142,13 +145,13 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
             setup: (chat.setup_pending)(),
             on_keydown: move |event: KeyboardEvent| {
                 if keys.claim.resolves {
-                    keys.claim.on_keydown(&event, |stroke| {
+                    let _ = KeyClaimed::from((&keys.claim, &event, |stroke: KeyStroke| {
                         let copies = stroke.mods.ctrl
                             && !stroke.mods.alt
                             && !stroke.mods.super_key
                             && stroke.code == "KeyC";
                         if copies {
-                            return DomSelection::in_document();
+                            return bool::from(DocumentSelection);
                         }
                         let moves_caret = !(stroke.mods.super_key || stroke.mods.alt)
                             && match stroke.code.as_str() {
@@ -169,7 +172,7 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                             end,
                         ))
                         .is_err()
-                    });
+                    }));
                 }
                 if event.default_action_enabled() && !(chat.in_use)() && !(chat.setup_pending)() {
                     let modifiers = event.modifiers();
@@ -191,7 +194,7 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                         if handled {
                             event.prevent_default();
                             chat.edit_draft.call(updated);
-                            FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                            () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
                         }
                     }
                 }

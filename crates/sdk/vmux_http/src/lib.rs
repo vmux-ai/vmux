@@ -179,14 +179,8 @@ impl From<TcpListener> for Server {
 }
 
 #[cfg(feature = "server")]
-impl Server {
-    pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
-    pub const DEFAULT_MAX_CONNECTIONS: usize = 128;
-    pub const DEFAULT_REQUEST_QUEUE_CAPACITY: usize = 256;
-    pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-    pub const DEFAULT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
-
-    pub fn bind(addr: SocketAddr) -> Self {
+impl From<SocketAddr> for Server {
+    fn from(addr: SocketAddr) -> Self {
         Self {
             addr: Some(addr),
             listener: None,
@@ -197,6 +191,15 @@ impl Server {
             header_read_timeout: Some(Self::DEFAULT_HEADER_READ_TIMEOUT),
         }
     }
+}
+
+#[cfg(feature = "server")]
+impl Server {
+    pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
+    pub const DEFAULT_MAX_CONNECTIONS: usize = 128;
+    pub const DEFAULT_REQUEST_QUEUE_CAPACITY: usize = 256;
+    pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+    pub const DEFAULT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 }
 
 #[cfg(feature = "server")]

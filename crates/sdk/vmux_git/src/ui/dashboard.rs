@@ -5,7 +5,7 @@ use vmux_api::editor::TreeWidth;
 use vmux_ui::components::manager::WorkspaceLayout;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-use vmux_ui::scroll::SectionNavigation;
+use vmux_ui::scroll::{SectionNavigated, SectionNavigation, SectionSynced};
 
 use super::branches::BranchesCard;
 use super::changes::ChangesCard;
@@ -264,7 +264,7 @@ fn GitListPane(navigation: SectionNavigation, file_query: Signal<String>) -> Ele
                                 .find(|entry| entry.path == path)
                                 .map(|entry| crate::DiffAnchor::from(entry.path_bytes.as_slice()).0)
                                 .unwrap_or_else(|| crate::DiffAnchor::from(path.as_bytes()).0);
-                            navigation.select(path, fragment);
+                            let _ = SectionNavigated::from((navigation, path, fragment, true));
                         },
                     }
                 } else if list.panel == Panel::Commits {
@@ -341,7 +341,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
     use_effect(move || {
         selected_branch.read();
         let mut viewed_count = viewed_count;
-        navigation.reset();
+        let () = navigation.into();
         viewed_count.set(0);
     });
     let location = state.location;
@@ -350,7 +350,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
         let fragment = location.read().fragment.clone();
         if fragment.is_empty() {
             handled_fragment.set(String::new());
-            navigation.receive("", String::new());
+            let _ = SectionSynced::from((navigation, "", String::new()));
             return;
         }
         let snapshot = snapshot.read();
@@ -387,7 +387,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
             return;
         };
         handled_fragment.set(key);
-        if !navigation.receive(&fragment, path) {
+        if !SectionSynced::from((navigation, fragment.as_str(), path)).0 {
             return;
         }
         let _ = send(&crate::event::BranchFileSelectRequest { path_bytes });
@@ -411,10 +411,12 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
                         let Some(entry) = snapshot.branch_files.iter().find(|entry| entry.path == path) else {
                             return;
                         };
-                        navigation.follow(
+                        let _ = SectionNavigated::from((
+                            navigation,
                             path,
                             crate::DiffAnchor::from(entry.path_bytes.as_slice()).0,
-                        );
+                            false,
+                        ));
                     },
                     diff_viewport: diff.viewport,
                     diff_rows: diff.rows,

@@ -195,7 +195,7 @@ pub(crate) fn use_tab_drag(
                 block_sig.set(Some(block.clone()));
                 finish.set(None);
                 spawn(async move {
-                    Platform::sleep(100).await;
+                    Platform::Sleep(100).await;
                     if block_sig() == Some(block) {
                         block_sig.set(None);
                     }

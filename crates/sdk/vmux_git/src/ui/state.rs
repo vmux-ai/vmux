@@ -3,7 +3,7 @@ use std::mem;
 use dioxus::prelude::*;
 #[cfg(feature = "ui")]
 use vmux_api::page_location::PageLocationUiState;
-use vmux_ui::hooks::{UiStateBinding, send, use_versioned_effect};
+use vmux_ui::hooks::{UiStateBinding, send, use_ui_selector, use_versioned_effect};
 use vmux_ui::transport::HostEffect;
 
 use crate::event::{GitDiffRow, GitDiffViewport, RepositoryRequest};
@@ -36,9 +36,9 @@ impl From<()> for PageState {
         };
         let state = Self {
             root,
-            snapshot: binding.use_selector(|state| state.snapshot.clone()),
-            controller: binding.use_selector(|state| state.controller.clone()),
-            projects: binding.use_selector(|state| state.projects.clone()),
+            snapshot: use_ui_selector(binding, |state| state.snapshot.clone()),
+            controller: use_ui_selector(binding, |state| state.controller.clone()),
+            projects: use_ui_selector(binding, |state| state.projects.clone()),
             diff,
             #[cfg(feature = "ui")]
             location: use_context::<UiStateBinding<PageLocationUiState>>().state,

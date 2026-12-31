@@ -14,7 +14,8 @@ impl IntoFuture for TextRun {
     type IntoFuture = Pin<Box<dyn Future<Output = Option<u32>>>>;
 
     fn into_future(self) -> Self::IntoFuture {
-        HostBinding::current()
+        HostBinding::try_from(())
+            .ok()
             .and_then(|binding| {
                 binding.0.measure.as_ref().map(|handler| {
                     handler(HostMeasurement::TextOffsetAt {

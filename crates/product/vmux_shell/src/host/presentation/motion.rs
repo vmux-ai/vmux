@@ -128,8 +128,8 @@ fn start(
             .get(pane_entity)
             .map(|(node, entrance)| (*node, entrance.copied()))
             .unwrap_or((*computed, None));
-        if NodeRect::from(target).is_empty() {
-            if previous.is_some_and(|previous| NodeRect::from(previous.0).is_empty())
+        if NodeRect::from(target).is_empty {
+            if previous.is_some_and(|previous| NodeRect::from(previous.0).is_empty)
                 && running.is_none()
             {
                 continue;
@@ -153,7 +153,7 @@ fn start(
         }
         let start_rect = if suppressed {
             None
-        } else if let Some(prev) = previous.filter(|p| !NodeRect::from(p.0).is_empty()) {
+        } else if let Some(prev) = previous.filter(|p| !NodeRect::from(p.0).is_empty) {
             Some(prev.0)
         } else {
             entrance.map(|e| {

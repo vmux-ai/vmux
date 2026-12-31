@@ -52,7 +52,7 @@ fn sync_bounds(
 ) {
     for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
         let next = if let Some(node) =
-            computed.filter(|node| !vmux_flex::NodeRect::from(*node).is_empty())
+            computed.filter(|node| !vmux_flex::NodeRect::from(*node).is_empty)
         {
             PageBounds::from(node)
         } else {

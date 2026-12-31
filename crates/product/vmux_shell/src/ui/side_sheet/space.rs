@@ -12,7 +12,7 @@ use vmux_ui::components::dropdown::DropdownPopup;
 use vmux_ui::components::input::ActionInput;
 use vmux_ui::components::motion::Collapsible;
 use vmux_ui::components::sheet::{SHEET_SECTION, SheetHeaderAction, SheetHeaderChevron};
-use vmux_ui::hooks::{send, use_versioned_effect_from_current};
+use vmux_ui::hooks::{send, use_ui_selector, use_versioned_effect_from_current};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -284,9 +284,9 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
         let _ = send(&SpaceFormCloseRequest);
     };
     let enter = submit.clone();
-    let dismiss_revision = use_context::<LayoutUi>()
-        .binding
-        .use_selector(|state| state.overlay_dismiss_revision);
+    let dismiss_revision = use_ui_selector(use_context::<LayoutUi>().binding, |state| {
+        state.overlay_dismiss_revision
+    });
     use_versioned_effect_from_current(
         *dismiss_revision.peek(),
         move || Some((dismiss_revision(), ())),

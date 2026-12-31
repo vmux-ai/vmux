@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use tokio::sync::{mpsc, oneshot};
-use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse};
+use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse, RuntimeKind};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_contract::service::Protocols;
 use vmux_inspect::{
@@ -39,7 +39,7 @@ impl Plugin for DaemonInspectPlugin {
         {
             app.world_mut().spawn((
                 Name::new("Service runtime"),
-                RuntimeIdentity::local_service(),
+                RuntimeIdentity::from(RuntimeKind::Service),
             ));
         }
         app.add_plugins(InspectProbePlugin)

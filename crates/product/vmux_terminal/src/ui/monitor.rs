@@ -33,10 +33,12 @@ pub fn Page() -> Element {
         },
     ))];
     if has_managed_processes {
-        let mut kill_all = ToolbarControl::button(translate("services-kill-all"), move |_| {
-            let _ = send(&ProcessKillAllEvent { kill_all: true });
-        });
-        kill_all.danger = true;
+        let kill_all = ToolbarControl {
+            danger: true,
+            ..ToolbarControl::from((translate("services-kill-all"), move |_| {
+                let _ = send(&ProcessKillAllEvent { kill_all: true });
+            }))
+        };
         toolbar.push(kill_all);
     }
 

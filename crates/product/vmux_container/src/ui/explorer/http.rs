@@ -8,7 +8,7 @@ use vmux_ui::components::page::PageShell;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::ime::use_ime_guard;
+use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
 
 use super::json::JsonBodyView;
 use crate::explorer::{
@@ -186,8 +186,12 @@ pub fn HttpExplorerView() -> Element {
                             value: "{url}",
                             placeholder: translate("explorer-http-url-placeholder"),
                             class: "h-8 min-w-0 flex-1 bg-transparent px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60",
-                            oncompositionstart: move |_| ime.start(),
-                            oncompositionend: move |_| ime.commit(),
+                            oncompositionstart: move |_| {
+                                let _ = ImeComposition::from((ime, true));
+                            },
+                            oncompositionend: move |_| {
+                                let _ = ImeComposition::from((ime, false));
+                            },
                             oninput: move |event: FormEvent| {
                                 let _ = send(&HttpExplorerDraftRequest {
                                     method: url_method.clone(),
@@ -197,7 +201,7 @@ pub fn HttpExplorerView() -> Element {
                                 });
                             },
                             onkeydown: move |event: KeyboardEvent| {
-                                if ime.swallows(&event) {
+                                if ImeKeyHandled::from((ime, &event)).0 {
                                     return;
                                 }
                                 if event.key() == Key::Enter

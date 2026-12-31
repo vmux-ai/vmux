@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use vmux_contract::event::FileUiState;
-use vmux_ui::hooks::UiStateBinding;
+use vmux_ui::hooks::{UiStateBinding, use_ui_selector};
 
 #[derive(Clone, Copy)]
 pub(crate) struct FileUi {
@@ -20,10 +20,9 @@ pub(crate) struct FileUiRevision(pub(crate) Memo<u64>);
 
 impl From<FileUi> for FileUiRevision {
     fn from(ui: FileUi) -> Self {
-        Self(
-            ui.binding
-                .use_selector(|state| state.document.meta.as_ref().map_or(0, |meta| meta.revision)),
-        )
+        Self(use_ui_selector(ui.binding, |state| {
+            state.document.meta.as_ref().map_or(0, |meta| meta.revision)
+        }))
     }
 }
 
@@ -35,7 +34,7 @@ where
     T: Clone + PartialEq + 'static,
 {
     FileUiField {
-        value: ui.binding.use_selector(move |state| select(state).cloned()),
+        value: use_ui_selector(ui.binding, move |state| select(state).cloned()),
         handled: use_signal(|| None),
     }
 }

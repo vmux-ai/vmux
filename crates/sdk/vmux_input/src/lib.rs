@@ -26,12 +26,13 @@ pub use platform::{DisplayBackend, KeyboardLayout};
 #[cfg(feature = "host")]
 pub use pointer::{
     PointerButtons, PointerCapture, PointerClaim, PointerInbox, PointerInput, PointerMailbox,
-    PointerSet, PointerState, PointerTransition, PointerUpdated, WindowGesture,
+    PointerMailboxUpdate, PointerPosition, PointerSet, PointerState, PointerTransition,
+    PointerUpdated, PointerWindow, PointerWindowTracked, WindowGesture,
 };
 #[cfg(feature = "host")]
 pub use vmux_ecs::input::KeyboardContext;
 #[cfg(feature = "host")]
-pub use wheel::{NativeWheelInput, WheelInbox, WheelInputSet, WheelPhase, WheelQueue};
+pub use wheel::{NativeWheelInput, WheelInbox, WheelInputSet, WheelPhase, WheelQueue, WheelQueued};
 
 #[cfg(feature = "host")]
 mod keyboard;

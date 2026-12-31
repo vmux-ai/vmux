@@ -9,9 +9,10 @@ use crate::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use crate::dom::{DomCaret, DomSelection};
 use crate::focus::{Caret, FocusClaim};
 use crate::hooks::{
-    Unclaimed, send, use_key_claim, use_keyed_versioned_effect, use_ui_state, use_versioned_effect,
+    KeyClaimed, Unclaimed, send, use_key_claim, use_keyed_versioned_effect, use_ui_state,
+    use_versioned_effect,
 };
-use crate::ime::use_ime_guard;
+use crate::ime::{ImeKeyHandled, use_ime_guard};
 use crate::prompt_recall::PromptHistoryDirection;
 use crate::transport::HostEffect;
 use dioxus::prelude::*;
@@ -52,7 +53,7 @@ impl From<()> for CommandBarUi {
                 let revision = state().focus.revision;
                 (revision != 0).then_some((revision, ()))
             },
-            move |()| FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request(),
+            move |()| <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into()))),
         );
         Self { state }
     }
@@ -80,13 +81,12 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         if !is_start && opened.open_id.should_refocus((input.last_focus_open_id)()) {
             input.last_focus_open_id.set(opened.open_id);
             if opened.caret_at_end {
-                FocusClaim {
+                () = <()>::from(FocusClaim {
                     caret: Caret::ToEnd,
-                    ..FocusClaim::new(CommandBarField::DEFAULT.input_id)
-                }
-                .request();
+                    ..FocusClaim::from(CommandBarField::DEFAULT.input_id)
+                });
             } else {
-                FocusClaim::new(CommandBarField::DEFAULT.input_id).request();
+                () = <()>::from(FocusClaim::from(CommandBarField::DEFAULT.input_id));
                 let _ = bool::from(DomCaret(CommandBarField::DEFAULT.input_id));
             }
         }
@@ -109,7 +109,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             }
             Some((snapshot.open_id, snapshot.attachment_sequence, ()))
         },
-        move |()| FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request(),
+        move |()| <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into()))),
     );
 
     let input_id = if is_start {
@@ -232,7 +232,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                 return;
             }
             if e.key() == Key::Tab {
-                keys.on_keydown(&e, |_| false);
+                let _ = KeyClaimed::from((&keys, &e, |_| false));
                 return;
             }
 
@@ -273,7 +273,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                 }
                 e.prevent_default();
                 if keys.resolves {
-                    keys.on_keydown(&e, |_| false);
+                    let _ = KeyClaimed::from((&keys, &e, |_| false));
                     return;
                 }
                 if e.key() == Key::Escape || (ctrl && e.code() == Code::KeyC) {
@@ -305,7 +305,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                     || e.key() == Key::Escape
                     || ctrl && e.code() == Code::KeyC;
                 if keys.resolves && handled {
-                    keys.on_keydown(&e, |_| false);
+                    let _ = KeyClaimed::from((&keys, &e, |_| false));
                     return;
                 }
                 if go_down || go_up {
@@ -368,15 +368,15 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             }
 
             if go_down {
-                keys.on_keydown(&e, |_| false);
+                let _ = KeyClaimed::from((&keys, &e, |_| false));
             } else if go_up {
-                keys.on_keydown(&e, |_| false);
+                let _ = KeyClaimed::from((&keys, &e, |_| false));
             } else if e.key() == Key::Escape || (ctrl && e.code() == Code::KeyC) {
-                keys.on_keydown(&e, |_| false);
+                let _ = KeyClaimed::from((&keys, &e, |_| false));
             } else if e.key() == Key::Enter && !e.modifiers().shift() {
                 e.prevent_default();
                 if keys.resolves {
-                    keys.on_keydown(&e, |_| false);
+                    let _ = KeyClaimed::from((&keys, &e, |_| false));
                 } else {
                     let _ = send(&CommandPaletteSubmitRequest {
                         open_id: state().open_id,
@@ -391,7 +391,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         let canonical = canonical_q.clone();
         let ghost = ghost_text.clone();
         move |e: KeyboardEvent| {
-            if ime.swallows(&e) {
+            if ImeKeyHandled::from((ime, &e)).0 {
                 return;
             }
             if let Ok(edited) = Edited::try_from((
@@ -432,7 +432,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             if e.key() == Key::Enter {
                 e.prevent_default();
                 if keys.resolves {
-                    keys.on_keydown(&e, |_| false);
+                    let _ = KeyClaimed::from((&keys, &e, |_| false));
                 } else {
                     let _ = send(&CommandPaletteSubmitRequest {
                         open_id: state().open_id,
@@ -440,7 +440,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                 }
                 return;
             }
-            keys.on_keydown(&e, |_| false);
+            let _ = KeyClaimed::from((&keys, &e, |_| false));
         }
     };
     let on_send = move |_| {
@@ -532,7 +532,7 @@ mod tests {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let listen_host = Rc::clone(self);
             let effect_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 listen: Box::new(move |id, listener| {
                     if id == CommandBarUiState::id() {
                         listen_host.listeners.borrow_mut().push(listener);

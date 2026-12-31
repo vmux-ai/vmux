@@ -66,7 +66,7 @@ impl From<WorldPageView<'_>> for WorldPage {
                 ResourceSummaryRow {
                     id: i as u64,
                     name: e.name.clone(),
-                    short_name: TypeName(&e.name).short(),
+                    short_name: String::from(TypeName(&e.name)),
                     reflected,
                     redacted,
                     size_bytes: e.value_json.len() as u64,
@@ -111,7 +111,7 @@ impl From<EntityDetailView<'_>> for Option<EntityDetail> {
                 ComponentValueRow {
                     id: i as u64,
                     name: c.name.clone(),
-                    short_name: TypeName(&c.name).short(),
+                    short_name: String::from(TypeName(&c.name)),
                     storage: "Snapshot".to_string(),
                     size_bytes: c.value_json.len() as u64,
                     reflected,
@@ -145,7 +145,7 @@ impl From<ResourceDetailView<'_>> for Option<ResourceDetail> {
             .resources
             .iter()
             .enumerate()
-            .find(|(_, r)| r.name == name || TypeName(&r.name).short() == name)
+            .find(|(_, r)| r.name == name || String::from(TypeName(&r.name)) == name)
             .map(|(i, e)| {
                 let redacted =
                     e.value_json.contains("[REDACTED]") || e.value_json.starts_with("[REDACTED:");
@@ -154,7 +154,7 @@ impl From<ResourceDetailView<'_>> for Option<ResourceDetail> {
                 ResourceDetail {
                     id: i as u64,
                     name: e.name.clone(),
-                    short_name: TypeName(&e.name).short(),
+                    short_name: String::from(TypeName(&e.name)),
                     reflected,
                     redacted,
                     size_bytes: e.value_json.len() as u64,

@@ -12,8 +12,7 @@ use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::dropdown::{ActionMenu, DropdownAlign, MenuItem};
 use vmux_ui::components::input::ActionInput;
 use vmux_ui::components::manager::{ManagerSelect, ManagerSelectItem};
-use vmux_ui::hooks::Unclaimed;
-use vmux_ui::hooks::{send, use_key_claim, use_theme, use_ui_state};
+use vmux_ui::hooks::{KeyClaimed, Unclaimed, send, use_key_claim, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -68,7 +67,9 @@ pub fn Page() -> Element {
                     tracing::warn!("focusing the space page failed: {error:?}");
                 }
             },
-            onkeydown: move |event| keys.on_keydown(&event, |_| form.open),
+            onkeydown: move |event| {
+                let _ = KeyClaimed::from((&keys, &event, |_| form.open));
+            },
             header { class: "flex min-h-13 flex-wrap items-center gap-2 border-b border-border/50 bg-background px-4 py-2",
                 h1 { class: "text-sm font-semibold tracking-tight", {translate("spaces-title")} }
                 span { class: "rounded-full border border-border/60 bg-card/70 px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground",

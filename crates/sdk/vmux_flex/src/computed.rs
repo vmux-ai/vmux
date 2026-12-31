@@ -26,8 +26,8 @@ impl Default for ComputedNode {
     }
 }
 
-impl ComputedNode {
-    pub fn from_origin(size: Vec2) -> Self {
+impl From<Vec2> for ComputedNode {
+    fn from(size: Vec2) -> Self {
         Self {
             size,
             center: size * 0.5,
@@ -66,15 +66,30 @@ pub struct NodeRect {
     pub center: Vec2,
     pub padding: Insets,
     pub inverse_scale_factor: f32,
+    pub min: Vec2,
+    pub max: Vec2,
+    pub is_empty: bool,
+    pub scale: f32,
+    pub padding_box: Vec2,
 }
 
 impl From<ComputedNode> for NodeRect {
     fn from(node: ComputedNode) -> Self {
+        let half = node.size * 0.5;
+        let is_empty = !(node.size.x > 0.0
+            && node.size.y > 0.0
+            && node.size.x.is_finite()
+            && node.size.y.is_finite());
         Self {
             size: node.size,
             center: node.center,
             padding: node.padding,
             inverse_scale_factor: node.inverse_scale_factor,
+            min: node.center - half,
+            max: node.center + half,
+            is_empty,
+            scale: 1.0 / node.inverse_scale_factor.max(1.0e-6),
+            padding_box: node.size + node.padding.min + node.padding.max,
         }
     }
 }
@@ -85,49 +100,24 @@ impl From<&ComputedNode> for NodeRect {
     }
 }
 
-impl NodeRect {
-    pub fn min(self) -> Vec2 {
-        self.center - self.size * 0.5
-    }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NodeRectPoint(pub NodeRect, pub Vec2);
 
-    pub fn max(self) -> Vec2 {
-        self.center + self.size * 0.5
+impl From<NodeRectPoint> for bool {
+    fn from(NodeRectPoint(rect, point): NodeRectPoint) -> Self {
+        point.x >= rect.min.x
+            && point.x <= rect.max.x
+            && point.y >= rect.min.y
+            && point.y <= rect.max.y
     }
+}
 
-    pub fn contains(self, point: Vec2) -> bool {
-        let min = self.min();
-        let max = self.max();
-        point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y
-    }
-
-    pub fn overlaps_rows(self, other: Self) -> bool {
-        self.min().y.max(other.min().y) < self.max().y.min(other.max().y)
-    }
-
-    pub fn overlaps_columns(self, other: Self) -> bool {
-        self.min().x.max(other.min().x) < self.max().x.min(other.max().x)
-    }
-
-    pub fn is_empty(self) -> bool {
-        !(self.size.x > 0.0
-            && self.size.y > 0.0
-            && self.size.x.is_finite()
-            && self.size.y.is_finite())
-    }
-
-    pub fn scale(self) -> f32 {
-        1.0 / self.inverse_scale_factor.max(1.0e-6)
-    }
-
-    pub fn local_point(self, point: Vec2) -> Option<Vec2> {
-        if !self.contains(point) {
+impl From<NodeRectPoint> for Option<Vec2> {
+    fn from(NodeRectPoint(rect, point): NodeRectPoint) -> Self {
+        if !bool::from(NodeRectPoint(rect, point)) {
             return None;
         }
-        Some((point - self.min()) / self.scale())
-    }
-
-    pub fn padding_box(self) -> Vec2 {
-        self.size + self.padding.min + self.padding.max
+        Some((point - rect.min) / rect.scale)
     }
 }
 
@@ -152,8 +142,8 @@ mod tests {
             Vec2::new(200.0, 100.0),
         ));
 
-        assert_eq!(rect.min(), Vec2::new(300.0, 250.0));
-        assert_eq!(rect.max(), Vec2::new(500.0, 350.0));
+        assert_eq!(rect.min, Vec2::new(300.0, 250.0));
+        assert_eq!(rect.max, Vec2::new(500.0, 350.0));
     }
 
     #[test]
@@ -163,9 +153,9 @@ mod tests {
             Vec2::new(50.0, 50.0),
         ));
 
-        assert!(rect.contains(Vec2::new(75.0, 75.0)));
-        assert!(rect.contains(Vec2::new(125.0, 125.0)));
-        assert!(!rect.contains(Vec2::new(74.9, 100.0)));
+        assert!(bool::from(NodeRectPoint(rect, Vec2::new(75.0, 75.0))));
+        assert!(bool::from(NodeRectPoint(rect, Vec2::new(125.0, 125.0))));
+        assert!(!bool::from(NodeRectPoint(rect, Vec2::new(74.9, 100.0))));
     }
 
     #[test]
@@ -179,8 +169,8 @@ mod tests {
         let logical_rect = NodeRect::from(logical);
 
         assert_eq!(logical.size, Vec2::new(772.0, 84.0));
-        assert_eq!(logical_rect.min(), Vec2::new(8.0, 0.0));
-        assert_eq!(logical_rect.scale(), 1.0);
+        assert_eq!(logical_rect.min, Vec2::new(8.0, 0.0));
+        assert_eq!(logical_rect.scale, 1.0);
     }
 
     #[test]
@@ -190,12 +180,15 @@ mod tests {
             ..ComputedNode::at(Vec2::new(300.0, 200.0), Vec2::new(400.0, 300.0))
         });
 
-        assert_eq!(rect.min(), Vec2::new(100.0, 50.0));
+        assert_eq!(rect.min, Vec2::new(100.0, 50.0));
         assert_eq!(
-            rect.local_point(Vec2::new(300.0, 250.0)),
+            Option::<Vec2>::from(NodeRectPoint(rect, Vec2::new(300.0, 250.0))),
             Some(Vec2::splat(100.0))
         );
-        assert_eq!(rect.local_point(Vec2::new(99.0, 250.0)), None);
+        assert_eq!(
+            Option::<Vec2>::from(NodeRectPoint(rect, Vec2::new(99.0, 250.0))),
+            None
+        );
     }
 
     #[test]
@@ -208,23 +201,23 @@ mod tests {
             ..ComputedNode::at(Vec2::ZERO, Vec2::new(100.0, 50.0))
         });
 
-        assert_eq!(rect.padding_box(), Vec2::new(110.0, 60.0));
+        assert_eq!(rect.padding_box, Vec2::new(110.0, 60.0));
     }
 
     #[test]
     fn an_unscaled_rect_survives_conversion_to_logical() {
-        let rect = ComputedNode::from_origin(Vec2::new(400.0, 300.0));
+        let rect = ComputedNode::from(Vec2::new(400.0, 300.0));
         let node_rect = NodeRect::from(rect);
 
-        assert_eq!(node_rect.scale(), 1.0);
+        assert_eq!(node_rect.scale, 1.0);
         assert_eq!(LogicalComputedNode::from(rect).0, rect);
-        assert_eq!(node_rect.min(), Vec2::ZERO);
+        assert_eq!(node_rect.min, Vec2::ZERO);
     }
 
     #[test]
     fn a_rect_with_no_area_or_a_broken_one_is_empty() {
-        assert!(NodeRect::from(ComputedNode::at(Vec2::ZERO, Vec2::new(0.0, 10.0))).is_empty());
-        assert!(NodeRect::from(ComputedNode::at(Vec2::ZERO, Vec2::new(f32::NAN, 10.0))).is_empty());
-        assert!(!NodeRect::from(ComputedNode::at(Vec2::ZERO, Vec2::new(1.0, 1.0))).is_empty());
+        assert!(NodeRect::from(ComputedNode::at(Vec2::ZERO, Vec2::new(0.0, 10.0))).is_empty);
+        assert!(NodeRect::from(ComputedNode::at(Vec2::ZERO, Vec2::new(f32::NAN, 10.0))).is_empty);
+        assert!(!NodeRect::from(ComputedNode::at(Vec2::ZERO, Vec2::new(1.0, 1.0))).is_empty);
     }
 }

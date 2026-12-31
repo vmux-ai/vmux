@@ -47,7 +47,7 @@ pub fn CommandComposerMenus(
                             open_id,
                             index: index as u32,
                         });
-                        FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                        () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
                     }
                 },
                 on_dismiss: move |()| {
@@ -73,7 +73,7 @@ pub fn CommandComposerMenus(
                             open_id,
                             index: index as u32,
                         });
-                        FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                        () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
                     }
                 },
                 on_dismiss: move |()| {
@@ -99,7 +99,7 @@ pub fn CommandComposerMenus(
                             open_id,
                             index: index as u32,
                         });
-                        FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                        () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
                     }
                 },
                 on_dismiss: move |()| {
@@ -130,7 +130,7 @@ pub fn CommandComposerMenus(
                                 open_id,
                                 index: index as u32,
                             });
-                            FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                            () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
                             return;
                         }
                         index += 1;
@@ -141,7 +141,7 @@ pub fn CommandComposerMenus(
                         open_id,
                         index: project_count as u32,
                     });
-                    FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                    () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
                 },
                 on_dismiss: move |()| {
                     let _ = send(&CommandPaletteMenuDismissRequest { open_id });
@@ -169,7 +169,7 @@ pub fn CommandComposerMenus(
                             open_id,
                             index: index as u32,
                         });
-                        FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
+                        () = <()>::from(FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())));
                     }
                 },
                 on_dismiss: move |()| {

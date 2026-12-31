@@ -97,7 +97,7 @@ fn http_server_plugin_composes_with_headless_runner_and_shutdown() {
                 .with_housekeeping_floor(Duration::from_secs(30)),
         ));
     app.world_mut()
-        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()));
+        .spawn(Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap()));
 
     let client = runtime.spawn(async move {
         let addr = addr_rx.await.unwrap();
@@ -168,7 +168,7 @@ fn run_async_and_hardened_http_server_work_inside_tokio_runtime() {
             max_connections: Some(4),
             request_timeout: Some(Duration::from_millis(150)),
             header_read_timeout: Some(Duration::from_millis(150)),
-            ..Server::bind("127.0.0.1:0".parse().unwrap())
+            ..Server::from("127.0.0.1:0".parse::<SocketAddr>().unwrap())
         });
 
         let client = tokio::spawn(async move {

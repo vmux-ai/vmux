@@ -12,7 +12,7 @@ use vmux_ui::components::virtual_list::{
     VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign,
 };
 use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_ui_selector};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::transport::HostEffect;
@@ -35,9 +35,9 @@ pub(super) fn ExplorerOutlineSection(
     mut outline_focus: TreeFocus,
     mut outline_sticky: StickySection,
 ) -> Element {
-    let outline_state = FileUi::from(())
-        .binding
-        .use_selector(|state| state.explorer.outline.clone());
+    let outline_state = use_ui_selector(FileUi::from(()).binding, |state| {
+        state.explorer.outline.clone()
+    });
     let items = outline_state
         .read()
         .as_ref()
@@ -223,7 +223,7 @@ fn ExplorerOutlineItemRow(
                     let _ = bool::from(HostEffect::ScrollIntoView {
                         element: id.clone(),
                     });
-                    FocusClaim::new(id).request();
+                    () = <()>::from(FocusClaim::from(id));
                 }
             },
             onclick: move |_| {

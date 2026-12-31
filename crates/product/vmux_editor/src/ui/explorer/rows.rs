@@ -3,6 +3,7 @@ use vmux_contract::event::{ExplorerGoto, ExplorerReveal};
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
+use vmux_ui::scroll::SectionNavigated;
 
 use dioxus::prelude::*;
 use vmux_contract::event::{OutlineRow, TreeRow};
@@ -52,7 +53,7 @@ impl From<TreeRowsReconcile> for () {
             .collect();
         rows.set(merged);
         spawn(async move {
-            Platform::sleep(0).await;
+            Platform::Sleep(0).await;
             if generation() != id {
                 return;
             }
@@ -64,7 +65,7 @@ impl From<TreeRowsReconcile> for () {
             }
             rows.set(opening);
 
-            Platform::sleep(TreeRows::MOTION_MS).await;
+            Platform::Sleep(TreeRows::MOTION_MS).await;
             if generation() != id {
                 return;
             }
@@ -192,9 +193,12 @@ impl From<OutlineGoto> for () {
                 return;
             };
             navigation.line.set(Some(line));
-            navigation
-                .sections
-                .select(target, format!("L{}", line.saturating_add(1)));
+            let _ = SectionNavigated::from((
+                navigation.sections,
+                target,
+                format!("L{}", line.saturating_add(1)),
+                true,
+            ));
             if !(navigation.note)() {
                 let _ = send(&ExplorerGoto {
                     path: String::new(),
@@ -224,7 +228,7 @@ impl From<TreeFocusSchedule> for () {
         let path = schedule.path;
         let reveal = schedule.reveal;
         spawn(async move {
-            Platform::sleep(TreeRows::MOTION_MS + 20).await;
+            Platform::Sleep(TreeRows::MOTION_MS + 20).await;
             if generation() != id {
                 return;
             }
@@ -233,7 +237,7 @@ impl From<TreeFocusSchedule> for () {
                 element: row.clone(),
             });
             if reveal == ExplorerReveal::Requested {
-                FocusClaim::new(row).request();
+                () = <()>::from(FocusClaim::from(row));
             }
         });
     }

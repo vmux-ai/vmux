@@ -189,8 +189,11 @@ pub(super) fn Header(
             } else {
                 start_ids
             };
-            toolbar.push(
-                ToolbarControl::button(
+            toolbar.push(ToolbarControl {
+                icon: Some(LineIcon::Play),
+                show_label: true,
+                disabled: snapshot.busy,
+                ..ToolbarControl::from((
                     translate(if project.is_some() {
                         "container-start-all"
                     } else {
@@ -205,15 +208,15 @@ pub(super) fn Header(
                             },
                         ));
                     },
-                )
-                .icon(LineIcon::Play)
-                .text()
-                .disabled(snapshot.busy),
-            );
+                ))
+            });
         }
         if !stop_ids.is_empty() && bool::from(&snapshot) {
-            toolbar.push(
-                ToolbarControl::button(
+            toolbar.push(ToolbarControl {
+                icon: Some(LineIcon::Pause),
+                show_label: true,
+                disabled: snapshot.busy || !bool::from(&snapshot),
+                ..ToolbarControl::from((
                     translate(if project.is_some() {
                         "container-stop-all"
                     } else {
@@ -228,13 +231,12 @@ pub(super) fn Header(
                             },
                         ));
                     },
-                )
-                .icon(LineIcon::Pause)
-                .text()
-                .disabled(snapshot.busy || !bool::from(&snapshot)),
-            );
-            toolbar.push(
-                ToolbarControl::button(translate("container-restart"), move |_| {
+                ))
+            });
+            toolbar.push(ToolbarControl {
+                icon: Some(LineIcon::RotateCcw),
+                disabled: snapshot.busy,
+                ..ToolbarControl::from((translate("container-restart"), move |_| {
                     let _ = Controls::from((
                         controls,
                         Intent::Containers {
@@ -242,18 +244,16 @@ pub(super) fn Header(
                             operation: ContainerChangeOperation::Restart,
                         },
                     ));
-                })
-                .icon(LineIcon::RotateCcw)
-                .disabled(snapshot.busy),
-            );
+                }))
+            });
         } else if bool::from(&snapshot) {
-            toolbar.push(
-                ToolbarControl::button(translate("container-delete"), move |_| {
+            toolbar.push(ToolbarControl {
+                icon: Some(LineIcon::Trash),
+                disabled: snapshot.busy,
+                ..ToolbarControl::from((translate("container-delete"), move |_| {
                     ondelete.call(all_ids.clone())
-                })
-                .icon(LineIcon::Trash)
-                .disabled(snapshot.busy),
-            );
+                }))
+            });
         }
     }
     rsx! {

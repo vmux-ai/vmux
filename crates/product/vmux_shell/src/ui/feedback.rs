@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{send, use_ui_selector};
 use vmux_ui::{ConfirmDialog, ToastHost, ToastItem, ToastPosition, ToastTone};
 
 use super::state::LayoutUi;
@@ -11,9 +11,9 @@ use crate::event::{
 
 #[component]
 pub(super) fn FeedbackShell() -> Element {
-    let feedback = use_context::<LayoutUi>()
-        .binding
-        .use_selector(|state| state.feedback.clone())();
+    let feedback = use_ui_selector(use_context::<LayoutUi>().binding, |state| {
+        state.feedback.clone()
+    })();
     rsx! {
         FeedbackShellView { feedback }
     }
@@ -126,7 +126,7 @@ mod tests {
 
     fn host_binding(recorded: &Rc<RefCell<RecordedEvents>>) -> HostBinding {
         let recorded = Rc::clone(recorded);
-        HostBinding::new(PageHost {
+        HostBinding::from(PageHost {
             send: Box::new(move |id, bytes| {
                 if id == DismissToastUiRequest::id() {
                     let event =

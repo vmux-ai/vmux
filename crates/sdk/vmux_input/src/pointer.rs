@@ -12,7 +12,10 @@ pub use vmux_ecs::PointerSet;
 
 use crate::platform::NativeWindowHandles;
 
-pub use inbox::{PointerInbox, PointerMailbox};
+pub use inbox::{
+    PointerInbox, PointerMailbox, PointerMailboxUpdate, PointerPosition, PointerWindow,
+    PointerWindowTracked,
+};
 pub use state::{
     PointerButtons, PointerCapture, PointerClaim, PointerInput, PointerState, PointerTransition,
     PointerUpdated, WindowGesture,
@@ -110,7 +113,7 @@ fn translate(
 ) {
     let mut samples = Vec::<PointerInput>::new();
     for event in cursors.read() {
-        if inbox.0.uses_native(event.window) {
+        if PointerWindowTracked::from((&inbox.0, event.window)).0 {
             continue;
         }
         let Ok((_, window, pointer)) = windows.get(event.window) else {
@@ -124,7 +127,7 @@ fn translate(
         )));
     }
     for event in buttons.read() {
-        if inbox.0.uses_native(event.window) {
+        if PointerWindowTracked::from((&inbox.0, event.window)).0 {
             continue;
         }
         let Ok((_, window, pointer)) = windows.get(event.window) else {
@@ -157,7 +160,9 @@ fn translate(
         samples.push(input);
     }
     for (entity, window, pointer) in &windows {
-        if inbox.0.uses_native(entity) || samples.iter().any(|sample| sample.window == entity) {
+        if PointerWindowTracked::from((&inbox.0, entity)).0
+            || samples.iter().any(|sample| sample.window == entity)
+        {
             continue;
         }
         if let Some(position) = window.physical_cursor_position()
@@ -228,7 +233,7 @@ fn publish(If(inbox): If<Single<&PointerInbox>>, windows: Query<(Entity, &Window
     let mut origins = Vec::new();
     for (entity, native_window) in NativeWindowHandles::from(&windows).0 {
         if let Ok((_, _, pointer)) = windows.get(entity) {
-            origins.push(PointerOrigin::from_pointer(entity, native_window, pointer));
+            origins.push(PointerOrigin::from((entity, native_window, pointer)));
         }
     }
     inbox

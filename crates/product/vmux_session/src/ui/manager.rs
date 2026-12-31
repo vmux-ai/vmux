@@ -6,7 +6,7 @@ use std::{
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
-use vmux_api::input::KeyContextRequest;
+use vmux_api::input::{KeyContextRequest, KeyStroke};
 use vmux_session::StageSummary;
 #[cfg(test)]
 use vmux_session::{SessionSummary, SessionSummaryProjection};
@@ -14,9 +14,14 @@ use vmux_ui::components::dialog::ConfirmDialog;
 use vmux_ui::components::empty_state::EmptyState;
 use vmux_ui::components::error_boundary::PaneErrorBoundary;
 use vmux_ui::components::manager::{ManagerPage, ManagerView, WorkspaceLayout};
-use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
-use vmux_ui::dom::DomSelection;
-use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
+use vmux_ui::components::page_address::{
+    PageBreadcrumbs, PageToolbar, ToolbarControl, ToolbarViewControls,
+};
+use vmux_ui::dom::DocumentSelection;
+use vmux_ui::hooks::{
+    ClaimedCommand, KeyClaimed, Unclaimed, send, use_key_claim, use_theme, use_ui_selector,
+    use_ui_state,
+};
 use vmux_ui::i18n::{translate, translate_humanized};
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::navigation::PageNavigation;
@@ -51,7 +56,7 @@ pub fn SessionsManager() -> Element {
     let filter_picker = use_filter_picker();
     let optimistic_archived = use_signal(HashMap::<String, bool>::new);
     let optimistic_leaving = use_signal(HashSet::<String>::new);
-    let presentation = ui.use_selector(|state| state.clone());
+    let presentation = use_ui_selector(ui, |state| state.clone());
     let mut state = presentation();
     let stage_catalog = use_memo(move || presentation.read().snapshot.stages.clone());
     let mutations = use_session_mutations(
@@ -94,8 +99,8 @@ pub fn SessionsManager() -> Element {
             class: "h-full min-h-0 outline-none",
             tabindex: "-1",
             onkeydown: move |event: KeyboardEvent| {
-                let claimed = keys.command(&event).is_some();
-                keys.on_keydown(&event, |stroke| {
+                let claimed = ClaimedCommand::from((&keys, &event)).0.is_some();
+                let _ = KeyClaimed::from((&keys, &event, |stroke: KeyStroke| {
                     if dialog_open() || stroke.repeat {
                         return true;
                     }
@@ -103,12 +108,12 @@ pub fn SessionsManager() -> Element {
                         && !stroke.mods.alt
                         && !stroke.mods.super_key
                         && stroke.code == "KeyC"
-                        && DomSelection::in_document()
+                        && bool::from(DocumentSelection)
                     {
                         return true;
                     }
                     (stroke.mods.super_key || stroke.mods.alt) && !claimed
-                });
+                }));
             },
             ManagerPage {
                 PaneErrorBoundary {
@@ -169,30 +174,35 @@ fn SessionsManagerActions(
     let mutations = use_context::<SessionMutations>();
     let deleted_provider_count = usize::from(mutations);
     let mut toolbar = Vec::new();
-    toolbar.push(
-        ToolbarControl::button(translate("onboarding-setup"), move |_| {
-            PageNavigation::replace("vmux://start/onboarding/agent");
-        })
-        .icon(LineIcon::Plus),
-    );
-    toolbar.push(
-        ToolbarControl::button(translate("sessions-compare-action"), move |_| {
+    toolbar.push(ToolbarControl {
+        icon: Some(LineIcon::Plus),
+        ..ToolbarControl::from((translate("onboarding-setup"), move |_| {
+            let () = PageNavigation::from("vmux://start/onboarding/agent").into();
+        }))
+    });
+    toolbar.push(ToolbarControl {
+        icon: Some(LineIcon::Columns3),
+        ..ToolbarControl::from((translate("sessions-compare-action"), move |_| {
             compare_open.set(true);
-        })
-        .icon(LineIcon::Columns3),
-    );
+        }))
+    });
     if deleted_provider_count > 0 {
-        toolbar.push(
-            ToolbarControl::button(translate("sessions-restore-deleted"), move |_| {
+        toolbar.push(ToolbarControl {
+            icon: Some(LineIcon::RotateCcw),
+            ..ToolbarControl::from((translate("sessions-restore-deleted"), move |_| {
                 mutations.restore_deleted.call(())
-            })
-            .icon(LineIcon::RotateCcw),
-        );
+            }))
+        });
     }
     if selected_count > 0 {
-        toolbar.push(ToolbarControl::badge(selected_count.to_string()));
-        toolbar.push(
-            ToolbarControl::button(
+        toolbar.push(ToolbarControl::from(selected_count.to_string()));
+        toolbar.push(ToolbarControl {
+            icon: Some(if selected_archived {
+                LineIcon::RotateCcw
+            } else {
+                LineIcon::Archive
+            }),
+            ..ToolbarControl::from((
                 translate(if selected_archived {
                     "common-restore"
                 } else {
@@ -206,27 +216,22 @@ fn SessionsManagerActions(
                     }
                     let _ = send(&ManagerSelectionCleared);
                 },
-            )
-            .icon(if selected_archived {
-                LineIcon::RotateCcw
-            } else {
-                LineIcon::Archive
-            }),
-        );
+            ))
+        });
         if !selected_deletable.is_empty() {
-            toolbar.push(
-                ToolbarControl::button(translate("sessions-delete"), move |_| {
+            toolbar.push(ToolbarControl {
+                icon: Some(LineIcon::Trash),
+                ..ToolbarControl::from((translate("sessions-delete"), move |_| {
                     delete_confirm_open.set(true)
-                })
-                .icon(LineIcon::Trash),
-            );
+                }))
+            });
         }
-        toolbar.push(
-            ToolbarControl::button(translate("common-cancel"), move |_| {
+        toolbar.push(ToolbarControl {
+            icon: Some(LineIcon::X),
+            ..ToolbarControl::from((translate("common-cancel"), move |_| {
                 let _ = send(&ManagerSelectionCleared);
-            })
-            .icon(LineIcon::X),
-        );
+            }))
+        });
     }
     for (index, filter) in presentation.filters.iter().enumerate() {
         let filter =
@@ -234,31 +239,33 @@ fn SessionsManagerActions(
                 filter,
                 stages: &presentation.snapshot.stages,
             });
-        toolbar.push(
-            ToolbarControl::button(filter.label.clone(), move |_| {
+        toolbar.push(ToolbarControl {
+            icon: Some(LineIcon::X),
+            show_label: true,
+            ..ToolbarControl::from((filter.label.clone(), move |_| {
                 controls.remove_filter.call(index)
-            })
-            .icon(LineIcon::X)
-            .text(),
-        );
+            }))
+        });
     }
-    let mut view_controls = ToolbarControl::view(
+    let mut view_controls = ToolbarViewControls::from((
         ManagerView::from(controls),
         translate("sessions-view-list"),
         translate("sessions-view-board"),
         move |view| controls.set_view.call(view),
-    );
-    if let Some(board) = view_controls.pop() {
-        view_controls.push(board.icon(LineIcon::Columns3));
+    ))
+    .0;
+    if let Some(mut board) = view_controls.pop() {
+        board.icon = Some(LineIcon::Columns3);
+        view_controls.push(board);
     }
     toolbar.extend(view_controls);
-    toolbar.push(
-        ToolbarControl::button(translate("common-add"), move |_| {
-            PageNavigation::replace("vmux://start/");
-        })
-        .icon(LineIcon::Plus)
-        .primary(),
-    );
+    toolbar.push(ToolbarControl {
+        icon: Some(LineIcon::Plus),
+        primary: true,
+        ..ToolbarControl::from((translate("common-add"), move |_| {
+            let () = PageNavigation::from("vmux://start/").into();
+        }))
+    });
     rsx! {
         PageBreadcrumbs { state: location,
             onintent: move |intent| {
@@ -475,7 +482,9 @@ fn StartSessionButton() -> Element {
         button {
             r#type: "button",
             class: "vmux-primary-action mt-2 inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[11px] font-medium",
-            onclick: move |event| PageNavigation::click("vmux://start/onboarding/agent", &event),
+            onclick: move |event| {
+                let () = PageNavigation::from(("vmux://start/onboarding/agent", &event)).into();
+            },
             LineIconView { icon: LineIcon::Plus, class: "size-3.5".to_string() }
             span { {translate("sessions-start")} }
         }
@@ -517,7 +526,7 @@ mod tests {
         fn binding(self: &Rc<Self>) -> HostBinding {
             let send_host = Rc::clone(self);
             let listen_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == crate::event::SessionsArchive::id() {
                         let request =

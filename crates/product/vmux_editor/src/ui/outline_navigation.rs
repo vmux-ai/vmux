@@ -2,7 +2,9 @@ use dioxus::prelude::*;
 use vmux_api::page_location::PageLocationUiState;
 use vmux_contract::event::{ExplorerGoto, NoteBlock, OutlineRow};
 use vmux_ui::hooks::{UiStateBinding, send};
-use vmux_ui::scroll::{ScrollIntoView, SectionNavigation, use_section_navigation};
+use vmux_ui::scroll::{
+    ScrollIntoView, SectionNavigated, SectionNavigation, SectionSynced, use_section_navigation,
+};
 use vmux_ui::transport::HostEffect;
 
 use super::SCROLL_ID;
@@ -44,7 +46,7 @@ pub(super) fn use_outline_navigation(
             return;
         }
         scope.set(path);
-        navigation.sections.reset();
+        let () = navigation.sections.into();
         let mut line = navigation.line;
         line.set(None);
     });
@@ -85,7 +87,7 @@ pub(super) fn use_outline_navigation(
                     .map(|index| format!("note-block-{index}"))
             };
             if let Some(target) = target
-                && navigation.sections.receive(&fragment, target)
+                && SectionSynced::from((navigation.sections, fragment.as_str(), target)).0
             {
                 let mut current = navigation.line;
                 current.set(Some(line));
@@ -97,7 +99,7 @@ pub(super) fn use_outline_navigation(
                 }
             }
         } else if fragment.is_empty() {
-            navigation.sections.receive("", String::new());
+            let _ = SectionSynced::from((navigation.sections, "", String::new()));
         }
     });
     use_effect(move || {
@@ -129,9 +131,12 @@ impl From<OutlineFollow> for () {
                 .map(|index| format!("note-block-{index}"))
         };
         if let Some(target) = target {
-            navigation
-                .sections
-                .follow(target, format!("L{}", section.saturating_add(1)));
+            let _ = SectionNavigated::from((
+                navigation.sections,
+                target,
+                format!("L{}", section.saturating_add(1)),
+                false,
+            ));
         }
     }
 }
@@ -215,7 +220,7 @@ mod tests {
             let listen_host = Rc::clone(self);
             let measure_host = Rc::clone(self);
             let effect_host = Rc::clone(self);
-            HostBinding::new(PageHost {
+            HostBinding::from(PageHost {
                 send: Box::new(move |id, bytes| {
                     assert_ne!(
                         id,
@@ -312,7 +317,12 @@ mod tests {
                         };
                         if let Some(target) = target {
                             navigation.line.set(Some(10));
-                            navigation.sections.select(target, "L11".to_string());
+                            let _ = SectionNavigated::from((
+                                navigation.sections,
+                                target,
+                                "L11".to_string(),
+                                true,
+                            ));
                             if !(navigation.note)() {
                                 let _ = send(&ExplorerGoto {
                                     path: String::new(),

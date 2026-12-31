@@ -309,7 +309,7 @@ fn projection_receipts_update_geometry_after_resize_without_focus_churn() {
         Header,
         Open,
         ChildOf(page.layout),
-        ComputedNode::from_origin(Vec2::new(100.0, 50.0)),
+        ComputedNode::from(Vec2::new(100.0, 50.0)),
     ));
     let initial = pages.update();
     let right = initial

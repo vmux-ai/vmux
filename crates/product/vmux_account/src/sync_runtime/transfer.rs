@@ -18,7 +18,7 @@ use vmux_job::{
 use vmux_test::Driver;
 
 use super::settlement::{Acknowledge, PendingAcknowledge, PendingSaveConflict, SaveConflict};
-use super::store::{SyncDb, SyncTx};
+use super::store::{PendingRecord, SyncDb, SyncTx};
 use super::{
     Attempts, BaseRevision, Busy, Conflict, Delayed, DiscoveryDelayed, DiscoveryPause,
     DiscoverySyncPause, Outbound, Pause, ProfileContext, Refresh, SentOn, SyncPause, SyncPhase,
@@ -110,18 +110,20 @@ fn submit_seal(
             Lane::Short,
             move |_| {
                 let result = (|| -> Result<Pending, String> {
-                    let mut db = SyncDb(
+                    let mut db = SyncDb::try_from(
                         Connection::open(job.data.join("accounts.sqlite"))
                             .map_err(|error| error.to_string())?,
-                    );
-                    db.ensure_schema()?;
+                    )?;
                     let transaction =
                         db.0.transaction_with_behavior(TransactionBehavior::Immediate)
                             .map_err(|error| error.to_string())?;
-                    let tx = SyncTx(&transaction);
-                    let mut pending = tx
-                        .entry(&job.origin, job.operation)?
-                        .ok_or("outbound operation disappeared")?;
+                    let mut pending = PendingRecord::try_from((
+                        SyncTx(&transaction),
+                        &job.origin,
+                        job.operation,
+                    ))?
+                    .0
+                    .ok_or("outbound operation disappeared")?;
                     if pending.base_revision.is_none() {
                         let remote_revision = transaction
                             .query_row(
@@ -400,9 +402,11 @@ fn receive_upload(
                     if let Ok(operation) = id.0.parse()
                         && current.as_ref().is_none_or(|record| {
                             record.id == target.0
-                                && super::RemoteProfileRecord(record)
-                                    .name(origin.account)
-                                    .is_ok()
+                                && Option::<String>::try_from(super::RemoteProfileRecord(
+                                    record,
+                                    origin.account,
+                                ))
+                                .is_ok()
                         })
                     {
                         commands.entity(entity).insert((

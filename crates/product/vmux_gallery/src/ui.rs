@@ -82,7 +82,9 @@ pub fn Page() -> Element {
                                                         label,
                                                         count: 0, show_count: false,
                                                         selected: story == current.story,
-                                                        onclick: move |event| PageNavigation::click(format!("vmux://ui/{slug}"), &event),
+                                                        onclick: move |event| {
+                                                            let () = PageNavigation::from((format!("vmux://ui/{slug}"), &event)).into();
+                                                        },
                                                     }
                                                 }
                                             }

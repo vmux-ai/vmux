@@ -54,7 +54,7 @@ fn capture(
         let mut components = Vec::new();
         for &comp_id in archetype.components() {
             if let Some(info) = world.components().get_info(comp_id) {
-                components.push(TypeName(&info.name()).short());
+                components.push(String::from(TypeName(&info.name())));
             }
         }
         components.sort();
@@ -96,7 +96,7 @@ fn capture(
         let Some(info) = world.components().get_info(comp_id) else {
             continue;
         };
-        let type_name = TypeName(&info.name()).short();
+        let type_name = String::from(TypeName(&info.name()));
         if !filter.is_empty() && !type_name.to_ascii_lowercase().contains(&filter) {
             continue;
         }

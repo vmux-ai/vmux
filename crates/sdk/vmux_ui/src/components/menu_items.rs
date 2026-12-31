@@ -131,7 +131,7 @@ pub fn MenuSubmenu(
                     task.cancel();
                 }
                 close_task.set(Some(spawn(async move {
-                    crate::platform::Platform::sleep(120).await;
+                    crate::platform::Platform::Sleep(120).await;
                     open.set(false);
                 })));
             },

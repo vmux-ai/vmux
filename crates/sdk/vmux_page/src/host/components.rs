@@ -116,7 +116,7 @@ impl From<&Window> for PageBounds {
 impl From<&ComputedNode> for PageBounds {
     fn from(node: &ComputedNode) -> Self {
         let logical = LogicalComputedNode::from(node).0;
-        let min = vmux_flex::NodeRect::from(logical).min();
+        let min = vmux_flex::NodeRect::from(logical).min;
         Self {
             left: min.x,
             top: min.y,

@@ -27,7 +27,7 @@ pub(super) fn SessionActions(resume: ResumeTarget, editor_url: String, git_url: 
                 visibility: "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100".to_string(),
                 onclick: move |event: MouseEvent| {
                     event.stop_propagation();
-                    PageNavigation::click(String::from(&resume), &event);
+                    let () = PageNavigation::from((String::from(&resume), &event)).into();
                 },
                 LineIconView { icon: LineIcon::MessagesRound, class: "size-3.5".to_string() }
             }
@@ -37,7 +37,7 @@ pub(super) fn SessionActions(resume: ResumeTarget, editor_url: String, git_url: 
                     visibility: "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100".to_string(),
                     onclick: move |event: MouseEvent| {
                         event.stop_propagation();
-                        PageNavigation::click(editor_url.clone(), &event);
+                        let () = PageNavigation::from((editor_url.clone(), &event)).into();
                     },
                     BuiltinIconView {
                         icon: vmux_api::BuiltinIcon::Code,
@@ -51,7 +51,7 @@ pub(super) fn SessionActions(resume: ResumeTarget, editor_url: String, git_url: 
                     visibility: "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100".to_string(),
                     onclick: move |event: MouseEvent| {
                         event.stop_propagation();
-                        PageNavigation::click(git_url.clone(), &event);
+                        let () = PageNavigation::from((git_url.clone(), &event)).into();
                     },
                     GitIconView { class: "size-3.5".to_string() }
                 }
@@ -262,7 +262,7 @@ pub(super) fn MetadataPill(
                 if linked {
                     event.prevent_default();
                     event.stop_propagation();
-                    PageNavigation::click(url.clone(), &event);
+                    let () = PageNavigation::from((url.clone(), &event)).into();
                 }
             },
             if !dot.is_empty() {

@@ -244,11 +244,13 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
             .is_some()
     );
     assert_eq!(
-        app.world()
-            .iter_entities()
-            .find_map(|entity| entity.get::<DeadlineScheduler>())
-            .expect("deadline scheduler")
-            .pending_count(),
+        usize::from(
+            &app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<DeadlineScheduler>())
+                .expect("deadline scheduler")
+                .0
+        ),
         1
     );
 }

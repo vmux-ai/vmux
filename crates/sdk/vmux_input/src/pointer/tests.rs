@@ -227,18 +227,21 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
         .unwrap()
         .clone();
     for _ in 0..super::inbox::POINTER_INBOX_CAPACITY {
-        inbox.0.send(PointerInput::from((
-            fixture.first,
-            PointerButtons {
-                left: true,
-                ..Default::default()
-            },
-        )));
+        let _ = PointerMailboxUpdate::from((
+            &inbox.0,
+            PointerInput::from((
+                fixture.first,
+                PointerButtons {
+                    left: true,
+                    ..Default::default()
+                },
+            )),
+        ));
     }
-    inbox.0.send(PointerInput::from((
-        fixture.first,
-        PointerButtons::default(),
-    )));
+    let _ = PointerMailboxUpdate::from((
+        &inbox.0,
+        PointerInput::from((fixture.first, PointerButtons::default())),
+    ));
     fixture.app.update();
     assert!(
         !fixture

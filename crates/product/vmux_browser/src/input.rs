@@ -424,7 +424,10 @@ fn project(
             for (page, frame, visibility) in &pages {
                 if hierarchy.get(page) == Some(window)
                     && !matches!(visibility, Some(Visibility::Hidden))
-                    && vmux_flex::NodeRect::from(frame).contains(position)
+                    && bool::from(vmux_flex::NodeRectPoint(
+                        vmux_flex::NodeRect::from(frame),
+                        position,
+                    ))
                 {
                     state.windowed = true;
                     break;

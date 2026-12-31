@@ -268,7 +268,7 @@ fn EditorLineRow(
                         add: e.modifiers().alt(),
                     });
                 }
-                FocusClaim::from(EditorFocus::FILE).request();
+                () = <()>::from(FocusClaim::from(EditorFocus::FILE));
             },
             oncontextmenu: move |e: Event<MouseData>| {
                 e.prevent_default();
@@ -316,7 +316,7 @@ fn EditorLineRow(
                     hover_pos.set(Some((ln, col)));
                     let _ = send(&FileHoverDismissRequest);
                     spawn(async move {
-                        Platform::sleep(HOVER_DELAY_MS).await;
+                        Platform::Sleep(HOVER_DELAY_MS).await;
                         if hover_pos() != Some((ln, col)) {
                             return;
                         }
