@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::MessageWriter;
 use vmux_ecs::UiEvent;
-use vmux_layout::SelectRequest;
-use vmux_layout::event::{TabActivateRequest, TabCreateRequest};
+use vmux_shell::SelectRequest;
+use vmux_shell::event::{TabActivateRequest, TabCreateRequest};
 
 use crate::render::{ClampedSidebarWidth, HitMap};
 use crate::session::{PaneResizeDrag, SidebarResizeDrag, TuiDisplay, TuiModals};

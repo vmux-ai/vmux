@@ -325,6 +325,8 @@ fn load_base_sources_with_promotion<T>(items: &[(String, T)]) -> BTreeMap<String
             candidate_paths.insert(format!("crates/product/vmux_tasks/{rest}"));
         } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_agent/") {
             candidate_paths.insert(format!("crates/product/vmux_acp/{rest}"));
+        } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_shell/") {
+            candidate_paths.insert(format!("crates/product/vmux_layout/{rest}"));
         }
         if let Some(rest) = rel.strip_prefix("crates/sdk/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
@@ -351,6 +353,12 @@ fn load_base_sources_with_promotion<T>(items: &[(String, T)]) -> BTreeMap<String
             }
         } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_agent/") {
             let candidate = format!("crates/product/vmux_acp/{rest}");
+            if let Some(source) = blobs.get(&candidate) {
+                resolved.insert(rel.clone(), source.clone());
+                continue;
+            }
+        } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_shell/") {
+            let candidate = format!("crates/product/vmux_layout/{rest}");
             if let Some(source) = blobs.get(&candidate) {
                 resolved.insert(rel.clone(), source.clone());
                 continue;

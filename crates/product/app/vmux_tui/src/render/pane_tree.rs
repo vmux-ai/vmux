@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::{Entity, RelationshipTarget};
-use vmux_layout::pane::PaneSplitDirection;
+use vmux_shell::pane::PaneSplitDirection;
 
 use crate::world::{Divider, LayoutProjection, Rect, SplitAxis};
 

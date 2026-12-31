@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
-use vmux_layout::tab::JumpToNodeRequest;
+use vmux_shell::tab::JumpToNodeRequest;
 
 use crate::framework::TuiKeyEvent;
 use crate::input::{CsiInput, RawKeyInput};

@@ -15,22 +15,22 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{Active, PageIdentity, PageMetadata, UiStateWrite};
 use vmux_flex::prelude::*;
-use vmux_layout::active_pane::{ActiveStack, LocalActiveStackBundle};
-use vmux_layout::page_context::PendingWorkspaceSelection;
-use vmux_layout::page_slot::Current;
-use vmux_layout::pane::Pane;
-use vmux_layout::presentation::Retiring;
-use vmux_layout::projection::PaneTreeProjection;
-use vmux_layout::settings::LayoutSettings;
-use vmux_layout::stack::Stack;
-use vmux_layout::state::{LayoutUiState, LayoutUiStatePatch, UpdateStatus};
-use vmux_layout::state_source::{
+use vmux_shell::active_pane::{ActiveStack, LocalActiveStackBundle};
+use vmux_shell::page_context::PendingWorkspaceSelection;
+use vmux_shell::page_slot::Current;
+use vmux_shell::pane::Pane;
+use vmux_shell::presentation::Retiring;
+use vmux_shell::projection::PaneTreeProjection;
+use vmux_shell::settings::LayoutSettings;
+use vmux_shell::stack::Stack;
+use vmux_shell::state::{LayoutUiState, LayoutUiStatePatch, UpdateStatus};
+use vmux_shell::state_source::{
     LayoutFixedOffsets, LayoutStateSourcePlugin, LayoutWindowPadding, PagePresentation,
     StateRevision, UpdateNoticeReceipt,
 };
-use vmux_layout::tab::Tab;
-use vmux_layout::window::WindowHost;
-use vmux_layout::{Browser, Header, LayoutCef, Loading, Open};
+use vmux_shell::tab::Tab;
+use vmux_shell::window::WindowHost;
+use vmux_shell::{Browser, Header, LayoutCef, Loading, Open};
 use vmux_test::{RecordedUiState, UiStateRecorderPlugin};
 
 struct ProjectionWrites(Vec<(Entity, LayoutUiStatePatch)>);

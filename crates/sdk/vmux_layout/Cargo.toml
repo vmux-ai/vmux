@@ -1,0 +1,34 @@
+[package]
+name = "vmux_layout"
+description = "Headless Bevy ECS pane topology, overlays, side panels, workspaces, and external surface layout for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["layout", "panes", "workspace", "bevy", "vmux"]
+categories = ["gui"]
+
+[features]
+default = []
+contracts = ["dep:vmux_api"]
+geometry = ["dep:vmux_flex", "dep:bevy_transform"]
+store = ["dep:vmux_store"]
+
+[dependencies]
+bevy_app.workspace = true
+bevy_ecs.workspace = true
+bevy_math.workspace = true
+bevy_reflect.workspace = true
+bevy_transform = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_flex = { version = "=0.0.35", path = "../vmux_flex", optional = true }
+vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }
+
+[dev-dependencies]
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
+
+[lints]
+workspace = true

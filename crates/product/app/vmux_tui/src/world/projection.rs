@@ -7,12 +7,12 @@ use vmux_contract::event::TerminalUiState;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageIdentity, PageMetadata, UiState};
 use vmux_flex::Node;
-use vmux_layout::pane::{Pane, PaneSplit, Zoomed};
-use vmux_layout::presentation::Retiring;
-use vmux_layout::space::Space;
-use vmux_layout::stack::Stack;
-use vmux_layout::state::LayoutUiState;
-use vmux_layout::tab::Tab;
+use vmux_shell::pane::{Pane, PaneSplit, Zoomed};
+use vmux_shell::presentation::Retiring;
+use vmux_shell::space::Space;
+use vmux_shell::stack::Stack;
+use vmux_shell::state::LayoutUiState;
+use vmux_shell::tab::Tab;
 use vmux_terminal::Terminal;
 
 use super::TerminalScrollTop;

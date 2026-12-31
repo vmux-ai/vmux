@@ -19,7 +19,7 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((PrimitivesPlugin, LayoutPlugin { runtime: false }));
+        app.add_plugins((PrimitivesPlugin, LayoutPlugin));
         let root = app
             .world_mut()
             .spawn((

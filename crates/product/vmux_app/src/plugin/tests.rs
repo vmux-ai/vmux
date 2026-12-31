@@ -19,7 +19,7 @@ mod core_tests {
     #[test]
     fn core_selection_remains_headless_when_product_adapters_are_compiled() {
         let mut app = App::new();
-        app.add_plugins((VmuxEcsPlugin, vmux_layout::LayoutPlugin { runtime: false }));
+        app.add_plugins((VmuxEcsPlugin, vmux_layout::LayoutPlugin));
         let root = app
             .world_mut()
             .spawn(Name::new("Independent application"))
@@ -28,7 +28,7 @@ mod core_tests {
         app.world_mut().write_message(SelectRequest { root, pane });
         app.update();
         assert!(app.world().get::<vmux_ecs::LastActivatedAt>(pane).is_some());
-        assert!(!app.is_plugin_added::<vmux_layout::LayoutRuntimePlugin>());
+        assert!(!app.is_plugin_added::<vmux_shell::LayoutRuntimePlugin>());
     }
 
     #[cfg(feature = "cli")]
@@ -78,7 +78,8 @@ mod core_tests {
             vmux_command::CommandPlugin::default(),
             vmux_setting::SettingPlugin,
             vmux_session::SessionPlugin,
-            vmux_layout::LayoutPlugin::default(),
+            vmux_layout::LayoutPlugin,
+            vmux_shell::LayoutRuntimePlugin,
         ))
         .add_plugins((
             vmux_mcp::McpPlugin,

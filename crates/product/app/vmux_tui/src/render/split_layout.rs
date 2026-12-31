@@ -105,7 +105,7 @@ mod tests {
     use bevy_ecs::prelude::*;
     use bevy_ecs::system::SystemState;
     use vmux_flex::Node;
-    use vmux_layout::pane::{Pane, PaneSplit, PaneSplitDirection};
+    use vmux_shell::pane::{Pane, PaneSplit, PaneSplitDirection};
 
     use super::{Rect, *};
 

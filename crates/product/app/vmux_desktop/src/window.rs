@@ -9,8 +9,8 @@ use bevy_window::{
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::WindowFullscreen;
-use vmux_layout::space::FocusedSpace;
-use vmux_layout::window::{
+use vmux_shell::space::FocusedSpace;
+use vmux_shell::window::{
     CloseFocusedWindowRequest, FocusedWindow, NewWindowRequest, NewWindowWorkspace, VmuxWindow,
     WindowGeometry, WindowShellSet,
 };

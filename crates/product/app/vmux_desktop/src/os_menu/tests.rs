@@ -11,8 +11,8 @@ use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::time::TimePlugin;
-use vmux_layout::tab::TabClosed;
 use vmux_manifest::manifest::ManifestPlugin;
+use vmux_shell::tab::TabClosed;
 use vmux_test::{Driver, JobWake, TempDir};
 use vmux_window::menu::{
     About, Entry, EventSender, MenuBar, MenuPlugin, NativeMenuPlugin, Predefined, Separator,

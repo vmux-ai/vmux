@@ -9,7 +9,7 @@ use vmux_command::{CommandDefinition, CommandInvocation, WriteCommandRequests};
 use vmux_contract::team::User;
 use vmux_ecs::WinitWake;
 use vmux_i18n::Locale;
-use vmux_layout::stack::CloseRequest;
+use vmux_shell::stack::CloseRequest;
 use vmux_window::menu::{MenuSet, MenuWake, Selection};
 
 use entries::OsMenuEntriesPlugin;

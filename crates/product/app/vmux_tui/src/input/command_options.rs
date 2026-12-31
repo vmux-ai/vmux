@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::{Entity, Query};
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
-use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{SettingsDocument, SettingsPatch, SettingsPatchApplied, SettingsRegistry};
+use vmux_shell::settings::LayoutSettings;
 
 use crate::platform::PipeTargetValidated;
 use crate::world::{BootConfig, LayoutProjection};

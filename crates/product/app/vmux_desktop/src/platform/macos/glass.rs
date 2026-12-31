@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_layout::window::{
+use vmux_shell::window::{
     FocusedWindow, ToggleFullscreenRequest, WINDOW_BACKGROUND_DARK_SRGB,
     WINDOW_BACKGROUND_LIGHT_SRGB, WindowBackground,
 };

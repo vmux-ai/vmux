@@ -10,7 +10,7 @@ use vmux_cef::prelude::{JsEmitEventPlugin, Receive};
 use vmux_command::ReadCommandRequests;
 use vmux_contract::event::DeepLinkReceived;
 use vmux_ecs::{JobWake, PageMetadata};
-use vmux_layout::active_pane::FocusedStack;
+use vmux_shell::active_pane::FocusedStack;
 
 use crate::ShowAllWindowsRequest;
 use crate::runtime::ShowAllWindowsSet;
@@ -160,7 +160,7 @@ fn dispatch(
 #[cfg(test)]
 mod tests {
     use bevy_ecs::schedule::{NodeId, Schedules};
-    use vmux_layout::active_pane::{ActiveStack, LocalActiveStackBundle};
+    use vmux_shell::active_pane::{ActiveStack, LocalActiveStackBundle};
     use vmux_test::JobWake as TestJobWake;
 
     use super::*;

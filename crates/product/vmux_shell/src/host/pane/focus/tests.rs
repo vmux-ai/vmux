@@ -107,7 +107,7 @@ impl FocusFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            crate::LayoutPlugin { runtime: false },
+            crate::LayoutPlugin,
             FocusPlugin,
         ))
         .insert_resource(ButtonInput::<KeyCode>::default())
@@ -123,7 +123,7 @@ impl FocusFixture {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             bevy_input::InputPlugin,
             TestPointerPlugin,
-            crate::LayoutPlugin { runtime: false },
+            crate::LayoutPlugin,
             LayoutContractPlugin,
             LayoutRequestPlugin,
             FocusPlugin,

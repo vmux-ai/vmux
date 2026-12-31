@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::MessageWriter;
 use vmux_api::space::ProjectActivateRequest;
-use vmux_layout::SelectRequest;
+use vmux_shell::SelectRequest;
 
 use crate::navigator::NavigatorMode;
 use crate::render::HitMap;

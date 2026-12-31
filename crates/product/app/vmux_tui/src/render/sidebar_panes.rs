@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::Entity;
-use vmux_layout::state::LayoutUiState;
+use vmux_shell::state::LayoutUiState;
 
 use crate::theme::Theme;
 

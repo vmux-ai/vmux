@@ -6,8 +6,8 @@ use bevy_window::prelude::*;
 use vmux_browser::OpenRequest;
 use vmux_command::DispatchCommandInvocations;
 use vmux_ecs::time::Clock;
-use vmux_layout::stack::CloseRequest;
-use vmux_layout::tab::TabClosed;
+use vmux_shell::stack::CloseRequest;
+use vmux_shell::tab::TabClosed;
 use vmux_window::menu::{Entry, MenuSet};
 
 use super::{HideWindowsMenuEntry, OsMenuState};

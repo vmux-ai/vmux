@@ -2,9 +2,9 @@ use super::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::system::SystemState;
 use bevy_window::OnMonitor;
-use vmux_layout::settings::LayoutSettings;
-use vmux_layout::space::Space;
-use vmux_layout::window::{WindowHierarchy, WindowLayoutPlugin};
+use vmux_shell::settings::LayoutSettings;
+use vmux_shell::space::Space;
+use vmux_shell::window::{WindowHierarchy, WindowLayoutPlugin};
 
 fn test_monitor(x: i32, y: i32, width: u32, height: u32) -> Monitor {
     Monitor {

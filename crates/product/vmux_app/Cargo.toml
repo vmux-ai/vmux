@@ -11,7 +11,7 @@ categories = ["gui", "asynchronous"]
 [features]
 default = []
 host = ["dep:vmux_profile", "vmux_profile/ecs"]
-contracts = ["ecs", "dep:vmux_api", "vmux_contract/contracts", "vmux_ecs/contracts", "vmux_project?/contracts", "vmux_layout?/contracts"]
+contracts = ["ecs", "dep:vmux_api", "vmux_contract/contracts", "vmux_ecs/contracts", "vmux_project?/contracts", "vmux_layout?/contracts", "vmux_shell?/contracts"]
 test-harness = ["contracts", "vmux_contract/ui", "vmux_ecs/ui", "dep:vmux_test"]
 ui = ["contracts", "vmux_contract/ui", "vmux_ecs/ui", "dep:vmux_ui"]
 page = ["contracts", "dep:vmux_page"]
@@ -148,7 +148,7 @@ session-core = ["ecs", "dep:vmux_session"]
 session = ["session-core", "vmux_session/app"]
 layout = ["ecs", "dep:vmux_layout"]
 layout-geometry = ["layout", "flex", "vmux_layout/geometry"]
-layout-runtime = ["layout", "command", "setting", "vmux_layout/host"]
+layout-runtime = ["layout", "command", "setting", "dep:vmux_shell", "vmux_shell/host"]
 browser = ["command", "layout-runtime", "dep:vmux_browser", "vmux_browser/host"]
 extension-core = ["ecs", "jobs", "dep:vmux_extension"]
 extension = ["extension-core", "browser", "vmux_extension/host"]
@@ -232,7 +232,7 @@ vmux_inspect = { version = "=0.0.35", path = "../../sdk/vmux_inspect", optional 
 vmux_inspector = { version = "=0.0.35", path = "../vmux_inspector", default-features = false, optional = true }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
 vmux_knowledge = { version = "=0.0.35", path = "../vmux_knowledge", default-features = false, optional = true }
-vmux_layout = { version = "=0.0.35", path = "../vmux_layout", optional = true }
+vmux_layout = { version = "=0.0.35", path = "../../sdk/vmux_layout", optional = true }
 vmux_lsp = { version = "=0.0.35", path = "../../sdk/vmux_lsp", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../../sdk/vmux_mcp", default-features = false, optional = true }
 vmux_macro = { version = "=0.0.35", path = "../../sdk/vmux_macro" }
@@ -240,6 +240,7 @@ vmux_remote = { version = "=0.0.35", path = "../vmux_remote", optional = true, d
 vmux_service = { version = "=0.0.35", path = "../vmux_service", optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", default-features = false, optional = true }
 vmux_setting = { version = "=0.0.35", path = "../../sdk/vmux_setting", default-features = false, optional = true }
+vmux_shell = { version = "=0.0.35", path = "../vmux_shell", optional = true }
 vmux_shortcut = { version = "=0.0.35", path = "../../sdk/vmux_shortcut", default-features = false, optional = true }
 vmux_simulator = { version = "=0.0.35", path = "../vmux_simulator", optional = true }
 vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }

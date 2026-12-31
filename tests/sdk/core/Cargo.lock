@@ -3200,6 +3200,7 @@ dependencies = [
  "vmux_macro",
  "vmux_manifest",
  "vmux_project",
+ "vmux_shell",
  "vmux_store",
  "vmux_transport",
  "vmux_window",
@@ -3220,6 +3221,7 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_ecs",
+ "vmux_layout",
  "vmux_path",
  "vmux_store",
 ]
@@ -3309,15 +3311,8 @@ dependencies = [
  "bevy_ecs",
  "bevy_math",
  "bevy_reflect",
- "percent-encoding",
- "rkyv",
- "serde",
- "serde_json",
  "vmux_api",
- "vmux_contract",
  "vmux_ecs",
- "vmux_manifest",
- "vmux_project",
  "vmux_store",
 ]
 
@@ -3389,6 +3384,26 @@ dependencies = [
  "url",
  "vmux_api",
  "vmux_ecs",
+]
+
+[[package]]
+name = "vmux_shell"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_reflect",
+ "percent-encoding",
+ "rkyv",
+ "serde",
+ "serde_json",
+ "vmux_api",
+ "vmux_contract",
+ "vmux_ecs",
+ "vmux_layout",
+ "vmux_manifest",
+ "vmux_project",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 use vmux_api::space::ProjectRowKind;
-use vmux_layout::state::LayoutUiState;
+use vmux_shell::state::LayoutUiState;
 
 use crate::theme::Theme;
 

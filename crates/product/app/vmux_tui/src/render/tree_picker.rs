@@ -383,7 +383,7 @@ impl From<FindWindowCanvas<'_>> for () {
 #[cfg(test)]
 mod tests {
     use bevy_ecs::prelude::Entity;
-    use vmux_layout::state::LayoutUiState;
+    use vmux_shell::state::LayoutUiState;
 
     use super::*;
     use crate::render::frame::{FrameCanvas, FrameOverlays, FramePowerOverlays};

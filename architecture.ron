@@ -132,7 +132,7 @@
                 "crates/sdk/vmux_dx",
             ],
             exclude_globs: [
-                "crates/product/vmux_layout",
+                "crates/product/vmux_shell",
                 "crates/product/vmux_session",
             ],
             forbid_cfgs: ["host", "ui"],

@@ -251,7 +251,7 @@ fn keep_awake_while_revealing(
     clock: Option<Res<Clock>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     wake_policy: Option<Res<MessageLoopWake>>,
-    pending: Query<(), With<vmux_layout::PendingWebviewReveal>>,
+    pending: Query<(), With<vmux_shell::PendingWebviewReveal>>,
     mut commands: Commands,
 ) {
     if pending.is_empty() {
