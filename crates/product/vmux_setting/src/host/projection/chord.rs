@@ -1,5 +1,5 @@
 use serde_json::Value;
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 
 use crate::state::SettingsBindingRow;
 

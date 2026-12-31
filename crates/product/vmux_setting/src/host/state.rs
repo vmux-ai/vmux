@@ -1,55 +1,31 @@
+use std::collections::BTreeMap;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use std::collections::BTreeMap;
-use vmux_contract::page_open::{OpenPolicy, OpenRequest};
-use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
-use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
-#[cfg(test)]
-use vmux_manifest::manifest::ManifestPlugin;
+use vmux_ecs::UiState;
+use vmux_i18n::{Locale, TranslationValue};
 
-use crate::event::{
-    CheckForUpdatesEvent, CheckForUpdatesRequest, SettingsEditRequest, SettingsFilterRequest,
-    SettingsRequest, SettingsResetRequest,
-};
-use crate::state::{SettingsFlagsUiState, SettingsUiState};
-use crate::{
-    AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsPatch, SettingsRegistry,
-    SettingsSaveRequest, SettingsSyncSet,
-};
-use vmux_ui::i18n::{Locale, TranslationValue};
-
-use super::flags::{SettingsFlagsProjection, SettingsFlagsViewState};
 use super::projection::SettingsRenderProjection;
+use crate::event::{
+    ApplyValueRequest, CheckForUpdatesRequest, EditDraftRequest, FilterQueryRequest,
+    ResetValueRequest,
+};
 use crate::schema::SettingsSchema;
+use crate::state::SettingsUiState;
+use crate::{
+    AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsPatch, SettingsPatchApplied,
+    SettingsRegistry, SettingsSaveRequest, SettingsSyncSet,
+};
 
 pub(super) struct StatePlugin;
 
 impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(test)]
-        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
-        app.add_message::<OpenRequest>()
-            .add_observer(issue_open_settings)
-            .add_message::<CheckForUpdatesRequest>()
-            .add_plugins((
-                CommandBindingPlugin {
-                    registrations: &[OpenSettingsBinding::COMMAND_BINDING],
-                },
-                HostedUiPlugin::<Settings>::new(super::SettingPlugin::manifest()),
-                UiIpcEventPlugin::<(
-                    SettingsRequest,
-                    SettingsEditRequest,
-                    SettingsFilterRequest,
-                    SettingsResetRequest,
-                    CheckForUpdatesEvent,
-                )>::default(),
-            ))
-            .add_observer(settings_request)
+        app.add_message::<CheckForUpdatesRequest>()
+            .add_observer(apply_value)
             .add_observer(edit)
             .add_observer(filter)
             .add_observer(reset)
-            .add_observer(check_for_updates)
             .add_systems(Update, clear_external_drafts.after(SettingsSyncSet::Pull));
         let world = app.world_mut();
         if world
@@ -72,12 +48,9 @@ struct LocalEditApplied(bool);
 #[derive(Component, Default)]
 #[require(
     UiState<SettingsUiState>,
-    UiState<SettingsFlagsUiState>,
     SettingsSchema,
     SettingsRenderProjection,
-    SettingsViewState,
-    SettingsFlagsProjection,
-    SettingsFlagsViewState
+    SettingsViewState
 )]
 pub struct Settings;
 
@@ -88,24 +61,8 @@ pub(super) struct SettingsViewState {
     pub(super) errors: BTreeMap<String, String>,
 }
 
-#[vmux_manifest::command::command]
-struct OpenSettingsBinding;
-
-fn issue_open_settings(
-    trigger: On<CommandDispatch>,
-    registered: Query<(), With<OpenSettingsBinding>>,
-    mut requests: MessageWriter<OpenRequest>,
-) {
-    if registered.contains(trigger.event().command) {
-        requests.write(OpenRequest {
-            url: Some(crate::SettingPlugin::url().to_string()),
-            policy: OpenPolicy::FocusReusable,
-        });
-    }
-}
-
-fn settings_request(
-    trigger: On<UiEvent<SettingsRequest>>,
+fn apply_value(
+    trigger: On<ApplyValueRequest>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     registries: Query<&SettingsRegistry>,
     mut documents: Query<&mut SettingsDocument>,
@@ -118,37 +75,37 @@ fn settings_request(
         return;
     };
     let event = trigger.event();
-    let evt = &event.payload;
-    let value = match serde_json::Value::try_from(&evt.value) {
+    let page = trigger.event_target();
+    let value = match serde_json::Value::try_from(&event.value) {
         Ok(v) => v,
         Err(e) => {
-            tracing::warn!("settings: invalid value for path {}: {e}", evt.path);
-            if let Ok(mut view) = views.get_mut(event.page) {
-                view.errors.insert(evt.path.clone(), e.to_string());
+            tracing::warn!("settings: invalid value for path {}: {e}", event.path);
+            if let Ok(mut view) = views.get_mut(page) {
+                view.errors.insert(event.path.clone(), e.to_string());
             }
             return;
         }
     };
     let patch = SettingsPatch {
-        path: evt.path.clone(),
+        path: event.path.clone(),
         value,
         from_agent: false,
     };
-    match patch.apply(registry, &mut document) {
-        Ok(()) => {
+    match SettingsPatchApplied::try_from((registry, &mut *document, patch)) {
+        Ok(SettingsPatchApplied) => {
             if let Ok(mut local_edit) = local_edits.single_mut() {
                 local_edit.0 = true;
             }
             for mut view in &mut views {
-                view.drafts.remove(&evt.path);
-                view.errors.remove(&evt.path);
+                view.drafts.remove(&event.path);
+                view.errors.remove(&event.path);
             }
             saves.write(SettingsSaveRequest);
         }
         Err(e) => {
-            tracing::warn!("settings: update {} rejected: {}", evt.path, e);
-            if let Ok(mut view) = views.get_mut(event.page) {
-                view.errors.insert(evt.path.clone(), e);
+            tracing::warn!("settings: update {} rejected: {}", event.path, e);
+            if let Ok(mut view) = views.get_mut(page) {
+                view.errors.insert(event.path.clone(), e);
             }
         }
     }
@@ -186,7 +143,7 @@ impl From<NumericBounds<'_>> for Result<(), String> {
 }
 
 fn edit(
-    trigger: On<UiEvent<SettingsEditRequest>>,
+    trigger: On<EditDraftRequest>,
     mut views: Query<(Entity, &mut SettingsViewState, &SettingsRenderProjection), With<Settings>>,
     registries: Query<&SettingsRegistry>,
     mut documents: Query<&mut SettingsDocument>,
@@ -200,11 +157,12 @@ fn edit(
         return;
     };
     let event = trigger.event();
-    let Ok((_, mut view, projection)) = views.get_mut(event.page) else {
+    let page = trigger.event_target();
+    let Ok((_, mut view, projection)) = views.get_mut(page) else {
         return;
     };
-    let path = &event.payload.path;
-    let draft = &event.payload.draft;
+    let path = &event.path;
+    let draft = &event.draft;
     view.drafts.insert(path.clone(), draft.clone());
     let Some(field) = projection.0.fields.iter().find(|field| field.path == *path) else {
         return;
@@ -271,14 +229,14 @@ fn edit(
         value,
         from_agent: false,
     };
-    match patch.apply(registry, &mut document) {
-        Ok(()) => {
+    match SettingsPatchApplied::try_from((registry, &mut *document, patch)) {
+        Ok(SettingsPatchApplied) => {
             if let Ok(mut local_edit) = local_edits.single_mut() {
                 local_edit.0 = true;
             }
             for (entity, mut view, _) in &mut views {
                 view.errors.remove(path);
-                if entity != event.page {
+                if entity != page {
                     view.drafts.remove(path);
                 }
             }
@@ -286,7 +244,7 @@ fn edit(
         }
         Err(error) => {
             tracing::warn!("settings: update {path} rejected: {error}");
-            if let Ok((_, mut view, _)) = views.get_mut(event.page) {
+            if let Ok((_, mut view, _)) = views.get_mut(page) {
                 view.errors.insert(path.clone(), error);
             }
         }
@@ -314,7 +272,7 @@ fn clear_external_drafts(
 }
 
 fn reset(
-    trigger: On<UiEvent<SettingsResetRequest>>,
+    trigger: On<ResetValueRequest>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     registries: Query<&SettingsRegistry>,
     mut documents: Query<&mut SettingsDocument>,
@@ -327,8 +285,8 @@ fn reset(
     else {
         return;
     };
-    let event = trigger.event();
-    let path = &event.payload.path;
+    let page = trigger.event_target();
+    let path = &trigger.event().path;
     let mut fallback = serde_json::Map::new();
     for entry in &registry.entries {
         let _ = (entry.write_default)(&mut fallback);
@@ -343,7 +301,7 @@ fn reset(
     let Some(default_value) = default_value else {
         let error = format!("unknown default setting path: {path}");
         tracing::warn!("settings: reset {path} rejected: {error}");
-        if let Ok(mut view) = views.get_mut(event.page) {
+        if let Ok(mut view) = views.get_mut(page) {
             view.errors.insert(path.clone(), error);
         }
         return;
@@ -353,8 +311,8 @@ fn reset(
         value: default_value,
         from_agent: false,
     };
-    match patch.apply(registry, &mut document) {
-        Ok(()) => {
+    match SettingsPatchApplied::try_from((registry, &mut *document, patch)) {
+        Ok(SettingsPatchApplied) => {
             if let Ok(mut local_edit) = local_edits.single_mut() {
                 local_edit.0 = true;
             }
@@ -366,7 +324,7 @@ fn reset(
         }
         Err(error) => {
             tracing::warn!("settings: reset {path} rejected: {error}");
-            if let Ok(mut view) = views.get_mut(event.page) {
+            if let Ok(mut view) = views.get_mut(page) {
                 view.errors.insert(path.clone(), error);
             }
         }
@@ -374,29 +332,19 @@ fn reset(
 }
 
 fn filter(
-    trigger: On<UiEvent<SettingsFilterRequest>>,
+    trigger: On<FilterQueryRequest>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
 ) {
     let Ok(mut view) = views.get_mut(trigger.event_target()) else {
         return;
     };
-    view.query.clone_from(&trigger.event().payload.query);
-}
-
-fn check_for_updates(
-    _trigger: On<UiEvent<CheckForUpdatesEvent>>,
-    mut requests: MessageWriter<CheckForUpdatesRequest>,
-) {
-    requests.write(CheckForUpdatesRequest);
+    view.query.clone_from(&trigger.event().query);
 }
 
 #[cfg(test)]
-mod page_open_tests {
+mod tests {
     use super::*;
     use serde::{Deserialize, Serialize};
-    use vmux_ecs::PageMetadata;
-    use vmux_ecs::page::HostsPage;
-    use vmux_manifest::command::{CommandInvocation, CommandRuntimePlugin};
     use vmux_manifest::settings::SettingsSection;
 
     #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -421,82 +369,11 @@ mod page_open_tests {
     }
 
     #[test]
-    fn open_settings_command_requests_reusable_settings_page() {
-        let mut app = App::new();
-        app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            CommandRuntimePlugin,
-            StatePlugin,
-        ))
-        .add_message::<SettingsSaveRequest>();
-        app.world_mut()
-            .spawn((SettingsRegistry::default(), SettingsDocument::default()));
-        AppearanceSettings::ensure_in(app.world_mut());
-
-        let caller = app.world_mut().spawn_empty().id();
-        for _ in 0..3 {
-            app.world_mut()
-                .write_message(CommandInvocation::new(caller, "open_settings"));
-        }
-        app.update();
-
-        let opens: Vec<OpenRequest> = app
-            .world_mut()
-            .resource_mut::<Messages<OpenRequest>>()
-            .drain()
-            .collect();
-        assert_eq!(opens.len(), 3);
-        for request in opens {
-            assert_eq!(request.url.as_deref(), Some(crate::SettingPlugin::url()));
-            assert_eq!(request.policy, OpenPolicy::FocusReusable);
-        }
-    }
-
-    #[test]
-    fn hosted_ui_marks_and_unmarks_settings_pages_by_url() {
-        let mut app = App::new();
-        app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            HostedUiPlugin::<Settings>::new(super::super::SettingPlugin::manifest()),
-        ));
-        let matching = app
-            .world_mut()
-            .spawn((
-                HostsPage,
-                PageMetadata {
-                    url: crate::SettingPlugin::url().to_string(),
-                    ..Default::default()
-                },
-            ))
-            .id();
-        let decoy = app
-            .world_mut()
-            .spawn((
-                HostsPage,
-                PageMetadata {
-                    url: "vmux://history/".to_string(),
-                    ..Default::default()
-                },
-            ))
-            .id();
-        app.update();
-        assert!(app.world().get::<Settings>(matching).is_some());
-        assert!(app.world().get::<Settings>(decoy).is_none());
-
-        app.world_mut().entity_mut(matching).insert(PageMetadata {
-            url: "vmux://history/".to_string(),
-            ..Default::default()
-        });
-        app.update();
-        assert!(app.world().get::<Settings>(matching).is_none());
-    }
-
-    #[test]
     fn invalid_edit_captures_validation_error_and_reset_restores_default() {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            crate::SettingsRuntimePlugin,
+            crate::runtime::SettingsRuntimePlugin,
             crate::SettingsSectionPlugin::<TestLayoutSettings>::default(),
             StatePlugin,
             super::super::projection::ProjectionPlugin,
@@ -504,12 +381,10 @@ mod page_open_tests {
         let page = app.world_mut().spawn(Settings).id();
         app.update();
 
-        app.world_mut().trigger(UiEvent {
-            page,
-            payload: SettingsEditRequest {
-                path: "layout.pane.gap".to_string(),
-                draft: "not-a-number".to_string(),
-            },
+        app.world_mut().trigger(EditDraftRequest {
+            entity: page,
+            path: "layout.pane.gap".to_string(),
+            draft: "not-a-number".to_string(),
         });
         app.update();
         let view = app.world().get::<SettingsViewState>(page).unwrap();
@@ -518,20 +393,16 @@ mod page_open_tests {
         let other = app.world_mut().spawn(Settings).id();
         app.update();
 
-        app.world_mut().trigger(UiEvent {
-            page: other,
-            payload: SettingsEditRequest {
-                path: "layout.pane.gap".to_string(),
-                draft: "10".to_string(),
-            },
+        app.world_mut().trigger(EditDraftRequest {
+            entity: other,
+            path: "layout.pane.gap".to_string(),
+            draft: "10".to_string(),
         });
         app.update();
-        app.world_mut().trigger(UiEvent {
-            page,
-            payload: SettingsEditRequest {
-                path: "layout.pane.gap".to_string(),
-                draft: "18".to_string(),
-            },
+        app.world_mut().trigger(EditDraftRequest {
+            entity: page,
+            path: "layout.pane.gap".to_string(),
+            draft: "18".to_string(),
         });
         app.update();
         let view = app.world().get::<SettingsViewState>(page).unwrap();
@@ -568,11 +439,9 @@ mod page_open_tests {
                 .contains_key("layout.pane.gap")
         );
 
-        app.world_mut().trigger(UiEvent {
-            page,
-            payload: SettingsResetRequest {
-                path: "layout.pane.gap".to_string(),
-            },
+        app.world_mut().trigger(ResetValueRequest {
+            entity: page,
+            path: "layout.pane.gap".to_string(),
         });
         app.update();
         let view = app.world().get::<SettingsViewState>(page).unwrap();

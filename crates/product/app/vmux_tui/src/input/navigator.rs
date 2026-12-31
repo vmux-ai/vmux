@@ -4,7 +4,7 @@ use vmux_api::protocol::ClientMessage;
 use vmux_api::space::ProjectActivateRequest;
 use vmux_contract::event::TermScrollEvent;
 use vmux_ecs::UiEvent;
-use vmux_setting::event::SettingsEditRequest;
+use vmux_setting::event::EditDraftRequest;
 use vmux_transport::ServiceRequest;
 
 use crate::navigator::NavigatorAction;
@@ -55,12 +55,10 @@ impl TuiModals<'_, '_> {
                 value,
             } => {
                 let webview = self.ensure_settings_entity();
-                self.commands.trigger(UiEvent {
-                    page: webview,
-                    payload: SettingsEditRequest {
-                        path: setting_path,
-                        draft: value.to_string_lossy().into_owned(),
-                    },
+                self.commands.trigger(EditDraftRequest {
+                    entity: webview,
+                    path: setting_path,
+                    draft: value.to_string_lossy().into_owned(),
                 });
             }
         }

@@ -15,9 +15,14 @@ use serde_json::{Map, Value};
 
 use crate::manifest::FeatureManifest;
 
+pub use patch::{
+    AppearanceSettings, ApplyValueRequest, CheckForUpdatesRequest, EditDraftRequest,
+    FilterQueryRequest, ResetValueRequest, SettingsPatch, SettingsPatchApplied, SettingsSyncSet,
+};
 pub use path::{SettingsPath, SettingsPathError, SettingsPathStep};
 pub use ron_fields::{RawRonFields, RawRonKeys};
 
+mod patch;
 mod path;
 mod ron_fields;
 

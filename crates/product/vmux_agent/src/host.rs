@@ -23,6 +23,7 @@ mod onboarding;
 mod page_opener;
 mod prompt_workspace;
 mod runtime;
+mod settings_update;
 mod toast;
 
 #[cfg(test)]

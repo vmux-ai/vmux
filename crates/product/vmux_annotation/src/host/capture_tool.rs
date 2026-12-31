@@ -4,7 +4,12 @@ use serde::Deserialize;
 use vmux_api::protocol::{
     AgentImage, AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
 };
+use vmux_contract::capture::{
+    RecordStartRequest, RecordStartResponse, RecordStopRequest, RecordStopResponse,
+    RecordingSettings, ScreenshotRequest, ScreenshotResponse,
+};
 use vmux_ecs::ToolCallSet;
+use vmux_manifest::settings::SettingsSectionPlugin;
 use vmux_tool::{AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin};
 use vmux_transport::ServiceRequest;
 
@@ -32,6 +37,7 @@ pub struct CaptureToolPlugin;
 impl Plugin for CaptureToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            SettingsSectionPlugin::<RecordingSettings>::default(),
             ToolInputPlugin::<ScreenshotTool>::default(),
             ToolInputPlugin::<RecordStartTool>::default(),
             ToolInputPlugin::<RecordStopTool>::default(),
@@ -66,63 +72,6 @@ impl Plugin for CaptureToolPlugin {
             ),
         );
     }
-}
-
-#[derive(Message, Clone)]
-pub struct ScreenshotRequest {
-    pub request_id: [u8; 16],
-    pub pane: Option<String>,
-}
-
-#[derive(Clone)]
-pub struct ScreenshotImage {
-    pub path: String,
-    pub png: Vec<u8>,
-    pub width: u32,
-    pub height: u32,
-}
-
-#[derive(Message, Clone)]
-pub struct ScreenshotResponse {
-    pub request_id: [u8; 16],
-    pub result: Result<ScreenshotImage, String>,
-}
-
-#[derive(Message, Clone)]
-pub struct RecordStartRequest {
-    pub request_id: [u8; 16],
-    pub gif: bool,
-    pub max_secs: u32,
-    pub pane: Option<String>,
-    pub show_cursor: bool,
-}
-
-#[derive(Message, Clone)]
-pub struct RecordStartResponse {
-    pub request_id: [u8; 16],
-    pub result: Result<u32, String>,
-}
-
-#[derive(Message, Clone)]
-pub struct RecordStopRequest {
-    pub request_id: [u8; 16],
-    pub dir: Option<String>,
-    pub name: Option<String>,
-}
-
-#[derive(Clone)]
-pub struct RecordingInfo {
-    pub mp4_path: String,
-    pub gif_path: Option<String>,
-    pub duration_ms: u64,
-    pub bytes: u64,
-    pub auto_stopped: bool,
-}
-
-#[derive(Message, Clone)]
-pub struct RecordStopResponse {
-    pub request_id: [u8; 16],
-    pub result: Result<RecordingInfo, String>,
 }
 
 #[vmux_tool::input]

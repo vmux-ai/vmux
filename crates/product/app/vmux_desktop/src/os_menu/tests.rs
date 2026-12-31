@@ -610,7 +610,7 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
             vmux_ecs::UiIpcPlugin,
             AgentRequestDispatchPlugin,
             vmux_ecs::AsyncRuntimePlugin::default(),
-            vmux_setting::SettingsRuntimePlugin,
+            vmux_setting::SettingPlugin,
             MenuPlugin,
             NativeMenuPlugin,
             CommandPlugin::default(),

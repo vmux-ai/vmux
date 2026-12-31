@@ -70,7 +70,7 @@ impl
         ),
     ) -> Self {
         let locale = Locale::requested(Some(&appearance.locale));
-        let resolved = resolved.unwrap_or_else(|| ResolvedScheme::resolve(appearance.mode, None));
+        let resolved = resolved.unwrap_or_else(|| ResolvedScheme::from((appearance.mode, None)));
         Self(ThemeUiState {
             radius,
             catalog,

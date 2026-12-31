@@ -1,5 +1,5 @@
 use serde_json::Value;
-use vmux_ui::i18n::{Locale, TranslationValue};
+use vmux_i18n::{Locale, TranslationValue};
 
 use super::chord::ChordComboText;
 use super::status::TitleLabel;

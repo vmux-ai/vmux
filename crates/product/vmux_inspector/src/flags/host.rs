@@ -1,15 +1,16 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
 use vmux_flag::{
     ClearLocalFlagOverrideRequest, EnvOverrides, FlagType, Index, Key, SetLocalFlagOverrideRequest,
     Spec, State, Value,
 };
 
-use super::state::Settings;
-use crate::event::{ClearFlagOverrideUiEvent, SetFlagOverrideUiEvent, SettingsFlagsFilterUiEvent};
-use crate::state::{FlagRowSnapshot, SettingsFlagsUiState};
+use super::state::{
+    ClearFlagOverrideUiEvent, FlagRowSnapshot, FlagRowSource, SetFlagOverrideUiEvent,
+    SettingsFlagsFilterUiEvent, SettingsFlagsUiState,
+};
 
 pub struct SettingsFlagsPlugin;
 
@@ -31,16 +32,24 @@ impl Plugin for SettingsFlagsPlugin {
 }
 
 #[derive(Component, Default)]
-pub(super) struct SettingsFlagsProjection(pub(super) SettingsFlagsUiState);
+#[require(
+    UiState<SettingsFlagsUiState>,
+    SettingsFlagsProjection,
+    SettingsFlagsViewState
+)]
+pub struct SettingsFlagsHost;
 
 #[derive(Component, Default)]
-pub(super) struct SettingsFlagsViewState {
-    pub(super) query: String,
+struct SettingsFlagsProjection(SettingsFlagsUiState);
+
+#[derive(Component, Default)]
+struct SettingsFlagsViewState {
+    query: String,
 }
 
 fn filter(
     trigger: On<UiEvent<SettingsFlagsFilterUiEvent>>,
-    mut views: Query<&mut SettingsFlagsViewState, With<Settings>>,
+    mut views: Query<&mut SettingsFlagsViewState, With<SettingsFlagsHost>>,
 ) {
     let Ok(mut view) = views.get_mut(trigger.event().page) else {
         return;
@@ -103,7 +112,10 @@ fn clear_override(
 fn project(
     flags: Query<(&Spec, &State)>,
     env: Query<&EnvOverrides>,
-    mut views: Populated<(&SettingsFlagsViewState, &mut SettingsFlagsProjection), With<Settings>>,
+    mut views: Populated<
+        (&SettingsFlagsViewState, &mut SettingsFlagsProjection),
+        With<SettingsFlagsHost>,
+    >,
 ) {
     let env = env.single().ok();
     let mut all_rows: Vec<FlagRowSnapshot> = Vec::new();
@@ -122,10 +134,10 @@ fn project(
             let mut filtered = Vec::new();
             for row in &all_rows {
                 let source_name = match row.source {
-                    crate::state::FlagRowSource::Default => "default",
-                    crate::state::FlagRowSource::Cloud => "cloud",
-                    crate::state::FlagRowSource::Local => "local",
-                    crate::state::FlagRowSource::Env => "env",
+                    FlagRowSource::Default => "default",
+                    FlagRowSource::Cloud => "cloud",
+                    FlagRowSource::Local => "local",
+                    FlagRowSource::Env => "env",
                 };
                 if row.key.to_ascii_lowercase().contains(&query)
                     || row.description.to_ascii_lowercase().contains(&query)
@@ -149,7 +161,10 @@ fn project(
 }
 
 fn publish(
-    views: Populated<(Entity, Ref<PageReady>, Ref<SettingsFlagsProjection>), With<Settings>>,
+    views: Populated<
+        (Entity, Ref<PageReady>, Ref<SettingsFlagsProjection>),
+        With<SettingsFlagsHost>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, ready, projection) in &views {

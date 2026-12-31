@@ -23,6 +23,7 @@ impl Plugin for AnnotationToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             ManifestPlugin::new(crate::Feature::MANIFEST),
+            super::capture_tool::CaptureToolPlugin,
             ToolInputPlugin::<AnnotationListTool>::default(),
             ToolInputPlugin::<AnnotationAddTool>::default(),
             ToolInputPlugin::<AnnotationResolveTool>::default(),

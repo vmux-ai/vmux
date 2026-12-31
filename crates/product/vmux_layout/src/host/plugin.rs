@@ -6,7 +6,7 @@ use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::feedback::FeedbackPlugin;
 use vmux_ecs::page::PageManifestPlugin;
 use vmux_flex::prelude::*;
-use vmux_manifest::settings::SettingsSectionPlugin;
+use vmux_manifest::settings::{SettingsLoadSet, SettingsSectionPlugin};
 
 use super::agent::LayoutAgentPlugin;
 use super::bookmark_bridge::BookmarkBridgePlugin;
@@ -86,6 +86,7 @@ impl Plugin for LayoutRuntimePlugin {
             .configure_sets(
                 Startup,
                 (
+                    SettingsLoadSet,
                     LayoutStartupSet::Window,
                     LayoutStartupSet::Store,
                     LayoutStartupSet::DefaultTab,

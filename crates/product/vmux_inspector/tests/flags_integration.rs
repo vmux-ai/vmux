@@ -1,88 +1,50 @@
 #![cfg(feature = "host")]
 
-use std::cell::RefCell;
 use std::future::Future;
 use std::pin::pin;
-use std::rc::Rc;
+use std::result::Result;
 use std::task::{Context, Waker};
 
 use bevy_app::{App, TaskPoolPlugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use dioxus::core::VirtualDom;
-use rkyv::rancor::Error as RkyvError;
+use dioxus::prelude::*;
 use serde_json::{Value, json};
+use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
-use vmux_api::{BinEvent, UiStateFrame};
-use vmux_contract::agent::{AgentCommandResponse, AgentRequestReady};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::watch::FileWatchEvent;
 use vmux_ecs::{JsonArguments, UiEvent};
 use vmux_flag::{
     EnvOverrides, FlagPlugin, Index, Key, Kind, LocalOverrides, RegisterFlagRequest, Source, Spec,
     State, Value as FlagValue, ValueChanged,
 };
-use vmux_setting::event::{
-    ClearFlagOverrideUiEvent, SetFlagOverrideUiEvent, SettingsFlagsFilterUiEvent,
+use vmux_inspector::flags::{
+    ClearFlagOverrideUiEvent, FlagRowSnapshot, FlagRowSource, FlagRowValue, FlagsSection,
+    SetFlagOverrideUiEvent, SettingsFlagsFilterUiEvent, SettingsFlagsHost, SettingsFlagsPlugin,
+    SettingsFlagsUiState,
 };
-use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, SettingsFlagsUiState};
-use vmux_setting::ui::Page;
-use vmux_setting::{SettingPlugin, SettingToolPlugin, Settings, SettingsFlagsPlugin};
+use vmux_inspector::{FlagToolPlugin, InspectorPlugin};
 use vmux_test::{Driver, PageHandle, TestCorePlugins};
 use vmux_tool::{Invocation, QueryCall, QueryRequest, ToolRegistryPlugin};
 use vmux_transport::ServiceRequest;
-use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+use vmux_ui::transport::HostBinding;
 
-#[derive(Default)]
-struct TestPageHost {
-    listeners: RefCell<Vec<(String, BytesListener)>>,
+#[component]
+fn FlagsHarness(state: SettingsFlagsUiState) -> Element {
+    rsx! { FlagsSection { index: 0, state } }
 }
 
-impl TestPageHost {
-    fn binding(self: &Rc<Self>) -> HostBinding {
-        let host = Rc::clone(self);
-        HostBinding::new(PageHost {
-            listen: Box::new(move |id, listener| {
-                host.listeners.borrow_mut().push((id.to_string(), listener));
-                Ok(())
-            }),
-            ..PageHost::default()
-        })
+fn render_html(state: SettingsFlagsUiState) -> String {
+    let mut dom = VirtualDom::new_with_props(FlagsHarness, FlagsHarnessProps { state });
+    dom.provide_root_context(HostBinding::default());
+    dom.rebuild_to_vec();
+    for _ in 0..8 {
+        let mut context = Context::from_waker(Waker::noop());
+        let _ = pin!(dom.wait_for_work()).poll(&mut context);
+        dom.render_immediate_to_vec();
     }
-    fn publish_flags(&self, state: SettingsFlagsUiState) {
-        let frame = UiStateFrame::<SettingsFlagsUiState, SettingsFlagsUiState>::Snapshot(state);
-        let bytes = rkyv::to_bytes::<RkyvError>(&frame).unwrap();
-        let mut delivered = false;
-        for (source, listener) in self.listeners.borrow_mut().iter_mut() {
-            if source == SettingsFlagsUiState::id() {
-                listener(&bytes);
-                delivered = true;
-            }
-        }
-        assert!(
-            delivered,
-            "settings page must subscribe to SettingsFlagsUiState"
-        );
-    }
-
-    fn settle(dom: &mut VirtualDom) {
-        for _ in 0..8 {
-            let mut context = Context::from_waker(Waker::noop());
-            let _ = pin!(dom.wait_for_work()).poll(&mut context);
-            dom.render_immediate_to_vec();
-        }
-    }
-
-    fn render_html(state: SettingsFlagsUiState) -> String {
-        let host = Rc::new(Self::default());
-        let mut dom = VirtualDom::new(Page);
-        dom.provide_root_context(host.binding());
-        dom.rebuild_to_vec();
-        Self::settle(&mut dom);
-        host.publish_flags(state);
-        Self::settle(&mut dom);
-        dioxus_ssr::render(&dom)
-    }
+    dioxus_ssr::render(&dom)
 }
 
 fn flags_app() -> (App, Entity) {
@@ -102,7 +64,7 @@ fn flags_app() -> (App, Entity) {
     .0;
     app.world_mut()
         .entity_mut(page)
-        .insert((Settings, PageReady));
+        .insert((SettingsFlagsHost, PageReady));
     (app, page)
 }
 
@@ -211,7 +173,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     assert_eq!(initial.rows[0].source, FlagRowSource::Default);
     assert!(!initial.rows[0].locked_by_env);
 
-    let initial_html = TestPageHost::render_html(initial);
+    let initial_html = render_html(initial);
     assert!(initial_html.contains("labs.alpha"));
     assert!(initial_html.contains("Enable experimental alpha pipeline"));
     assert!(
@@ -277,7 +239,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     assert_eq!(channel.value, FlagRowValue::String("canary".to_string()));
     assert_eq!(channel.source, FlagRowSource::Local);
 
-    let overridden_html = TestPageHost::render_html(overridden);
+    let overridden_html = render_html(overridden);
     assert!(overridden_html.contains("Local"));
     assert!(overridden_html.contains("Reset"));
     assert!(overridden_html.contains("value=\"64\""));
@@ -361,7 +323,7 @@ fn env_override_locks_ui_and_beats_local_override() {
     assert_eq!(row.source, FlagRowSource::Env);
     assert!(row.locked_by_env);
 
-    let html = TestPageHost::render_html(snapshot);
+    let html = render_html(snapshot);
     assert!(html.contains("data-flag-locked=\"true\""), "{html}");
     assert!(html.contains("data-disabled=true"), "{html}");
     assert!(html.contains("disabled=true"), "{html}");
@@ -417,7 +379,7 @@ fn env_override_locks_ui_and_beats_local_override() {
 #[test]
 fn mcp_flags_tools_list_and_override_reactively() {
     let (mut app, page) = flags_app();
-    app.add_plugins((ToolRegistryPlugin, SettingToolPlugin));
+    app.add_plugins((ToolRegistryPlugin, FlagToolPlugin));
     let world = app.world_mut();
     world
         .query::<&mut EnvOverrides>()
@@ -560,23 +522,19 @@ fn mcp_flags_tools_list_and_override_reactively() {
 }
 
 #[test]
-fn settings_plugin_composes_cleanly_with_flag_plugin() {
+fn inspector_plugin_composes_cleanly_with_flag_plugin() {
     let mut app = App::new();
-    app.add_message::<bevy_app::AppExit>()
-        .add_message::<bevy_window::WindowThemeChanged>()
-        .add_message::<vmux_ecs::PageOpenRequest>()
-        .add_message::<FileWatchEvent>()
-        .add_message::<AgentRequestReady>()
-        .add_message::<AgentCommandResponse>()
-        .add_plugins((
-            TaskPoolPlugin::default(),
-            bevy_time::TimePlugin,
-            TestCorePlugins,
-            vmux_manifest::RegistryPlugin,
-            FlagPlugin,
-            SettingPlugin,
-        ));
+    app.add_plugins((
+        TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        TestCorePlugins,
+        vmux_manifest::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        vmux_inspect::InspectProbePlugin,
+        FlagPlugin,
+        InspectorPlugin,
+    ));
     app.update();
     assert!(app.is_plugin_added::<SettingsFlagsPlugin>());
-    assert!(app.is_plugin_added::<vmux_setting::FlagToolPlugin>());
+    assert!(app.is_plugin_added::<FlagToolPlugin>());
 }

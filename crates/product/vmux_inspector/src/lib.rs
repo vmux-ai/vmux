@@ -1,3 +1,9 @@
+#[cfg(feature = "feature-flags")]
+pub use feature_flags::FeaturePagePlugin;
+#[cfg(any(feature = "host", feature = "tool"))]
+pub use flags::FlagToolPlugin;
+#[cfg(feature = "host")]
+pub use flags::{SettingsFlagsHost, SettingsFlagsPlugin};
 #[cfg(feature = "host")]
 pub use host::InspectorPlugin;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
@@ -7,6 +13,9 @@ use vmux_api::inspect::{
     SnapshotSummary, TraceBoundary, TracePage, WorldPage,
 };
 
+#[cfg(feature = "feature-flags")]
+pub mod feature_flags;
+pub mod flags;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]
@@ -14,7 +23,7 @@ mod platform;
 #[cfg(feature = "ui")]
 pub mod ui;
 
-#[cfg(feature = "host")]
+#[cfg(any(feature = "host", feature = "tool"))]
 #[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 

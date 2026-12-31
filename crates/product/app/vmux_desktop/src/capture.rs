@@ -7,13 +7,19 @@ use bevy_window::prelude::*;
 use vmux_capture::{CropRect, Size, Target};
 use vmux_command::WriteCommandRequests;
 use vmux_contract::TuiWindow;
+use vmux_contract::capture::RecordingSettings;
+#[cfg(feature = "recording")]
+use vmux_contract::capture::{
+    RecordStartRequest, RecordStartResponse, RecordStopRequest, RecordStopResponse, RecordingInfo,
+};
+#[cfg(feature = "screenshots")]
+use vmux_contract::capture::{ScreenshotImage, ScreenshotRequest, ScreenshotResponse};
 use vmux_ecs::Active;
 use vmux_flex::NodeRect;
 use vmux_flex::prelude::ComputedNode;
 use vmux_layout::protocol::NodeKind;
 use vmux_layout::window::WindowHost;
 use vmux_profile::{ActiveProfileQuery, Product, RecordingDirectory};
-use vmux_setting::RecordingSettings;
 
 #[cfg(feature = "recording")]
 use vmux_capture::recording::{
@@ -29,12 +35,6 @@ use vmux_capture::screenshots::{
 use vmux_ecs::EntityTarget;
 #[cfg(feature = "recording")]
 use vmux_profile::{ActiveProfile, ProfileDirectories};
-#[cfg(feature = "recording")]
-use vmux_setting::{
-    RecordStartRequest, RecordStartResponse, RecordStopRequest, RecordStopResponse, RecordingInfo,
-};
-#[cfg(feature = "screenshots")]
-use vmux_setting::{ScreenshotImage, ScreenshotRequest, ScreenshotResponse};
 
 pub(crate) struct CapturePlugin;
 

@@ -1,25 +1,19 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::{AgentCommandResult, JsonValue};
+use vmux_api::protocol::AgentCommandResult;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
-use vmux_manifest::settings::SettingsRegistry;
+use vmux_manifest::settings::{
+    SettingsDocument, SettingsPatch, SettingsPatchApplied, SettingsRegistry, SettingsSaveRequest,
+    SettingsSyncSet,
+};
 
-use super::{SettingsDocument, SettingsPatch, SettingsSaveRequest, SettingsSyncSet};
+use crate::settings_tool::AgentUpdateSettings;
 
-#[vmux_api::agent]
-pub(super) struct AgentUpdateSettings {
-    pub path: String,
-    pub value: JsonValue,
-}
+pub(super) struct SettingsUpdatePlugin;
 
-#[vmux_api::agent(Copy, Eq)]
-pub(super) struct AgentGetSettings;
-
-pub(super) struct AgentSettingsPlugin;
-
-impl Plugin for AgentSettingsPlugin {
+impl Plugin for SettingsUpdatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(AgentRequestRoutePlugin::<AgentUpdateSettings>::default())
             .add_systems(
@@ -71,8 +65,8 @@ fn update_settings(
                     value,
                     from_agent: request.origin.is_agent(),
                 };
-                match patch.apply(registry, &mut document) {
-                    Ok(()) => {
+                match SettingsPatchApplied::try_from((registry, &mut *document, patch)) {
+                    Ok(SettingsPatchApplied) => {
                         should_save = true;
                         AgentCommandResult::Ok
                     }

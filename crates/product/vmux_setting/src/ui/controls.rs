@@ -1,12 +1,12 @@
-use crate::event::{SettingsEditRequest, SettingsRequest};
-use crate::state::SettingsSelectOption;
 use dioxus::prelude::*;
+use vmux_api::json::JsonValue;
 use vmux_ui::components::input::{Input, InputGroup, InputSize};
 use vmux_ui::components::select::{SelectField, SelectOptionItem, SelectSize};
 use vmux_ui::components::switch::{Switch, SwitchSize};
 use vmux_ui::components::theme_picker::ThemePresetPicker as SharedThemePresetPicker;
-use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+
+use crate::state::SettingsSelectOption;
 
 #[component]
 pub(super) fn Toggle(
@@ -14,6 +14,7 @@ pub(super) fn Toggle(
     aria_describedby: Option<String>,
     path: String,
     value: bool,
+    on_set: EventHandler<(String, JsonValue)>,
 ) -> Element {
     rsx! {
         Switch {
@@ -22,10 +23,7 @@ pub(super) fn Toggle(
             size: SwitchSize::Sm,
             checked: value,
             on_checked_change: move |checked| {
-                let _ = send(&SettingsRequest {
-                    path: path.clone(),
-                    value: serde_json::json!(checked).into(),
-                });
+                on_set.call((path.clone(), serde_json::json!(checked).into()));
             },
         }
     }
@@ -41,6 +39,7 @@ pub(super) fn IntInput(
     max: Option<f64>,
     unit: Option<String>,
     invalid: bool,
+    on_edit: EventHandler<(String, String)>,
 ) -> Element {
     let min_attr = min.map(|v| (v as i64).to_string());
     let max_attr = max.map(|v| (v as i64).to_string());
@@ -63,10 +62,7 @@ pub(super) fn IntInput(
                     value,
                     class: "text-right tabular-nums",
                     oninput: move |event: FormEvent| {
-                        let _ = send(&SettingsEditRequest {
-                            path: path.clone(),
-                            draft: event.value(),
-                        });
+                        on_edit.call((path.clone(), event.value()));
                     },
                 }
             }
@@ -85,10 +81,7 @@ pub(super) fn IntInput(
             value,
             class: "w-28 min-w-28 text-right tabular-nums",
             oninput: move |event: FormEvent| {
-                let _ = send(&SettingsEditRequest {
-                    path: path.clone(),
-                    draft: event.value(),
-                });
+                on_edit.call((path.clone(), event.value()));
             },
         }
     }
@@ -105,6 +98,7 @@ pub(super) fn NumberInput(
     max: Option<f64>,
     unit: Option<String>,
     invalid: bool,
+    on_edit: EventHandler<(String, String)>,
 ) -> Element {
     let min_attr = min.map(|v| v.to_string());
     let max_attr = max.map(|v| v.to_string());
@@ -127,10 +121,7 @@ pub(super) fn NumberInput(
                     value,
                     class: "text-right tabular-nums",
                     oninput: move |event: FormEvent| {
-                        let _ = send(&SettingsEditRequest {
-                            path: path.clone(),
-                            draft: event.value(),
-                        });
+                        on_edit.call((path.clone(), event.value()));
                     },
                 }
             }
@@ -149,10 +140,7 @@ pub(super) fn NumberInput(
             value,
             class: "w-28 min-w-28 text-right tabular-nums",
             oninput: move |event: FormEvent| {
-                let _ = send(&SettingsEditRequest {
-                    path: path.clone(),
-                    draft: event.value(),
-                });
+                on_edit.call((path.clone(), event.value()));
             },
         }
     }
@@ -166,6 +154,7 @@ pub(super) fn TextInput(
     value: String,
     placeholder: Option<String>,
     invalid: bool,
+    on_edit: EventHandler<(String, String)>,
 ) -> Element {
     let placeholder = placeholder.unwrap_or_default();
     rsx! {
@@ -179,10 +168,7 @@ pub(super) fn TextInput(
             placeholder,
             class: "w-full",
             oninput: move |event: FormEvent| {
-                let _ = send(&SettingsEditRequest {
-                    path: path.clone(),
-                    draft: event.value(),
-                });
+                on_edit.call((path.clone(), event.value()));
             },
         }
     }
@@ -196,6 +182,7 @@ pub(super) fn SelectInput(
     value: String,
     options: Vec<SettingsSelectOption>,
     invalid: bool,
+    on_set: EventHandler<(String, JsonValue)>,
 ) -> Element {
     let items = options
         .into_iter()
@@ -210,10 +197,7 @@ pub(super) fn SelectInput(
             items,
             value: (!value.is_empty()).then_some(value),
             onselect: move |value| {
-                let _ = send(&SettingsRequest {
-                    path: path.clone(),
-                    value: serde_json::json!(value).into(),
-                });
+                on_set.call((path.clone(), serde_json::json!(value).into()));
             },
         }
     }
@@ -224,6 +208,7 @@ pub(super) fn ThemePresetPicker(
     path: String,
     value: String,
     options: Vec<SettingsSelectOption>,
+    on_set: EventHandler<(String, JsonValue)>,
 ) -> Element {
     let items = options
         .into_iter()
@@ -234,17 +219,19 @@ pub(super) fn ThemePresetPicker(
             value,
             options: items,
             onselect: move |preset_id| {
-                let _ = send(&SettingsRequest {
-                    path: path.clone(),
-                    value: serde_json::json!(preset_id).into(),
-                });
+                on_set.call((path.clone(), serde_json::json!(preset_id).into()));
             },
         }
     }
 }
 
 #[component]
-pub(super) fn ChordEditor(id: String, path: String, text: String) -> Element {
+pub(super) fn ChordEditor(
+    id: String,
+    path: String,
+    text: String,
+    on_set: EventHandler<(String, JsonValue)>,
+) -> Element {
     let key_capture_id = format!("{id}-capture");
     let mut recording = use_signal(|| false);
     let mut feedback = use_signal(|| None::<String>);
@@ -294,9 +281,9 @@ pub(super) fn ChordEditor(id: String, path: String, text: String) -> Element {
                         code
                     };
                     let modifiers = event.modifiers();
-                    let _ = send(&SettingsRequest {
-                        path: path.clone(),
-                        value: serde_json::json!({
+                    on_set.call((
+                        path.clone(),
+                        serde_json::json!({
                             "key": key,
                             "ctrl": modifiers.contains(Modifiers::CONTROL),
                             "shift": modifiers.contains(Modifiers::SHIFT),
@@ -304,7 +291,7 @@ pub(super) fn ChordEditor(id: String, path: String, text: String) -> Element {
                             "super_key": modifiers.contains(Modifiers::META),
                         })
                         .into(),
-                    });
+                    ));
                     feedback.set(Some(translate("settings-saved")));
                     recording.set(false);
                 },

@@ -81,6 +81,7 @@ pub mod target;
 pub mod team;
 pub mod terminal;
 pub mod terminal_keys;
+pub mod theme;
 mod ui_contract;
 mod ui_state;
 mod url_presentation;
