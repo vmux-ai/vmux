@@ -103,7 +103,9 @@ impl Plugin for ExtensionHostPlugin {
             }
             world.run_schedule(ExtensionSchedule);
         }
-        let generation = world.get::<Scope>(root).unwrap().0.generation;
+        let generation = world
+            .get::<Scope>(root)
+            .map_or(0, |scope| scope.0.generation);
         let initial = world.get::<CatalogSnapshot>(root).map_or_else(
             || Err("extension store is not loaded".into()),
             |s| s.index.clone(),

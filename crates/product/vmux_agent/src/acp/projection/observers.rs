@@ -30,7 +30,7 @@ pub(super) struct ObserverPlugin;
 
 impl Plugin for ObserverPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(dispatch_transcript)
+        app.add_observer(route_transcript)
             .add_observer(begin_history_replay)
             .add_observer(apply_config_update)
             .add_plugins((BlocksPlugin, ToolCallPlugin, FileTouchPlugin))
@@ -44,10 +44,7 @@ impl Plugin for ObserverPlugin {
     }
 }
 
-fn dispatch_transcript(
-    mut trigger: On<ChannelReceived<AcpProjectionEvent>>,
-    mut commands: Commands,
-) {
+fn route_transcript(mut trigger: On<ChannelReceived<AcpProjectionEvent>>, mut commands: Commands) {
     let handled = matches!(
         trigger.event().item.as_ref(),
         Some(

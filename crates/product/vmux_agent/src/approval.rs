@@ -256,9 +256,7 @@ fn remember(
         file.read_failed = false;
         file.write_failed = false;
         commands.spawn((
-            OperationBundle::try_new("approval.remember")
-                .unwrap()
-                .running(),
+            OperationBundle::named("approval.remember").running(),
             PendingScope {
                 file: request.file,
                 session: request.session,
@@ -301,9 +299,7 @@ fn prepare(
         }
         let operation = commands
             .spawn((
-                OperationBundle::try_new("approval.scope")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("approval.scope").running(),
                 PendingScope {
                     file,
                     session,
@@ -373,9 +369,9 @@ fn settle(
             file.read = None;
             file.loaded = false;
             file.read_failed = true;
-            commands
-                .entity(entity)
-                .insert(OperationError::new("approval initial read was canceled").unwrap());
+            commands.entity(entity).insert(OperationError(
+                "approval initial read was canceled".to_string(),
+            ));
         }
         if let Some(operation) = file.write {
             if operations.get(operation).is_ok_and(|state| {
@@ -385,9 +381,9 @@ fn settle(
             }
             file.write = None;
             file.write_failed = true;
-            commands
-                .entity(entity)
-                .insert(OperationError::new("approval replacement write was canceled").unwrap());
+            commands.entity(entity).insert(OperationError(
+                "approval replacement write was canceled".to_string(),
+            ));
         }
     }
 }

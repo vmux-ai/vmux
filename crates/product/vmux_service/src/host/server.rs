@@ -76,14 +76,14 @@ impl Plugin for ServiceDaemonPlugin {
                 start.in_set(Launch),
                 ApplyDeferred,
                 start_clients,
-                dispatch_clients,
+                serve_clients,
             )
                 .chain(),
         )
         .add_systems(
             Update,
             reap_clients
-                .after(dispatch_clients)
+                .after(serve_clients)
                 .after(ControlCredentialSet),
         );
     }
@@ -209,7 +209,7 @@ fn start_clients(
     }
 }
 
-fn dispatch_clients(
+fn serve_clients(
     mut clients: Populated<(
         Entity,
         &ChildOf,

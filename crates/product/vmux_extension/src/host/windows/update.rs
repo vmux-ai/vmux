@@ -243,14 +243,9 @@ fn update(
                 ))
             });
         if let Some((target_entity, owned)) = target {
+            let err = ExtensionApiError::from(("window_not_found", "window is unavailable"));
             if !owned {
-                outcomes.push((
-                    entity,
-                    Err(ExtensionApiError::from((
-                        "window_not_found",
-                        "window is unavailable",
-                    ))),
-                ));
+                outcomes.push((entity, Err(err)));
                 continue;
             }
             if patch.focused == Some(true) {
@@ -261,8 +256,10 @@ fn update(
                 }
                 last_focused.0 = Some(id);
             }
-            let (_, _, mut snapshot, _, tabs, _) =
-                windows.get_mut(target_entity).expect("known window");
+            let Ok((_, _, mut snapshot, _, tabs, _)) = windows.get_mut(target_entity) else {
+                outcomes.push((entity, Err(err)));
+                continue;
+            };
             let outcome =
                 VirtualUpdateOutcome::from((&patch, id, &mut *snapshot, tabs, *model, pending));
             if let Some(fallback) = outcome.fallback_focus {

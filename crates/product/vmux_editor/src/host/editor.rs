@@ -206,11 +206,15 @@ impl<'a> From<(&'a mut EditItem<'_, '_>, &FileViewport)> for &'a WrapView {
                 || cache.viewport_columns != viewport.wrap_columns
                 || cache.word_wrap_column != viewport.word_wrap_column
         });
+        let generation = edit.cache.wrap_generation;
         if stale {
+            edit.cache.wrap_cache = None;
+        }
+        let cached = edit.cache.wrap_cache.get_or_insert_with(|| {
             let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
             let folds = FoldView::from((&*edit.folds, total));
-            edit.cache.wrap_cache = Some(CachedWrapView {
-                generation: edit.cache.wrap_generation,
+            CachedWrapView {
+                generation,
                 mode: viewport.word_wrap,
                 viewport_columns: viewport.wrap_columns,
                 word_wrap_column: viewport.word_wrap_column,
@@ -221,9 +225,9 @@ impl<'a> From<(&'a mut EditItem<'_, '_>, &FileViewport)> for &'a WrapView {
                     viewport.wrap_columns,
                     viewport.word_wrap_column,
                 )),
-            });
-        }
-        &edit.cache.wrap_cache.as_ref().expect("wrap cache").view
+            }
+        });
+        &cached.view
     }
 }
 

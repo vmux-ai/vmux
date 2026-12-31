@@ -39,10 +39,9 @@ fn main() -> AppExit {
     }
     #[cfg(feature = "dx")]
     if let Some(code) = AutoUpdateSession::default().0 {
-        return if code == 0 {
-            AppExit::Success
-        } else {
-            AppExit::Error(NonZero::new(code).unwrap())
+        return match NonZero::new(code) {
+            None => AppExit::Success,
+            Some(code) => AppExit::Error(code),
         };
     }
     #[cfg(feature = "dx")]

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use agent_client_protocol::schema::v1::{
     CreateTerminalRequest, CreateTerminalResponse, KillTerminalRequest, KillTerminalResponse,
@@ -90,7 +90,7 @@ impl TryFrom<(&AcpTerminals, &TerminalId)> for AcpTerminalSnapshot {
         (terminals, terminal_id): (&AcpTerminals, &TerminalId),
     ) -> Result<Self, Self::Error> {
         let key = terminal_id.0.to_string();
-        let terminals = terminals.0.lock().unwrap();
+        let terminals = terminals.0.lock().unwrap_or_else(PoisonError::into_inner);
         let terminal = terminals
             .get(&key)
             .ok_or_else(|| format!("acp: unknown terminal {key}"))?;
@@ -108,7 +108,7 @@ impl TryFrom<(&AcpTerminals, &TerminalId)> for AcpTerminal {
         terminals
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .remove(&key)
             .ok_or_else(|| format!("acp: unknown terminal {key}"))
     }
@@ -122,7 +122,7 @@ impl From<&AcpTerminals> for Vec<ProcessId> {
         terminals
             .0
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .drain()
             .map(|(_, terminal)| terminal.process_id)
             .collect()
@@ -233,14 +233,19 @@ impl AcpTerminalLauncher {
             exit_stream: created.updates,
         });
         let terminal_id = id.to_string();
-        self.shared.terminals.0.lock().unwrap().insert(
-            terminal_id.clone(),
-            AcpTerminal {
-                process_id: id,
-                exit_rx,
-                output_byte_limit,
-            },
-        );
+        self.shared
+            .terminals
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                terminal_id.clone(),
+                AcpTerminal {
+                    process_id: id,
+                    exit_rx,
+                    output_byte_limit,
+                },
+            );
         self.shared.emit(ServiceMessage::AcpTerminalCreated {
             sid: self.shared.sid.clone(),
             terminal_id: terminal_id.clone(),

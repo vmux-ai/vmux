@@ -93,20 +93,28 @@ struct WindowEventPayload(Option<(&'static str, serde_json::Value)>);
 impl From<&ExtensionModelEvent> for WindowEventPayload {
     fn from(event: &ExtensionModelEvent) -> Self {
         Self(match event {
-            ExtensionModelEvent::WindowCreated(window) => Some((
-                "onCreated",
-                serde_json::json!([serde_json::to_value(window).expect("window serializes")]),
-            )),
+            ExtensionModelEvent::WindowCreated(window) => match serde_json::to_value(window) {
+                Ok(value) => Some(("onCreated", serde_json::json!([value]))),
+                Err(error) => {
+                    bevy_log::error!(%error, "failed to serialize extension window event");
+                    None
+                }
+            },
             ExtensionModelEvent::WindowRemoved { window_id } => {
                 Some(("onRemoved", serde_json::json!([window_id])))
             }
             ExtensionModelEvent::WindowFocusChanged { window_id } => {
                 Some(("onFocusChanged", serde_json::json!([window_id])))
             }
-            ExtensionModelEvent::WindowBoundsChanged(window) => Some((
-                "onBoundsChanged",
-                serde_json::json!([serde_json::to_value(window).expect("window serializes")]),
-            )),
+            ExtensionModelEvent::WindowBoundsChanged(window) => {
+                match serde_json::to_value(window) {
+                    Ok(value) => Some(("onBoundsChanged", serde_json::json!([value]))),
+                    Err(error) => {
+                        bevy_log::error!(%error, "failed to serialize extension window event");
+                        None
+                    }
+                }
+            }
             _ => None,
         })
     }

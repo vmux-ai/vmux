@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::Waker;
 use std::time::Duration;
 
@@ -272,7 +272,7 @@ impl From<Option<ServiceWake>> for ConnectedServiceHandle {
 
 impl From<&ServiceHandle> for ServiceDrain {
     fn from(handle: &ServiceHandle) -> Self {
-        let mut rx = handle.msg_rx.lock().unwrap();
+        let mut rx = handle.msg_rx.lock().unwrap_or_else(PoisonError::into_inner);
         handle.notifier.pending.store(false, Ordering::Release);
         Self::from((&mut *rx, handle.notifier.disconnected.as_ref()))
     }

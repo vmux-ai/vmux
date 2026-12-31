@@ -141,9 +141,7 @@ fn start(
     for request in requests.read() {
         let operation = commands
             .spawn((
-                OperationBundle::try_new("extension.install")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("extension.install").running(),
                 OperationTarget::new(root_entity),
                 Name::new("Extension install"),
                 ExtensionInstallOperation,

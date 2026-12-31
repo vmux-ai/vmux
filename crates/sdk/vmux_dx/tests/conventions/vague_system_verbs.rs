@@ -10,45 +10,34 @@ use super::support::ast::{
     expr_attrs, impl_item_attrs, is_test_only_cfg, is_test_only_cfg_or_test, item_attrs,
     stmt_attrs, trait_item_attrs,
 };
-use super::support::ratchet::{
-    assert_set_baseline_not_grown_vs_merge_base, evaluate_set_baseline_growth,
-    parse_sorted_entries, read_baseline_file,
-};
 use super::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/vague_system_verbs.baseline";
 const VAGUE_PREFIXES: &[&str] = &["handle_", "dispatch_", "process_"];
 
 #[test]
-fn production_systems_do_not_add_or_retain_stale_vague_verbs() {
-    let baseline = parse_sorted_entries(
-        &read_baseline_file(BASELINE_REL_PATH),
-        false,
-        validate_vague_verb_entry,
-    )
-    .expect("valid vague_system_verbs.baseline");
-    let current = collect_workspace_vague_system_verbs();
-    let (added, stale) = evaluate_vague_verb_ratchet(&current, &baseline);
+fn production_systems_have_zero_vague_verbs() {
+    let baseline_path = workspace_index().root().join(BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; vague system verbs are permanently locked at 0 (VMX-1047)",
+        baseline_path.display()
+    );
+    let current: Vec<String> = collect_workspace_vague_system_verbs().into_iter().collect();
 
     assert!(
-        added.is_empty(),
-        "new Bevy system(s) with vague `handle_` / `dispatch_` / `process_` prefix detected (shrink-only baseline in {BASELINE_REL_PATH}); rename to crisp domain/CRUD operation verbs (`load`, `create`, `update`, `sync`, `apply`, `remove`, `reconcile`, etc.):\n{}",
-        added.join("\n")
-    );
-    assert!(
-        stale.is_empty(),
-        "stale entries in {BASELINE_REL_PATH}; remove renamed/deleted systems so the shrink-only baseline strictly shrinks:\n{}",
-        stale.join("\n")
+        current.is_empty(),
+        "Bevy system(s) with vague `handle_` / `dispatch_` / `process_` prefix are permanently banned (VMX-1047); rename to crisp domain/CRUD operation verbs (`load`, `create`, `update`, `sync`, `apply`, `remove`, `reconcile`, etc.):\n{}",
+        current.join("\n")
     );
 }
 
 #[test]
-fn vague_system_verbs_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_set_baseline_not_grown_vs_merge_base(
-        BASELINE_REL_PATH,
-        false,
-        true,
-        validate_vague_verb_entry,
+fn vague_system_verbs_baseline_is_permanently_retired() {
+    let baseline_path = workspace_index().root().join(BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "vague_system_verbs debt is permanently retired; do not restore {BASELINE_REL_PATH}"
     );
 }
 
@@ -159,75 +148,6 @@ fn vague_system_verbs_flags_vague_systems_and_allows_crisp_verbs_callbacks_and_t
         collect_file_vague_system_verbs("crates/sdk/vmux_demo/src/t.rs", &test_only_file, &empty)
             .is_empty()
     );
-}
-
-#[test]
-fn vague_system_verbs_ratchet_rejects_growth_and_stale_entries() {
-    let baseline = parse_sorted_entries(
-        "crates/product/vmux_demo/src/a.rs|handle_old\ncrates/sdk/vmux_demo/src/b.rs|dispatch_keep\n",
-        false,
-        validate_vague_verb_entry,
-    )
-    .expect("valid baseline");
-
-    let grown = BTreeSet::from([
-        "crates/product/vmux_demo/src/a.rs|handle_old".to_string(),
-        "crates/sdk/vmux_demo/src/b.rs|dispatch_keep".to_string(),
-        "crates/sdk/vmux_demo/src/c.rs|process_new".to_string(),
-    ]);
-    let (added, stale) = evaluate_vague_verb_ratchet(&grown, &baseline);
-    assert_eq!(
-        added,
-        vec!["crates/sdk/vmux_demo/src/c.rs|process_new".to_string()]
-    );
-    assert!(stale.is_empty());
-    assert_eq!(
-        evaluate_set_baseline_growth(&grown, &baseline, true).len(),
-        1
-    );
-
-    let shrunk = BTreeSet::from(["crates/sdk/vmux_demo/src/b.rs|dispatch_keep".to_string()]);
-    let (added, stale) = evaluate_vague_verb_ratchet(&shrunk, &baseline);
-    assert!(added.is_empty());
-    assert_eq!(
-        stale,
-        vec!["crates/product/vmux_demo/src/a.rs|handle_old".to_string()]
-    );
-    assert!(evaluate_set_baseline_growth(&shrunk, &baseline, true).is_empty());
-}
-
-fn validate_vague_verb_entry(entry: &str) -> Result<(), String> {
-    let Some((rel, fn_name)) = entry.split_once('|') else {
-        return Err(format!(
-            "invalid baseline entry `{entry}` (expected `<rel_path>|<fn_name>`)"
-        ));
-    };
-    if !rel.starts_with("crates/") || !rel.ends_with(".rs") {
-        return Err(format!(
-            "invalid baseline path `{rel}` (expected `crates/.../*.rs`)"
-        ));
-    }
-    if fn_name.is_empty()
-        || fn_name.contains('|')
-        || fn_name.chars().any(char::is_whitespace)
-        || !VAGUE_PREFIXES
-            .iter()
-            .any(|prefix| fn_name.starts_with(prefix))
-    {
-        return Err(format!(
-            "invalid vague system name `{fn_name}` in `{entry}`"
-        ));
-    }
-    Ok(())
-}
-
-fn evaluate_vague_verb_ratchet(
-    current: &BTreeSet<String>,
-    baseline: &BTreeSet<String>,
-) -> (Vec<String>, Vec<String>) {
-    let added = current.difference(baseline).cloned().collect();
-    let stale = baseline.difference(current).cloned().collect();
-    (added, stale)
 }
 
 fn collect_workspace_vague_system_verbs() -> BTreeSet<String> {

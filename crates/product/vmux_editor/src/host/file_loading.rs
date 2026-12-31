@@ -132,9 +132,7 @@ fn accept(
         }
         let operation = commands
             .spawn((
-                OperationBundle::try_new("editor.file.load")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("editor.file.load").running(),
                 Name::new("Load editor file"),
                 Load,
                 Source(path.clone()),
@@ -145,7 +143,7 @@ fn accept(
             commands.entity(operation).insert(Encoding(encoding));
         }
         commands.spawn((
-            OperationBundle::try_new("editor.file.inspect").unwrap(),
+            OperationBundle::named("editor.file.inspect"),
             Name::new("Inspect editor file"),
             ChildOf(operation),
             Inspect { path: path.clone() },
@@ -243,7 +241,7 @@ fn classify(
         };
         if metadata.0.as_ref().is_ok_and(|m| m.is_dir()) {
             commands.spawn((
-                OperationBundle::try_new("editor.file.directory").unwrap(),
+                OperationBundle::named("editor.file.directory"),
                 Name::new("Read editor directory"),
                 ChildOf(op),
                 Directory {
@@ -309,7 +307,7 @@ fn prepare(
             commands.entity(op).insert(Heavy);
         }
         commands.spawn((
-            OperationBundle::try_new("editor.file.bytes").unwrap(),
+            OperationBundle::named("editor.file.bytes"),
             Name::new("Read editor file bytes"),
             ChildOf(op),
             Bytes {

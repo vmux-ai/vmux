@@ -47,9 +47,7 @@ fn receive_load(ingress: Populated<&KeyIngress>, mut commands: Commands) {
     for ingress in &ingress {
         for request in ingress.load.drain() {
             commands.spawn((
-                OperationBundle::try_new("vault.key.load")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.key.load").running(),
                 OperationRetained,
                 KeyRequester(request.origin),
                 VaultId(request.vault_id),
@@ -64,9 +62,7 @@ fn receive_observe(ingress: Populated<&KeyIngress>, mut commands: Commands) {
     for ingress in &ingress {
         for request in ingress.observe.drain() {
             commands.spawn((
-                OperationBundle::try_new("vault.key.observe")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.key.observe").running(),
                 OperationRetained,
                 KeyRequester(request.origin),
                 VaultId(request.vault_id),
@@ -271,9 +267,7 @@ fn reads(
         claimed_paths.insert(io.path.clone());
         let job = commands
             .spawn((
-                OperationBundle::try_new("vault.key.read")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.key.read").running(),
                 OperationRetained,
                 OperationTarget::new(owner),
                 io,
@@ -358,9 +352,7 @@ fn creates(
             .insert(Generation::<VaultKey>::new(io.generation));
         let job = commands
             .spawn((
-                OperationBundle::try_new("vault.key.generate")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.key.generate").running(),
                 OperationRetained,
                 OperationTarget::new(owner),
                 io,
@@ -416,9 +408,7 @@ fn stores(
             .insert(Generation::<VaultKey>::new(io.generation));
         let job = commands
             .spawn((
-                OperationBundle::try_new("vault.key.write")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.key.write").running(),
                 OperationRetained,
                 OperationTarget::new(owner),
                 io,

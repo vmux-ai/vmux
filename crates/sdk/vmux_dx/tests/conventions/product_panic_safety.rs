@@ -8,10 +8,6 @@ use super::support::ast::{
     expr_attrs, has_test_attr, impl_item_attrs, is_test_only_cfg, item_attrs, stmt_attrs,
     trait_item_attrs,
 };
-use super::support::ratchet::{
-    assert_count_baseline_not_grown_vs_merge_base, evaluate_count_baseline_growth,
-    evaluate_count_ratchet, parse_sorted_counts, read_baseline_file,
-};
 use super::support::workspace_index;
 
 const UNWRAP_BASELINE_REL_PATH: &str =
@@ -21,67 +17,61 @@ const EXPECT_BASELINE_REL_PATH: &str =
 
 #[test]
 fn product_unwrap_used() {
-    let baseline = parse_sorted_counts(
-        &read_baseline_file(UNWRAP_BASELINE_REL_PATH),
-        false,
-        validate_product_rs_path,
-    )
-    .expect("valid product_unwrap_used.baseline");
-    let (current, _) = collect_product_panic_calls();
-    let violations = evaluate_count_ratchet(
-        &current,
-        &baseline,
-        "production `.unwrap()` call(s)",
-        UNWRAP_BASELINE_REL_PATH,
+    let baseline_path = workspace_index().root().join(UNWRAP_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; product production sources are permanently locked at 0 `.unwrap()` calls (VMX-1047)",
+        baseline_path.display()
     );
+    let (current, _) = collect_product_panic_calls();
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, count)| format!("{rel}: found {count} production `.unwrap()` call(s)"))
+        .collect();
 
     assert!(
-        violations.is_empty(),
-        "product production sources in crates/product/**/src/**/*.rs must not add new `.unwrap()` calls or retain stale entries in {UNWRAP_BASELINE_REL_PATH} (VMX-1096); propagate errors or handle None explicitly:\n{}",
+        current.is_empty(),
+        "product production sources in crates/product/**/src/**/*.rs are permanently locked at 0 `.unwrap()` calls (VMX-1047); propagate errors or handle None explicitly:\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
-fn product_unwrap_used_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_count_baseline_not_grown_vs_merge_base(
-        UNWRAP_BASELINE_REL_PATH,
-        false,
-        true,
-        validate_product_rs_path,
+fn product_unwrap_used_baseline_is_permanently_retired() {
+    let baseline_path = workspace_index().root().join(UNWRAP_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "product_unwrap_used debt is permanently retired; do not restore {UNWRAP_BASELINE_REL_PATH}"
     );
 }
 
 #[test]
 fn product_expect_used() {
-    let baseline = parse_sorted_counts(
-        &read_baseline_file(EXPECT_BASELINE_REL_PATH),
-        false,
-        validate_product_rs_path,
-    )
-    .expect("valid product_expect_used.baseline");
-    let (_, current) = collect_product_panic_calls();
-    let violations = evaluate_count_ratchet(
-        &current,
-        &baseline,
-        "production `.expect(...)` call(s)",
-        EXPECT_BASELINE_REL_PATH,
+    let baseline_path = workspace_index().root().join(EXPECT_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; product production sources are permanently locked at 0 `.expect(...)` calls (VMX-1047)",
+        baseline_path.display()
     );
+    let (_, current) = collect_product_panic_calls();
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, count)| format!("{rel}: found {count} production `.expect(...)` call(s)"))
+        .collect();
 
     assert!(
-        violations.is_empty(),
-        "product production sources in crates/product/**/src/**/*.rs must not add new `.expect(...)` calls or retain stale entries in {EXPECT_BASELINE_REL_PATH} (VMX-1096); propagate errors or handle None explicitly:\n{}",
+        current.is_empty(),
+        "product production sources in crates/product/**/src/**/*.rs are permanently locked at 0 `.expect(...)` calls (VMX-1047); propagate errors or handle None explicitly:\n{}",
         violations.join("\n")
     );
 }
 
 #[test]
-fn product_expect_used_baseline_is_sorted_valid_and_does_not_grow() {
-    assert_count_baseline_not_grown_vs_merge_base(
-        EXPECT_BASELINE_REL_PATH,
-        false,
-        true,
-        validate_product_rs_path,
+fn product_expect_used_baseline_is_permanently_retired() {
+    let baseline_path = workspace_index().root().join(EXPECT_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "product_expect_used debt is permanently retired; do not restore {EXPECT_BASELINE_REL_PATH}"
     );
 }
 
@@ -179,49 +169,6 @@ fn product_panic_safety_detects_production_unwrap_and_expect_and_ignores_tests()
             expect: 0,
         }
     );
-}
-
-#[test]
-fn product_panic_safety_enforces_shrink_only_ratchet_and_path_validation() {
-    assert!(validate_product_rs_path("crates/product/vmux_foo/src/lib.rs").is_ok());
-    assert!(validate_product_rs_path("crates/product/feature/vmux_bar/src/a/b.rs").is_ok());
-    assert!(validate_product_rs_path("crates/sdk/vmux_ecs/src/lib.rs").is_err());
-    assert!(validate_product_rs_path("crates/product/vmux_foo/tests/a.rs").is_err());
-    assert!(validate_product_rs_path("crates/product/vmux_foo/src/lib.txt").is_err());
-
-    let base = parse_sorted_counts(
-        "crates/product/vmux_a/src/f.rs|2\ncrates/product/vmux_b/src/g.rs|1\n",
-        false,
-        validate_product_rs_path,
-    )
-    .expect("valid baseline");
-    assert!(evaluate_count_ratchet(&base, &base, "call(s)", UNWRAP_BASELINE_REL_PATH).is_empty());
-
-    let grown = BTreeMap::from([
-        ("crates/product/vmux_a/src/f.rs".to_string(), 3),
-        ("crates/product/vmux_b/src/g.rs".to_string(), 1),
-        ("crates/product/vmux_c/src/h.rs".to_string(), 1),
-    ]);
-    assert_eq!(
-        evaluate_count_ratchet(&grown, &base, "call(s)", UNWRAP_BASELINE_REL_PATH).len(),
-        2
-    );
-    assert_eq!(evaluate_count_baseline_growth(&grown, &base, true).len(), 2);
-
-    let shrunk = BTreeMap::from([("crates/product/vmux_a/src/f.rs".to_string(), 1)]);
-    let stale = evaluate_count_ratchet(&shrunk, &base, "call(s)", UNWRAP_BASELINE_REL_PATH);
-    assert_eq!(stale.len(), 2);
-    assert!(stale.iter().all(|msg| msg.contains("stale")));
-    assert!(evaluate_count_baseline_growth(&shrunk, &base, true).is_empty());
-}
-
-fn validate_product_rs_path(path: &str) -> Result<(), String> {
-    if !path.starts_with("crates/product/") || !path.contains("/src/") || !path.ends_with(".rs") {
-        return Err(format!(
-            "invalid baseline path `{path}` (expected `crates/product/.../src/.../*.rs`)"
-        ));
-    }
-    Ok(())
 }
 
 fn collect_product_panic_calls() -> (BTreeMap<String, usize>, BTreeMap<String, usize>) {
