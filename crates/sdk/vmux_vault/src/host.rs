@@ -71,7 +71,8 @@ impl Plugin for VaultPlugin {
             OperationPlugin,
             WorkflowPlugin,
             undo::VaultUndoPlugin,
-        ));
+        ))
+        .add_systems(Update, commands::dispatch.in_set(CommandSet));
     }
 }
 

@@ -9,7 +9,6 @@ use crate::state::{
     Repository, RepositoryChoice, SessionState, SyncStatus, WorkflowState,
 };
 
-use super::commands;
 use super::requests::{
     CommandInvocation, DestinationSelectRequest, OwnerSelectRequest, PrivacyRequest,
     ProviderSelectRequest, RecoveryConfirmationRequest, RecoveryInputRequest, RefreshRequest,
@@ -41,7 +40,6 @@ impl Plugin for WorkflowPlugin {
                 Update,
                 (CommandSet, WorkflowSet).chain().before(OperationSet),
             )
-            .add_systems(Update, commands::dispatch.in_set(CommandSet))
             .add_systems(
                 Update,
                 (sync_added_sessions, sync_changed_pages, refresh)
