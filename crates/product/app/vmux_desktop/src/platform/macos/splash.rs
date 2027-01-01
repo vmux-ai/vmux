@@ -66,7 +66,9 @@ fn record_presented(
 ) {
     let owner = added.event_target();
     if !presented.contains(owner) {
-        commands.entity(owner).try_insert(PresentedAt(clock.now()));
+        commands
+            .entity(owner)
+            .try_insert(PresentedAt(Instant::from(&*clock)));
     }
 }
 
@@ -78,7 +80,7 @@ fn dismiss(
     for (owner, mut panel) in &mut requests {
         panel.dismissing = true;
         commands.entity(owner).insert((
-            FadeStarted(clock.now()),
+            FadeStarted(Instant::from(&*clock)),
             Deadline::<SplashFade>::from((&*clock, Duration::from_millis(280))),
         ));
     }
@@ -92,9 +94,8 @@ fn drain(
     for (owner, status, fade_started) in &panels {
         let current = status.is_some();
         let ready_to_close = !current
-            || fade_started.is_some_and(|started| {
-                clock.elapsed_since(started.0) >= Duration::from_millis(280)
-            });
+            || fade_started
+                .is_some_and(|started| &*clock - started.0 >= Duration::from_millis(280));
         if !ready_to_close {
             continue;
         }

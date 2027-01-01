@@ -251,7 +251,7 @@ impl TryFrom<(&Path, Instant)> for StartupLock {
             if LockAcquired::try_from(&lock)?.0 {
                 return Ok(Self(lock));
             }
-            if Clock::real().now() >= deadline {
+            if Instant::from(&Clock::default()) >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "AXe HID broker startup lock timed out",
@@ -442,7 +442,7 @@ impl TryFrom<&HidBrokerClient> for UnixStream {
         {
             return Ok(stream);
         }
-        let deadline = Clock::real().now() + STARTUP_TIMEOUT;
+        let deadline = Instant::from(&Clock::default()) + STARTUP_TIMEOUT;
         let _startup_lock = StartupLock::try_from((client.endpoint.as_path(), deadline))?.0;
         if let Ok(ConnectedHidStream(stream)) =
             ConnectedHidStream::try_from(client.endpoint.as_path())
@@ -450,7 +450,7 @@ impl TryFrom<&HidBrokerClient> for UnixStream {
             return Ok(stream);
         }
         let mut spawned = false;
-        while Clock::real().now() < deadline {
+        while Instant::from(&Clock::default()) < deadline {
             if !spawned && !BrokerAlive::try_from(client.endpoint.as_path())?.0 {
                 let _ = StaleEndpointRemoved::try_from(client.endpoint.as_path())?;
                 let _ = SpawnedBroker::from((client.axe.as_path(), client.udid.as_str()));

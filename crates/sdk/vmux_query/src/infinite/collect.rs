@@ -127,7 +127,7 @@ fn collect<Q, C, P, E>(
                         (pages.has_prev, pages.has_next) =
                             (pages.prev_cursor.is_some(), pages.next_cursor.is_some());
                         (pages.error, pages.failed_direction) = (None, None);
-                        pages.fetched_at_ms = Some(clock.unix_millis());
+                        pages.fetched_at_ms = Some(i64::from(&*clock));
                         pages.revision = pages.revision.saturating_add(1);
                         *phase = Phase::Ready;
                         None
@@ -150,7 +150,7 @@ fn collect<Q, C, P, E>(
                         .min(policy.retry_max_ms.max(base));
                     commands.entity(entity).insert((
                         InfiniteRetryAt {
-                            retry_at_ms: clock.unix_millis().saturating_add(delay),
+                            retry_at_ms: i64::from(&*clock).saturating_add(delay),
                             attempt: in_flight.attempt.saturating_add(1),
                             direction: in_flight.direction,
                         },
@@ -194,7 +194,7 @@ fn evict<Q, K>(
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = i64::from(&*clock);
     for entity in &active_deadlines {
         commands
             .entity(entity)

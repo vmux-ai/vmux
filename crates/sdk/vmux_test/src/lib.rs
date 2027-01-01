@@ -14,7 +14,7 @@ use vmux_ecs::{
     OperationBundle, OperationState, PageMetadata, UiEmitEvent, UiIpcBlocked, UiIpcEpoch,
     UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady,
 };
-use vmux_time::Clock;
+use vmux_time::{Clock, ClockAdvanced};
 
 pub use ambiguity::{ScheduleAmbiguityPlugin, ScheduleAmbiguityReport};
 pub use budget::{
@@ -199,7 +199,7 @@ pub struct Driver<'a>(pub &'a mut BevyApp);
 
 impl Driver<'_> {
     pub fn init_harness(&mut self, initial_unix_millis: i64) -> Clock {
-        let clock = Clock::fake(initial_unix_millis);
+        let clock = Clock::from(initial_unix_millis);
         self.0.insert_resource(clock.clone());
         self.0.add_plugins(TestCorePlugins);
         clock
@@ -235,7 +235,7 @@ impl Driver<'_> {
 
     pub fn advance(&mut self, duration: Duration) {
         if let Some(clock) = self.0.world().get_resource::<Clock>().cloned() {
-            clock.advance(duration);
+            let _ = ClockAdvanced::from((&*clock, duration));
         }
         self.0.update();
     }
@@ -366,7 +366,7 @@ mod tests {
         );
 
         Driver(&mut app).advance(Duration::from_secs(2));
-        assert_eq!(clock.unix_millis(), 1_700_000_002_000);
+        assert_eq!(i64::from(&*clock), 1_700_000_002_000);
 
         let op = Driver(&mut app).spawn_operation("demo.work");
         app.world_mut().trigger(OperationCompleted {

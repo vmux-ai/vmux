@@ -6,7 +6,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use vmux_api::session::{RemoteEvent, RemoteModelState, RemoteStatus, SessionId};
 use vmux_contract::session::remote::{Models, Reported};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 
 use super::{
@@ -215,7 +215,7 @@ fn poll_models(
     if poll.completed || poll.in_flight || poll.attempts_remaining == 0 {
         return;
     }
-    if deadline.is_some_and(|deadline| clock.now() < deadline.at) {
+    if deadline.is_some_and(|deadline| Instant::from(&*clock) < deadline.at) {
         return;
     }
     let Some(handle) = source.handle.0.clone() else {
@@ -287,7 +287,7 @@ fn adopt_models(
                 commands
                     .entity(root_entity)
                     .insert(Deadline::<ModelPoll>::from(
-                        clock.deadline(ModelPollState::RETRY_INTERVAL),
+                        &*clock + ModelPollState::RETRY_INTERVAL,
                     ));
                 commands.entity(entity).insert(OperationState::Failed);
             }

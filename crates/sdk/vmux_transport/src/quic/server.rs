@@ -28,7 +28,7 @@ use vmux_ecs::AsyncTaskHandle;
 use vmux_ecs::channel::{AsyncChannelPlugin, ChannelWake, MessageSender};
 pub use vmux_ecs::{AsyncRuntime, AsyncRuntimePlugin};
 use vmux_ecs::{ShutdownBarrier, ShutdownPhase, ShutdownPlugin, ShutdownState};
-use vmux_time::{Clock, RateLimitPlugin};
+use vmux_time::{Clock, Instant, RateLimitPlugin};
 pub use vmux_time::{RateLimitDecision, RateLimitPolicy, RateLimiter};
 
 pub use crate::framing::{
@@ -327,7 +327,7 @@ fn accept_incoming(
         };
         let remote_ip = incoming.remote_address().ip();
         if let Ok(mut limiter) = rate_limiters.get_mut(attempt.server)
-            && !RateLimitDecision::from((&mut *limiter, clock.now(), remote_ip)).allowed
+            && !RateLimitDecision::from((&mut *limiter, Instant::from(&*clock), remote_ip)).allowed
         {
             tracing::debug!(%remote_ip, "QUIC connection refused: rate limit exceeded");
             incoming.refuse();

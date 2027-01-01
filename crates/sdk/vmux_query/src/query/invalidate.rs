@@ -106,7 +106,7 @@ fn by_key<Q, K, V, E>(
                 commands.entity(entity).insert(InFlight {
                     job,
                     attempt: 1,
-                    started_at_ms: clock.unix_millis(),
+                    started_at_ms: i64::from(&*clock),
                 });
             } else if in_flight.is_some() && !started.contains(&entity) {
                 commands.entity(entity).remove::<InFlight>();
@@ -174,7 +174,7 @@ fn by_tag<Q, K, V, E>(
                 commands.entity(entity).insert(InFlight {
                     job,
                     attempt: 1,
-                    started_at_ms: clock.unix_millis(),
+                    started_at_ms: i64::from(&*clock),
                 });
             } else if in_flight.is_some() && !started.contains(&entity) {
                 commands.entity(entity).remove::<InFlight>();

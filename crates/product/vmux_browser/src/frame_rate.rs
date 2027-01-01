@@ -234,9 +234,7 @@ fn request_layout_frame_burst(
     let Ok((mut cap, state)) = layouts.get_mut(trigger.webview) else {
         return;
     };
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     cap.0 = LayoutFrameRateState::LAYOUT_ACTIVE;
     set_windowless_frame_rate(
         &browsers,
@@ -290,9 +288,7 @@ fn record_keyboard_activity(
     if !keys.contains(&focused) || !pointers.contains(focused) {
         return;
     }
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (host, mut state) in &mut layout_q {
         if host.0 == focused {
             state.last_input = Some(now);
@@ -323,9 +319,7 @@ fn sync_layout_cef(
         .read()
         .map(|event| event.window)
         .collect::<Vec<_>>();
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, host, mut cap, mut state, deadline) in &mut layout_q {
         let focused = Some(host.0) == focused_window.entity();
         let (pointer, regions) = match pointers.get(host.0) {

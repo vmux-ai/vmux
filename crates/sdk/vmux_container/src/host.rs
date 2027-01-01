@@ -258,9 +258,7 @@ fn hydrate_engine(
         },
         failure: (!error.is_empty()).then_some(error.clone()),
     };
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let mut entity = commands.spawn((
         Name::new("Container engine view"),
         EngineView,

@@ -102,7 +102,7 @@ impl<'a> Extend<&'a CMSampleBuffer> for EncodeState {
             }
 
             if let Some(gif_tx) = self.gif_tx.clone() {
-                let elapsed_ms = Clock::real().elapsed_since(self.start).as_millis() as u64;
+                let elapsed_ms = (&Clock::default() - self.start).as_millis() as u64;
                 if bool::from(GifSampling {
                     elapsed_ms,
                     last_sampled_ms: self.last_gif_ms,
@@ -256,7 +256,7 @@ mod tests {
             width: 64,
             height: 64,
             bitrate: 500_000,
-            start: Clock::real().now(),
+            start: Instant::from(&Clock::default()),
             gif_tx: None,
             gif_fps: 10,
             gif_max_edge: 64,
@@ -272,7 +272,7 @@ mod tests {
             width: 64,
             height: 64,
             bitrate: 500_000,
-            start: Clock::real().now(),
+            start: Instant::from(&Clock::default()),
             gif_tx: None,
             gif_fps: 10,
             gif_max_edge: 64,

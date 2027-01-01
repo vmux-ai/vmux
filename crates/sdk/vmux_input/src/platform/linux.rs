@@ -12,7 +12,7 @@ use bevy_input::ButtonState;
 use bevy_input::keyboard::KeyboardInput;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::UnixMillis;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 use super::codec::{
     ClampedDoubleClickMs, KeyboardLayout, LinuxDoubleClickEnv, LinuxInputEnv, LinuxModifierMask,
@@ -206,7 +206,7 @@ fn bridge(
     let modifiers = LinuxCurrentModifiers::from(&LinuxEnvSnapshot::default()).0;
     let observed_at = clock
         .as_deref()
-        .map_or_else(|| Clock::real().now(), |clock| clock.now());
+        .map_or_else(|| Instant::from(&Clock::default()), Instant::from);
     for event in raw_keys.read() {
         let key_down = event.state == ButtonState::Pressed;
         let busy = !state.pending.is_empty() || !state.forwarded.is_empty();

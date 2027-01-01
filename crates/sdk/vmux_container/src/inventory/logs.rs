@@ -60,9 +60,7 @@ fn select(
         let _ = requests.read().count();
         return;
     };
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for request in requests.read() {
         let Ok(previous) = pages.get(request.target) else {
             continue;
@@ -104,9 +102,7 @@ fn begin(
     if !observed.0.docker_ready {
         return;
     }
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (page, selection, task) in &pages {
         if !selection.logs || selection.id.is_empty() || task.is_some() || now < selection.next {
             continue;
@@ -136,9 +132,7 @@ fn poll(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let poll = TaskPoll(wake.as_deref());
     for (page, mut selection, mut output, mut task) in &mut pages {
         let Some(result) = poll.poll(&mut task.task) else {

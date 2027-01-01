@@ -48,7 +48,7 @@ fn request(
     mut commands: Commands,
 ) {
     reader.clear();
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let due = now.checked_add(SAVE_DEBOUNCE_WINDOW).unwrap_or(now);
     if let Ok(mut state) = debounces.get_mut(*runtime) {
         let first = state.first_at.unwrap_or(now);

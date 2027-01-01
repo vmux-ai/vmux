@@ -30,7 +30,7 @@ pub struct MessageLoopTimer(pub Instant);
 
 impl From<i64> for MessageLoopTimer {
     fn from(delay_ms: i64) -> Self {
-        let now = ClockHandle::default().now();
+        let now = Instant::from(&ClockHandle::default());
         let fire_time = if delay_ms <= 0 {
             now
         } else {
@@ -72,7 +72,7 @@ pub struct MessageLoopWake(Arc<MessageLoopWakeState>);
 impl Default for MessageLoopWake {
     fn default() -> Self {
         Self(Arc::new(MessageLoopWakeState {
-            started_at: ClockHandle::default().now(),
+            started_at: Instant::from(&ClockHandle::default()),
             min_interval_nanos: AtomicU64::new(duration_nanos(
                 crate::browser_process::windowless_frame_interval_from_refresh_millihertz(None),
             )),
@@ -92,7 +92,7 @@ impl From<(&MessageLoopWake, Duration)> for MessageLoopWake {
 
 impl From<&MessageLoopWake> for () {
     fn from(wake: &MessageLoopWake) {
-        let elapsed = duration_nanos(ClockHandle::default().elapsed_since(wake.0.started_at));
+        let elapsed = duration_nanos(&ClockHandle::default() - wake.0.started_at);
         let deadline = elapsed.saturating_add(duration_nanos(INTERACTION_WAKE_DURATION));
         wake.0
             .interaction_until_nanos
@@ -103,7 +103,7 @@ impl From<&MessageLoopWake> for () {
 impl From<&MessageLoopWake> for Duration {
     fn from(wake: &MessageLoopWake) -> Self {
         let configured = Duration::from_nanos(wake.0.min_interval_nanos.load(Ordering::Relaxed));
-        let elapsed = duration_nanos(ClockHandle::default().elapsed_since(wake.0.started_at));
+        let elapsed = duration_nanos(&ClockHandle::default() - wake.0.started_at);
         let interaction_until = wake.0.interaction_until_nanos.load(Ordering::Relaxed);
         if elapsed < interaction_until {
             return configured.min(INTERACTION_WAKE_MIN_INTERVAL);

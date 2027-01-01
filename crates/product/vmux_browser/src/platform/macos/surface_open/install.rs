@@ -12,7 +12,7 @@ use vmux_cef::core::prelude::{
 };
 use vmux_cef::prelude::{set_externally_hosted, unset_externally_hosted};
 use vmux_contract::layout::surface::{SurfaceHandoff, SurfaceHandoffFailed};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_page::{
     CatalogPage, PageCatalog, PageInteractiveState, PageNavigationCommitted, PagePlacement,
     PageRouteState, PageSurfaceAppearance, PlatformWebView, WebViewInteractionDisabled,
@@ -61,7 +61,7 @@ fn attach_built_surfaces(
     for entity in queue.failed.drain(..) {
         commands.entity(entity).insert(SurfaceHandoffFailed);
     }
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for BuiltSurface {
         build,
         generation,
@@ -142,7 +142,7 @@ fn retire_released_surfaces(
     if released.is_empty() {
         return;
     }
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for entity in &released {
         if let Some(surface) = views.replacements.remove(entity) {
             renderer.retired.push(RetiredPage::from((surface, now)));

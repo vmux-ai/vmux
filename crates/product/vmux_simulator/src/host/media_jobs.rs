@@ -8,7 +8,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
     JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
@@ -146,9 +146,9 @@ fn submit_stop_recording(
                         };
                     };
                     let _ = ChildInterrupted::from(&child);
-                    let deadline = Clock::real().now() + Duration::from_secs(5);
+                    let deadline = Instant::from(&Clock::default()) + Duration::from_secs(5);
                     let mut stopped = false;
-                    while Clock::real().now() < deadline {
+                    while Instant::from(&Clock::default()) < deadline {
                         match child.try_wait() {
                             Ok(Some(status)) => {
                                 if status.success() || InterruptedStatus::from(status).0 {
@@ -367,11 +367,11 @@ fn submit_bounded_command(
                             }
                             buf
                         });
-                        let deadline = Clock::real().now() + timeout;
+                        let deadline = Instant::from(&Clock::default()) + timeout;
                         let status = loop {
                             match child.try_wait() {
                                 Ok(Some(status)) => break status,
-                                Ok(None) if Clock::real().now() >= deadline => {
+                                Ok(None) if Instant::from(&Clock::default()) >= deadline => {
                                     let _ = ProcessGroupKilled::from(&child);
                                     let _ = child.kill();
                                     let _ = child.wait();
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn bounded_output_times_out_and_caps_stdout() {
-        let started = Clock::real().now();
+        let started = Instant::from(&Clock::default());
         let err = run_bounded_command(PendingBoundedCommand {
             program: "sh".to_string(),
             args: vec!["-c".to_string(), "sleep 30".to_string()],
@@ -473,7 +473,10 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.contains("timed out"));
-        assert!(Clock::real().now().saturating_duration_since(started) < Duration::from_secs(5));
+        assert!(
+            Instant::from(&Clock::default()).saturating_duration_since(started)
+                < Duration::from_secs(5)
+        );
 
         let (out, _, ok) = run_bounded_command(PendingBoundedCommand {
             program: "sh".to_string(),

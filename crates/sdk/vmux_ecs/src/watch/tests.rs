@@ -12,6 +12,7 @@ use bevy_ecs::system::RunSystemOnce;
 use notify::event::{AccessKind, CreateKind, Flag, ModifyKind, RemoveKind, RenameMode};
 
 use super::*;
+use vmux_time::ClockAdvanced;
 
 struct TestWake(mpsc::Sender<()>);
 
@@ -352,7 +353,7 @@ struct FakeWatchFixture {
 impl FakeWatchFixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
+        let clock = Clock::from((Instant::now(), 1_700_000_000_000));
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((vmux_time::TimePlugin, FileWatchPlugin))
@@ -409,7 +410,7 @@ fn self_write_suppression_blocks_within_ttl_and_delivers_after_expiry() {
     assert_eq!(batches[0].watcher, watcher);
     assert_eq!(batches[0].changes, [(other, FileWatchEventKind::Modified)]);
 
-    fixture.clock.advance(Duration::from_millis(1_999));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(1_999)));
     fixture
         .app
         .world_mut()
@@ -420,7 +421,7 @@ fn self_write_suppression_blocks_within_ttl_and_delivers_after_expiry() {
     fixture.app.update();
     assert!(fixture.take_batches().is_empty());
 
-    fixture.clock.advance(Duration::from_millis(1));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(1)));
     fixture
         .app
         .world_mut()
@@ -466,7 +467,7 @@ fn content_hash_suppression_passes_external_edits_and_deletions_before_ttl() {
     fixture.app.update();
     assert!(fixture.take_batches().is_empty());
 
-    fixture.clock.advance(Duration::from_millis(50));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(50)));
     fs::write(&file, b"{\"flag\":false}").unwrap();
     fixture
         .app
@@ -547,7 +548,7 @@ fn author_scoped_suppression_isolates_author_watcher_and_exposes_query() {
             move |clock: Option<Res<Clock>>, suppressions: Query<&WatchSuppression>| {
                 let is_suppressed_for = |viewer: Entity| {
                     clock.as_deref().is_some_and(|clock| {
-                        let now = clock.now();
+                        let now = Instant::from(clock);
                         suppressions.iter().any(|entry| {
                             entry.path == check_path
                                 && entry.expires_at > now
@@ -711,7 +712,7 @@ fn coalesce_collapses_bursts_respects_max_latency_and_handles_overflow() {
     fixture.app.update();
     assert!(fixture.take_batches().is_empty());
 
-    fixture.clock.advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(200)));
     fixture
         .app
         .world_mut()
@@ -722,7 +723,7 @@ fn coalesce_collapses_bursts_respects_max_latency_and_handles_overflow() {
     fixture.app.update();
     assert!(fixture.take_batches().is_empty());
 
-    fixture.clock.advance(Duration::from_millis(250));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(250)));
     fixture
         .app
         .world_mut()
@@ -733,7 +734,7 @@ fn coalesce_collapses_bursts_respects_max_latency_and_handles_overflow() {
     fixture.app.update();
     assert!(fixture.take_batches().is_empty());
 
-    fixture.clock.advance(Duration::from_millis(250));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(250)));
     fixture.app.update();
     let batches = fixture.take_batches();
     assert_eq!(batches.len(), 1);
@@ -759,7 +760,7 @@ fn coalesce_collapses_bursts_respects_max_latency_and_handles_overflow() {
     fixture.app.update();
     assert!(fixture.take_batches().is_empty());
 
-    fixture.clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(300)));
     fixture.app.update();
     let batches = fixture.take_batches();
     assert_eq!(batches.len(), 1);
@@ -823,7 +824,7 @@ fn multi_watcher_isolation_keeps_directories_targets_and_coalesce_windows_separa
         [(file_a2, FileWatchEventKind::Modified)]
     );
 
-    fixture.clock.advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(200)));
     fixture.app.update();
     let after_200 = fixture.take_batches();
     assert_eq!(after_200.len(), 1);
@@ -833,7 +834,7 @@ fn multi_watcher_isolation_keeps_directories_targets_and_coalesce_windows_separa
         [(file_a1, FileWatchEventKind::Modified)]
     );
 
-    fixture.clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&*fixture.clock, Duration::from_millis(300)));
     fixture.app.update();
     let after_500 = fixture.take_batches();
     assert_eq!(after_500.len(), 1);

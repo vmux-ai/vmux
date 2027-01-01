@@ -22,7 +22,7 @@ impl Default for FakeClockPlugin {
 
 impl Plugin for FakeClockPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Clock::fake(self.start_unix_millis));
+        app.insert_resource(Clock::from(self.start_unix_millis));
     }
 
     fn is_unique(&self) -> bool {
@@ -40,8 +40,8 @@ mod tests {
     #[test]
     fn fake_clock_plugin_overrides_clock_and_advances_deterministically() {
         let mut harness = App::default().with_plugin(FakeClockPlugin::at(42_000));
-        assert_eq!(harness.assert_resource::<Clock>().unix_millis(), 42_000);
+        assert_eq!(i64::from(harness.assert_resource::<Clock>()), 42_000);
         harness.advance(Duration::from_millis(250));
-        assert_eq!(harness.assert_resource::<Clock>().unix_millis(), 42_250);
+        assert_eq!(i64::from(harness.assert_resource::<Clock>()), 42_250);
     }
 }

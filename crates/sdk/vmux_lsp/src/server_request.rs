@@ -11,7 +11,7 @@ use bevy_ecs::prelude::{
 };
 use serde_json::Value;
 use vmux_ecs::channel::{ChannelReceived, ChannelSender};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, Instant};
 
 use crate::wire::{ErrorCode, JsonRpcReply, RequestId};
 
@@ -224,7 +224,7 @@ fn answer_server_requests(
             || clock
                 .as_deref()
                 .zip(deadline)
-                .is_some_and(|(clock, deadline)| clock.now() >= deadline.at);
+                .is_some_and(|(clock, deadline)| Instant::from(clock) >= deadline.at);
         if current && !expired {
             request.frames += 1;
             if request.frames <= ServerRequestPending::MAX_FRAMES {

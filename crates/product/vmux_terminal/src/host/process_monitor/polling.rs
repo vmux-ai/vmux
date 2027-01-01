@@ -125,7 +125,7 @@ fn sample_process_usage(
         .iter_mut()
         .map(|(pid, _)| pid.0)
         .collect::<Vec<_>>();
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let Ok(snapshot) = ProcessSnapshot::try_from((
         &mut runtime.sampler,
         now,

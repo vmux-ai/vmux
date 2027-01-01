@@ -164,7 +164,7 @@ fn push(
         return;
     };
     let config = configs.iter().next().copied().unwrap_or_default();
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     for request in requests.read() {
         if config.max_entries == 0 {
             queue.entries.clear();
@@ -245,7 +245,7 @@ fn expire(clock: Option<Res<Clock>>, mut queues: Query<&mut ToastQueue>) {
     if queue.entries.is_empty() {
         return;
     }
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     queue.entries.retain(|entry| {
         let Some(ttl_ms) = entry.auto_dismiss_ms else {
             return true;
@@ -261,11 +261,11 @@ mod tests {
     use bevy_ecs::message::Messages;
     use std::time::Duration;
 
-    use vmux_time::Instant;
+    use vmux_time::{ClockAdvanced, Instant};
 
     #[test]
     fn enforces_capacity_auto_dismiss_and_action_trigger() {
-        let clock = Clock::fake_at(Instant::now(), 10_000);
+        let clock = Clock::from((Instant::now(), 10_000));
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((ToastPlugin, ToastPlugin));
@@ -297,7 +297,7 @@ mod tests {
             .collect();
         assert_eq!(titles, ["Second", "Third"]);
 
-        clock.advance(Duration::from_secs(3));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(3)));
         app.update();
         assert_eq!(
             app.world_mut()
@@ -309,7 +309,7 @@ mod tests {
             2
         );
 
-        clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
         app.update();
         assert!(
             app.world_mut()
@@ -330,7 +330,7 @@ mod tests {
         });
         app.update();
 
-        clock.advance(Duration::from_secs(60));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(60)));
         app.update();
         let entry_id = app
             .world_mut()

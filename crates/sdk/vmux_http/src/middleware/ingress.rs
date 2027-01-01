@@ -8,7 +8,7 @@ use http::header::{
     ACCESS_CONTROL_REQUEST_METHOD, COOKIE, ORIGIN, REFERER, RETRY_AFTER, VARY,
 };
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 use super::{
     CorsOriginMatch, CorsPolicy, CsrfPolicy, MiddlewareSet, RateLimitBucket, RateLimitPolicy,
@@ -135,7 +135,7 @@ fn enforce_rate_limits(
     mut requests: Populated<(Entity, &ChildOf, &Call, &mut Responder)>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     let mut created: Vec<RateLimitBucket> = Vec::new();
     for (entity, child_of, call, mut responder) in &mut requests {
         if responder.tx.is_none() {
@@ -234,7 +234,7 @@ fn prune_buckets(
     buckets: Populated<(Entity, &RateLimitBucket)>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for (entity, bucket) in &buckets {
         let mut max_window: Option<Duration> = None;
         for (server_entity, policy) in &servers {

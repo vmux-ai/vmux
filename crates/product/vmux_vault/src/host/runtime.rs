@@ -499,8 +499,8 @@ fn queue_auto_sync(
 mod tests {
     use std::time::Instant;
 
-    use vmux_ecs::time::Clock;
     use vmux_ecs::time::TimePlugin;
+    use vmux_ecs::time::{Clock, ClockAdvanced};
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
     use vmux_test::{Driver, JobWake as TestJobWake};
 
@@ -549,7 +549,7 @@ mod tests {
     fn vault_notifications_queue_only_managed_changes() {
         let storage = VaultStorage::default();
         let root = storage.root.clone();
-        let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
+        let clock = Clock::from((Instant::now(), 1_700_000_000_000));
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((
@@ -618,7 +618,7 @@ mod tests {
         assert!(registry.dirty);
         assert_eq!(registry.generation, 3);
 
-        clock.advance(VaultWatch::AUTO_SYNC_DELAY);
+        let _ = ClockAdvanced::from((&*clock, VaultWatch::AUTO_SYNC_DELAY));
         app.update();
         assert!(app.world().get::<VaultAutoSync>(vault).unwrap().requested);
     }

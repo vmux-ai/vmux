@@ -158,7 +158,7 @@ fn start(
     let Some(mut session) = sessions.iter_mut().next() else {
         return;
     };
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     for request in requests.read() {
         if request.payload.items.is_empty() {
             continue;
@@ -299,7 +299,7 @@ mod tests {
         let decoded: DragPayload = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, payload);
 
-        let clock = Clock::fake_at(Instant::now(), 42_000);
+        let clock = Clock::from((Instant::now(), 42_000));
         let mut app = App::new();
         app.insert_resource(clock)
             .add_plugins((DragDropPlugin, DragDropPlugin));

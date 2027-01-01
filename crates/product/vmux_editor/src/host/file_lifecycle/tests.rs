@@ -11,7 +11,7 @@ use bevy_time::TimePlugin;
 use url::Url;
 use vmux_api::editor::WordWrap;
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_ecs::watch::{
     FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath, WatchSuppression,
 };
@@ -218,7 +218,7 @@ fn lsp_edits_commit_with_the_file_watch_and_document_pipeline_installed() {
     );
     app.update();
     let canonical = path.canonicalize().unwrap();
-    let now = app.world().resource::<Clock>().now();
+    let now = Instant::from(app.world().resource::<Clock>());
     let mut suppressions = app.world_mut().query::<&WatchSuppression>();
     assert!(suppressions.iter(app.world()).any(|entry| {
         entry.path == canonical
@@ -255,7 +255,7 @@ fn completed_write_keeps_its_identity_when_the_path_becomes_a_symlink() {
 fn out_of_order_writes_reuse_a_recent_receipt_until_it_expires() {
     let directory = TempDir::new("vmux-ed-writes-order").unwrap();
     let path = directory.join("file.txt");
-    let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
+    let clock = Clock::from((Instant::now(), 1_700_000_000_000));
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins(FileWatchPlugin);
@@ -277,10 +277,10 @@ fn out_of_order_writes_reuse_a_recent_receipt_until_it_expires() {
         .collect();
     assert_eq!(receipts.len(), 1);
     assert_eq!(receipts[0].1, path.canonicalize().unwrap());
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert!(app.world().get_entity(receipts[0].0).is_ok());
-    clock.advance(Duration::from_secs(2));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(2)));
     app.update();
     assert!(app.world().get_entity(receipts[0].0).is_err());
     assert_eq!(fs::read_to_string(path).unwrap(), "latest");
@@ -290,7 +290,7 @@ fn out_of_order_writes_reuse_a_recent_receipt_until_it_expires() {
 fn editor_save_suppresses_its_callback_and_expiry_allows_an_external_reload() {
     let directory = TempDir::new("vmux-ed-writes-save").unwrap();
     let path = directory.write_file("file.txt", "original\n").unwrap();
-    let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
+    let clock = Clock::from((Instant::now(), 1_700_000_000_000));
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((
@@ -325,7 +325,7 @@ fn editor_save_suppresses_its_callback_and_expiry_allows_an_external_reload() {
         .iter(app.world())
         .collect();
     assert_eq!(suppressions.len(), 1);
-    clock.advance(Duration::from_secs(3));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(3)));
     fs::write(&path, "external\n").unwrap();
     app.world_mut().write_message(FileWatchEvent::changed(
         vec![path],

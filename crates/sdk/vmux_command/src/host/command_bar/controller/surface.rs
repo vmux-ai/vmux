@@ -90,9 +90,7 @@ fn ready(
         && bool::from(pending.open_id)
         && pending.started_at.is_none()
     {
-        let now = clock
-            .as_deref()
-            .map_or_else(Instant::now, |clock| clock.now());
+        let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
         pending.started_at = Some(now);
     }
     commands
@@ -189,9 +187,7 @@ fn retry(
         With<CommandBar>,
     >,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, mut pending, rendered, recreating, emit_ready) in &mut query {
         if recreating {
             continue;

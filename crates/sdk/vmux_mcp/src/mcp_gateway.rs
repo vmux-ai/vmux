@@ -210,10 +210,10 @@ impl
             Option<PathBuf>,
         ),
     ) -> Result<Self, Self::Error> {
-        let clock = Clock::real();
+        let clock = Clock::default();
         if let Some(cached) = pool.tool_cache.get(&server.id)
             && cached.spec == server.spec
-            && clock.elapsed_since(cached.fetched_at) < CACHE_TTL
+            && &*clock - cached.fetched_at < CACHE_TTL
         {
             return Ok(Self(cached.tools.clone()));
         }
@@ -289,7 +289,7 @@ impl
             CachedTools {
                 spec: server.spec.clone(),
                 tools: tools.clone(),
-                fetched_at: clock.now(),
+                fetched_at: Instant::from(&*clock),
             },
         );
         Ok(Self(tools))

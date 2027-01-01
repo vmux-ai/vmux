@@ -10,12 +10,12 @@ Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). `
 use std::time::Duration;
 use bevy_app::{App, Startup};
 use bevy_ecs::prelude::{Commands, On, Res};
-use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_time::{Clock, ClockAdvanced, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 
 struct RefreshTimer;
 
 fn main() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((TimePlugin, DeadlinePlugin::<RefreshTimer>::default()))
@@ -23,7 +23,7 @@ fn main() {
         .add_observer(on_refresh);
 
     app.update();
-    clock.advance(Duration::from_secs(2));
+    let _ = ClockAdvanced::from((&clock, Duration::from_secs(2)));
     app.update();
 }
 

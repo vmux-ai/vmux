@@ -11,7 +11,7 @@ pub use calendar::{
     EpochSecs, FileTimestamp, HourMinute, Local, LocalMidnightMillis, UnixEpoch, Utc,
     UtcDateTimeLabel, WallClock,
 };
-pub use clock::{Clock, ClockHandle};
+pub use clock::{Clock, ClockAdvanced, ClockHandle};
 pub use deadline::{
     BackoffDelay, BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
     DeadlineSchedulerHandle, DeadlineSet, Debounce, NextBackoff, RetryBackoff,
@@ -80,9 +80,7 @@ fn bind_wake(world: DeferredWorld, context: HookContext) {
         return;
     };
     let waker = wake.0.clone();
-    let is_fake = world
-        .get_resource::<Clock>()
-        .is_some_and(|clock| clock.is_fake());
+    let is_fake = world.get_resource::<Clock>().is_some_and(bool::from);
     if let Some(scheduler) = world
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
@@ -92,9 +90,7 @@ fn bind_wake(world: DeferredWorld, context: HookContext) {
 }
 
 fn unbind_wake(world: DeferredWorld, _context: HookContext) {
-    let is_fake = world
-        .get_resource::<Clock>()
-        .is_some_and(|clock| clock.is_fake());
+    let is_fake = world.get_resource::<Clock>().is_some_and(bool::from);
     if let Some(scheduler) = world
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
@@ -111,9 +107,9 @@ fn sync_wake(
     let handle = &scheduler.0;
     if let Some(wake) = wake {
         if wake.is_changed() || scheduler.is_added() || !bool::from(handle) {
-            let _ = ScheduleUpdate::from((handle, Some(wake.0.clone()), !clock.is_fake()));
+            let _ = ScheduleUpdate::from((handle, Some(wake.0.clone()), !bool::from(&*clock)));
         }
     } else if bool::from(handle) {
-        let _ = ScheduleUpdate::from((handle, None, !clock.is_fake()));
+        let _ = ScheduleUpdate::from((handle, None, !bool::from(&*clock)));
     }
 }

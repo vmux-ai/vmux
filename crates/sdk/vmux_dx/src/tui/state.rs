@@ -145,7 +145,7 @@ impl<'a> From<(&'a CliInvocation, bool)> for HudCommandMeta<'a> {
             invocation,
             display,
             silent,
-            started: Clock::real().now(),
+            started: Instant::from(&Clock::default()),
         }
     }
 }

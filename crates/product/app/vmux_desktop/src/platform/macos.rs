@@ -344,9 +344,7 @@ fn activate(
         }
         return;
     }
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, mut activation) in &mut activations {
         if activation.confirmed {
             continue;

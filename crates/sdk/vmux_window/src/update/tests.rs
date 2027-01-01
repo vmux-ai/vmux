@@ -1,5 +1,5 @@
 use vmux_ecs::TaskError;
-use vmux_ecs::time::{Clock, Deadline};
+use vmux_ecs::time::{Clock, ClockAdvanced, Deadline, Instant};
 use vmux_test::Driver;
 
 use super::*;
@@ -104,7 +104,7 @@ fn automatic_update_check_requires_enabled_policy_and_due_deadline() {
         },
     );
     disabled_app.update();
-    disabled_clock.advance(Duration::from_secs(10));
+    let _ = ClockAdvanced::from((&*disabled_clock, Duration::from_secs(10)));
     disabled_app.update();
     assert_eq!(update_status(&mut disabled_app), UpdateStatus::default());
 
@@ -116,7 +116,7 @@ fn automatic_update_check_requires_enabled_policy_and_due_deadline() {
     enabled_app.update();
     assert_eq!(update_status(&mut enabled_app), UpdateStatus::default());
 
-    enabled_clock.advance(Duration::from_secs(5));
+    let _ = ClockAdvanced::from((&*enabled_clock, Duration::from_secs(5)));
     enabled_app.update();
     enabled_app.update();
     assert_eq!(
@@ -289,7 +289,7 @@ fn automatic_poll_arms_deadline_only_when_enabled() {
     let mut deadlines = app.world_mut().query::<&Deadline<UpdatePollDeadline>>();
     assert_eq!(
         deadlines.single(app.world()).unwrap().at,
-        clock.now() + Duration::from_secs(5)
+        Instant::from(&*clock) + Duration::from_secs(5)
     );
 
     app.world_mut()

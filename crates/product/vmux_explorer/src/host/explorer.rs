@@ -84,7 +84,7 @@ impl From<PathBuf> for ExplorerTree {
     fn from(root: PathBuf) -> Self {
         Self {
             root,
-            used: Clock::real().now(),
+            used: Instant::from(&Clock::default()),
             generation: 0,
         }
     }
@@ -94,8 +94,8 @@ pub(super) struct ExplorerTreeTouched;
 
 impl From<(&mut ExplorerTree, Option<&Clock>)> for ExplorerTreeTouched {
     fn from((tree, clock): (&mut ExplorerTree, Option<&Clock>)) -> Self {
-        let fallback = Clock::real();
-        tree.used = (clock.unwrap_or(&fallback)).now();
+        let fallback = Clock::default();
+        tree.used = Instant::from(clock.unwrap_or(&fallback));
         Self
     }
 }

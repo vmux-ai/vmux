@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::{Clock, DeadlinePlugin, DeadlineReached};
+use vmux_ecs::time::{Clock, DeadlinePlugin, DeadlineReached, Instant};
 use vmux_ecs::{Cwd, Operation, OperationState, OperationTarget};
 
 use super::{
@@ -326,7 +326,7 @@ fn retry_lock(
             Phase::CleanupReferencePause => Phase::CleanupReferences,
             _ => continue,
         };
-        if !ready && !deadline.is_some_and(|deadline| clock.now() >= deadline.at) {
+        if !ready && !deadline.is_some_and(|deadline| Instant::from(&*clock) >= deadline.at) {
             continue;
         }
         commands

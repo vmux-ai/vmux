@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::time::{Clock, Deadline};
+use vmux_ecs::time::{Clock, Deadline, Instant};
 use vmux_flex::prelude::*;
 
 use crate::{
@@ -203,7 +203,7 @@ fn animate(
     mut nodes: Query<&mut Node>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for (tab, mut transition) in &mut transitions {
         transition.elapsed = now
             .saturating_duration_since(transition.started)

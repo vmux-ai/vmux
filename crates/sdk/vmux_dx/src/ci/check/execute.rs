@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
 use vmux_ecs::cli::CliOutcome;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 use super::demo::DemoValidation;
 use super::i18n::I18nAuditReport;
@@ -374,7 +374,7 @@ fn run_workspace(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
+    let clock = clock.map(|c| c.clone()).unwrap_or_default();
     for (entity, request, scope) in &requests {
         let mut env = Environment::default();
         let target = match TargetLockPath::try_from((request.root.as_path(), &env)) {
@@ -403,7 +403,7 @@ fn run_workspace(
             .collect();
         owned.sort_by_key(|(_, order, _, _, _)| order.0);
         for (_, _, kind, mut status, mut diagnostics) in owned {
-            let started = clock.now();
+            let started = Instant::from(&clock);
             let outcome = CommandOutcome::from(GateExecution {
                 root: &request.root,
                 scope,
@@ -412,8 +412,9 @@ fn run_workspace(
             });
             *status = outcome.status;
             diagnostics.summary = outcome.summary;
-            diagnostics.duration_ms =
-                clock.now().saturating_duration_since(started).as_millis() as u64;
+            diagnostics.duration_ms = Instant::from(&clock)
+                .saturating_duration_since(started)
+                .as_millis() as u64;
             diagnostics.details = outcome.details;
         }
         drop(lock);
@@ -434,18 +435,19 @@ fn run_i18n(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
+    let clock = clock.map(|c| c.clone()).unwrap_or_default();
     for (entity, request) in &requests {
         for (parent, mut status, mut diagnostics) in &mut gates {
             if parent.parent() != entity {
                 continue;
             }
-            let started = clock.now();
+            let started = Instant::from(&clock);
             let outcome = I18nGateOutcome::from(request.root.as_path()).0;
             *status = outcome.status;
             diagnostics.summary = outcome.summary;
-            diagnostics.duration_ms =
-                clock.now().saturating_duration_since(started).as_millis() as u64;
+            diagnostics.duration_ms = Instant::from(&clock)
+                .saturating_duration_since(started)
+                .as_millis() as u64;
             diagnostics.details = outcome.details;
         }
         commands.entity(entity).insert(CheckExecuted);
@@ -465,18 +467,19 @@ fn run_demo(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
+    let clock = clock.map(|c| c.clone()).unwrap_or_default();
     for (entity, request) in &requests {
         for (parent, mut status, mut diagnostics) in &mut gates {
             if parent.parent() != entity {
                 continue;
             }
-            let started = clock.now();
+            let started = Instant::from(&clock);
             let outcome = DemoValidation::from(request);
             *status = outcome.status;
             diagnostics.summary = outcome.summary;
-            diagnostics.duration_ms =
-                clock.now().saturating_duration_since(started).as_millis() as u64;
+            diagnostics.duration_ms = Instant::from(&clock)
+                .saturating_duration_since(started)
+                .as_millis() as u64;
             diagnostics.details = outcome.details;
         }
         commands.entity(entity).insert(CheckExecuted);
@@ -496,18 +499,19 @@ fn run_spec(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
+    let clock = clock.map(|c| c.clone()).unwrap_or_default();
     for (entity, request) in &requests {
         for (parent, mut status, mut diagnostics) in &mut gates {
             if parent.parent() != entity {
                 continue;
             }
-            let started = clock.now();
+            let started = Instant::from(&clock);
             let outcome = SpecValidation::from(request.path.as_path());
             *status = outcome.status;
             diagnostics.summary = outcome.summary;
-            diagnostics.duration_ms =
-                clock.now().saturating_duration_since(started).as_millis() as u64;
+            diagnostics.duration_ms = Instant::from(&clock)
+                .saturating_duration_since(started)
+                .as_millis() as u64;
             diagnostics.details = outcome.details;
         }
         commands.entity(entity).insert(CheckExecuted);

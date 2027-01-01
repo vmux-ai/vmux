@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use tempfile::TempDir;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_job::JobsPlugin;
 use vmux_os::crash::{
     BreadcrumbRing, CrashBreadcrumb, CrashConfig, CrashConsent, CrashPlugin, CrashReport,
@@ -39,7 +39,7 @@ fn record_events(
 
 fn test_app(dir: &Path, max_retained_reports: usize, consent: CrashConsent) -> App {
     let mut app = App::new();
-    app.insert_resource(Clock::fake(1_700_000_000_000))
+    app.insert_resource(Clock::from(1_700_000_000_000))
         .init_resource::<RecordedEvents>()
         .add_plugins((JobsPlugin, CrashPlugin))
         .add_systems(Update, record_events);
@@ -102,9 +102,7 @@ fn breadcrumb_ring_enforces_max_entries_bound_with_clock_timestamps() {
         .max_entries = 3;
 
     for index in 0..5 {
-        app.world_mut()
-            .resource::<Clock>()
-            .advance(Duration::from_secs(10));
+        let _ = ClockAdvanced::from((app.world_mut().resource::<Clock>(), Duration::from_secs(10)));
         app.world_mut().write_message(RecordBreadcrumbRequest {
             category: "ui".to_string(),
             message: format!("event-{index}"),

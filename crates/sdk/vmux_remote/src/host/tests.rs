@@ -3,7 +3,7 @@ use crate::RemotePlugin;
 use vmux_api::protocol::ServiceMessage;
 use vmux_api::remote::{Live, Observation, RemotePairingShowRequest, RemoteRequest, UiRemote};
 use vmux_ecs::UiEvent;
-use vmux_ecs::time::{Clock, TimePlugin};
+use vmux_ecs::time::{Clock, ClockAdvanced, Instant, TimePlugin};
 use vmux_flag::flag::{self, Decision};
 use vmux_transport::ServiceInbound;
 
@@ -248,8 +248,8 @@ fn observed_unentitled_surfaces_in_ui_and_clears_pending_pairing() {
 #[test]
 fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
     let mut fixture = Fixture::new(true);
-    let clock = Clock::fake(0);
-    let start = clock.now();
+    let clock = Clock::from(0);
+    let start = Instant::from(&*clock);
     fixture.app.insert_resource(clock.clone());
     let mut poll = Throttle::<AuthorizationPollDeadline>::from(AUTHORIZATION_POLL_POLICY);
     poll.last_fired = Some(start);
@@ -277,7 +277,7 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
     });
     assert!(fixture.project().pairing_visible);
 
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(500)));
     fixture
         .app
         .world_mut()
@@ -294,7 +294,7 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
         Some(start + Duration::from_secs(1))
     );
 
-    clock.advance(PairingVisibility::DURATION);
+    let _ = ClockAdvanced::from((&*clock, PairingVisibility::DURATION));
     let expired = fixture.project();
     assert!(!expired.pairing_visible);
     assert!(

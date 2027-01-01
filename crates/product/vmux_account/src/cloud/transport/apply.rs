@@ -111,9 +111,7 @@ fn translate(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, mut reply) in &mut replies {
         let Some(value) = reply.0.take() else {
             continue;
@@ -237,7 +235,7 @@ fn closed(peers: Populated<(Entity, &Transport), With<NativePeer>>, mut commands
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::time::{Deadline, DeadlinePlugin, TimePlugin};
+    use vmux_ecs::time::{ClockAdvanced, Deadline, DeadlinePlugin, TimePlugin};
 
     #[test]
     fn completing_older_delay_preserves_newer_pending_delay_request() {
@@ -247,7 +245,7 @@ mod tests {
             DeadlinePlugin::<PollDelay>::default(),
             ApplyPlugin,
         ));
-        let clock = Clock::fake(1_000);
+        let clock = Clock::from(1_000);
         app.insert_resource(clock.clone());
 
         let peer = app
@@ -267,11 +265,11 @@ mod tests {
                 Duration::from_secs(3),
             )));
 
-        clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
         app.update();
         assert!(app.world().get::<PollReady>(peer).is_none());
 
-        clock.advance(Duration::from_secs(2));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(2)));
         app.update();
         assert!(app.world().get::<PollReady>(peer).is_some());
     }

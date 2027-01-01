@@ -19,7 +19,7 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamOutput,
     SCStreamOutputType,
 };
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 
 use super::av_writer::{AvWriterFinish, SendCell};
 use super::recording_encode::{EncodeConfig, EncodeState};
@@ -182,7 +182,7 @@ impl TryFrom<(&OpenRequest, Completion)> for RecordingState {
             width: request.width,
             height: request.height,
             bitrate: request.bitrate,
-            start: Clock::real().now(),
+            start: Instant::from(&Clock::default()),
             gif_tx,
             gif_fps: request.gif_fps,
             gif_max_edge: request.gif_max_edge,
@@ -382,8 +382,7 @@ impl From<(Arc<RecordingState>, Option<String>)> for AvWriterFinish {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .start;
-            let result =
-                finish_result.map(|()| Clock::real().elapsed_since(start).as_millis() as u64);
+            let result = finish_result.map(|()| (&Clock::default() - start).as_millis() as u64);
             let _ = CompletionDelivered::from((
                 &target.completion,
                 Encoded {

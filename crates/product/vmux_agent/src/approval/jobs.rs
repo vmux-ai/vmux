@@ -75,7 +75,7 @@ fn submit_file_io(
             move |cancel: CancelToken| {
                 FileIoOutcome(Some(Content::try_from((
                     &job,
-                    Clock::real().now() + Duration::from_secs(2),
+                    Instant::from(&Clock::default()) + Duration::from_secs(2),
                     &cancel,
                 ))))
             },
@@ -171,12 +171,12 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
             .to_string_lossy();
         let lock = FileLock::open_regular(parent.join(format!(".{name}.lock")))
             .map_err(|e| e.to_string())?;
-        let deadline = deadline.min(Clock::real().now() + Duration::from_secs(2));
+        let deadline = deadline.min(Instant::from(&Clock::default()) + Duration::from_secs(2));
         loop {
             if bool::from(&cancel) {
                 return Err("approval lock canceled".into());
             }
-            if Clock::real().now() >= deadline {
+            if Instant::from(&Clock::default()) >= deadline {
                 return Err("approval file lock timed out".into());
             }
             match lock.try_lock() {

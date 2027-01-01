@@ -45,9 +45,7 @@ fn sync_roots(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let mut wanted = Vec::<PathBuf>::from(CompletionRoots(*workspace, *projects));
     for waiting in &pending {
         for root in &waiting.roots {
@@ -92,9 +90,7 @@ fn poll_walks(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
         let Some(walk) = poll.poll(&mut task.0) else {

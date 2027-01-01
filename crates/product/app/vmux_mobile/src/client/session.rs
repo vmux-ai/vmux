@@ -139,7 +139,7 @@ mod tests {
     fn despawning_remote_session_item_clears_selected_session_and_cancels_stream() {
         let _ = CurrentLocale::from(&Locale::from("en-US"));
         let mut app = App::new();
-        app.insert_resource(Clock::fake(1_000))
+        app.insert_resource(Clock::from(1_000))
             .add_message::<Reported>()
             .add_message::<Submitted>()
             .add_message::<Agents>()

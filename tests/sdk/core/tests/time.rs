@@ -8,9 +8,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::time::{
-    BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce,
-    RateLimitBucketCount, RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter,
-    RetryBackoff, TimeWake,
+    BackoffPolicy, Clock, ClockAdvanced, Deadline, DeadlinePlugin, DeadlineReached, Debounce,
+    Instant, RateLimitBucketCount, RateLimitDecision, RateLimitPlugin, RateLimitPolicy,
+    RateLimiter, RetryBackoff, TimeWake,
 };
 use vmux_app::ecs::{
     ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, JobWake, Touch, UnarchiveRequest, UpdatedAt,
@@ -59,7 +59,7 @@ impl Wake for WakeCounter {
 
 #[test]
 fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_vmux_app() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Fired>()
@@ -98,7 +98,7 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
     );
     app.update();
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<Fired>().reconnect, vec![child]);
     assert!(app.world().resource::<Fired>().refresh.is_empty());
@@ -113,7 +113,7 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
         .world_mut()
         .get_mut::<Debounce<Autosave>>(child)
         .unwrap();
-    debounce.due_at = Some(clock.deadline(debounce.window));
+    debounce.due_at = Some(&*clock + debounce.window);
     app.world_mut().trigger(Touch {
         entity: child,
         propagate: true,
@@ -133,22 +133,22 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
     app.update();
     assert!(app.world().get::<ArchivedAt>(child).is_none());
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<Fired>().refresh, vec![child]);
     assert!(app.world().resource::<Fired>().autosave.is_empty());
     assert_eq!(app.world().resource::<Fired>().reconnect.len(), 1);
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<Fired>().reconnect.len(), 2);
     assert!(app.world().resource::<Fired>().autosave.is_empty());
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<Fired>().autosave, vec![child]);
 
-    clock.advance(Duration::from_secs(6));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(6)));
     app.update();
     assert!(app.world().get_entity(child).is_err());
     assert!(app.world().get_entity(root).is_ok());
@@ -182,7 +182,7 @@ fn job_wake_automatically_wires_time_wake_for_coalesced_deadlines() {
 
 #[test]
 fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone()).add_plugins((
         VmuxEcsPlugin,
@@ -202,7 +202,7 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
         .run_system_once(
             move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<String>>| {
                 let mut limiter = limiters.get_mut(endpoint).unwrap();
-                let now = clock.now();
+                let now = Instant::from(&*clock);
                 assert_eq!(
                     RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())),
                     RateLimitDecision::default()
@@ -220,28 +220,25 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
         )
         .unwrap();
 
-    clock.advance(Duration::from_millis(250));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(250)));
     app.update();
     let peeked = app
         .world_mut()
         .run_system_once(
             move |clock: Res<Clock>, limiters: Query<&RateLimiter<String>>| {
                 let limiter = limiters.get(endpoint).unwrap();
-                RateLimitDecision::from((limiter, clock.now(), &"10.0.0.1".to_string()))
+                RateLimitDecision::from((limiter, Instant::from(&*clock), &"10.0.0.1".to_string()))
             },
         )
         .unwrap();
-    assert_eq!(
-        peeked,
-        RateLimitDecision::from(Duration::from_millis(250))
-    );
+    assert_eq!(peeked, RateLimitDecision::from(Duration::from_millis(250)));
 
-    clock.advance(Duration::from_millis(250));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(250)));
     app.world_mut()
         .run_system_once(
             move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<String>>| {
                 let mut limiter = limiters.get_mut(endpoint).unwrap();
-                let now = clock.now();
+                let now = Instant::from(&*clock);
                 assert!(
                     RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())).allowed
                 );
@@ -252,7 +249,7 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
         )
         .unwrap();
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     let tracked = app
         .world_mut()

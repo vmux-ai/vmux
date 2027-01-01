@@ -6,7 +6,7 @@ use bevy_app::{App, AppExit};
 use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
-use vmux_time::Clock;
+use vmux_time::{Clock, ClockAdvanced};
 
 use super::*;
 
@@ -58,7 +58,7 @@ fn setup_app(config: DocumentStoreConfig<SampleDoc>) -> (App, Instant) {
     let start = Instant::now();
     let mut app = App::new();
     app.add_plugins(DocumentPlugin::<SampleDoc>::new(config))
-        .insert_resource(Clock::fake_at(start, 0));
+        .insert_resource(Clock::from((start, 0)));
     (app, start)
 }
 
@@ -143,9 +143,10 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
     app.update();
     assert!(doc_state(&app).dirty);
 
-    app.world_mut()
-        .resource_mut::<Clock>()
-        .advance(Duration::from_millis(100));
+    let _ = ClockAdvanced::from((
+        &*app.world_mut().resource_mut::<Clock>(),
+        Duration::from_millis(100),
+    ));
     app.update();
     assert!(
         app.world_mut()
@@ -156,9 +157,10 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
     );
     assert!(fs::read_to_string(&ron_path).unwrap().contains("initial"));
 
-    app.world_mut()
-        .resource_mut::<Clock>()
-        .advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((
+        &*app.world_mut().resource_mut::<Clock>(),
+        Duration::from_millis(200),
+    ));
     let saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut app);
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].result, Ok(()));
@@ -220,7 +222,7 @@ fn schema_version_migration_upgrades_legacy_document_and_autosaves() {
         })
         .with_migration(migrate_v1_to_v2),
     )
-    .insert_resource(Clock::fake_at(start, 0));
+    .insert_resource(Clock::from((start, 0)));
 
     let loaded = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
     assert_eq!(loaded.len(), 1);

@@ -101,9 +101,7 @@ fn send(
         {
             continue;
         }
-        let now = clock
-            .as_deref()
-            .map_or_else(Instant::now, |clock| clock.now());
+        let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
         requests.write(ServiceRequest(wire.0.clone()));
         let mut target = commands.entity(operation);
         target

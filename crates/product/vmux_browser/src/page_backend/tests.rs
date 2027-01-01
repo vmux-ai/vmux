@@ -13,7 +13,7 @@ use vmux_contract::browser::{
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::StackBundle;
 use vmux_contract::layout::surface::{Browser, Current};
-use vmux_ecs::time::{Clock, TimePlugin as EcsTimePlugin};
+use vmux_ecs::time::{Clock, ClockAdvanced, TimePlugin as EcsTimePlugin};
 
 use super::{
     PageAutomationSet, PageConsoleRecorded, PageDispatchedEvals, PageDispatchedSnapshots,
@@ -175,7 +175,7 @@ fn automation_app() -> (App, Entity) {
     )
     .add_message::<crate::WebviewLoadCompleted>()
     .add_message::<vmux_transport::ServiceRequest>()
-    .insert_resource(Clock::fake(0));
+    .insert_resource(Clock::from(0));
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -363,9 +363,7 @@ fn browser_wait_for_polls_until_text_appears() {
             .is_none()
     );
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(200)));
     app.update();
     let results = app
         .world_mut()
@@ -396,9 +394,7 @@ fn browser_wait_for_times_out_when_text_never_appears() {
             .is_none()
     );
 
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_millis(600));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(600)));
     app.update();
     let results = app
         .world_mut()
@@ -594,9 +590,7 @@ fn browser_evaluate_returns_result_blocks_sensitive_pages_and_times_out() {
             .next()
             .is_none()
     );
-    app.world()
-        .resource::<Clock>()
-        .advance(Duration::from_secs(11));
+    let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_secs(11)));
     app.update();
     let timed_out = app
         .world_mut()

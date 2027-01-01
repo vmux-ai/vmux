@@ -44,9 +44,7 @@ fn inspect(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let poll = TaskPoll(wake.as_deref());
     for (entity, settings, mut observed, mut next, revision, task) in &mut engines {
         if let Some(mut task) = task {

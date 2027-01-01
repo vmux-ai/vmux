@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use http::header::{ETAG, IF_NONE_MATCH};
 use http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use tokio::sync::oneshot::Receiver;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_http::{
     CacheEntryState, CacheInvalidationMode, CacheRevalidationRequested, CacheStoreResponse,
     CacheTags, Call, HttpServerSet, InvalidateCacheTag, ReplyChannel, Request, Responder, Response,
@@ -61,7 +61,7 @@ fn spawn_get(
 
 #[test]
 fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<OriginHits>()
@@ -222,7 +222,7 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
 
 #[test]
 fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<OriginHits>()
@@ -258,7 +258,7 @@ fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
     });
     app.update();
 
-    clock.advance(Duration::from_secs(15));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(15)));
     app.update();
     let ttl_state = app
         .world_mut()
@@ -268,7 +268,7 @@ fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
         .map(|(_, state)| *state);
     assert_eq!(ttl_state, Some(CacheEntryState::Stale));
 
-    clock.advance(Duration::from_secs(20));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(20)));
     app.update();
     let mut rx_miss = spawn_get(&mut app, server, Method::GET, "/ttl", HeaderMap::new());
     app.update();

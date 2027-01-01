@@ -292,7 +292,7 @@ fn commit_archive(
         .iter()
         .map(|row| (row.id.as_str(), row.archived_at > 0))
         .collect::<HashMap<_, _>>();
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if event.bulk {
         now

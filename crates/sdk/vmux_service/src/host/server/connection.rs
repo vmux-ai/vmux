@@ -95,8 +95,7 @@ impl IntoFuture for Connection {
                         break response;
                     }
                     ClientMessage::Status => {
-                        let uptime_secs = Clock::real()
-                            .now()
+                        let uptime_secs = Instant::from(&Clock::default())
                             .saturating_duration_since(started_at)
                             .as_secs();
                         let message = ServiceMessage::StatusResponse {

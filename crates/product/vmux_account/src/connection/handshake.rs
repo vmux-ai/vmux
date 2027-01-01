@@ -243,9 +243,7 @@ fn poll(
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, phase, mut grant, waiting, slowed, ready) in &mut pending {
         if *phase != Phase::AwaitingApproval {
             continue;

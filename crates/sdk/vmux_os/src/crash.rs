@@ -121,7 +121,7 @@ fn record_breadcrumb(
     mut ring: Single<&mut BreadcrumbRing>,
     clock: Res<Clock>,
 ) {
-    let timestamp_unix_secs = u64::try_from(clock.unix_millis().max(0)).unwrap_or(0) / 1_000;
+    let timestamp_unix_secs = u64::try_from(i64::from(&*clock).max(0)).unwrap_or(0) / 1_000;
     for request in requests.read() {
         if ring.max_entries == 0 {
             ring.entries.clear();
@@ -149,7 +149,7 @@ fn queue_write(
 ) {
     let format = formats.single().copied().unwrap_or_default();
     let ring = rings.single().ok();
-    let now_secs = u64::try_from(clock.unix_millis().max(0)).unwrap_or(0) / 1_000;
+    let now_secs = u64::try_from(i64::from(&*clock).max(0)).unwrap_or(0) / 1_000;
     for request in requests.read() {
         if config.consent == CrashConsent::Disabled || config.report_dir.as_os_str().is_empty() {
             continue;

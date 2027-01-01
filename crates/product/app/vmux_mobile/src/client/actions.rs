@@ -349,7 +349,7 @@ mod tests {
     fn paired_runtime() -> RuntimeHandle {
         let _ = CurrentLocale::from(&Locale::from("en-US"));
         let mut app = App::new();
-        app.insert_resource(Clock::fake(1_000))
+        app.insert_resource(Clock::from(1_000))
             .add_message::<Reported>()
             .add_message::<Submitted>()
             .add_message::<Agents>()

@@ -392,9 +392,7 @@ fn reveal(
         With<CommandBar>,
     >,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (
         entity,
         mut overlay_open,

@@ -2,7 +2,7 @@ use std::fs;
 use std::time::Duration;
 
 use bevy_ecs::message::Messages;
-use vmux_ecs::time::{Clock, DeadlineScheduler, Debounce, TimePlugin};
+use vmux_ecs::time::{Clock, ClockAdvanced, DeadlineScheduler, Debounce, TimePlugin};
 use vmux_ecs::watch::{
     FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath, WatchContentHash,
 };
@@ -14,7 +14,7 @@ use super::super::save::{SAVE_DEBOUNCE_WINDOW, SettingsSaveDebounce, SettingsSav
 use super::*;
 
 fn save_test_app() -> (App, Clock) {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((
@@ -82,7 +82,7 @@ fn flush_writes_after_due_elapses() {
             LastSelfWriteHash::default(),
         ))
         .id();
-    clock.advance(SAVE_DEBOUNCE_WINDOW);
+    let _ = ClockAdvanced::from((&*clock, SAVE_DEBOUNCE_WINDOW));
     app.update();
     assert!(config.exists());
     assert!(

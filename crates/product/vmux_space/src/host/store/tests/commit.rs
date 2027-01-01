@@ -15,7 +15,7 @@ use vmux_contract::layout::window::WindowHost;
 use vmux_contract::store::{
     WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceStoredPlugin,
 };
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_ecs::{OperationBundle, OperationState};
 use vmux_profile::{Profile, ProfileDirectories};
 use vmux_store::State;
@@ -198,7 +198,7 @@ impl CommitFixture {
     }
 
     fn advance_time(&mut self) {
-        self.clock.advance(Duration::from_secs(61));
+        let _ = ClockAdvanced::from((&*self.clock, Duration::from_secs(61)));
     }
 }
 

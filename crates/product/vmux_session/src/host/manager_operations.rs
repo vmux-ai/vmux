@@ -122,7 +122,7 @@ fn arm_presentation(
     If(clock): If<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     for (entity, until) in &operations {
         commands
             .entity(entity)
@@ -155,9 +155,7 @@ fn expire_presentation(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let mut views = HashSet::new();
     for (entity, deadline, operation) in &operations {
         if deadline.0 > now {

@@ -8,7 +8,7 @@ use vmux_inspect::{
     SelectInspectEntityRequest, SetInspectFilterRequest, SetInspectTabRequest, Snapshot,
     SnapshotUpdated, Tab, ToggleInspectOverlayRequest,
 };
-use vmux_time::Clock;
+use vmux_time::{Clock, ClockAdvanced};
 
 #[derive(Component)]
 struct Health;
@@ -40,7 +40,7 @@ fn observe_updates(trigger: On<SnapshotUpdated>, mut out: ResMut<ObservedEvents>
 
 fn test_app() -> App {
     let mut app = App::new();
-    app.insert_resource(Clock::fake(1_700_000_000_000))
+    app.insert_resource(Clock::from(1_700_000_000_000))
         .init_resource::<ReceivedMessages>()
         .init_resource::<ObservedEvents>()
         .add_plugins(InspectOverlayPlugin)
@@ -247,9 +247,7 @@ fn event_ring_uses_clock_and_enforces_max_event_log() {
             summary: format!("event-{idx}"),
         });
         app.update();
-        app.world()
-            .resource::<Clock>()
-            .advance(Duration::from_millis(250));
+        let _ = ClockAdvanced::from((app.world().resource::<Clock>(), Duration::from_millis(250)));
     }
 
     let snapshot = overlay_snapshot(&mut app);

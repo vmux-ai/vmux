@@ -530,7 +530,7 @@ fn closing_a_bound_document_drops_matching_pending_open_in_same_frame() {
 #[test]
 fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
     let mut harness = Harness::new();
-    harness.app.insert_resource(Clock::fake(1_000));
+    harness.app.insert_resource(Clock::from(1_000));
     let world = harness.app.world_mut();
     world
         .query::<&mut RequestPolicy>()
@@ -565,7 +565,7 @@ fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
 #[test]
 fn request_timeout_ignores_wall_clock_sleep_and_fires_on_single_update_when_fake_clock_advances() {
     let mut harness = Harness::new();
-    harness.app.insert_resource(Clock::fake(1_000));
+    harness.app.insert_resource(Clock::from(1_000));
     let world = harness.app.world_mut();
     world
         .query::<&mut RequestPolicy>()

@@ -4,7 +4,7 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState};
 
 use super::{
@@ -58,7 +58,9 @@ fn schedule_refresh(
     mut commands: Commands,
 ) {
     let (source, auth, epoch, deadline, active_handle) = source.into_inner();
-    if *auth != AuthStage::Paired || deadline.is_some_and(|deadline| clock.now() < deadline.at) {
+    if *auth != AuthStage::Paired
+        || deadline.is_some_and(|deadline| Instant::from(&*clock) < deadline.at)
+    {
         return;
     }
     if refreshes
@@ -323,6 +325,7 @@ mod tests {
         AdmitSet, CollectSet, DecideSet, InvalidateSet, MaterializeAdoptSet, MaterializeCatalogSet,
         MaterializeSet, ProjectSet, SubmitSet,
     };
+    use vmux_ecs::time::ClockAdvanced;
 
     fn pending_jobs<T: Component>(app: &mut App) -> Vec<Entity> {
         let mut query = app.world_mut().query_filtered::<Entity, With<T>>();
@@ -331,7 +334,7 @@ mod tests {
 
     #[test]
     fn offline_restore_runs_post_connect_reads_once_upon_reconnection() {
-        let clock = Clock::fake(1_000);
+        let clock = Clock::from(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((
@@ -406,7 +409,7 @@ mod tests {
         assert!(pending_jobs::<ReadAgentsJob>(&mut app).is_empty());
         assert!(pending_jobs::<ReadUpgradedCredentialJob>(&mut app).is_empty());
 
-        clock.advance(CatalogRefresh::INTERVAL);
+        let _ = ClockAdvanced::from((&*clock, CatalogRefresh::INTERVAL));
         app.update();
         let reconnect_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
         app.world_mut()
@@ -437,7 +440,7 @@ mod tests {
             .insert(ReadUpgradedCredentialReceipt(None));
         app.update();
 
-        clock.advance(CatalogRefresh::INTERVAL);
+        let _ = ClockAdvanced::from((&*clock, CatalogRefresh::INTERVAL));
         app.update();
         let next_read = pending_jobs::<ReadSessionsJob>(&mut app)[0];
         app.world_mut()

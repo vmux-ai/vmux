@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_reflect::Reflect;
 use vmux_app::VmuxEcsPlugin;
-use vmux_app::ecs::time::{BackoffPolicy, Clock};
+use vmux_app::ecs::time::{BackoffPolicy, Clock, ClockAdvanced};
 use vmux_app::store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, Save, SchemaPlugin, State, StoreDomain, StorePath,
     StoreWriteRequest, StoreWriteResult,
@@ -64,7 +64,7 @@ fn handle_write(
 
 #[test]
 fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .insert_resource(WriteLog {
@@ -97,16 +97,16 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert!(app.world().resource::<WriteLog>().requests.is_empty());
 
-    clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(300)));
     app.world_mut().get_mut::<Label>(entry).unwrap().0 = "second".into();
     app.update();
     assert!(app.world().resource::<WriteLog>().requests.is_empty());
 
-    clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(300)));
     app.update();
     assert!(app.world().resource::<WriteLog>().requests.is_empty());
 
-    clock.advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(200)));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
     let first_rev = app.world().resource::<WriteLog>().requests[0].2;
@@ -144,7 +144,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
         Some(first_rev)
     );
 
-    clock.advance(Duration::from_millis(500));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(500)));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 2);
     let second_rev = app.world().resource::<WriteLog>().requests[1].2;
@@ -173,7 +173,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
 
 #[test]
 fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .insert_resource(WriteLog {
@@ -203,7 +203,7 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
 
     app.world_mut().spawn((Entry, Label("retry".into())));
     app.update();
-    clock.advance(Duration::from_millis(100));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(100)));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
@@ -212,20 +212,20 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
         Some("simulated disk error")
     );
 
-    clock.advance(Duration::from_millis(900));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(900)));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
 
-    clock.advance(Duration::from_millis(100));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(100)));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 2);
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 2);
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 3);
     let state = app.world().get::<State>(store).unwrap();
@@ -262,7 +262,7 @@ fn handle_standalone_write(
 
 #[test]
 fn standalone_vmux_store_macro_and_autosave_work_without_vmux_ecs_store() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<StandaloneWrites>()

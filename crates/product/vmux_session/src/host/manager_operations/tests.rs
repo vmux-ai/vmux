@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use super::super::manager_fixture::ManagerFixture;
 use super::*;
+use vmux_ecs::time::ClockAdvanced;
 
 #[test]
 fn provider_stage_reversals_finish_superseded_work_and_keep_the_latest_selection() {
@@ -324,7 +325,7 @@ fn delete_and_restore_use_durable_tombstones_after_the_manager_reopens() {
 #[test]
 fn single_archive_leaving_state_expires_on_fake_clock() {
     let mut fixture = ManagerFixture::new();
-    let clock = Clock::fake(0);
+    let clock = Clock::from(0);
     fixture.app.insert_resource(clock.clone());
     let _session = fixture.session("session", "Task", vmux_ecs::UnixMillis::now().0);
     fixture.update();
@@ -346,7 +347,7 @@ fn single_archive_leaving_state_expires_on_fake_clock() {
             .get::<PresentationExpired>(operation)
             .is_none()
     );
-    clock.advance(Duration::from_millis(200));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(200)));
     fixture.app.update();
     assert!(
         fixture

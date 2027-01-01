@@ -2,7 +2,8 @@ use std::marker::PhantomData;
 
 pub use vmux_time::calendar;
 pub use vmux_time::{
-    BackoffDelay, BackoffPolicy, CivilDate, CivilDateTime, Clock, ClockHandle, CompactMillisStamp,
+    BackoffDelay, BackoffPolicy, CivilDate, CivilDateTime, Clock, ClockAdvanced, ClockHandle,
+    CompactMillisStamp,
     CompactNanosStamp, Deadline, DeadlineReached, DeadlineScheduler, DeadlineSchedulerHandle,
     DeadlineSet, Debounce, EpochDays, EpochMillis, EpochSecs, FileTimestamp, HourMinute, Instant,
     Local, LocalMidnightMillis, NextBackoff, RateLimitBucketCount, RateLimitCleared,

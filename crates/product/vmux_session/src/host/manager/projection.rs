@@ -246,7 +246,7 @@ fn apply_mutations(
 ) {
     let payload = event.event_mut();
     let view = payload.entity;
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let mut leaving = HashSet::new();
     for row in &mut payload.snapshot.sessions {
         let Some(&target) = payload.targets.get(&row.id) else {

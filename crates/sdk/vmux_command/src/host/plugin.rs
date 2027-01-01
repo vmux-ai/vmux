@@ -88,7 +88,7 @@ fn wake(
     mut commands: Commands,
 ) {
     let (entity, mut settle, has_deadline) = settle.into_inner();
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     if reader.read().count() > 0 {
         settle.until = Some(now + COMMAND_SETTLE_WINDOW);
     }

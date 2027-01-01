@@ -334,7 +334,7 @@ fn prune<K: Eq + Hash + Send + Sync + 'static>(
         if limiter.buckets.is_empty() {
             continue;
         }
-        let current = *now.get_or_insert_with(|| clock.now());
+        let current = *now.get_or_insert_with(|| Instant::from(&*clock));
         let policy = limiter.policy;
         if limiter
             .buckets
@@ -352,12 +352,14 @@ fn prune<K: Eq + Hash + Send + Sync + 'static>(
 mod tests {
     use bevy_ecs::system::RunSystemOnce;
 
+    use crate::ClockAdvanced;
+
     use super::*;
 
     fn setup<K: Eq + Hash + Send + Sync + 'static>(
         policy: RateLimitPolicy,
     ) -> (App, Clock, Entity) {
-        let clock = Clock::fake(1_000);
+        let clock = Clock::from(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .add_plugins((TimePlugin, RateLimitPlugin::<K>::default()));
@@ -377,7 +379,11 @@ mod tests {
                     let Ok(mut limiter) = limiters.get_mut(entity) else {
                         return RateLimitDecision::default();
                     };
-                    RateLimitDecision::from((&mut *limiter, clock.now(), key.take().unwrap()))
+                    RateLimitDecision::from((
+                        &mut *limiter,
+                        Instant::from(&*clock),
+                        key.take().unwrap(),
+                    ))
                 },
             )
             .unwrap()
@@ -396,7 +402,12 @@ mod tests {
                     let Ok(mut limiter) = limiters.get_mut(entity) else {
                         return RateLimitDecision::default();
                     };
-                    RateLimitDecision::from((&mut *limiter, clock.now(), key.take().unwrap(), cost))
+                    RateLimitDecision::from((
+                        &mut *limiter,
+                        Instant::from(&*clock),
+                        key.take().unwrap(),
+                        cost,
+                    ))
                 },
             )
             .unwrap()
@@ -412,7 +423,7 @@ mod tests {
                 let Ok(limiter) = limiters.get(entity) else {
                     return RateLimitDecision::default();
                 };
-                RateLimitDecision::from((limiter, clock.now(), &key))
+                RateLimitDecision::from((limiter, Instant::from(&*clock), &key))
             })
             .unwrap()
     }
@@ -438,22 +449,22 @@ mod tests {
         assert_eq!(limited.retry_after, Duration::from_nanos(333_333_334));
 
         for _ in 0..3 {
-            clock.advance(Duration::from_millis(100));
+            let _ = ClockAdvanced::from((&clock, Duration::from_millis(100)));
             assert!(!peek(&mut app, entity, "a").allowed);
         }
-        clock.advance(Duration::from_nanos(33_333_333));
+        let _ = ClockAdvanced::from((&clock, Duration::from_nanos(33_333_333)));
         let almost = check(&mut app, entity, "a");
         assert!(!almost.allowed);
         assert_eq!(almost.retry_after, Duration::from_nanos(1));
 
-        clock.advance(Duration::from_nanos(1));
+        let _ = ClockAdvanced::from((&clock, Duration::from_nanos(1)));
         assert!(peek(&mut app, entity, "a").allowed);
         assert!(check(&mut app, entity, "a").allowed);
         assert!(!check(&mut app, entity, "a").allowed);
 
-        clock.advance(Duration::from_nanos(333_333_333));
+        let _ = ClockAdvanced::from((&clock, Duration::from_nanos(333_333_333)));
         assert!(check(&mut app, entity, "a").allowed);
-        clock.advance(Duration::from_nanos(333_333_333));
+        let _ = ClockAdvanced::from((&clock, Duration::from_nanos(333_333_333)));
         assert!(check(&mut app, entity, "a").allowed);
     }
 
@@ -472,17 +483,17 @@ mod tests {
             RateLimitDecision::from(Duration::from_secs(1))
         );
 
-        clock.advance(Duration::from_millis(250));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(250)));
         assert_eq!(
             peek(&mut app, entity, "client"),
             RateLimitDecision::from(Duration::from_millis(750))
         );
-        clock.advance(Duration::from_millis(749));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(749)));
         assert_eq!(
             check(&mut app, entity, "client"),
             RateLimitDecision::from(Duration::from_millis(1))
         );
-        clock.advance(Duration::from_millis(1));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(1)));
         assert!(check(&mut app, entity, "client").allowed);
     }
 
@@ -496,7 +507,7 @@ mod tests {
         assert!(!check(&mut app, entity, "beta").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 2);
 
-        clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&clock, Duration::from_secs(1)));
         assert!(check(&mut app, entity, "alpha").allowed);
         assert!(peek(&mut app, entity, "beta").allowed);
     }
@@ -518,7 +529,7 @@ mod tests {
         assert!(check(&mut app, entity, "k3").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 2);
 
-        clock.advance(Duration::from_millis(500));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(500)));
         assert!(check(&mut app, entity, "k3").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 1);
         assert!(check(&mut app, entity, "k3").allowed);
@@ -563,7 +574,7 @@ mod tests {
             RateLimitDecision::from(Duration::from_millis(500))
         );
 
-        clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&clock, Duration::from_secs(1)));
         assert!(check_cost(&mut app, entity, "job", 2).allowed);
     }
 
@@ -578,12 +589,12 @@ mod tests {
             RateLimitDecision::from(Duration::MAX)
         );
 
-        clock.advance(Duration::from_secs(3600));
+        let _ = ClockAdvanced::from((&clock, Duration::from_secs(3600)));
         app.world_mut()
             .run_system_once(
                 move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<&'static str>>| {
                     if let Ok(mut limiter) = limiters.get_mut(entity) {
-                        let _ = RateLimitIdleEvicted::from((&mut *limiter, clock.now()));
+                        let _ = RateLimitIdleEvicted::from((&mut *limiter, Instant::from(&*clock)));
                     }
                 },
             )
@@ -607,7 +618,7 @@ mod tests {
 
     #[test]
     fn plugin_is_idempotent_and_prunes_idle_buckets_automatically() {
-        let clock = Clock::fake(1_000);
+        let clock = Clock::from(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone()).add_plugins((
             TimePlugin,
@@ -628,11 +639,11 @@ mod tests {
         app.update();
         assert_eq!(tracked::<String>(&mut app, entity), 2);
 
-        clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&clock, Duration::from_secs(1)));
         app.update();
         assert_eq!(tracked::<String>(&mut app, entity), 1);
 
-        clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&clock, Duration::from_secs(1)));
         app.update();
         assert_eq!(tracked::<String>(&mut app, entity), 0);
     }

@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, Instant};
 use vmux_ecs::{
     OperationBundle, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision,
 };
@@ -167,7 +167,7 @@ fn cancel(
             || clock
                 .as_deref()
                 .zip(deadline)
-                .is_some_and(|(clock, deadline)| clock.now() >= deadline.at);
+                .is_some_and(|(clock, deadline)| Instant::from(clock) >= deadline.at);
         let active = matches!(state, OperationState::Pending | OperationState::Running);
         if current && !expired && active {
             continue;

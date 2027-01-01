@@ -193,7 +193,7 @@ pub fn resolve_media_permission_in(
     request_id: u64,
     allow: bool,
 ) {
-    let now = ClockHandle::default().now();
+    let now = Instant::from(&ClockHandle::default());
     let callbacks = {
         let mut registry = permissions.0.borrow_mut();
         let mut to_resolve: Vec<(PendingCallback, bool)> =
@@ -252,7 +252,7 @@ pub fn revoke_all_permissions_in(permissions: &PendingMediaPermissions) {
 }
 
 pub fn expire_pending_permissions_in(permissions: &PendingMediaPermissions) {
-    let now = ClockHandle::default().now();
+    let now = Instant::from(&ClockHandle::default());
     let denied = DeniedCallbacks::from((&mut *permissions.0.borrow_mut(), now)).0;
     resolve_denied(denied);
 }
@@ -349,7 +349,7 @@ impl ImplPermissionHandler for PermissionHandlerBuilder {
             return 1;
         };
         let request_id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
-        let now = ClockHandle::default().now();
+        let now = Instant::from(&ClockHandle::default());
         let denied = DeniedCallbacks::from((
             &mut *self.permissions.0.borrow_mut(),
             request_id,
@@ -406,7 +406,7 @@ impl ImplPermissionHandler for PermissionHandlerBuilder {
             return 1;
         };
         let request_id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
-        let now = ClockHandle::default().now();
+        let now = Instant::from(&ClockHandle::default());
         let denied = DeniedCallbacks::from((
             &mut *self.permissions.0.borrow_mut(),
             request_id,
@@ -457,7 +457,7 @@ mod tests {
         let owner_b = Entity::from_bits(2);
         let probe_a = Arc::new(AtomicI8::new(0));
         let probe_b = Arc::new(AtomicI8::new(0));
-        let now = ClockHandle::default().now();
+        let now = Instant::from(&ClockHandle::default());
 
         let _ = DeniedCallbacks::from((
             &mut *permissions.0.borrow_mut(),
@@ -483,7 +483,7 @@ mod tests {
     fn resolving_drops_borrow_before_invoking_callback() {
         let permissions = PendingMediaPermissions::default();
         let nested = permissions.clone();
-        let now = ClockHandle::default().now();
+        let now = Instant::from(&ClockHandle::default());
         let second_probe = Arc::new(AtomicI8::new(0));
         let second_for_assert = Arc::clone(&second_probe);
 

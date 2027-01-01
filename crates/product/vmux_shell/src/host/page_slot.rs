@@ -288,9 +288,7 @@ fn expire(
     handoffs: Query<&SurfaceHandoff>,
     clock: Option<Res<Clock>>,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (current, mut transition, layer) in &mut transitions {
         let terminal = matches!(transition.phase, Phase::Committed | Phase::Failed);
         let timed_out = !terminal && transition.deadline.is_some_and(|deadline| now >= deadline);
@@ -355,9 +353,7 @@ fn schedule_deadline_wake(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, transition) in &changed {
         let terminal = matches!(transition.phase, Phase::Committed | Phase::Failed);
         let timed_out = !terminal && transition.deadline.is_some_and(|deadline| now >= deadline);

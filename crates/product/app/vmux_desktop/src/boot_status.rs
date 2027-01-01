@@ -234,7 +234,7 @@ fn request_dismissal(
 ) {
     let visible = windows.single().is_ok_and(|window| window.visible);
     for (owner, presented, mut status) in &mut panels {
-        let forced = !visible && clock.elapsed_since(presented.0) >= Duration::from_secs(20);
+        let forced = !visible && &*clock - presented.0 >= Duration::from_secs(20);
         if !visible && !forced {
             continue;
         }
@@ -259,7 +259,7 @@ mod tests {
     use bevy_ecs::prelude::{ChildOf, Entity, With};
     use bevy_window::prelude::Window;
     use std::sync::mpsc;
-    use vmux_ecs::time::TimePlugin;
+    use vmux_ecs::time::{ClockAdvanced, TimePlugin};
     use vmux_test::JobWake as TestJobWake;
 
     struct Fixture {
@@ -489,20 +489,20 @@ mod tests {
 
     #[test]
     fn fake_clock_triggers_forced_dismissal_at_twenty_seconds_without_sleeping() {
-        let clock = Clock::fake(1_000);
+        let clock = Clock::from(1_000);
         let mut fixture = Fixture::new();
         fixture.app.insert_resource(clock.clone());
         fixture
             .app
             .world_mut()
             .entity_mut(fixture.status)
-            .insert(PresentedAt(clock.now()));
+            .insert(PresentedAt(Instant::from(&*clock)));
         fixture.app.update();
         assert!(!fixture.requested());
-        clock.advance(Duration::from_secs(19));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(19)));
         fixture.app.update();
         assert!(!fixture.requested());
-        clock.advance(Duration::from_secs(1));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
         fixture.app.update();
         assert!(fixture.requested());
         fixture.app.update();

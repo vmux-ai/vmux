@@ -93,7 +93,7 @@ impl<T: Send + Sync + 'static> From<Instant> for Deadline<T> {
 
 impl<T: Send + Sync + 'static> From<(&Clock, Duration)> for Deadline<T> {
     fn from((clock, duration): (&Clock, Duration)) -> Self {
-        Self::from(clock.deadline(duration))
+        Self::from(clock + duration)
     }
 }
 
@@ -132,8 +132,8 @@ impl<T: Send + Sync + 'static> From<(&Clock, Duration)> for Debounce<T> {
         Self {
             window,
             max_wait: None,
-            first_at: Some(clock.now()),
-            due_at: Some(clock.deadline(window)),
+            first_at: Some(Instant::from(clock)),
+            due_at: Some(clock + window),
             marker: PhantomData,
         }
     }
@@ -265,7 +265,7 @@ impl<T: Send + Sync + 'static> From<(Self, &Clock)> for RetryBackoff<T> {
         }
         let delay = BackoffDelay::from((retry.policy, retry.attempts)).0;
         retry.attempts = retry.attempts.saturating_add(1);
-        retry.next_retry = Some(clock.deadline(delay));
+        retry.next_retry = Some(clock + delay);
         retry
     }
 }
@@ -275,9 +275,7 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
         return;
     };
     let at = deadline.at;
-    let is_fake = world
-        .get_resource::<Clock>()
-        .is_some_and(|clock| clock.is_fake());
+    let is_fake = world.get_resource::<Clock>().is_some_and(bool::from);
     if let Some(scheduler) = world
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
@@ -302,10 +300,8 @@ fn unregister<T: Send + Sync + 'static>(world: DeferredWorld, context: HookConte
 fn register_debounce<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext) {
     let now = world
         .get_resource::<Clock>()
-        .map_or_else(Instant::now, |clock| clock.now());
-    let is_fake = world
-        .get_resource::<Clock>()
-        .is_some_and(|clock| clock.is_fake());
+        .map_or_else(Instant::now, Instant::from);
+    let is_fake = world.get_resource::<Clock>().is_some_and(bool::from);
     let Some(mut debounce) = world.get_mut::<Debounce<T>>(context.entity) else {
         return;
     };
@@ -354,9 +350,7 @@ fn register_retry<T: Send + Sync + 'static>(world: DeferredWorld, context: HookC
         return;
     };
     let next = retry.next_retry;
-    let is_fake = world
-        .get_resource::<Clock>()
-        .is_some_and(|clock| clock.is_fake());
+    let is_fake = world.get_resource::<Clock>().is_some_and(bool::from);
     if let Some(scheduler) = world
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
@@ -397,7 +391,7 @@ fn fire<T: Send + Sync + 'static>(
     let (Some(clock), Ok(scheduler)) = (clock, schedulers.single()) else {
         return;
     };
-    let now = clock.now();
+    let now = Instant::from(&*clock);
     let kind = TypeId::of::<T>();
     for (entity, deadline) in &deadlines {
         if now < deadline.at {
@@ -449,8 +443,8 @@ fn sync<T: Send + Sync + 'static>(
     let (Some(clock), Ok(scheduler)) = (clock, schedulers.single()) else {
         return;
     };
-    let allow_worker = !clock.is_fake();
-    let now = clock.now();
+    let allow_worker = !bool::from(&*clock);
+    let now = Instant::from(&*clock);
     let kind = TypeId::of::<T>();
     for (entity, deadline) in &deadlines {
         let _ = ScheduleUpdate::from((

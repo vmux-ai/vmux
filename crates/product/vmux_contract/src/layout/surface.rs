@@ -100,7 +100,7 @@ pub struct Transition {
 
 impl From<(PageOpenId, Entity, Duration)> for Transition {
     fn from((request, incoming, timeout): (PageOpenId, Entity, Duration)) -> Self {
-        let now = Clock::real().now();
+        let now = Instant::from(&Clock::default());
         Self {
             request,
             incoming,

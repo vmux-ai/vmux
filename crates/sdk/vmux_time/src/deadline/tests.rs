@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::task::{Wake, Waker};
 
-use crate::TimeWake;
+use crate::{ClockAdvanced, TimeWake};
 
 use super::*;
 
@@ -47,7 +47,7 @@ fn deadline_scheduler(app: &App) -> &DeadlineScheduler {
 
 #[test]
 fn fake_clock_fires_deadlines_and_coalesces_earliest() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
@@ -72,24 +72,24 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
     assert_eq!(usize::from(&scheduler.0), 2);
     assert_eq!(
         Option::<Instant>::from(&scheduler.0),
-        Some(clock.now() + Duration::from_secs(3))
+        Some(Instant::from(&clock) + Duration::from_secs(3))
     );
 
-    clock.advance(Duration::from_secs(2));
+    let _ = ClockAdvanced::from((&clock, Duration::from_secs(2)));
     app.update();
     assert!(app.world().resource::<Hits>().0.is_empty());
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&clock, Duration::from_secs(1)));
     app.update();
     assert_eq!(app.world().resource::<Hits>().0, vec![early]);
     assert!(app.world().get::<Deadline<Alpha>>(early).is_none());
     assert_eq!(usize::from(&deadline_scheduler(&app).0), 1);
     assert_eq!(
         Option::<Instant>::from(&deadline_scheduler(&app).0),
-        Some(clock.now() + Duration::from_secs(7))
+        Some(Instant::from(&clock) + Duration::from_secs(7))
     );
 
-    clock.advance(Duration::from_secs(7));
+    let _ = ClockAdvanced::from((&clock, Duration::from_secs(7)));
     app.update();
     assert_eq!(app.world().resource::<Hits>().0, vec![early, late]);
     assert_eq!(usize::from(&deadline_scheduler(&app).0), 0);
@@ -97,7 +97,7 @@ fn fake_clock_fires_deadlines_and_coalesces_earliest() {
 
 #[test]
 fn despawn_and_remove_cancel_pending_deadlines() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
@@ -120,14 +120,14 @@ fn despawn_and_remove_cancel_pending_deadlines() {
         .remove::<Deadline<Alpha>>();
     assert_eq!(usize::from(&deadline_scheduler(&app).0), 0);
 
-    clock.advance(Duration::from_secs(10));
+    let _ = ClockAdvanced::from((&clock, Duration::from_secs(10)));
     app.update();
     assert!(app.world().resource::<Hits>().0.is_empty());
 }
 
 #[test]
 fn debounce_resets_on_reinsert_and_in_place_reset() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
@@ -140,24 +140,24 @@ fn debounce_resets_on_reinsert_and_in_place_reset() {
         .id();
     app.update();
 
-    clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(300)));
     let mut debounce = app.world_mut().get_mut::<Debounce<Alpha>>(entity).unwrap();
     let window = debounce.window;
-    debounce.due_at = Some(clock.deadline(window));
+    debounce.due_at = Some(&clock + window);
     app.update();
 
-    clock.advance(Duration::from_millis(300));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(300)));
     app.update();
     assert!(app.world().resource::<Hits>().0.is_empty());
 
     app.world_mut()
         .entity_mut(entity)
         .insert(Debounce::<Alpha>::from(Duration::from_millis(500)));
-    clock.advance(Duration::from_millis(400));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(400)));
     app.update();
     assert!(app.world().resource::<Hits>().0.is_empty());
 
-    clock.advance(Duration::from_millis(100));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(100)));
     app.update();
     assert_eq!(app.world().resource::<Hits>().0, vec![entity]);
     assert!(app.world().get::<Debounce<Alpha>>(entity).is_none());
@@ -166,7 +166,7 @@ fn debounce_resets_on_reinsert_and_in_place_reset() {
 #[test]
 fn debounce_with_max_wait_caps_due_at_ceiling() {
     let origin = Instant::now();
-    let clock = Clock::fake_at(origin, 1_000);
+    let clock = Clock::from((origin, 1_000));
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
@@ -181,18 +181,18 @@ fn debounce_with_max_wait_caps_due_at_ceiling() {
         Some(origin + Duration::from_millis(300))
     );
 
-    clock.advance(Duration::from_millis(299));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(299)));
     app.update();
     assert!(app.world().resource::<Hits>().0.is_empty());
 
-    clock.advance(Duration::from_millis(1));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(1)));
     app.update();
     assert_eq!(app.world().resource::<Hits>().0, vec![entity]);
 }
 
 #[test]
 fn retry_backoff_doubles_caps_and_respects_max_attempts() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Hits>()
@@ -215,11 +215,11 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
             .attempts,
         1
     );
-    clock.advance(Duration::from_millis(99));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(99)));
     app.update();
     assert!(app.world().resource::<Hits>().0.is_empty());
 
-    clock.advance(Duration::from_millis(1));
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(1)));
     app.update();
     assert_eq!(app.world().resource::<Hits>().0.len(), 1);
     assert!(
@@ -238,8 +238,11 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
         *retry = RetryBackoff::from((*retry, &clock));
         retry.next_retry
     };
-    assert_eq!(second, Some(clock.now() + Duration::from_millis(200)));
-    clock.advance(Duration::from_millis(200));
+    assert_eq!(
+        second,
+        Some(Instant::from(&clock) + Duration::from_millis(200))
+    );
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(200)));
     app.update();
     assert_eq!(app.world().resource::<Hits>().0.len(), 2);
 
@@ -251,8 +254,11 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
         *retry = RetryBackoff::from((*retry, &clock));
         retry.next_retry
     };
-    assert_eq!(third, Some(clock.now() + Duration::from_millis(250)));
-    clock.advance(Duration::from_millis(250));
+    assert_eq!(
+        third,
+        Some(Instant::from(&clock) + Duration::from_millis(250))
+    );
+    let _ = ClockAdvanced::from((&clock, Duration::from_millis(250)));
     app.update();
     assert_eq!(app.world().resource::<Hits>().0.len(), 3);
 
@@ -342,13 +348,13 @@ fn real_scheduler_wakes_once_for_earliest_deadline_and_stops_cleanly_on_drop() {
 
 #[test]
 fn deadline_component_updates_shifted_due_and_clears_when_removed() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()));
     let entity = app.world_mut().spawn_empty().id();
-    let first = clock.deadline(Duration::from_millis(100));
-    let shifted = clock.deadline(Duration::from_millis(250));
+    let first = &clock + Duration::from_millis(100);
+    let shifted = &clock + Duration::from_millis(250);
 
     app.world_mut()
         .entity_mut(entity)

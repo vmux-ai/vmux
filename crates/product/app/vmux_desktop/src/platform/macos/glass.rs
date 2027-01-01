@@ -91,9 +91,7 @@ fn init_window(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, window, installed) in &windows {
         let state = if installed.has_glass {
             WindowGlassState {
@@ -127,9 +125,7 @@ fn reveal_window(
     if !background && !status.reveal_ready {
         return;
     }
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (mut window, mut state) in &mut windows {
         if state.revealed {
             continue;
@@ -178,9 +174,7 @@ fn activate_revealed_window(
     proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for (entity, mut state) in &mut windows {
         let should_attempt = state.revealed
             && !state.active_confirmed
@@ -315,6 +309,7 @@ fn keep_surface_background(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_ecs::time::ClockAdvanced;
 
     struct GlassFixture;
 
@@ -374,7 +369,7 @@ mod tests {
 
     #[test]
     fn no_activation_before_reveal() {
-        let clock = Clock::fake(1_000);
+        let clock = Clock::from(1_000);
         let (mut app, entity) =
             GlassFixture::activation_test_app(clock, WindowGlassState::default());
         app.update();
@@ -387,8 +382,8 @@ mod tests {
 
     #[test]
     fn activates_immediately_after_reveal() {
-        let clock = Clock::fake(1_000);
-        let now = clock.now();
+        let clock = Clock::from(1_000);
+        let now = Instant::from(&*clock);
         for state in [
             WindowGlassState {
                 revealed: true,
@@ -412,8 +407,8 @@ mod tests {
 
     #[test]
     fn stops_once_confirmed() {
-        let clock = Clock::fake(1_000);
-        let now = clock.now();
+        let clock = Clock::from(1_000);
+        let now = Instant::from(&*clock);
         let (mut app, entity) = GlassFixture::activation_test_app(
             clock,
             WindowGlassState {
@@ -432,8 +427,8 @@ mod tests {
 
     #[test]
     fn retries_within_budget_then_gives_up() {
-        let clock = Clock::fake(10_000);
-        let start = clock.now();
+        let clock = Clock::from(10_000);
+        let start = Instant::from(&*clock);
         let (mut app, within) = GlassFixture::activation_test_app(
             clock.clone(),
             WindowGlassState {
@@ -442,7 +437,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        clock.advance(ACTIVATION_RETRY_BUDGET - Duration::from_millis(50));
+        let _ = ClockAdvanced::from((&*clock, ACTIVATION_RETRY_BUDGET - Duration::from_millis(50)));
         app.update();
         assert!(
             app.world()
@@ -450,8 +445,8 @@ mod tests {
                 .contains::<Deadline<RevealActivationRetry>>()
         );
 
-        let clock = Clock::fake(10_000);
-        let start = clock.now();
+        let clock = Clock::from(10_000);
+        let start = Instant::from(&*clock);
         let (mut app, expired) = GlassFixture::activation_test_app(
             clock.clone(),
             WindowGlassState {
@@ -460,7 +455,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        clock.advance(ACTIVATION_RETRY_BUDGET + Duration::from_millis(10));
+        let _ = ClockAdvanced::from((&*clock, ACTIVATION_RETRY_BUDGET + Duration::from_millis(10)));
         app.update();
         assert!(
             !app.world()

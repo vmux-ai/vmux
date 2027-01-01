@@ -275,9 +275,7 @@ fn detach(
 struct PendingPalette;
 
 fn settle_results(mut palettes: Populated<&mut PaletteDraftInput>, clock: Option<Res<Clock>>) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     for mut input in &mut palettes {
         let _ = DraftResultsSettled::from((&mut *input, now));
     }

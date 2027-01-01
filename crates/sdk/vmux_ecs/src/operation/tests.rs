@@ -1,4 +1,4 @@
-use vmux_time::DeadlineScheduler;
+use vmux_time::{ClockAdvanced, DeadlineScheduler};
 
 use super::*;
 
@@ -312,7 +312,7 @@ fn supersede_previous_cancels_older_same_target_and_kind_only() {
 
 #[test]
 fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
-    let clock = Clock::fake(1_000);
+    let clock = Clock::from(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((TimePlugin, OperationPlugin));
@@ -346,7 +346,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         2
     );
 
-    clock.advance(Duration::from_secs(2));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(2)));
     app.world_mut().trigger(OperationCompleted {
         entity: finished_early,
         result: Ok(()),
@@ -371,7 +371,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
         1
     );
 
-    clock.advance(Duration::from_secs(3));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(3)));
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(timed_out),
@@ -399,7 +399,7 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
 
 #[test]
 fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
-    let clock = Clock::fake(2_000);
+    let clock = Clock::from(2_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((TimePlugin, OperationPlugin));
@@ -456,7 +456,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         1
     );
 
-    clock.advance(Duration::from_millis(999));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(999)));
     app.update();
     assert!(
         app.world()
@@ -468,7 +468,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
         Some(&OperationState::Pending)
     );
 
-    clock.advance(Duration::from_millis(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_millis(1)));
     app.update();
     assert!(
         app.world()
@@ -500,7 +500,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
             .is_some()
     );
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert!(
         app.world()
@@ -508,7 +508,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
             .is_some()
     );
 
-    clock.advance(Duration::from_secs(1));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(1)));
     app.update();
     assert!(
         app.world()
@@ -556,7 +556,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
 
 #[test]
 fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations() {
-    let clock = Clock::fake(3_000);
+    let clock = Clock::from(3_000);
     let mut app = App::new();
     app.insert_resource(clock)
         .add_plugins((TimePlugin, OperationPlugin));
@@ -621,7 +621,7 @@ fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations()
 
 #[test]
 fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newer_unmanaged() {
-    let clock = Clock::fake(4_000);
+    let clock = Clock::from(4_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins((TimePlugin, OperationPlugin));
@@ -691,7 +691,7 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
         0
     );
 
-    clock.advance(Duration::from_secs(5));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(5)));
     app.update();
     assert_eq!(
         app.world().get::<OperationState>(retried),

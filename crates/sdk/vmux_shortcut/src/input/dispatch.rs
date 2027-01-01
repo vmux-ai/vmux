@@ -195,9 +195,7 @@ fn sync_prefix_window(
         return;
     }
     pending.suppressed = false;
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let timeout_ms = if pending.repeating {
         keymap.repeat_timeout_ms
     } else {
@@ -299,9 +297,7 @@ fn emit_pending(
     clock: Option<Res<Clock>>,
 ) {
     let caller = callers.single().unwrap_or(Entity::PLACEHOLDER);
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let (keymap, pending) = &mut *bindings;
     for PressedCombos(just_pressed) in incoming.read() {
         let Some((prefix, _)) = pending.accepted else {
@@ -380,9 +376,7 @@ fn emit_direct(
     claims: Query<&NativeKey, Or<(With<ConsumesNativeKey>, With<PassesNativeKey>)>>,
 ) {
     let caller = callers.single().unwrap_or(Entity::PLACEHOLDER);
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let (keymap, pending) = &mut *bindings;
     let text_entry = pending.text_entry;
     for UnmatchedCombos(just_pressed) in incoming.read() {

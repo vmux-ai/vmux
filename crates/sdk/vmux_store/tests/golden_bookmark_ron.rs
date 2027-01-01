@@ -214,7 +214,7 @@ fn setup_bookmark_app(path: PathBuf) -> App {
         Update,
         hydrate_bookmark_entities.after(DocumentStoreSet::Collect),
     )
-    .insert_resource(Clock::fake_at(Instant::now(), 0));
+    .insert_resource(Clock::from((Instant::now(), 0)));
     app
 }
 

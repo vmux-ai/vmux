@@ -151,7 +151,7 @@ fn expire_leases<T: Clone + Eq + Hash + Send + Sync + 'static>(
     )>,
     mut expired: MessageWriter<LeaseExpired<T>>,
 ) {
-    let now_ms = clock.unix_millis().max(0) as u64;
+    let now_ms = i64::from(&*clock).max(0) as u64;
     for (entity, key, holder, expiry, mut state) in &mut leases {
         if *state != LeaseState::Active || now_ms < expiry.expires_at_ms {
             continue;
@@ -220,7 +220,7 @@ fn renew_leases<T: Clone + Eq + Hash + Send + Sync + 'static>(
     mut granted: MessageWriter<LeaseGranted<T>>,
     mut denied: MessageWriter<LeaseDenied<T>>,
 ) {
-    let now_ms = clock.unix_millis().max(0) as u64;
+    let now_ms = i64::from(&*clock).max(0) as u64;
     for request in requests.read() {
         if request.ttl_ms == 0 {
             denied.write(LeaseDenied {
@@ -286,7 +286,7 @@ fn acquire_leases<T: Clone + Eq + Hash + Send + Sync + 'static>(
     mut denied: MessageWriter<LeaseDenied<T>>,
     mut commands: Commands,
 ) {
-    let now_ms = clock.unix_millis().max(0) as u64;
+    let now_ms = i64::from(&*clock).max(0) as u64;
     let mut spawned_this_frame: HashMap<T, (Entity, String)> = HashMap::new();
     for request in requests.read() {
         if request.ttl_ms == 0 {

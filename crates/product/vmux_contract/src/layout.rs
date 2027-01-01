@@ -169,7 +169,7 @@ impl From<Entity> for PresentationTransition {
             retire: Vec::new(),
             reset_tab: None,
             timeout: TimeoutDisposition::Rollback,
-            deadline: Clock::real().now() + Duration::from_secs(10),
+            deadline: Instant::from(&Clock::default()) + Duration::from_secs(10),
         }
     }
 }

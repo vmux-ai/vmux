@@ -13,7 +13,7 @@ use http::header::{
 };
 use http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use tokio::sync::oneshot::Receiver;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, ClockAdvanced};
 use vmux_http::{
     CacheControlPolicy, Call, CookieSameSite, CorsPolicy, CsrfPolicy, HttpServerSet,
     MiddlewarePlugin, OutboundResponse, RateLimitBucket, RateLimitPolicy, ReplyChannel, Request,
@@ -287,7 +287,7 @@ fn csrf_validates_origin_referer_double_submit_and_exemptions() {
 
 #[test]
 fn rate_limit_tracks_canonical_buckets_returns_429_and_prunes_on_window_expiry() {
-    let clock = Clock::fake(1_700_000_000_000);
+    let clock = Clock::from(1_700_000_000_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .add_plugins(MiddlewarePlugin)
@@ -338,7 +338,7 @@ fn rate_limit_tracks_canonical_buckets_returns_429_and_prunes_on_window_expiry()
         .count();
     assert_eq!(bucket_count, 2);
 
-    clock.advance(Duration::from_secs(10));
+    let _ = ClockAdvanced::from((&*clock, Duration::from_secs(10)));
     app.update();
     let remaining_buckets = app
         .world_mut()

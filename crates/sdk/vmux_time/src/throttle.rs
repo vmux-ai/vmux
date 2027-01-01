@@ -214,9 +214,7 @@ fn register<T: Send + Sync + 'static>(world: DeferredWorld, context: HookContext
         return;
     };
     let trailing = throttle.trailing_due;
-    let is_fake = world
-        .get_resource::<Clock>()
-        .is_some_and(|clock| clock.is_fake());
+    let is_fake = world.get_resource::<Clock>().is_some_and(bool::from);
     if let Some(scheduler) = world
         .get_resource::<DeadlineSchedulerIndex>()
         .and_then(|index| world.get::<DeadlineScheduler>(index.0))
@@ -259,7 +257,8 @@ mod tests {
     use bevy_ecs::system::RunSystemOnce;
 
     use crate::{
-        BackoffPolicy, DeadlinePlugin, DeadlineReached, Debounce, RetryBackoff, TimePlugin,
+        BackoffPolicy, ClockAdvanced, DeadlinePlugin, DeadlineReached, Debounce, RetryBackoff,
+        TimePlugin,
     };
 
     use super::*;
@@ -274,11 +273,11 @@ mod tests {
         clock: Res<Clock>,
         mut fired: ResMut<Fired>,
     ) {
-        fired.0.push(clock.now());
+        fired.0.push(Instant::from(&*clock));
     }
 
     fn setup_app(origin: Instant) -> (App, Clock, Entity) {
-        let clock = Clock::fake_at(origin, 1_000);
+        let clock = Clock::from((origin, 1_000));
         let mut app = App::new();
         app.insert_resource(clock.clone())
             .init_resource::<Fired>()
@@ -299,7 +298,7 @@ mod tests {
                         &mut commands,
                         entity,
                         policy,
-                        clock.now(),
+                        Instant::from(&*clock),
                     ))
                 },
             )
@@ -321,12 +320,12 @@ mod tests {
         assert_eq!(d1.trailing_at, None);
         app.update();
 
-        clock.advance(Duration::from_millis(30));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(30)));
         let d2 = run_throttle(&mut app, entity, policy);
         assert!(d2.trailing_at.is_some());
         assert_eq!(d2.trailing_at, Some(origin + Duration::from_millis(100)));
 
-        clock.advance(Duration::from_millis(40));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(40)));
         let d3 = run_throttle(&mut app, entity, policy);
         assert_eq!(d3, d2);
         app.update();
@@ -342,7 +341,7 @@ mod tests {
             1
         );
 
-        clock.advance(Duration::from_millis(30));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(30)));
         app.update();
         assert_eq!(
             app.world().resource::<Fired>().0,
@@ -360,12 +359,12 @@ mod tests {
             None
         );
 
-        clock.advance(Duration::from_millis(20));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(20)));
         let d4 = run_throttle(&mut app, entity, policy);
         assert_eq!(d4.trailing_at, Some(origin + Duration::from_millis(200)));
         app.update();
 
-        clock.advance(Duration::from_millis(80));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(80)));
         app.update();
         assert_eq!(
             app.world().resource::<Fired>().0,
@@ -390,7 +389,7 @@ mod tests {
         assert!(d1.fire_now);
         app.update();
 
-        clock.advance(Duration::from_millis(50));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(50)));
         let d2 = run_throttle(&mut app, entity, policy);
         assert!(!d2.fire_now && d2.trailing_at.is_none());
         assert_eq!(
@@ -404,7 +403,7 @@ mod tests {
             0
         );
 
-        clock.advance(Duration::from_millis(50));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(50)));
         let d3 = run_throttle(&mut app, entity, policy);
         assert!(d3.fire_now);
         app.update();
@@ -426,11 +425,11 @@ mod tests {
         assert_eq!(d1.trailing_at, Some(origin + Duration::from_millis(100)));
         app.update();
 
-        clock.advance(Duration::from_millis(50));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(50)));
         let d2 = run_throttle(&mut app, entity, policy);
         assert_eq!(d2.trailing_at, Some(origin + Duration::from_millis(100)));
 
-        clock.advance(Duration::from_millis(50));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(50)));
         app.update();
         assert_eq!(
             app.world().resource::<Fired>().0,
@@ -446,7 +445,7 @@ mod tests {
         let max_wait = Duration::from_millis(1_000);
 
         for step in 0..4 {
-            let now = clock.now();
+            let now = Instant::from(&clock);
             let candidate = now + window;
             let first = app
                 .world()
@@ -468,11 +467,11 @@ mod tests {
             app.update();
             if step < 3 {
                 assert!(app.world().resource::<Fired>().0.is_empty());
-                clock.advance(Duration::from_millis(300));
+                let _ = ClockAdvanced::from((&clock, Duration::from_millis(300)));
             }
         }
 
-        clock.advance(Duration::from_millis(100));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(100)));
         app.update();
         assert_eq!(
             app.world().resource::<Fired>().0,
@@ -500,7 +499,7 @@ mod tests {
                 .next_retry,
             Some(origin + Duration::from_millis(100))
         );
-        clock.advance(Duration::from_millis(100));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(100)));
         app.update();
         assert_eq!(app.world().resource::<Fired>().0.len(), 1);
 
@@ -510,7 +509,7 @@ mod tests {
             .unwrap();
         *retry = RetryBackoff::from((*retry, &clock));
         assert_eq!(retry.next_retry, Some(origin + Duration::from_millis(300)));
-        clock.advance(Duration::from_millis(200));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(200)));
         app.update();
         assert_eq!(app.world().resource::<Fired>().0.len(), 2);
 
@@ -520,7 +519,7 @@ mod tests {
             .unwrap();
         *retry = RetryBackoff::from((*retry, &clock));
         assert_eq!(retry.next_retry, Some(origin + Duration::from_millis(550)));
-        clock.advance(Duration::from_millis(250));
+        let _ = ClockAdvanced::from((&clock, Duration::from_millis(250)));
         app.update();
         assert_eq!(app.world().resource::<Fired>().0.len(), 3);
 

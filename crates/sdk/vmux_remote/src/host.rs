@@ -125,7 +125,7 @@ fn spawn_runtime(
     bootstraps: Query<&RemoteHostBootstrap>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let now = clock.as_deref().map_or_else(Instant::now, Instant::from);
     let bootstrap = bootstraps.iter().next();
     let persisted = bootstrap.and_then(|bootstrap| bootstrap.persisted_enabled);
     let devices = bootstrap

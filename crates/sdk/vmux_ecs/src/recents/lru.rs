@@ -266,7 +266,7 @@ fn record<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'stati
         return;
     };
     let config = configs.iter().next().copied().unwrap_or_default();
-    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| clock.unix_millis());
+    let now = clock.map_or_else(|| UnixMillis::now().0, |clock| i64::from(&*clock));
     for request in requests.read() {
         if config.max_entries == 0 {
             list.entries.clear();
@@ -344,7 +344,7 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    use vmux_time::Instant;
+    use vmux_time::{ClockAdvanced, Instant};
 
     fn recents_app(clock: Clock, max_entries: usize) -> App {
         let mut app = App::new();
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn dedupes_to_front_respects_pin_eviction_and_removes_or_clears() {
-        let clock = Clock::fake_at(Instant::now(), 5_000);
+        let clock = Clock::from((Instant::now(), 5_000));
         let mut app = recents_app(clock.clone(), 3);
 
         for (key, value) in [("a", "A1"), ("b", "B1"), ("c", "C1")] {
@@ -391,7 +391,7 @@ mod tests {
         });
         app.update();
 
-        clock.advance(Duration::from_secs(2));
+        let _ = ClockAdvanced::from((&*clock, Duration::from_secs(2)));
         app.world_mut().write_message(RecordRecent {
             key: "d".to_string(),
             value: "D1".to_string(),

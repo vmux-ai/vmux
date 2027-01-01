@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use vmux_api::mcp::McpAuthorization;
-use vmux_ecs::time::Clock;
+use vmux_ecs::time::{Clock, Instant};
 use vmux_ecs::{AsyncIoTask as Task, TaskError};
 
 use super::super::{Cancellation, McpAuthorizationUrl, McpCatalogServer};
@@ -114,7 +114,7 @@ fn device_authorize(
                 }
             };
             let interval = device.interval.unwrap_or(5).clamp(1, 900);
-            let now = clock.now();
+            let now = Instant::from(&*clock);
             let deadline = now + Duration::from_secs(device.expires_in.min(900));
             commands.entity(entity).insert((
                 ClientRegistration {
@@ -209,7 +209,7 @@ fn consent(
         commands.entity(entity).insert((
             Pkce {
                 verifier: verifier.0,
-                deadline: clock.now() + Duration::from_secs(300),
+                deadline: Instant::from(&*clock) + Duration::from_secs(300),
             },
             CallbackState(state),
             McpAuthorizationUrl {
@@ -247,7 +247,7 @@ fn callback(
         }
         let failure = if cancellation.is_some_and(|c| c.0.load(Ordering::Acquire)) {
             Some("Authentication cancelled".into())
-        } else if clock.now() >= pkce.deadline {
+        } else if Instant::from(&*clock) >= pkce.deadline {
             Some("OAuth authorization timed out".into())
         } else {
             error.map(ToString::to_string)
@@ -317,7 +317,7 @@ fn device_poll(
             ));
             continue;
         }
-        if clock.now() >= polling.deadline {
+        if Instant::from(&*clock) >= polling.deadline {
             commands.entity(entity).insert((
                 PrimaryFailure("Authentication timed out".into()),
                 PhaseState(Phase::Complete),
@@ -342,8 +342,7 @@ fn device_poll(
                             .insert((token, PhaseState(Phase::Account)));
                         continue;
                     }
-                    polling.next_poll = clock
-                        .now()
+                    polling.next_poll = Instant::from(&*clock)
                         .checked_add(Duration::from_secs(polling.interval.clamp(1, 900)))
                         .unwrap_or(polling.deadline);
                 }
@@ -355,7 +354,7 @@ fn device_poll(
                 }
             }
         }
-        let now = clock.now();
+        let now = Instant::from(&*clock);
         let wait = polling
             .next_poll
             .saturating_duration_since(now)
@@ -372,7 +371,7 @@ fn device_poll(
                 CancelledWait { duration: wait },
                 cancellation.0.as_ref(),
             ))?;
-            if task_clock.now() >= deadline {
+            if Instant::from(&*task_clock) >= deadline {
                 return Err("Authentication timed out".to_string());
             }
             DeviceToken::try_from((
