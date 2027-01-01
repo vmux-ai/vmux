@@ -430,6 +430,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_remote"
+dir = "crates/sdk/vmux_remote"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_inspector"
 dir = "crates/sdk/vmux_inspector"
 tier = "sdk"
@@ -576,12 +582,6 @@ in_sdk_closure = false
 [[publish.crates]]
 name = "vmux_team"
 dir = "crates/product/vmux_team"
-tier = "product"
-in_sdk_closure = false
-
-[[publish.crates]]
-name = "vmux_remote"
-dir = "crates/product/vmux_remote"
 tier = "product"
 in_sdk_closure = false
 

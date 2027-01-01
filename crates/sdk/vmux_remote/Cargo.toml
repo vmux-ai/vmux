@@ -1,0 +1,42 @@
+[package]
+name = "vmux_remote"
+description = "Authenticated remote pairing and host access ECS runtime for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["remote", "quic", "pairing", "bevy", "vmux"]
+categories = ["network-programming", "asynchronous"]
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["host"]
+host = [
+    "dep:uuid",
+    "dep:vmux_ecs",
+    "vmux_ecs/clipboard",
+    "vmux_ecs/host",
+    "dep:vmux_transport",
+    "vmux_transport/ecs",
+]
+
+[dependencies]
+bevy_app = { workspace = true }
+bevy_ecs = { workspace = true }
+uuid = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", default-features = false, optional = true }
+vmux_flag = { version = "=0.0.35", path = "../vmux_flag", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["ecs"] }
+vmux_transport = { version = "=0.0.35", path = "../vmux_transport", optional = true }
+
+[dev-dependencies]
+vmux_flag = { version = "=0.0.35", path = "../vmux_flag", default-features = false, features = ["cache"] }
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
+
+[lints]
+workspace = true

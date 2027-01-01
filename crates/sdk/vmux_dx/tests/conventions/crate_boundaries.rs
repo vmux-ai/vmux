@@ -19,6 +19,7 @@ const HOST_ONLY_CRATES_FORBIDDING_VMUX_UI: &[&str] = &[
     "vmux_knowledge",
     "vmux_lsp",
     "vmux_process",
+    "vmux_remote",
     "vmux_service",
     "vmux_vm",
 ];

@@ -1,9 +1,9 @@
 use super::*;
+use crate::RemotePlugin;
 use vmux_api::protocol::ServiceMessage;
 use vmux_api::remote::{Live, Observation, RemotePairingShowRequest, RemoteRequest, UiRemote};
-use vmux_contract::account;
+use vmux_ecs::UiEvent;
 use vmux_ecs::time::{Clock, TimePlugin};
-use vmux_ecs::{Active, Ready, UiEvent};
 use vmux_flag::flag::{self, Decision};
 use vmux_transport::ServiceInbound;
 
@@ -15,7 +15,11 @@ struct Fixture {
 impl Fixture {
     fn new(requested: bool) -> Self {
         let mut app = App::new();
-        app.add_plugins((TimePlugin, vmux_flag::RuntimePlugin, RemotePlugin));
+        app.add_plugins((
+            TimePlugin,
+            vmux_flag::RuntimePlugin,
+            RemotePlugin::default(),
+        ));
         let mut poll = Throttle::<AuthorizationPollDeadline>::from(AUTHORIZATION_POLL_POLICY);
         poll.last_fired = Some(Instant::now());
         let runtime = app
@@ -176,23 +180,14 @@ fn signed_in_account_satisfies_relay_gate_and_sign_out_disables_remote() {
             },
         },
     ));
-    let root = fixture
-        .app
-        .world_mut()
-        .spawn((account::Root, Active, Ready))
-        .id();
     let account = fixture
         .app
         .world_mut()
-        .spawn((
-            account::Account,
-            account::Binding {
-                server: "accounts.vmux.ai:443".into(),
-                account_id: Some(uuid::Uuid::new_v4().to_string()),
-                credential_generation: 1,
-            },
-            ChildOf(root),
-        ))
+        .spawn(AccountStatus {
+            ready: true,
+            signed_in: true,
+            relay_assertion: None,
+        })
         .id();
     let view = fixture.project();
     assert!(view.available);
@@ -202,7 +197,11 @@ fn signed_in_account_satisfies_relay_gate_and_sign_out_disables_remote() {
         .app
         .world_mut()
         .entity_mut(account)
-        .remove::<account::Binding>();
+        .insert(AccountStatus {
+            ready: true,
+            signed_in: false,
+            relay_assertion: None,
+        });
     let after_sign_out = fixture.project();
     assert!(!after_sign_out.available);
     assert!(after_sign_out.account_required);

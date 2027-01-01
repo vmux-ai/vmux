@@ -32,7 +32,7 @@ use objc2_ui_kit::{
 use vmux_ecs::channel::MessageSender;
 use vmux_ecs::channel::{AsyncChannelPlugin, ChannelSet};
 use vmux_ecs::system_set;
-use vmux_remote::client::{InvalidateSet, RuntimeHandle, SessionClosed, SessionOpened};
+use vmux_mobile::client::{InvalidateSet, RuntimeHandle, SessionClosed, SessionOpened};
 
 #[cfg(target_os = "ios")]
 const DISMISS_DELAY_NS: i64 = 48_000_000;

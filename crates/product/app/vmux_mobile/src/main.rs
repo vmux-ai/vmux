@@ -21,15 +21,15 @@ use vmux_api::inspect::RuntimeKind;
 use vmux_app::host::Product;
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelSet, ChannelWake};
-use vmux_page::bridge::BridgePlugin;
-use vmux_profile::RemoteAppPaths;
-use vmux_profile::driver::logging::{PanicHook, PanicLogResolver, RollingLog, SubscriberInstalled};
-use vmux_remote::client::{
+use vmux_mobile::client::{
     CloseTeam, DisconnectRequest, LeaveScreen, MobileAuthStage, MobileConnectionUiState,
     MobileHost, MobileScreenRoute, MobileSessionUiState, MountLease, OpenTeam, PairLinkChanged,
     PairRequest, RemoteClientDomainPlugin, RemoteClientIoPlugin, RestartSession, RuntimeHandle,
     ScanRequest,
 };
+use vmux_page::bridge::BridgePlugin;
+use vmux_profile::RemoteAppPaths;
+use vmux_profile::driver::logging::{PanicHook, PanicLogResolver, RollingLog, SubscriberInstalled};
 use vmux_ui::back::{BackButton, PageBack};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::start_hero::{START_BACKDROP_CLASS, StartBackdrop, StartHero};

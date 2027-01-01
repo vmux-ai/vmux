@@ -1,10 +1,18 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
+use vmux_ecs::{Active, Ready};
 use vmux_flag::{Definition, FlagSet, Index, InstallationScope, ReleaseProvider, State};
 use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
+use vmux_remote::AccountStatus;
+use vmux_transport::DeviceId;
+use vmux_transport::service_contract::AccountRelayAssertion;
 
-use crate::{ACCOUNT_CLOUD_FLAG, CloudAvailable, Connection, Root};
+use crate::relay::RelayStage;
+use crate::{
+    ACCOUNT_CLOUD_FLAG, Account, Binding, BindingState, CloudAvailable, Connection, RelayAssertion,
+    Root,
+};
 
 pub(crate) struct AvailabilityPlugin;
 
@@ -22,7 +30,8 @@ impl bevy_app::Plugin for AvailabilityPlugin {
                 .chain()
                 .after(FlagSet::Evaluate)
                 .before(crate::connection::Flow::Intent),
-        );
+        )
+        .add_systems(Update, publish_remote_status.after(RelayStage::Exchange));
     }
 
     fn finish(&self, app: &mut App) {
@@ -99,6 +108,51 @@ fn cancel(
     for (connection, parent) in &connections {
         if !roots.contains(parent.parent()) {
             commands.entity(connection).despawn();
+        }
+    }
+}
+
+fn publish_remote_status(
+    roots: Query<
+        (Entity, Option<&RelayAssertion>, Option<&AccountStatus>),
+        (With<Root>, With<Active>, With<Ready>),
+    >,
+    accounts: Query<(&ChildOf, Option<&Binding>), With<Account>>,
+    stale: Query<
+        Entity,
+        (
+            With<AccountStatus>,
+            Or<(Without<Root>, Without<Active>, Without<Ready>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for entity in &stale {
+        commands.entity(entity).remove::<AccountStatus>();
+    }
+    for (root, assertion, existing) in &roots {
+        let signed_in = accounts.iter().any(|(owner, binding)| {
+            owner.parent() == root
+                && binding.is_some_and(|binding| {
+                    let state = BindingState::from(binding);
+                    state.linked && state.valid
+                })
+        });
+        let relay_assertion =
+            signed_in
+                .then_some(assertion)
+                .flatten()
+                .map(|assertion| AccountRelayAssertion {
+                    device_id: DeviceId::from(assertion.device_id.to_string()),
+                    assertion: assertion.compact.clone(),
+                });
+        let next = AccountStatus {
+            ready: true,
+            signed_in,
+            relay_assertion,
+        };
+        if existing != Some(&next) {
+            commands.entity(root).insert(next);
         }
     }
 }
@@ -343,6 +397,74 @@ mod tests {
                 .unwrap()
                 .0
                 .contains_key(ACCOUNT_CLOUD_FLAG)
+        );
+    }
+
+    #[test]
+    fn projects_active_ready_account_status_and_clears_on_sign_out() {
+        let mut fixture = Fixture::new(true);
+        let device_id = uuid::Uuid::new_v4();
+        let account = fixture
+            .app
+            .world_mut()
+            .spawn((
+                Account,
+                Binding {
+                    server: "accounts.vmux.ai:443".into(),
+                    account_id: Some(uuid::Uuid::new_v4().to_string()),
+                    credential_generation: 1,
+                },
+                ChildOf(fixture.root),
+            ))
+            .id();
+        fixture.app.world_mut().entity_mut(fixture.root).insert((
+            Active,
+            Ready,
+            RelayAssertion {
+                account,
+                device_id,
+                compact: "a1.claims.sig".into(),
+                refresh_at: None,
+            },
+        ));
+        fixture.app.update();
+        assert_eq!(
+            fixture.app.world().get::<AccountStatus>(fixture.root),
+            Some(&AccountStatus {
+                ready: true,
+                signed_in: true,
+                relay_assertion: Some(AccountRelayAssertion {
+                    device_id: DeviceId::from(device_id.to_string()),
+                    assertion: "a1.claims.sig".into(),
+                }),
+            })
+        );
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(account)
+            .remove::<Binding>();
+        fixture.app.update();
+        assert_eq!(
+            fixture.app.world().get::<AccountStatus>(fixture.root),
+            Some(&AccountStatus {
+                ready: true,
+                signed_in: false,
+                relay_assertion: None,
+            })
+        );
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(fixture.root)
+            .remove::<Active>();
+        fixture.app.update();
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<AccountStatus>(fixture.root)
+                .is_none()
         );
     }
 }

@@ -16,7 +16,7 @@ mod platform {
         UIApplicationWillEnterForegroundNotification,
     };
     use vmux_ecs::EntityTarget;
-    use vmux_remote::client::{MobileRoute, RuntimeHandle};
+    use vmux_mobile::client::{MobileRoute, RuntimeHandle};
 
     pub(crate) struct LifecycleGuard {
         observer: Option<Retained<LifecycleObserver>>,
@@ -108,7 +108,7 @@ mod platform {
 #[cfg(not(target_os = "ios"))]
 mod platform {
     use bevy_window::AppLifecycle;
-    use vmux_remote::client::RuntimeHandle;
+    use vmux_mobile::client::RuntimeHandle;
 
     #[derive(Clone, Copy)]
     pub(crate) struct LifecycleGuard(());

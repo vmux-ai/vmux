@@ -3,7 +3,7 @@ use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use vmux_app::host::Product;
 use vmux_ecs::channel::ChannelSet;
-use vmux_remote::client::{
+use vmux_mobile::client::{
     AdmitSet, CancelScan, InvalidateSet, ScanCompleted, ScanOpened, ScanTicket,
 };
 
