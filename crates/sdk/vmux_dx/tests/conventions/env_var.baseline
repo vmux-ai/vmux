@@ -17,8 +17,6 @@ crates/product/vmux_session/src/host/media/jobs.rs|1
 crates/product/vmux_simulator/src/platform/hid.rs|1
 crates/product/vmux_terminal/src/host/cli.rs|1
 crates/product/vmux_terminal/src/platform/windows/shell.rs|1
-crates/product/vmux_vault/src/platform/other.rs|1
-crates/product/vmux_vault/src/platform/windows.rs|1
 crates/sdk/vmux_dx/src/demo/storage/publish.rs|1
 crates/sdk/vmux_dx/src/environment.rs|1
 crates/sdk/vmux_ecs/src/platform/clipboard/linux.rs|1
@@ -39,6 +37,8 @@ crates/sdk/vmux_profile/src/platform/other.rs|1
 crates/sdk/vmux_profile/src/platform/windows.rs|1
 crates/sdk/vmux_service/src/storage/pairing.rs|1
 crates/sdk/vmux_transport/src/quic/endpoint.rs|1
+crates/sdk/vmux_vault/src/platform/other.rs|1
+crates/sdk/vmux_vault/src/platform/windows.rs|1
 crates/sdk/vmux_vm/src/process.rs|1
 crates/sdk/vmux_window/src/platform/linux.rs|1
 crates/sdk/vmux_window/src/relaunch.rs|1

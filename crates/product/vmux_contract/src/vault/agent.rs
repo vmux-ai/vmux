@@ -1,0 +1,222 @@
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
+use vmux_ecs::{AtGeneration, Generation, GenerationSet, OperationTarget, Stale};
+use vmux_tool::{QueryMessage, ToolQueryPlugin};
+use vmux_transport::ServiceRequest;
+use vmux_vault::{Namespace, Registry, StatusProjection};
+
+use super::AgentVaultStatus;
+use super::tool::VaultToolPlugin;
+
+pub struct VaultAgentPlugin;
+
+impl Plugin for VaultAgentPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            VaultToolPlugin,
+            ToolQueryPlugin::<AgentVaultStatus>::default(),
+        ))
+        .add_systems(
+            PostUpdate,
+            (
+                collect_queries.pipe(send_status_replies),
+                answer_queries.pipe(send_status_replies),
+            )
+                .chain()
+                .after(GenerationSet::of::<Namespace>()),
+        );
+    }
+}
+
+#[derive(Component)]
+struct PendingVaultStatus(AgentRequestId);
+
+fn collect_queries(
+    mut requests: PopulatedMessageReader<QueryMessage<AgentVaultStatus>>,
+    registry: Query<(Entity, &Generation<Namespace>), With<Registry>>,
+    mut commands: Commands,
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
+    for request in requests.read() {
+        let Ok((namespace, generation)) = registry.single() else {
+            replies.push((
+                request.request_id,
+                Err("Vault status is unavailable".to_string()),
+            ));
+            continue;
+        };
+        commands.spawn((
+            PendingVaultStatus(request.request_id),
+            OperationTarget::new(namespace),
+            AtGeneration::from(*generation),
+        ));
+    }
+    replies
+}
+
+fn answer_queries(
+    requests: Populated<(
+        Entity,
+        &PendingVaultStatus,
+        &OperationTarget,
+        &AtGeneration<Namespace>,
+        Has<Stale<Namespace>>,
+    )>,
+    registry: Query<(&Registry, Option<&StatusProjection>, &Generation<Namespace>)>,
+    mut commands: Commands,
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
+    for (entity, request, target, accepted, stale) in &requests {
+        let result = if stale {
+            Err("Vault status owner replaced".to_string())
+        } else {
+            match registry.get(target.entity()) {
+                Ok((_, _, generation)) if accepted.value != generation.value => {
+                    Err("Vault status owner replaced".to_string())
+                }
+                Ok((state, Some(status), _)) if state.loaded && !state.dirty => {
+                    serde_json::to_string_pretty(&status.0).map_err(|error| error.to_string())
+                }
+                Ok(_) => continue,
+                Err(_) => Err("Vault status owner retired".to_string()),
+            }
+        };
+        replies.push((request.0, result));
+        commands.entity(entity).despawn();
+    }
+    replies
+}
+
+fn send_status_replies(
+    In(replies): In<Vec<(AgentRequestId, Result<String, String>)>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for (request_id, result) in replies {
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult::from((request_id, result)),
+        )));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use bevy_ecs::message::Messages;
+    use vmux_vault::storage::Status;
+    use vmux_vault::{Snapshot, StatusSnapshot};
+
+    use super::*;
+
+    struct StatusScenario {
+        app: App,
+        namespace: Entity,
+    }
+
+    impl StatusScenario {
+        fn new() -> Self {
+            let mut app = App::new();
+            app.add_plugins((
+                vmux_ecs::GenerationPlugin::<Namespace>::default(),
+                VaultAgentPlugin,
+            ));
+            let namespace = app
+                .world_mut()
+                .spawn((Registry::default(), Generation::<Namespace>::default()))
+                .id();
+            Self { app, namespace }
+        }
+
+        fn query(&mut self, id: u8) {
+            self.app.world_mut().write_message(QueryMessage {
+                request_id: AgentRequestId([id; 16]),
+                payload: AgentVaultStatus,
+            });
+            self.app.update();
+        }
+
+        fn publish(&mut self) {
+            let observed = Status {
+                root: PathBuf::from("/isolated/vault"),
+                initialized: true,
+                encrypted: true,
+                unlocked: true,
+                remote: "https://example.invalid/vault.git".to_string(),
+                dirty: 2,
+                ..Default::default()
+            };
+            let snapshot = Snapshot {
+                initialized: true,
+                encrypted: true,
+                unlocked: true,
+                dirty: 2,
+                ..Default::default()
+            };
+            let mut registry = self
+                .app
+                .world_mut()
+                .get_mut::<Registry>(self.namespace)
+                .unwrap();
+            registry.snapshot = snapshot;
+            registry.dirty = false;
+            registry.loaded = true;
+            registry.revision = registry.revision.wrapping_add(1);
+            self.app
+                .world_mut()
+                .entity_mut(self.namespace)
+                .insert(StatusProjection(StatusSnapshot::from(&observed)));
+        }
+
+        fn replies(&mut self) -> Vec<AgentQueryResult> {
+            self.app
+                .world_mut()
+                .resource_mut::<Messages<ServiceRequest>>()
+                .drain()
+                .filter_map(|request| match request.0 {
+                    ClientMessage::AgentQueryResult(result) => Some(result),
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn status_queries_wait_for_a_current_canonical_observation() {
+        let mut scenario = StatusScenario::new();
+        scenario.query(1);
+        assert!(scenario.replies().is_empty());
+        scenario.publish();
+        scenario.app.update();
+        let replies = scenario.replies();
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].request_id, AgentRequestId([1; 16]));
+        assert!(!replies[0].is_error);
+        let data: serde_json::Value = serde_json::from_str(&replies[0].content).unwrap();
+        assert_eq!(data["connected"], true);
+        assert_eq!(data["localChanges"], 2);
+        assert_eq!(data["syncNeeded"], true);
+    }
+
+    #[test]
+    fn a_replaced_namespace_cannot_answer_an_old_query() {
+        let mut scenario = StatusScenario::new();
+        scenario.query(2);
+        assert!(scenario.replies().is_empty());
+        {
+            let g = &mut scenario
+                .app
+                .world_mut()
+                .get_mut::<Generation<Namespace>>(scenario.namespace)
+                .unwrap();
+            g.value = g.value.saturating_add(1);
+            g.value
+        };
+        scenario.publish();
+        scenario.app.update();
+        let replies = scenario.replies();
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].request_id, AgentRequestId([2; 16]));
+        assert!(replies[0].is_error);
+    }
+}

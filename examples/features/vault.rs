@@ -1,19 +1,22 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::prelude::*;
-use vmux_app::vault::storage::{GeneratedRecoveryKey, VaultStatus, VaultStorage};
+use vmux_app::vault::storage::{GeneratedRecoveryKey, Status, Storage};
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Inspect a temporary vault layout, generate recovery keys, and check managed paths.
     let temp = tempfile::tempdir().unwrap();
-    let storage = VaultStorage::at(temp.path().join("config"), temp.path().join("vault"));
-    let status = VaultStatus::from(&storage);
-    let recovery_preview = GeneratedRecoveryKey::generate()
-        .map(|key| key.display().to_string())
+    let storage = Storage {
+        root: temp.path().join("config"),
+        repository: temp.path().join("vault"),
+    };
+    let status = Status::from(&storage);
+    let recovery_preview = GeneratedRecoveryKey::try_from(())
+        .map(|key| zeroize::Zeroizing::<String>::from(&key).to_string())
         .unwrap_or_default();
-    let sample = storage.root().join("settings.ron");
-    let managed_check = format!("settings.ron -> managed={}", storage.manages(&sample));
+    let sample = storage.root.join("settings.ron");
+    let managed_check = format!("settings.ron -> exists={}", sample.exists());
 
     let mut config = DesktopConfig {
         title: ("Vmux Vault Studio").into(),
@@ -115,8 +118,8 @@ fn handle_generate_recovery(
     _trigger: On<UiEvent<GenerateRecoveryEvent>>,
     mut state: ResMut<VaultDemoState>,
 ) {
-    state.recovery_preview = match GeneratedRecoveryKey::generate() {
-        Ok(key) => key.display().to_string(),
+    state.recovery_preview = match GeneratedRecoveryKey::try_from(()) {
+        Ok(key) => zeroize::Zeroizing::<String>::from(&key).to_string(),
         Err(error) => format!("Error: {error}"),
     };
 }
@@ -126,9 +129,8 @@ fn handle_check_path(trigger: On<UiEvent<CheckPathEvent>>, mut state: ResMut<Vau
     if relative.is_empty() {
         return;
     }
-    let full = state.storage.root().join(relative);
-    let managed = state.storage.manages(&full);
-    state.managed_check = format!("{relative} -> managed={managed}");
+    let full = state.storage.root.join(relative);
+    state.managed_check = format!("{relative} -> exists={}", full.exists());
 }
 
 fn publish_vault(
@@ -139,7 +141,7 @@ fn publish_vault(
     writer.sync_all(
         pages,
         &VaultDemoUiState {
-            root: state.storage.root().display().to_string(),
+            root: state.storage.root.display().to_string(),
             initialized: state.status.initialized,
             encrypted: state.status.encrypted,
             unlocked: state.status.unlocked,
@@ -170,8 +172,8 @@ struct CheckPathEvent {
 #[derive(Resource)]
 struct VaultDemoState {
     _temp: tempfile::TempDir,
-    storage: VaultStorage,
-    status: VaultStatus,
+    storage: Storage,
+    status: Status,
     managed_check: String,
     recovery_preview: String,
 }

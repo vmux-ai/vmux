@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin};
 use vmux_contract::knowledge::KnowledgeToolPlugin;
+use vmux_contract::vault::VaultToolPlugin;
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_session::host::ChatToolPlugin;
 use vmux_shell::tool::LayoutToolPlugin;
@@ -23,6 +24,7 @@ impl Plugin for VmuxToolPlugin {
             vmux_mcp::ConnectorToolPlugin,
             vmux_mcp::McpCliPlugin,
             vmux_annotation::AnnotationToolPlugin,
+            ManifestPlugin::new(crate::plugin::Feature::MANIFEST),
         ))
         .add_plugins((
             vmux_shell::CommandToolPlugin,
@@ -32,7 +34,7 @@ impl Plugin for VmuxToolPlugin {
             ChatToolPlugin,
             vmux_editor::FileToolPlugin,
             KnowledgeToolPlugin,
-            vmux_vault::VaultToolPlugin,
+            VaultToolPlugin,
             LayoutToolPlugin,
             vmux_bookmark::BookmarkToolPlugin,
             vmux_agent::SettingToolPlugin,
