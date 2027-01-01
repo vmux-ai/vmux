@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use crate::channel::wire::{RouteMatch, RouteSpecificity};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Changed, Commands, Component, Entity, Has, IntoScheduleConfigs, Name, Query, With,
+    Changed, Commands, Component, Entity, Has, IntoScheduleConfigs, Name, Query, Resource, With,
 };
 
 use super::{HostedPage, HostsPage, PageManifest};
@@ -23,6 +23,9 @@ impl<M: Component + Default> HostedUiPlugin<M> {
     }
 }
 
+#[derive(Resource)]
+struct HostedUiInstalled<M>(PhantomData<fn() -> M>);
+
 impl<M: Component + Default> Plugin for HostedUiPlugin<M> {
     fn build(&self, app: &mut App) {
         let hosted = if self.manifest.owns_subtree {
@@ -31,13 +34,15 @@ impl<M: Component + Default> Plugin for HostedUiPlugin<M> {
             HostedPage::page(self.manifest.url, self.manifest.title)
         };
         let world = app.world_mut();
-        if let Some(mut existing) = world
-            .query::<&mut HostedUiManifest<M>>()
-            .iter_mut(world)
-            .next()
-        {
-            existing.page = self.manifest;
-        } else {
+        let already_registered =
+            world
+                .query::<&HostedUiManifest<M>>()
+                .iter(world)
+                .any(|existing| {
+                    existing.page.url == self.manifest.url
+                        && existing.page.owns_subtree == self.manifest.owns_subtree
+                });
+        if !already_registered {
             world.spawn((
                 Name::new("Hosted UI manifest"),
                 HostedUiManifest::<M> {
@@ -46,11 +51,18 @@ impl<M: Component + Default> Plugin for HostedUiPlugin<M> {
                 },
             ));
         }
-        app.add_plugins(crate::page::PageManifestPlugin::new(self.manifest).hosted(hosted))
-            .add_systems(
-                Update,
-                sync_hosted_view::<M>.after(PageOpenSet::HandleKnownPages),
-            );
+        app.add_plugins(crate::page::PageManifestPlugin::new(self.manifest).hosted(hosted));
+        if !app.world().contains_resource::<HostedUiInstalled<M>>() {
+            app.insert_resource(HostedUiInstalled::<M>(PhantomData))
+                .add_systems(
+                    Update,
+                    sync_hosted_view::<M>.after(PageOpenSet::HandleKnownPages),
+                );
+        }
+    }
+
+    fn is_unique(&self) -> bool {
+        false
     }
 }
 
@@ -65,20 +77,20 @@ fn sync_hosted_view<M: Component + Default>(
     views: Query<(Entity, &PageMetadata, Has<M>), (With<HostsPage>, Changed<PageMetadata>)>,
     mut commands: Commands,
 ) {
-    let Some(manifest) = manifests.iter().next() else {
+    if manifests.is_empty() {
         return;
-    };
+    }
     for (entity, page, marked) in &views {
-        match (
+        let matched = manifests.iter().any(|manifest| {
             RouteSpecificity::from(RouteMatch {
                 pattern_url: manifest.page.url,
                 owns_subtree: manifest.page.owns_subtree,
                 candidate: &page.url,
             })
             .0
-            .is_some(),
-            marked,
-        ) {
+            .is_some()
+        });
+        match (matched, marked) {
             (true, false) => {
                 commands.entity(entity).try_insert(M::default());
             }
@@ -193,6 +205,65 @@ mod tests {
         assert!(app.world().get::<HostedView>(view).is_some());
 
         app.world_mut().get_mut::<PageMetadata>(view).unwrap().url = "git://".into();
+        app.update();
+        assert!(app.world().get::<HostedView>(view).is_none());
+    }
+
+    #[test]
+    fn hosted_ui_plugin_supports_multiple_routes_for_one_session_marker() {
+        let vm = PageManifest {
+            route: "vmux://vm/",
+            url: "vmux://vm/",
+            asset_host: "vm",
+            owns_subtree: false,
+            title: "VM",
+            title_message_id: None,
+            replaces_command: None,
+            keywords: &[],
+            icon: None,
+            command_bar: true,
+            startup: false,
+            reports_title: false,
+            placement: PagePlacement::DEFAULT,
+        };
+        let docker = PageManifest {
+            route: "vmux://vm/docker",
+            url: "vmux://vm/docker",
+            asset_host: "vm",
+            owns_subtree: false,
+            title: "Docker",
+            title_message_id: None,
+            replaces_command: None,
+            keywords: &[],
+            icon: None,
+            command_bar: true,
+            startup: false,
+            reports_title: false,
+            placement: PagePlacement::DEFAULT,
+        };
+        let mut app = App::new();
+        app.add_plugins((
+            HostedUiPlugin::<HostedView>::new(vm),
+            HostedUiPlugin::<HostedView>::new(docker),
+        ));
+        let view = app
+            .world_mut()
+            .spawn((
+                HostsPage,
+                PageMetadata {
+                    url: "vmux://vm/".into(),
+                    ..Default::default()
+                },
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<HostedView>(view).is_some());
+
+        app.world_mut().get_mut::<PageMetadata>(view).unwrap().url = "vmux://vm/docker".into();
+        app.update();
+        assert!(app.world().get::<HostedView>(view).is_some());
+
+        app.world_mut().get_mut::<PageMetadata>(view).unwrap().url = "vmux://start/".into();
         app.update();
         assert!(app.world().get::<HostedView>(view).is_none());
     }

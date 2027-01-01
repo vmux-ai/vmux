@@ -29,6 +29,7 @@ cli = [
     "dep:vmux_agent",
     "vmux_agent/tool",
     "dep:vmux_container",
+    "vmux_container/host",
     "bookmark",
     "dep:vmux_browser",
     "vmux_browser/tool",
@@ -121,7 +122,8 @@ daemon = [
 ]
 tool = ["layout-runtime", "dep:vmux_mcp", "vmux_mcp/host"]
 capture = ["dep:vmux_input"]
-container = ["layout-runtime", "dep:vmux_container"]
+container-core = ["ecs", "dep:vmux_container"]
+container = ["container-core", "layout-runtime", "vmux_container/host", "vmux_container/ui"]
 bookmark-core = ["ecs", "dep:vmux_bookmark"]
 bookmark = ["bookmark-core", "layout-runtime", "vmux_bookmark/host"]
 ecs = ["dep:vmux_contract", "dep:vmux_ecs", "vmux_manifest/ecs"]
@@ -204,7 +206,7 @@ annotation = ["annotation-core", "command", "tool", "vmux_annotation/host"]
 
 [dependencies]
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy", "product"], optional = true }
-vmux_container = { version = "=0.0.35", path = "../vmux_container", optional = true }
+vmux_container = { version = "=0.0.35", path = "../../sdk/vmux_container", default-features = false, optional = true }
 vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["manifest"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true, optional = true }

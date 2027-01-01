@@ -28,6 +28,8 @@ pub use vmux_api as api;
 pub use vmux_bookmark as bookmark;
 #[cfg(any(feature = "command", feature = "command-core"))]
 pub use vmux_command as command;
+#[cfg(any(feature = "container", feature = "container-core"))]
+pub use vmux_container as container;
 #[cfg(feature = "ecs")]
 pub use vmux_contract as contract;
 #[cfg(feature = "ecs")]
@@ -109,6 +111,8 @@ pub mod bevy {
     pub use vmux_ecs::bevy_ecs as ecs;
 }
 
+#[cfg(feature = "desktop")]
+mod container_page;
 #[cfg(feature = "desktop")]
 mod features_page;
 #[cfg(feature = "desktop")]

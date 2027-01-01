@@ -1,3 +1,4 @@
+use crate::address_scope::RegisteredAddressScope;
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, With,
@@ -61,6 +62,7 @@ impl From<&'static str> for AddressScope {
 }
 
 fn retain(
+    scopes: Query<&RegisteredAddressScope>,
     pages: Query<
         (
             Entity,
@@ -91,12 +93,21 @@ fn retain(
             ));
             continue;
         }
+        let in_scope = scope.is_some_and(|scope| {
+            bool::from(RouteMatch(
+                scope.0,
+                current.map(|c| c.0.url.as_str()).unwrap_or_default(),
+            )) && bool::from(RouteMatch(scope.0, &metadata.url))
+        }) || scopes.iter().any(|registered| {
+            bool::from(RouteMatch(
+                registered.0,
+                current.map(|c| c.0.url.as_str()).unwrap_or_default(),
+            )) && bool::from(RouteMatch(registered.0, &metadata.url))
+        });
         if let Some(current) = current
             && automatic.is_none()
             && current.0.url != metadata.url
-            && let Some(scope) = scope
-            && bool::from(RouteMatch(scope.0, &current.0.url))
-            && bool::from(RouteMatch(scope.0, &metadata.url))
+            && in_scope
         {
             let mut address = current.0.clone();
             address.url.clone_from(&metadata.url);

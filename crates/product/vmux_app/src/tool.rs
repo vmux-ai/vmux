@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin};
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_session::host::ChatToolPlugin;
 use vmux_shell::tool::LayoutToolPlugin;
 
@@ -7,7 +8,11 @@ pub struct VmuxToolPlugin;
 impl Plugin for VmuxToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            vmux_container::ContainerCliPlugin,
+            ManifestPlugin::new(crate::plugin::Feature::MANIFEST),
+            vmux_container::ContainerPlugin {
+                host: false,
+                cli: true,
+            },
             vmux_service::ServicePlugin {
                 client: false,
                 cli: true,
