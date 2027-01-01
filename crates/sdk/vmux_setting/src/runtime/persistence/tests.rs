@@ -127,8 +127,10 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
         Update,
         reload_settings_on_change.after(FileWatchSet::Receive),
     );
-    app.world_mut()
-        .spawn((Name::new("Locale"), ResolvedLocale(Locale::from(None))));
+    app.world_mut().spawn((
+        Name::new("Locale"),
+        ResolvedLocale(Locale::from(None::<&str>)),
+    ));
     let runtime = app
         .world_mut()
         .spawn((
