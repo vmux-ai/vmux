@@ -162,7 +162,11 @@ use vmux_sdk::prelude::*;
 fn main() {
     App::new()
         .add_plugins((
-            MobilePlugins.set(MobilePlugin::titled("__NAME__").page(&HOME_PAGE)),
+            MobilePlugins.set(MobilePagePlugin::from(MobileConfig {
+                title: "__NAME__".into(),
+                startup_page: Some(&HOME_PAGE),
+                ..Default::default()
+            })),
             HomePlugin,
         ))
         .run();

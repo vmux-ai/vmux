@@ -11,7 +11,7 @@ use vmux_test::TestCorePlugins;
 use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
 use vmux_ui::transport::HostBinding;
 
-use super::{MobileConfig, MobilePlugin, MobileRuntime};
+use super::{MobileConfig, MobilePagePlugin, MobileRuntime};
 
 #[vmux_api::ui_state(Default, Eq)]
 struct SharedCounterState {
@@ -87,7 +87,7 @@ fn mobile_host_shares_desktop_page_and_round_trips_ui_state_and_events() {
     let mut app = App::new();
     app.add_plugins((
         TestCorePlugins,
-        MobilePlugin::new(MobileConfig {
+        MobilePagePlugin::from(MobileConfig {
             title: "Shared Counter".into(),
             startup_page: Some(&SHARED_COUNTER_PAGE),
             stylesheet: Some("body { margin: 0; }".into()),
@@ -133,7 +133,7 @@ fn mobile_host_headless_runner_exits_cleanly() {
     let exit = App::new()
         .add_plugins((
             TestCorePlugins,
-            MobilePlugin::new(MobileConfig {
+            MobilePagePlugin::from(MobileConfig {
                 title: "Headless Mobile".into(),
                 startup_page: Some(&SHARED_COUNTER_PAGE),
                 headless: true,

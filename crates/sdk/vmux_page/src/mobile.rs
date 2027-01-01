@@ -24,98 +24,17 @@ use vmux_ui::hooks::EventListenerError;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TypedListener};
 
 #[derive(Default)]
-pub struct MobilePlugin {
-    config: MobileConfig,
+pub struct MobilePagePlugin {
+    pub config: MobileConfig,
 }
 
-impl MobilePlugin {
-    pub fn new(config: MobileConfig) -> Self {
+impl From<MobileConfig> for MobilePagePlugin {
+    fn from(config: MobileConfig) -> Self {
         Self { config }
     }
-
-    pub fn titled(title: impl Into<String>) -> Self {
-        Self {
-            config: MobileConfig {
-                title: title.into(),
-                ..Default::default()
-            },
-        }
-    }
-
-    pub fn headless(title: impl Into<String>) -> Self {
-        Self {
-            config: MobileConfig {
-                title: title.into(),
-                headless: true,
-                ..Default::default()
-            },
-        }
-    }
-
-    pub fn page(mut self, page: &'static Page) -> Self {
-        self.config.startup_page = Some(page);
-        self
-    }
-
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.config.appearance = appearance;
-        self
-    }
-
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.config.stylesheet = Some(css.into());
-        self
-    }
-
-    fn run_headless(app: App) -> AppExit {
-        let runtime = MobileRuntime::from(app);
-        let () = (&runtime).into();
-        AppExit::Success
-    }
-
-    #[cfg(feature = "mobile-native")]
-    fn run_mobile(app: App) -> AppExit {
-        let runtime = MobileRuntime::from(app);
-        let background = match runtime.0.config.appearance {
-            PageAppearance::Light => (248, 249, 250, 255),
-            PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
-        };
-        let event_runtime = runtime.clone();
-        let config = DioxusMobileConfig::new()
-            .with_background_color(background)
-            .with_custom_event_handler(move |event, _| match event {
-                Event::Resumed => {
-                    *event_runtime.0.lifecycle.borrow_mut() = AppLifecycle::Running;
-                    if let Ok(mut app) = event_runtime.0.app.try_borrow_mut() {
-                        app.world_mut().write_message(AppLifecycle::Running);
-                    }
-                    let () = (&event_runtime).into();
-                }
-                Event::Suspended => {
-                    *event_runtime.0.lifecycle.borrow_mut() = AppLifecycle::Suspended;
-                    if let Ok(mut app) = event_runtime.0.app.try_borrow_mut() {
-                        app.world_mut().write_message(AppLifecycle::Suspended);
-                    }
-                    let () = (&event_runtime).into();
-                }
-                Event::MainEventsCleared => {
-                    let () = (&event_runtime).into();
-                }
-                _ => {}
-            });
-        let mut virtual_dom = VirtualDom::new(MobilePageRoot);
-        virtual_dom.insert_any_root_context(Box::new(runtime.clone()));
-        virtual_dom.insert_any_root_context(Box::new(HostBinding::from(runtime)));
-        launch::launch_virtual_dom(virtual_dom, config)
-    }
-
-    #[cfg(not(feature = "mobile-native"))]
-    fn run_mobile(app: App) -> AppExit {
-        Self::run_headless(app)
-    }
 }
 
-impl Plugin for MobilePlugin {
+impl Plugin for MobilePagePlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<crate::PageCatalog>()
             .init_non_send::<MobileEmitQueue>()
@@ -152,21 +71,59 @@ impl Plugin for MobilePlugin {
         {
             install(app);
         }
-        if self.config.headless {
-            app.set_runner(Self::run_headless);
-        } else {
-            app.set_runner(Self::run_mobile);
+        #[cfg(feature = "mobile-native")]
+        if !self.config.headless {
+            app.set_runner(|app| {
+                let runtime = MobileRuntime::from(app);
+                let background = match runtime.0.config.appearance {
+                    PageAppearance::Light => (248, 249, 250, 255),
+                    PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
+                };
+                let event_runtime = runtime.clone();
+                let config = DioxusMobileConfig::new()
+                    .with_background_color(background)
+                    .with_custom_event_handler(move |event, _| match event {
+                        Event::Resumed => {
+                            *event_runtime.0.lifecycle.borrow_mut() = AppLifecycle::Running;
+                            if let Ok(mut app) = event_runtime.0.app.try_borrow_mut() {
+                                app.world_mut().write_message(AppLifecycle::Running);
+                            }
+                            let () = (&event_runtime).into();
+                        }
+                        Event::Suspended => {
+                            *event_runtime.0.lifecycle.borrow_mut() = AppLifecycle::Suspended;
+                            if let Ok(mut app) = event_runtime.0.app.try_borrow_mut() {
+                                app.world_mut().write_message(AppLifecycle::Suspended);
+                            }
+                            let () = (&event_runtime).into();
+                        }
+                        Event::MainEventsCleared => {
+                            let () = (&event_runtime).into();
+                        }
+                        _ => {}
+                    });
+                let mut virtual_dom = VirtualDom::new(MobilePageRoot);
+                virtual_dom.insert_any_root_context(Box::new(runtime.clone()));
+                virtual_dom.insert_any_root_context(Box::new(HostBinding::from(runtime)));
+                launch::launch_virtual_dom(virtual_dom, config)
+            });
+            return;
         }
+        app.set_runner(|app| {
+            let runtime = MobileRuntime::from(app);
+            let () = (&runtime).into();
+            AppExit::Success
+        });
     }
 
     fn finish(&self, app: &mut App) {
         assert!(
             app.is_plugin_added::<ShutdownPlugin>(),
-            "MobilePlugin requires ShutdownPlugin"
+            "MobilePagePlugin requires ShutdownPlugin"
         );
         assert!(
             app.is_plugin_added::<UiIpcPlugin>(),
-            "MobilePlugin requires UiIpcPlugin"
+            "MobilePagePlugin requires UiIpcPlugin"
         );
     }
 }

@@ -5,8 +5,8 @@ pub use extract::{ExtractUiStatePlugin, ExtractUiStateSet};
 pub use history_swipe::{HistoryDirection, HistorySwipe};
 #[cfg(feature = "host")]
 pub use host::{
-    AttachHostedPage, HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig,
-    PageHostMode, PageHostPlugin, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest,
+    AttachHostedPage, HostedPage, HostedPagePlugin, PageAppearance, PageBounds, PageFocusRequest,
+    PageHostConfig, PageHostMode, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest,
     PageStylesheet,
 };
 #[cfg(feature = "hot-reload")]
@@ -14,7 +14,7 @@ pub use host_hot_reload::{HotReloadPlugin, HotReloadStylesheet, StylesheetReload
 pub use instance::{Instance, InstanceContext, PageScope};
 pub use lifecycle::LifecycleUpdate;
 #[cfg(feature = "mobile")]
-pub use mobile::{MobileConfig, MobilePlugin, MobileRuntime};
+pub use mobile::{MobileConfig, MobilePagePlugin, MobileRuntime};
 pub use overlay_slot::{
     LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayPlugin, LayoutOverlayRenderer,
     LayoutOverlayRenderers, LayoutOverlaySlots, RegisteredLayoutOverlay,

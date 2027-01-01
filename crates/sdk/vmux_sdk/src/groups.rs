@@ -131,7 +131,7 @@ impl PluginGroup for MobilePlugins {
         PluginGroupBuilder::start::<Self>()
             .add_group(MinimalPlugins)
             .add(vmux_ecs::UiIpcPlugin)
-            .add(vmux_page::MobilePlugin::default())
+            .add(vmux_page::MobilePagePlugin::default())
     }
 }
 

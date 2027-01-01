@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use vmux_ecs::FilePath;
-use vmux_page::{Page, PageAppearance, PageHostConfig, PageHostMode, PageHostPlugin};
-use vmux_window::{HostConfig, WindowHostPlugin};
+use vmux_page::{HostedPagePlugin, Page, PageAppearance, PageHostConfig, PageHostMode};
+use vmux_window::{HostConfig, WindowPlugin};
 
 #[derive(Clone)]
 pub struct DesktopConfig {
@@ -175,13 +175,13 @@ impl Plugin for DesktopPlugin {
         } else {
             PageHostMode::Auto
         };
-        let mut page_host = PageHostPlugin::new(mode, PageHostConfig::from(&self.config));
-        if let Some(page) = self.config.startup_page {
-            page_host = page_host.page(page);
-        }
         app.add_plugins((
-            WindowHostPlugin::new(HostConfig::from(&self.config)),
-            page_host,
+            WindowPlugin::from(HostConfig::from(&self.config)),
+            HostedPagePlugin {
+                mode,
+                startup_page: self.config.startup_page,
+                config: PageHostConfig::from(&self.config),
+            },
         ));
     }
 }

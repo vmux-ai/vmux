@@ -260,7 +260,11 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(expected.clone()).add_plugins((
             TestCorePlugins,
-            crate::WindowHostPlugin::headless("Relaunch"),
+            crate::WindowPlugin::from(crate::HostConfig {
+                title: "Relaunch".into(),
+                headless: true,
+                ..Default::default()
+            }),
         ));
         assert_eq!(app.world().resource::<RelaunchEnvConfig>(), &expected);
     }

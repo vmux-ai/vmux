@@ -77,8 +77,8 @@ pub use vmux_lsp::LspPlugin;
 pub use vmux_macro::{command, contract, host_event, ui_event, ui_state, ui_state_patch};
 #[cfg(feature = "page-host")]
 pub use vmux_page::{
-    HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig, PageHostMode,
-    PageHostPlugin, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
+    HostedPage, HostedPagePlugin, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig,
+    PageHostMode, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
 #[cfg(feature = "page")]
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
@@ -106,5 +106,5 @@ pub use vmux_window::menu::{
 pub use vmux_window::{
     Appearance as WindowAppearance, CloseWindowRequest, HideAllWindowsRequest,
     HostConfig as WindowHostConfig, HostWindow, OpenWindowRequest, ReactiveWakePolicy,
-    ShowAllWindowsRequest, WindowHostPlugin,
+    ShowAllWindowsRequest, WindowPlugin,
 };

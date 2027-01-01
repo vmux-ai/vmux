@@ -274,7 +274,7 @@ fn desktop_preset_composes_window_ui_menu_query_store_clipboard_and_watch() {
 
     assert!(app.is_plugin_added::<DesktopPlugin>());
     assert!(app.is_plugin_added::<MenuPlugin>());
-    assert!(app.is_plugin_added::<WindowHostPlugin>());
+    assert!(app.is_plugin_added::<WindowPlugin>());
     assert_eq!(
         app.world_mut()
             .query::<&WindowHostConfig>()
@@ -344,10 +344,14 @@ fn tui_preset_composes_ecs_runner_and_tui_dom() {
 #[test]
 fn mobile_preset_composes_mobile_plugins() {
     let mut app = App::new();
-    app.add_plugins(MobilePlugins.set(MobilePlugin::headless("Mobile Preset")));
+    app.add_plugins(MobilePlugins.set(MobilePagePlugin::from(MobileConfig {
+        title: "Mobile Preset".into(),
+        headless: true,
+        ..Default::default()
+    })));
     app.update();
 
-    assert!(app.is_plugin_added::<MobilePlugin>());
+    assert!(app.is_plugin_added::<MobilePagePlugin>());
 }
 
 #[cfg(feature = "test")]

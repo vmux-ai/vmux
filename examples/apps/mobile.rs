@@ -12,6 +12,9 @@ fn main() {
         config.headless = true;
     }
     App::new()
-        .add_plugins((MobilePlugins.set(MobilePlugin::new(config)), CounterPlugin))
+        .add_plugins((
+            MobilePlugins.set(MobilePagePlugin::from(config)),
+            CounterPlugin,
+        ))
         .run();
 }

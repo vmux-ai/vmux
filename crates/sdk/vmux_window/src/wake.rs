@@ -188,7 +188,14 @@ mod tests {
     #[test]
     fn plugin_syncs_winit_settings_with_window_visibility() {
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, crate::WindowHostPlugin::headless("Wake")));
+        app.add_plugins((
+            TestCorePlugins,
+            crate::WindowPlugin::from(crate::HostConfig {
+                title: "Wake".into(),
+                headless: true,
+                ..Default::default()
+            }),
+        ));
 
         let policy = *app
             .world_mut()
