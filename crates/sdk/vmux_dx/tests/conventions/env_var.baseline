@@ -10,7 +10,6 @@ crates/product/vmux_agent/src/host/acp/environment.rs|1
 crates/product/vmux_browser/src/platform/linux.rs|1
 crates/product/vmux_browser/src/platform/windows.rs|1
 crates/product/vmux_browser/src/tool.rs|1
-crates/product/vmux_container/src/host.rs|1
 crates/product/vmux_editor/src/platform/windows.rs|1
 crates/product/vmux_extension/src/bin/vmux-extension-conformance/browser.rs|1
 crates/product/vmux_extension/src/host.rs|1

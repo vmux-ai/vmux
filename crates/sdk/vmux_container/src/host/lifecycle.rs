@@ -1,0 +1,119 @@
+use std::time::{Duration, Instant};
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::{JobWake, KeyboardOwner, Revision, TaskPoll};
+use vmux_vm::{Settings, Status};
+
+use crate::control::{Busy, Ownership, Start, Target};
+use crate::platform::SUPPORTS_CONTAINER_VM;
+
+use super::{
+    ContainerSet, EngineView, InspectTask, Inspected, NextInspection, Observed, Opened, Session,
+};
+
+pub(super) struct InspectPollDeadline;
+
+pub(super) struct EngineLifecyclePlugin;
+
+impl Plugin for EngineLifecyclePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(DeadlinePlugin::<InspectPollDeadline>::default())
+            .add_systems(
+                Update,
+                (inspect, autostart).chain().in_set(ContainerSet::Inspect),
+            );
+    }
+}
+
+fn inspect(
+    mut engines: Populated<
+        (
+            Entity,
+            &Settings,
+            &mut Observed,
+            &mut NextInspection,
+            &Revision,
+            Option<&mut InspectTask>,
+        ),
+        With<EngineView>,
+    >,
+    clock: Option<Res<Clock>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| clock.now());
+    let poll = TaskPoll(wake.as_deref());
+    for (entity, settings, mut observed, mut next, revision, task) in &mut engines {
+        if let Some(mut task) = task {
+            let Some(status) = poll.poll(&mut task.task) else {
+                continue;
+            };
+            if *settings == task.settings && *revision == task.revision {
+                observed.0 = status;
+                commands.entity(entity).insert(Inspected);
+            }
+            commands.entity(entity).remove::<InspectTask>();
+            let due = now + Duration::from_secs(1);
+            next.0 = due;
+            if clock.is_some() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<InspectPollDeadline>::at(due));
+            }
+            continue;
+        }
+        if now < next.0 {
+            continue;
+        }
+        let settings = settings.clone();
+        let requested = settings.clone();
+        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
+        commands.entity(entity).insert(InspectTask {
+            settings: requested,
+            revision: *revision,
+            task: IoTaskPool::get().spawn(async move {
+                let status = Status::from(&settings);
+                if let Some(wake) = wake {
+                    wake.wake();
+                }
+                status
+            }),
+        });
+    }
+}
+
+fn autostart(
+    pages: Query<Entity, (With<Session>, With<KeyboardOwner>)>,
+    engines: Query<
+        (Entity, &Settings, &Observed, Option<&Busy>),
+        (With<EngineView>, With<Inspected>, Without<Opened>),
+    >,
+    mut commands: Commands,
+) {
+    if !SUPPORTS_CONTAINER_VM {
+        return;
+    }
+    let Some(page) = pages.iter().next() else {
+        return;
+    };
+    for (entity, settings, observed, busy) in &engines {
+        commands.entity(entity).insert(Opened);
+        if observed.0.running || observed.0.docker_ready || busy.is_some() {
+            continue;
+        }
+        commands.trigger(Start {
+            entity,
+            target: Target {
+                reply: entity,
+                settings: settings.clone(),
+                requester: page,
+            },
+            ownership: Ownership::Application,
+        });
+    }
+}

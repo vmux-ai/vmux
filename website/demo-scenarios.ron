@@ -318,7 +318,7 @@
             use_repo_cwd: true,
             boot_vm: true,
             watch_paths: [
-                "crates/product/vmux_container/src/ui",
+                "crates/sdk/vmux_container/src/ui",
                 "crates/product/vmux_terminal/src/ui",
                 "crates/product/vmux_browser/src",
             ],

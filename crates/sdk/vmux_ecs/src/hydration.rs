@@ -124,8 +124,18 @@ impl<F: Send + Sync + 'static> fmt::Debug for PageHydrationCompleted<F> {
 #[crate::phantom_default]
 pub struct FeatureHydrationPlugin<F: Send + Sync + 'static>(pub PhantomData<fn() -> F>);
 
+#[derive(Resource)]
+struct FeatureHydrationInstalled<F: Send + Sync + 'static>(PhantomData<fn() -> F>);
+
 impl<F: Send + Sync + 'static> Plugin for FeatureHydrationPlugin<F> {
     fn build(&self, app: &mut App) {
+        if app
+            .world()
+            .contains_resource::<FeatureHydrationInstalled<F>>()
+        {
+            return;
+        }
+        app.insert_resource(FeatureHydrationInstalled::<F>(PhantomData));
         let world = app.world_mut();
         if world
             .query::<&PageHydration<F>>()
@@ -152,6 +162,10 @@ impl<F: Send + Sync + 'static> Plugin for FeatureHydrationPlugin<F> {
             )
             .add_systems(Update, accept_request::<F>.in_set(PageHydrationSet::Detect))
             .add_systems(Update, finish::<F>.in_set(PageHydrationSet::Complete));
+    }
+
+    fn is_unique(&self) -> bool {
+        false
     }
 }
 

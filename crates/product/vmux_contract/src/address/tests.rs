@@ -234,6 +234,40 @@ fn scoped_navigation_keeps_the_feature_trail_until_its_next_projection() {
 }
 
 #[test]
+fn registered_address_scope_plugin_retains_published_trail_across_scoped_routes() {
+    let mut trail = Trail::new();
+    trail
+        .app
+        .add_plugins(crate::address_scope::AddressScopePlugin {
+            scope: "vmux://vm/",
+        });
+    trail.declare("vmux://projects/", "Projects", true);
+    trail.declare("vmux://vm/docker/containers", "Containers", true);
+    let account = "vmux://vm/docker/containers/groups/cloud/containers/account/info";
+    let postgres = "vmux://vm/docker/containers/groups/cloud/containers/postgres/info";
+    trail
+        .app
+        .world_mut()
+        .entity_mut(trail.page)
+        .insert(PageMetadata {
+            url: account.into(),
+            ..Default::default()
+        });
+    trail.publish(account, "account");
+    let revision = trail.address().revision;
+    trail
+        .app
+        .world_mut()
+        .get_mut::<PageMetadata>(trail.page)
+        .unwrap()
+        .url = postgres.into();
+    trail.app.update();
+    assert_eq!(trail.address().current.label, "account");
+    assert_eq!(trail.address().url, postgres);
+    assert!(trail.address().revision > revision);
+}
+
+#[test]
 fn fragment_updates_retain_the_page_header_and_update_its_source_identity() {
     let mut trail = Trail::new();
     trail.declare("vmux://projects/", "Projects", true);

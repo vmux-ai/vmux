@@ -52,6 +52,8 @@ pub use workspace_store::{
 pub mod account;
 #[cfg(feature = "host")]
 pub mod address;
+#[cfg(feature = "host")]
+pub mod address_scope;
 #[cfg(feature = "headless-host")]
 pub mod agent;
 pub mod appearance;

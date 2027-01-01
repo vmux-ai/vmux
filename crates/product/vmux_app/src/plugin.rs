@@ -29,7 +29,7 @@ use vmux_window::menu::{MenuPlugin, NativeMenuPlugin};
 #[cfg(test)]
 mod tests;
 
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", feature = "cli"))]
 #[vmux_manifest::manifest("vmux.ron")]
 pub struct Feature;
 
@@ -83,7 +83,8 @@ impl PluginGroup for DesktopAppPlugins {
             .add(crate::inspector_page::InspectorPagePlugin)
             .add(vmux_agent::AcpPlugin)
             .add(vmux_history::HistoryPlugin)
-            .add(vmux_container::ContainerPlugin)
+            .add(vmux_container::ContainerPlugin::default())
+            .add(crate::container_page::ContainerPagePlugin)
             .add(vmux_simulator::SimulatorPlugin)
             .add(vmux_shortcut::ShortcutPlugin::default())
             .add(crate::shortcut_page::ShortcutPagePlugin)
