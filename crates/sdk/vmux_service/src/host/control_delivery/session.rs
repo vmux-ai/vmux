@@ -206,10 +206,10 @@ fn connected(
                 commands
                     .entity(parent.parent())
                     .remove::<Pending>()
-                    .insert(Deadline::<ControlRetryWake>::after(
-                        &clock,
+                    .insert(Deadline::<ControlRetryWake>::from((
+                        &*clock,
                         Duration::from_secs(3),
-                    ));
+                    )));
                 continue;
             }
         };
@@ -298,10 +298,10 @@ fn ready(
             commands
                 .entity(parent.parent())
                 .remove::<(Pending, Connected, HelloPending)>()
-                .insert(Deadline::<ControlRetryWake>::after(
-                    &clock,
+                .insert(Deadline::<ControlRetryWake>::from((
+                    &*clock,
                     Duration::from_secs(5),
-                ));
+                )));
             continue;
         };
         commands

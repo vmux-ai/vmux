@@ -376,10 +376,10 @@ fn collect<Q, V, E>(
                             retry_at_ms: now.saturating_add(delay),
                             attempt: in_flight.attempt.saturating_add(1),
                         },
-                        Deadline::<QueryRetryTimer>::after(
-                            &clock,
+                        Deadline::<QueryRetryTimer>::from((
+                            &*clock,
                             Duration::from_millis(delay as u64),
-                        ),
+                        )),
                     ));
                     *phase = if snapshot.data.is_some() {
                         Phase::Refreshing
@@ -441,7 +441,7 @@ fn evict<Q, K>(
                     GcDeadline {
                         expires_at_ms: now.saturating_add(gc_ms),
                     },
-                    Deadline::<QueryGcTimer>::after(&clock, Duration::from_millis(gc_ms as u64)),
+                    Deadline::<QueryGcTimer>::from((&*clock, Duration::from_millis(gc_ms as u64))),
                 ));
             }
             Some(_) => {}

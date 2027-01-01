@@ -36,56 +36,6 @@ impl Default for DesktopConfig {
     }
 }
 
-impl DesktopConfig {
-    pub fn new(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            ..Default::default()
-        }
-    }
-
-    pub fn size(mut self, width: u32, height: u32) -> Self {
-        self.width = width;
-        self.height = height;
-        self
-    }
-
-    pub fn transparent(mut self, transparent: bool) -> Self {
-        self.transparent = transparent;
-        self
-    }
-
-    pub fn exit_on_last_window_close(mut self, exit: bool) -> Self {
-        self.exit_on_last_window_close = exit;
-        self
-    }
-
-    pub fn page(mut self, page: &'static Page) -> Self {
-        self.startup_page = Some(page);
-        self
-    }
-
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.appearance = appearance;
-        self
-    }
-
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.stylesheet = Some(css.into());
-        self
-    }
-
-    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
-        self.asset_directory = Some(directory.into());
-        self
-    }
-
-    pub fn headless(mut self) -> Self {
-        self.headless = true;
-        self
-    }
-}
-
 impl From<&DesktopConfig> for HostConfig {
     fn from(config: &DesktopConfig) -> Self {
         Self {
@@ -122,48 +72,56 @@ impl DesktopPlugin {
 
     pub fn titled(title: impl Into<String>) -> Self {
         Self {
-            config: DesktopConfig::new(title),
+            config: DesktopConfig {
+                title: title.into(),
+                ..Default::default()
+            },
         }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
-            config: DesktopConfig::new(title).headless(),
+            config: DesktopConfig {
+                title: title.into(),
+                headless: true,
+                ..Default::default()
+            },
         }
     }
 
     pub fn size(mut self, width: u32, height: u32) -> Self {
-        self.config = self.config.size(width, height);
+        self.config.width = width;
+        self.config.height = height;
         self
     }
 
     pub fn transparent(mut self, transparent: bool) -> Self {
-        self.config = self.config.transparent(transparent);
+        self.config.transparent = transparent;
         self
     }
 
     pub fn exit_on_last_window_close(mut self, exit: bool) -> Self {
-        self.config = self.config.exit_on_last_window_close(exit);
+        self.config.exit_on_last_window_close = exit;
         self
     }
 
     pub fn page(mut self, page: &'static Page) -> Self {
-        self.config = self.config.page(page);
+        self.config.startup_page = Some(page);
         self
     }
 
     pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.config = self.config.appearance(appearance);
+        self.config.appearance = appearance;
         self
     }
 
     pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.config = self.config.stylesheet(css);
+        self.config.stylesheet = Some(css.into());
         self
     }
 
     pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
-        self.config = self.config.asset_directory(directory);
+        self.config.asset_directory = Some(directory.into());
         self
     }
 }

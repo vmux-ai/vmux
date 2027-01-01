@@ -15,6 +15,7 @@ use crate::debug::jobs::CaptureOutput;
 use crate::debug::jobs::InspectPath;
 use crate::debug::jobs::PathMetadata;
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -60,7 +61,7 @@ fn signature_done(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -106,7 +107,7 @@ fn signature_rpaths(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -181,7 +182,7 @@ fn signature_libraries(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -277,7 +278,7 @@ fn signature_bindings(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands

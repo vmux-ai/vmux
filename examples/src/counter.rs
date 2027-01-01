@@ -1,9 +1,14 @@
 use dioxus::prelude::{component, *};
 use vmux_sdk::prelude::*;
 
-pub static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
-    .titled("Counter")
-    .with_contract::<CounterUiState, CounterDelta>();
+pub static COUNTER_PAGE: Page = Page {
+    url: "app://counter/",
+    component: CounterPageView,
+    title: "Counter",
+    permissions: vmux_page::ContractBinding::<CounterUiState, CounterDelta>::PERMISSIONS,
+    contract: vmux_page::ContractBinding::<CounterUiState, CounterDelta>::INSTALL,
+    ..Page::DEFAULT
+};
 
 pub struct CounterPlugin;
 

@@ -10,7 +10,9 @@ use vmux_command::{
     ResolvedLocale,
 };
 use vmux_contract::team::User;
-use vmux_i18n::Locale;
+#[cfg(test)]
+use vmux_i18n::OverridesLoaded;
+use vmux_i18n::{Locale, LocalizedText};
 use vmux_window::menu::MenuSet;
 use vmux_window::tray::{
     TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, WindowTrayPlugin,
@@ -73,7 +75,7 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     let non_release = env!("VMUX_BUILD_PROFILE") != "release";
     let profile_id = vmux_profile::Profile::current().id().to_owned();
     let build_label = if profile_id == "personal" {
@@ -111,7 +113,7 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
     }
     let toggle = TrayItem {
         id: ITEM_TOGGLE.into(),
-        label: locale.translate("tray-close-window"),
+        label: String::from(LocalizedText(&locale, "tray-close-window")),
         enabled: true,
         separator_before: non_release,
         order: 1,
@@ -132,7 +134,7 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
         Name::new("Tray item quit"),
         TrayItem {
             id: ITEM_QUIT.into(),
-            label: locale.translate("tray-quit"),
+            label: String::from(LocalizedText(&locale, "tray-quit")),
             enabled: true,
             separator_before: true,
             order: 5,
@@ -209,13 +211,13 @@ fn sync_menu_state(
     };
     updates.write(TrayItemUpdate {
         id: ITEM_TOGGLE.into(),
-        label: Some(locale.0.translate(toggle_key)),
+        label: Some(String::from(LocalizedText(&locale.0, toggle_key))),
         enabled: None,
     });
     for (item, message_id) in &localized_items {
         updates.write(TrayItemUpdate {
             id: item.id.clone(),
-            label: Some(locale.0.translate(message_id.0)),
+            label: Some(String::from(LocalizedText(&locale.0, message_id.0))),
             enabled: None,
         });
     }
@@ -267,7 +269,7 @@ mod tests {
         )
         .unwrap();
         let locale = Locale::from("en-NZ");
-        locale.load_overrides(dir.path());
+        let _ = OverridesLoaded::from((&locale, dir.path()));
 
         let mut app = App::new();
         app.add_message::<TrayItemUpdate>()

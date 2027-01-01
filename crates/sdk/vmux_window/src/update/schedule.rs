@@ -145,10 +145,10 @@ fn check(
         if policy.auto_check && !has_deadline {
             commands
                 .entity(entity)
-                .insert(Deadline::<UpdatePollDeadline>::after(
-                    &clock,
+                .insert(Deadline::<UpdatePollDeadline>::from((
+                    &*clock,
                     checker.next_poll_delay,
-                ));
+                )));
         }
         return;
     }

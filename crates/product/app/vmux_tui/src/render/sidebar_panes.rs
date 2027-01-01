@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Entity;
 use vmux_shell::state::LayoutUiState;
 
-use crate::theme::Theme;
+use crate::theme::{AnsiBold, AnsiMuted, AnsiPrimary, ShortTitle, SurfaceRow, Theme};
 
 use super::{HitMap, SanitizedTerminalText};
 
@@ -45,9 +45,9 @@ impl From<SidebarPanesSection<'_>> for () {
                 format!(" Pane {}", index + 1)
             };
             if pane.is_active {
-                rows.push(theme.bold(&header));
+                rows.push(String::from(AnsiBold(theme, &header)));
             } else {
-                rows.push(theme.muted(&header));
+                rows.push(String::from(AnsiMuted(theme, &header)));
             }
             for stack in &pane.stacks {
                 let row_y = base_y + rows.len() as u16;
@@ -60,12 +60,16 @@ impl From<SidebarPanesSection<'_>> for () {
                 }
                 let active = pane.is_active && stack.is_active;
                 let clean_title = String::from(SanitizedTerminalText(&stack.title));
-                let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(4));
+                let fitted_title = String::from(ShortTitle(&clean_title, inner.saturating_sub(4)));
                 if active {
-                    let label = format!("{} {}", theme.primary("▍"), theme.bold(&fitted_title));
-                    rows.push(theme.surface_row(&label, inner));
+                    let label = format!(
+                        "{} {}",
+                        String::from(AnsiPrimary(theme, "▍")),
+                        String::from(AnsiBold(theme, &fitted_title))
+                    );
+                    rows.push(String::from(SurfaceRow(theme, &label, inner)));
                 } else {
-                    let label = format!("  {}", theme.muted(&fitted_title));
+                    let label = format!("  {}", String::from(AnsiMuted(theme, &fitted_title)));
                     rows.push(label);
                 }
             }

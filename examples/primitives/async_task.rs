@@ -11,12 +11,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // that automatically discards stale results.
 fn main() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
-    let mut config = DesktopConfig::new("ECS Primitive: TaskPlugin")
-        .size(720, 520)
-        .page(&TASK_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: TaskPlugin").into(),
+        width: 720,
+        height: 520,
+        startup_page: Some(&TASK_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -27,14 +31,18 @@ fn main() {
         .run();
 }
 
-static TASK_PAGE: Page = Page::pane("app://primitive-async-task/", AsyncTaskView)
-    .titled("Async Task")
-    .with_permissions(&[
+static TASK_PAGE: Page = Page {
+    url: "app://primitive-async-task/",
+    component: AsyncTaskView,
+    title: "Async Task",
+    permissions: &[
         AsyncTaskUiState::PERMISSION,
         SpawnTaskEvent::PERMISSION,
         CancelTaskEvent::PERMISSION,
         ClearFinishedEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct AsyncTaskExamplePlugin;
 

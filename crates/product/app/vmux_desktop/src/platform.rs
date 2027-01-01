@@ -76,7 +76,7 @@ impl From<ProcessDesktopEnv> for DesktopEnvConfig {
             match key.as_str() {
                 "VMUX_BACKGROUND" => {
                     config.background =
-                        crate::window::DesktopWindow::background_enabled_for(Some(&value));
+                        crate::window::BackgroundLaunch::from(Some(value.as_str())).0;
                 }
                 "VMUX_APP_ID" => config.app_id = Some(value),
                 "CEF_PATH" => config.cef_path = Some(value),

@@ -5,8 +5,9 @@ use bevy_math::prelude::*;
 use bevy_window::WindowResized;
 use bevy_window::prelude::*;
 use vmux_cef::prelude::{
-    Browsers, HostWindow, WebviewWindowed, hide_child_window, host_in_child_window,
-    set_windowed_corner_radius,
+    Browsers, HostWindow, WebviewWindowed, execute_js, has_browser, hide_child_window,
+    host_in_child_window, nudge_windowed_repaint, resize_browser, set_windowed_corner_radius,
+    set_windowed_focus, set_windowed_hidden,
 };
 use vmux_contract::browser::{PopupBounds, PopupHideRequest, PopupScriptRequest, PopupWebview};
 use vmux_flex::prelude::LayoutSystems;
@@ -46,7 +47,7 @@ fn script(
 ) {
     let entity = request.event_target();
     if popups.contains(entity) {
-        browsers.execute_js(&entity, &request.event().script);
+        execute_js(&browsers, &entity, &request.event().script);
     }
 }
 
@@ -75,11 +76,16 @@ fn present(
         let Ok(window) = windows.get(host.0) else {
             continue;
         };
-        if !browsers.has_browser(entity) {
+        if !has_browser(&browsers, entity) {
             continue;
         }
         let scale = window.resolution.scale_factor();
-        browsers.resize(&entity, Vec2::new(bounds.width, bounds.height), scale);
+        resize_browser(
+            &browsers,
+            &entity,
+            Vec2::new(bounds.width, bounds.height),
+            scale,
+        );
         set_windowed_corner_radius(&browsers, &entity, 14.0 * scale, scale, true);
         if !host_in_child_window(
             &browsers,
@@ -91,12 +97,12 @@ fn present(
         ) {
             continue;
         }
-        browsers.set_windowed_hidden(&entity, false);
+        set_windowed_hidden(&browsers, &entity, false);
         if presented {
             continue;
         }
-        browsers.set_windowed_focus(&entity, true);
-        browsers.nudge_windowed_repaint(&entity);
+        set_windowed_focus(&browsers, &entity, true);
+        nudge_windowed_repaint(&browsers, &entity);
         commands.entity(entity).insert(PopupPresented);
     }
 }

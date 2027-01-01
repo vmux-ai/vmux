@@ -7,10 +7,12 @@ use super::super::release::WorkspaceRelease;
 use super::super::{Native, NativeCopy, NativeEnvPresent, NativePlist, NativeRun, NativeText};
 use super::IosTarget;
 use crate::Result;
+use crate::environment::{CommandSpec, EnvVar};
 use crate::execution::Execution;
 use crate::fs_jobs::ReadDir;
 use crate::product::ProductMetadata;
 use crate::temporary::Temporary;
+use std::process::Command;
 
 pub(crate) struct IosResources;
 
@@ -43,11 +45,11 @@ impl TryFrom<&Native> for IosResources {
                 .join("AppIcon.appiconset/AppIcon-1024.png")
                 .as_path(),
         ))?;
-        let mut actool = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .command("xcrun", &native.checkout.root);
+        let mut actool = Command::from(CommandSpec(
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "xcrun",
+            &native.checkout.root,
+        ));
         actool
             .arg("actool")
             .arg(&catalog)
@@ -67,11 +69,11 @@ impl TryFrom<&Native> for IosResources {
             .arg(stage.path.join("partial.plist"))
             .args(["--output-format", "human-readable-text"]);
         <()>::try_from(Execution::from(actool))?;
-        let mut ibtool = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .command("xcrun", &native.checkout.root);
+        let mut ibtool = Command::from(CommandSpec(
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "xcrun",
+            &native.checkout.root,
+        ));
         ibtool
             .arg("ibtool")
             .arg(&product["VMUX_HOST_MOBILE_LAUNCH"])
@@ -138,15 +140,15 @@ impl TryFrom<(&Native, &Path, &ProductMetadata)> for IosInfoPlist {
             ("CFBundleShortVersionString", version),
             (
                 "CFBundleVersion",
-                native
-                    .environment
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .get("VMUX_IOS_BUILD_NUMBER")
-                    .map(OsStr::to_os_string)
-                    .unwrap_or_else(|| OsString::from("1"))
-                    .to_string_lossy()
-                    .into_owned(),
+                EnvVar::from((
+                    &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                    "VMUX_IOS_BUILD_NUMBER",
+                ))
+                .0
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| OsString::from("1"))
+                .to_string_lossy()
+                .into_owned(),
             ),
         ] {
             values.insert(key.into(), value.into());
@@ -283,13 +285,13 @@ impl TryFrom<IosVerifier> for () {
             }
         }
         let plist = app.join("Info.plist");
-        let buddy = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get("PLIST_BUDDY")
-            .map(OsStr::to_os_string)
-            .unwrap_or_else(|| OsString::from("/usr/libexec/PlistBuddy"));
+        let buddy = EnvVar::from((
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "PLIST_BUDDY",
+        ))
+        .0
+        .map(OsStr::to_os_string)
+        .unwrap_or_else(|| OsString::from("/usr/libexec/PlistBuddy"));
         for (key, expected) in [
             ("CFBundleIdentifier", &product["VMUX_HOST_MOBILE_ID"]),
             ("CFBundleName", &product["VMUX_HOST_NAME"]),

@@ -15,6 +15,7 @@ use crate::debug::jobs::{
     ReadDirectory, RemoveDirectory, RenamePath, WriteFile,
 };
 use crate::debug::{Complete, Facts, Failed, Io, IoRequest};
+use crate::environment::EnvVar;
 use crate::execution::Failure;
 
 pub(super) struct SeedPlugin;
@@ -166,9 +167,8 @@ fn versions(
                     CaptureOutput::from((
                         &row.settings.0,
                         &row.checkout.root,
-                        row.settings
+                        EnvVar::from((&row.settings.0, "CARGO_BIN"))
                             .0
-                            .get("CARGO_BIN")
                             .unwrap_or(OsStr::new("cargo"))
                             .to_owned(),
                         vec!["-V".into()],
@@ -184,9 +184,8 @@ fn versions(
             CaptureOutput::from((
                 &row.settings.0,
                 &row.checkout.root,
-                row.settings
+                EnvVar::from((&row.settings.0, "RUSTC"))
                     .0
-                    .get("RUSTC")
                     .unwrap_or(OsStr::new("rustc"))
                     .to_owned(),
                 vec!["-vV".into()],
@@ -217,7 +216,7 @@ fn hashes(
             continue;
         };
         let mut bytes = format!("cargo={}\nrustc={}\n", cargo.trim_end(), rustc.trim_end());
-        if row.settings.0.get("VMUX_DX_PLATFORM") == Some(OsStr::new("web")) {
+        if EnvVar::from((&row.settings.0, "VMUX_DX_PLATFORM")).0 == Some(OsStr::new("web")) {
             bytes.push_str("vmux-dx-platform=web\n");
         }
         for (label, name) in [
@@ -231,9 +230,8 @@ fn hashes(
         ] {
             bytes.push_str(&format!(
                 "{label}={}\n",
-                row.settings
+                EnvVar::from((&row.settings.0, name))
                     .0
-                    .get(name)
                     .unwrap_or(OsStr::new(""))
                     .to_string_lossy()
             ));
@@ -453,8 +451,15 @@ fn restore(
 ) {
     for (entity, original, mut settings) in &mut requests {
         match &original.0 {
-            Some(value) => settings.0.set("CARGO_INCREMENTAL", value.clone()),
-            None => settings.0.remove("CARGO_INCREMENTAL"),
+            Some(value) => {
+                settings
+                    .0
+                    .values
+                    .insert("CARGO_INCREMENTAL".into(), value.clone());
+            }
+            None => {
+                settings.0.values.remove(OsStr::new("CARGO_INCREMENTAL"));
+            }
         }
         commands.entity(entity).remove::<Original>();
     }

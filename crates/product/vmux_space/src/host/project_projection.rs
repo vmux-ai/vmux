@@ -6,7 +6,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use ron::ser;
 use vmux_api::layout::{TabBoundary, TabBoundaryState, WorkspaceBranch};
 use vmux_api::space::ProjectRowKind;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::layout::projection::ProjectProjection;
 use vmux_contract::layout::space::{FocusedSpace, Space};
 use vmux_contract::layout::stack::FocusedStack;
@@ -144,7 +144,7 @@ fn select_target(
     let available = surface_ready
         || browsers
             .as_ref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity));
+            .is_some_and(|browsers| can_emit_to(browsers, &entity));
     if !available {
         return;
     }

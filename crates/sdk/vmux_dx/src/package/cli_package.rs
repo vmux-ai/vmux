@@ -468,7 +468,7 @@ mod tests {
         )
         .unwrap();
         fs::set_permissions(&worker, fs::Permissions::from_mode(0o755)).unwrap();
-        let environment = crate::environment::Environment::current();
+        let environment = crate::environment::Environment::default();
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
@@ -579,7 +579,7 @@ mod tests {
             crate::DxPlugin,
             crate::package::PackageWorkflowPlugin,
         ));
-        let environment = crate::environment::Environment::current();
+        let environment = crate::environment::Environment::default();
         let operation = app
             .world_mut()
             .spawn((

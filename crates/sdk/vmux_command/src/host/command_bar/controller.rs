@@ -175,10 +175,10 @@ fn schedule_reveal_tick(
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<CommandBarRevealTick>::after(
+                    .insert(Deadline::<CommandBarRevealTick>::from((
                         clock,
                         Duration::from_millis(16),
-                    ));
+                    )));
             }
         } else if has_deadline {
             commands

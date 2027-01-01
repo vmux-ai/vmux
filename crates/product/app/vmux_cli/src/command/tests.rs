@@ -238,23 +238,27 @@ fn missing_mandatory_flags_prompt_interactively_and_fail_without_prompter() {
     };
     let parser = CliParser::from(&catalog);
 
-    let non_tty = parser.parse_with_prompter(
-        vec!["vmux".into(), "release".into()],
+    let release_args = [OsString::from("vmux"), OsString::from("release")];
+    let non_tty = ParsedCli::try_from((
+        &parser,
+        release_args.as_slice(),
         None::<fn(&CliArgumentManifest) -> Result<String, String>>,
-    );
+    ));
     assert!(matches!(non_tty, Err(CliParseError::Clap(_))));
 
     let mut prompted_ids = Vec::new();
-    let release_inv = parser
-        .parse_with_prompter(
-            vec!["vmux".into(), "release".into()],
+    let release_inv = CliInvocation::from(
+        ParsedCli::try_from((
+            &parser,
+            [OsString::from("vmux"), OsString::from("release")].as_slice(),
             Some(|arg: &CliArgumentManifest| {
                 prompted_ids.push((arg.id.clone(), arg.values.clone()));
                 Ok("macos".to_string())
             }),
-        )
+        ))
         .ok()
-        .expect("interactive selector populates missing --platform");
+        .expect("interactive selector populates missing --platform"),
+    );
     assert_eq!(release_inv.command, "dx.release");
     assert_eq!(
         CliArgValue::from((&release_inv, "platform")).0,
@@ -264,17 +268,19 @@ fn missing_mandatory_flags_prompt_interactively_and_fail_without_prompter() {
     assert_eq!(prompted_ids[0].0, "platform");
     assert!(prompted_ids[0].1.contains(&"ios".to_string()));
 
-    let new_inv = parser
-        .parse_with_prompter(
-            vec!["vmux".into(), "new".into()],
+    let new_inv = CliInvocation::from(
+        ParsedCli::try_from((
+            &parser,
+            [OsString::from("vmux"), OsString::from("new")].as_slice(),
             Some(|arg: &CliArgumentManifest| {
                 assert_eq!(arg.id, "name");
                 assert!(arg.values.is_empty());
                 Ok("hello_vmux".to_string())
             }),
-        )
+        ))
         .ok()
-        .expect("interactive text prompt populates missing NAME");
+        .expect("interactive text prompt populates missing NAME"),
+    );
     assert_eq!(new_inv.command, "dx.new");
     assert_eq!(CliArgValue::from((&new_inv, "name")).0, Some("hello_vmux"));
 }
@@ -289,39 +295,45 @@ fn terminal_send_parses_trailing_options_and_double_dash_literals() {
     };
     let parser = CliParser::from(&catalog);
 
-    let inv = parser
-        .parse_with_prompter(
-            vec![
-                "vmux".into(),
-                "terminal".into(),
-                "send".into(),
-                "echo".into(),
-                "--terminal".into(),
-                "term-1".into(),
-                "--enter".into(),
-            ],
+    let inv = CliInvocation::from(
+        ParsedCli::try_from((
+            &parser,
+            [
+                OsString::from("vmux"),
+                OsString::from("terminal"),
+                OsString::from("send"),
+                OsString::from("echo"),
+                OsString::from("--terminal"),
+                OsString::from("term-1"),
+                OsString::from("--enter"),
+            ]
+            .as_slice(),
             None::<fn(&CliArgumentManifest) -> Result<String, String>>,
-        )
+        ))
         .ok()
-        .expect("terminal send parses");
+        .expect("terminal send parses"),
+    );
     assert_eq!(CliArgValues::from((&inv, "text")).0, vec!["echo"]);
     assert_eq!(CliArgValue::from((&inv, "terminal")).0, Some("term-1"));
     assert!(CliFlag::from((&inv, "enter")).0);
 
-    let dash_inv = parser
-        .parse_with_prompter(
-            vec![
-                "vmux".into(),
-                "terminal".into(),
-                "send".into(),
-                "--".into(),
-                "-l".into(),
-                "C-c".into(),
-            ],
+    let dash_inv = CliInvocation::from(
+        ParsedCli::try_from((
+            &parser,
+            [
+                OsString::from("vmux"),
+                OsString::from("terminal"),
+                OsString::from("send"),
+                OsString::from("--"),
+                OsString::from("-l"),
+                OsString::from("C-c"),
+            ]
+            .as_slice(),
             None::<fn(&CliArgumentManifest) -> Result<String, String>>,
-        )
+        ))
         .ok()
-        .expect("terminal send parses");
+        .expect("terminal send parses"),
+    );
     assert_eq!(CliArgValues::from((&dash_inv, "text")).0, vec!["-l", "C-c"]);
     assert!(!CliFlag::from((&dash_inv, "literal")).0);
 }

@@ -126,10 +126,10 @@ fn arm_presentation(
     for (entity, until) in &operations {
         commands
             .entity(entity)
-            .insert(Deadline::<PresentationExpiry>::after(
-                &clock,
+            .insert(Deadline::<PresentationExpiry>::from((
+                &*clock,
                 until.0.saturating_duration_since(now),
-            ));
+            )));
     }
 }
 

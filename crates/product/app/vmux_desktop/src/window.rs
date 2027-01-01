@@ -27,32 +27,29 @@ const MIN_FITTED_HEIGHT_PX: f32 = 480.0;
 #[derive(Clone, Copy)]
 pub(crate) struct DesktopWindow(pub(crate) bool);
 
-impl From<DesktopWindow> for Window {
-    fn from(spec: DesktopWindow) -> Self {
-        DesktopWindow::config(spec.0)
+#[derive(Clone, Copy)]
+pub(crate) struct BackgroundLaunch(pub(crate) bool);
+
+impl From<Option<&str>> for BackgroundLaunch {
+    fn from(value: Option<&str>) -> Self {
+        Self(matches!(value, Some("1") | Some("true") | Some("yes")))
     }
 }
 
-impl DesktopWindow {
-    pub(crate) fn primary_plugin() -> BevyWindowPlugin {
+impl From<DesktopWindow> for BevyWindowPlugin {
+    fn from(spec: DesktopWindow) -> Self {
         BevyWindowPlugin {
-            primary_window: Some(Self::config(false)),
+            primary_window: Some(Window::from(spec)),
             close_when_requested: false,
             exit_condition: ExitCondition::DontExit,
             ..Default::default()
         }
     }
+}
 
-    pub(crate) fn background_enabled_for(value: Option<&str>) -> bool {
-        matches!(value, Some("1") | Some("true") | Some("yes"))
-    }
-
-    pub(crate) fn background_enabled() -> bool {
-        DesktopEnvConfig::from(()).background
-    }
-
-    pub(crate) fn config(secondary: bool) -> Window {
-        let focused = !Self::background_enabled();
+impl From<DesktopWindow> for Window {
+    fn from(spec: DesktopWindow) -> Self {
+        let focused = !DesktopEnvConfig::from(()).background;
         Window {
             title: env!("VMUX_BUILD_TITLE").to_string(),
             name: Option::from(WindowAppId),
@@ -69,7 +66,7 @@ impl DesktopWindow {
             ime_enabled: true,
             focused,
             visible: !STARTS_HIDDEN_FOR_NATIVE_GLASS,
-            position: if secondary {
+            position: if spec.0 {
                 WindowPosition::Automatic
             } else {
                 WindowPosition::Centered(MonitorSelection::Primary)
@@ -155,23 +152,31 @@ impl From<(&Monitor, bool)> for MonitorBounds {
     }
 }
 
-impl MonitorBounds {
-    fn off_all(monitors: &[Self], window: IRect) -> bool {
+#[derive(Clone, Copy)]
+struct MonitorOutside<'a>(&'a [MonitorBounds], IRect);
+
+impl From<MonitorOutside<'_>> for bool {
+    fn from(MonitorOutside(monitors, window): MonitorOutside<'_>) -> Self {
         monitors
             .iter()
             .all(|monitor| monitor.rect.intersect(window).is_empty())
     }
+}
 
-    fn fit_for_rect(
-        monitors: &[Self],
-        window_rect: Option<IRect>,
-        size: Vec2,
-        clamp_default_usable: bool,
-    ) -> Option<Vec2> {
+#[derive(Clone, Copy)]
+struct MonitorFit<'a> {
+    monitors: &'a [MonitorBounds],
+    window_rect: Option<IRect>,
+    size: Vec2,
+    clamp_default_usable: bool,
+}
+
+impl From<MonitorFit<'_>> for Option<Vec2> {
+    fn from(input: MonitorFit<'_>) -> Self {
         let mut selected = None;
         let mut fallback = None;
-        for monitor in monitors {
-            if let Some(rect) = window_rect
+        for monitor in input.monitors {
+            if let Some(rect) = input.window_rect
                 && !monitor.rect.intersect(rect).is_empty()
             {
                 selected = Some(monitor);
@@ -194,13 +199,14 @@ impl MonitorBounds {
         let usable_height =
             (full.y - MONITOR_INSET_HEIGHT_PX).max(full.y.min(MIN_FITTED_HEIGHT_PX));
         let usable = Vec2::new(full.x, usable_height);
-        let is_default = (size.x - DEFAULT_WINDOW_WIDTH as f32).abs() < 1.0
-            && (size.y - DEFAULT_WINDOW_HEIGHT as f32).abs() < 1.0;
-        let overflows_full = size.x > full.x || size.y > full.y;
-        let overflows_default =
-            clamp_default_usable && is_default && (size.x > usable.x || size.y > usable.y);
+        let is_default = (input.size.x - DEFAULT_WINDOW_WIDTH as f32).abs() < 1.0
+            && (input.size.y - DEFAULT_WINDOW_HEIGHT as f32).abs() < 1.0;
+        let overflows_full = input.size.x > full.x || input.size.y > full.y;
+        let overflows_default = input.clamp_default_usable
+            && is_default
+            && (input.size.x > usable.x || input.size.y > usable.y);
         (overflows_full || overflows_default)
-            .then(|| Vec2::new(size.x.min(usable.x), size.y.min(usable.y)))
+            .then(|| Vec2::new(input.size.x.min(usable.x), input.size.y.min(usable.y)))
     }
 }
 
@@ -222,7 +228,7 @@ fn relocate_to_live_display(
         if let WindowPosition::At(position) = window.position {
             let size = window.resolution.physical_size().as_ivec2();
             let window_rect = IRect::from_corners(position, position + size);
-            if MonitorBounds::off_all(&displays, window_rect) {
+            if bool::from(MonitorOutside(&displays, window_rect)) {
                 window.position = WindowPosition::Centered(MonitorSelection::Primary);
             } else {
                 active_rect = Some(window_rect);
@@ -231,9 +237,12 @@ fn relocate_to_live_display(
         if fullscreen.is_some_and(|state| state.0) {
             continue;
         }
-        if let Some(fitted) =
-            MonitorBounds::fit_for_rect(&displays, active_rect, window.resolution.size(), true)
-        {
+        if let Some(fitted) = Option::<Vec2>::from(MonitorFit {
+            monitors: &displays,
+            window_rect: active_rect,
+            size: window.resolution.size(),
+            clamp_default_usable: true,
+        }) {
             window.resolution.set(fitted.x, fitted.y);
         }
     }
@@ -251,7 +260,7 @@ fn open_windows(
             commands.entity(window).remove::<vmux_ecs::Active>();
         }
         commands.spawn((
-            DesktopWindow::config(true),
+            Window::from(DesktopWindow(true)),
             NewWindowWorkspace::from(source_space),
             vmux_ecs::Active,
         ));
@@ -358,7 +367,7 @@ fn restore_geometry(
         });
         if let Some(pos) = geom.position {
             if !displays.is_empty()
-                && phys_rect.is_some_and(|rect| MonitorBounds::off_all(&displays, rect))
+                && phys_rect.is_some_and(|rect| bool::from(MonitorOutside(&displays, rect)))
             {
                 window.position = WindowPosition::Centered(MonitorSelection::Primary);
             } else {
@@ -366,7 +375,12 @@ fn restore_geometry(
             }
         }
         if let Some(mut size) = geom.size {
-            if let Some(fitted) = MonitorBounds::fit_for_rect(&displays, phys_rect, size, false) {
+            if let Some(fitted) = Option::<Vec2>::from(MonitorFit {
+                monitors: &displays,
+                window_rect: phys_rect,
+                size,
+                clamp_default_usable: false,
+            }) {
                 size = fitted;
             }
             window.resolution.set(size.x, size.y);

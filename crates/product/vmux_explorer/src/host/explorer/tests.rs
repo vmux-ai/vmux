@@ -141,7 +141,7 @@ struct SentReveals {
 impl SentReveals {
     fn watch(app: &mut App, webview: Entity) {
         let mut browsers = Browsers::default();
-        browsers.set_externally_hosted(webview);
+        set_externally_hosted(&mut browsers, webview);
         app.add_plugins((
             vmux_ecs::UiIpcPlugin,
             vmux_ecs::UiStatePlugin::<FileUiState>::default(),

@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use crate::render::HitMap;
-use crate::theme::Theme;
+use crate::theme::{AnsiFgBg, AnsiMuted, AnsiPrimary, HeaderRow, Theme};
 use crate::world::Rect;
 
 use super::FileNavigator;
@@ -25,8 +25,8 @@ impl From<NavigatorColumnCanvas<'_>> for () {
         let theme = canvas.theme;
         let rect = canvas.rect;
         let nav = canvas.nav;
-        let p = theme.palette();
-        let sep = theme.fg_bg(p.muted, p.header, "│");
+        let p = theme.palette;
+        let sep = String::from(AnsiFgBg(theme, p.muted, p.header, "│"));
         let parent_active = nav
             .parent_entries
             .iter()
@@ -49,7 +49,7 @@ impl From<NavigatorColumnCanvas<'_>> for () {
                         theme,
                     })
                 } else {
-                    theme.header_row("", parent_w)
+                    String::from(HeaderRow(theme, "", parent_w))
                 };
                 format!("{col}{sep}")
             } else {
@@ -69,27 +69,31 @@ impl From<NavigatorColumnCanvas<'_>> for () {
                     theme,
                 })
             } else if row_idx == 0 && canvas.visible.is_empty() {
-                theme.header_row(&format!(" {}", theme.muted("(empty)")), center_w)
+                String::from(HeaderRow(
+                    theme,
+                    &format!(" {}", String::from(AnsiMuted(theme, "(empty)"))),
+                    center_w,
+                ))
             } else {
-                theme.header_row("", center_w)
+                String::from(HeaderRow(theme, "", center_w))
             };
             let right = if let Some(line) = nav.preview_lines.get(row_idx) {
                 let styled = if nav.preview_is_dir && line.ends_with('/') {
-                    format!(" {}", theme.primary(line))
+                    format!(" {}", String::from(AnsiPrimary(theme, line)))
                 } else {
-                    format!(" {}", theme.muted(line))
+                    format!(" {}", String::from(AnsiMuted(theme, line)))
                 };
-                theme.header_row(&styled, preview_w)
+                String::from(HeaderRow(theme, &styled, preview_w))
             } else {
-                theme.header_row("", preview_w)
+                String::from(HeaderRow(theme, "", preview_w))
             };
             let right_x = rect.x + rect.w.saturating_sub(1);
             let _ = write!(
                 canvas.out,
                 "\x1b[{y};{}H{}{left}{center}{sep}{right}\x1b[{y};{right_x}H{}",
                 rect.x,
-                theme.fg_bg(p.primary, p.header, "│"),
-                theme.fg_bg(p.primary, p.header, "│")
+                String::from(AnsiFgBg(theme, p.primary, p.header, "│")),
+                String::from(AnsiFgBg(theme, p.primary, p.header, "│"))
             );
         }
     }

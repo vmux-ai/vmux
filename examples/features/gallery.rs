@@ -5,12 +5,16 @@ use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
-    let mut config = DesktopConfig::new("Vmux Gallery Catalog")
-        .size(900, 580)
-        .page(&GALLERY_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Gallery Catalog").into(),
+        width: 900,
+        height: 580,
+        startup_page: Some(&GALLERY_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -21,13 +25,17 @@ fn main() {
         .run();
 }
 
-static GALLERY_PAGE: Page = Page::pane("app://feature-gallery/", GalleryPageView)
-    .titled("Gallery")
-    .with_permissions(&[
+static GALLERY_PAGE: Page = Page {
+    url: "app://feature-gallery/",
+    component: GalleryPageView,
+    title: "Gallery",
+    permissions: &[
         GalleryDemoUiState::PERMISSION,
         FilterStoriesEvent::PERMISSION,
         SelectStoryEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct GalleryDemoPlugin;
 

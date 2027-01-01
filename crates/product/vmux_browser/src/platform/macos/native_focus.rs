@@ -280,16 +280,17 @@ mod tests {
         }
 
         fn surface(&mut self, window: Entity, placement: PagePlacement) -> Entity {
+            static TEST_PAGE: Page = Page {
+                url: "vmux://native-focus-test",
+                component: || panic!("unused test page"),
+                ..Page::DEFAULT
+            };
             self.app
                 .world_mut()
                 .spawn((
                     HostedSurface {
                         placement,
-                        page: &const {
-                            const TEST_PAGE: vmux_page::PageComponent =
-                                || panic!("unused test page");
-                            Page::pane("vmux://native-focus-test", TEST_PAGE)
-                        },
+                        page: &TEST_PAGE,
                         window,
                         url: "vmux://native-focus-test".to_string(),
                     },

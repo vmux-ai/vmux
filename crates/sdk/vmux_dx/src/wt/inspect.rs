@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use super::{BranchName, DirtyState, HeadCommit, MergeStatus, WorktreeLockState, WorktreePath};
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
+use std::process::Command;
 
 struct PorcelainEntry {
     path: PathBuf,
@@ -21,7 +22,7 @@ impl TryFrom<(&Path, &Environment)> for PorcelainWorktrees {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, env): (&Path, &Environment)) -> Result<Self> {
-        let mut command = env.command("git", root);
+        let mut command = Command::from(CommandSpec(&env, "git", root));
         command.args(["worktree", "list", "--porcelain", "-z"]);
         let output = command.output()?;
         if !output.status.success() {
@@ -66,7 +67,7 @@ struct ProbedDirtyState(DirtyState);
 
 impl From<(&Path, &Environment)> for ProbedDirtyState {
     fn from((worktree, env): (&Path, &Environment)) -> Self {
-        let mut command = env.command("git", worktree);
+        let mut command = Command::from(CommandSpec(&env, "git", worktree));
         command.args(["status", "--porcelain=v1", "-z"]);
         match command.output() {
             Ok(output) if output.status.success() => {
@@ -85,7 +86,7 @@ struct BaseCommitPresent(bool);
 
 impl From<(&Path, &Environment, &str)> for BaseCommitPresent {
     fn from((root, env, base_ref): (&Path, &Environment, &str)) -> Self {
-        let mut command = env.command("git", root);
+        let mut command = Command::from(CommandSpec(&env, "git", root));
         command.args([
             "rev-parse",
             "--verify",
@@ -119,7 +120,7 @@ impl From<(&Path, &Environment, &str, bool, Option<&str>, bool)> for ProbedMerge
         if !base_present {
             return Self(MergeStatus::Unknown);
         }
-        let mut command = env.command("git", root);
+        let mut command = Command::from(CommandSpec(&env, "git", root));
         command.args([
             "merge-base",
             "--is-ancestor",
@@ -149,7 +150,7 @@ impl TryFrom<(&Path, &str)> for DiscoveredSpawn {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, base_ref): (&Path, &str)) -> Result<Self> {
-        let env = Environment::current();
+        let env = Environment::default();
         let porcelain = PorcelainWorktrees::try_from((root, &env))?.0;
         let base_present = BaseCommitPresent::from((root, &env, base_ref)).0;
         let current_dir = env::current_dir()

@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::FileDirtyEvent;
 use vmux_ecs::Dirty;
@@ -113,7 +113,7 @@ fn project(
     }
     if let Some(top) = AutoscrollTarget::from((&*vp, &mut edit)).0 {
         if let Some(scroll) = ViewportScrollDelta::from((&mut *vp, top)).0
-            && browsers.as_deref().is_some_and(|b| b.can_emit_to(&entity))
+            && browsers.as_deref().is_some_and(|b| can_emit_to(b, &entity))
         {
             commands.trigger(FileUiStateWrite::from_event(entity, &scroll));
         }

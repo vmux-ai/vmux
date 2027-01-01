@@ -56,10 +56,10 @@ fn show_notice(trigger: On<ExplorerFeedback>, clock: Option<Res<Clock>>, mut com
         TimerMode::Once,
     )));
     if let Some(clock) = clock.as_deref() {
-        entity.insert(Deadline::<ExplorerNoticeExpiry>::after(
+        entity.insert(Deadline::<ExplorerNoticeExpiry>::from((
             clock,
             NOTICE_DURATION,
-        ));
+        )));
     }
 }
 

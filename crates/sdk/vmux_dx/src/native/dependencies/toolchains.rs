@@ -11,6 +11,7 @@ use super::super::{
 };
 use super::{BinaryInstaller, DownloadedTool, MAX_TOOL_TEXT_BYTES, ToolInstalled, ToolVersion};
 use crate::Result;
+use crate::environment::EnvVar;
 use crate::fs_jobs::ReadMetadata;
 use crate::platform::{ExecutableFile, Host};
 use crate::temporary::Temporary;
@@ -37,13 +38,13 @@ impl TryFrom<(&Native, &str)> for DioxusInstaller {
             "web" => &["wasm32-unknown-unknown"],
             _ => return Err("Unsupported Dioxus platform".into()),
         };
-        let rustup = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get("RUSTUP_BIN")
-            .map(OsStr::to_os_string)
-            .unwrap_or_else(|| OsString::from("rustup"));
+        let rustup = EnvVar::from((
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "RUSTUP_BIN",
+        ))
+        .0
+        .map(OsStr::to_os_string)
+        .unwrap_or_else(|| OsString::from("rustup"));
         let installed = NativeText::try_from((
             native,
             rustup.as_os_str(),
@@ -84,13 +85,13 @@ impl TryFrom<Native> for DioxusBinary {
 
     fn try_from(native: Native) -> Result<Self> {
         let version = ToolVersion::try_from((&native, "DIOXUS_CLI_VERSION"))?.0;
-        let binary = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get("DX_BIN")
-            .map(OsStr::to_os_string)
-            .unwrap_or_else(|| OsString::from("dx"));
+        let binary = EnvVar::from((
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "DX_BIN",
+        ))
+        .0
+        .map(OsStr::to_os_string)
+        .unwrap_or_else(|| OsString::from("dx"));
         if ToolInstalled::from((&native, binary.as_os_str(), version.as_str())).0 {
             return Ok(Self);
         }
@@ -99,13 +100,13 @@ impl TryFrom<Native> for DioxusBinary {
             .join("dioxus")
             .join(&version);
         let directory = PathBuf::from(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get("DIOXUS_CLI_INSTALL_DIR")
-                .map(OsStr::to_os_string)
-                .unwrap_or_else(|| default_dir.into_os_string()),
+            EnvVar::from((
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "DIOXUS_CLI_INSTALL_DIR",
+            ))
+            .0
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| default_dir.into_os_string()),
         );
         let destination = directory.join("dx");
         if ToolInstalled::from((&native, destination.as_os_str(), version.as_str())).0 {
@@ -113,7 +114,8 @@ impl TryFrom<Native> for DioxusBinary {
                 .environment
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .set("DX_BIN", destination.as_os_str());
+                .values
+                .insert(("DX_BIN").into(), (destination.as_os_str()).into());
             BinaryInstaller::try_from((&native, destination.as_path()))?;
             return Ok(Self);
         }
@@ -164,7 +166,8 @@ impl TryFrom<Native> for DioxusBinary {
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .set("DX_BIN", destination.as_os_str());
+            .values
+            .insert(("DX_BIN").into(), (destination.as_os_str()).into());
         BinaryInstaller::try_from((&native, destination.as_path()))?;
         Ok(Self)
     }
@@ -200,12 +203,14 @@ impl TryFrom<&Native> for TailwindInstaller {
                 .environment
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .set("TAILWINDCSS_BIN", binary.clone());
+                .values
+                .insert(("TAILWINDCSS_BIN").into(), binary.clone());
             native
                 .environment
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .set("TAILWINDCSS", binary);
+                .values
+                .insert(("TAILWINDCSS").into(), binary);
             return Ok(Self);
         }
         let default_dir = BinaryInstaller::try_from(native)?
@@ -213,13 +218,13 @@ impl TryFrom<&Native> for TailwindInstaller {
             .join("tailwind")
             .join(&version);
         let directory = PathBuf::from(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get("TAILWINDCSS_INSTALL_DIR")
-                .map(OsStr::to_os_string)
-                .unwrap_or_else(|| default_dir.into_os_string()),
+            EnvVar::from((
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "TAILWINDCSS_INSTALL_DIR",
+            ))
+            .0
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| default_dir.into_os_string()),
         );
         let destination = directory.join("tailwindcss");
         if ToolInstalled::from((native, destination.as_os_str(), version.as_str(), "--help")).0 {
@@ -227,12 +232,14 @@ impl TryFrom<&Native> for TailwindInstaller {
                 .environment
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .set("TAILWINDCSS_BIN", destination.as_os_str());
+                .values
+                .insert(("TAILWINDCSS_BIN").into(), (destination.as_os_str()).into());
             native
                 .environment
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .set("TAILWINDCSS", destination.as_os_str());
+                .values
+                .insert(("TAILWINDCSS").into(), (destination.as_os_str()).into());
             BinaryInstaller::try_from((native, destination.as_path()))?;
             return Ok(Self);
         }
@@ -254,12 +261,14 @@ impl TryFrom<&Native> for TailwindInstaller {
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .set("TAILWINDCSS_BIN", destination.as_os_str());
+            .values
+            .insert(("TAILWINDCSS_BIN").into(), (destination.as_os_str()).into());
         native
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .set("TAILWINDCSS", destination.as_os_str());
+            .values
+            .insert(("TAILWINDCSS").into(), (destination.as_os_str()).into());
         BinaryInstaller::try_from((native, destination.as_path()))?;
         Ok(Self)
     }

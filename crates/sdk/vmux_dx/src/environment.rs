@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 use std::env;
+#[cfg(feature = "development")]
+use std::error::Error as StdError;
 use std::ffi::{OsStr, OsString};
 #[cfg(feature = "development")]
 use std::io::ErrorKind;
@@ -15,23 +17,107 @@ use crate::product::ProductMetadata;
 
 #[derive(Clone)]
 pub struct Environment {
-    values: BTreeMap<OsString, OsString>,
+    pub values: BTreeMap<OsString, OsString>,
 }
 
-#[derive(bevy_ecs::prelude::Resource, Clone)]
-pub struct ProcessEnvironment(pub Environment);
-
-impl Default for ProcessEnvironment {
+impl Default for Environment {
     fn default() -> Self {
-        Self(Environment::current())
+        let mut values: BTreeMap<OsString, OsString> = env::vars_os().collect();
+        for name in GIT_ISOLATED_ENV_VARS {
+            values.remove(OsStr::new(name));
+        }
+        Self { values }
     }
 }
 
-impl Environment {
-    #[cfg(feature = "development")]
-    pub fn product(&self, root: &Path) -> Result<ProductMetadata> {
+impl AsRef<Self> for Environment {
+    fn as_ref(&self) -> &Self {
+        self
+    }
+}
+
+#[derive(bevy_ecs::prelude::Resource, Clone, Default)]
+pub struct ProcessEnvironment(pub Environment);
+
+#[derive(Clone, Copy)]
+pub struct EnvVar<'a>(pub Option<&'a OsStr>);
+
+impl<'a, E: AsRef<Environment> + ?Sized> From<(&'a E, &str)> for EnvVar<'a> {
+    fn from((environment, name): (&'a E, &str)) -> Self {
+        Self(
+            environment
+                .as_ref()
+                .values
+                .get(OsStr::new(name))
+                .map(OsString::as_os_str),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct EnvPresent(pub bool);
+
+impl<E: AsRef<Environment> + ?Sized> From<(&E, &str)> for EnvPresent {
+    fn from((environment, name): (&E, &str)) -> Self {
+        Self(
+            EnvVar::from((environment.as_ref(), name))
+                .0
+                .is_some_and(|value| !value.is_empty()),
+        )
+    }
+}
+
+#[cfg(feature = "development")]
+#[derive(Clone, Copy)]
+pub struct RequiredEnvVar<'a>(pub &'a OsStr);
+
+#[cfg(feature = "development")]
+impl<'a, E: AsRef<Environment> + ?Sized> TryFrom<(&'a E, &str)> for RequiredEnvVar<'a> {
+    type Error = Box<dyn StdError + Send + Sync>;
+
+    fn try_from((environment, name): (&'a E, &str)) -> Result<Self> {
+        match EnvVar::from((environment.as_ref(), name)).0 {
+            Some(value) if !value.is_empty() => Ok(Self(value)),
+            _ => Err(format!("Missing {name}").into()),
+        }
+    }
+}
+
+#[cfg(any(feature = "development", test))]
+#[derive(Clone, Copy)]
+pub struct CargoIncremental<'a>(pub &'a OsStr);
+
+#[cfg(any(feature = "development", test))]
+impl<'a, E: AsRef<Environment> + ?Sized> From<(&'a E, Option<&'a OsStr>)> for CargoIncremental<'a> {
+    fn from((environment, command): (&'a E, Option<&'a OsStr>)) -> Self {
+        let environment = environment.as_ref();
+        if let Some(value) = EnvVar::from((environment, "CARGO_INCREMENTAL")).0
+            && !value.is_empty()
+        {
+            return Self(value);
+        }
+        if EnvVar::from((environment, "CI")).0 == Some(OsStr::new("true"))
+            || matches!(
+                command.and_then(OsStr::to_str),
+                Some("check" | "clippy" | "test" | "bench")
+            )
+        {
+            return Self(OsStr::new("0"));
+        }
+        if EnvVar::from((environment, "VMUX_BUILD_PROFILE")).0 == Some(OsStr::new("dev")) {
+            return Self(OsStr::new("1"));
+        }
+        Self(OsStr::new("0"))
+    }
+}
+
+#[cfg(feature = "development")]
+impl<E: AsRef<Environment> + ?Sized, P: AsRef<Path>> TryFrom<(&E, P)> for ProductMetadata {
+    type Error = Box<dyn StdError + Send + Sync>;
+
+    fn try_from((environment, root): (&E, P)) -> Result<Self> {
         let mut input = BTreeMap::new();
-        for (key, value) in &self.values {
+        for (key, value) in &environment.as_ref().values {
             let Some(name) = key.to_str() else {
                 continue;
             };
@@ -43,27 +129,25 @@ impl Environment {
                 .ok_or_else(|| format!("{name} must be UTF-8"))?;
             input.insert(name.into(), value.into());
         }
-        Ok(ProductMetadata::try_from((root, &input))?)
+        Ok(Self::try_from((root.as_ref(), &input))?)
     }
+}
 
-    pub fn current() -> Self {
-        let mut environment = Self {
-            values: env::vars_os().collect(),
-        };
-        for name in GIT_ISOLATED_ENV_VARS {
-            environment.remove(name);
-        }
-        environment
-    }
+#[cfg(feature = "development")]
+#[derive(Clone, Copy)]
+pub struct EnvFileLoaded;
 
-    #[cfg(feature = "development")]
-    pub fn load(&mut self, root: &Path) -> Result<()> {
+#[cfg(feature = "development")]
+impl<P: AsRef<Path>> TryFrom<(&mut Environment, P)> for EnvFileLoaded {
+    type Error = Box<dyn StdError + Send + Sync>;
+
+    fn try_from((environment, root): (&mut Environment, P)) -> Result<Self> {
         let text = match vmux_path::BoundedFile::read_following_symlinks_to_string(
-            root.join(".env"),
+            root.as_ref().join(".env"),
             16 * 1024 * 1024,
         ) {
             Ok(text) => text,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Self),
             Err(error) => return Err(error.into()),
         };
         for line in text.lines() {
@@ -90,76 +174,34 @@ impl Environment {
                         | "VMUX_FEATURE_ADMIN_ENDPOINT"
                         | "VMUX_FEATURE_ADMIN_ENVIRONMENT"
                         | "VMUX_FEATURE_ADMIN_TOKEN"
-                ) && self.get(key).is_some()
+                ) && EnvVar::from((&*environment, key)).0.is_some()
                 {
                     continue;
                 }
-                self.set(key, value);
+                environment.values.insert(key.into(), value.into());
             }
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub fn get(&self, name: &str) -> Option<&OsStr> {
-        self.values.get(OsStr::new(name)).map(OsString::as_os_str)
-    }
+#[derive(Clone, Copy)]
+pub struct CommandSpec<'a, E: ?Sized, P, R>(pub &'a E, pub P, pub R);
 
-    pub fn names(&self) -> impl Iterator<Item = &OsString> {
-        self.values.keys()
-    }
-
-    pub fn present(&self, name: &str) -> bool {
-        self.get(name).is_some_and(|value| !value.is_empty())
-    }
-
-    #[cfg(any(feature = "development", test))]
-    pub fn incremental(&self, command: Option<&OsStr>) -> &OsStr {
-        if let Some(value) = self.get("CARGO_INCREMENTAL")
-            && !value.is_empty()
-        {
-            return value;
-        }
-        if self.get("CI") == Some(OsStr::new("true"))
-            || matches!(
-                command.and_then(OsStr::to_str),
-                Some("check" | "clippy" | "test" | "bench")
-            )
-        {
-            return OsStr::new("0");
-        }
-        if self.get("VMUX_BUILD_PROFILE") == Some(OsStr::new("dev")) {
-            return OsStr::new("1");
-        }
-        OsStr::new("0")
-    }
-
-    #[cfg(feature = "development")]
-    pub fn required(&self, name: &str) -> Result<&OsStr> {
-        match self.get(name) {
-            Some(value) if !value.is_empty() => Ok(value),
-            _ => Err(format!("Missing {name}").into()),
-        }
-    }
-
-    pub fn set(&mut self, name: &str, value: impl Into<OsString>) {
-        self.values.insert(name.into(), value.into());
-    }
-
-    pub fn remove(&mut self, name: &str) {
-        self.values.remove(OsStr::new(name));
-    }
-
-    pub fn command(&self, program: impl AsRef<OsStr>, root: &Path) -> Command {
+impl<E: AsRef<Environment> + ?Sized, P: AsRef<OsStr>, R: AsRef<Path>> From<CommandSpec<'_, E, P, R>>
+    for Command
+{
+    fn from(CommandSpec(environment, program, root): CommandSpec<'_, E, P, R>) -> Self {
         let mut command = Command::new(program);
-        command.env_clear().envs(&self.values);
-        command.current_dir(root);
+        command.env_clear().envs(&environment.as_ref().values);
+        command.current_dir(root.as_ref());
         command
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Environment;
+    use super::{CargoIncremental, Environment};
     use std::collections::BTreeMap;
     use std::ffi::OsStr;
 
@@ -168,30 +210,36 @@ mod tests {
         let mut environment = Environment {
             values: BTreeMap::new(),
         };
-        environment.set("VMUX_BUILD_PROFILE", "dev");
+        environment
+            .values
+            .insert("VMUX_BUILD_PROFILE".into(), "dev".into());
         assert_eq!(
-            environment.incremental(Some(OsStr::new("build"))),
+            CargoIncremental::from((&environment, Some(OsStr::new("build")))).0,
             OsStr::new("1")
         );
         for command in ["test", "clippy", "check", "bench"] {
             assert_eq!(
-                environment.incremental(Some(OsStr::new(command))),
+                CargoIncremental::from((&environment, Some(OsStr::new(command)))).0,
                 OsStr::new("0")
             );
         }
-        environment.set("CI", "true");
+        environment.values.insert("CI".into(), "true".into());
         assert_eq!(
-            environment.incremental(Some(OsStr::new("build"))),
+            CargoIncremental::from((&environment, Some(OsStr::new("build")))).0,
             OsStr::new("0")
         );
-        environment.set("CARGO_INCREMENTAL", "1");
+        environment
+            .values
+            .insert("CARGO_INCREMENTAL".into(), "1".into());
         assert_eq!(
-            environment.incremental(Some(OsStr::new("test"))),
+            CargoIncremental::from((&environment, Some(OsStr::new("test")))).0,
             OsStr::new("1")
         );
-        environment.set("CARGO_INCREMENTAL", "0");
+        environment
+            .values
+            .insert("CARGO_INCREMENTAL".into(), "0".into());
         assert_eq!(
-            environment.incremental(Some(OsStr::new("build"))),
+            CargoIncremental::from((&environment, Some(OsStr::new("build")))).0,
             OsStr::new("0")
         );
     }

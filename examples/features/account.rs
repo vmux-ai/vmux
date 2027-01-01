@@ -16,12 +16,16 @@ fn main() {
     let temp = tempfile::tempdir().unwrap();
     let data_dir = temp.path().to_path_buf();
 
-    let mut config = DesktopConfig::new("Vmux Accounts")
-        .size(720, 480)
-        .page(&ACCOUNTS_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Accounts").into(),
+        width: 720,
+        height: 480,
+        startup_page: Some(&ACCOUNTS_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -38,13 +42,17 @@ fn main() {
         .run();
 }
 
-static ACCOUNTS_PAGE: Page = Page::pane("app://feature-account/", AccountsPageView)
-    .titled("Accounts")
-    .with_permissions(&[
+static ACCOUNTS_PAGE: Page = Page {
+    url: "app://feature-account/",
+    component: AccountsPageView,
+    title: "Accounts",
+    permissions: &[
         AccountsUiState::PERMISSION,
         CreateProfileEvent::PERMISSION,
         RenameProfileEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Connects UI profile events to vmux_account messages and projects SQLite state back.
 struct AccountDemoPlugin;

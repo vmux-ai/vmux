@@ -22,6 +22,7 @@ use crate::cargo::CargoPlugin;
 use crate::environment::ProcessEnvironment;
 use crate::execution::Failure;
 use crate::local::Entry as LocalEntry;
+use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
@@ -360,7 +361,7 @@ fn inspect_package(
             }
             continue;
         }
-        if let Err(error) = settings.0.product(&checkout.root) {
+        if let Err(error) = ProductMetadata::try_from((&settings.0, &checkout.root)) {
             commands
                 .entity(entity)
                 .insert(Failed(Failure::from(error.to_string())));
@@ -415,7 +416,7 @@ fn collect_local_entries(
             continue;
         }
         let previous_phase = *phase;
-        if let Err(error) = settings.0.product(&checkout.root) {
+        if let Err(error) = ProductMetadata::try_from((&settings.0, &checkout.root)) {
             commands
                 .entity(entity)
                 .insert(Failed(Failure::from(error.to_string())));

@@ -16,6 +16,7 @@ use vmux_job::{
 };
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::platform::{Host, SignalPending};
 use crate::process_observation;
@@ -278,13 +279,12 @@ fn initialize(
         let Ok(settings) = contexts.get(request.context) else {
             continue;
         };
-        let development = settings
+        let development = EnvVar::from((&settings.0, "VMUX_BUILD_PROFILE"))
             .0
-            .get("VMUX_BUILD_PROFILE")
             .unwrap_or(OsStr::new("dev"))
             == "dev";
         let base = if Host::IS_MACOS {
-            match settings.0.required("HOME") {
+            match RequiredEnvVar::try_from((&settings.0, "HOME")).map(|v| v.0) {
                 Ok(home) => PathBuf::from(home).join("Library/Application Support/Vmux"),
                 Err(error) => {
                     commands.entity(entity).insert(Failed(Failure::from(error)));
@@ -294,9 +294,8 @@ fn initialize(
         } else {
             env::temp_dir().join("Vmux")
         };
-        let path = settings
+        let path = EnvVar::from((&settings.0, "VMUX_DATA_DIR"))
             .0
-            .get("VMUX_DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or(base);
         if development {
@@ -463,13 +462,17 @@ mod tests {
                 fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
             }
             fs::write(root.join("opened"), "p12\nn/unrelated\n").unwrap();
-            let mut environment = crate::environment::Environment::current();
-            environment.set(
-                "PATH",
-                format!("{}:/usr/bin:/bin", root.join("bin").display()),
+            let mut environment = crate::environment::Environment::default();
+            environment.values.insert(
+                ("PATH").into(),
+                (format!("{}:/usr/bin:/bin", root.join("bin").display())).into(),
             );
-            environment.set("VMUX_DATA_DIR", data.as_os_str());
-            environment.set("VMUX_BUILD_PROFILE", profile);
+            environment
+                .values
+                .insert(("VMUX_DATA_DIR").into(), (data.as_os_str()).into());
+            environment
+                .values
+                .insert(("VMUX_BUILD_PROFILE").into(), (profile).into());
             let policy = crate::policy::Policy::try_from(&environment).unwrap();
             let mut app = App::new();
             app.add_plugins((
@@ -627,8 +630,11 @@ mod tests {
             .world_mut()
             .get_mut::<Settings>(fixture.operation)
             .unwrap();
-        settings.0.remove("VMUX_DATA_DIR");
-        settings.0.set("HOME", fake_home.as_os_str());
+        settings.0.values.remove(OsStr::new("VMUX_DATA_DIR"));
+        settings
+            .0
+            .values
+            .insert(("HOME").into(), (fake_home.as_os_str()).into());
         assert_eq!(fixture.run(), 0);
         assert!(!shared.join("store.ron").exists());
     }

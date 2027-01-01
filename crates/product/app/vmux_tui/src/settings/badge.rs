@@ -1,4 +1,6 @@
-use crate::theme::{Palette, Rgb, Theme, ThemePreset};
+use crate::theme::{
+    AnsiFgBgBold, AnsiMuted, FittedTitle, Palette, Rgb, Theme, ThemePreset, TruncatedText,
+};
 
 use super::{SettingsModal, SettingsRow};
 
@@ -19,12 +21,16 @@ impl From<SettingsBadgeCanvas<'_>> for String {
             budget,
             adjusting,
         } = canvas;
-        let p = theme.palette();
+        let p = theme.palette;
         let fg_bold = |rgb: Rgb, text: &str| match theme.color {
             true => format!("\x1b[1;38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2),
             false => text.to_owned(),
         };
-        let pill = |text: &str| theme.fg_bg_bold(p.bg, p.gold, &format!(" ◂ {text} ▸ "));
+        let pill =
+            |text: &str| String::from(AnsiFgBgBold(theme, p.bg, p.gold, &format!(" ◂ {text} ▸ ")));
+        let muted = |s: &str| String::from(AnsiMuted(theme, s));
+        let trunc = |s: &str, w| String::from(TruncatedText(s, w));
+        let fit = |s: &str, w| String::from(FittedTitle(s, w));
         let badge = |color: Rgb, text: &str| {
             if adjusting {
                 pill(text)
@@ -35,16 +41,13 @@ impl From<SettingsBadgeCanvas<'_>> for String {
         match row {
             SettingsRow::Heading { .. } => String::new(),
             SettingsRow::Toggle { value, .. } if *value => fg_bold(p.green, "[● On]"),
-            SettingsRow::Toggle { .. } => theme.muted("[○ Off]"),
+            SettingsRow::Toggle { .. } => muted("[○ Off]"),
             SettingsRow::Select { value, options, .. } => {
                 let display = options
                     .iter()
                     .find(|opt| opt.value == *value)
                     .map_or(value.as_str(), |opt| opt.label.as_str());
-                badge(
-                    p.cyan,
-                    &Theme::truncate_ellipsis(display, budget.saturating_sub(6)),
-                )
+                badge(p.cyan, &trunc(display, budget.saturating_sub(6)))
             }
             SettingsRow::ColorScheme { value, .. } => {
                 let swatch = value
@@ -65,7 +68,7 @@ impl From<SettingsBadgeCanvas<'_>> for String {
                         }
                         format!("{dots} ")
                     });
-                let fitted = Theme::truncate_ellipsis(value, budget.saturating_sub(12));
+                let fitted = trunc(value, budget.saturating_sub(12));
                 format!("{swatch}{}", badge(p.accent, &fitted))
             }
             SettingsRow::Number { path, .. } => {
@@ -73,10 +76,7 @@ impl From<SettingsBadgeCanvas<'_>> for String {
                     Some((edit_path, draft)) if edit_path == path => format!("{draft}▎"),
                     _ => String::from(row),
                 };
-                badge(
-                    p.gold,
-                    &Theme::truncate_ellipsis(&text, budget.saturating_sub(6)),
-                )
+                badge(p.gold, &trunc(&text, budget.saturating_sub(6)))
             }
             SettingsRow::Text {
                 path,
@@ -91,23 +91,21 @@ impl From<SettingsBadgeCanvas<'_>> for String {
                 };
                 if shown.is_empty() {
                     let ph = placeholder.as_deref().unwrap_or("(empty)");
-                    return theme.muted(&Theme::truncate_ellipsis(ph, budget));
+                    return muted(&trunc(ph, budget));
                 }
                 if editing_here.is_none() && <()>::try_from(row).is_ok() {
-                    let fitted = Theme::fit_title(&shown, budget.saturating_sub(2));
-                    return format!("{} {}", fg_bold(p.cyan, &fitted), theme.muted("▸"));
+                    let fitted = fit(&shown, budget.saturating_sub(2));
+                    return format!("{} {}", fg_bold(p.cyan, &fitted), muted("▸"));
                 }
                 let fitted = if shown.contains('/') {
-                    Theme::fit_title(&shown, budget)
+                    fit(&shown, budget)
                 } else {
-                    Theme::truncate_ellipsis(&shown, budget)
+                    trunc(&shown, budget)
                 };
                 fg_bold(p.fg, &fitted)
             }
-            SettingsRow::ReadOnly { value, .. } => theme.muted(&Theme::fit_title(value, budget)),
-            SettingsRow::Binding { chord, .. } => {
-                fg_bold(p.gold, &Theme::truncate_ellipsis(chord, budget))
-            }
+            SettingsRow::ReadOnly { value, .. } => muted(&fit(value, budget)),
+            SettingsRow::Binding { chord, .. } => fg_bold(p.gold, &trunc(chord, budget)),
         }
     }
 }

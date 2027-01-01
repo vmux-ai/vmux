@@ -183,7 +183,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
             OperationBundle::try_new("sync.push").unwrap().running(),
             OperationRetry::from(BackoffPolicy {
                 max_attempts: Some(2),
-                ..BackoffPolicy::exponential(Duration::from_secs(2), Duration::from_secs(6))
+                ..BackoffPolicy::from((Duration::from_secs(2), Duration::from_secs(6)))
             }),
         ))
         .id();

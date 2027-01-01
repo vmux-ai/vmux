@@ -411,7 +411,7 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
             Some(ServePlatform::Web),
             true,
             [OsString::from("--port"), OsString::from("8080")].as_slice(),
-            &Environment::current(),
+            &Environment::default(),
         ))
         .unwrap();
         assert_eq!(plan.platform, ServePlatform::Web);
@@ -475,7 +475,7 @@ dir = "crates/sdk/demo_ui"
         )
         .unwrap();
 
-        let env = Environment::current();
+        let env = Environment::default();
         let desktop = ServePlan::try_from((
             root.as_path(),
             Some(ServePlatform::Desktop),
@@ -527,7 +527,7 @@ dir = "crates/sdk/demo_ui"
             None,
             false,
             [].as_slice(),
-            &Environment::current(),
+            &Environment::default(),
         ))
         .unwrap();
         assert_eq!(plan.platform, ServePlatform::Service);
@@ -561,7 +561,7 @@ no_default_features_in_dev = true
             Some(ServePlatform::Desktop),
             true,
             [].as_slice(),
-            &Environment::current(),
+            &Environment::default(),
         ))
         .unwrap();
         assert_eq!(

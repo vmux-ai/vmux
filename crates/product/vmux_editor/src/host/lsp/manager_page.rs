@@ -108,7 +108,7 @@ fn publish_notice(
     ));
     let mut notice = commands.spawn((Name::new("LSP install notice"), PackageNotice { target }));
     if let (Some(duration), Some(clock)) = (event.duration, clock.as_deref()) {
-        notice.insert(Deadline::<PackageNoticeExpiry>::after(clock, duration));
+        notice.insert(Deadline::<PackageNoticeExpiry>::from((clock, duration)));
     }
 }
 

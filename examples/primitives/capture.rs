@@ -6,12 +6,16 @@ use vmux_capture::{CaptureSize, CropRect};
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let mut config = DesktopConfig::new("SDK Primitive: Capture")
-        .size(680, 460)
-        .page(&CAPTURE_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("SDK Primitive: Capture").into(),
+        width: 680,
+        height: 460,
+        startup_page: Some(&CAPTURE_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -23,12 +27,16 @@ fn main() {
         .run();
 }
 
-static CAPTURE_PAGE: Page = Page::pane("app://primitive-capture/", CaptureView)
-    .titled("Screen Capture")
-    .with_permissions(&[
+static CAPTURE_PAGE: Page = Page {
+    url: "app://primitive-capture/",
+    component: CaptureView,
+    title: "Screen Capture",
+    permissions: &[
         CaptureDemoUiState::PERMISSION,
         AdjustTargetEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct CaptureExamplePlugin;
 
@@ -108,7 +116,7 @@ fn publish_state(
 ) {
     let source = CaptureSize::from((geometry.width, geometry.height));
     let scaled = CaptureSize::from((source, geometry.max_edge));
-    let crop = CropRect::clamp(120.0, 80.0, 900.0, 600.0, source);
+    let crop = CropRect::from((120.0, 80.0, 900.0, 600.0, source));
     let recording_status = status
         .single()
         .map(|s| format!("{s:?}"))

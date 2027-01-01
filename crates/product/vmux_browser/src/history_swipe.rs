@@ -7,7 +7,9 @@ use bevy_ecs::prelude::{
 use vmux_cef::core::prelude::{
     HistorySwipeDirection, HistorySwipeRaw, WebviewCommittedNavigationEvent,
 };
-use vmux_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
+use vmux_cef::prelude::{
+    BinIpcBlocked, Browsers, HistorySwipeEventReceiver, execute_js, has_browser, page_url,
+};
 use vmux_contract::layout::surface::{Browser, SurfaceBlocked};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_page::HistorySwipe;
@@ -101,11 +103,11 @@ fn invalidate(
     for (webview, mut installation) in &mut installations {
         #[cfg(test)]
         let available = test_urls.as_ref().map_or_else(
-            || browsers.has_browser(webview),
+            || has_browser(&browsers, webview),
             |urls| urls.0.contains_key(&webview),
         );
         #[cfg(not(test))]
-        let available = browsers.has_browser(webview);
+        let available = has_browser(&browsers, webview);
         if !available {
             installation.token.clear();
         }
@@ -130,11 +132,11 @@ fn install(
         current.token.clear();
         #[cfg(test)]
         let url = test_urls.as_ref().map_or_else(
-            || browsers.page_url(&event.webview),
+            || page_url(&browsers, &event.webview),
             |urls| urls.0.get(&event.webview).cloned(),
         );
         #[cfg(not(test))]
-        let url = browsers.page_url(&event.webview);
+        let url = page_url(&browsers, &event.webview);
         let Some(url) = url else {
             continue;
         };
@@ -147,8 +149,8 @@ fn install(
             "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
             installation.token,
         );
-        if browsers.page_url(&event.webview).is_some() {
-            browsers.execute_js(&event.webview, &script);
+        if page_url(&browsers, &event.webview).is_some() {
+            execute_js(&browsers, &event.webview, &script);
             *current = installation;
         }
     }
@@ -171,11 +173,11 @@ fn dispatch(
         };
         #[cfg(test)]
         let url = test_urls.as_ref().map_or_else(
-            || browsers.page_url(&event.webview),
+            || page_url(&browsers, &event.webview),
             |urls| urls.0.get(&event.webview).cloned(),
         );
         #[cfg(not(test))]
-        let url = browsers.page_url(&event.webview);
+        let url = page_url(&browsers, &event.webview);
         let Some(url) = url else {
             continue;
         };

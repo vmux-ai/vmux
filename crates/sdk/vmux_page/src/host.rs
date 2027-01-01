@@ -512,12 +512,21 @@ mod tests {
         rsx! { div { "counter" } }
     }
 
-    static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
-        .titled("Counter")
-        .with_contract::<CounterUiState, ()>();
+    static COUNTER_PAGE: Page = Page {
+        url: "app://counter/",
+        component: CounterPageView,
+        title: "Counter",
+        permissions: crate::ContractBinding::<CounterUiState, ()>::PERMISSIONS,
+        contract: crate::ContractBinding::<CounterUiState, ()>::INSTALL,
+        ..Page::DEFAULT
+    };
 
-    static REPLACEMENT_PAGE: Page =
-        Page::pane("app://replacement/", CounterPageView).titled("Replacement");
+    static REPLACEMENT_PAGE: Page = Page {
+        url: "app://replacement/",
+        component: CounterPageView,
+        title: "Replacement",
+        ..Page::DEFAULT
+    };
 
     #[test]
     fn headless_page_mounts_syncs_window_bounds_delivers_ui_state_and_tears_down() {

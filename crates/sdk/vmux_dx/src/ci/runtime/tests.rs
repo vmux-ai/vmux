@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -16,7 +16,7 @@ use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::time::TimePlugin;
 
 use super::{CiPlugin, CiRun, Emission, Input};
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 
 #[cfg(test)]
 pub(super) struct Fixture {
@@ -28,7 +28,7 @@ pub(super) struct Fixture {
 impl Fixture {
     pub(super) fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let mut environment = Environment::current();
+        let mut environment = Environment::default();
         for (key, value) in [
             ("GITHUB_REPOSITORY", "fixture/repository"),
             ("GITHUB_RUN_ID", "999"),
@@ -39,7 +39,7 @@ impl Fixture {
             ("VMUX_CI_FAST_RUST", "1"),
             ("VMUX_CI_VALIDATION", "1"),
         ] {
-            environment.set(key, value);
+            environment.values.insert((key).into(), (value).into());
         }
         let fixture = Self {
             directory,
@@ -246,10 +246,13 @@ impl Fixture {
         let path = self.root().join("bin").join(name);
         self.write(&format!("bin/{name}"), source);
         fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
-        let original = self.environment.get("PATH").unwrap().to_string_lossy();
-        self.environment.set(
-            "PATH",
-            format!("{}:{original}", self.root().join("bin").display()),
+        let original = EnvVar::from((&self.environment, "PATH"))
+            .0
+            .unwrap()
+            .to_string_lossy();
+        self.environment.values.insert(
+            ("PATH").into(),
+            (format!("{}:{original}", self.root().join("bin").display())).into(),
         );
     }
 }
@@ -354,18 +357,25 @@ impl IdentityFixture {
             "VMUX_BUILD_PROFILE",
             "VMUX_HOST_NAME",
         ] {
-            environment.remove(key);
+            environment.values.remove(OsStr::new(key));
         }
-        environment.set(
-            "CARGO_TARGET_DIR",
-            self.fixture.root().join("target").as_os_str(),
+        environment.values.insert(
+            ("CARGO_TARGET_DIR").into(),
+            (self.fixture.root().join("target").as_os_str()).into(),
         );
-        environment.set("CARGO_INCREMENTAL", "0");
-        environment.set("VMUX_CI_VALIDATION", if validation { "1" } else { "" });
+        environment
+            .values
+            .insert(("CARGO_INCREMENTAL").into(), ("0").into());
+        environment.values.insert(
+            ("VMUX_CI_VALIDATION").into(),
+            (if validation { "1" } else { "" }).into(),
+        );
         if !profile.is_empty() {
-            environment.set("VMUX_BUILD_PROFILE", profile);
+            environment
+                .values
+                .insert(("VMUX_BUILD_PROFILE").into(), (profile).into());
         }
-        let mut command = environment.command("cargo", self.fixture.root());
+        let mut command = Command::from(CommandSpec(&environment, "cargo", self.fixture.root()));
         command.args(["build", "--offline", "--quiet"]);
         if release {
             command.arg("--release");

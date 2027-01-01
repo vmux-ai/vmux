@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use vmux_api::terminal::TermLine;
 use vmux_contract::event::TerminalViewportState;
 
-use crate::theme::Theme;
+use crate::theme::{AnsiFgBgBold, DisplayWidth, Theme};
 use crate::world::PaneView;
 
 use super::boxed_pane::BoxedPaneCanvas;
@@ -143,13 +143,13 @@ impl From<PaneScrollBadge<'_>> for String {
         } else {
             return Self::new();
         };
-        let width = Theme::display_width(&badge) as u16;
+        let width = DisplayWidth::from(&badge).0 as u16;
         if width == 0 || width > req.inner_w {
             return Self::new();
         }
-        let p = req.theme.palette();
+        let p = req.theme.palette;
         let x = req.inner_x + req.inner_w - width;
-        let styled = req.theme.fg_bg_bold(p.bg, p.gold, &badge);
+        let styled = String::from(AnsiFgBgBold(req.theme, p.bg, p.gold, &badge));
         format!("\x1b[{};{x}H{styled}", req.inner_y)
     }
 }
@@ -165,7 +165,7 @@ impl From<SplitPaneDraw<'_>> for String {
         let mut out = Self::new();
         let pane = draw.pane;
         let theme = draw.theme;
-        let p = theme.palette();
+        let p = theme.palette;
         let cols = usize::from(pane.rect.w);
         let paint_bg = theme.color;
         for row_idx in 0..pane.rect.h {

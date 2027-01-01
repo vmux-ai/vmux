@@ -229,10 +229,10 @@ fn surface_settle_deadline_is_canceled_on_surface_teardown() {
     let clock = app.world().resource::<Clock>().clone();
     let entity = app
         .world_mut()
-        .spawn(Deadline::<SurfaceSettleDeadline>::after(
+        .spawn(Deadline::<SurfaceSettleDeadline>::from((
             &clock,
             Duration::from_secs(60),
-        ))
+        )))
         .id();
     assert_eq!(
         usize::from(
@@ -278,7 +278,11 @@ impl HistoryFixture {
                     placement: PagePlacement::Pane,
                     page: &const {
                         const TEST_PAGE: vmux_page::PageComponent = || panic!("unused test page");
-                        vmux_page::Page::pane("vmux://presentation-test", TEST_PAGE)
+                        vmux_page::Page {
+                            url: "vmux://presentation-test",
+                            component: TEST_PAGE,
+                            ..vmux_page::Page::DEFAULT
+                        }
                     },
                     window: Entity::PLACEHOLDER,
                     url: "vmux://presentation-test".to_string(),

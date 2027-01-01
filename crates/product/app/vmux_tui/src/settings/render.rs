@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use vmux_setting::state::SettingsUiState;
 
 use crate::render::HitMap;
-use crate::theme::Theme;
+use crate::theme::{AnsiFgBg, AnsiFgBgBold, DisplayWidth, Theme, TruncatedText};
 use crate::world::Rect;
 
 use super::body::SettingsBodyCanvas;
@@ -61,7 +61,7 @@ impl From<SettingsCanvas<'_>> for () {
             .min(max_scroll)
             .min(active_row)
             .max(active_row.saturating_add(1).saturating_sub(body_h));
-        let p = theme.palette();
+        let p = theme.palette;
         let search_tag = if modal.searching {
             format!(" /{}_ ", modal.search_query)
         } else if !modal.search_query.is_empty() {
@@ -70,19 +70,22 @@ impl From<SettingsCanvas<'_>> for () {
             String::new()
         };
         let right = " Esc close ";
-        let title_budget = inner_w.saturating_sub(1 + Theme::display_width(right));
-        let title = Theme::truncate_ellipsis(&format!(" ⚙ Settings{search_tag}"), title_budget);
-        let used = 1 + Theme::display_width(&title) + Theme::display_width(right);
+        let title_budget = inner_w.saturating_sub(1 + DisplayWidth::from(right).0);
+        let title = String::from(TruncatedText(
+            &format!(" ⚙ Settings{search_tag}"),
+            title_budget,
+        ));
+        let used = 1 + DisplayWidth::from(&title).0 + DisplayWidth::from(right).0;
         let fill = inner_w.saturating_sub(used);
         let _ = write!(
             canvas.out,
             "\x1b[{};{}H{}{}{}{}",
             modal_rect.y,
             modal_rect.x,
-            theme.fg_bg(p.primary, p.header, "╭─"),
-            theme.fg_bg_bold(p.fg, p.header, &title),
-            theme.fg_bg(p.primary, p.header, &"─".repeat(fill)),
-            theme.fg_bg(p.muted, p.header, &format!("{right}╮"))
+            String::from(AnsiFgBg(theme, p.primary, p.header, "╭─")),
+            String::from(AnsiFgBgBold(theme, p.fg, p.header, &title)),
+            String::from(AnsiFgBg(theme, p.primary, p.header, &"─".repeat(fill))),
+            String::from(AnsiFgBg(theme, p.muted, p.header, &format!("{right}╮")))
         );
         () = <()>::from(SettingsBodyCanvas {
             out: canvas.out,

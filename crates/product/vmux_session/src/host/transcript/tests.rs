@@ -909,7 +909,7 @@ fn session_without_open_view_does_not_schedule_stream_flush_deadline() {
     assert!(app.world().get::<PushState>(session).unwrap().pending);
     assert!(app.world().get::<Deadline<StreamFlush>>(session).is_none());
     let clock = app.world().resource::<Clock>();
-    let deadline = Deadline::<StreamFlush>::after(clock, Duration::from_millis(25));
+    let deadline = Deadline::<StreamFlush>::from((clock, Duration::from_millis(25)));
     app.world_mut().entity_mut(session).insert(deadline);
     app.update();
     assert!(app.world().get::<Deadline<StreamFlush>>(session).is_none());

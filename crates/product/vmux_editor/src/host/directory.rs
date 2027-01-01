@@ -241,7 +241,7 @@ mod tests {
     use std::sync::atomic::Ordering;
     use std::thread;
     use std::time::{Duration, Instant};
-    use vmux_cef::prelude::Browsers;
+    use vmux_cef::prelude::{Browsers, set_externally_hosted};
     use vmux_contract::event::FileUiState;
     use vmux_ecs::{AsyncTask, TaskOutcome, TaskState, TaskToken};
 
@@ -280,9 +280,7 @@ mod tests {
                     vmux_ecs::UiIpcReady,
                 ))
                 .id();
-            app.world_mut()
-                .non_send_mut::<Browsers>()
-                .set_externally_hosted(entity);
+            set_externally_hosted(&mut app.world_mut().non_send_mut::<Browsers>(), entity);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
                 url: "file://",
                 owns_subtree: true,

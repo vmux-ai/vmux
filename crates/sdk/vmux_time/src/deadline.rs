@@ -82,16 +82,18 @@ impl<T: Send + Sync + 'static> PartialEq for Deadline<T> {
 
 impl<T: Send + Sync + 'static> Eq for Deadline<T> {}
 
-impl<T: Send + Sync + 'static> Deadline<T> {
-    pub fn at(at: Instant) -> Self {
+impl<T: Send + Sync + 'static> From<Instant> for Deadline<T> {
+    fn from(at: Instant) -> Self {
         Self {
             at,
             marker: PhantomData,
         }
     }
+}
 
-    pub fn after(clock: &Clock, duration: Duration) -> Self {
-        Self::at(clock.deadline(duration))
+impl<T: Send + Sync + 'static> From<(&Clock, Duration)> for Deadline<T> {
+    fn from((clock, duration): (&Clock, Duration)) -> Self {
+        Self::from(clock.deadline(duration))
     }
 }
 
@@ -113,8 +115,8 @@ impl<T: Send + Sync + 'static> Clone for Debounce<T> {
 
 impl<T: Send + Sync + 'static> Copy for Debounce<T> {}
 
-impl<T: Send + Sync + 'static> Debounce<T> {
-    pub fn new(window: Duration) -> Self {
+impl<T: Send + Sync + 'static> From<Duration> for Debounce<T> {
+    fn from(window: Duration) -> Self {
         Self {
             window,
             max_wait: None,
@@ -123,8 +125,10 @@ impl<T: Send + Sync + 'static> Debounce<T> {
             marker: PhantomData,
         }
     }
+}
 
-    pub fn after(clock: &Clock, window: Duration) -> Self {
+impl<T: Send + Sync + 'static> From<(&Clock, Duration)> for Debounce<T> {
+    fn from((clock, window): (&Clock, Duration)) -> Self {
         Self {
             window,
             max_wait: None,
@@ -190,8 +194,8 @@ pub struct BackoffPolicy {
     pub jitter_bps: u16,
 }
 
-impl BackoffPolicy {
-    pub const fn exponential(initial: Duration, max: Duration) -> Self {
+impl From<(Duration, Duration)> for BackoffPolicy {
+    fn from((initial, max): (Duration, Duration)) -> Self {
         Self {
             initial,
             max,
@@ -199,18 +203,19 @@ impl BackoffPolicy {
             jitter_bps: 0,
         }
     }
+}
 
-    pub fn next_delay(&self, attempts: &mut u32) -> Option<Duration> {
-        if self.max_attempts.is_some_and(|limit| *attempts >= limit) {
-            return None;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NextBackoff(pub Option<Duration>);
+
+impl From<(BackoffPolicy, &mut u32)> for NextBackoff {
+    fn from((policy, attempts): (BackoffPolicy, &mut u32)) -> Self {
+        if policy.max_attempts.is_some_and(|limit| *attempts >= limit) {
+            return Self(None);
         }
-        let delay = BackoffDelay::from((*self, *attempts, 0)).0;
+        let delay = BackoffDelay::from((policy, *attempts, 0)).0;
         *attempts = attempts.saturating_add(1);
-        Some(delay)
-    }
-
-    pub fn reset(&self, attempts: &mut u32) {
-        *attempts = 0;
+        Self(Some(delay))
     }
 }
 

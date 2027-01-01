@@ -82,7 +82,7 @@ fn retry(
         let delay = Duration::from_secs(deadline.0 - now);
         commands
             .entity(entity)
-            .insert(Deadline::<RetryWake>::after(&clock, delay));
+            .insert(Deadline::<RetryWake>::from((&*clock, delay)));
     }
 }
 

@@ -447,7 +447,7 @@ mod tests {
     use dioxus::core::{NoOpMutations, ScopeId};
     use vmux_api::BinEvent;
     use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
-    use vmux_ui::i18n::Locale;
+    use vmux_ui::i18n::{CurrentLocale, Locale};
 
     struct Fixture {
         previous: Locale,
@@ -455,8 +455,8 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let previous = Locale::current();
-            Locale::from("en-US").make_current();
+            let previous = Locale::from(CurrentLocale);
+            let _ = CurrentLocale::from(&Locale::from("en-US"));
             Self { previous }
         }
 
@@ -495,7 +495,7 @@ mod tests {
 
     impl Drop for Fixture {
         fn drop(&mut self) {
-            self.previous.make_current();
+            let _ = CurrentLocale::from(&self.previous);
         }
     }
 

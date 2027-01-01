@@ -16,6 +16,7 @@ use super::{
 };
 use crate::Settings;
 use crate::debug::jobs::{AcquireTarget, AcquiredLock, RunProcess};
+use crate::environment::EnvVar;
 use crate::execution::Failure;
 use crate::repository::Checkout;
 
@@ -175,7 +176,7 @@ fn tool(
                     Some("dx") => Some("DX_BIN"),
                     _ => None,
                 };
-                let program = match key.and_then(|key| settings.0.get(key)) {
+                let program = match key.and_then(|key| EnvVar::from((&settings.0, key)).0) {
                     Some(program) => program.to_owned(),
                     None => request.program.clone(),
                 };

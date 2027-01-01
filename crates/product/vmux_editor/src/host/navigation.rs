@@ -233,7 +233,7 @@ mod tests {
     use rkyv::rancor::Error as RkyvError;
     use vmux_api::BinEvent;
     use vmux_api::editor::{KeymapKind, WordWrap};
-    use vmux_cef::prelude::Browsers;
+    use vmux_cef::prelude::{Browsers, set_externally_hosted};
     use vmux_contract::event::FileUiState;
     use vmux_ecs::PageMetadata;
 
@@ -328,7 +328,7 @@ mod tests {
                 ))
                 .id();
             let mut browsers = Browsers::default();
-            browsers.set_externally_hosted(view);
+            set_externally_hosted(&mut browsers, view);
             app.world_mut().insert_non_send(browsers);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
                 url: "file:///tmp/goto.rs",

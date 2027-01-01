@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::cn::cn;
-use crate::i18n::translate;
+use crate::i18n::{CharacterDirection, CurrentLocale, Locale, translate};
 use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
@@ -131,7 +131,7 @@ pub fn Tabs(
                                         let Some(pos) = nav_ids.iter().position(|id| id == &key_id) else {
                                             return;
                                         };
-                                        let is_rtl = crate::i18n::Locale::current().direction()
+                                        let is_rtl = CharacterDirection::from(&Locale::from(CurrentLocale))
                                             == unic_langid::CharacterDirection::RTL;
                                         let next_key = if is_rtl { Key::ArrowLeft } else { Key::ArrowRight };
                                         let prev_key = if is_rtl { Key::ArrowRight } else { Key::ArrowLeft };

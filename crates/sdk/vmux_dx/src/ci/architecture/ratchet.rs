@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use vmux_job::process::GitEnv;
 use vmux_path::BoundedFile;
 
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
 use crate::fs_jobs::ReadSymlinkMetadata;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -403,9 +403,9 @@ impl From<(&Path, Option<&str>, &str)> for BaseFileContent {
             None => vec!["origin/main", "main"],
         };
         let mut resolved = None;
-        let env = Environment::current();
+        let env = Environment::default();
         for candidate in &candidates {
-            let mut command = GitEnv::from(env.command("git", root)).0;
+            let mut command = GitEnv::from(Command::from(CommandSpec(&env, "git", root))).0;
             let output = command
                 .args(["merge-base", candidate, "HEAD"])
                 .stdin(Stdio::null())
@@ -427,7 +427,7 @@ impl From<(&Path, Option<&str>, &str)> for BaseFileContent {
         else {
             return Self(None);
         };
-        let mut command = GitEnv::from(env.command("git", root)).0;
+        let mut command = GitEnv::from(Command::from(CommandSpec(&env, "git", root))).0;
         let Ok(output) = command
             .args(["show", &format!("{target_ref}:{rel_path}")])
             .stdin(Stdio::null())

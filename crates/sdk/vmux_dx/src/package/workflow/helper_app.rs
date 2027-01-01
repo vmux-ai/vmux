@@ -9,7 +9,9 @@ use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use crate::storage_runtime::jobs::FileBytes;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::PathMetadata;
@@ -52,7 +54,7 @@ fn resources(
         else {
             continue;
         };
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -98,7 +100,7 @@ fn embed_service(
         else {
             continue;
         };
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -142,7 +144,7 @@ fn remove_service(
         else {
             continue;
         };
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -214,7 +216,7 @@ fn configure_service(
             continue;
         };
         let result = (|| -> crate::Result<()> {
-            let product = settings.0.product(&checkout.root)?;
+            let product = ProductMetadata::try_from((&settings.0, &checkout.root))?;
             let service = bundle
                 .0
                 .join("Contents/Library/LoginItems")
@@ -293,28 +295,22 @@ struct ServicePlistTemplate {
     launch: Vec<u8>,
 }
 
-impl
-    TryFrom<(
-        &[u8],
-        &crate::environment::Environment,
-        &crate::product::ProductMetadata,
-    )> for ServicePlistTemplate
-{
+impl TryFrom<(&[u8], &crate::environment::Environment, &ProductMetadata)> for ServicePlistTemplate {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (template, environment, product): (
             &[u8],
             &crate::environment::Environment,
-            &crate::product::ProductMetadata,
+            &ProductMetadata,
         ),
     ) -> crate::Result<Self> {
-        let profile = environment
-            .required("VMUX_BUILD_PROFILE")?
+        let profile = RequiredEnvVar::try_from((&environment, "VMUX_BUILD_PROFILE"))
+            .map(|v| v.0)?
             .to_str()
             .ok_or("Invalid build profile")?;
-        let hash = environment
-            .get("VMUX_GIT_HASH")
+        let hash = EnvVar::from((&environment, "VMUX_GIT_HASH"))
+            .0
             .unwrap_or(OsStr::new(""))
             .to_string_lossy();
         let id = &product["VMUX_HOST_SERVICE_ID"];
@@ -323,8 +319,8 @@ impl
             "release" => id.to_owned(),
             _ => format!("{id}.{profile}"),
         };
-        let bundle_id = environment
-            .get("VMUX_BUNDLE_ID")
+        let bundle_id = EnvVar::from((&environment, "VMUX_BUNDLE_ID"))
+            .0
             .unwrap_or(OsStr::new("ai.vmux.desktop"))
             .to_string_lossy();
         let name = &product["VMUX_HOST_SERVICE_NAME"];

@@ -1,6 +1,6 @@
 use vmux_api::command_bar::{CommandBarPick, CommandBarPickRow, CommandBarPicker};
 use vmux_contract::event::FileEncoding;
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, LocalizedText, TranslationValue};
 use vmux_manifest::command::CommandBarOpenRequest;
 
 use crate::picker::{EditorPicker, EditorPickerId};
@@ -14,6 +14,7 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
     fn from(picks: EditorPicks<'_>) -> Self {
         let picker = picks.picker;
         let locale = picks.locale;
+        let tr = |id| String::from(LocalizedText(locale, id));
         let rows = if picker.as_str() == EditorPicker::GOTO_LINE {
             Vec::new()
         } else if picker.as_str() == EditorPicker::INDENT {
@@ -27,10 +28,11 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
                     };
                     let kind = if spaces { "spaces" } else { "tabs" };
                     rows.push(CommandBarPickRow {
-                        label: locale.translate_with(
+                        label: String::from(FormattedText(
+                            locale,
                             id,
                             &[("width", TranslationValue::Number(i64::from(width)))],
-                        ),
+                        )),
                         pick: CommandBarPick::Typed {
                             picker: CommandBarPicker::new(EditorPicker::INDENT),
                             value: format!("{kind}:{width}"),
@@ -53,13 +55,13 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
         } else if picker.as_str() == EditorPicker::ENCODING {
             vec![
                 CommandBarPickRow {
-                    label: locale.translate("editor-status-encoding-reopen"),
+                    label: tr("editor-status-encoding-reopen"),
                     pick: CommandBarPick::Picker(CommandBarPicker::new(
                         EditorPicker::ENCODING_REOPEN,
                     )),
                 },
                 CommandBarPickRow {
-                    label: locale.translate("editor-status-encoding-save"),
+                    label: tr("editor-status-encoding-save"),
                     pick: CommandBarPick::Picker(CommandBarPicker::new(
                         EditorPicker::ENCODING_SAVE,
                     )),
@@ -82,18 +84,18 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
             Vec::new()
         };
         let label = match picker.0.as_str() {
-            EditorPicker::GOTO_LINE => locale.translate("editor-status-goto-title"),
-            EditorPicker::INDENT => locale.translate("editor-status-indent-title"),
-            EditorPicker::LINE_ENDING => locale.translate("editor-status-eol-title"),
-            EditorPicker::ENCODING => locale.translate("editor-status-encoding-title"),
-            EditorPicker::ENCODING_REOPEN => locale.translate("editor-status-encoding-reopen"),
-            EditorPicker::ENCODING_SAVE => locale.translate("editor-status-encoding-save"),
+            EditorPicker::GOTO_LINE => tr("editor-status-goto-title"),
+            EditorPicker::INDENT => tr("editor-status-indent-title"),
+            EditorPicker::LINE_ENDING => tr("editor-status-eol-title"),
+            EditorPicker::ENCODING => tr("editor-status-encoding-title"),
+            EditorPicker::ENCODING_REOPEN => tr("editor-status-encoding-reopen"),
+            EditorPicker::ENCODING_SAVE => tr("editor-status-encoding-save"),
             _ => String::new(),
         };
         let placeholder = if picker.as_str() == EditorPicker::GOTO_LINE {
-            locale.translate("editor-status-goto-placeholder")
+            tr("editor-status-goto-placeholder")
         } else if bool::from(EditorPickerId(&picker.0)) {
-            locale.translate("editor-status-pick-placeholder")
+            tr("editor-status-pick-placeholder")
         } else {
             String::new()
         };

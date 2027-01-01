@@ -11,6 +11,7 @@ use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::package::storage::package_jobs::Write;
 use crate::storage_runtime::jobs::ToolOutput;
@@ -63,10 +64,15 @@ fn create_keychain(
         let result = (|| -> crate::Result<Vec<OsString>> {
             match *phase {
                 Phase::KeychainCreate => {
-                    let certificate = STANDARD
-                        .decode(settings.0.required("APPLE_CERTIFICATE")?.as_encoded_bytes())?;
-                    settings.0.required("APPLE_CERTIFICATE_PASSWORD")?;
-                    settings.0.required("APPLE_SIGNING_IDENTITY")?;
+                    let certificate = STANDARD.decode(
+                        RequiredEnvVar::try_from((&settings.0, "APPLE_CERTIFICATE"))
+                            .map(|v| v.0)?
+                            .as_encoded_bytes(),
+                    )?;
+                    RequiredEnvVar::try_from((&settings.0, "APPLE_CERTIFICATE_PASSWORD"))
+                        .map(|v| v.0)?;
+                    RequiredEnvVar::try_from((&settings.0, "APPLE_SIGNING_IDENTITY"))
+                        .map(|v| v.0)?;
                     commands.spawn(IoRequest::from((
                         entity,
                         Purpose::from(PurposeKind::Provision),
@@ -159,9 +165,8 @@ fn configure_keychain(
                         "import".into(),
                         directory.0.path.join("cert.p12").into_os_string(),
                         "-P".into(),
-                        settings
-                            .0
-                            .required("APPLE_CERTIFICATE_PASSWORD")?
+                        RequiredEnvVar::try_from((&settings.0, "APPLE_CERTIFICATE_PASSWORD"))
+                            .map(|v| v.0)?
                             .to_owned(),
                         "-A".into(),
                         "-f".into(),
@@ -317,9 +322,8 @@ fn confirm_keychain(
                 {
                     continue;
                 };
-                let identity = settings
+                let identity = EnvVar::from((&settings.0, "APPLE_SIGNING_IDENTITY"))
                     .0
-                    .get("APPLE_SIGNING_IDENTITY")
                     .unwrap_or(OsStr::new(""))
                     .to_string_lossy();
                 if !String::from_utf8_lossy(&output.0.stdout).contains(&format!("\"{identity}\"")) {

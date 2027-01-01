@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use bevy_ecs::prelude::Entity;
 use vmux_ecs::PageMetadata;
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, LocalizedText, TranslationValue};
 use vmux_manifest::command::{
     CommandContext, MenuContribution, MenuResolveInput, MenuSection, MenuSurface, ResolvedMenu,
     When,
@@ -149,10 +149,11 @@ impl From<FolderMoves<'_>> for Vec<MenuContribution> {
             {
                 continue;
             }
-            let label = input.locale.translate_with(
+            let label = String::from(FormattedText(
+                input.locale,
                 "layout-move-to",
                 &[("folder", TranslationValue::String(&folder.label))],
-            );
+            ));
             out.push(MenuContribution {
                 surface: MenuSurface::ContextMenu,
                 scope: input.scope.to_string(),
@@ -413,7 +414,7 @@ impl From<ScopeMenu<'_>> for ResolvedMenu {
                         order: section.1,
                     },
                     order: section.2,
-                    label_override: Some(input.locale.translate(message_id)),
+                    label_override: Some(String::from(LocalizedText(input.locale, message_id))),
                     when: when.and_then(|s| When::try_from(s).ok()),
                     disabled_when: disabled.and_then(|s| When::try_from(s).ok()),
                     ..Default::default()

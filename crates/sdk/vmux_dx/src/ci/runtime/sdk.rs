@@ -1,5 +1,5 @@
 use super::ActiveRoot;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 use super::{Completed, Context, ForwardArgs, IoEmit, IoRequest, LatestRead, Sequence, Stage};
@@ -7,7 +7,7 @@ use crate::Settings;
 use crate::ci::runtime::io::fs::{Print, Written};
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 use crate::consumer_graph::Graph;
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
@@ -128,9 +128,8 @@ fn configure_core(
         if matches!(sdk.suite.as_str(), "test-sdk-framework" | "test-sdk-host") {
             continue;
         }
-        let cargo = settings
+        let cargo = EnvVar::from((&settings.0, "CARGO_BIN"))
             .0
-            .get("CARGO_BIN")
             .and_then(|value| value.to_str())
             .unwrap_or("cargo");
         for (suite, package, features, lib) in [
@@ -206,7 +205,7 @@ fn configure_consumer(
                 continue;
             }
             let manifest = format!("tests/sdk/{name}/Cargo.toml");
-            let target = match settings.0.get("CARGO_TARGET_DIR") {
+            let target = match EnvVar::from((&settings.0, "CARGO_TARGET_DIR")).0 {
                 Some(value) => PathBuf::from(value),
                 None => context.root.join("target"),
             };
@@ -217,9 +216,8 @@ fn configure_consumer(
                     .insert(Completed::from("SDK target must be UTF-8"));
                 break;
             };
-            let cargo = settings
+            let cargo = EnvVar::from((&settings.0, "CARGO_BIN"))
                 .0
-                .get("CARGO_BIN")
                 .and_then(|value| value.to_str())
                 .unwrap_or("cargo");
             let variants: &[(&str, &str)] = if host {
@@ -234,16 +232,16 @@ fn configure_consumer(
             for (name, namespace) in variants {
                 let mut environment = settings.0.clone();
                 if host {
-                    for key in settings.0.names() {
+                    for key in settings.0.values.keys() {
                         let Some(key) = key.to_str() else {
                             continue;
                         };
                         if key.starts_with("VMUX_HOST_") {
-                            environment.remove(key);
+                            environment.values.remove(OsStr::new(key));
                         }
                     }
                     for key in ["VMUX_DATA_DIR", "VMUX_TEST"] {
-                        environment.remove(key);
+                        environment.values.remove(OsStr::new(key));
                     }
                     for (key, value) in [
                         ("VMUX_BUILD_PROFILE", "dev"),
@@ -252,7 +250,7 @@ fn configure_consumer(
                         ("VMUX_HOST_NAMESPACE", namespace),
                         ("EXPECTED_NAMESPACE", namespace),
                     ] {
-                        environment.set(key, value);
+                        environment.values.insert((key).into(), (value).into());
                     }
                 }
                 let test_args = [
@@ -418,10 +416,13 @@ forbidden = ["bevy_cef", "vmux_ecs", "vmux_browser"]
                 fs::Permissions::from_mode(0o755),
             )
             .unwrap();
-            let path = fixture.environment.get("PATH").unwrap().to_string_lossy();
-            fixture.environment.set(
-                "PATH",
-                format!("{}:{path}", fixture.root().join("bin").display()),
+            let path = crate::environment::EnvVar::from((&fixture.environment, "PATH"))
+                .0
+                .unwrap()
+                .to_string_lossy();
+            fixture.environment.values.insert(
+                ("PATH").into(),
+                (format!("{}:{path}", fixture.root().join("bin").display())).into(),
             );
             Self { fixture }
         }
@@ -562,7 +563,10 @@ forbidden = ["bevy_cef", "vmux_ecs", "vmux_browser"]
             ("VMUX_DATA_DIR", "shared-data"),
             ("VMUX_TEST", "1"),
         ] {
-            host.fixture.environment.set(key, value);
+            host.fixture
+                .environment
+                .values
+                .insert((key).into(), (value).into());
         }
         host.fixture.run("sdk-test", &["test-sdk-host"]).unwrap();
         assert_eq!(host.calls().len(), 4);

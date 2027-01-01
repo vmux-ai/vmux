@@ -2,7 +2,9 @@ use std::fmt::Write as _;
 
 use vmux_shell::state::LayoutUiState;
 
-use crate::theme::Theme;
+use crate::theme::{
+    AnsiFgBg, AnsiFgBgBold, DisplayWidth, HeaderRow, ShortTitle, Theme, TruncatedText,
+};
 use crate::world::{PaneView, Rect};
 
 use super::SanitizedTerminalText;
@@ -28,7 +30,7 @@ impl From<StatusBarCanvas<'_>> for () {
             leader,
             synchronized,
         } = canvas;
-        let p = theme.palette();
+        let p = theme.palette;
         let width = usize::from(rect.w);
         let active_space = String::from(SanitizedTerminalText(
             ui.side_sheet
@@ -65,7 +67,7 @@ impl From<StatusBarCanvas<'_>> for () {
                 || clean_label.contains("/private/tmp/")
                 || clean_label.contains("/var/folders/")
             {
-                Theme::short_title(&clean_label, width.saturating_sub(24))
+                String::from(ShortTitle(&clean_label, width.saturating_sub(24)))
             } else {
                 clean_label
             };
@@ -84,23 +86,27 @@ impl From<StatusBarCanvas<'_>> for () {
         };
         let seg1 = format!(
             "{}{}",
-            theme.fg_bg_bold(p.bg, mode_bg, &mode_label),
-            theme.fg_bg(mode_bg, p.surface, "\u{e0b0}")
+            String::from(AnsiFgBgBold(theme, p.bg, mode_bg, &mode_label)),
+            String::from(AnsiFgBg(theme, mode_bg, p.surface, "\u{e0b0}"))
         );
         let seg2 = format!(
             "{}{}",
-            theme.fg_bg(p.fg, p.surface, &mid_text),
-            theme.fg_bg(p.surface, p.header, "\u{e0b0}")
+            String::from(AnsiFgBg(theme, p.fg, p.surface, &mid_text)),
+            String::from(AnsiFgBg(theme, p.surface, p.header, "\u{e0b0}"))
         );
         let right = format!(
             "{}{}",
-            theme.fg_bg(p.surface, p.header, "\u{e0b2}"),
-            theme.fg_bg(p.fg, p.surface, &badge)
+            String::from(AnsiFgBg(theme, p.surface, p.header, "\u{e0b2}")),
+            String::from(AnsiFgBg(theme, p.fg, p.surface, &badge))
         );
-        let left_budget = width.saturating_sub(Theme::display_width(&right));
-        let left = Theme::truncate_ellipsis(&format!("{seg1}{seg2}"), left_budget);
-        let pad = left_budget.saturating_sub(Theme::display_width(&left));
-        let line = theme.header_row(&format!("{left}{}{right}", " ".repeat(pad)), width);
+        let left_budget = width.saturating_sub(DisplayWidth::from(&right).0);
+        let left = String::from(TruncatedText(&format!("{seg1}{seg2}"), left_budget));
+        let pad = left_budget.saturating_sub(DisplayWidth::from(&left).0);
+        let line = String::from(HeaderRow(
+            theme,
+            &format!("{left}{}{right}", " ".repeat(pad)),
+            width,
+        ));
         let _ = write!(out, "\x1b[{};{}H{line}", rect.y, rect.x);
     }
 }

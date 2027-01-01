@@ -54,12 +54,12 @@ fn off_all_monitors_detects_stranded_window() {
     let stranded = IRect::from_corners(IVec2::new(5000, 5000), IVec2::new(6280, 5720));
     let overlapping = IRect::from_corners(IVec2::new(100, 100), IVec2::new(1380, 820));
 
-    assert!(MonitorBounds::off_all(&[], stranded));
+    assert!(bool::from(MonitorOutside(&[], stranded)));
 
     let monitor = test_monitor(0, 0, 1920, 1080);
     let displays = [MonitorBounds::from((&monitor, false))];
-    assert!(MonitorBounds::off_all(&displays, stranded));
-    assert!(!MonitorBounds::off_all(&displays, overlapping));
+    assert!(bool::from(MonitorOutside(&displays, stranded)));
+    assert!(!bool::from(MonitorOutside(&displays, overlapping)));
 }
 
 #[test]
@@ -483,7 +483,7 @@ fn default_window_fits_14_inch_macbook_pro_usable_bounds() {
     let mut app = relocate_app();
     let window = app
         .world_mut()
-        .spawn((DesktopWindow::config(false), PrimaryWindow))
+        .spawn((Window::from(DesktopWindow(false)), PrimaryWindow))
         .id();
     app.world_mut().spawn((
         Monitor {
@@ -504,7 +504,7 @@ fn default_window_clamps_to_smaller_primary_monitor() {
     let mut app = relocate_app();
     let window = app
         .world_mut()
-        .spawn((DesktopWindow::config(false), PrimaryWindow))
+        .spawn((Window::from(DesktopWindow(false)), PrimaryWindow))
         .id();
     app.world_mut()
         .spawn((test_monitor(0, 0, 1280, 800), PrimaryMonitor));
@@ -546,10 +546,10 @@ fn restored_oversized_geometry_clamps_to_live_monitor() {
 
 #[test]
 fn background_launch_flag_parses_truthy_values_cross_platform() {
-    assert!(DesktopWindow::background_enabled_for(Some("1")));
-    assert!(DesktopWindow::background_enabled_for(Some("true")));
-    assert!(DesktopWindow::background_enabled_for(Some("yes")));
-    assert!(!DesktopWindow::background_enabled_for(Some("0")));
-    assert!(!DesktopWindow::background_enabled_for(Some("false")));
-    assert!(!DesktopWindow::background_enabled_for(None));
+    assert!(BackgroundLaunch::from(Some("1")).0);
+    assert!(BackgroundLaunch::from(Some("true")).0);
+    assert!(BackgroundLaunch::from(Some("yes")).0);
+    assert!(!BackgroundLaunch::from(Some("0")).0);
+    assert!(!BackgroundLaunch::from(Some("false")).0);
+    assert!(!BackgroundLaunch::from(None).0);
 }

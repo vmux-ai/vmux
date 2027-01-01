@@ -5,7 +5,7 @@ use std::str::Chars;
 
 use crate::theme::Rgb;
 #[cfg(any(feature = "runtime", test))]
-use crate::theme::{Palette, Theme};
+use crate::theme::{DisplayWidth, Palette};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TuiCell {
@@ -385,7 +385,7 @@ impl From<AnsiCursor<'_>> for AnsiApplied {
                 cursor.row = (cursor.row + 1).min(cursor.grid.rows.saturating_sub(1));
                 continue;
             }
-            let width = Theme::char_width(ch);
+            let width = DisplayWidth::from(ch).0;
             if width == 0 {
                 continue;
             }
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn grid_applies_ansi_cursor_positions_truecolor_and_cursor_visibility() {
-        let palette = Theme::new(ThemePreset::CatppuccinMocha, true).palette();
+        let palette = Theme::from((ThemePreset::CatppuccinMocha, true)).palette;
         let mut grid = TuiGrid::from((20, 4, palette.fg, palette.bg));
         let frame = "\x1b[?25l\x1b[2J\x1b[1;3H\x1b[1;38;2;10;20;30;48;2;40;50;60mHi\x1b[0m\x1b[2;5H\x1b[?25h";
         let _ = AnsiApplied::from((&mut grid, frame, palette));

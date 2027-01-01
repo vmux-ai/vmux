@@ -67,43 +67,51 @@ pub struct WindowPlugins {
 impl WindowPlugins {
     pub fn new(title: impl Into<String>, page: &'static Page) -> Self {
         Self {
-            config: DesktopConfig::new(title).page(page),
+            config: DesktopConfig {
+                title: title.into(),
+                startup_page: Some(page),
+                ..Default::default()
+            },
         }
     }
 
     pub fn titled(title: impl Into<String>) -> Self {
         Self {
-            config: DesktopConfig::new(title),
+            config: DesktopConfig {
+                title: title.into(),
+                ..Default::default()
+            },
         }
     }
 
     pub fn size(mut self, width: u32, height: u32) -> Self {
-        self.config = self.config.size(width, height);
+        self.config.width = width;
+        self.config.height = height;
         self
     }
 
     pub fn page(mut self, page: &'static Page) -> Self {
-        self.config = self.config.page(page);
+        self.config.startup_page = Some(page);
         self
     }
 
     pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.config = self.config.appearance(appearance);
+        self.config.appearance = appearance;
         self
     }
 
     pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.config = self.config.stylesheet(css);
+        self.config.stylesheet = Some(css.into());
         self
     }
 
     pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
-        self.config = self.config.asset_directory(directory);
+        self.config.asset_directory = Some(directory.into());
         self
     }
 
     pub fn headless(mut self) -> Self {
-        self.config = self.config.headless();
+        self.config.headless = true;
         self
     }
 }
@@ -277,9 +285,13 @@ mod tests {
 
         let mut from_config = App::new();
         from_config.add_plugins(
-            WindowPlugins::from(DesktopConfig::new("From Config").headless())
-                .build()
-                .disable::<vmux_ecs::OperationPlugin>(),
+            WindowPlugins::from(DesktopConfig {
+                title: "From Config".into(),
+                headless: true,
+                ..Default::default()
+            })
+            .build()
+            .disable::<vmux_ecs::OperationPlugin>(),
         );
         from_config.update();
         assert_eq!(

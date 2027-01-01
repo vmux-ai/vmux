@@ -12,7 +12,7 @@ use vmux_job::{JobSet, WorkerTaskPlugin};
 
 use crate::debug::jobs::{Flight, FlightPending};
 use crate::doctor::{DoctorProbeSnapshot, StandaloneDoctor};
-use crate::environment::ProcessEnvironment;
+use crate::environment::{EnvVar, ProcessEnvironment};
 use crate::platform::SignalPending;
 use crate::project_config::{HasProjectManifest, IsWorkspaceManifest};
 use crate::project_kind::IsExternalProjectRoot;
@@ -436,8 +436,8 @@ fn finish(
         };
         match ConfiguredTarget::try_from((
             root.as_path(),
-            process_env.0.get("CARGO_TARGET_DIR"),
-            process_env.0.get("CARGO_BUILD_TARGET"),
+            EnvVar::from((&process_env.0, "CARGO_TARGET_DIR")).0,
+            EnvVar::from((&process_env.0, "CARGO_BUILD_TARGET")).0,
         )) {
             Ok(configured) => {
                 commands.entity(entity).insert(Checkout {

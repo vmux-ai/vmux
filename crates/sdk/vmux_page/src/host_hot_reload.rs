@@ -203,7 +203,12 @@ mod tests {
         rsx! { div { "styled" } }
     }
 
-    static STYLED_PAGE: Page = Page::pane("app://styled/", StyledView).titled("Styled");
+    static STYLED_PAGE: Page = Page {
+        url: "app://styled/",
+        component: StyledView,
+        title: "Styled",
+        ..Page::DEFAULT
+    };
 
     #[derive(Resource, Default)]
     struct ReloadCount(u64);

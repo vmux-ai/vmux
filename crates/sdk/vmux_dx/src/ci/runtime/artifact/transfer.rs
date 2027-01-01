@@ -19,6 +19,7 @@ use crate::Settings;
 use crate::ci::runtime::io::Owner;
 use crate::ci::runtime::io::fs::{Bytes, Location, Print, Publish, ReadFile, Written};
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
+use crate::environment::EnvVar;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TransferPhase {
@@ -435,9 +436,8 @@ fn flags(
             continue;
         }
         let mut values = BTreeMap::from([("CARGO_PROFILE_DEV_LTO", "off".to_owned())]);
-        if let Some(encoded) = settings
+        if let Some(encoded) = EnvVar::from((&settings.0, "CARGO_ENCODED_RUSTFLAGS"))
             .0
-            .get("CARGO_ENCODED_RUSTFLAGS")
             .and_then(OsStr::to_str)
         {
             let separator = if encoded.is_empty() { "" } else { "\x1f" };
@@ -446,9 +446,8 @@ fn flags(
                 format!("{encoded}{separator}-C\x1fopt-level=1\x1f-C\x1fcodegen-units=16"),
             );
         } else {
-            let original = settings
+            let original = EnvVar::from((&settings.0, "RUSTFLAGS"))
                 .0
-                .get("RUSTFLAGS")
                 .and_then(OsStr::to_str)
                 .unwrap_or("");
             let separator = if original.is_empty() { "" } else { " " };

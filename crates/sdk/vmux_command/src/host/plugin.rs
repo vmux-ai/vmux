@@ -110,7 +110,7 @@ fn wake(
     let deadline = (now + SETTLE_FRAME_INTERVAL).min(until);
     commands
         .entity(entity)
-        .insert(Deadline::<CommandSettleWake>::at(deadline));
+        .insert(Deadline::<CommandSettleWake>::from(deadline));
 }
 
 fn log(mut reader: PopulatedMessageReader<CommandInvocation>, names: Query<&Name>) {

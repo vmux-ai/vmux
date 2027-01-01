@@ -1,10 +1,10 @@
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::execution::Execution;
 
 pub(super) struct Comparison {
@@ -16,10 +16,10 @@ impl TryFrom<&[OsString]> for Comparison {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(args: &[OsString]) -> Result<Self> {
-        let environment = Environment::current();
+        let environment = Environment::default();
         let mut comparison = Self {
-            base: environment
-                .get("VMUX_CI_BASE")
+            base: EnvVar::from((&environment, "VMUX_CI_BASE"))
+                .0
                 .filter(|base| !base.is_empty())
                 .map(OsStr::to_os_string),
             head: "HEAD".into(),
@@ -49,15 +49,15 @@ impl TryFrom<(&Comparison, &Path)> for ComparisonFiles {
         let Some(base) = &comparison.base else {
             return Ok(Self(None));
         };
-        let env = Environment::current();
-        let mut command = env.command("git", root);
+        let env = Environment::default();
+        let mut command = Command::from(CommandSpec(&env, "git", root));
         command
             .args(["merge-base", "--"])
             .arg(base)
             .arg(&comparison.head);
         let output = Output::try_from(Execution::from(command))?;
         let base = String::from_utf8(output.stdout)?;
-        let mut command = env.command("git", root);
+        let mut command = Command::from(CommandSpec(&env, "git", root));
         command
             .args(["diff", "--name-only", "--no-renames", "-z"])
             .arg(base.trim())

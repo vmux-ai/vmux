@@ -3,13 +3,14 @@ use std::path::{Path, PathBuf};
 use std::str;
 
 use super::{BrowserRuntimeProbe, BrowserRuntimeState, DoctorProbeSnapshot};
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::platform::CefSdkCacheDir;
+use std::process::Command;
 
 impl From<(&Path, &Environment)> for DoctorProbeSnapshot {
     fn from((root, env): (&Path, &Environment)) -> Self {
         let capture = |program: &Path, args: &[&str]| -> Option<String> {
-            env.command(program, root)
+            Command::from(CommandSpec(&env, program, root))
                 .args(args)
                 .output()
                 .ok()
@@ -34,11 +35,14 @@ impl From<(&Path, &Environment)> for DoctorProbeSnapshot {
         };
 
         let mut cef_candidates = Vec::new();
-        if let Some(explicit) = env.get("VMUX_CEF_SDK_CACHE") {
+        if let Some(explicit) = EnvVar::from((&env, "VMUX_CEF_SDK_CACHE")).0 {
             cef_candidates.push(PathBuf::from(explicit));
         }
-        if let Some(home) = env.get("HOME").or_else(|| env.get("USERPROFILE")) {
-            let xdg = env.get("XDG_CACHE_HOME").map(PathBuf::from);
+        if let Some(home) = EnvVar::from((&env, "HOME"))
+            .0
+            .or_else(|| EnvVar::from((&env, "USERPROFILE")).0)
+        {
+            let xdg = EnvVar::from((&env, "XDG_CACHE_HOME")).0.map(PathBuf::from);
             cef_candidates.push(CefSdkCacheDir::from((Path::new(home), xdg.as_deref())).0);
         }
         cef_candidates.push(root.join(".vmux/cef-sdk"));
@@ -73,8 +77,7 @@ impl From<(&Path, &Environment)> for DoctorProbeSnapshot {
                 }
                 None => (false, false),
             };
-        let disk_available_bytes = env
-            .command("df", root)
+        let disk_available_bytes = Command::from(CommandSpec(&env, "df", root))
             .args(["-Pk"])
             .arg(root)
             .output()

@@ -25,19 +25,62 @@ fn empty_view() -> dioxus_core::Element {
 
 #[test]
 fn page_with_contract_derives_deduplicated_state_and_event_permissions() {
-    static SINGLE: Page = Page::pane("app://single/", empty_view)
-        .titled("Single")
-        .with_contract::<CounterState, IncrementEvent>();
-    static MULTI: Page = Page::pane("app://multi/", empty_view)
-        .owning_subtree()
-        .with_contract::<(CounterState, BannerState), (IncrementEvent, ResetEvent)>();
-    static DEDUPED: Page = Page::pane("app://deduped/", empty_view)
-        .with_contract::<(CounterState, CounterState), (IncrementEvent, IncrementEvent)>();
-    static STATE_ONLY: Page =
-        Page::pane("app://state-only/", empty_view).with_contract::<CounterState, ()>();
-    static EVENTS_ONLY: Page =
-        Page::pane("app://events-only/", empty_view).with_contract::<(), IncrementEvent>();
-    static EMPTY: Page = Page::pane("app://empty/", empty_view).with_contract::<(), ()>();
+    static SINGLE: Page = Page {
+        url: "app://single/",
+        component: empty_view,
+        title: "Single",
+        permissions: vmux_page::ContractBinding::<CounterState, IncrementEvent>::PERMISSIONS,
+        contract: vmux_page::ContractBinding::<CounterState, IncrementEvent>::INSTALL,
+        ..Page::DEFAULT
+    };
+    static MULTI: Page = Page {
+        url: "app://multi/",
+        component: empty_view,
+        owns_subtree: true,
+        permissions: vmux_page::ContractBinding::<
+            (CounterState, BannerState),
+            (IncrementEvent, ResetEvent),
+        >::PERMISSIONS,
+        contract: vmux_page::ContractBinding::<
+            (CounterState, BannerState),
+            (IncrementEvent, ResetEvent),
+        >::INSTALL,
+        ..Page::DEFAULT
+    };
+    static DEDUPED: Page = Page {
+        url: "app://deduped/",
+        component: empty_view,
+        permissions: vmux_page::ContractBinding::<
+            (CounterState, CounterState),
+            (IncrementEvent, IncrementEvent),
+        >::PERMISSIONS,
+        contract: vmux_page::ContractBinding::<
+            (CounterState, CounterState),
+            (IncrementEvent, IncrementEvent),
+        >::INSTALL,
+        ..Page::DEFAULT
+    };
+    static STATE_ONLY: Page = Page {
+        url: "app://state-only/",
+        component: empty_view,
+        permissions: vmux_page::ContractBinding::<CounterState, ()>::PERMISSIONS,
+        contract: vmux_page::ContractBinding::<CounterState, ()>::INSTALL,
+        ..Page::DEFAULT
+    };
+    static EVENTS_ONLY: Page = Page {
+        url: "app://events-only/",
+        component: empty_view,
+        permissions: vmux_page::ContractBinding::<(), IncrementEvent>::PERMISSIONS,
+        contract: vmux_page::ContractBinding::<(), IncrementEvent>::INSTALL,
+        ..Page::DEFAULT
+    };
+    static EMPTY: Page = Page {
+        url: "app://empty/",
+        component: empty_view,
+        permissions: vmux_page::ContractBinding::<(), ()>::PERMISSIONS,
+        contract: vmux_page::ContractBinding::<(), ()>::INSTALL,
+        ..Page::DEFAULT
+    };
 
     assert_eq!(
         SINGLE.permissions,
@@ -53,7 +96,7 @@ fn page_with_contract_derives_deduplicated_state_and_event_permissions() {
         ]
     );
     assert_eq!(
-        MULTI.page_permissions(),
+        vmux_api::UiEventPermissions::from(&MULTI),
         vmux_api::UiEventPermissions {
             url: "app://multi/",
             owns_subtree: true,
@@ -143,9 +186,7 @@ mod host_tests {
 
     #[test]
     fn page_plugin_with_contract_authorizes_ui_state_and_events_and_rejects_unauthorized() {
-        static CONTRACT_PAGE: Page = Page::pane("app://contract-counter/", empty_view)
-            .titled("Contract Counter")
-            .with_contract::<CounterState, (IncrementEvent, ResetEvent)>();
+        static CONTRACT_PAGE: Page = Page { url: "app://contract-counter/", component: empty_view, title: "Contract Counter", permissions: vmux_page::ContractBinding::<CounterState, (IncrementEvent, ResetEvent)>::PERMISSIONS, contract: vmux_page::ContractBinding::<CounterState, (IncrementEvent, ResetEvent)>::INSTALL, ..Page::DEFAULT };
 
         let mut app = App::new();
         app.add_plugins((
@@ -239,9 +280,18 @@ mod host_tests {
     fn page_plugin_builder_with_contract_authorizes_plain_page_document_and_alias() {
         static PLAIN_PAGE: Page = Page {
             document_url: Some("app://plain-doc/"),
-            ..Page::pane("app://plain/", empty_view).owning_subtree()
+            ..Page {
+                url: "app://plain/",
+                component: empty_view,
+                owns_subtree: true,
+                ..Page::DEFAULT
+            }
         };
-        static ALIAS_PAGE: Page = Page::pane("app://plain-alias/", empty_view);
+        static ALIAS_PAGE: Page = Page {
+            url: "app://plain-alias/",
+            component: empty_view,
+            ..Page::DEFAULT
+        };
 
         let mut app = App::new();
         app.add_plugins((
@@ -297,9 +347,14 @@ mod host_tests {
 
     #[test]
     fn page_contract_plugin_with_hosted_page_round_trips_state_and_rejects_unauthorized() {
-        static HOSTED_CONTRACT_PAGE: Page = Page::pane("app://hosted-contract/", empty_view)
-            .titled("Hosted Contract")
-            .with_contract::<CounterState, IncrementEvent>();
+        static HOSTED_CONTRACT_PAGE: Page = Page {
+            url: "app://hosted-contract/",
+            component: empty_view,
+            title: "Hosted Contract",
+            permissions: vmux_page::ContractBinding::<CounterState, IncrementEvent>::PERMISSIONS,
+            contract: vmux_page::ContractBinding::<CounterState, IncrementEvent>::INSTALL,
+            ..Page::DEFAULT
+        };
 
         let mut app = App::new();
         app.add_plugins((

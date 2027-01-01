@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use vmux_flag::flag::{Configuration, ValidConfiguration};
+use vmux_flag::serde_map::UniqueMap;
 use vmux_flag::snapshot::WireFlag;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,17 +16,43 @@ pub struct Capabilities {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "WireSnapshot<F>")]
 #[serde(bound(serialize = "F: Serialize", deserialize = "F: Deserialize<'de>"))]
 pub struct Snapshot<F = Configuration> {
     pub schema_version: u32,
     pub environment: String,
     pub revision: u64,
     pub capabilities: Capabilities,
-    #[serde(deserialize_with = "vmux_flag::serde_map::UniqueMap::deserialize")]
     pub flags: BTreeMap<String, F>,
     pub draft: Option<Draft<F>>,
     pub history: Vec<Publication<F>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "F: Deserialize<'de>"))]
+struct WireSnapshot<F> {
+    schema_version: u32,
+    environment: String,
+    revision: u64,
+    capabilities: Capabilities,
+    flags: UniqueMap<String, F>,
+    draft: Option<Draft<F>>,
+    history: Vec<Publication<F>>,
+}
+
+impl<F> From<WireSnapshot<F>> for Snapshot<F> {
+    fn from(wire: WireSnapshot<F>) -> Self {
+        Self {
+            schema_version: wire.schema_version,
+            environment: wire.environment,
+            revision: wire.revision,
+            capabilities: wire.capabilities,
+            flags: wire.flags.0,
+            draft: wire.draft,
+            history: wire.history,
+        }
+    }
 }
 
 struct ValidFlags;
@@ -130,19 +157,41 @@ impl TryFrom<(&[u8], &str)> for Snapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "WireDraft<F>")]
 #[serde(bound(serialize = "F: Serialize", deserialize = "F: Deserialize<'de>"))]
 pub struct Draft<F = Configuration> {
     pub id: String,
     pub revision: u64,
     pub base_revision: u64,
     pub reviewed_revision: Option<u64>,
-    #[serde(deserialize_with = "vmux_flag::serde_map::UniqueMap::deserialize")]
     pub flags: BTreeMap<String, F>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "F: Deserialize<'de>"))]
+struct WireDraft<F> {
+    id: String,
+    revision: u64,
+    base_revision: u64,
+    reviewed_revision: Option<u64>,
+    flags: UniqueMap<String, F>,
+}
+
+impl<F> From<WireDraft<F>> for Draft<F> {
+    fn from(wire: WireDraft<F>) -> Self {
+        Self {
+            id: wire.id,
+            revision: wire.revision,
+            base_revision: wire.base_revision,
+            reviewed_revision: wire.reviewed_revision,
+            flags: wire.flags.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "WirePublication<F>")]
 #[serde(bound(serialize = "F: Serialize", deserialize = "F: Deserialize<'de>"))]
 pub struct Publication<F = Configuration> {
     pub operation_id: String,
@@ -151,12 +200,38 @@ pub struct Publication<F = Configuration> {
     pub revision: u64,
     pub actor: String,
     pub created_at: u64,
-    #[serde(deserialize_with = "vmux_flag::serde_map::UniqueMap::deserialize")]
     pub flags: BTreeMap<String, F>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "F: Deserialize<'de>"))]
+struct WirePublication<F> {
+    operation_id: String,
+    draft_id: String,
+    draft_revision: u64,
+    revision: u64,
+    actor: String,
+    created_at: u64,
+    flags: UniqueMap<String, F>,
+}
+
+impl<F> From<WirePublication<F>> for Publication<F> {
+    fn from(wire: WirePublication<F>) -> Self {
+        Self {
+            operation_id: wire.operation_id,
+            draft_id: wire.draft_id,
+            draft_revision: wire.draft_revision,
+            revision: wire.revision,
+            actor: wire.actor,
+            created_at: wire.created_at,
+            flags: wire.flags.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(from = "WireSave<F>")]
 #[derive(bevy_ecs::prelude::Component)]
 #[component(immutable)]
 #[serde(bound(serialize = "F: Serialize", deserialize = "F: Deserialize<'de>"))]
@@ -166,8 +241,31 @@ pub struct Save<F: Send + Sync + 'static = Configuration> {
     pub draft_id: String,
     pub expected_revision: u64,
     pub base_revision: u64,
-    #[serde(deserialize_with = "vmux_flag::serde_map::UniqueMap::deserialize")]
     pub changes: BTreeMap<String, F>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[serde(bound(deserialize = "F: Deserialize<'de>"))]
+struct WireSave<F> {
+    #[serde(default)]
+    operation_id: String,
+    draft_id: String,
+    expected_revision: u64,
+    base_revision: u64,
+    changes: UniqueMap<String, F>,
+}
+
+impl<F: Send + Sync + 'static> From<WireSave<F>> for Save<F> {
+    fn from(wire: WireSave<F>) -> Self {
+        Self {
+            operation_id: wire.operation_id,
+            draft_id: wire.draft_id,
+            expected_revision: wire.expected_revision,
+            base_revision: wire.base_revision,
+            changes: wire.changes.0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

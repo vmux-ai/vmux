@@ -1,12 +1,12 @@
 use std::error::Error;
 use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::process::Output;
+use std::process::{Command, Output};
 
 use vmux_job::process::GitEnv;
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::execution::Execution;
 
 pub(super) struct GitChanges {
@@ -20,7 +20,7 @@ impl TryFrom<PathBuf> for GitChanges {
     fn try_from(root: PathBuf) -> Result<Self> {
         Ok(Self {
             root: root.canonicalize()?,
-            env: Environment::current(),
+            env: Environment::default(),
         })
     }
 }
@@ -57,7 +57,7 @@ impl TryFrom<(&GitChanges, &[&str])> for GitCommandOutput {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((git, args): (&GitChanges, &[&str])) -> Result<Self> {
-        let mut command = GitEnv::from(git.env.command("git", &git.root)).0;
+        let mut command = GitEnv::from(Command::from(CommandSpec(&git.env, "git", &git.root))).0;
         command.args(args);
         Ok(Self(Output::try_from(Execution::from(command))?))
     }
@@ -105,14 +105,13 @@ impl TryFrom<&GitChanges> for LibraryMetadata {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(git: &GitChanges) -> Result<Self> {
-        let cargo = git
-            .env
-            .get("CARGO_BIN")
+        let cargo = EnvVar::from((&git.env, "CARGO_BIN"))
+            .0
             .unwrap_or_else(|| OsStr::new("cargo"));
-        let mut command = git.env.command(cargo, &git.root);
+        let mut command = Command::from(CommandSpec(&git.env, cargo, &git.root));
         command.args(["metadata", "--locked", "--no-deps", "--format-version=1"]);
         let metadata = Output::try_from(Execution::from(command))?;
-        let mut command = git.env.command("jq", &git.root);
+        let mut command = Command::from(CommandSpec(&git.env, "jq", &git.root));
         command.args(["-j", r#".packages[] | .manifest_path as $manifest | .targets[] | select(any(.kind[]; . == "lib" or . == "proc-macro")) | $manifest, "\u0000", .src_path, "\u0000""#]);
         let output = Output::try_from(Execution::from((command, &metadata.stdout)))?;
         Ok(Self(String::from_utf8(output.stdout)?))

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_command::{BindCommands, CommandDefinition, LocalizedCommandName, ResolvedLocale};
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, LocalizedText, TranslationValue};
 use vmux_manifest::manifest::{
     FeatureManifest, MenuBarItem, MenuBarLeaf, MenuBarPredefined, MenuBarSection,
 };
@@ -74,7 +74,7 @@ impl From<(&Locale, Option<&str>, &str)> for SubmenuTitle {
         let Some(message_id) = label_id else {
             return Self(fallback.to_string());
         };
-        let translated = locale.translate(message_id);
+        let translated = String::from(LocalizedText(locale, message_id));
         if translated == message_id {
             Self(fallback.to_string())
         } else {
@@ -112,7 +112,7 @@ struct ResolvedCommandSpec {
 
 impl From<(Entity, &CommandDefinition, &Locale)> for ResolvedCommandSpec {
     fn from((entity, definition, locale): (Entity, &CommandDefinition, &Locale)) -> Self {
-        let full_name = LocalizedCommandName::from((definition, locale.as_str())).0;
+        let full_name = LocalizedCommandName::from((definition, locale.as_ref())).0;
         let label = full_name
             .rsplit(" > ")
             .next()
@@ -172,13 +172,14 @@ impl Command for SpawnLeafEntry {
                 }
             }
             MenuBarLeaf::CloseApp => {
-                let close_label = self.locale.translate_with(
+                let close_label = String::from(FormattedText(
+                    &self.locale,
                     "menu-close-product",
                     &[(
                         "product",
                         TranslationValue::String(vmux_profile::Product::NAME),
                     )],
-                );
+                ));
                 world.spawn((
                     Name::new("Close Vmux menu item"),
                     Entry {
@@ -197,7 +198,7 @@ impl Command for SpawnLeafEntry {
                     Name::new("Quit Vmux menu item"),
                     Entry {
                         id: Some("app_force_quit".into()),
-                        label: self.locale.translate("tray-quit"),
+                        label: String::from(LocalizedText(&self.locale, "tray-quit")),
                         enabled: true,
                         accelerator: Some("alt+super+q".into()),
                     },
@@ -357,7 +358,7 @@ fn setup(
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     menu_state.locale = locale.clone();
 
     let mut command_map: HashMap<String, ResolvedCommandSpec> = HashMap::new();
@@ -478,26 +479,27 @@ fn sync_locale(
         ))
         .0;
     }
-    let close_label = menu_state.locale.translate_with(
+    let close_label = String::from(FormattedText(
+        &menu_state.locale,
         "menu-close-product",
         &[(
             "product",
             TranslationValue::String(vmux_profile::Product::NAME),
         )],
-    );
+    ));
     for mut entry in &mut close_entries {
         entry.label.clone_from(&close_label);
     }
     #[cfg(feature = "tray")]
     {
-        let quit_label = menu_state.locale.translate("tray-quit");
+        let quit_label = String::from(LocalizedText(&menu_state.locale, "tray-quit"));
         for mut entry in &mut quit_entries {
             entry.label.clone_from(&quit_label);
         }
     }
     for (mut entry, command_entry) in &mut command_entries {
         if let Ok(definition) = definitions.get(command_entry.0) {
-            let full_name = LocalizedCommandName::from((definition, menu_state.locale.as_str())).0;
+            let full_name = LocalizedCommandName::from((definition, menu_state.locale.as_ref())).0;
             entry.label = full_name
                 .rsplit(" > ")
                 .next()

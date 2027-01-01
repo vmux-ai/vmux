@@ -15,6 +15,7 @@ use super::{
     NativeText,
 };
 use crate::Result;
+use crate::environment::EnvVar;
 use crate::fs_jobs::{CreateDir, CreateDirAll, ReadMetadata, ReadSymlinkMetadata, Rename};
 use crate::platform::Host;
 use crate::project_config::DxProjectConfig;
@@ -176,13 +177,13 @@ impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
                 CefManifestValue::try_from((native, "artifact_tag"))?.0,
                 name
             );
-            let url = native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get("VMUX_CEF_URL")
-                .map(OsStr::to_os_string)
-                .unwrap_or_else(|| OsString::from(default));
+            let url = EnvVar::from((
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "VMUX_CEF_URL",
+            ))
+            .0
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from(default));
             DownloadedTool::try_from((
                 native,
                 url.to_str().ok_or("Invalid CEF URL")?,
@@ -235,13 +236,13 @@ impl TryFrom<(&Native, &Path)> for ExportCefInstaller {
             }
         }
         let version = version.ok_or("Missing CEF version in lockfile")?;
-        let cargo_bin = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get("CARGO_BIN")
-            .map(OsStr::to_os_string)
-            .unwrap_or_else(|| OsString::from("cargo"));
+        let cargo_bin = EnvVar::from((
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "CARGO_BIN",
+        ))
+        .0
+        .map(OsStr::to_os_string)
+        .unwrap_or_else(|| OsString::from("cargo"));
         let export_spec = format!("export-cef-dir@{version}");
         NativeRun::try_from((
             native,
@@ -256,13 +257,13 @@ impl TryFrom<(&Native, &Path)> for ExportCefInstaller {
         let parent = destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
-        let export_bin = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get("EXPORT_CEF_BIN")
-            .map(OsStr::to_os_string)
-            .unwrap_or_else(|| OsString::from("export-cef-dir"));
+        let export_bin = EnvVar::from((
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "EXPORT_CEF_BIN",
+        ))
+        .0
+        .map(OsStr::to_os_string)
+        .unwrap_or_else(|| OsString::from("export-cef-dir"));
         NativeRun::try_from((
             native,
             export_bin.as_os_str(),
@@ -291,21 +292,21 @@ impl TryFrom<&Native> for CefHelper {
             .0
             .map(PathBuf::from);
         let cache = PathBuf::from(
-            native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .get("VMUX_CEF_HELPER_CACHE")
-                .map(OsStr::to_os_string)
-                .unwrap_or_else(|| {
-                    OsString::from(
-                        crate::platform::CefHelperCacheDir::from((
-                            home.as_path(),
-                            xdg_cache.as_deref(),
-                        ))
-                        .0,
-                    )
-                }),
+            EnvVar::from((
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                "VMUX_CEF_HELPER_CACHE",
+            ))
+            .0
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| {
+                OsString::from(
+                    crate::platform::CefHelperCacheDir::from((
+                        home.as_path(),
+                        xdg_cache.as_deref(),
+                    ))
+                    .0,
+                )
+            }),
         );
         CreateDirAll::try_from(cache.clone())?;
         let _lock = TargetLock::try_from((&native.checkout.root, &cache))?;
@@ -372,13 +373,13 @@ impl TryFrom<(&Native, &[String])> for HelperFingerprint {
             paths.extend(DirectoryFiles::try_from(path.as_path())?.0);
         }
         paths.sort();
-        let rustc = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get("RUSTC")
-            .map(OsStr::to_os_string)
-            .unwrap_or_else(|| OsString::from("rustc"));
+        let rustc = EnvVar::from((
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "RUSTC",
+        ))
+        .0
+        .map(OsStr::to_os_string)
+        .unwrap_or_else(|| OsString::from("rustc"));
         let mut bytes = Vec::new();
         bytes.extend(
             NativeText::try_from((native, rustc.as_os_str(), [OsStr::new("-vV")].as_slice()))?
@@ -397,14 +398,14 @@ impl TryFrom<(&Native, &[String])> for HelperFingerprint {
             "RUSTC_WRAPPER",
         ] {
             bytes.extend(
-                native
-                    .environment
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .get(key)
-                    .map(OsStr::to_os_string)
-                    .unwrap_or_else(|| OsString::from(""))
-                    .as_encoded_bytes(),
+                EnvVar::from((
+                    &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                    key,
+                ))
+                .0
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| OsString::from(""))
+                .as_encoded_bytes(),
             );
         }
         Ok(Self(format!("{:x}", Sha256::digest(bytes))))

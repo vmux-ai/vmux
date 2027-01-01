@@ -9,11 +9,15 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 fn main() {
     // Launch a split-pane window styled with the shared Tailwind stylesheet.
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
-    let mut config = DesktopConfig::new("Vmux Split Workspace")
-        .size(1024, 640)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux Split Workspace").into(),
+        width: 1024,
+        height: 640,
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if headless {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -24,8 +28,18 @@ fn main() {
         .run();
 }
 
-static LEFT_PANE_PAGE: Page = Page::pane("app://left/", LeftPaneView).titled("Left");
-static RIGHT_PANE_PAGE: Page = Page::pane("app://right/", RightPaneView).titled("Right");
+static LEFT_PANE_PAGE: Page = Page {
+    url: "app://left/",
+    component: LeftPaneView,
+    title: "Left",
+    ..Page::DEFAULT
+};
+static RIGHT_PANE_PAGE: Page = Page {
+    url: "app://right/",
+    component: RightPaneView,
+    title: "Right",
+    ..Page::DEFAULT
+};
 
 // Composes native menu shortcuts with ECS flex layout and pane focus.
 struct WorkspaceDemoPlugin {

@@ -9,12 +9,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves typed async IO completion by inserting the Ok component directly onto the task
 // entity, or inserting TaskError<T> on Err.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: AsyncIoTaskPlugin")
-        .size(720, 520)
-        .page(&IO_TASK_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: AsyncIoTaskPlugin").into(),
+        width: 720,
+        height: 520,
+        startup_page: Some(&IO_TASK_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -25,13 +29,17 @@ fn main() {
         .run();
 }
 
-static IO_TASK_PAGE: Page = Page::pane("app://primitive-io-task/", IoTaskView)
-    .titled("IO Task")
-    .with_permissions(&[
+static IO_TASK_PAGE: Page = Page {
+    url: "app://primitive-io-task/",
+    component: IoTaskView,
+    title: "IO Task",
+    permissions: &[
         IoTaskUiState::PERMISSION,
         SpawnIoEvent::PERMISSION,
         ClearIoEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct IoTaskExamplePlugin;
 

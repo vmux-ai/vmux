@@ -213,7 +213,7 @@ fn adopt_attempt_success(
         sync.0 = true;
         commands
             .entity(attempt.source)
-            .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
+            .insert(RefreshDeadline::from((&*clock, CatalogRefresh::INTERVAL)));
         reconcile.write(ReconcileSessions {
             source: attempt.source,
             epoch: attempt.epoch,
@@ -323,7 +323,7 @@ fn adopt_attempt_failure(
                 reach.0 = false;
                 commands
                     .entity(attempt.source)
-                    .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
+                    .insert(RefreshDeadline::from((&*clock, CatalogRefresh::INTERVAL)));
             } else {
                 commands.trigger(CloseConnectionRequest(handle));
                 *auth = AuthStage::Unpaired;

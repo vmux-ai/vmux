@@ -1,11 +1,3 @@
-crates/product/app/vmux_cli/src/command/parser.rs|CliParser|1
-crates/product/app/vmux_cli/src/command/prompt.rs|TerminalPrompt|3
-crates/product/app/vmux_cli/src/main.rs|CliEntrypoint|3
-crates/product/app/vmux_desktop/src/window.rs|DesktopWindow|4
-crates/product/app/vmux_desktop/src/window.rs|MonitorBounds|2
-crates/sdk/vmux_capture/src/lib.rs|CropRect|1
-crates/sdk/vmux_cef/src/browser_process/browsers.rs|Browsers|15
-crates/sdk/vmux_dx/src/environment.rs|Environment|11
 crates/sdk/vmux_ecs/src/channel.rs|ChannelReceiver|6
 crates/sdk/vmux_ecs/src/channel.rs|ChannelSender|7
 crates/sdk/vmux_ecs/src/channel/message.rs|MessageSenderHandle|4
@@ -46,10 +38,6 @@ crates/sdk/vmux_ecs/src/ui_state/state.rs|UiStateWrite|1
 crates/sdk/vmux_ecs/src/watch.rs|FileWatch|2
 crates/sdk/vmux_ecs/src/watch.rs|FileWatchEvent|5
 crates/sdk/vmux_ecs/src/watch.rs|WatchCoalesce|3
-crates/sdk/vmux_flag/src/serde_map.rs|UniqueMap|1
-crates/sdk/vmux_i18n/src/lib.rs|Locale|13
-crates/sdk/vmux_mcp/src/mcp_config.rs|ServerSpec|1
-crates/sdk/vmux_page/src/page.rs|Page|8
 crates/sdk/vmux_path/src/file_url.rs|FileUrl|3
 crates/sdk/vmux_path/src/lib.rs|DisplayPath|1
 crates/sdk/vmux_path/src/lib.rs|PathIdentity|3
@@ -72,7 +60,6 @@ crates/sdk/vmux_profile/src/service.rs|ServicePaths|11
 crates/sdk/vmux_profile/src/storage.rs|Paths|1
 crates/sdk/vmux_profile/src/storage.rs|Storage|2
 crates/sdk/vmux_profile/src/storage/service.rs|ServiceRuntimeFiles|1
-crates/sdk/vmux_sdk/src/desktop.rs|DesktopConfig|9
 crates/sdk/vmux_test/src/harness.rs|App|15
 crates/sdk/vmux_test/src/lib.rs|Driver|12
 crates/sdk/vmux_test/src/page_harness.rs|PageHandle|5
@@ -80,13 +67,3 @@ crates/sdk/vmux_test/src/temp_dir.rs|TempDir|5
 crates/sdk/vmux_test/src/wake.rs|JobWake|2
 crates/sdk/vmux_time/src/clock.rs|Clock|3
 crates/sdk/vmux_time/src/clock.rs|ClockHandle|6
-crates/sdk/vmux_time/src/deadline.rs|BackoffPolicy|3
-crates/sdk/vmux_time/src/deadline.rs|Deadline|2
-crates/sdk/vmux_time/src/deadline.rs|Debounce|2
-crates/sdk/vmux_ui/src/tui/theme.rs|Theme|2
-crates/sdk/vmux_ui/src/tui/theme/ansi.rs|Theme|6
-crates/sdk/vmux_ui/src/tui/theme/frame.rs|Theme|2
-crates/sdk/vmux_ui/src/tui/theme/measure.rs|Theme|2
-crates/sdk/vmux_ui/src/tui/theme/surface.rs|Theme|4
-crates/sdk/vmux_ui/src/tui/theme/title.rs|Theme|2
-crates/sdk/vmux_ui/src/tui/theme/truncate.rs|Theme|1

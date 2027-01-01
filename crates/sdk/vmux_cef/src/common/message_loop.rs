@@ -20,6 +20,7 @@ use crate::OsCryptKeyProvider;
 use crate::RunOnMainThread;
 use crate::browser_process::browser_process_handler::EmbeddedConfigSync;
 use crate::browser_process::browsers::{close_all_browsers, release_shared_context};
+use crate::browser_process::close_browser;
 use crate::browser_process::life_span_handler::OPEN_BROWSER_COUNT;
 use crate::common::WebviewSource;
 use crate::core::prelude::{
@@ -184,7 +185,7 @@ where
         stop_message_loop_pump(controller);
     }
     for &entity in webview_entities {
-        browsers.close(&entity);
+        close_browser(browsers, &entity);
         commands.entity(entity).try_despawn();
     }
     for entity in close_all_browsers(browsers) {
@@ -218,7 +219,7 @@ mod tests {
     use super::{ShutdownCefState, ShutdownHooks, shutdown_browsers_and_drain};
     use crate::browser_process::browsers::tests::{FakeCloseLog, insert_fake_browser_for_test};
     use crate::common::WebviewSource;
-    use crate::core::prelude::Browsers;
+    use crate::core::prelude::{Browsers, has_browser};
 
     #[test]
     fn shutdown_force_closes_all_tracked_browsers_including_ones_without_webview_source() {
@@ -275,8 +276,8 @@ mod tests {
         assert!(state.started);
         assert_eq!(pumps.load(Ordering::Relaxed), 2);
         assert_eq!(shutdown_calls.load(Ordering::Relaxed), 1);
-        assert!(!browsers.has_browser(with_source));
-        assert!(!browsers.has_browser(without_source));
+        assert!(!has_browser(&browsers, with_source));
+        assert!(!has_browser(&browsers, without_source));
         assert!(world.get_entity(with_source).is_err());
         assert!(world.get_entity(without_source).is_err());
         let recorded = log.lock().expect("lock fake close log");

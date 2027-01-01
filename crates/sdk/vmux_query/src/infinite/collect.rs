@@ -154,10 +154,10 @@ fn collect<Q, C, P, E>(
                             attempt: in_flight.attempt.saturating_add(1),
                             direction: in_flight.direction,
                         },
-                        Deadline::<QueryRetryTimer>::after(
-                            &clock,
+                        Deadline::<QueryRetryTimer>::from((
+                            &*clock,
                             Duration::from_millis(delay as u64),
-                        ),
+                        )),
                     ));
                     *phase = if pages.pages.is_empty() {
                         Phase::Pending
@@ -219,7 +219,7 @@ fn evict<Q, K>(
                     GcDeadline {
                         expires_at_ms: now.saturating_add(gc_ms),
                     },
-                    Deadline::<QueryGcTimer>::after(&clock, Duration::from_millis(gc_ms as u64)),
+                    Deadline::<QueryGcTimer>::from((&*clock, Duration::from_millis(gc_ms as u64))),
                 ));
             }
             Some(_) => {}

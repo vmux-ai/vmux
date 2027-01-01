@@ -58,7 +58,11 @@ impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
             .with_initialization_script(String::from(Shim(WRY_HOST_SHIM)))
             .with_navigation_handler(move |url| {
                 let page = config.navigation_page.get();
-                let normalized = NormalizedWebViewUrl::from((url.as_str(), page.document_url())).0;
+                let normalized = NormalizedWebViewUrl::from((
+                    url.as_str(),
+                    page.document_url.unwrap_or(page.url),
+                ))
+                .0;
                 matches!(
                     Route::try_from((normalized.as_ref(), page)),
                     Ok(Route::Document)
@@ -76,8 +80,11 @@ impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
                 }
                 if matches!(event, wry::PageLoadEvent::Finished) {
                     let page = loaded_page.get();
-                    let normalized =
-                        NormalizedWebViewUrl::from((url.as_str(), page.document_url())).0;
+                    let normalized = NormalizedWebViewUrl::from((
+                        url.as_str(),
+                        page.document_url.unwrap_or(page.url),
+                    ))
+                    .0;
                     if matches!(
                         Route::try_from((normalized.as_ref(), page)),
                         Ok(Route::Document)
@@ -91,7 +98,8 @@ impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
             });
         let extra_scheme = config
             .page
-            .document_url()
+            .document_url
+            .unwrap_or(config.page.url)
             .split_once("://")
             .map(|(scheme, _)| scheme)
             .filter(|scheme| !matches!(*scheme, "vmux" | "git" | "http" | "https"));
@@ -152,7 +160,11 @@ impl<W: HasWindowHandle>
         let ipc_epoch = builder.embed.ipc_epoch.clone();
         let initial_epoch = ipc_epoch.get();
         let mut instance = builder.instance;
-        if let Some((scheme, _)) = builder.page.document_url().split_once("://")
+        if let Some((scheme, _)) = builder
+            .page
+            .document_url
+            .unwrap_or(builder.page.url)
+            .split_once("://")
             && !scheme.is_empty()
             && !matches!(
                 scheme.to_ascii_lowercase().as_str(),
@@ -206,7 +218,7 @@ impl<W: HasWindowHandle>
             let uri = request.uri().to_string();
             (&message).extend([(uri.as_str(), request.body().as_str())]);
         })
-        .with_url(builder.page.document_url())
+        .with_url(builder.page.document_url.unwrap_or(builder.page.url))
         .with_bounds(builder.bounds)
         .build_as_child(window)?;
         let _ = FinalizedWebView::from(&raw);

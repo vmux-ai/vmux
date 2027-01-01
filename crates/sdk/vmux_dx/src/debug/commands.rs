@@ -20,6 +20,7 @@ use crate::debug::jobs::InspectPath;
 use crate::debug::jobs::PathMetadata;
 use crate::debug::jobs::RunProcess;
 use crate::debug::jobs::TemporaryValue;
+use crate::environment::EnvVar;
 use crate::execution::Failure;
 use crate::workspace::metadata::Executable;
 use bevy_app::App;
@@ -74,9 +75,8 @@ fn stop(
                     CaptureOutput::from((
                         &settings.0,
                         &checkout.root,
-                        settings
+                        EnvVar::from((&settings.0, "RUSTC"))
                             .0
-                            .get("RUSTC")
                             .unwrap_or(OsStr::new("rustc"))
                             .to_owned(),
                         ["--print", "target-libdir"].map(OsString::from).into(),
@@ -91,19 +91,19 @@ fn stop(
                 };
                 let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
                 let mut environment = settings.0.clone();
-                environment.remove("CEF_PATH");
-                environment.set(
-                    "DYLD_LIBRARY_PATH",
-                    format!(
+                environment.values.remove(OsStr::new("CEF_PATH"));
+                environment.values.insert(
+                    ("DYLD_LIBRARY_PATH").into(),
+                    (format!(
                         "{}:{}:{}",
                         stdlib.trim(),
                         debug.join("deps").display(),
-                        settings
+                        EnvVar::from((&settings.0, "DYLD_LIBRARY_PATH"))
                             .0
-                            .get("DYLD_LIBRARY_PATH")
                             .unwrap_or(OsStr::new(""))
                             .to_string_lossy()
-                    ),
+                    ))
+                    .into(),
                 );
                 commands.spawn(IoRequest::from((
                     &mut *sequence,
@@ -160,7 +160,7 @@ fn compile(
 
         if *phase == CompilePhase::Start {
             let mut environment = settings.0.clone();
-            environment.remove("CARGO_BUILD_TARGET");
+            environment.values.remove(OsStr::new("CARGO_BUILD_TARGET"));
             let arguments = vec![
                 "build".into(),
                 "--locked".into(),
@@ -322,14 +322,16 @@ fn invoke(
         let previous_phase = *phase;
 
         if *phase == InvokePhase::Start {
-            let Some(program) = settings.0.get("VMUX_DX_PROVIDER_EXECUTABLE") else {
+            let Some(program) = EnvVar::from((&settings.0, "VMUX_DX_PROVIDER_EXECUTABLE")).0 else {
                 commands.entity(entity).insert(Failed(Failure::from(
                     "Workspace executable snapshot is missing",
                 )));
                 continue;
             };
             let mut environment = settings.0.clone();
-            environment.set("VMUX_DX_PROVIDER_CHILD", "1");
+            environment
+                .values
+                .insert(("VMUX_DX_PROVIDER_CHILD").into(), ("1").into());
             commands.spawn(IoRequest::from((
                 &mut *sequence,
                 entity,

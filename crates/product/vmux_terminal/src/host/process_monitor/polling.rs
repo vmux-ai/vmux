@@ -11,7 +11,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{Dirty, KeyboardOwner, Order, UiStateWrite};
 use vmux_manifest::command::ResolvedLocale;
 use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
-use vmux_ui::i18n::Locale;
+use vmux_ui::i18n::{Locale, LocalizedText};
 
 use super::formatting::{ProcessMemory, ProcessUptime, Sparkline};
 use super::process::{LocalVmuxProcess, ServiceProcess, Usage};
@@ -89,7 +89,7 @@ fn request_process_list(
         };
         commands
             .entity(entity)
-            .insert(Deadline::<ProcessMonitorPoll>::after(clock, next));
+            .insert(Deadline::<ProcessMonitorPoll>::from((clock, next)));
     }
 }
 
@@ -225,7 +225,7 @@ fn collect_service_rows(
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     let attached_ids: HashSet<ProcessId> = terminal_pids.iter().copied().collect();
     rows.managed_pids.clear();
     let mut ordered = Vec::new();
@@ -346,7 +346,7 @@ impl Command for BroadcastMonitorState {
             managed_count,
             cpu,
             memory: ProcessUsageUiState {
-                label: self.locale.translate("services-memory"),
+                label: String::from(LocalizedText(&self.locale, "services-memory")),
                 value: ProcessMemory(total_mem).to_string(),
                 peak: format!("↑ {}", ProcessMemory(peak_mem)),
                 line: mem_graph.line,
@@ -414,7 +414,7 @@ fn broadcast_to_monitors(
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     let mut processes =
         Vec::with_capacity(service_rows.entries.len() + local_processes.iter().len());
     processes.extend(service_rows.entries.iter().cloned());

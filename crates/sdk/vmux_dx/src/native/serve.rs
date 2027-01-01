@@ -1,11 +1,12 @@
 use std::env;
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use super::Native;
 use super::tailwind::NativeTailwind;
 use crate::Result;
+use crate::environment::{CommandSpec, EnvVar};
 use crate::execution::Execution;
 use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::platform::{ProcessGroupConfigured, SignalGroupTerminated};
@@ -34,7 +35,9 @@ impl TryFrom<NativeServe<'_>> for () {
 
     fn try_from(NativeServe(native, plan): NativeServe<'_>) -> Result<Self> {
         let lock_env = || native.environment.lock().unwrap_or_else(|p| p.into_inner());
-        lock_env().set("VMUX_HOT_RELOAD", "1");
+        lock_env()
+            .values
+            .insert(("VMUX_HOT_RELOAD").into(), ("1").into());
         let _tailwind_watcher = if let Some(tailwind) = &plan.tailwind {
             let runner = NativeTailwind(native.clone());
             let binary = OsString::try_from(&runner)?;
@@ -42,7 +45,8 @@ impl TryFrom<NativeServe<'_>> for () {
             if tailwind.target.input.is_file()
                 && let Some(watch_args) = Option::<Vec<OsString>>::from(plan)
             {
-                let mut watch_cmd = lock_env().command(&binary, &tailwind.target.root);
+                let mut watch_cmd =
+                    Command::from(CommandSpec(&*lock_env(), &binary, &tailwind.target.root));
                 watch_cmd.args(&watch_args).stdin(Stdio::null());
                 let _ = ProcessGroupConfigured::from(&mut watch_cmd);
                 Some(ChildGuard {
@@ -60,8 +64,12 @@ impl TryFrom<NativeServe<'_>> for () {
         if let Some(frontend) = &plan.frontend {
             {
                 let mut env = lock_env();
-                env.set("VMUX_BRIDGE_TOKEN", &frontend.bridge_token);
-                env.set("VMUX_HOST_URL", &frontend.host_url);
+                env.values.insert(
+                    ("VMUX_BRIDGE_TOKEN").into(),
+                    (&frontend.bridge_token).into(),
+                );
+                env.values
+                    .insert(("VMUX_HOST_URL").into(), (&frontend.host_url).into());
             }
             if let Some(codegen) = &frontend.codegen
                 && ReadSymlinkMetadata::try_from(codegen.src.clone()).is_ok()
@@ -71,7 +79,7 @@ impl TryFrom<NativeServe<'_>> for () {
                     out: &codegen.out,
                 });
                 if let Ok(exe) = env::current_exe() {
-                    let mut watch = lock_env().command(&exe, &plan.work_dir);
+                    let mut watch = Command::from(CommandSpec(&*lock_env(), &exe, &plan.work_dir));
                     watch
                         .args(["dx", "codegen", "--from-rust"])
                         .arg(&codegen.src)
@@ -86,7 +94,7 @@ impl TryFrom<NativeServe<'_>> for () {
                 }
             }
             if let Some((program, args)) = frontend.dev_command.split_first() {
-                let mut dev = lock_env().command(program, &frontend.dir);
+                let mut dev = Command::from(CommandSpec(&*lock_env(), program, &frontend.dir));
                 dev.args(args)
                     .env("VMUX_BRIDGE_TOKEN", &frontend.bridge_token)
                     .env("VMUX_HOST_URL", &frontend.host_url)
@@ -108,11 +116,11 @@ impl TryFrom<NativeServe<'_>> for () {
 
         let mut command = {
             let env = lock_env();
-            let cargo = env
-                .get("CARGO_BIN")
+            let cargo = EnvVar::from((&*env, "CARGO_BIN"))
+                .0
                 .map(OsStr::to_os_string)
                 .unwrap_or_else(|| OsString::from("cargo"));
-            env.command(cargo, &plan.work_dir)
+            Command::from(CommandSpec(&*env, cargo, &plan.work_dir))
         };
         command.args(&plan.cargo_args);
         <()>::try_from(Execution::from(command))

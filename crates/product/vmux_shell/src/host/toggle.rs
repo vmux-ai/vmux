@@ -443,10 +443,10 @@ fn animate(
         } else {
             commands
                 .entity(window)
-                .insert(Deadline::<LayoutAnimation>::after(
-                    &clock,
+                .insert(Deadline::<LayoutAnimation>::from((
+                    &*clock,
                     Duration::from_millis(16),
-                ));
+                )));
         }
     }
 }

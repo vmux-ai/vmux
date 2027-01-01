@@ -15,6 +15,7 @@ use crate::debug::{
     Complete, DebugIoJobPlugin, Facts, Failed, Io, IoRequest, Requested, Root, Sequence, Stage,
     Work,
 };
+use crate::environment::EnvVar;
 use crate::execution::Failure;
 use crate::project_config::DxProjectConfig;
 use crate::repository::{Checkout, CheckoutToolsRoot};
@@ -173,9 +174,8 @@ fn toolchain(
             RunProcess::from((
                 &row.settings.0,
                 row.checkout.root.as_path(),
-                row.settings
+                EnvVar::from((&row.settings.0, "RUSTUP_BIN"))
                     .0
-                    .get("RUSTUP_BIN")
                     .unwrap_or(OsStr::new("rustup"))
                     .to_owned(),
                 args,
@@ -222,9 +222,8 @@ fn install(
             RunProcess::from((
                 &row.settings.0,
                 row.checkout.root.as_path(),
-                row.settings
+                EnvVar::from((&row.settings.0, "CARGO_BIN"))
                     .0
-                    .get("CARGO_BIN")
                     .unwrap_or(OsStr::new("cargo"))
                     .to_owned(),
                 args,
@@ -272,9 +271,8 @@ fn fixtures(
                 RunProcess::from((
                     &row.settings.0,
                     row.checkout.root.join(&relative).as_path(),
-                    row.settings
+                    EnvVar::from((&row.settings.0, "CARGO_BIN"))
                         .0
-                        .get("CARGO_BIN")
                         .unwrap_or(OsStr::new("cargo"))
                         .to_owned(),
                     args,
@@ -329,9 +327,8 @@ fn check(
                 RunProcess::from((
                     &row.settings.0,
                     row.checkout.root.as_path(),
-                    row.settings
+                    EnvVar::from((&row.settings.0, "CARGO_BIN"))
                         .0
-                        .get("CARGO_BIN")
                         .unwrap_or(OsStr::new("cargo"))
                         .to_owned(),
                     args,

@@ -16,8 +16,10 @@ use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use crate::Settings;
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::package::storage::package_jobs::Hash;
+use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::FileBytes;
 use crate::storage_runtime::jobs::Inspect;
@@ -104,13 +106,12 @@ fn execute_packager(
         };
         let result = (|| -> crate::Result<Vec<OsString>> {
             let project = crate::project_config::DxProjectConfig::try_from(&checkout.root)?;
-            let product = settings.0.product(&checkout.root)?;
+            let product = ProductMetadata::try_from((&settings.0, &checkout.root))?;
             let mut config = super::PackagerConfig::try_from((manifest, &product))?.0;
             config["name"] = <(&str, &str)>::from(&project).0.into();
             config["product-name"] = name.as_str().into();
-            config["identifier"] = settings
-                .0
-                .required("VMUX_BUNDLE_ID")?
+            config["identifier"] = RequiredEnvVar::try_from((&settings.0, "VMUX_BUNDLE_ID"))
+                .map(|v| v.0)?
                 .to_string_lossy()
                 .into_owned()
                 .into();
@@ -122,18 +123,27 @@ fn execute_packager(
                     .to_string_lossy()
                     .into_owned()
                     .into();
-            settings.0.set("VMUX_APP_BUNDLE", bundle.0.as_os_str());
-            settings.0.set("APP_BUNDLE", bundle.0.as_os_str());
+            settings
+                .0
+                .values
+                .insert(("VMUX_APP_BUNDLE").into(), (bundle.0.as_os_str()).into());
+            settings
+                .0
+                .values
+                .insert(("APP_BUNDLE").into(), (bundle.0.as_os_str()).into());
             if let Some(keychain) = guard_ref.and_then(|reference| keychains.get(reference.0).ok())
             {
-                settings.0.set("CODESIGN_KEYCHAIN", keychain.0.as_os_str());
+                settings.0.values.insert(
+                    ("CODESIGN_KEYCHAIN").into(),
+                    (keychain.0.as_os_str()).into(),
+                );
             }
             let mut arguments = vec![
                 "packager".into(),
                 "--config".into(),
                 serde_json::to_string(&config)?.into(),
             ];
-            if let Some(target) = settings.0.get("CARGO_BUILD_TARGET") {
+            if let Some(target) = EnvVar::from((&settings.0, "CARGO_BUILD_TARGET")).0 {
                 arguments.extend(["--target".into(), target.to_owned()]);
             }
             if desktop.profile == "local" || fast.is_some_and(|fast| fast.0) {
@@ -175,9 +185,8 @@ fn run_packager(
             Purpose::from(PurposeKind::Packager),
             checkout,
             settings,
-            settings
+            EnvVar::from((&settings.0, "CARGO_BIN"))
                 .0
-                .get("CARGO_BIN")
                 .unwrap_or(OsStr::new("cargo"))
                 .to_owned(),
             arguments.0.clone(),
@@ -271,7 +280,8 @@ fn postprocess_desktop(
             continue;
         };
         if desktop.profile == "local" || fast.get(entity).is_ok_and(|fast| fast.0) {
-            let program = match settings.0.required("VMUX_DX_BIN") {
+            let program = match RequiredEnvVar::try_from((&settings.0, "VMUX_DX_BIN")).map(|v| v.0)
+            {
                 Ok(program) => program.to_owned(),
                 Err(error) => {
                     commands
@@ -318,7 +328,7 @@ fn inspect_desktop(
                 continue;
             }
         };
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands

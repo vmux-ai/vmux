@@ -22,6 +22,7 @@ use crate::ci::runtime::io::fs::{
     Print, Publish, ReadFile, RemoveFile, SourceFacts, Written,
 };
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
+use crate::environment::EnvVar;
 
 pub(super) struct PublishPlugin;
 
@@ -90,9 +91,15 @@ fn checkpoint_start(
             continue;
         }
         let (entity, env, seq) = (step.entity, &step.settings.0, &mut *step.sequence);
-        let snapshot = env.get("INPUT_SNAPSHOT").and_then(OsStr::to_str);
+        let snapshot = EnvVar::from((&env, "INPUT_SNAPSHOT"))
+            .0
+            .and_then(OsStr::to_str);
         let workspace = snapshot
-            .and_then(|_| env.get("INPUT_WORKSPACE").and_then(OsStr::to_str))
+            .and_then(|_| {
+                EnvVar::from((&env, "INPUT_WORKSPACE"))
+                    .0
+                    .and_then(OsStr::to_str)
+            })
             .filter(|value| !value.is_empty())
             .unwrap_or(".");
         let scope = match Context::try_from((step.context, workspace)) {
@@ -446,7 +453,9 @@ fn validate(
             ".vmux/ci-cargo".into(),
             ".vmux/lints".into(),
         ]);
-        if let Some(target) = settings.0.get("VMUX_CACHE_TARGET").and_then(OsStr::to_str)
+        if let Some(target) = EnvVar::from((&settings.0, "VMUX_CACHE_TARGET"))
+            .0
+            .and_then(OsStr::to_str)
             && !target.is_empty()
         {
             paths.insert(target.into());

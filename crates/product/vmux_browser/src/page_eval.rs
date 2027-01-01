@@ -102,10 +102,10 @@ fn start(
             webview,
         });
         if let Some(clock) = clock.as_deref() {
-            spawned.insert(Deadline::<PageEvalTimeoutDeadline>::after(
+            spawned.insert(Deadline::<PageEvalTimeoutDeadline>::from((
                 clock,
                 EVAL_TIMEOUT,
-            ));
+            )));
         }
         dispatch.write(PageEvalDispatch {
             request_id: String::from(eval_id),

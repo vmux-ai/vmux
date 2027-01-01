@@ -273,7 +273,7 @@ fn spawn(profiles: Query<vmux_profile::ActiveProfileQuery>, mut commands: Comman
         AutoSave::<BookmarkStore>::default(),
         StorePath(path),
         AutoSavePolicy {
-            retry: BackoffPolicy::exponential(Duration::from_secs(60), Duration::from_secs(60)),
+            retry: BackoffPolicy::from((Duration::from_secs(60), Duration::from_secs(60))),
             ..AutoSavePolicy::IMMEDIATE
         },
     ));

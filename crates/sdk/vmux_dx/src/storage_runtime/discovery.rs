@@ -4,6 +4,7 @@ use super::{
     Spec, StorageIoJob, Tagged, Usage,
 };
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use crate::storage_runtime::jobs::{
     DirectoryBatch, FileBytes, Inspect, Io, PathMetadata, ReadFile,
 };
@@ -417,9 +418,7 @@ fn collect_caches(
             continue;
         };
         let (checkout, settings) = (fact.checkout, fact.settings);
-        let host_name = settings
-            .0
-            .product(&checkout.root)
+        let host_name = ProductMetadata::try_from((&settings.0, &checkout.root))
             .map(|product| product["VMUX_HOST_NAME"].to_owned())
             .unwrap_or_else(|_| "Vmux".to_owned());
         let bundle_prefix = format!("{host_name} (");

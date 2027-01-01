@@ -7,7 +7,7 @@ use super::*;
 use bevy_app::{App, TaskPoolPlugin};
 use vmux_api::UiState;
 use vmux_api::editor::WordWrap;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, set_externally_hosted};
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{
     FileDocumentKind, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest,
@@ -192,10 +192,10 @@ impl Session {
             .get_mut::<FileViewport>(self.entity)
             .unwrap()
             .rows = 20;
-        self.app
-            .world_mut()
-            .non_send_mut::<Browsers>()
-            .set_externally_hosted(self.entity);
+        set_externally_hosted(
+            &mut self.app.world_mut().non_send_mut::<Browsers>(),
+            self.entity,
+        );
     }
 
     fn settle(&mut self) {

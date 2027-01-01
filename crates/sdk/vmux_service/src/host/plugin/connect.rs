@@ -78,7 +78,7 @@ fn start_connection(
                 if !remaining.is_zero() {
                     commands
                         .entity(entity)
-                        .insert(Deadline::<ConnectRetryWake>::after(clock, remaining));
+                        .insert(Deadline::<ConnectRetryWake>::from((clock, remaining)));
                 }
             }
             continue;
@@ -138,7 +138,7 @@ fn start_connection(
         if let Some(clock) = clock.as_deref() {
             commands
                 .entity(entity)
-                .insert(Deadline::<ConnectRetryWake>::after(clock, delay));
+                .insert(Deadline::<ConnectRetryWake>::from((clock, delay)));
         }
         if let Some(message) = unavailable {
             tracing::error!(message);
@@ -182,7 +182,7 @@ fn finish_connection(
                 if let Some(clock) = clock.as_deref() {
                     commands
                         .entity(entity)
-                        .insert(Deadline::<ConnectRetryWake>::after(clock, delay));
+                        .insert(Deadline::<ConnectRetryWake>::from((clock, delay)));
                 }
                 if let Some(message) = unavailable {
                     tracing::error!(message);

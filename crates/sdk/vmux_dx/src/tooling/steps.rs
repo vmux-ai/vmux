@@ -10,6 +10,7 @@ use super::{
     DecideStep, Failed, Guard, Io, Owner, Phase, Received,
 };
 use crate::debug::jobs::{Flight, FlightPending};
+use crate::environment::{EnvPresent, EnvVar};
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::{Capture, Inspect};
 use crate::tooling::jobs::{Acquire, CreateDirectory, Handoff, Lock, SourceKey};
@@ -79,7 +80,7 @@ fn observe_input(
                     if fingerprint.0 == env!("VMUX_DX_SOURCE_KEY") {
                         commands.entity(entity).insert(Complete);
                         _settled = true;
-                    } else if row.settings.0.present("VMUX_DX_HANDOFF") {
+                    } else if EnvPresent::from((&row.settings.0, "VMUX_DX_HANDOFF")).0 {
                         commands.entity(entity).insert(Failed(Failure::from("The refreshed CLI still differs from its checkout; compiler inputs changed during bootstrap")));
                         _settled = true;
                     } else {
@@ -295,10 +296,10 @@ fn compile(
             Phase::Compile => {
                 let mut environment = settings.0.clone();
                 for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
-                    environment.remove(key);
+                    environment.values.remove(OsStr::new(key));
                 }
-                let program = environment
-                    .get("CARGO_BIN")
+                let program = EnvVar::from((&environment, "CARGO_BIN"))
+                    .0
                     .unwrap_or(OsStr::new("cargo"))
                     .to_owned();
                 let config = crate::project_config::DxProjectConfig::try_from(&checkout.root)

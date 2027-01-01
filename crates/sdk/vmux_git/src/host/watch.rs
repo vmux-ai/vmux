@@ -159,7 +159,7 @@ impl TryFrom<&GitWatch> for Deadline<SubscriptionRetryDeadline> {
                 .filter(|sub| !sub.complete)
                 .map(|sub| sub.retry_at)
                 .min()
-                .map(Self::at)
+                .map(Self::from)
                 .ok_or(())
         }
         #[cfg(not(any(feature = "ui", test)))]

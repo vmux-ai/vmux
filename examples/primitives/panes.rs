@@ -7,12 +7,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves split-pane workspace modeling with scoped pane selection, LastActivatedAt tracking,
 // and directional neighbor queries via the PaneHierarchy SystemParam.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: Panes & Hierarchy")
-        .size(760, 520)
-        .page(&PANES_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: Panes & Hierarchy").into(),
+        width: 760,
+        height: 520,
+        startup_page: Some(&PANES_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -23,15 +27,19 @@ fn main() {
         .run();
 }
 
-static PANES_PAGE: Page = Page::pane("app://primitive-panes/", PanesView)
-    .titled("Panes")
-    .with_permissions(&[
+static PANES_PAGE: Page = Page {
+    url: "app://primitive-panes/",
+    component: PanesView,
+    title: "Panes",
+    permissions: &[
         PanesUiState::PERMISSION,
         PickPaneEvent::PERMISSION,
         StepNeighborEvent::PERMISSION,
         ToggleDirectionEvent::PERMISSION,
         AddPaneEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct PanesExamplePlugin;
 

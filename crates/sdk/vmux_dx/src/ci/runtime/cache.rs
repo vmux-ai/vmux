@@ -399,11 +399,15 @@ mod tests {
             ("VMUX_CACHE_TARGET", "target"),
             ("VMUX_CACHE_SAVE", "true"),
         ] {
-            fixture.environment.set(key, value);
+            fixture
+                .environment
+                .values
+                .insert((key).into(), (value).into());
         }
-        fixture
-            .environment
-            .set("GITHUB_SHA", fixture.git(&["rev-parse", "HEAD"]));
+        fixture.environment.values.insert(
+            ("GITHUB_SHA").into(),
+            (fixture.git(&["rev-parse", "HEAD"])).into(),
+        );
         let outputs = Fixture::outputs(&fixture.run("cache-inputs", &[]).unwrap());
         fixture.run("cache-unstage", &["fixture"]).unwrap();
         fixture.write(&outputs["snapshot"], "snapshot bytes");
@@ -544,11 +548,15 @@ mod tests {
             ("VMUX_CACHE_TARGET", "target"),
             ("VMUX_CACHE_SAVE", "true"),
         ] {
-            fixture.environment.set(key, value);
+            fixture
+                .environment
+                .values
+                .insert((key).into(), (value).into());
         }
-        fixture
-            .environment
-            .set("GITHUB_SHA", fixture.git(&["rev-parse", "HEAD"]));
+        fixture.environment.values.insert(
+            ("GITHUB_SHA").into(),
+            (fixture.git(&["rev-parse", "HEAD"])).into(),
+        );
         let output = Fixture::outputs(&fixture.run("cache-inputs", &[]).unwrap());
         fixture.write(&output["snapshot"], "snapshot");
         for consumer in ["sdk-core", "sdk-host", "sdk-core-git", "sdk-host-git"] {

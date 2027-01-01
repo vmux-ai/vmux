@@ -33,9 +33,13 @@ fn main() {
         .run();
 }
 
-static HOME_PAGE: Page = Page::pane("app://home/", HomeView)
-    .titled("__NAME__")
-    .with_permissions(&[HomeUiState::PERMISSION]);
+static HOME_PAGE: Page = Page {
+    url: "app://home/",
+    component: HomeView,
+    title: "__NAME__",
+    permissions: &[HomeUiState::PERMISSION],
+    ..Page::DEFAULT
+};
 
 pub struct __PASCAL__Plugin;
 

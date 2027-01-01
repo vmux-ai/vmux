@@ -17,7 +17,7 @@ use vmux_git::worktree::{
 };
 use vmux_manifest::command::ResolvedLocale;
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
-use vmux_ui::i18n::Locale;
+use vmux_ui::i18n::LocalizedText;
 use vmux_window::dialog::{FolderPickOutcome, NativeDialogPlugin, NativeDialogSet};
 
 use super::super::agent_workspace::AgentWorkspaceRequestSet;
@@ -275,7 +275,7 @@ fn finish_picker(
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     for (entity, workspace) in &selected {
         if workspace.is_git {
             continuations.write(AgentContinuationRequest {
@@ -292,10 +292,13 @@ fn finish_picker(
                 .insert((
                     PendingAgentChoice {
                         session_entity: workspace.session_entity,
-                        question: locale.translate(InitializeGitAgentChoice::QUESTION_ID),
+                        question: String::from(LocalizedText(
+                            &locale,
+                            InitializeGitAgentChoice::QUESTION_ID,
+                        )),
                         options: InitializeGitAgentChoice::OPTION_IDS
                             .into_iter()
-                            .map(|id| locale.translate(id))
+                            .map(|id| String::from(LocalizedText(&locale, id)))
                             .collect(),
                     },
                     InitializeGitAgentChoice {

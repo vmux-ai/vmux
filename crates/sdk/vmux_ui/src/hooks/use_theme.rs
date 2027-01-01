@@ -1,5 +1,5 @@
 use super::use_ui_state;
-use crate::i18n::Locale;
+use crate::i18n::{CatalogRegistered, CurrentLocale, Locale};
 use crate::surface::{Renderer, use_renderer};
 use crate::theme::ThemeUiState;
 use crate::transport::HostEffect;
@@ -9,8 +9,8 @@ use unic_langid::CharacterDirection;
 pub fn use_theme() -> Signal<String> {
     let renderer = use_renderer();
     let state = use_ui_state::<ThemeUiState>().state;
-    let mut locale = use_signal(|| String::from(Locale::preferred()));
-    Locale::from(locale().as_str()).make_current();
+    let mut locale = use_signal(|| String::from(Locale::default()));
+    let _ = CurrentLocale::from(&Locale::from(locale().as_str()));
     use_effect(move || {
         let data = state();
         if data.locale.is_empty() {
@@ -36,17 +36,17 @@ pub fn use_theme() -> Signal<String> {
         }
         let resolved = Locale::from(data.locale.as_str());
         if let Some(catalog) = data.catalog.as_deref() {
-            let _ = resolved.register_catalog(catalog);
+            let _ = CatalogRegistered::try_from((&resolved, catalog));
         }
-        resolved.make_current();
+        let _ = CurrentLocale::from(&resolved);
         if is_html {
-            let direction = match resolved.direction() {
+            let direction = match CharacterDirection::from(&resolved) {
                 CharacterDirection::RTL => "rtl",
                 CharacterDirection::LTR => "ltr",
                 CharacterDirection::TTB => "auto",
             };
             if let (Ok(lang), Ok(dir)) = (
-                serde_json::to_string(resolved.as_str()),
+                serde_json::to_string(resolved.as_ref()),
                 serde_json::to_string(direction),
             ) {
                 let _ = bool::from(HostEffect::RunScript {

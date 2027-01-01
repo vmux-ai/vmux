@@ -64,7 +64,7 @@ fn begin_drain(
     commands.spawn((
         DrainGuard,
         ShutdownBarrier,
-        Deadline::<FlushTag>::after(&clock, Duration::from_millis(20)),
+        Deadline::<FlushTag>::from((&*clock, Duration::from_millis(20))),
     ));
 }
 
@@ -116,10 +116,7 @@ fn headless_tokio_runner_composes_channels_deadlines_and_shutdown_without_deskto
     ));
 
     let clock = app.world().resource::<Clock>().clone();
-    app.world_mut().spawn(Deadline::<ReadyTag>::after(
-        &clock,
-        Duration::from_millis(15),
-    ));
+    app.world_mut().spawn(Deadline::<ReadyTag>::from((&clock, Duration::from_millis(15))));
     let sender = app
         .world()
         .resource::<MessageSender<IncomingCommand>>()

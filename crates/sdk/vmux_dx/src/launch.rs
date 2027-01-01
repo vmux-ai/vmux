@@ -14,6 +14,7 @@ use crate::Settings;
 use crate::Started;
 use crate::Step;
 use crate::debug;
+use crate::environment::EnvVar;
 use crate::host_steps::ReadyNativeStep;
 use crate::repository::Checkout;
 use crate::reset;
@@ -124,9 +125,9 @@ fn start(
         };
         let mut captured_settings = operation.settings.clone();
         if let Some(executable) = operation.executable {
-            captured_settings.0.set(
-                "VMUX_DX_PROVIDER_EXECUTABLE",
-                executable.path.as_path().as_os_str(),
+            captured_settings.0.values.insert(
+                ("VMUX_DX_PROVIDER_EXECUTABLE").into(),
+                (executable.path.as_path().as_os_str()).into(),
             );
         }
         let mut step = commands.entity(entity);
@@ -240,7 +241,8 @@ fn assign_storage_clean(
             Assigned,
             storage_runtime::Spec {
                 apply: step.apply
-                    || settings.0.get("VMUX_BUILD_STORAGE_APPLY") == Some(OsStr::new("1")),
+                    || EnvVar::from((&settings.0, "VMUX_BUILD_STORAGE_APPLY")).0
+                        == Some(OsStr::new("1")),
                 allowed_targets: step.allowed_targets.clone(),
                 ..storage_runtime::Spec::from(storage_runtime::RequestKind::Clean)
             },

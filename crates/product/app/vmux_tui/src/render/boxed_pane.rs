@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::theme::{Rgb, Theme};
+use crate::theme::{AnsiFgBg, AnsiFgBgBold, DisplayWidth, Rgb, ShortTitle, Theme, TruncatedText};
 use crate::world::PaneView;
 
 use super::SanitizedTerminalText;
@@ -29,7 +29,7 @@ impl From<BoxedPaneCanvas<'_>> for PanesRendered {
             }));
             return Self(None);
         }
-        let p = theme.palette();
+        let p = theme.palette;
         let border = if pane.focused {
             p.primary
         } else {
@@ -41,23 +41,26 @@ impl From<BoxedPaneCanvas<'_>> for PanesRendered {
         let clean_title = String::from(SanitizedTerminalText(&pane.title));
         let title_plain = format!(
             " {} ",
-            Theme::short_title(&clean_title, inner_w.saturating_sub(4))
+            String::from(ShortTitle(&clean_title, inner_w.saturating_sub(4)))
         );
-        let title = Theme::truncate_ellipsis(&title_plain, inner_w.saturating_sub(2));
+        let title = String::from(TruncatedText(&title_plain, inner_w.saturating_sub(2)));
+        let fg = |c, s: &str| String::from(AnsiFgBg(theme, c, p.bg, s));
         let title_styled = if pane.focused {
-            theme.fg_bg_bold(p.fg, p.bg, &title)
+            String::from(AnsiFgBgBold(theme, p.fg, p.bg, &title))
         } else {
-            theme.fg_bg(p.muted, p.bg, &title)
+            fg(p.muted, &title)
         };
-        let fill = inner_w.saturating_sub(1 + Theme::display_width(&title));
+        let fill = inner_w.saturating_sub(1 + DisplayWidth::from(&title).0);
+        let top_right = format!("{}╮", "─".repeat(fill));
         let _ = write!(
             out,
             "\x1b[{};{}H{}{title_styled}{}",
             pane.rect.y,
             pane.rect.x,
-            theme.fg_bg(border, p.bg, "╭─"),
-            theme.fg_bg(border, p.bg, &format!("{}╮", "─".repeat(fill)))
+            fg(border, "╭─"),
+            fg(border, &top_right)
         );
+        let edge = fg(border, "│");
         for row_idx in 0..inner_h {
             let y = pane.rect.y + 1 + row_idx;
             let sel = PaneSelectionCols::from((pane, row_idx, inner_w)).0;
@@ -84,10 +87,8 @@ impl From<BoxedPaneCanvas<'_>> for PanesRendered {
             let right_x = pane.rect.x + pane.rect.w.saturating_sub(1);
             let _ = write!(
                 out,
-                "\x1b[{y};{}H{}{content}\x1b[0m\x1b[{y};{right_x}H{}",
-                pane.rect.x,
-                theme.fg_bg(border, p.bg, "│"),
-                theme.fg_bg(border, p.bg, "│")
+                "\x1b[{y};{}H{edge}{content}\x1b[0m\x1b[{y};{right_x}H{edge}",
+                pane.rect.x
             );
         }
         out.push_str(&String::from(PaneScrollBadge {
@@ -99,11 +100,12 @@ impl From<BoxedPaneCanvas<'_>> for PanesRendered {
             theme,
         }));
         let bottom_y = pane.rect.y + pane.rect.h.saturating_sub(1);
+        let bottom = format!("╰{}╯", "─".repeat(inner_w));
         let _ = write!(
             out,
             "\x1b[{bottom_y};{}H{}",
             pane.rect.x,
-            theme.fg_bg(border, p.bg, &format!("╰{}╯", "─".repeat(inner_w)))
+            fg(border, &bottom)
         );
         Self(None)
     }

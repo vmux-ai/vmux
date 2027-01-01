@@ -144,7 +144,7 @@ fn forward_screenshot_requests(
                     break 'resolve Err(format!("pane not found: {id}"));
                 };
                 let min = NodeRect::from(n).min;
-                Some(CropRect::clamp(min.x, min.y, n.size.x, n.size.y, size))
+                Some(CropRect::from((min.x, min.y, n.size.x, n.size.y, size)))
             } else {
                 None
             };
@@ -269,7 +269,7 @@ fn forward_recording_start_requests(
                     break 'resolve Err(format!("pane not found: {id}"));
                 };
                 let min = NodeRect::from(n).min;
-                Some(CropRect::clamp(min.x, min.y, n.size.x, n.size.y, size))
+                Some(CropRect::from((min.x, min.y, n.size.x, n.size.y, size)))
             } else {
                 None
             };

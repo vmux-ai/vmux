@@ -35,7 +35,7 @@ fn restoration_blocks_saves_until_runtime_resolution_commits() {
             AutoSavePolicy {
                 debounce: Duration::ZERO,
                 periodic: None,
-                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+                retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(4))),
             },
         ))
         .id();
@@ -307,7 +307,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
             AutoSavePolicy {
                 debounce: Duration::from_millis(500),
                 periodic: Some(Duration::from_secs(2)),
-                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+                retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(8))),
             },
         ))
         .id();
@@ -408,7 +408,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
                 periodic: None,
                 retry: BackoffPolicy {
                     max_attempts: Some(2),
-                    ..BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
+                    ..BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(4)))
                 },
             },
         ))
@@ -495,7 +495,7 @@ fn periodic_save_runs_when_mutation_occurs_on_periodic_deadline_frame() {
         AutoSavePolicy {
             debounce: Duration::from_millis(500),
             periodic: Some(Duration::from_secs(2)),
-            retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(8)),
+            retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(8))),
         },
     ));
 
@@ -538,7 +538,7 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
                 periodic: None,
                 retry: BackoffPolicy {
                     max_attempts: Some(1),
-                    ..BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
+                    ..BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(4)))
                 },
             },
         ))
@@ -585,7 +585,7 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
             AutoSavePolicy {
                 debounce: Duration::from_millis(500),
                 periodic: None,
-                retry: BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
+                retry: BackoffPolicy::from((Duration::from_secs(1), Duration::from_secs(4))),
             },
         ))
         .id();

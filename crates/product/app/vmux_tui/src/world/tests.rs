@@ -24,7 +24,7 @@ use vmux_transport::{ServiceDetaching, ServicePersistent, ServiceRequest};
 
 use super::*;
 use crate::input::DecodedKey;
-use crate::theme::{Theme, ThemePreset};
+use crate::theme::{ShortTitle, ThemePreset};
 
 fn boot_test_app(cols: u16, rows: u16, store_root: PathBuf, config: DesktopConfig) -> App {
     let mut app = App::new();
@@ -834,7 +834,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         "switching to a space with zero tabs must spawn a visible terminal pane instead of showing a blank screen"
     );
     assert_eq!(
-        Theme::short_title("Terminal (/Users/demo/vmux)", 20),
+        String::from(ShortTitle("Terminal (/Users/demo/vmux)", 20)),
         "vmux"
     );
 }

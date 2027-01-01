@@ -4,7 +4,7 @@ use std::sync::{LazyLock, Mutex};
 
 use serde_json::Value;
 
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 
 const MAX_RECENT_LOGS: usize = 500;
 
@@ -22,8 +22,8 @@ pub(crate) struct ProgressFeed {
 
 impl Default for ProgressFeed {
     fn default() -> Self {
-        let verbose = Environment::current()
-            .get("VMUX_VERBOSE")
+        let verbose = EnvVar::from((&Environment::default(), "VMUX_VERBOSE"))
+            .0
             .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"));
         Self {
             quiet: AtomicBool::new(false),

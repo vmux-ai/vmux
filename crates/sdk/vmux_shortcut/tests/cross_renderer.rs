@@ -18,7 +18,7 @@ use vmux_shortcut::{
     BindingView, CatalogSnapshot, Entry, Group, ProbeStatus, RebindTarget, Stroke,
 };
 use vmux_ui::hooks::UiStateSnapshots;
-use vmux_ui::i18n::{Locale, translate};
+use vmux_ui::i18n::{CurrentLocale, Locale, translate};
 use vmux_ui::page::{PageComponent, PageMount, PageMountConfig, PageMountTarget};
 use vmux_ui::surface::Renderer;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
@@ -155,7 +155,7 @@ fn find_text_cell(app: &mut App, needle: &str) -> (u16, u16) {
 
 #[test]
 fn single_shortcut_page_renders_html_dom_and_interactive_ansi_tui_grid() {
-    Locale::from("en-US").make_current();
+    let _ = CurrentLocale::from(&Locale::from("en-US"));
     let log = Arc::new(Mutex::new(RecordedShortcutCallbacks::default()));
     *CALLBACK_LOG.lock().expect("lock callback log") = Some(Arc::clone(&log));
 

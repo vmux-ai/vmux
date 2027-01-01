@@ -11,7 +11,7 @@ use crate::event::{ModeState, ModelState, SlashCommands};
 #[cfg(host)]
 use vmux_manifest::command::ResolvedLocale;
 #[cfg(host)]
-use vmux_ui::i18n::Locale;
+use vmux_ui::i18n::{CurrentLocale, Locale, LocalizedText};
 
 pub struct ChatModelPlugin;
 
@@ -100,9 +100,9 @@ fn publish_state(
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::current);
+        .unwrap_or_else(|| Locale::from(CurrentLocale));
     let commands_list = SlashCommands::from((!event.state.models.is_empty(), |key: &str| {
-        locale.translate(key)
+        String::from(LocalizedText(&locale, key))
     }));
     commands
         .entity(event.webview)

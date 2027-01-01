@@ -8,7 +8,6 @@ use vmux_api::command_bar::{
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::UiStateWrite;
-use vmux_i18n::Locale;
 
 use super::super::palette::{PaletteQuery, QueryOpensAtEndFn};
 use crate::CommandBarSet;
@@ -206,7 +205,7 @@ fn project_open(
         .iter()
         .next()
         .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     let target = event.replace_active_stack.then_some(OpenTarget::InPlace);
     static NEXT_OPEN_ID: AtomicU64 = AtomicU64::new(1);
     let next_id = NEXT_OPEN_ID.fetch_add(1, Ordering::Relaxed).max(1);

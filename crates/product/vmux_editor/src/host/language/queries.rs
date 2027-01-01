@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::{CompletionItem, FileRenameState};
 use vmux_contract::knowledge::{
     KnowledgeCompletionRequest, KnowledgeCompletionResponse, LiveKnowledgeVault,
@@ -170,7 +170,7 @@ fn rename(
     if current.is_empty()
         || !browsers
             .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity))
+            .is_some_and(|browsers| can_emit_to(browsers, &entity))
     {
         return;
     }

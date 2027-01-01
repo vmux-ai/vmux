@@ -1,11 +1,14 @@
-use super::Theme;
+use super::{DisplayWidth, TruncatedText};
 
-impl Theme {
-    pub fn fit_title(text: &str, max_width: usize) -> String {
+#[derive(Clone, Copy, Debug)]
+pub struct FittedTitle<'a>(pub &'a str, pub usize);
+
+impl From<FittedTitle<'_>> for String {
+    fn from(FittedTitle(text, max_width): FittedTitle<'_>) -> Self {
         if max_width == 0 {
             return String::new();
         }
-        if Self::display_width(text) <= max_width {
+        if DisplayWidth::from(text).0 <= max_width {
             return text.to_owned();
         }
         if text.contains('/') {
@@ -14,7 +17,7 @@ impl Theme {
                 let mut kept: Vec<&str> = Vec::new();
                 let mut width = 2usize;
                 for seg in segments.iter().rev() {
-                    let seg_w = Self::display_width(seg);
+                    let seg_w = DisplayWidth::from(*seg).0;
                     let extra = if kept.is_empty() { seg_w } else { seg_w + 1 };
                     if width + extra <= max_width {
                         kept.push(seg);
@@ -49,7 +52,7 @@ impl Theme {
             let mut kept = Vec::new();
             let mut width = 0usize;
             for ch in plain.chars().rev() {
-                let w = Self::char_width(ch);
+                let w = DisplayWidth::from(ch).0;
                 if width + w > limit {
                     break;
                 }
@@ -64,11 +67,16 @@ impl Theme {
             }
             out
         } else {
-            Self::truncate_ellipsis(text, max_width)
+            String::from(TruncatedText(text, max_width))
         }
     }
+}
 
-    pub fn short_title(raw: &str, max_width: usize) -> String {
+#[derive(Clone, Copy, Debug)]
+pub struct ShortTitle<'a>(pub &'a str, pub usize);
+
+impl From<ShortTitle<'_>> for String {
+    fn from(ShortTitle(raw, max_width): ShortTitle<'_>) -> Self {
         let mut s = raw.trim();
         if let Some(inner) = s
             .strip_prefix("Terminal (")
@@ -99,6 +107,6 @@ impl Theme {
             s
         };
         let label = if candidate.is_empty() { s } else { candidate };
-        Self::truncate_ellipsis(label, max_width)
+        String::from(TruncatedText(label, max_width))
     }
 }

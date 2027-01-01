@@ -10,7 +10,7 @@ use vmux_ecs::{CommandSet, PageMetadata};
 use vmux_manifest::command::{
     CommandBarContextSnapshot, CommandBarWorkspaceSnapshot, ResolvedLocale,
 };
-use vmux_ui::i18n::{Locale, TranslationValue};
+use vmux_ui::i18n::{FormattedText, TranslationValue};
 
 pub(crate) struct SnapshotPlugin;
 
@@ -64,7 +64,7 @@ fn gather(
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     let space_name = context.label.as_str();
     let mut tabs = Vec::new();
     if let Some(active_tab_e) = active_tab_entity {
@@ -90,22 +90,24 @@ fn gather(
                 let pane_number = pane_pos as i64 + 1;
                 let stack_number = tab_index as i64 + 1;
                 let location = if space_name.is_empty() {
-                    locale.translate_with(
+                    String::from(FormattedText(
+                        &locale,
                         "command-pane-stack-location",
                         &[
                             ("pane", TranslationValue::Number(pane_number)),
                             ("stack", TranslationValue::Number(stack_number)),
                         ],
-                    )
+                    ))
                 } else {
-                    locale.translate_with(
+                    String::from(FormattedText(
+                        &locale,
                         "command-space-pane-stack-location",
                         &[
                             ("space", TranslationValue::String(space_name)),
                             ("pane", TranslationValue::Number(pane_number)),
                             ("stack", TranslationValue::Number(stack_number)),
                         ],
-                    )
+                    ))
                 };
                 if let Some(browser) = surfaces.current(child)
                     && let Ok((_, _, Some(meta), true)) = nodes.get(browser)

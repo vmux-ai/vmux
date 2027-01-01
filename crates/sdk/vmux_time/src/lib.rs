@@ -14,7 +14,7 @@ pub use calendar::{
 pub use clock::{Clock, ClockHandle};
 pub use deadline::{
     BackoffDelay, BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
-    DeadlineSchedulerHandle, DeadlineSet, Debounce, RetryBackoff,
+    DeadlineSchedulerHandle, DeadlineSet, Debounce, NextBackoff, RetryBackoff,
 };
 pub use rate_limit::{
     RateLimitBucketCount, RateLimitCleared, RateLimitDecision, RateLimitIdleEvicted,

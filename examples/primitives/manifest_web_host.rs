@@ -11,12 +11,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves pinned web-package validation against a host Contract, attaching Ready and
 // EffectiveStartupUrl to the HostedApplication entity and publishing HostedApplicationReady.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: HostingPlugin")
-        .size(760, 540)
-        .page(&WEB_HOST_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: HostingPlugin").into(),
+        width: 760,
+        height: 540,
+        startup_page: Some(&WEB_HOST_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -33,12 +37,16 @@ fn main() {
 
 const SDK_REVISION: &str = "1111111111111111111111111111111111111111";
 
-static WEB_HOST_PAGE: Page = Page::pane("app://primitive-manifest-web-host/", ManifestWebHostView)
-    .titled("Web Host Package")
-    .with_permissions(&[
+static WEB_HOST_PAGE: Page = Page {
+    url: "app://primitive-manifest-web-host/",
+    component: ManifestWebHostView,
+    title: "Web Host Package",
+    permissions: &[
         ManifestWebHostUiState::PERMISSION,
         CheckPackageEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct ManifestWebHostExamplePlugin;
 

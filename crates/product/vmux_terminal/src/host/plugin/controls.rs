@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_input::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::TerminalUiState;
 use vmux_contract::layout::pane::SiblingDirection;
 use vmux_contract::layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
@@ -372,7 +372,7 @@ fn apply_osc_title(
         let can_emit = surface_ready
             || browsers
                 .as_ref()
-                .is_some_and(|browsers| browsers.can_emit_to(&entity));
+                .is_some_and(|browsers| can_emit_to(browsers, &entity));
         if can_emit {
             commands.trigger(UiStateWrite::<TerminalUiState>::from_event(
                 entity,

@@ -1,5 +1,5 @@
 use serde_json::Value;
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, TranslationValue};
 
 use super::chord::ChordComboText;
 use super::status::TitleLabel;
@@ -283,10 +283,11 @@ impl From<(&mut FieldProjector<'_>, &[Value], &str)> for ProjectedItems {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .unwrap_or_else(|| {
-                    projector.locale.translate_with(
+                    String::from(FormattedText(
+                        projector.locale,
                         "settings-item-number",
                         &[("number", TranslationValue::Number((index + 1) as i64))],
-                    )
+                    ))
                 });
             let item_path = format!("{parent_path}[{index}]");
             let fields = ProjectedObjectFields::from((&mut *projector, item, item_path.as_str())).0;

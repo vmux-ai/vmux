@@ -6,7 +6,7 @@ use vmux_api::terminal::{
     FLAG_UNDERCURL, FLAG_UNDERLINE, LinkRange, TermColor, TermLine,
 };
 
-use crate::theme::{Palette, Rgb, Theme};
+use crate::theme::{DisplayWidth, Palette, Rgb};
 
 struct Osc8LinkSync<'a, 'b> {
     out: &'a mut String,
@@ -134,7 +134,7 @@ impl From<TermLinePainter<'_>> for String {
             };
             let mut in_sel = false;
             for ch in span.text.chars() {
-                let w = Theme::char_width(ch);
+                let w = DisplayWidth::from(ch).0;
                 if col + w > painter.max_cols {
                     break;
                 }

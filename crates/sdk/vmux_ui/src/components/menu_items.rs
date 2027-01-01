@@ -1,6 +1,7 @@
 use crate::cn::cn;
 use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
+use crate::i18n::{CharacterDirection, CurrentLocale, Locale};
 use crate::icon::{LineIcon, LineIconView};
 use crate::transport::{DismissWatch, HostEffect};
 use dioxus::core::{Task, current_scope_id};
@@ -139,7 +140,7 @@ pub fn MenuSubmenu(
                 if disabled || !open() {
                     return;
                 }
-                let is_rtl = crate::i18n::Locale::current().direction()
+                let is_rtl = CharacterDirection::from(&Locale::from(CurrentLocale))
                     == unic_langid::CharacterDirection::RTL;
                 let close_key = if is_rtl {
                     Key::ArrowRight
@@ -174,7 +175,7 @@ pub fn MenuSubmenu(
                     if disabled {
                         return;
                     }
-                    let is_rtl = crate::i18n::Locale::current().direction()
+                    let is_rtl = CharacterDirection::from(&Locale::from(CurrentLocale))
                         == unic_langid::CharacterDirection::RTL;
                     let open_key = if is_rtl {
                         Key::ArrowLeft

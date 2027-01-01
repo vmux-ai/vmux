@@ -238,10 +238,10 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
     .add_systems(PostUpdate, collect_io_and_jobs);
 
     let clock = app.world().resource::<Clock>().clone();
-    app.world_mut().spawn(Deadline::<TickTag>::after(
+    app.world_mut().spawn(Deadline::<TickTag>::from((
         &clock,
         Duration::from_millis(20),
-    ));
+    )));
     let sender = app.world().resource::<MessageSender<Ping>>().clone();
     rt.spawn(async move {
         time::sleep(Duration::from_millis(25)).await;

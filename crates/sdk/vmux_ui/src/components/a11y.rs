@@ -1,5 +1,6 @@
 use crate::cn::cn;
 use crate::focus::FocusTrap as DomFocusTrap;
+use crate::i18n::{CharacterDirection, CurrentLocale, Locale};
 use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
@@ -208,7 +209,7 @@ pub fn RovingGroup(
                     .map(|id| !disabled_ids.contains(id))
                     .collect();
                 let current = item_ids.iter().position(|id| id == &active_id);
-                let is_rtl = crate::i18n::Locale::current().direction()
+                let is_rtl = CharacterDirection::from(&Locale::from(CurrentLocale))
                     == unic_langid::CharacterDirection::RTL;
                 let roving = RovingTabindex {
                     orientation,

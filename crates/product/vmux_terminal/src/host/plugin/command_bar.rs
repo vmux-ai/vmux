@@ -10,7 +10,7 @@ use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ecs::{JsonArguments, PageMetadata};
 use vmux_manifest::command::{CommandBarDismiss, CommandInvocation, ResolvedLocale};
-use vmux_ui::i18n::{Locale, translate};
+use vmux_ui::i18n::{LocalizedText, translate};
 
 use super::TerminalPlugin;
 use crate::pid::{self, Pid};
@@ -135,14 +135,14 @@ fn open(
         .iter()
         .next()
         .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     if let Some(pane) = focus.pane {
         spawn.write(TerminalSpawnRequest {
             cwd,
             target: TerminalSpawnTarget::NewStackInPane(pane),
             metadata: Some(PageMetadata {
                 url: TerminalPlugin::url().to_string(),
-                title: locale.translate("command-terminal"),
+                title: String::from(LocalizedText(&locale, "command-terminal")),
                 ..Default::default()
             }),
         });

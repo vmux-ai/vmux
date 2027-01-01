@@ -11,12 +11,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 fn main() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().to_path_buf();
-    let mut config = DesktopConfig::new("ECS Primitive: FileWatchPlugin")
-        .size(760, 520)
-        .page(&WATCH_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: FileWatchPlugin").into(),
+        width: 760,
+        height: 520,
+        startup_page: Some(&WATCH_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .insert_resource(WatchBootstrap {
@@ -34,15 +38,19 @@ fn main() {
         .run();
 }
 
-static WATCH_PAGE: Page = Page::pane("app://primitive-watch/", WatchView)
-    .titled("File Watch")
-    .with_permissions(&[
+static WATCH_PAGE: Page = Page {
+    url: "app://primitive-watch/",
+    component: WatchView,
+    title: "File Watch",
+    permissions: &[
         WatchUiState::PERMISSION,
         CreateFileEvent::PERMISSION,
         ModifyFileEvent::PERMISSION,
         DeleteFileEvent::PERMISSION,
         ClearWatchLogEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct WatchExamplePlugin;
 

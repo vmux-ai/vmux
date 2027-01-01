@@ -2,7 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_transform::prelude::Transform;
 use bevy_window::Window;
-use vmux_cef::prelude::{Browsers, HostWindow, WebviewNativeOverlay, WebviewSet, WebviewWindowed};
+use vmux_cef::prelude::{
+    Browsers, HostWindow, WebviewNativeOverlay, WebviewSet, WebviewWindowed, can_emit_to,
+    execute_js, set_windowed_focus,
+};
 use vmux_contract::overlay::WindowOverlay;
 use vmux_contract::workspace::{ComputeFocusSet, StackCommandSet, TabCommandSet};
 use vmux_ecs::{CommandSet, UiIpcReady};
@@ -106,8 +109,8 @@ fn focus(trigger: On<CommandBarFocusRequested>, browsers: Option<NonSend<Browser
         return;
     };
     let target = trigger.event().target;
-    browsers.set_windowed_focus(&target, true);
-    browsers.execute_js(&target, FOCUS_INPUT_JS);
+    set_windowed_focus(browsers, &target, true);
+    execute_js(browsers, &target, FOCUS_INPUT_JS);
 }
 
 fn sync_capabilities(
@@ -174,7 +177,7 @@ fn sync_emit_ready(
         return;
     };
     for (entity, marked_ready) in &surfaces {
-        let ready = browsers.can_emit_to(&entity);
+        let ready = can_emit_to(browsers, &entity);
         if ready != marked_ready {
             if ready {
                 commands.entity(entity).insert(CommandBarEmitReady);

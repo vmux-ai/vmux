@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::result;
 
 use crate::Result;
+use crate::environment::EnvVar;
 
 pub const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -52,8 +53,8 @@ impl TryFrom<&crate::environment::Environment> for Policy {
     fn try_from(environment: &crate::environment::Environment) -> Result<Self> {
         let mut values = [""; 6];
         for (slot, (key, default, label)) in values.iter_mut().zip(ENV_SPECS) {
-            *slot = environment
-                .get(key)
+            *slot = EnvVar::from((&environment, key))
+                .0
                 .unwrap_or(OsStr::new(default))
                 .to_str()
                 .ok_or(label)?;

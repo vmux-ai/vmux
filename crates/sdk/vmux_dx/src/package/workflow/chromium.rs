@@ -10,6 +10,7 @@ use super::queries::{CaptureRequest, IoRequest, PendingFilter};
 use super::state::{Failed, Owner, Phase, Purpose, PurposeKind, Received};
 use super::{Bundle, CefVersion, DecideStep, Framework, Scope};
 use crate::Settings;
+use crate::environment::{EnvVar, RequiredEnvVar};
 use crate::execution::Failure;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::{
@@ -74,9 +75,9 @@ fn prepare_cef(
                 .join("Contents/Frameworks/Chromium Embedded Framework.framework")
         } else if let Ok(framework) = frameworks.get(entity) {
             framework.0.clone()
-        } else if let Some(path) = settings.0.get("CEF_FRAMEWORK_DIR") {
+        } else if let Some(path) = EnvVar::from((&settings.0, "CEF_FRAMEWORK_DIR")).0 {
             PathBuf::from(path)
-        } else if let Some(home) = settings.0.get("HOME") {
+        } else if let Some(home) = EnvVar::from((&settings.0, "HOME")).0 {
             PathBuf::from(home).join(".local/share/Chromium Embedded Framework.framework")
         } else {
             commands
@@ -365,7 +366,7 @@ fn collect_cef(
         if !inspected {
             continue;
         };
-        let verifier = match settings.0.required("VMUX_DX_BIN") {
+        let verifier = match RequiredEnvVar::try_from((&settings.0, "VMUX_DX_BIN")).map(|v| v.0) {
             Ok(binary) => binary.to_owned(),
             Err(error) => {
                 commands.entity(entity).insert(Failed(Failure::from(error)));
@@ -424,14 +425,12 @@ impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCal
             .as_ref()
             .and_then(|pkg| pkg.cef.as_ref())
             .ok_or("Missing [packaging.cef] in vmux.toml")?;
-        let tool = settings
+        let tool = EnvVar::from((&settings.0, cef.bundle_tool_env.as_str()))
             .0
-            .get(&cef.bundle_tool_env)
             .unwrap_or(OsStr::new(&cef.bundle_tool))
             .to_owned();
-        let bundle_id = settings
+        let bundle_id = EnvVar::from((&settings.0, "VMUX_BUNDLE_ID"))
             .0
-            .get("VMUX_BUNDLE_ID")
             .unwrap_or(OsStr::new("ai.vmux.desktop"))
             .to_owned();
         let args = vec![

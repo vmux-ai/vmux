@@ -422,10 +422,10 @@ fn queue(
             PendingPalette,
         ));
         if let Some(clock) = clock.as_deref() {
-            spawned.insert(Deadline::<MediaRequestDebounce>::after(
+            spawned.insert(Deadline::<MediaRequestDebounce>::from((
                 clock,
                 MEDIA_DEBOUNCE,
-            ));
+            )));
         }
     }
 }
@@ -456,7 +456,7 @@ fn request(
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<MediaRequestDebounce>::after(clock, remaining));
+                    .insert(Deadline::<MediaRequestDebounce>::from((clock, remaining)));
             }
             continue;
         }

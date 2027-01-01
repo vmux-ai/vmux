@@ -17,11 +17,7 @@ use frame::{
 };
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
-use vmux_cef::prelude::{
-    Browsers, HostWindow, WebviewSource, WebviewWindowed, set_agent_badge, set_osr_hidden,
-    set_osr_not_hidden, set_windowed_corner_cover, set_windowed_corner_radius,
-    set_windowed_focus_ring, set_windowed_frame, set_windowed_z_position,
-};
+use vmux_cef::prelude::*;
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_contract::command_bar::{CommandBar, CommandBarNativeSize, CommandBarPanelActive};
 use vmux_contract::layout::stack::FocusedStack;
@@ -296,7 +292,7 @@ fn apply_windowed_frames(
             s,
         ));
         let became_visible = !item.was_visible;
-        let browser_ready = browsers.windowed_view_ready(&entity);
+        let browser_ready = windowed_view_ready(&browsers, &entity);
         let was_raised = item.raised.is_some();
         let first_native_frame = browser_ready && !was_raised;
         let reveal = became_visible || first_native_frame;
@@ -309,7 +305,7 @@ fn apply_windowed_frames(
         );
         set_windowed_frame(&browsers, &entity, f.left, f.top, f.width, f.height, s);
         if reveal && plan.shown {
-            browsers.set_windowed_hidden(&entity, false);
+            set_windowed_hidden(&browsers, &entity, false);
         }
         commands.queue(SyncWindowedInteractivity::from((&item, !plan.blocked)));
         let z = match (
@@ -347,10 +343,10 @@ fn apply_windowed_frames(
             }
             cmds.insert(RaisedWindowedFrame(key));
             if plan.shown && (plan.force_raise || became_visible || first_native_frame) {
-                browsers.raise_windowed_to_front(&entity);
+                raise_windowed_to_front(&browsers, &entity);
             }
             if reveal && plan.shown {
-                browsers.nudge_windowed_repaint(&entity);
+                nudge_windowed_repaint(&browsers, &entity);
             }
         }
         let can_expose = browser_ready || (item.hosted && item.ready && item.presentation_ready);
@@ -401,7 +397,7 @@ fn cleanup_untracked_windowed_frames(
 
 fn apply_repaint_nudge(browsers: NonSend<Browsers>, ready: Populated<Entity, Changed<PageReady>>) {
     for entity in &ready {
-        browsers.nudge_windowed_repaint(&entity);
+        nudge_windowed_repaint(&browsers, &entity);
     }
 }
 
@@ -464,11 +460,11 @@ fn sync_command_bar(
     let (mut next_frame, mut next_scale, mut next_open) = (None, 1.0, None);
     if inline || (!open && !hidden) {
         if is_windowed {
-            browsers.set_windowed_focus(&entity, false);
-            browsers.set_windowed_hidden(&entity, true);
+            set_windowed_focus(&browsers, &entity, false);
+            set_windowed_hidden(&browsers, &entity, true);
         }
         next_open = Some(false);
-    } else if browsers.has_browser(entity) {
+    } else if has_browser(&browsers, entity) {
         let win_e = host.map(|h| h.0).or(focused_window.entity());
         if let Some(window) = win_e.and_then(|e| windows.get(e).ok()) {
             let scale = window.resolution.scale_factor();
@@ -495,7 +491,7 @@ fn sync_command_bar(
                 .map(|s| CommandBarWindowedFrame::from((s, scale)));
             next_open = Some(open);
         } else if is_windowed {
-            browsers.set_windowed_hidden(&entity, true);
+            set_windowed_hidden(&browsers, &entity, true);
         }
     }
     if let Ok(mut route) = route.single_mut() {

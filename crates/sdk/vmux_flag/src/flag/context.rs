@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 
+use crate::serde_map::UniqueMap;
+
 use super::Value;
 
 #[cfg_attr(feature = "ecs", derive(Component))]
@@ -11,12 +13,29 @@ pub struct ContextFailure(pub String);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Component))]
-#[serde(deny_unknown_fields)]
+#[serde(from = "WireContext")]
 pub struct Context {
     pub generation: u64,
     pub subject: Subject,
-    #[serde(deserialize_with = "crate::serde_map::UniqueMap::deserialize")]
     pub attributes: BTreeMap<Attribute, Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireContext {
+    generation: u64,
+    subject: Subject,
+    attributes: UniqueMap<Attribute, Value>,
+}
+
+impl From<WireContext> for Context {
+    fn from(wire: WireContext) -> Self {
+        Self {
+            generation: wire.generation,
+            subject: wire.subject,
+            attributes: wire.attributes.0,
+        }
+    }
 }
 
 impl From<&str> for Context {

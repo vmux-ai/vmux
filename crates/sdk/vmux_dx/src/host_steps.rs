@@ -137,9 +137,9 @@ impl NativeRunner<'_, '_> {
         let checkout = checkout.clone();
         let mut environment = settings.0.clone();
         if let Some(executable) = row.executable {
-            environment.set(
-                "VMUX_DX_PROVIDER_EXECUTABLE",
-                executable.path.as_path().as_os_str(),
+            environment.values.insert(
+                ("VMUX_DX_PROVIDER_EXECUTABLE").into(),
+                (executable.path.as_path().as_os_str()).into(),
             );
         }
         let lease = row.lease.map(|lease| lease.0.clone());
@@ -275,7 +275,8 @@ fn run_example(
             let entry = <&ExampleEntry>::try_from((&catalog, query))?;
             let plan = LaunchPlan::from((entry, step.headless, step.forward.as_slice()));
             if plan.headless {
-                env.set("VMUX_EXAMPLE_HEADLESS", "1");
+                env.values
+                    .insert(("VMUX_EXAMPLE_HEADLESS").into(), ("1").into());
             }
             let native = Native::from((checkout, env));
             if let Ok(tailwind) =

@@ -122,7 +122,7 @@ mod tests {
         PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
     };
     use vmux_ecs::time::Clock;
-    use vmux_ui::i18n::Locale;
+    use vmux_ui::i18n::{CurrentLocale, Locale};
 
     use super::{OpenSession, SelectedByRoots, SelectedSession};
     use crate::client::RemoteClientDomainPlugin;
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn despawning_remote_session_item_clears_selected_session_and_cancels_stream() {
-        Locale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&Locale::from("en-US"));
         let mut app = App::new();
         app.insert_resource(Clock::fake(1_000))
             .add_message::<Reported>()

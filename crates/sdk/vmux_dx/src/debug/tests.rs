@@ -23,7 +23,7 @@ use super::*;
 use crate::Settings;
 use crate::debug::jobs::FlightPending;
 use crate::debug::jobs::*;
-use crate::environment::Environment;
+use crate::environment::{EnvVar, Environment};
 use crate::policy::Policy;
 use crate::repository::Checkout;
 use crate::storage::Storage;
@@ -89,11 +89,20 @@ impl Fixture {
             target: target.clone(),
             build_target: None,
         };
-        let mut environment = Environment::current();
-        environment.set("VMUX_BUILD_STORAGE_MIN_GIB", "0");
-        environment.set("VMUX_BUILD_STORAGE_WARN_GIB", "0");
-        environment.set("PATH", format!("{}:/usr/bin:/bin", bin.display()));
-        environment.set("TEST_ROOT", root.as_os_str());
+        let mut environment = Environment::default();
+        environment
+            .values
+            .insert(("VMUX_BUILD_STORAGE_MIN_GIB").into(), ("0").into());
+        environment
+            .values
+            .insert(("VMUX_BUILD_STORAGE_WARN_GIB").into(), ("0").into());
+        environment.values.insert(
+            ("PATH").into(),
+            (format!("{}:/usr/bin:/bin", bin.display())).into(),
+        );
+        environment
+            .values
+            .insert(("TEST_ROOT").into(), (root.as_os_str()).into());
         let storage = Storage::from(Policy::try_from(&environment).unwrap());
         let mut app = App::new();
         app.add_plugins((
@@ -236,7 +245,10 @@ impl Fixture {
             .get::<Settings>(self.operation)
             .unwrap()
             .clone();
-        settings.0.set("APPLE_SIGNING_IDENTITY", "fixture");
+        settings
+            .0
+            .values
+            .insert(("APPLE_SIGNING_IDENTITY").into(), ("fixture").into());
         let owner = self
             .app
             .world_mut()
@@ -347,7 +359,10 @@ fn replaced_signature_inputs_do_not_adopt_an_old_entitys_digest_at_the_same_orde
         .get::<Settings>(fixture.operation)
         .unwrap()
         .clone();
-    settings.0.set("APPLE_SIGNING_IDENTITY", "fixture");
+    settings
+        .0
+        .values
+        .insert(("APPLE_SIGNING_IDENTITY").into(), ("fixture").into());
     let owner = fixture
         .app
         .world_mut()
@@ -459,8 +474,14 @@ fn web_run_keeps_the_stylesheet_worker_until_server_exit_and_releases_it_before_
             .world_mut()
             .get_mut::<Settings>(fixture.operation)
             .unwrap();
-        settings.0.set("TAILWINDCSS_BIN", tailwind.as_os_str());
-        settings.0.set("DX_BIN", server.as_os_str());
+        settings
+            .0
+            .values
+            .insert(("TAILWINDCSS_BIN").into(), (tailwind.as_os_str()).into());
+        settings
+            .0
+            .values
+            .insert(("DX_BIN").into(), (server.as_os_str()).into());
     }
     assert_eq!(
         fixture.run(Run {
@@ -497,7 +518,8 @@ fn stop_uses_the_accepted_rustc_library_path_before_invoking_the_service() {
         .get_mut::<Settings>(fixture.operation)
         .unwrap()
         .0
-        .set("RUSTC", rustc.as_os_str());
+        .values
+        .insert(("RUSTC").into(), (rustc.as_os_str()).into());
     let other = fixture.app.world_mut().spawn(OperationState::Running).id();
     let complete = Arc::new(AtomicBool::new(false));
     let flight = Flight(complete.clone());
@@ -531,14 +553,17 @@ fn a_second_typed_request_cannot_replace_an_accepted_workflow() {
     let mut fixture = Fixture::new();
     let ready = fixture.target.join("debug/.vmux-dev-ready");
     fs::write(&ready, b"old readiness").unwrap();
-    let original = fixture
-        .app
-        .world()
-        .get::<Settings>(fixture.operation)
-        .unwrap()
-        .0
-        .get("APPLE_SIGNING_IDENTITY")
-        .map(OsString::from);
+    let original = EnvVar::from((
+        &fixture
+            .app
+            .world()
+            .get::<Settings>(fixture.operation)
+            .unwrap()
+            .0,
+        "APPLE_SIGNING_IDENTITY",
+    ))
+    .0
+    .map(OsString::from);
     let step = fixture
         .app
         .world_mut()
@@ -556,7 +581,11 @@ fn a_second_typed_request_cannot_replace_an_accepted_workflow() {
         .get_mut::<Settings>(step)
         .unwrap()
         .0
-        .set("APPLE_SIGNING_IDENTITY", "injected-second-request");
+        .values
+        .insert(
+            ("APPLE_SIGNING_IDENTITY").into(),
+            ("injected-second-request").into(),
+        );
     fixture.app.world_mut().trigger(Requested {
         entity: step,
         request: ResolveIdentity { print: false },
@@ -579,14 +608,17 @@ fn a_second_typed_request_cannot_replace_an_accepted_workflow() {
         "the original readiness invalidation was bypassed"
     );
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<Settings>(fixture.operation)
-            .unwrap()
-            .0
-            .get("APPLE_SIGNING_IDENTITY")
-            .map(OsString::from),
+        EnvVar::from((
+            &fixture
+                .app
+                .world()
+                .get::<Settings>(fixture.operation)
+                .unwrap()
+                .0,
+            "APPLE_SIGNING_IDENTITY"
+        ))
+        .0
+        .map(OsString::from),
         original
     );
 }

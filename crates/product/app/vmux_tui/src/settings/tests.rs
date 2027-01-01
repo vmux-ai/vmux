@@ -1,5 +1,5 @@
 use crate::render::HitMap;
-use crate::theme::{Theme, ThemePreset};
+use crate::theme::{DisplayWidth, HeaderRow, Theme, ThemePreset};
 use crate::world::Rect;
 use serde_json::json;
 use vmux_setting::state::{
@@ -114,7 +114,7 @@ fn settings_modal_toggles_fields_cycles_color_scheme_and_lists_tui_shortcuts() {
     let mut hits = HitMap::default();
     () = <()>::from(SettingsCanvas {
         out: &mut out,
-        theme: Theme::new(ThemePreset::CatppuccinMocha, false),
+        theme: Theme::from((ThemePreset::CatppuccinMocha, false)),
         modal: &modal,
         ws: Rect {
             x: 1,
@@ -178,7 +178,7 @@ fn settings_path_fields_keep_label_visible_and_open_path_picker_on_enter() {
     let mut hits = HitMap::default();
     () = <()>::from(SettingsCanvas {
         out: &mut out,
-        theme: Theme::new(ThemePreset::CatppuccinMocha, false),
+        theme: Theme::from((ThemePreset::CatppuccinMocha, false)),
         modal: &modal,
         ws: Rect {
             x: 1,
@@ -196,10 +196,10 @@ fn settings_path_fields_keep_label_visible_and_open_path_picker_on_enter() {
 
 #[test]
 fn settings_modal_keeps_border_aligned_with_fluent_bidi_isolates() {
-    assert_eq!(Theme::display_width("Item \u{2068}1\u{2069}"), 6);
-    let theme = Theme::new(ThemePreset::CatppuccinMocha, false);
-    let row = theme.header_row("  Item \u{2068}1\u{2069}", 20);
-    assert_eq!(Theme::display_width(&row), 20);
+    assert_eq!(DisplayWidth::from("Item \u{2068}1\u{2069}").0, 6);
+    let theme = Theme::from((ThemePreset::CatppuccinMocha, false));
+    let row = String::from(HeaderRow(theme, "  Item \u{2068}1\u{2069}", 20));
+    assert_eq!(DisplayWidth::from(&row).0, 20);
     let visible: String = row
         .chars()
         .filter(|ch| !matches!(ch, '\u{2068}' | '\u{2069}'))

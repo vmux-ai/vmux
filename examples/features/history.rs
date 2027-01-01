@@ -7,12 +7,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 fn main() {
     // Launch a browsing history demo backed by HistoryCorePlugin.
-    let mut config = DesktopConfig::new("Vmux History")
-        .size(760, 520)
-        .page(&HISTORY_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("Vmux History").into(),
+        width: 760,
+        height: 520,
+        startup_page: Some(&HISTORY_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
 
     App::new()
@@ -24,13 +28,17 @@ fn main() {
         .run();
 }
 
-static HISTORY_PAGE: Page = Page::pane("app://feature-history/", HistoryPageView)
-    .titled("History")
-    .with_permissions(&[
+static HISTORY_PAGE: Page = Page {
+    url: "app://feature-history/",
+    component: HistoryPageView,
+    title: "History",
+    permissions: &[
         HistoryDemoUiState::PERMISSION,
         RecordVisitEvent::PERMISSION,
         FilterHistoryEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 // Seeds sample visits and binds UI record/filter events to HistoryCorePlugin.
 struct HistoryDemoPlugin;

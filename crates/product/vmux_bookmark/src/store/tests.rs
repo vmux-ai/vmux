@@ -65,7 +65,7 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
             AutoSave::<BookmarkStore>::default(),
             StorePath(path.clone()),
             AutoSavePolicy {
-                retry: BackoffPolicy::exponential(Duration::from_secs(60), Duration::from_secs(60)),
+                retry: BackoffPolicy::from((Duration::from_secs(60), Duration::from_secs(60))),
                 ..AutoSavePolicy::IMMEDIATE
             },
         ))

@@ -1,5 +1,6 @@
 use super::contributions::{SCOPE_ENTRY, SCOPE_FOLDER, SCOPE_PIN, ScopeMenu};
 use super::*;
+use vmux_i18n::LocalizedText;
 use vmux_manifest::command::{CommandContext, ResolvedMenu};
 
 #[test]
@@ -67,7 +68,10 @@ fn folder_menu_toggles_expand_collapse_and_disables_add_without_active_page() {
         locale: &locale,
     });
     assert_eq!(collapsed.items[0].command_id, "bookmark.toggle_folder");
-    assert_eq!(collapsed.items[0].label, locale.translate("common-expand"));
+    assert_eq!(
+        collapsed.items[0].label,
+        String::from(LocalizedText(&locale, "common-expand"))
+    );
     assert_eq!(collapsed.items[1].command_id, "bookmark.add_current");
     assert!(!collapsed.items[1].enabled);
 
@@ -78,7 +82,10 @@ fn folder_menu_toggles_expand_collapse_and_disables_add_without_active_page() {
         context: &active_ctx,
         locale: &locale,
     });
-    assert_eq!(expanded.items[0].label, locale.translate("common-collapse"));
+    assert_eq!(
+        expanded.items[0].label,
+        String::from(LocalizedText(&locale, "common-collapse"))
+    );
     assert!(expanded.items[1].enabled);
 }
 

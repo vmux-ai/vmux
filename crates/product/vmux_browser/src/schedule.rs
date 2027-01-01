@@ -83,16 +83,14 @@ fn sync_cef_backend(
 
     let mut recreate = Vec::new();
     for (entity, native_overlay, _) in &webviews {
-        let stale_backend = browsers
-            .is_windowed(&entity)
-            .is_some_and(|windowed| !windowed);
-        let stale_overlay = browsers.has_browser(entity) && native_overlay;
+        let stale_backend = is_windowed(&browsers, &entity).is_some_and(|windowed| !windowed);
+        let stale_overlay = has_browser(&browsers, entity) && native_overlay;
         if stale_backend || stale_overlay || moved.contains(&entity) {
             recreate.push(entity);
         }
     }
     for entity in &recreate {
-        browsers.close(entity);
+        close_browser(&mut browsers, entity);
     }
     for (entity, native_overlay, windowed) in &webviews {
         let needs_recreate = recreate.contains(&entity);

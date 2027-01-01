@@ -4,7 +4,7 @@ use vmux_ecs::{Dirty, UiEvent};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::{FileErrorEvent, FileOpenEvent, KnowledgeLinkOpen, RecordVisitRequest};
 use vmux_contract::knowledge::{CreateKnowledgeNoteRequest, KnowledgeNoteCreated};
 use vmux_ecs::PageMetadata;
@@ -266,7 +266,7 @@ fn knowledge_note_created(
             if views.contains(entity)
                 && browsers
                     .as_deref()
-                    .is_some_and(|browsers| browsers.can_emit_to(&entity))
+                    .is_some_and(|browsers| can_emit_to(browsers, &entity))
             {
                 commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
@@ -345,7 +345,7 @@ fn apply(
             let _ = CaretSet::from((&mut edit.core, caret));
             if let Some(top) = AutoscrollTarget::from((&*viewport, &mut edit)).0
                 && let Some(scroll) = ViewportScrollDelta::from((&mut *viewport, top)).0
-                && browsers.can_emit_to(&goto.entity)
+                && can_emit_to(&browsers, &goto.entity)
             {
                 commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     goto.entity,
@@ -398,7 +398,7 @@ fn apply_pending(
         let _ = CaretSet::from((&mut edit.core, caret));
         if let Some(top) = AutoscrollTarget::from((&*viewport, &mut edit)).0
             && let Some(scroll) = ViewportScrollDelta::from((&mut *viewport, top)).0
-            && browsers.can_emit_to(&entity)
+            && can_emit_to(&browsers, &entity)
         {
             commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
         }

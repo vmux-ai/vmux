@@ -7,12 +7,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves renderer-free workspace tabs, docked/overlay resizable side panels, and stacked
 // blocking/non-blocking overlays with outside-click dismissal via LayoutPlugin.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: Workspace & Overlays")
-        .size(800, 560)
-        .page(&OVERLAYS_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: Workspace & Overlays").into(),
+        width: 800,
+        height: 560,
+        startup_page: Some(&OVERLAYS_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -23,9 +27,11 @@ fn main() {
         .run();
 }
 
-static OVERLAYS_PAGE: Page = Page::pane("app://primitive-workspace-overlays/", OverlaysView)
-    .titled("Workspace Overlays")
-    .with_permissions(&[
+static OVERLAYS_PAGE: Page = Page {
+    url: "app://primitive-workspace-overlays/",
+    component: OverlaysView,
+    title: "Workspace Overlays",
+    permissions: &[
         OverlaysUiState::PERMISSION,
         PickTabEvent::PERMISSION,
         TogglePanelEvent::PERMISSION,
@@ -33,7 +39,9 @@ static OVERLAYS_PAGE: Page = Page::pane("app://primitive-workspace-overlays/", O
         ResizePanelEvent::PERMISSION,
         OpenOverlayEvent::PERMISSION,
         DismissOutsideEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct WorkspaceOverlaysExamplePlugin;
 

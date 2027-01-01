@@ -15,8 +15,9 @@ use super::{
     WorktreeLockState, WorktreePath, WorktreeSet,
 };
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::fs_jobs::CreateDirAll;
+use std::process::Command;
 
 pub(super) struct OperationsPlugin;
 
@@ -81,7 +82,7 @@ struct RepoSlug {
 
 impl From<(&Path, &Environment)> for RepoSlug {
     fn from((root, env): (&Path, &Environment)) -> Self {
-        let mut remote = env.command("git", root);
+        let mut remote = Command::from(CommandSpec(&env, "git", root));
         remote.args(["remote", "get-url", "origin"]);
         if let Ok(output) = remote.output()
             && output.status.success()
@@ -149,7 +150,7 @@ impl TryFrom<(&Path, &Environment)> for InstalledPrePushHook {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((worktree, env): (&Path, &Environment)) -> Result<Self> {
-        let mut command = env.command("git", worktree);
+        let mut command = Command::from(CommandSpec(&env, "git", worktree));
         command.args(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
         let output = command.output()?;
         if !output.status.success() {
@@ -185,7 +186,7 @@ impl TryFrom<CreatedWorktreeSpec<'_>> for CreatedWorktreeResult {
     fn try_from(spec: CreatedWorktreeSpec<'_>) -> Result<Self> {
         let safe_name = SafeWorktreeName::try_from(spec.request.name.as_str())?.0;
         let branch = ValidBranchName::try_from(spec.request.branch.as_str())?.0;
-        let env = Environment::current();
+        let env = Environment::default();
         let slug = RepoSlug::from((spec.request.root.as_path(), &env));
         let destination = spec
             .home
@@ -197,7 +198,7 @@ impl TryFrom<CreatedWorktreeSpec<'_>> for CreatedWorktreeResult {
         if destination.exists() {
             return Err(format!("Worktree path already exists: {}", destination.display()).into());
         }
-        let mut branch_check = env.command("git", &spec.request.root);
+        let mut branch_check = Command::from(CommandSpec(&env, "git", &spec.request.root));
         branch_check.args([
             "show-ref",
             "--verify",
@@ -210,7 +211,7 @@ impl TryFrom<CreatedWorktreeSpec<'_>> for CreatedWorktreeResult {
         {
             return Err(format!("Branch already exists: {branch}").into());
         }
-        let mut base_check = env.command("git", &spec.request.root);
+        let mut base_check = Command::from(CommandSpec(&env, "git", &spec.request.root));
         base_check.args([
             "rev-parse",
             "--verify",
@@ -229,7 +230,7 @@ impl TryFrom<CreatedWorktreeSpec<'_>> for CreatedWorktreeResult {
             .ok_or("Worktree destination has no parent directory")?;
         CreateDirAll::try_from(parent.to_path_buf())?;
 
-        let mut add = env.command("git", &spec.request.root);
+        let mut add = Command::from(CommandSpec(&env, "git", &spec.request.root));
         add.args(["worktree", "add"]).arg(&destination).args([
             "-b",
             &branch,
@@ -244,7 +245,7 @@ impl TryFrom<CreatedWorktreeSpec<'_>> for CreatedWorktreeResult {
         let canonical = destination.canonicalize()?;
         let _ = InstalledPrePushHook::try_from((canonical.as_path(), &env))?;
 
-        let mut head_cmd = env.command("git", &canonical);
+        let mut head_cmd = Command::from(CommandSpec(&env, "git", &canonical));
         head_cmd.args(["rev-parse", "--short=9", "HEAD"]);
         let head = head_cmd
             .output()
@@ -275,7 +276,7 @@ fn create(
     for (entity, request) in &requests {
         let home = match override_home.iter().next() {
             Some(configured) => configured.0.clone(),
-            None => match Environment::current().get("HOME") {
+            None => match EnvVar::from((&Environment::default(), "HOME")).0 {
                 Some(path) if !path.is_empty() => PathBuf::from(path),
                 _ => {
                     commands
@@ -337,21 +338,21 @@ fn clean(
     >,
     mut commands: Commands,
 ) {
-    let env = Environment::current();
+    let env = Environment::default();
     for (request_entity, request) in &requests {
         if request.apply {
             for (parent, path, branch, mut disposition) in &mut worktrees {
                 if parent.parent() != request_entity || !disposition.eligible {
                     continue;
                 }
-                let mut remove = env.command("git", &request.root);
+                let mut remove = Command::from(CommandSpec(&env, "git", &request.root));
                 remove.args(["worktree", "remove"]).arg(&path.0);
                 match remove.output() {
                     Ok(output) if output.status.success() => {
                         disposition.removed = true;
                         disposition.reason = "removed".into();
                         if let Some(branch_name) = &branch.0 {
-                            let mut del = env.command("git", &request.root);
+                            let mut del = Command::from(CommandSpec(&env, "git", &request.root));
                             del.args(["branch", "-d", branch_name]);
                             let _ = del.output();
                         }

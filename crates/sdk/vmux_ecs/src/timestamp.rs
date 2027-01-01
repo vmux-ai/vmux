@@ -268,10 +268,10 @@ fn arm_expiry(
     if diff > 0 {
         commands
             .entity(entity)
-            .try_insert(Deadline::<Expiry>::after(
-                &clock,
+            .try_insert(Deadline::<Expiry>::from((
+                &*clock,
                 Duration::from_millis(diff as u64),
-            ));
+            )));
     } else {
         commands.entity(entity).try_despawn();
     }
@@ -294,10 +294,10 @@ fn on_expiry(
     if diff > 0 {
         commands
             .entity(entity)
-            .try_insert(Deadline::<Expiry>::after(
-                &clock,
+            .try_insert(Deadline::<Expiry>::from((
+                &*clock,
                 Duration::from_millis(diff as u64),
-            ));
+            )));
     } else {
         commands.entity(entity).try_despawn();
     }

@@ -1,6 +1,6 @@
 use crate::cn::cn;
 use crate::components::a11y::{RovingNext, RovingOrientation, RovingTabindex};
-use crate::i18n::translate;
+use crate::i18n::{CharacterDirection, CurrentLocale, Locale, translate};
 use crate::icon::{LineIcon, LineIconView};
 use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
@@ -142,7 +142,7 @@ fn TabStripTab(
                 class: "inline-flex cursor-pointer items-center gap-1.5 truncate rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
                 onclick: move |_| on_select.call(select_id.clone()),
                 onkeydown: move |event: KeyboardEvent| {
-                    let is_rtl = crate::i18n::Locale::current().direction()
+                    let is_rtl = CharacterDirection::from(&Locale::from(CurrentLocale))
                         == unic_langid::CharacterDirection::RTL;
                     if event.modifiers().alt()
                         && let Some(handler) = on_reorder

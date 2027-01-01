@@ -239,10 +239,10 @@ fn step(
         } else {
             commands
                 .entity(stack)
-                .insert(Deadline::<StackAnimation>::after(
-                    &clock,
+                .insert(Deadline::<StackAnimation>::from((
+                    &*clock,
                     Duration::from_millis(8),
-                ));
+                )));
         }
     }
 }

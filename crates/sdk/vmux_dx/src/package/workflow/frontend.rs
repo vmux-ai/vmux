@@ -20,6 +20,7 @@ use super::state::Scanned;
 use super::state::Source;
 use crate::execution::Failure;
 use crate::package::storage::package_jobs::{Fingerprint, Hash};
+use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::DirectoryEntries;
 use crate::storage_runtime::jobs::FileBytes;
@@ -399,7 +400,7 @@ fn copy_binaries(
                     continue;
                 }
             };
-            let product = match settings.0.product(&checkout.root) {
+            let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
                 Ok(product) => product,
                 Err(error) => {
                     commands.entity(entity).insert(Failed(Failure::from(error)));

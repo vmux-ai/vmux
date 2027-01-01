@@ -157,7 +157,7 @@ fn sync(
     let mut targets = Vec::new();
     for (entity, applied) in &terminals {
         if (applied.map(|value| value.0) != Some(hash) || newly_ready.contains(entity))
-            && browsers.can_emit_to(&entity)
+            && can_emit_to(&browsers, &entity)
         {
             targets.push(entity);
         }

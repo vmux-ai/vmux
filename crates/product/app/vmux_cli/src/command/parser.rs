@@ -40,22 +40,24 @@ impl From<&CliCatalog> for CliParser {
     }
 }
 
-impl CliParser {
-    pub(super) fn parse_with_prompter<F>(
-        &self,
-        arguments: Vec<OsString>,
-        mut prompter: Option<F>,
-    ) -> Result<CliInvocation, CliParseError>
-    where
-        F: FnMut(&CliArgumentManifest) -> Result<String, String>,
-    {
-        match ParsedCli::try_from((self, arguments.as_slice(), false)) {
-            Ok(parsed) => Ok(CliInvocation {
-                command: parsed
-                    .leaf
-                    .map_or_else(|| self.default.clone(), |leaf| leaf.id.clone()),
-                arguments: parsed.arguments,
-            }),
+pub(super) struct ParsedCli<'a> {
+    default: &'a str,
+    leaf: Option<&'a CliCommandManifest>,
+    arguments: BTreeMap<String, Vec<OsString>>,
+    missing: Vec<&'a CliArgumentManifest>,
+}
+
+impl<'a, F> TryFrom<(&'a CliParser, &'a [OsString], Option<F>)> for ParsedCli<'a>
+where
+    F: FnMut(&CliArgumentManifest) -> Result<String, String>,
+{
+    type Error = CliParseError;
+
+    fn try_from(
+        (parser, arguments, mut prompter): (&'a CliParser, &'a [OsString], Option<F>),
+    ) -> Result<Self, Self::Error> {
+        match Self::try_from((parser, arguments, false)) {
+            Ok(parsed) => Ok(parsed),
             Err(error) => {
                 if error.kind() != ErrorKind::MissingRequiredArgument {
                     return Err(CliParseError::Clap(error));
@@ -63,33 +65,33 @@ impl CliParser {
                 let Some(prompt_fn) = prompter.as_mut() else {
                     return Err(CliParseError::Clap(error));
                 };
-                let Ok(mut parsed) = ParsedCli::try_from((self, arguments.as_slice(), true)) else {
+                let Ok(mut parsed) = Self::try_from((parser, arguments, true)) else {
                     return Err(CliParseError::Clap(error));
                 };
                 if parsed.missing.is_empty() {
                     return Err(CliParseError::Clap(error));
                 }
-                for manifest in parsed.missing {
+                for manifest in parsed.missing.drain(..) {
                     let chosen = prompt_fn(manifest).map_err(CliParseError::Canceled)?;
                     parsed
                         .arguments
                         .insert(manifest.id.clone(), vec![OsString::from(chosen)]);
                 }
-                Ok(CliInvocation {
-                    command: parsed
-                        .leaf
-                        .map_or_else(|| self.default.clone(), |leaf| leaf.id.clone()),
-                    arguments: parsed.arguments,
-                })
+                Ok(parsed)
             }
         }
     }
 }
 
-struct ParsedCli<'a> {
-    leaf: Option<&'a CliCommandManifest>,
-    arguments: BTreeMap<String, Vec<OsString>>,
-    missing: Vec<&'a CliArgumentManifest>,
+impl From<ParsedCli<'_>> for CliInvocation {
+    fn from(parsed: ParsedCli<'_>) -> Self {
+        Self {
+            command: parsed
+                .leaf
+                .map_or_else(|| parsed.default.to_owned(), |leaf| leaf.id.clone()),
+            arguments: parsed.arguments,
+        }
+    }
 }
 
 impl<'a> TryFrom<(&'a CliParser, &'a [OsString], bool)> for ParsedCli<'a> {
@@ -100,7 +102,7 @@ impl<'a> TryFrom<(&'a CliParser, &'a [OsString], bool)> for ParsedCli<'a> {
     ) -> Result<Self, Self::Error> {
         #[cfg(feature = "runtime")]
         let palette = {
-            let p = Theme::new(ThemePreset::from(ThemeStore::default()), false).palette();
+            let p = Theme::from((ThemePreset::from(ThemeStore::default()), false)).palette;
             [p.accent, p.primary, p.cyan, p.green, p.red].map(|c: Rgb| (c.0, c.1, c.2))
         };
         #[cfg(not(feature = "runtime"))]
@@ -137,6 +139,7 @@ impl<'a> TryFrom<(&'a CliParser, &'a [OsString], bool)> for ParsedCli<'a> {
         let matches = command.try_get_matches_from(arguments.iter().cloned())?;
         let Some((name, child_matches)) = matches.subcommand() else {
             return Ok(Self {
+                default: parser.default.as_str(),
                 leaf: None,
                 arguments: BTreeMap::new(),
                 missing: Vec::new(),
@@ -150,6 +153,7 @@ impl<'a> TryFrom<(&'a CliParser, &'a [OsString], bool)> for ParsedCli<'a> {
         };
         let resolved = ResolvedCommand::try_from((child, child_matches))?;
         Ok(Self {
+            default: parser.default.as_str(),
             leaf: Some(resolved.leaf),
             arguments: resolved.arguments,
             missing: resolved.missing,

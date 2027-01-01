@@ -104,7 +104,7 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
         None,
         false,
         [].as_slice(),
-        &crate::environment::Environment::current(),
+        &crate::environment::Environment::default(),
     ))
     .unwrap();
     let fe_serve = serve.frontend.expect("frontend serve plan");

@@ -10,7 +10,7 @@ use vmux_api::input::KeyStroke;
 use vmux_app::knowledge::KnowledgeGraphPlugin;
 use vmux_app::lsp::LspPlugin;
 use vmux_app::project::ProjectPlugin;
-use vmux_cef::prelude::{Browsers, HostWindow};
+use vmux_cef::prelude::{Browsers, HostWindow, set_externally_hosted};
 use vmux_contract::ArchivedPage;
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::event::{FileResizeEvent, FileUiState};
@@ -180,10 +180,7 @@ impl ArchiveEditorFixture {
         loop {
             self.app.update();
             if let Some(view) = self.view() {
-                self.app
-                    .world_mut()
-                    .non_send_mut::<Browsers>()
-                    .set_externally_hosted(view);
+                set_externally_hosted(&mut self.app.world_mut().non_send_mut::<Browsers>(), view);
                 self.app.world_mut().entity_mut(view).insert((
                     vmux_ecs::UiIpcGeneration(1),
                     vmux_ecs::UiIpcNavigationRevision(1),

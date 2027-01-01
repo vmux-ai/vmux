@@ -98,7 +98,7 @@ fn drain_committed(
         }
         if ev.is_main_frame
             && let Some(browsers) = browsers.as_ref()
-            && browsers.has_browser(ev.webview)
+            && has_browser(browsers, ev.webview)
         {
             let Some((generation, revision)) =
                 commit_navigation(browsers, &ev.webview, &ev.url, ev.navigation_epoch)

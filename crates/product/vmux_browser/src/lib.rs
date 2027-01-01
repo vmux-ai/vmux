@@ -320,7 +320,7 @@ impl Plugin for BrowserPlugin {
             .next()
             .map(|appearance| appearance.locale.clone())
             .unwrap_or_else(|| "system".to_string());
-        let startup_locale = Locale::requested(Some(&startup_locale_raw));
+        let startup_locale = Locale::from(Some(&startup_locale_raw));
         let startup_accept_language_list = AcceptLanguageList::from(&startup_locale).0;
         app.add_plugins((
             BrowserSettingsPlugin,
@@ -347,7 +347,7 @@ impl Plugin for BrowserPlugin {
                 Self::CEF_SWITCH_VALUES,
             )),
             root_cache_path: Option::<String>::from(&Paths::current()),
-            locale: startup_locale.as_str().to_string(),
+            locale: startup_locale.as_ref().to_string(),
             accept_language_list: startup_accept_language_list,
             embedded_scheme,
             embedded_hosts,

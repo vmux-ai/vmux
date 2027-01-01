@@ -1,8 +1,11 @@
 use std::error::Error;
 use std::fmt;
+use std::iter::Map;
 use std::path::Path;
+use std::slice::Iter;
 use std::str::FromStr;
-use unic_langid::{CharacterDirection, LanguageIdentifier};
+pub use unic_langid::CharacterDirection;
+use unic_langid::LanguageIdentifier;
 
 use crate::cache::{CurrentTranslation, LocaleTranslation, RegisteredBundle};
 use crate::candidates::{BuiltBundle, FluentCatalog, LocaleAutonym};
@@ -60,70 +63,142 @@ impl Error for CatalogError {}
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Locale(String);
 
-impl Locale {
-    pub fn preferred() -> Self {
+impl Default for Locale {
+    fn default() -> Self {
         PreferredLocale::default().0
     }
+}
 
-    pub fn requested(override_locale: Option<&str>) -> Self {
-        match override_locale.map(str::trim) {
-            None | Some("" | "system" | "auto" | "device") => Self::preferred(),
+impl AsRef<str> for Locale {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<S: AsRef<str>> From<Option<S>> for Locale {
+    fn from(override_locale: Option<S>) -> Self {
+        match override_locale.as_ref().map(|value| value.as_ref().trim()) {
+            None | Some("" | "system" | "auto" | "device") => Self::default(),
             Some(tag) => Self::from(tag),
         }
     }
+}
 
-    pub fn current() -> Self {
+#[derive(Clone, Copy, Debug)]
+pub struct CurrentLocale;
+
+impl From<CurrentLocale> for Locale {
+    fn from(_: CurrentLocale) -> Self {
         Self::from(GlobalCatalog::default().0)
     }
+}
 
-    pub fn available() -> impl Iterator<Item = Self> {
-        EMBEDDED_CATALOGS.iter().map(|(tag, _)| Self::from(*tag))
+impl From<&Locale> for CurrentLocale {
+    fn from(locale: &Locale) -> Self {
+        let _ = CurrentLocaleApplied::from((GlobalCatalog::default().0, locale));
+        Self
     }
+}
 
-    pub fn make_current(&self) {
-        let _ = CurrentLocaleApplied::from((GlobalCatalog::default().0, self));
+#[derive(Clone, Copy, Debug)]
+pub struct AvailableLocales;
+
+impl IntoIterator for AvailableLocales {
+    type Item = Locale;
+    type IntoIter = Map<
+        Iter<'static, (&'static str, &'static str)>,
+        fn(&(&'static str, &'static str)) -> Locale,
+    >;
+
+    fn into_iter(self) -> Self::IntoIter {
+        EMBEDDED_CATALOGS.iter().map(|&(tag, _)| Locale::from(tag))
     }
+}
 
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub fn direction(&self) -> CharacterDirection {
-        LanguageIdentifier::from_str(&self.0)
+impl From<&Locale> for CharacterDirection {
+    fn from(locale: &Locale) -> Self {
+        LanguageIdentifier::from_str(&locale.0)
             .map_or(CharacterDirection::LTR, |id| id.character_direction())
     }
+}
 
-    pub fn name(&self) -> &str {
-        LocaleAutonym::from(self.0.as_str()).0
+#[derive(Clone, Copy, Debug)]
+pub struct Autonym<'a>(pub &'a str);
+
+impl<'a> From<&'a Locale> for Autonym<'a> {
+    fn from(locale: &'a Locale) -> Self {
+        Self(LocaleAutonym::from(locale.0.as_str()).0)
     }
+}
 
-    pub fn translate(&self, id: &str) -> String {
-        self.translate_with(id, &[])
+#[derive(Clone, Copy, Debug)]
+pub struct LocalizedText<'a>(pub &'a Locale, pub &'a str);
+
+impl From<LocalizedText<'_>> for String {
+    fn from(LocalizedText(locale, id): LocalizedText<'_>) -> Self {
+        String::from(LocaleTranslation(
+            GlobalCatalog::default().0,
+            locale,
+            id,
+            [].as_slice(),
+        ))
     }
+}
 
-    pub fn translate_humanized(&self, id: &str) -> String {
-        let translated = self.translate(id);
+#[derive(Clone, Copy, Debug)]
+pub struct HumanizedText<'a>(pub &'a Locale, pub &'a str);
+
+impl From<HumanizedText<'_>> for String {
+    fn from(HumanizedText(locale, id): HumanizedText<'_>) -> Self {
+        let translated = String::from(LocalizedText(locale, id));
         if translated != id {
             translated
         } else {
             String::from(FluentCatalog(id))
         }
     }
+}
 
-    pub fn translate_with(&self, id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-        LocaleTranslation::from((GlobalCatalog::default().0, self, id, args)).0
+#[derive(Clone, Copy, Debug)]
+pub struct FormattedText<'a>(
+    pub &'a Locale,
+    pub &'a str,
+    pub &'a [(&'a str, TranslationValue<'a>)],
+);
+
+impl From<FormattedText<'_>> for String {
+    fn from(FormattedText(locale, id, args): FormattedText<'_>) -> Self {
+        String::from(LocaleTranslation(
+            GlobalCatalog::default().0,
+            locale,
+            id,
+            args,
+        ))
     }
+}
 
-    pub fn load_overrides(&self, dir: &Path) {
-        let _ = OverrideDir::from((dir, self));
+#[derive(Clone, Copy, Debug)]
+pub struct OverridesLoaded;
+
+impl<P: AsRef<Path>> From<(&Locale, P)> for OverridesLoaded {
+    fn from((locale, dir): (&Locale, P)) -> Self {
+        let _ = OverrideDir::from((dir.as_ref(), locale));
+        Self
     }
+}
 
-    pub fn register_catalog(&self, source: &str) -> Result<(), CatalogError> {
-        let bundle = BuiltBundle::try_from((self.0.as_str(), Some(source)))?.0;
+#[derive(Clone, Copy, Debug)]
+pub struct CatalogRegistered;
+
+impl TryFrom<(&Locale, &str)> for CatalogRegistered {
+    type Error = CatalogError;
+
+    fn try_from((locale, source): (&Locale, &str)) -> Result<Self, Self::Error> {
+        let bundle = BuiltBundle::try_from((locale.0.as_str(), Some(source)))?.0;
         let state = GlobalCatalog::default().0;
-        let ext_gen = ExternalCatalogGen::from((state, self.0.as_str(), source)).0;
-        let _ = RegisteredBundle::from((state, self.0.as_str(), ext_gen, bundle));
-        Ok(())
+        let ext_gen = ExternalCatalogGen::from((state, locale.0.as_str(), source)).0;
+        let _ = RegisteredBundle::from((state, locale.0.as_str(), ext_gen, bundle));
+        Ok(Self)
     }
 }
 

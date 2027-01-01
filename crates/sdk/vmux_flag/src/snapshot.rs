@@ -142,7 +142,7 @@ impl TryFrom<WireDocument> for Document {
             return Err("unsupported feature snapshot schema".into());
         }
         let mut flags = BTreeMap::new();
-        for (key, value) in wire.flags {
+        for (key, value) in wire.flags.0 {
             let configuration = Configuration::try_from((wire.schema_version, value))?;
             flags.insert(key, configuration);
         }
@@ -165,8 +165,7 @@ struct WireDocument {
     revision: u64,
     issued_at: u64,
     valid_until: u64,
-    #[serde(deserialize_with = "crate::serde_map::UniqueMap::deserialize")]
-    flags: BTreeMap<String, WireFlag>,
+    flags: crate::serde_map::UniqueMap<String, WireFlag>,
 }
 
 impl TryFrom<&Document> for WireDocument {
@@ -192,7 +191,7 @@ impl TryFrom<&Document> for WireDocument {
             revision: document.revision,
             issued_at: document.issued_at,
             valid_until: document.valid_until,
-            flags,
+            flags: crate::serde_map::UniqueMap(flags),
         })
     }
 }

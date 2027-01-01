@@ -269,7 +269,7 @@ mod tests {
     use tokio::runtime::Handle;
     use vmux_test::{Driver, JobWake as TestJobWake};
     use vmux_transport::{ClientCredential, DeviceId};
-    use vmux_ui::i18n::Locale;
+    use vmux_ui::i18n::{CurrentLocale, Locale};
 
     use super::*;
     use crate::client::credentials::Credentials;
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn remote_client_io_runs_quic_sessions_outside_any_tokio_runtime() {
         assert!(Handle::try_current().is_err());
-        Locale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&Locale::from("en-US"));
 
         let (wake, wakes) = TestJobWake::channel(16);
         let mut app = App::new();

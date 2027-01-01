@@ -553,13 +553,13 @@ fn linked_worktree_shares_primary_tools_root_except_in_ci() {
         target: worktree.join("target"),
         build_target: None,
     };
-    let mut local = crate::environment::Environment::current();
-    local.remove("CI");
+    let mut local = crate::environment::Environment::default();
+    local.values.remove(OsStr::new("CI"));
     assert_eq!(
         crate::repository::CheckoutToolsRoot::from((&checkout, &local)).0,
         primary
     );
-    local.set("CI", "true");
+    local.values.insert(("CI").into(), ("true").into());
     assert_eq!(
         crate::repository::CheckoutToolsRoot::from((&checkout, &local)).0,
         worktree

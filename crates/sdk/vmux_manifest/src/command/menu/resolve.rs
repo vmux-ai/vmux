@@ -206,7 +206,7 @@ impl
         let (label, full_label) = match (&contribution.label_override, definition) {
             (Some(override_label), _) => (override_label.clone(), override_label.clone()),
             (None, Some(definition)) => {
-                let full = LocalizedCommandName::from((definition, input.locale.as_str())).0;
+                let full = LocalizedCommandName::from((definition, input.locale.as_ref())).0;
                 let leaf = full.rsplit(" > ").next().unwrap_or(&full).to_string();
                 (leaf, full)
             }

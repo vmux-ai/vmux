@@ -6,6 +6,7 @@ use vmux_api::UiEventPermissions;
 use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
 use vmux_ecs::channel::ChannelSender;
 
+use crate::browser_process::page_url;
 use crate::core::prelude::{
     BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
     emit_event_bytes, emit_event_raw_json,
@@ -108,7 +109,7 @@ fn bin_host_emit(
     if *trigger.event() != (surface_generation.0, navigation_revision.0, ipc_epoch.0) {
         return;
     }
-    let Some(page_url) = browsers.page_url(&trigger.webview) else {
+    let Some(page_url) = page_url(&browsers, &trigger.webview) else {
         return;
     };
     if !bool::from(UiPermissionCheck(

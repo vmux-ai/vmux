@@ -242,7 +242,7 @@ impl<'a> From<(&CatalogState, &str, &[(&'a str, TranslationValue<'a>)])> for Cur
             Some(tag) => tag,
             None => {
                 let current = Locale::from(state);
-                let resolved = ResolvedTag::from((state, current.as_str(), ext_gen))
+                let resolved = ResolvedTag::from((state, current.as_ref(), ext_gen))
                     .0
                     .into_owned();
                 state
@@ -257,26 +257,18 @@ impl<'a> From<(&CatalogState, &str, &[(&'a str, TranslationValue<'a>)])> for Cur
     }
 }
 
-pub(crate) struct LocaleTranslation(pub(crate) String);
+#[derive(Clone, Copy)]
+pub(crate) struct LocaleTranslation<'a>(
+    pub(crate) &'a CatalogState,
+    pub(crate) &'a Locale,
+    pub(crate) &'a str,
+    pub(crate) &'a [(&'a str, TranslationValue<'a>)],
+);
 
-impl<'a>
-    From<(
-        &CatalogState,
-        &Locale,
-        &str,
-        &[(&'a str, TranslationValue<'a>)],
-    )> for LocaleTranslation
-{
-    fn from(
-        (state, locale, id, args): (
-            &CatalogState,
-            &Locale,
-            &str,
-            &[(&'a str, TranslationValue<'a>)],
-        ),
-    ) -> Self {
+impl From<LocaleTranslation<'_>> for String {
+    fn from(LocaleTranslation(state, locale, id, args): LocaleTranslation<'_>) -> Self {
         let ext_gen = state.external_gen.load(Ordering::Acquire);
-        let tag = ResolvedTag::from((state, locale.as_str(), ext_gen)).0;
-        Self(FallbackTranslation::from((state, tag.as_ref(), id, args, ext_gen)).0)
+        let tag = ResolvedTag::from((state, locale.as_ref(), ext_gen)).0;
+        FallbackTranslation::from((state, tag.as_ref(), id, args, ext_gen)).0
     }
 }

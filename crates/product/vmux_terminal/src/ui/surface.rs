@@ -587,7 +587,7 @@ mod tests {
     #[cfg(feature = "host")]
     #[test]
     fn process_specific_terminal_pages_can_exchange_their_state_and_input() {
-        let permissions = TerminalPage::page().page_permissions();
+        let permissions = vmux_api::UiEventPermissions::from(TerminalPage::page());
         for permission in ["TerminalUiState", "TermResizeEvent", "KeyClaimsUiState"] {
             assert!(bool::from(UiPermissionCheck(
                 UiPermissionQuery {

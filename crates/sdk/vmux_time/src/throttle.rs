@@ -458,7 +458,7 @@ mod tests {
                 (state.window, state.max_wait, state.first_at, state.due_at) =
                     (window, Some(max_wait), Some(first), Some(due));
             } else {
-                let mut debounce = Debounce::<Tag>::after(&clock, window);
+                let mut debounce = Debounce::<Tag>::from((&clock, window));
                 debounce.max_wait = Some(max_wait);
                 app.world_mut().entity_mut(entity).insert(debounce);
             }
@@ -487,7 +487,7 @@ mod tests {
         let (mut app, clock, entity) = setup_app(origin);
         let policy = BackoffPolicy {
             max_attempts: Some(3),
-            ..BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
+            ..BackoffPolicy::from((Duration::from_millis(100), Duration::from_millis(250)))
         };
 
         app.world_mut()

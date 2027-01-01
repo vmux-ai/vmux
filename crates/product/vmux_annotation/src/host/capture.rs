@@ -109,7 +109,7 @@ impl From<RegionCrop<'_>> for CropRect {
             let cy = (f32::from(crop.0.y_bp.min(10_000)) / 10_000.0) * h;
             let box_w = (w * 0.24).max(120.0);
             let box_h = (h * 0.18).max(90.0);
-            return Self::clamp(cx - box_w * 0.5, cy - box_h * 0.5, box_w, box_h, pane);
+            return Self::from((cx - box_w * 0.5, cy - box_h * 0.5, box_w, box_h, pane));
         }
         let pad_x = w * 0.04;
         let pad_y = h * 0.04;
@@ -117,7 +117,7 @@ impl From<RegionCrop<'_>> for CropRect {
         let top = (f32::from(crop.0.y_bp.min(10_000)) / 10_000.0) * h - pad_y;
         let box_w = (f32::from(crop.0.width_bp.min(10_000)) / 10_000.0) * w + pad_x * 2.0;
         let box_h = (f32::from(crop.0.height_bp.min(10_000)) / 10_000.0) * h + pad_y * 2.0;
-        Self::clamp(left, top, box_w, box_h, pane)
+        Self::from((left, top, box_w, box_h, pane))
     }
 }
 
@@ -248,13 +248,13 @@ fn enqueue(
     let oy = (viewport_inset.top_px.max(0.0) * scale_f32).min(img_h);
     let rx = (viewport_inset.right_px.max(0.0) * scale_f32).min(img_w);
     let by = (viewport_inset.bottom_px.max(0.0) * scale_f32).min(img_h);
-    let pane_crop = CropRect::clamp(
+    let pane_crop = CropRect::from((
         ox,
         oy,
         (img_w - ox - rx).max(1.0),
         (img_h - oy - by).max(1.0),
         size,
-    );
+    ));
     let output_dir = state
         .store_root
         .clone()

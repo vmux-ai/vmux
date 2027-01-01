@@ -1,4 +1,4 @@
-use vmux_i18n::{Locale, TranslationValue};
+use vmux_i18n::{FormattedText, Locale, LocalizedText, TranslationValue};
 
 use crate::event::UpdateCheckStatus;
 use crate::state::{SettingsRenderField, SettingsRenderFieldKind};
@@ -9,58 +9,61 @@ impl From<(&UpdateCheckStatus, &Locale)> for UpdateStatusField {
     fn from((status, locale): (&UpdateCheckStatus, &Locale)) -> Self {
         let (button_label, hint, disabled) = match status {
             UpdateCheckStatus::Idle => (
-                locale.translate("settings-check-updates"),
-                locale.translate("settings-check-updates-hint"),
+                String::from(LocalizedText(locale, "settings-check-updates")),
+                String::from(LocalizedText(locale, "settings-check-updates-hint")),
                 false,
             ),
             UpdateCheckStatus::Unavailable => (
-                locale.translate("settings-update-unavailable"),
-                locale.translate("settings-update-unavailable-hint"),
+                String::from(LocalizedText(locale, "settings-update-unavailable")),
+                String::from(LocalizedText(locale, "settings-update-unavailable-hint")),
                 true,
             ),
             UpdateCheckStatus::Checking => (
-                locale.translate("settings-update-checking"),
-                locale.translate("settings-update-checking-hint"),
+                String::from(LocalizedText(locale, "settings-update-checking")),
+                String::from(LocalizedText(locale, "settings-update-checking-hint")),
                 true,
             ),
             UpdateCheckStatus::UpToDate => (
-                locale.translate("settings-update-check-again"),
-                locale.translate("settings-update-current"),
+                String::from(LocalizedText(locale, "settings-update-check-again")),
+                String::from(LocalizedText(locale, "settings-update-current")),
                 false,
             ),
             UpdateCheckStatus::Downloading { version } => (
-                locale.translate("settings-update-downloading"),
-                locale.translate_with(
+                String::from(LocalizedText(locale, "settings-update-downloading")),
+                String::from(FormattedText(
+                    locale,
                     "settings-update-downloading-hint",
                     &[("version", TranslationValue::String(version))],
-                ),
+                )),
                 true,
             ),
             UpdateCheckStatus::Installing { version } => (
-                locale.translate("settings-update-installing"),
-                locale.translate_with(
+                String::from(LocalizedText(locale, "settings-update-installing")),
+                String::from(FormattedText(
+                    locale,
                     "settings-update-installing-hint",
                     &[("version", TranslationValue::String(version))],
-                ),
+                )),
                 true,
             ),
             UpdateCheckStatus::Ready { version } => (
-                locale.translate("settings-update-ready"),
-                locale.translate_with(
+                String::from(LocalizedText(locale, "settings-update-ready")),
+                String::from(FormattedText(
+                    locale,
                     "settings-update-ready-hint",
                     &[("version", TranslationValue::String(version))],
-                ),
+                )),
                 true,
             ),
             UpdateCheckStatus::Failed => (
-                locale.translate("settings-update-try-again"),
-                locale.translate("settings-update-failed"),
+                String::from(LocalizedText(locale, "settings-update-try-again")),
+                String::from(LocalizedText(locale, "settings-update-failed")),
                 false,
             ),
         };
         Self(SettingsRenderField {
             path: "software-update".to_string(),
-            label: locale.translate("settings-software-update"),
+            label: String::from(LocalizedText(locale, "settings-software-update")),
             description: None,
             hint: Some(hint),
             error: None,

@@ -4,23 +4,32 @@ use vmux_manifest::cli::CliArgumentManifest;
 
 use crate::platform::InteractiveSelection;
 
+#[derive(Clone, Copy)]
 pub(super) struct TerminalPrompt {
-    interactive: bool,
+    pub(super) interactive: bool,
 }
 
-impl TerminalPrompt {
-    pub(super) fn detect() -> Self {
+impl Default for TerminalPrompt {
+    fn default() -> Self {
         Self {
             interactive: io::stdin().is_terminal() && io::stderr().is_terminal(),
         }
     }
+}
 
-    pub(super) fn is_interactive(&self) -> bool {
-        self.interactive
-    }
+#[derive(Clone, Copy)]
+pub(super) struct TerminalArgPrompt<'a>(
+    pub(super) TerminalPrompt,
+    pub(super) &'a CliArgumentManifest,
+);
 
-    pub(super) fn prompt_argument(&self, arg: &CliArgumentManifest) -> Result<String, String> {
-        if self.interactive && !arg.values.is_empty() {
+impl TryFrom<TerminalArgPrompt<'_>> for String {
+    type Error = String;
+
+    fn try_from(
+        TerminalArgPrompt(prompt, arg): TerminalArgPrompt<'_>,
+    ) -> Result<Self, Self::Error> {
+        if prompt.interactive && !arg.values.is_empty() {
             let label = String::from(PromptLabel(arg));
             if let Some(result) =
                 InteractiveSelection::from((label.as_str(), arg.values.as_slice())).0

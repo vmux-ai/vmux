@@ -5,7 +5,6 @@ use intercept::{CloseArm, ShortcutInterceptPlugin};
 use projection::ProjectedCatalog;
 use vmux_ecs::input::NativeKeyInput;
 use vmux_ecs::{CollectionView, UiIpcSet};
-use vmux_i18n::Locale;
 use vmux_manifest::command::{CommandDefinition, KeyContext, Keymap, ResolvedLocale};
 use vmux_manifest::manifest::ManifestPlugin;
 
@@ -204,7 +203,7 @@ fn project_catalog(
         .iter()
         .next()
         .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     let definition_refs = definitions.iter().collect::<Vec<_>>();
     let override_doc = overrides.single().ok();
     for (marker, sequence, phase, collection_view, recording, context, mut snapshot) in &mut views {

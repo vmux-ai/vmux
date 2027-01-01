@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::execution::Execution;
 use crate::frontend::{FrontendBuildPlan, FrontendPlanner};
 use crate::fs_jobs::ReadSymlinkMetadata;
@@ -283,11 +283,11 @@ impl TryFrom<(&BundlePlan, &Checkout, Environment)> for BundleExecution {
                 })?;
             }
             if let Some((program, args)) = frontend.build_command.split_first() {
-                let mut fe_build = native
-                    .environment
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .command(program, &frontend.dir);
+                let mut fe_build = Command::from(CommandSpec(
+                    &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                    program,
+                    &frontend.dir,
+                ));
                 fe_build.args(args);
                 <()>::try_from(Execution::from(fe_build))?;
             }
@@ -302,34 +302,38 @@ impl TryFrom<(&BundlePlan, &Checkout, Environment)> for BundleExecution {
                 .environment
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .set("VMUX_FRONTEND_DIST", frontend.dist.as_os_str());
+                .values
+                .insert(
+                    ("VMUX_FRONTEND_DIST").into(),
+                    (frontend.dist.as_os_str()).into(),
+                );
         }
 
         if let Some(tailwind) = &plan.tailwind {
             NativeTailwind::try_from((&native, tailwind))?;
         }
 
-        let cargo = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get("CARGO_BIN")
-            .map(OsStr::to_os_string)
-            .unwrap_or_else(|| OsString::from("cargo"));
-        let mut build: Command = native
-            .environment
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .command(&cargo, &plan.work_dir);
+        let cargo = EnvVar::from((
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            "CARGO_BIN",
+        ))
+        .0
+        .map(OsStr::to_os_string)
+        .unwrap_or_else(|| OsString::from("cargo"));
+        let mut build: Command = Command::from(CommandSpec(
+            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+            &cargo,
+            &plan.work_dir,
+        ));
         build.args(&plan.cargo_args);
         <()>::try_from(Execution::from(build))?;
 
         if let Some(packager_args) = &plan.packager_args {
-            let mut packager: Command = native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .command(&cargo, &plan.work_dir);
+            let mut packager: Command = Command::from(CommandSpec(
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                &cargo,
+                &plan.work_dir,
+            ));
             packager.args(packager_args);
             <()>::try_from(Execution::from(packager))?;
         }

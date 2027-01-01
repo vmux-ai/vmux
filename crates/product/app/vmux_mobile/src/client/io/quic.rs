@@ -448,7 +448,7 @@ impl<'a> From<&'a mut Subscription> for NextFrameFuture<'a> {
 mod tests {
     use tokio::runtime::Builder;
     use tokio::task;
-    use vmux_ui::i18n::Locale;
+    use vmux_ui::i18n::{CurrentLocale, Locale};
 
     use super::*;
 
@@ -467,7 +467,7 @@ mod tests {
 
     #[test]
     fn a_refusal_explains_what_to_do() {
-        Locale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&Locale::from("en-US"));
         assert_eq!(
             QuicError::Refused(SharedFailure::NoDesktop).to_string(),
             "Open the Vmux window on your Mac."

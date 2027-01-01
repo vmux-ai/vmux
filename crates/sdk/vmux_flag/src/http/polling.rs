@@ -266,13 +266,14 @@ fn schedule_deadlines(
                         deadline.0 = at;
                         commands
                             .entity(provider)
-                            .insert(Deadline::<PollWake>::after(&clock, delay));
+                            .insert(Deadline::<PollWake>::from((&*clock, delay)));
                     }
                 }
                 None => {
-                    commands
-                        .entity(provider)
-                        .insert((PollDeadline(at), Deadline::<PollWake>::after(&clock, delay)));
+                    commands.entity(provider).insert((
+                        PollDeadline(at),
+                        Deadline::<PollWake>::from((&*clock, delay)),
+                    ));
                 }
             }
         }

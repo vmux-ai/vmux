@@ -1,4 +1,4 @@
-use crate::theme::Theme;
+use crate::theme::{AnsiBold, DisplayWidth, Theme, TruncatedText};
 
 use super::SettingsRow;
 
@@ -50,13 +50,16 @@ impl From<&SettingsRow> for String {
 
 impl From<SettingsFormat<'_>> for String {
     fn from(format: SettingsFormat<'_>) -> Self {
-        let left_fit = Theme::truncate_ellipsis(format.left, format.label_budget.min(format.width));
-        let left_w = Theme::display_width(&left_fit);
+        let left_fit = String::from(TruncatedText(
+            format.left,
+            format.label_budget.min(format.width),
+        ));
+        let left_w = DisplayWidth::from(&left_fit).0;
         let right_budget = format.width.saturating_sub(left_w + 3).max(1);
-        let right_fit = Theme::truncate_ellipsis(format.right, right_budget);
-        let right_w = Theme::display_width(&right_fit);
+        let right_fit = String::from(TruncatedText(format.right, right_budget));
+        let right_w = DisplayWidth::from(&right_fit).0;
         let left_styled = if format.selected {
-            format.theme.bold(&left_fit)
+            String::from(AnsiBold(format.theme, &left_fit))
         } else {
             left_fit
         };

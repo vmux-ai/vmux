@@ -10,7 +10,7 @@ use vmux_path::BoundedFile;
 
 use crate::Result;
 #[cfg(feature = "development")]
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 #[cfg(feature = "development")]
 use crate::execution::Execution;
 
@@ -322,13 +322,13 @@ impl TryFrom<PublishRunner<'_>> for () {
 
     fn try_from(runner: PublishRunner<'_>) -> Result<Self> {
         let cargo = |args: &[&str]| -> Command {
-            let mut command = runner.environment.command(
-                runner
-                    .environment
-                    .get("CARGO_BIN")
+            let mut command = Command::from(CommandSpec(
+                &runner.environment,
+                EnvVar::from((&runner.environment, "CARGO_BIN"))
+                    .0
                     .unwrap_or(OsStr::new("cargo")),
                 runner.root,
-            );
+            ));
             command.current_dir(runner.root).args(args);
             command
         };

@@ -12,7 +12,7 @@ use vmux_contract::event::FileLine;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{
     DiagSeverity, FileDiagnostic, FileDiagnostics, FileLspStatus, LspServerState,
@@ -121,7 +121,7 @@ fn emit_diagnostics(
     mut commands: Commands,
 ) {
     for (entity, fv, sent) in &q {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let mut merged: Vec<FileDiagnostic> = Vec::new();
@@ -344,7 +344,7 @@ fn publish_status(
         if sent.is_some_and(|s| s.state == desired && s.path == fv.path) {
             continue;
         }
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let package = (!overrides.contains_key(ext))

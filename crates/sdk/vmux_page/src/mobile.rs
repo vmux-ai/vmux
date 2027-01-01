@@ -400,7 +400,7 @@ fn spawn_startup(
     let Some(page) = catalog.startup else {
         return;
     };
-    commands.spawn(page.page_permissions());
+    commands.spawn(vmux_api::UiEventPermissions::from(page));
     let mut entity_commands = commands.spawn((
         HostedPage::from(page),
         PageRoot,

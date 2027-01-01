@@ -334,10 +334,10 @@ fn place(
             }
         };
         if retry {
-            target.try_insert(Deadline::<SurfaceSettleDeadline>::after(
-                &clock,
+            target.try_insert(Deadline::<SurfaceSettleDeadline>::from((
+                &*clock,
                 SURFACE_SETTLE_RETRY_INTERVAL,
-            ));
+            )));
             continue;
         }
         let _ = surface

@@ -9,12 +9,16 @@ use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 // Solves declarative feature composition by validating RON manifests, semver dependencies,
 // capabilities, and permissions against an active Profile via CompositionPlugin.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: External Feature Manifest")
-        .size(780, 560)
-        .page(&FEATURE_PAGE)
-        .stylesheet(vmux_examples::STYLESHEET);
+    let mut config = DesktopConfig {
+        title: ("ECS Primitive: External Feature Manifest").into(),
+        width: 780,
+        height: 560,
+        startup_page: Some(&FEATURE_PAGE),
+        stylesheet: Some((vmux_examples::STYLESHEET).into()),
+        ..Default::default()
+    };
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
-        config = config.headless();
+        config.headless = true;
     }
     App::new()
         .add_plugins((
@@ -34,12 +38,16 @@ fn main() {
         .run();
 }
 
-static FEATURE_PAGE: Page = Page::pane("app://primitive-external-feature/", ExternalFeatureView)
-    .titled("External Feature")
-    .with_permissions(&[
+static FEATURE_PAGE: Page = Page {
+    url: "app://primitive-external-feature/",
+    component: ExternalFeatureView,
+    title: "External Feature",
+    permissions: &[
         ExternalFeatureUiState::PERMISSION,
         EvaluateManifestEvent::PERMISSION,
-    ]);
+    ],
+    ..Page::DEFAULT
+};
 
 struct ExternalFeatureExamplePlugin;
 

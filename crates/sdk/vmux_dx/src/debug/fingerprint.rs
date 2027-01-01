@@ -22,7 +22,9 @@ use crate::debug::jobs::ReadFile;
 use crate::debug::jobs::RenamePath;
 use crate::debug::jobs::ToolOutput;
 use crate::debug::jobs::WriteFile;
+use crate::environment::RequiredEnvVar;
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -91,7 +93,7 @@ fn read_signature_inputs(
             continue;
         }
         let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -194,7 +196,7 @@ fn hash_inputs(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -204,15 +206,16 @@ fn hash_inputs(
             }
         };
 
-        let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
-            Ok(identity) => identity,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from(error.to_string())));
-                continue;
-            }
-        };
+        let identity =
+            match RequiredEnvVar::try_from((&settings.0, "APPLE_SIGNING_IDENTITY")).map(|v| v.0) {
+                Ok(identity) => identity,
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::from(error.to_string())));
+                    continue;
+                }
+            };
         let mut hash = Sha256::new();
         hash.update(identity.as_encoded_bytes());
         let Some(entitlements) = facts.text::<EntitlementsSlot>(entity) else {
@@ -300,7 +303,7 @@ fn inspect_cache(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -390,7 +393,7 @@ fn write_stamp(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -458,7 +461,7 @@ fn signature_cache(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands

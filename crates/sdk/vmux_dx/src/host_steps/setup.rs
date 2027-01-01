@@ -4,6 +4,7 @@ use super::NativeRunner;
 use super::NativeStep;
 use super::ReadyNativeStep;
 use crate::ExecutionSet;
+use crate::environment::EnvVar;
 use crate::native::Native;
 use crate::native::cache::TargetSeeder;
 use crate::native::cef::CefHelper;
@@ -120,13 +121,13 @@ fn run_dioxus(steps: Query<(&DioxusStep, NativeStep), ReadyNativeStep>, mut runn
                     entity,
                     ConfiguredToolPath {
                         key: "DX_BIN",
-                        path: native
-                            .environment
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .get("DX_BIN")
-                            .map(OsStr::to_os_string)
-                            .unwrap_or_else(|| OsString::from("dx")),
+                        path: EnvVar::from((
+                            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                            "DX_BIN",
+                        ))
+                        .0
+                        .map(OsStr::to_os_string)
+                        .unwrap_or_else(|| OsString::from("dx")),
                     },
                 ));
                 Ok(())
@@ -169,13 +170,13 @@ fn run_tailwind(
                     entity,
                     ConfiguredToolPath {
                         key: "TAILWINDCSS_BIN",
-                        path: native
-                            .environment
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .get("TAILWINDCSS_BIN")
-                            .map(OsStr::to_os_string)
-                            .unwrap_or_else(|| OsString::from("tailwindcss")),
+                        path: EnvVar::from((
+                            &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                            "TAILWINDCSS_BIN",
+                        ))
+                        .0
+                        .map(OsStr::to_os_string)
+                        .unwrap_or_else(|| OsString::from("tailwindcss")),
                     },
                 ));
                 Ok(())

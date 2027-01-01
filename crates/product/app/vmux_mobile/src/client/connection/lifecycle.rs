@@ -98,7 +98,7 @@ fn spawn_root(
                     ConnectionPairing::default(),
                     ConnectionNotice::default(),
                     CredentialPersistence::Unknown,
-                    RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL),
+                    RefreshDeadline::from((&*clock, CatalogRefresh::INTERVAL)),
                     ActiveConnectionHandle::default(),
                     ScanGeneration::default(),
                     ActiveScan::default(),

@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 use std::str;
 use std::sync::{
     Arc,
@@ -17,6 +17,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use flate2::read::GzDecoder;
 
 use crate::Result;
+use crate::environment::{CommandSpec, EnvVar};
 use crate::execution::{Execution, Failure};
 use crate::fs_jobs::{OpenRead, RemoveDirAll, Rename};
 use crate::package::updates::{
@@ -133,16 +134,17 @@ impl TryFrom<(Installation, Channel)> for CheckedReleaseManifest {
     fn try_from((installation, channel): (Installation, Channel)) -> Result<Self> {
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         let curl_bin = if cfg!(any(test, debug_assertions)) {
-            installation
-                .environment
-                .get("CURL_BIN")
+            EnvVar::from((&installation.environment, "CURL_BIN"))
+                .0
                 .unwrap_or(OsStr::new("curl"))
         } else {
             OsStr::new("curl")
         };
-        let mut command = installation
-            .environment
-            .command(curl_bin, &installation.root);
+        let mut command = Command::from(CommandSpec(
+            &installation.environment,
+            curl_bin,
+            &installation.root,
+        ));
         command.args([
             "--fail",
             "--silent",
@@ -192,16 +194,17 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
         let temporary = Arc::new(Temporary::try_from((parent, ".vmux-cli-update"))?);
         let archive = temporary.path.join("cli.tar.gz");
         let curl_bin = if cfg!(any(test, debug_assertions)) {
-            installation
-                .environment
-                .get("CURL_BIN")
+            EnvVar::from((&installation.environment, "CURL_BIN"))
+                .0
                 .unwrap_or(OsStr::new("curl"))
         } else {
             OsStr::new("curl")
         };
-        let mut command = installation
-            .environment
-            .command(curl_bin, &installation.root);
+        let mut command = Command::from(CommandSpec(
+            &installation.environment,
+            curl_bin,
+            &installation.root,
+        ));
         command
             .args([
                 "--fail",
@@ -247,7 +250,11 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
         ExtractedArchive::try_from((bytes, path.clone()))?;
         crate::platform::PermissionsModeSet::try_from((path.as_ref(), 0o755))
             .map(|value| value.0)?;
-        let mut probe = installation.environment.command(&path, &temporary.path);
+        let mut probe = Command::from(CommandSpec(
+            &installation.environment,
+            &path,
+            &temporary.path,
+        ));
         probe.arg("--version").env("VMUX_CLI_UPDATE_HANDOFF", "1");
         let output = Output::try_from(Execution::from(probe))?;
         let expected = format!("vmux {}", version.trim_start_matches('v'));
@@ -328,9 +335,11 @@ impl TryFrom<(Installation, Published)> for HandedOffRelease {
 
     fn try_from((installation, published): (Installation, Published)) -> Result<Self> {
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
-        let mut command = installation
-            .environment
-            .command(&installation.executable, &env::current_dir()?);
+        let mut command = Command::from(CommandSpec(
+            &installation.environment,
+            &installation.executable,
+            &env::current_dir()?,
+        ));
         command
             .args(env::args_os().skip(1))
             .env("VMUX_CLI_UPDATE_HANDOFF", "1");
@@ -460,7 +469,7 @@ mod tests {
             platform: "macos-aarch64".into(),
             release_compatible: true,
             key: String::new(),
-            environment: Environment::current(),
+            environment: Environment::default(),
         };
         let temporary = Arc::new(Temporary::try_from((directory.path(), ".verified")).unwrap());
         let source = temporary.path.join("vmux");

@@ -6,6 +6,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
 
+use crate::environment::EnvVar;
 use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
 use crate::package::bundle::{BundleExecution, BundlePlan, BundlePlatform};
 use crate::project_config::DxProjectConfig;
@@ -134,10 +135,13 @@ fn start_internal(
                 context: started.context,
                 attempt: started.attempt,
                 input: package::Before {
-                    app: PathBuf::from(settings.0.get("VMUX_APP_BUNDLE").unwrap_or(OsStr::new(""))),
-                    format: settings
+                    app: PathBuf::from(
+                        EnvVar::from((&settings.0, "VMUX_APP_BUNDLE"))
+                            .0
+                            .unwrap_or(OsStr::new("")),
+                    ),
+                    format: EnvVar::from((&settings.0, "CARGO_PACKAGER_FORMAT"))
                         .0
-                        .get("CARGO_PACKAGER_FORMAT")
                         .unwrap_or(OsStr::new(""))
                         .to_owned(),
                     force: step.task == "finalize-package",

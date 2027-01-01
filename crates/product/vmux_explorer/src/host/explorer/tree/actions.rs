@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Dirty, UiEvent};
@@ -209,7 +209,7 @@ fn reveal_current(
     });
     if browsers
         .as_deref()
-        .is_some_and(|browsers| browsers.can_emit_to(&entity))
+        .is_some_and(|browsers| can_emit_to(browsers, &entity))
     {
         state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
         let effect = ExplorerFocusEvent {

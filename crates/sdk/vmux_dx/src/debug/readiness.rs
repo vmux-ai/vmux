@@ -49,8 +49,7 @@ impl TryFrom<(&Checkout, &crate::environment::Environment)> for ReadinessTarget 
             .map_err(|error| Failure::from(error.to_string()))?;
         let product = if bool::from(&config.targets) {
             Some(
-                environment
-                    .product(&checkout.root)
+                ProductMetadata::try_from((&environment, &checkout.root))
                     .map_err(|error| Failure::from(error.to_string()))?,
             )
         } else {
@@ -233,7 +232,7 @@ fn inspect(
             }
         };
         if bool::from(&config.targets)
-            && let Err(error) = settings.0.product(&checkout.root)
+            && let Err(error) = ProductMetadata::try_from((&settings.0, &checkout.root))
         {
             commands
                 .entity(entity)

@@ -10,6 +10,7 @@ use super::state::{
 };
 use super::{Complete, DecideStep, Failed, IoRequest};
 use crate::debug::jobs::{CaptureOutput, CreateTemporary, TemporaryValue, ToolOutput, WriteFile};
+use crate::environment::{EnvPresent, EnvVar};
 use crate::execution::Failure;
 use crate::platform::Host;
 use crate::steps::ResolvedIdentity;
@@ -61,8 +62,8 @@ fn identity_start(
         }
         let (env, root) = (&row.settings.0, &row.checkout.root);
 
-        if env.present("APPLE_SIGNING_IDENTITY") || !Host::IS_MACOS {
-            let identity = match env.get("APPLE_SIGNING_IDENTITY") {
+        if EnvPresent::from((&env, "APPLE_SIGNING_IDENTITY")).0 || !Host::IS_MACOS {
+            let identity = match EnvVar::from((&env, "APPLE_SIGNING_IDENTITY")).0 {
                 Some(value) => match value.to_str() {
                     Some(value) => value.to_owned(),
                     None => {
@@ -82,8 +83,8 @@ fn identity_start(
                 .insert((Complete, ResolvedIdentity(identity)));
             continue;
         }
-        let identity = env
-            .get("VMUX_LOCAL_SIGNING_IDENTITY")
+        let identity = EnvVar::from((&env, "VMUX_LOCAL_SIGNING_IDENTITY"))
+            .0
             .unwrap_or(OsStr::new("Vmux Dev"));
         let Some(identity) = identity.to_str() else {
             commands
@@ -100,7 +101,7 @@ fn identity_start(
         commands
             .entity(row.entity)
             .insert(Identity(identity.into()));
-        if let Some(keychain) = env.get("VMUX_LOCAL_CODESIGN_KEYCHAIN") {
+        if let Some(keychain) = EnvVar::from((&env, "VMUX_LOCAL_CODESIGN_KEYCHAIN")).0 {
             commands
                 .entity(row.entity)
                 .insert(Keychain(keychain.to_owned()));

@@ -17,10 +17,11 @@ use super::ios::{IosRelease, PackagedIosRelease};
 use super::release::{NightlyVersion, ReleaseMetadataUpdater, WorkspaceRelease};
 use super::{Native, NativeCopy, NativeIncremental, NativeRun, NativeText};
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, EnvVar, Environment};
 use crate::execution::Execution;
 use crate::fs_jobs::CreateDirAll;
 use crate::product::ProductMetadata;
+use std::process::Command;
 
 pub(crate) struct IntegrationDispatcher<'a>(
     pub(crate) Native,
@@ -173,7 +174,8 @@ impl TryFrom<Native> for GitHooks {
             .environment
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .set("CARGO_TARGET_DIR", target.as_os_str());
+            .values
+            .insert(("CARGO_TARGET_DIR").into(), (target.as_os_str()).into());
         for args in [
             vec!["test", "-p", "vmux_dx", "--lib"],
             vec![
@@ -211,20 +213,17 @@ impl TryFrom<Native> for GitHooks {
                 "policy",
             ],
         ] {
-            let mut command = native
-                .environment
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .command(
-                    native
-                        .environment
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .get("CARGO_BIN")
-                        .map(OsStr::to_os_string)
-                        .unwrap_or_else(|| OsString::from("cargo")),
-                    &native.checkout.root,
-                );
+            let mut command = Command::from(CommandSpec(
+                &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                EnvVar::from((
+                    &*(native.environment.lock().unwrap_or_else(|p| p.into_inner())),
+                    "CARGO_BIN",
+                ))
+                .0
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| OsString::from("cargo")),
+                &native.checkout.root,
+            ));
             command.env(
                 "CARGO_INCREMENTAL",
                 NativeIncremental::from((&native, Some(OsStr::new(args[0])))).0,

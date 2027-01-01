@@ -1,7 +1,7 @@
 use super::*;
 use vmux_api::{BinEvent, BuiltinIcon, PageIcon, UiEventPermissions};
 use vmux_cef::core::prelude::WebviewCefStateEvent;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, set_externally_hosted};
 use vmux_contract::{Url, VisitCount};
 use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, PrimitivesPlugin};
 
@@ -174,7 +174,7 @@ fn layout_surface_delivers_state_through_its_authoritative_channel() {
         permissions: &[crate::state::LayoutUiState::PERMISSION],
     });
     let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(entity);
+    set_externally_hosted(&mut browsers, entity);
     app.world_mut().insert_non_send(browsers);
     app.world_mut().trigger(
         vmux_ecs::UiStateWrite::<crate::state::LayoutUiState>::from_event(

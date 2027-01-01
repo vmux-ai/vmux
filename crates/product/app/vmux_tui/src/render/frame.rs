@@ -184,7 +184,7 @@ impl FrameCanvas {
     ) -> (String, HitMap) {
         let (cols, rows) = (self.cols, self.rows);
         let theme = palette.map_or_else(
-            || Theme::new(theme_preset, color),
+            || Theme::from((theme_preset, color)),
             |p| Theme::from((theme_preset, p, color)),
         );
         let layout = FrameLayout { cols, rows };

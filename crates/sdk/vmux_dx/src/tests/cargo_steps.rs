@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::Fixture;
+use crate::environment::EnvVar;
 use crate::target_lock::TryTargetLock;
 use crate::*;
 
@@ -29,11 +30,23 @@ fn typed_cargo_preserves_arguments_environment_overrides_and_probe_fallbacks() {
             .world_mut()
             .get_mut::<Settings>(fixture.operation)
             .unwrap();
-        settings.0.set("VMUX_DISABLE_SCCACHE", "0");
-        settings.0.set("CI", "false");
-        settings.0.set("CARGO_INCREMENTAL", "custom");
-        settings.0.set("CMAKE_C_COMPILER_LAUNCHER", "custom-c");
-        settings.0.set("TAILWINDCSS_BIN", "selected-tailwind");
+        settings
+            .0
+            .values
+            .insert(("VMUX_DISABLE_SCCACHE").into(), ("0").into());
+        settings.0.values.insert(("CI").into(), ("false").into());
+        settings
+            .0
+            .values
+            .insert(("CARGO_INCREMENTAL").into(), ("custom").into());
+        settings
+            .0
+            .values
+            .insert(("CMAKE_C_COMPILER_LAUNCHER").into(), ("custom-c").into());
+        settings
+            .0
+            .values
+            .insert(("TAILWINDCSS_BIN").into(), ("selected-tailwind").into());
         assert_eq!(fixture.result(), 0);
         assert_eq!(
             fs::read_to_string(fixture.directory.path().join("arguments")).unwrap(),
@@ -77,13 +90,11 @@ fn typed_cargo_preserves_arguments_environment_overrides_and_probe_fallbacks() {
         assert_eq!(values[8], process::id().to_string());
         assert_eq!(Path::new(values[9]), env::current_exe().unwrap());
         assert_eq!(
-            fixture
-                .app
-                .world()
-                .get::<Settings>(step)
-                .unwrap()
-                .0
-                .get("CARGO_INCREMENTAL"),
+            EnvVar::from((
+                &fixture.app.world().get::<Settings>(step).unwrap().0,
+                "CARGO_INCREMENTAL"
+            ))
+            .0,
             Some(OsStr::new("custom"))
         );
     }
@@ -113,10 +124,16 @@ fn typed_cargo_records_the_existing_git_seed_contract_and_replaces_old_markers()
             .world_mut()
             .get_mut::<Settings>(fixture.operation)
             .unwrap();
-        settings.0.set("CI", "false");
-        settings.0.set("RUSTFLAGS", "-C debuginfo=0");
+        settings.0.values.insert(("CI").into(), ("false").into());
+        settings
+            .0
+            .values
+            .insert(("RUSTFLAGS").into(), ("-C debuginfo=0").into());
         if let Some(original) = original {
-            settings.0.set("CARGO_INCREMENTAL", original);
+            settings
+                .0
+                .values
+                .insert(("CARGO_INCREMENTAL").into(), (original).into());
         }
         let incremental = if original == Some("0") { "0" } else { "1" };
         let mut input = format!(
@@ -148,23 +165,24 @@ fn typed_cargo_records_the_existing_git_seed_contract_and_replaces_old_markers()
             .collect();
         assert_eq!(markers, vec![OsString::from(expected.trim())]);
         assert_eq!(
-            fixture
-                .app
-                .world()
-                .get::<Settings>(step)
-                .unwrap()
-                .0
-                .get("CARGO_INCREMENTAL"),
+            EnvVar::from((
+                &fixture.app.world().get::<Settings>(step).unwrap().0,
+                "CARGO_INCREMENTAL"
+            ))
+            .0,
             original.map(OsStr::new)
         );
         assert_eq!(
-            fixture
-                .app
-                .world()
-                .get::<Settings>(fixture.operation)
-                .unwrap()
-                .0
-                .get("CARGO_INCREMENTAL"),
+            EnvVar::from((
+                &fixture
+                    .app
+                    .world()
+                    .get::<Settings>(fixture.operation)
+                    .unwrap()
+                    .0,
+                "CARGO_INCREMENTAL"
+            ))
+            .0,
             original.map(OsStr::new)
         );
     }
@@ -179,18 +197,19 @@ fn typed_cargo_failure_preserves_exit_code_and_skips_seed_publication() {
         .world_mut()
         .get_mut::<Settings>(fixture.operation)
         .unwrap();
-    settings.0.set("CI", "false");
-    settings.0.set("VMUX_CARGO_FIXTURE_EXIT", "37");
+    settings.0.values.insert(("CI").into(), ("false").into());
+    settings
+        .0
+        .values
+        .insert(("VMUX_CARGO_FIXTURE_EXIT").into(), ("37").into());
     assert_eq!(fixture.result(), 37);
     assert!(!fixture.directory.path().join("target/.vmux-seed").exists());
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<Settings>(step)
-            .unwrap()
-            .0
-            .get("CARGO_INCREMENTAL"),
+        EnvVar::from((
+            &fixture.app.world().get::<Settings>(step).unwrap().0,
+            "CARGO_INCREMENTAL"
+        ))
+        .0,
         None
     );
 }
@@ -205,7 +224,8 @@ fn typed_cargo_seed_failure_preserves_the_marker_and_reports_failure_after_the_t
         .get_mut::<Settings>(fixture.operation)
         .unwrap()
         .0
-        .set("CI", "false");
+        .values
+        .insert(("CI").into(), ("false").into());
     let target = fixture.directory.path().join("target");
     fs::create_dir_all(&target).unwrap();
     fs::write(target.join(".vmux-seed"), "protected marker").unwrap();
@@ -230,10 +250,19 @@ fn typed_cargo_in_ci_clears_inherited_cef_and_preserves_the_selected_wrapper() {
         .world_mut()
         .get_mut::<Settings>(fixture.operation)
         .unwrap();
-    settings.0.set("VMUX_DISABLE_SCCACHE", "0");
-    settings.0.remove("VMUX_CEF_SDK_CACHE");
-    settings.0.set("CEF_PATH", "inherited-sdk");
-    settings.0.set("RUSTC_WRAPPER", "selected-wrapper");
+    settings
+        .0
+        .values
+        .insert(("VMUX_DISABLE_SCCACHE").into(), ("0").into());
+    settings.0.values.remove(OsStr::new("VMUX_CEF_SDK_CACHE"));
+    settings
+        .0
+        .values
+        .insert(("CEF_PATH").into(), ("inherited-sdk").into());
+    settings
+        .0
+        .values
+        .insert(("RUSTC_WRAPPER").into(), ("selected-wrapper").into());
     assert_eq!(fixture.result(), 0);
     let environment = fs::read_to_string(fixture.directory.path().join("environment")).unwrap();
     let values: Vec<_> = environment.split('|').collect();
@@ -259,7 +288,8 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
         .get_mut::<Settings>(fixture.operation)
         .unwrap()
         .0
-        .set("VMUX_DISABLE_SCCACHE", "0");
+        .values
+        .insert(("VMUX_DISABLE_SCCACHE").into(), ("0").into());
     let checkout = fixture
         .app
         .world()
@@ -311,13 +341,11 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
     assert!(!fixture.directory.path().join("arguments").exists());
     assert!(!fixture.directory.path().join("target/.vmux-seed").exists());
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<Settings>(step)
-            .unwrap()
-            .0
-            .get("CARGO_INCREMENTAL"),
+        EnvVar::from((
+            &fixture.app.world().get::<Settings>(step).unwrap().0,
+            "CARGO_INCREMENTAL"
+        ))
+        .0,
         None
     );
     fixture

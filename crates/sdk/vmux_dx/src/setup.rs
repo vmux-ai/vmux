@@ -8,7 +8,7 @@ use crate::ExecutionSet;
 use crate::Settings;
 use std::io;
 
-use crate::environment::ProcessEnvironment;
+use crate::environment::{EnvFileLoaded, EnvVar, ProcessEnvironment};
 use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
 use crate::intake;
 use crate::native::Native;
@@ -113,7 +113,7 @@ fn onboard(
         };
         if outcome.worktree != checkout.root {
             checkout.root = outcome.worktree.clone();
-            if let Err(error) = settings.0.load(&checkout.root) {
+            if let Err(error) = EnvFileLoaded::try_from((&mut settings.0, &checkout.root)) {
                 commands
                     .entity(entity)
                     .insert(CliOutcome(Err(error.to_string())));
@@ -121,8 +121,8 @@ fn onboard(
             }
             match crate::repository::ConfiguredTarget::try_from((
                 checkout.root.as_path(),
-                process_env.0.get("CARGO_TARGET_DIR"),
-                process_env.0.get("CARGO_BUILD_TARGET"),
+                EnvVar::from((&process_env.0, "CARGO_TARGET_DIR")).0,
+                EnvVar::from((&process_env.0, "CARGO_BUILD_TARGET")).0,
             )) {
                 Ok(configured) => {
                     checkout.target = configured.target;
@@ -135,9 +135,10 @@ fn onboard(
                     continue;
                 }
             }
-            settings
-                .0
-                .set("CARGO_TARGET_DIR", checkout.target.as_os_str());
+            settings.0.values.insert(
+                ("CARGO_TARGET_DIR").into(),
+                (checkout.target.as_os_str()).into(),
+            );
         }
         if let Some(mut session) = hud_session
             && outcome.branch.is_some()

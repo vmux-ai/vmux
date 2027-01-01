@@ -344,10 +344,10 @@ mod tests {
         PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
     };
     use vmux_ecs::time::Clock;
-    use vmux_ui::i18n::Locale;
+    use vmux_ui::i18n::{CurrentLocale, Locale};
 
     fn paired_runtime() -> RuntimeHandle {
-        Locale::from("en-US").make_current();
+        let _ = CurrentLocale::from(&Locale::from("en-US"));
         let mut app = App::new();
         app.insert_resource(Clock::fake(1_000))
             .add_message::<Reported>()

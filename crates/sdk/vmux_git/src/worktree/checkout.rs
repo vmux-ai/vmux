@@ -318,7 +318,7 @@ impl Command for PauseRetry {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let deadline = RetryDeadline::after(world.resource::<Clock>(), Duration::from_millis(20));
+        let deadline = RetryDeadline::from((world.resource::<Clock>(), Duration::from_millis(20)));
         if let Ok(mut entity) = world.get_entity_mut(self.0) {
             entity.remove::<RetryReady>().insert(deadline);
         }

@@ -99,10 +99,10 @@ fn arm_shell(
             announced: false,
         });
         if let Some(clock) = clock.as_deref() {
-            target.insert(Deadline::<ShellLoadingDeadline>::after(
+            target.insert(Deadline::<ShellLoadingDeadline>::from((
                 clock,
                 ShellLoading::BOOT_GRACE,
-            ));
+            )));
         }
     }
 }
@@ -138,10 +138,10 @@ fn announce_slow_shell_boot(
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<ShellLoadingDeadline>::after(
+                    .insert(Deadline::<ShellLoadingDeadline>::from((
                         clock,
                         ShellLoading::BOOT_GRACE.saturating_sub(elapsed),
-                    ));
+                    )));
             }
             continue;
         }
@@ -150,7 +150,7 @@ fn announce_slow_shell_boot(
             let remaining = ShellLoading::TIMEOUT.saturating_sub(elapsed);
             commands
                 .entity(entity)
-                .insert(Deadline::<ShellLoadingDeadline>::after(clock, remaining));
+                .insert(Deadline::<ShellLoadingDeadline>::from((clock, remaining)));
         }
         commands.trigger(vmux_ecs::UiStateWrite::<TerminalUiState>::from_event(
             entity,
@@ -186,10 +186,10 @@ fn arm_shell_on_restart(
             announced: false,
         });
         if let Some(clock) = clock.as_deref() {
-            target.insert(Deadline::<ShellLoadingDeadline>::after(
+            target.insert(Deadline::<ShellLoadingDeadline>::from((
                 clock,
                 ShellLoading::BOOT_GRACE,
-            ));
+            )));
         }
     }
 }
@@ -220,10 +220,10 @@ fn clear_shell(
             {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<ShellLoadingDeadline>::after(
+                    .insert(Deadline::<ShellLoadingDeadline>::from((
                         clock,
                         ShellLoading::TIMEOUT.saturating_sub(elapsed),
-                    ));
+                    )));
             }
             continue;
         }

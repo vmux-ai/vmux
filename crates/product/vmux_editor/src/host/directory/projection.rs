@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::task::Waker;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -94,7 +94,7 @@ fn publish(
         if !directory.is_changed() && !navigation.is_changed() {
             continue;
         }
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let state = DirectoryStateSnapshot::from((&*navigation, file, &*directory)).0;
@@ -222,7 +222,7 @@ fn emit(
     if !view.path.starts_with(&request.state.path)
         || !browsers
             .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&request.entity))
+            .is_some_and(|browsers| can_emit_to(browsers, &request.entity))
     {
         return;
     }

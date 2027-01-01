@@ -83,7 +83,9 @@ impl Plugin for VmuxDesktopPlugin {
             .insert_resource(diagnostics.clone())
             .add_plugins((
                 DesktopCorePlugins
-                    .set(window::DesktopWindow::primary_plugin())
+                    .set(bevy_window::WindowPlugin::from(window::DesktopWindow(
+                        false,
+                    )))
                     .set(bevy_log::LogPlugin::from(&diagnostics)),
                 vmux_window::DiagnosticsPlugin::new(vmux_window::DiagnosticsConfig {
                     install_log_plugin: false,
@@ -121,14 +123,14 @@ mod tests {
 
     #[test]
     fn primary_window_enables_ime_input() {
-        let window = window::DesktopWindow::config(false);
+        let window = bevy_window::Window::from(window::DesktopWindow(false));
 
         assert!(window.ime_enabled);
     }
 
     #[test]
     fn primary_window_starts_hidden_when_native_glass_needs_backdrop_setup() {
-        let window = window::DesktopWindow::config(false);
+        let window = bevy_window::Window::from(window::DesktopWindow(false));
 
         assert_eq!(
             window.visible,
@@ -138,7 +140,7 @@ mod tests {
 
     #[test]
     fn primary_window_defaults_to_centered_default_size() {
-        let window = window::DesktopWindow::config(false);
+        let window = bevy_window::Window::from(window::DesktopWindow(false));
 
         assert!(matches!(
             window.position,
@@ -157,14 +159,14 @@ mod tests {
     #[test]
     fn secondary_window_uses_system_positioning() {
         assert_eq!(
-            window::DesktopWindow::config(true).position,
+            bevy_window::Window::from(window::DesktopWindow(true)).position,
             WindowPosition::Automatic
         );
     }
 
     #[test]
     fn window_plugin_keeps_app_alive_after_last_window_closes() {
-        let plugin = window::DesktopWindow::primary_plugin();
+        let plugin = bevy_window::WindowPlugin::from(window::DesktopWindow(false));
 
         assert!(matches!(plugin.exit_condition, ExitCondition::DontExit));
         assert!(!plugin.close_when_requested);

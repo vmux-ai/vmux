@@ -94,7 +94,7 @@ fn drive(
                 let remaining = timeout_threshold.saturating_sub(elapsed_dur);
                 commands
                     .entity(entity)
-                    .insert(Deadline::<NavSnapshotDeadline>::after(clock, remaining));
+                    .insert(Deadline::<NavSnapshotDeadline>::from((clock, remaining)));
             }
             continue;
         }
@@ -125,7 +125,7 @@ fn drive(
             if deadline.is_none_or(|current| current.at > desired) {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<NavSnapshotDeadline>::at(desired));
+                    .insert(Deadline::<NavSnapshotDeadline>::from(desired));
             }
         }
     }

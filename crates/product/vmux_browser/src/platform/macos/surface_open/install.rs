@@ -10,6 +10,7 @@ use bevy_time::prelude::*;
 use vmux_cef::core::prelude::{
     BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
 };
+use vmux_cef::prelude::{set_externally_hosted, unset_externally_hosted};
 use vmux_contract::layout::surface::{SurfaceHandoff, SurfaceHandoffFailed};
 use vmux_ecs::time::Clock;
 use vmux_page::{
@@ -83,7 +84,7 @@ fn attach_built_surfaces(
         if matches!(placement, PagePlacement::Layout | PagePlacement::Modal) {
             let () = PlatformWebView(&surface.raw).into();
         }
-        browsers.set_externally_hosted(entity);
+        set_externally_hosted(&mut browsers, entity);
         info!(
             "browser_platform: hosting {} for {entity:?} as {placement:?}, {appearance:?}",
             page.url
@@ -149,7 +150,7 @@ fn retire_released_surfaces(
         if let Some(surface) = views.active.remove(entity) {
             renderer.retired.push(RetiredPage::from((surface, now)));
         }
-        browsers.unset_externally_hosted(*entity);
+        unset_externally_hosted(&mut browsers, *entity);
     }
     for entity in released {
         scratch.active_waiting.remove(&entity);

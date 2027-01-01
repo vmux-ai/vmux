@@ -2,7 +2,7 @@ use std::env;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::FileUiStateWrite;
 pub use vmux_contract::event::FileViewModeRequest;
 use vmux_contract::event::*;
@@ -105,7 +105,7 @@ fn send_initial_meta(
     mut commands: Commands,
 ) {
     for (entity, buffer) in &buffers {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         if let Some((reason, message)) = buffer
@@ -169,7 +169,7 @@ fn render_document(
     let entity = request.entity;
     if !browsers
         .as_deref()
-        .is_some_and(|browsers| browsers.can_emit_to(&entity))
+        .is_some_and(|browsers| can_emit_to(browsers, &entity))
     {
         return;
     }
@@ -240,7 +240,7 @@ fn send_file_theme(
 ) {
     let font = fonts.iter().next();
     for entity in &pending {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let (font_family, font_size, line_height) = font
@@ -271,7 +271,7 @@ fn send_file_view_mode(
         revision: revision.0,
     };
     for entity in &pending {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         commands.trigger(FileUiStateWrite::from_event(entity, &event));
@@ -279,7 +279,7 @@ fn send_file_view_mode(
     }
     if mode.is_changed() || revision.is_changed() {
         for entity in &sent {
-            if !browsers.can_emit_to(&entity) {
+            if !can_emit_to(&browsers, &entity) {
                 continue;
             }
             commands.trigger(FileUiStateWrite::from_event(entity, &event));
@@ -299,7 +299,7 @@ fn send_file_keymap(
         keymap: KeymapConfig::from(settings.as_deref()).kind,
     };
     for entity in &pending {
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         commands.trigger(FileUiStateWrite::from_event(entity, &event));
@@ -310,7 +310,7 @@ fn send_file_keymap(
         .is_some_and(|settings| settings.is_changed())
     {
         for entity in &sent {
-            if !browsers.can_emit_to(&entity) {
+            if !can_emit_to(&browsers, &entity) {
                 continue;
             }
             commands.trigger(FileUiStateWrite::from_event(entity, &event));

@@ -6,7 +6,7 @@ use vmux_ecs::time::{Clock, DeadlineScheduler, Debounce, TimePlugin};
 use vmux_ecs::watch::{
     FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath, WatchContentHash,
 };
-use vmux_i18n::Locale;
+use vmux_i18n::{Locale, LocalizedText};
 use vmux_manifest::settings::{SettingsSection, SettingsSectionPlugin};
 use vmux_test::TempDir;
 
@@ -77,7 +77,7 @@ fn flush_writes_after_due_elapses() {
     let runtime = app
         .world_mut()
         .spawn((
-            Debounce::<SettingsSaveDebounce>::after(&clock, SAVE_DEBOUNCE_WINDOW),
+            Debounce::<SettingsSaveDebounce>::from((&clock, SAVE_DEBOUNCE_WINDOW)),
             SettingsFileLocation(config.clone()),
             LastSelfWriteHash::default(),
         ))
@@ -100,7 +100,7 @@ fn flush_skips_before_due() {
     let runtime = app
         .world_mut()
         .spawn((
-            Debounce::<SettingsSaveDebounce>::after(&clock, Duration::from_secs(60)),
+            Debounce::<SettingsSaveDebounce>::from((&clock, Duration::from_secs(60))),
             SettingsFileLocation(config.clone()),
             LastSelfWriteHash::default(),
         ))
@@ -127,8 +127,10 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
         Update,
         reload_settings_on_change.after(FileWatchSet::Receive),
     );
-    app.world_mut()
-        .spawn((Name::new("Locale"), ResolvedLocale(Locale::requested(None))));
+    app.world_mut().spawn((
+        Name::new("Locale"),
+        ResolvedLocale(Locale::from(None::<&str>)),
+    ));
     let runtime = app
         .world_mut()
         .spawn((
@@ -225,8 +227,11 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
         .unwrap()
         .0
         .clone();
-    assert_eq!(resolved.as_str(), "en-IE");
-    assert_eq!(resolved.translate("menu-edit"), "Reloaded Edit");
+    assert_eq!(resolved.as_ref(), "en-IE");
+    assert_eq!(
+        String::from(LocalizedText(&resolved, "menu-edit")),
+        "Reloaded Edit"
+    );
 }
 
 #[test]
@@ -266,7 +271,7 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
     let runtime = app
         .world_mut()
         .spawn((
-            Debounce::<SettingsSaveDebounce>::after(&clock, Duration::from_secs(60)),
+            Debounce::<SettingsSaveDebounce>::from((&clock, Duration::from_secs(60))),
             SettingsFileLocation(config.clone()),
             LastSelfWriteHash::default(),
         ))

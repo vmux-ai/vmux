@@ -86,7 +86,7 @@ fn open(
     }
     commands.entity(tab).insert((
         DisplayPanesOverlay { panes },
-        Deadline::<DisplayPanesTimeout>::after(&clock, DISPLAY_PANES_DURATION),
+        Deadline::<DisplayPanesTimeout>::from((&*clock, DISPLAY_PANES_DURATION)),
     ));
 }
 

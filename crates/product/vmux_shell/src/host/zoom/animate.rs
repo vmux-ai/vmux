@@ -242,10 +242,10 @@ fn animate(
         } else {
             commands
                 .entity(tab)
-                .insert(Deadline::<PaneZoomAnimation>::after(
-                    &clock,
+                .insert(Deadline::<PaneZoomAnimation>::from((
+                    &*clock,
                     Duration::from_millis(16),
-                ));
+                )));
         }
     }
 }

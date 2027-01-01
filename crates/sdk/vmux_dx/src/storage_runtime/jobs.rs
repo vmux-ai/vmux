@@ -2,14 +2,14 @@ use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
-use std::process::Output;
+use std::process::{Command, Output};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_job::CancelToken;
 
-use crate::environment::Environment;
+use crate::environment::{CommandSpec, Environment};
 use crate::execution::{Execution, Failure};
 
 const MAX_DIRECTORY_ENTRIES: usize = 4096;
@@ -279,7 +279,7 @@ impl TryFrom<(Capture, CancelToken)> for Payload<Output> {
         if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
-        let mut command = job.environment.command(job.program, &job.directory);
+        let mut command = Command::from(CommandSpec(&job.environment, job.program, &job.directory));
         command.args(job.arguments);
         Output::try_from(Execution::from((command, &cancel, false)))
             .map(Self)

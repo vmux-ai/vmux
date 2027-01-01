@@ -288,7 +288,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use bevy_ecs::system::SystemState;
-    use vmux_cef::prelude::Browsers;
+    use vmux_cef::prelude::{Browsers, set_externally_hosted};
     use vmux_project::contract::{ProjectUiState, ProjectView};
 
     use super::*;
@@ -328,9 +328,7 @@ mod tests {
                     vmux_ecs::UiIpcReady,
                 ))
                 .id();
-            app.world_mut()
-                .non_send_mut::<Browsers>()
-                .set_externally_hosted(view);
+            set_externally_hosted(&mut app.world_mut().non_send_mut::<Browsers>(), view);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
                 url: crate::PROJECTS_ROOT,
                 owns_subtree: true,

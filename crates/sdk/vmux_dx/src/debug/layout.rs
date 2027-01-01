@@ -15,7 +15,9 @@ use crate::debug::jobs::CopyFile;
 use crate::debug::jobs::CreateDirectory;
 use crate::debug::jobs::ReadFile;
 use crate::debug::jobs::ToolOutput;
+use crate::environment::EnvVar;
 use crate::execution::Failure;
+use crate::product::ProductMetadata;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -79,7 +81,7 @@ fn bundle_start(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -149,7 +151,7 @@ fn bundle_branch(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -209,7 +211,7 @@ fn bundle_plan(
             continue;
         }
         let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -314,7 +316,7 @@ fn bundle_directories(
             continue;
         }
         let previous_phase = *phase;
-        let _product = match settings.0.product(&checkout.root) {
+        let _product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -398,7 +400,7 @@ fn configure_app(
             continue;
         }
         let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
+        let product = match ProductMetadata::try_from((&settings.0, &checkout.root)) {
             Ok(product) => product,
             Err(error) => {
                 commands
@@ -457,9 +459,8 @@ fn configure_app(
                         CaptureOutput::from((
                             &settings.0,
                             &checkout.root,
-                            settings
+                            EnvVar::from((&settings.0, "PLIST_BUDDY"))
                                 .0
-                                .get("PLIST_BUDDY")
                                 .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
                                 .to_owned(),
                             vec!["-c".into(), update.into(), plist.as_os_str().into()],

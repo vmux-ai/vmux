@@ -254,7 +254,7 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         Entity::PLACEHOLDER,
         wake.clone(),
     ));
-    let environment = Environment::current();
+    let environment = Environment::default();
     let process = SpawnProcess::from((
         &environment,
         directory.path(),

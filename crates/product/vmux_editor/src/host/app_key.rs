@@ -27,7 +27,6 @@ use crate::host::panel::{
 use crate::host::picker::EditorPicks;
 use crate::host::shape::BufferShape;
 use crate::picker::{EditorPicker, EditorPickerId};
-use vmux_i18n::Locale;
 
 pub(crate) struct KeyPlugin;
 
@@ -124,7 +123,7 @@ fn open_bound_status_picker(
             .iter()
             .next()
             .map(|locale| locale.0.clone())
-            .unwrap_or_else(Locale::preferred);
+            .unwrap_or_default();
         open.write(CommandBarOpenRequest::from(EditorPicks {
             picker: request.0.clone(),
             locale: &locale,
@@ -255,7 +254,7 @@ fn open_status_picker(
         .iter()
         .next()
         .map(|locale| locale.0.clone())
-        .unwrap_or_else(Locale::preferred);
+        .unwrap_or_default();
     open.write(CommandBarOpenRequest::from(EditorPicks {
         picker: picker.clone(),
         locale: &locale,
@@ -277,7 +276,7 @@ fn pick_status(
                 .iter()
                 .next()
                 .map(|locale| locale.0.clone())
-                .unwrap_or_else(Locale::preferred);
+                .unwrap_or_default();
             open.write(CommandBarOpenRequest::from(EditorPicks {
                 picker: next.clone(),
                 locale: &locale,

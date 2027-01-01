@@ -1,7 +1,7 @@
 use vmux_api::json::JsonValue;
 use vmux_api::protocol::AgentCommandTool;
 use vmux_api::{JsonSchema, JsonSchemaType};
-use vmux_i18n::Locale;
+use vmux_i18n::{Locale, LocalizedText};
 
 use crate::manifest;
 
@@ -83,7 +83,7 @@ impl From<(&CommandDefinition, &str)> for LocalizedCommandName {
     fn from((definition, locale): (&CommandDefinition, &str)) -> Self {
         let locale = Locale::from(locale);
         let message_id = format!("command-{}", definition.id.replace('_', "-"));
-        let translated = locale.translate(&message_id);
+        let translated = String::from(LocalizedText(&locale, &message_id));
         if translated == message_id {
             return Self(String::from(definition));
         }
@@ -103,7 +103,7 @@ impl From<(&CommandDefinition, &str)> for LocalizedCommandName {
                 .collect::<Vec<_>>()
                 .join("-");
             let group_id = format!("{prefix}-{kebab}");
-            let localized = locale.translate(&group_id);
+            let localized = String::from(LocalizedText(&locale, &group_id));
             if localized != group_id {
                 segments[index] = localized;
             }

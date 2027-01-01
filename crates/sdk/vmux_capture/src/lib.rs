@@ -60,8 +60,8 @@ pub struct CropRect {
     pub h: u32,
 }
 
-impl CropRect {
-    pub fn clamp(left: f32, top: f32, width: f32, height: f32, image: Size) -> Self {
+impl From<(f32, f32, f32, f32, Size)> for CropRect {
+    fn from((left, top, width, height, image): (f32, f32, f32, f32, Size)) -> Self {
         let x = (left.round().max(0.0) as u32).min(image.width.saturating_sub(1));
         let y = (top.round().max(0.0) as u32).min(image.height.saturating_sub(1));
         let w = (width.round().max(1.0) as u32).min(image.width - x);
@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn crop_rect_clamps_to_image() {
-        let rect = CropRect::clamp(60.0, 70.0, 80.0, 60.0, Size::from((1000, 1000)));
+        let rect = CropRect::from((60.0, 70.0, 80.0, 60.0, Size::from((1000, 1000))));
         assert_eq!(
             rect,
             CropRect {
@@ -108,7 +108,7 @@ mod tests {
             }
         );
 
-        let rect = CropRect::clamp(970.0, 970.0, 40.0, 40.0, Size::from((1000, 1000)));
+        let rect = CropRect::from((970.0, 970.0, 40.0, 40.0, Size::from((1000, 1000))));
         assert_eq!(
             rect,
             CropRect {

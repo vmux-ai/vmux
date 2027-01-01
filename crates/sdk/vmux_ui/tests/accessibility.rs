@@ -11,7 +11,7 @@ use vmux_ui::components::focus_trap::FocusTrap;
 use vmux_ui::components::roving_tabindex::{
     RovingIndexQuery, RovingIndexResult, RovingKey, RovingOrientation, RovingTabindex,
 };
-use vmux_ui::i18n::Locale;
+use vmux_ui::i18n::{AvailableLocales, CurrentLocale, Locale, LocalizedText};
 
 #[component]
 fn HealthyChild() -> Element {
@@ -168,8 +168,8 @@ fn error_boundary_passes_through_healthy_children() {
 #[test]
 fn error_boundary_renders_localized_fallback_and_recovers_on_retry() {
     dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
-    let previous = Locale::current();
-    Locale::from("en-US").make_current();
+    let previous = Locale::from(CurrentLocale);
+    let _ = CurrentLocale::from(&Locale::from("en-US"));
 
     let mut dom = VirtualDom::new(LocalizedErrorBoundaryFixture);
     let initial = dom.rebuild_to_vec();
@@ -217,7 +217,7 @@ fn error_boundary_renders_localized_fallback_and_recovers_on_retry() {
         "{recovered}"
     );
 
-    previous.make_current();
+    let _ = CurrentLocale::from(&previous);
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn error_boundary_supports_custom_title_and_custom_fallback() {
 
 #[test]
 fn error_boundary_fluent_keys_localize_across_all_fifteen_bundled_locales() {
-    let locales: Vec<Locale> = Locale::available().collect();
+    let locales: Vec<Locale> = AvailableLocales.into_iter().collect();
     assert_eq!(locales.len(), 15, "expected 15 bundled locales");
     for locale in locales {
         for key in [
@@ -263,7 +263,7 @@ fn error_boundary_fluent_keys_localize_across_all_fifteen_bundled_locales() {
             "ui-error-boundary-description",
             "ui-error-boundary-retry",
         ] {
-            let value = locale.translate(key);
+            let value = String::from(LocalizedText(&locale, key));
             assert!(
                 !value.trim().is_empty() && value != key,
                 "missing translation for {key} in {locale}: {value:?}"

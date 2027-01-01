@@ -158,7 +158,7 @@ fn poll(
         if clock.is_some() {
             commands
                 .entity(page)
-                .insert(Deadline::<LogPollDeadline>::at(due));
+                .insert(Deadline::<LogPollDeadline>::from(due));
         }
         output.ready = true;
         match result {

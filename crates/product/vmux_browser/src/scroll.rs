@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, execute_js};
 use vmux_contract::browser::{
     BrowserClickRequest, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
     BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse, BrowserSelectRequest,
@@ -189,7 +189,7 @@ fn auto_reject_banners(
             continue;
         };
         if bool::from(CookieConsentUrl(&meta.url)) {
-            browsers.execute_js(&event.webview, AUTO_REJECT_COOKIE_BANNERS_JS);
+            execute_js(&browsers, &event.webview, AUTO_REJECT_COOKIE_BANNERS_JS);
         }
     }
 }

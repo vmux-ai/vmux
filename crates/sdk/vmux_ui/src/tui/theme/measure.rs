@@ -1,7 +1,8 @@
-use super::Theme;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayWidth(pub usize);
 
-impl Theme {
-    pub fn display_width(text: &str) -> usize {
+impl From<&str> for DisplayWidth {
+    fn from(text: &str) -> Self {
         let mut width = 0usize;
         let mut chars = text.chars().peekable();
         while let Some(ch) = chars.next() {
@@ -14,16 +15,24 @@ impl Theme {
                 }
                 continue;
             }
-            width += Self::char_width(ch);
+            width += Self::from(ch).0;
         }
-        width
+        Self(width)
     }
+}
 
-    pub fn char_width(ch: char) -> usize {
+impl From<&String> for DisplayWidth {
+    fn from(text: &String) -> Self {
+        Self::from(text.as_str())
+    }
+}
+
+impl From<char> for DisplayWidth {
+    fn from(ch: char) -> Self {
         if ch.is_control() {
-            return 0;
+            return Self(0);
         }
-        unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0)
+        Self(unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0))
     }
 }
 
@@ -34,9 +43,9 @@ mod tests {
     #[test]
     fn char_width_matches_unicode_width_for_wide_emoji_and_cjk_ext() {
         for ch in ['✅', '❌', '✨', '⚡', '⭐', '⏳', '☕', '𠮷', 'あ'] {
-            assert_eq!(Theme::char_width(ch), 2, "expected width 2 for {ch:?}");
+            assert_eq!(DisplayWidth::from(ch).0, 2, "expected width 2 for {ch:?}");
         }
-        assert_eq!(Theme::char_width('a'), 1);
-        assert_eq!(Theme::char_width('\n'), 0);
+        assert_eq!(DisplayWidth::from('a').0, 1);
+        assert_eq!(DisplayWidth::from('\n').0, 0);
     }
 }

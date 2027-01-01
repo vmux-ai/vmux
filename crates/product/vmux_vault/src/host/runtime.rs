@@ -423,7 +423,7 @@ fn drain_watch(
     auto_sync.remote_check = false;
     commands
         .entity(entity)
-        .insert(Debounce::<VaultAutoSyncDebounce>::new(
+        .insert(Debounce::<VaultAutoSyncDebounce>::from(
             VaultWatch::AUTO_SYNC_DELAY,
         ));
 }

@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::{
     ConfigFormat, FileConfigEvent, FileErrorEvent, FileViewMode, FileViewModeSet,
 };
@@ -174,7 +174,7 @@ fn send(
             commands.entity(entity).insert(ConfigFormSent);
             continue;
         };
-        if !browsers.can_emit_to(&entity) {
+        if !can_emit_to(&browsers, &entity) {
             continue;
         }
         let text = edit.core.buffer.rope.to_string();

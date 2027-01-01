@@ -7,8 +7,10 @@ use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{Cwd, OperationBundle};
 
 use super::*;
+use crate::environment::EnvVar;
 use crate::steps::ResolvedIdentity;
 use crate::target_lock::TryTargetLock;
+use std::ffi::OsStr;
 
 mod cargo_steps;
 mod workflows;
@@ -43,7 +45,7 @@ impl Fixture {
                 OperationBundle::try_new("dx.fixture").unwrap().running(),
                 Name::new("DX fixture"),
                 checkout,
-                Settings(Environment::current()),
+                Settings(Environment::default()),
                 storage,
             ))
             .id();
@@ -125,21 +127,37 @@ exit "${VMUX_CARGO_FIXTURE_EXIT:-0}"
             "VMUX_DX_PLATFORM",
             "VMUX_CARGO_FIXTURE_EXIT",
         ] {
-            settings.0.remove(name);
+            settings.0.values.remove(OsStr::new(name));
         }
-        settings.0.set("CARGO_BIN", program.as_os_str());
-        settings.0.set("RUSTC", rustc.as_os_str());
-        settings.0.set(
-            "PATH",
-            format!("{}:/usr/bin:/bin", root.join("tools").display()),
-        );
-        settings.0.set("VMUX_CARGO_FIXTURE", root.as_os_str());
         settings
             .0
-            .set("VMUX_CEF_SDK_CACHE", root.join("cef-sdk").as_os_str());
-        settings.0.set("VMUX_DISABLE_SCCACHE", "1");
-        settings.0.set("VMUX_BUILD_PROFILE", "dev");
-        settings.0.set("CI", "true");
+            .values
+            .insert(("CARGO_BIN").into(), (program.as_os_str()).into());
+        settings
+            .0
+            .values
+            .insert(("RUSTC").into(), (rustc.as_os_str()).into());
+        settings.0.values.insert(
+            ("PATH").into(),
+            (format!("{}:/usr/bin:/bin", root.join("tools").display())).into(),
+        );
+        settings
+            .0
+            .values
+            .insert(("VMUX_CARGO_FIXTURE").into(), (root.as_os_str()).into());
+        settings.0.values.insert(
+            ("VMUX_CEF_SDK_CACHE").into(),
+            (root.join("cef-sdk").as_os_str()).into(),
+        );
+        settings
+            .0
+            .values
+            .insert(("VMUX_DISABLE_SCCACHE").into(), ("1").into());
+        settings
+            .0
+            .values
+            .insert(("VMUX_BUILD_PROFILE").into(), ("dev").into());
+        settings.0.values.insert(("CI").into(), ("true").into());
         self.app
             .world_mut()
             .spawn((
@@ -222,16 +240,18 @@ fn lock_inheritance_uses_the_process_contract_and_rejects_configuration_override
         .world_mut()
         .get_mut::<Settings>(fixture.operation)
         .unwrap();
-    settings.0.set(
-        "VMUX_TARGET_LOCK_OWNER_PID",
-        unsafe { libc::getppid() }.to_string(),
+    settings.0.values.insert(
+        ("VMUX_TARGET_LOCK_OWNER_PID").into(),
+        (unsafe { libc::getppid() }.to_string()).into(),
     );
-    settings
-        .0
-        .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
-    settings
-        .0
-        .set("VMUX_TARGET_LOCK_TARGET", checkout.target.as_os_str());
+    settings.0.values.insert(
+        ("VMUX_BUILD_STORAGE_ROOT").into(),
+        (checkout.root.as_os_str()).into(),
+    );
+    settings.0.values.insert(
+        ("VMUX_TARGET_LOCK_TARGET").into(),
+        (checkout.target.as_os_str()).into(),
+    );
     fixture.app.world_mut().spawn((
         debug::Acquire { inherit: true },
         OperationState::Pending,
@@ -262,8 +282,14 @@ fn typed_tool_uses_the_selected_program_and_website_working_directory() {
         .world_mut()
         .get_mut::<Settings>(fixture.operation)
         .unwrap();
-    settings.0.set("DX_BIN", "/bin/sh");
-    settings.0.set("VMUX_TOOL_PROBE_ROOT", root.as_os_str());
+    settings
+        .0
+        .values
+        .insert(("DX_BIN").into(), ("/bin/sh").into());
+    settings
+        .0
+        .values
+        .insert(("VMUX_TOOL_PROBE_ROOT").into(), (root.as_os_str()).into());
     fixture.app.world_mut().spawn((
         debug::Tool {
             program: "dx".into(),
@@ -290,8 +316,10 @@ fn typed_tool_uses_the_selected_program_and_website_working_directory() {
 fn reparented_completion_cannot_mutate_an_unrelated_command() {
     let mut fixture = Fixture::new();
     let step = fixture.step("exit 99");
-    let mut environment = Environment::current();
-    environment.remove("APPLE_SIGNING_IDENTITY");
+    let mut environment = Environment::default();
+    environment
+        .values
+        .remove(OsStr::new("APPLE_SIGNING_IDENTITY"));
     let unrelated = fixture
         .app
         .world_mut()
@@ -322,14 +350,12 @@ fn reparented_completion_cannot_mutate_an_unrelated_command() {
     });
     fixture.app.update();
     assert!(
-        fixture
-            .app
-            .world()
-            .get::<Settings>(unrelated)
-            .unwrap()
-            .0
-            .get("APPLE_SIGNING_IDENTITY")
-            .is_none()
+        EnvVar::from((
+            &fixture.app.world().get::<Settings>(unrelated).unwrap().0,
+            "APPLE_SIGNING_IDENTITY"
+        ))
+        .0
+        .is_none()
     );
     assert!(fixture.app.world().get::<CliOutcome>(unrelated).is_none());
     assert!(matches!(

@@ -137,14 +137,14 @@ fn sync_prefix_deadline(
                 target.remove::<Deadline<ChordPrefixTimeout>>();
             }
             if repeat_deadline.is_none_or(|current| current.at != at) {
-                target.insert(Deadline::<ChordRepeatTimeout>::at(at));
+                target.insert(Deadline::<ChordRepeatTimeout>::from(at));
             }
         } else {
             if repeat_deadline.is_some() {
                 target.remove::<Deadline<ChordRepeatTimeout>>();
             }
             if prefix_deadline.is_none_or(|current| current.at != at) {
-                target.insert(Deadline::<ChordPrefixTimeout>::at(at));
+                target.insert(Deadline::<ChordPrefixTimeout>::from(at));
             }
         }
     }

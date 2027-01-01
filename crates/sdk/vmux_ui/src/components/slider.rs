@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use crate::i18n::{CharacterDirection, CurrentLocale, Locale};
 use dioxus::prelude::*;
 
 #[component]
@@ -73,7 +74,7 @@ pub fn Slider(
                         if disabled {
                             return;
                         }
-                        let is_rtl = crate::i18n::Locale::current().direction()
+                        let is_rtl = CharacterDirection::from(&Locale::from(CurrentLocale))
                             == unic_langid::CharacterDirection::RTL;
                         let next = match event.key() {
                             Key::ArrowUp => Some(current + step_size),

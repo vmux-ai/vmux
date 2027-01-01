@@ -450,7 +450,10 @@ fn delay(
         let mut entity = commands.entity(target);
         entity.remove::<Pause>();
         if let Some(clock) = clock.as_deref() {
-            entity.insert((Delayed, Deadline::<SyncPause>::after(clock, pause.duration)));
+            entity.insert((
+                Delayed,
+                Deadline::<SyncPause>::from((clock, pause.duration)),
+            ));
         }
     }
 }
@@ -466,7 +469,7 @@ fn delay_discovery(
         if let Some(clock) = clock.as_deref() {
             entity.insert((
                 DiscoveryDelayed,
-                Deadline::<DiscoverySyncPause>::after(clock, pause.duration),
+                Deadline::<DiscoverySyncPause>::from((clock, pause.duration)),
             ));
         } else {
             entity.remove::<super::Enumerated>();

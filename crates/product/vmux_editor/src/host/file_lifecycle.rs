@@ -6,7 +6,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::media::{MediaKind, MediaPath};
-use vmux_cef::prelude::Browsers;
+use vmux_cef::prelude::{Browsers, can_emit_to};
 use vmux_contract::event::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppression};
@@ -254,7 +254,7 @@ fn reload_changed_files(
         commands.entity(entity).remove::<FileReloadRequested>();
         let ready = browsers
             .as_deref()
-            .is_some_and(|browsers| browsers.can_emit_to(&entity));
+            .is_some_and(|browsers| can_emit_to(browsers, &entity));
 
         if file.path.is_dir() {
             let entries = Vec::try_from(DirectoryPath(&file.path)).unwrap_or_default();

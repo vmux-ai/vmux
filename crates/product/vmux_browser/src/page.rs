@@ -162,7 +162,7 @@ fn recover_renderers(
             continue;
         }
         if let Some(retry_at) = retry_at {
-            webview_commands.try_insert(Deadline::<RendererRecoveryDeadline>::at(retry_at));
+            webview_commands.try_insert(Deadline::<RendererRecoveryDeadline>::from(retry_at));
         }
     }
 
@@ -174,7 +174,7 @@ fn recover_renderers(
             if !has_deadline {
                 commands
                     .entity(webview)
-                    .try_insert(Deadline::<RendererRecoveryDeadline>::at(retry_at));
+                    .try_insert(Deadline::<RendererRecoveryDeadline>::from(retry_at));
             }
             continue;
         }
@@ -311,7 +311,7 @@ fn respond_open_tasks(
             let remaining = Duration::from_secs(10).saturating_sub(elapsed);
             commands
                 .entity(entity)
-                .insert(Deadline::<PageOpenDeadline>::after(clock, remaining));
+                .insert(Deadline::<PageOpenDeadline>::from((clock, remaining)));
         }
     }
 }

@@ -11,6 +11,7 @@ use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::time::TimePlugin;
+use vmux_i18n::OverridesLoaded;
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_shell::tab::TabClosed;
 use vmux_test::{Driver, JobWake, TempDir};
@@ -236,7 +237,7 @@ fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
     )
     .unwrap();
     let locale = Locale::from("en-AU");
-    locale.load_overrides(dir.path());
+    let _ = OverridesLoaded::from((&locale, dir.path()));
 
     let mut app = os_menu_app();
     app.world_mut().spawn(ResolvedLocale(locale));

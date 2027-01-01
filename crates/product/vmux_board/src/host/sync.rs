@@ -126,10 +126,10 @@ fn sessions(
                 let remaining = (STARTING_TIMEOUT_SECS - (now - started)).clamp(0.01, 60.0);
                 commands
                     .entity(board_entity)
-                    .insert(Deadline::<TaskStartTimeout>::after(
+                    .insert(Deadline::<TaskStartTimeout>::from((
                         clock,
                         Duration::from_secs_f64(remaining),
-                    ));
+                    )));
             }
         } else if has_deadline {
             commands
