@@ -21,8 +21,8 @@ use super::{
     BeginHistoryReplay, EmitFileTouched, EmitProposedDiff, EmitTranscriptSnapshot,
     FinishHistoryReplay, RecordUserMessage, ResolveApprovalDetails,
 };
-use crate::acp::workspace::{WorkspaceAllowed, WorkspaceLocation};
-use crate::acp::{
+use crate::workspace::{WorkspaceAllowed, WorkspaceLocation};
+use crate::{
     AcpHistoryReplay, AcpProjectionEvent, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared,
     SessionId,
 };

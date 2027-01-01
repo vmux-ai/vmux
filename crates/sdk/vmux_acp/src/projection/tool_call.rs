@@ -8,7 +8,7 @@ use super::{
     AcpMessage, AcpProjectionOrder, AcpToolInput, AcpTranscriptEntry, ApplySessionUpdate,
     EmitProposedDiff, EmitTranscriptSnapshot, MappedToolKind, ParsedToolContent,
 };
-use crate::acp::AcpHistoryReplay;
+use crate::AcpHistoryReplay;
 
 pub(super) struct ToolCallPlugin;
 

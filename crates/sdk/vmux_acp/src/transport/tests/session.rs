@@ -188,12 +188,13 @@ async fn authentication_retries_without_creating_or_publishing_duplicate_session
         while wake_rx.recv().await.is_some() {
             while let Some(event) = receiver.try_recv() {
                 match event {
-                    crate::acp::AcpProjectionEvent::Status(
-                        AgentRunStatus::AuthenticationRequired { pending: false, .. },
-                    ) => {
+                    crate::AcpProjectionEvent::Status(AgentRunStatus::AuthenticationRequired {
+                        pending: false,
+                        ..
+                    }) => {
                         let _ = auth_tx.send("browser".into());
                     }
-                    crate::acp::AcpProjectionEvent::Status(AgentRunStatus::Starting) => {
+                    crate::AcpProjectionEvent::Status(AgentRunStatus::Starting) => {
                         return;
                     }
                     _ => {}
@@ -450,7 +451,7 @@ fn acp_agent_info_is_replayable_without_a_subscriber() {
         .app
         .world()
         .entity(harness.entity)
-        .get::<crate::acp::AcpAgentName>()
+        .get::<crate::AcpAgentName>()
         .unwrap();
     assert_eq!(name.0.as_deref(), Some("Antigravity"));
 }
@@ -472,7 +473,7 @@ fn session_configs_preserve_categorized_grouped_selector() {
     )
     .category(SessionConfigOptionCategory::Model);
 
-    let configs = crate::acp::AcpSessionConfigs::from((&[config][..], None));
+    let configs = crate::AcpSessionConfigs::from((&[config][..], None));
     let info = &configs.0[0];
 
     assert_eq!(info.config_id.as_deref(), Some("llm"));
@@ -493,7 +494,7 @@ fn session_configs_do_not_infer_category_from_id() {
         vec![SessionConfigSelectOption::new("gpt-5", "GPT-5")],
     );
 
-    let configs = crate::acp::AcpSessionConfigs::from((&[config][..], None));
+    let configs = crate::AcpSessionConfigs::from((&[config][..], None));
     let info = &configs.0[0];
 
     assert_eq!(info.config_id.as_deref(), Some("model"));
@@ -511,7 +512,7 @@ fn session_configs_include_legacy_session_modes() {
         ],
     );
 
-    let configs = crate::acp::AcpSessionConfigs::from((&[][..], Some(&modes)));
+    let configs = crate::AcpSessionConfigs::from((&[][..], Some(&modes)));
     let info = &configs.0[0];
 
     assert_eq!(info.config_id, None);
@@ -539,7 +540,7 @@ fn categorized_mode_suppresses_legacy_duplicate() {
     )
     .category(SessionConfigOptionCategory::Mode);
 
-    let configs = crate::acp::AcpSessionConfigs::from((&[config][..], Some(&legacy)));
+    let configs = crate::AcpSessionConfigs::from((&[config][..], Some(&legacy)));
     let info = &configs.0[0];
 
     assert_eq!(configs.0.len(), 1);
@@ -659,7 +660,7 @@ fn acp_config_state_is_replayable_without_a_subscriber() {
         .app
         .world()
         .entity(harness.entity)
-        .get::<crate::acp::AcpSessionConfigs>()
+        .get::<crate::AcpSessionConfigs>()
         .unwrap();
     assert_eq!(configs.0[0].current_value, "sonnet");
     assert_eq!(configs.0[0].values[0].name, "Claude Sonnet");

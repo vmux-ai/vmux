@@ -7,12 +7,14 @@ use vmux_api::protocol::ServiceMessage;
 
 use super::{
     AcpSessionAgentInfo, AcpSessionConfigQuery, AcpSessionStatusQuery, AuthenticateAcpSession,
-    RebindAcpSession, SnapshotAcpSession, SubscribeAcpSession,
+    RebindAcpSession, Sessions, SnapshotAcpSession, SubscribeAcpSession,
 };
-use crate::service::remote::{
-    AgentInfoSession, AuthenticateSession, ConfigStateSession, RebindSessionCwd, SnapshotSession,
-    StatusSession, SubscribeSession,
-};
+
+pub struct AuthenticateSession {
+    pub sessions: Sessions,
+    pub sid: String,
+    pub method_id: String,
+}
 
 impl IntoFuture for AuthenticateSession {
     type Output = bool;
@@ -29,6 +31,11 @@ impl IntoFuture for AuthenticateSession {
             self.sessions.auths.send(req).is_ok() && rx.await.unwrap_or(false)
         })
     }
+}
+
+pub struct SubscribeSession {
+    pub sessions: Sessions,
+    pub sid: String,
 }
 
 impl IntoFuture for SubscribeSession {
@@ -48,6 +55,11 @@ impl IntoFuture for SubscribeSession {
     }
 }
 
+pub struct SnapshotSession {
+    pub sessions: Sessions,
+    pub sid: String,
+}
+
 impl IntoFuture for SnapshotSession {
     type Output = Option<ServiceMessage>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
@@ -63,6 +75,11 @@ impl IntoFuture for SnapshotSession {
             rx.await.ok().flatten()
         })
     }
+}
+
+pub struct AgentInfoSession {
+    pub sessions: Sessions,
+    pub sid: String,
 }
 
 impl IntoFuture for AgentInfoSession {
@@ -82,6 +99,11 @@ impl IntoFuture for AgentInfoSession {
     }
 }
 
+pub struct ConfigStateSession {
+    pub sessions: Sessions,
+    pub sid: String,
+}
+
 impl IntoFuture for ConfigStateSession {
     type Output = Option<ServiceMessage>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
@@ -97,6 +119,11 @@ impl IntoFuture for ConfigStateSession {
             rx.await.ok().flatten()
         })
     }
+}
+
+pub struct StatusSession {
+    pub sessions: Sessions,
+    pub sid: String,
 }
 
 impl IntoFuture for StatusSession {
@@ -116,6 +143,12 @@ impl IntoFuture for StatusSession {
             rx.await.unwrap_or_default()
         })
     }
+}
+
+pub struct RebindSessionCwd {
+    pub sessions: Sessions,
+    pub sid: String,
+    pub cwd: PathBuf,
 }
 
 impl IntoFuture for RebindSessionCwd {

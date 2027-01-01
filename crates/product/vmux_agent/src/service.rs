@@ -3,6 +3,7 @@ use std::task::Waker;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::sync::{broadcast, mpsc};
+use vmux_acp::{AcpPlugin, SessionRuntime, SessionWake, SessionWaker, Sessions};
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_process::RuntimeHandle;
@@ -12,16 +13,16 @@ use vmux_transport::{Executor, Register, Wake};
 use self::broker::AgentBroker;
 use self::remote::AgentRemoteBridge;
 use self::runtime::AcpService;
-use crate::acp::{AcpSessionRuntime, AcpSessionWake, AcpSessions, AcpWake};
 use crate::remote::Inbox;
 
 pub(crate) mod broker;
-mod catalog;
 mod connection;
 mod forwarders;
 pub(crate) mod remote;
 pub(crate) mod runtime;
 pub(crate) mod task;
+#[cfg(test)]
+mod tests;
 
 pub(crate) struct AgentContent {
     pub(crate) content: String,
@@ -65,11 +66,8 @@ pub struct AcpServicePlugin;
 
 impl Plugin for AcpServicePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            crate::acp::AcpRuntimePlugin,
-            crate::remote::RemoteRequestPlugin,
-        ))
-        .add_systems(Update, (register, ApplyDeferred).chain().in_set(Register));
+        app.add_plugins((AcpPlugin, crate::remote::RemoteRequestPlugin))
+            .add_systems(Update, (register, ApplyDeferred).chain().in_set(Register));
     }
 }
 
@@ -90,11 +88,11 @@ fn register(
 ) {
     for (entity, executor, wake, processes, _operations, mut protocols, mut remote) in &mut servers
     {
-        let waker = Waker::from(AcpWake(wake.0.clone()));
-        let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
+        let waker = Waker::from(SessionWaker(wake.0.clone()));
+        let (sessions, receivers) = Sessions::open_with_waker(waker.clone());
         let runtime = (
-            AcpSessionRuntime(executor.0.clone()),
-            AcpSessionWake(waker),
+            SessionRuntime(executor.0.clone()),
+            SessionWake(waker),
             receivers,
         );
         let (outbound, _) = broadcast::channel(128);

@@ -5,7 +5,7 @@ use agent_client_protocol::schema::v1::{
 use tokio::sync::oneshot;
 use vmux_api::protocol::{AcpSessionConfig, AcpSessionConfigValue};
 
-use crate::acp::AcpSessionConfigs;
+use crate::AcpSessionConfigs;
 
 #[derive(Clone)]
 pub(crate) struct ApprovalDetailsQuery {

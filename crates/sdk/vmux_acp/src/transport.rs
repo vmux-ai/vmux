@@ -40,9 +40,9 @@ use self::terminal::{
     CreateTerminal, KillTerminal, ReleaseAllTerminals, ReleaseTerminal, TerminalCleanupGuard,
     TerminalOutput, WaitTerminalExit,
 };
-use crate::acp::AcpProjectionEvent;
-use crate::acp::agent_process::AgentProcess;
-use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
+use crate::AcpProjectionEvent;
+use crate::agent_process::AgentProcess;
+use crate::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 
 mod mcp;
 mod policy;

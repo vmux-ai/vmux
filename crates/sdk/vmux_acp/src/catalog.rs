@@ -15,7 +15,7 @@ use tokio::time;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vmux_api::protocol::AcpProviderSession;
 
-use crate::acp::agent_process::AgentProcess;
+use crate::agent_process::AgentProcess;
 use crate::platform::AgentCommand;
 
 const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
@@ -25,16 +25,16 @@ const MAX_SESSIONS: usize = 50_000;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub(crate) struct CatalogRequest {
+pub struct CatalogRequest {
     pub command: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
 }
 
-pub(crate) struct CatalogResult {
-    pub(crate) supported: bool,
-    pub(crate) sessions: Vec<AcpProviderSession>,
+pub struct CatalogResult {
+    pub supported: bool,
+    pub sessions: Vec<AcpProviderSession>,
 }
 
 struct BoundedLineReader<R> {

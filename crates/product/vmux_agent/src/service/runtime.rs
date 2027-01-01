@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
 use tokio::sync::{broadcast, mpsc, oneshot};
+use vmux_acp::Sessions;
 use vmux_api::protocol::{
     AgentCommandExit, AgentPayload, AgentProcessCommandExit, AgentProcessRunCompletion,
     AgentQueryResult, AgentReadProcessOutput, AgentReadProcessTranscript, AgentRequest,
@@ -18,11 +19,10 @@ use vmux_transport::service::{
 
 use super::broker::{AgentBroker, DispatchQuery};
 use super::connection::{AcpServiceConnection, DispatchServiceMessage};
-use crate::acp::AcpSessions;
 
 #[derive(Clone, Component)]
 pub(crate) struct AcpService {
-    pub(crate) sessions: AcpSessions,
+    pub(crate) sessions: Sessions,
     pub(crate) broker: AgentBroker,
     pub(crate) processes: Runtime,
     pub(crate) outbound: broadcast::Sender<ServiceMessage>,
@@ -237,11 +237,11 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::acp::{AcpSessionRuntime, AcpSessionWake, AcpWake};
     use bevy_app::{App, TaskPoolPlugin};
     use tokio::io;
     use tokio::runtime::Handle;
     use tokio::task;
+    use vmux_acp::{SessionRuntime, SessionWake, SessionWaker};
     use vmux_process::RuntimeBundle;
     use vmux_transport::service::{
         ServiceClientRead, ServiceClientWrite, ServiceCodec, ServiceMessageRead,
@@ -253,11 +253,11 @@ mod tests {
         let (wake, _wake_receiver) = mpsc::unbounded_channel();
         let _process_runtime = RuntimeBundle::from(wake.clone());
         let processes = _process_runtime.handle.0.clone();
-        let waker = Waker::from(AcpWake(wake));
-        let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
+        let waker = Waker::from(SessionWaker(wake));
+        let (sessions, receivers) = Sessions::open_with_waker(waker.clone());
         let native = (
-            AcpSessionRuntime(Handle::current()),
-            AcpSessionWake(waker),
+            SessionRuntime(Handle::current()),
+            SessionWake(waker),
             receivers,
         );
         let (outbound_tx, _) = broadcast::channel(128);

@@ -8,13 +8,12 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Component, On, Query};
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{AcpSessionConfig, AgentRunStatus, ServiceMessage, SharedEvent};
-use vmux_api::session::RemoteApproval;
-use vmux_contract::session::SessionId;
+use vmux_api::session::{RemoteApproval, SessionId};
 use vmux_ecs::channel::ChannelReceived;
 
 use super::projection::ApprovalDetailsRequest;
 use super::{AcpStartupFailed, AcpStartupReady};
-use crate::acp::transport::{AcpConfigStateInput, AcpSelectedConfigInput, AcpShared};
+use crate::transport::{AcpConfigStateInput, AcpSelectedConfigInput, AcpShared};
 
 pub(super) struct StatePlugin;
 
@@ -34,15 +33,15 @@ pub(crate) struct AcpSelectionSnapshot {
     pub(crate) configs: Vec<AcpSessionConfig>,
 }
 
-pub(crate) struct AcpWake(pub(crate) mpsc::UnboundedSender<()>);
+pub struct SessionWaker(pub mpsc::UnboundedSender<()>);
 
-impl From<AcpWake> for Waker {
-    fn from(wake: AcpWake) -> Self {
+impl From<SessionWaker> for Waker {
+    fn from(wake: SessionWaker) -> Self {
         Self::from(Arc::new(wake))
     }
 }
 
-impl Wake for AcpWake {
+impl Wake for SessionWaker {
     fn wake(self: Arc<Self>) {
         let _ = self.0.send(());
     }

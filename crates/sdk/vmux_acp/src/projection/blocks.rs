@@ -12,7 +12,7 @@ use vmux_ecs::Order;
 use super::{
     AcpMessage, AcpProjectionOrder, AcpTranscriptEntry, ApplySessionUpdate, EmitTranscriptSnapshot,
 };
-use crate::acp::{AcpHistoryReplay, AcpSessionShared, SessionId};
+use crate::{AcpHistoryReplay, AcpSessionShared, SessionId};
 
 pub(super) struct BlocksPlugin;
 

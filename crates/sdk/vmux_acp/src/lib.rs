@@ -6,7 +6,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::task::Waker;
 
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, Query, Single,
     SystemSet, Without,
@@ -15,42 +15,50 @@ use tokio::process::Command;
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision, ServiceMessage};
-use vmux_api::session::RemoteSession;
-use vmux_contract::session::SessionId;
+use vmux_api::session::{RemoteSession, SessionId};
 use vmux_ecs::channel::SpawnSender;
 use vmux_ecs::{AsyncTaskHandle, CreatedAt, ProcessId};
 use vmux_process::{IsolatedConfiguration, LoginShellEnvironment, Runtime};
 
+pub use self::catalog::{CatalogRequest, CatalogResult};
+use self::platform::AgentCommand;
 use self::projection::{AcpProjectionOrder, AcpProjectionPlugin};
-pub(crate) use self::session::{
-    AcpApproveTool, AcpCancelSession, AcpCloseSession, AcpRemoteSession, AcpSendPrompt,
-    AcpSetConfig, AcpSpawnSession,
+pub use self::session::{
+    ApproveTool, CancelSession, CloseSession, FindSession, ListSessions, SendPrompt, SetConfig,
+    SpawnSession,
 };
+pub use self::session_queries::{
+    AgentInfoSession, AuthenticateSession, ConfigStateSession, RebindSessionCwd, SnapshotSession,
+    StatusSession, SubscribeSession,
+};
+pub use self::state::SessionWaker;
 pub(crate) use self::state::{
     AcpAgentName, AcpApprovalState, AcpHistoryReplay, AcpProjectionEvent, AcpRunState,
-    AcpSelectionSnapshot, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared, AcpWake,
+    AcpSelectionSnapshot, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared,
 };
 use self::transport::{
     AcpApprovalCommand, AcpConfigCommand, AcpMcpServers, AcpProjectionSenders, AcpPromptCommand,
     AcpShared, AcpTransport, AcpTransportInputs,
 };
-use crate::platform::AgentCommand;
 
-pub(crate) mod agent_process;
-pub(crate) mod projection;
+mod agent_process;
+mod catalog;
+pub mod executable;
+mod platform;
+mod projection;
 mod query;
 mod route;
 mod session;
 mod session_queries;
 mod state;
-pub(crate) mod transport;
-pub(crate) mod workspace;
+mod transport;
+mod workspace;
 
-pub(crate) struct AcpRuntimePlugin;
+pub struct AcpPlugin;
 
-impl bevy_app::Plugin for AcpRuntimePlugin {
+impl Plugin for AcpPlugin {
     fn build(&self, app: &mut App) {
-        AcpSessions::add_channels(app);
+        Sessions::add_channels(app);
         app.add_plugins((
             AcpProjectionPlugin,
             route::RoutePlugin,
@@ -90,7 +98,7 @@ enum RuntimePhase {
 
 #[vmux_ecs::channels]
 #[derive(Clone)]
-pub struct AcpSessions {
+pub struct Sessions {
     spawns: SpawnSender<SpawnAcpSession>,
     prompts: SpawnSender<SendAcpPrompt>,
     approvals: SpawnSender<ApproveAcpTool>,
@@ -102,17 +110,17 @@ pub struct AcpSessions {
     agent_infos: SpawnSender<AcpSessionAgentInfo>,
     config_states: SpawnSender<AcpSessionConfigQuery>,
     statuses: SpawnSender<AcpSessionStatusQuery>,
-    pub(crate) lists: SpawnSender<ListAcpSessions>,
+    lists: SpawnSender<ListAcpSessions>,
     lookups: SpawnSender<FindAcpSession>,
     rebinds: SpawnSender<RebindAcpSession>,
     closes: SpawnSender<CloseAcpSession>,
 }
 
 #[derive(Component)]
-pub(crate) struct AcpSessionRuntime(pub(crate) Handle);
+pub struct SessionRuntime(pub Handle);
 
 #[derive(Component)]
-pub(crate) struct AcpSessionWake(pub(crate) Waker);
+pub struct SessionWake(pub Waker);
 
 #[derive(Component)]
 struct SpawnAcpSession {
@@ -200,8 +208,8 @@ struct AcpSessionStatusQuery {
 }
 
 #[derive(Component)]
-pub(crate) struct ListAcpSessions {
-    pub(crate) response: Option<oneshot::Sender<Vec<RemoteSession>>>,
+struct ListAcpSessions {
+    response: Option<oneshot::Sender<Vec<RemoteSession>>>,
 }
 
 #[derive(Component)]
@@ -284,8 +292,8 @@ fn retire_stale(
 }
 
 fn spawn(
-    runtime: Single<&AcpSessionRuntime>,
-    wake: Single<&AcpSessionWake>,
+    runtime: Single<&SessionRuntime>,
+    wake: Single<&SessionWake>,
     sessions: Query<&SessionId, Without<AcpSessionClosing>>,
     mut requests: Query<(Entity, &mut SpawnAcpSession)>,
     mut commands: Commands,

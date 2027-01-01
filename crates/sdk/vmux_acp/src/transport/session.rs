@@ -22,7 +22,7 @@ use super::mcp::{AcpMcpServers, ResolvedMcpServers};
 use super::prompt::{PromptDispatch, SessionConfigDispatch};
 use super::protocol::{AcpAgentInfo, AcpConfigStateInput};
 use super::shared::{AcpShared, StartupFailure, StartupReady};
-use crate::acp::AcpProjectionEvent;
+use crate::AcpProjectionEvent;
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 

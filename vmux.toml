@@ -406,6 +406,12 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_acp"
+dir = "crates/sdk/vmux_acp"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_tool"
 dir = "crates/sdk/vmux_tool"
 tier = "sdk"

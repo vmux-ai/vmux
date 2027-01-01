@@ -8744,10 +8744,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_agent"
+name = "vmux_acp"
 version = "0.0.35"
 dependencies = [
  "agent-client-protocol",
+ "base64",
+ "bevy_app",
+ "bevy_ecs",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "vmux_api",
+ "vmux_ecs",
+ "vmux_job",
+ "vmux_path",
+ "vmux_process",
+]
+
+[[package]]
+name = "vmux_agent"
+version = "0.0.35"
+dependencies = [
  "base64",
  "bevy_app",
  "bevy_ecs",
@@ -8765,11 +8786,11 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
- "tokio-util",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "url",
  "uuid",
+ "vmux_acp",
  "vmux_api",
  "vmux_contract",
  "vmux_ecs",

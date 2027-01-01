@@ -14,7 +14,7 @@ use vmux_process::Runtime;
 
 use super::protocol::{AcpProjectionSenders, AcpStderrTail, PromptCompletion};
 use super::terminal::AcpTerminals;
-use crate::acp::AcpProjectionEvent;
+use crate::AcpProjectionEvent;
 use crate::platform::PathSeparator;
 
 pub(crate) type AcpProcesses = Runtime;

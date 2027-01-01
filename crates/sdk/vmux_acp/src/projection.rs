@@ -10,7 +10,7 @@ use vmux_api::session::{Message, ToolKind as SessionToolKind};
 use vmux_ecs::Order;
 
 pub(crate) use self::config::{ApprovalDetailsQuery, ApprovalDetailsRequest};
-use crate::acp::transport::AcpProjectionSenders;
+use crate::transport::AcpProjectionSenders;
 
 mod blocks;
 mod config;
