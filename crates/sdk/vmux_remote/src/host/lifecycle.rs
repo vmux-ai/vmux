@@ -11,12 +11,12 @@ use super::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::remote::{RemotePhase, RemoteRequest};
-use vmux_contract::service::{
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Throttle};
+use vmux_ecs::{JobWake, Order, UiEvent};
+use vmux_transport::service_contract::{
     PrepareRemotePairing, QueryRemotePairing, RemoteExposureSaved, RemotePairingPrepared,
     RemotePairingQueried, SetRemoteExposure,
 };
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Throttle};
-use vmux_ecs::{JobWake, Order, UiEvent};
 
 pub(super) struct RegistrationPollDeadline;
 

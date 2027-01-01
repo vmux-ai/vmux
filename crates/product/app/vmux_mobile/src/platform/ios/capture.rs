@@ -18,7 +18,7 @@ use objc2_foundation::NSArray;
 use objc2_ui_kit::UIModalPresentationStyle;
 use vmux_app::host::Product;
 use vmux_ecs::channel::MessageSender;
-use vmux_remote::client::{ScanCompleted, ScanOpened, ScanTicket};
+use vmux_mobile::client::{ScanCompleted, ScanOpened, ScanTicket};
 
 use super::QrScannerHost;
 use super::controller::{Capture, ScannerController, ScannerControllerSpec};

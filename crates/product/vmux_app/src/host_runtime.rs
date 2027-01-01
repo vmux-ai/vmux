@@ -18,7 +18,7 @@ impl Plugin for SessionHostRuntimePlugin {
             }
         }
         app.add_plugins((
-            vmux_remote::RemoteDomainPlugin,
+            vmux_remote::RemotePlugin { host: false },
             vmux_session::SessionHostPlugin,
             vmux_service::ServicePlugin {
                 client: false,

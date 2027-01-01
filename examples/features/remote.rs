@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::api::remote::Live;
 use vmux_app::prelude::*;
-use vmux_app::remote::RemoteDomainPlugin;
+use vmux_app::remote::RemotePlugin;
 use vmux_flag::flag::{Configuration, Context, Decision, Source, Value};
 use vmux_flag::{
     DevelopmentOverride, Generation, InstallationScope, OverridePolicy, ProviderBundle, Receive,
@@ -38,7 +38,6 @@ static REMOTE_PAGE: Page = Page::pane("app://feature-remote/", RemotePageView)
         SetDevOverrideEvent::PERMISSION,
     ]);
 
-// Wires RemoteDomainPlugin with synthetic cloud snapshots and local development overrides.
 struct RemoteDemoPlugin;
 
 impl Plugin for RemoteDemoPlugin {
@@ -52,7 +51,7 @@ impl Plugin for RemoteDemoPlugin {
         .init_resource::<PendingSnapshot>()
         .add_plugins((
             RuntimePlugin,
-            RemoteDomainPlugin,
+            RemotePlugin { host: false },
             UiPlugin::<RemoteDemoUiState, (PushCloudFlagEvent, SetDevOverrideEvent)>::default(),
         ))
         .add_systems(Startup, seed_provider)

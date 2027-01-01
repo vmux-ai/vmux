@@ -6,7 +6,7 @@ use objc2::rc::{Retained, Weak};
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeVideo};
 use objc2_ui_kit::UIViewController;
 use vmux_ecs::channel::ChannelSet;
-use vmux_remote::client::{
+use vmux_mobile::client::{
     AdmitSet, CancelScan, InvalidateSet, ScanCanceled, ScanCompleted, ScanTicket,
 };
 

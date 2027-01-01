@@ -8,16 +8,16 @@ use vmux_api::remote::{
     RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
     RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,
 };
-use vmux_contract::service::{
-    AuthorizedDevice, PollRemoteAuthorizations, RemoteAuthorizationsPolled, RemoteDeviceRevoked,
-    RevokeRemoteDevice,
-};
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::time::{
     Clock, Deadline, DeadlinePlugin, Throttle, ThrottleDecision, ThrottlePolicy, TrailingThrottle,
 };
 use vmux_ecs::{CreatedAt, JobWake, Order, UiEvent};
 use vmux_transport::DeviceId;
+use vmux_transport::service_contract::{
+    AuthorizedDevice, PollRemoteAuthorizations, RemoteAuthorizationsPolled, RemoteDeviceRevoked,
+    RevokeRemoteDevice,
+};
 
 pub(super) const AUTHORIZATION_POLL_POLICY: ThrottlePolicy = ThrottlePolicy {
     interval: Duration::from_secs(1),

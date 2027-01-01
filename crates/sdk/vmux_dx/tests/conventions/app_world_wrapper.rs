@@ -8,12 +8,12 @@ use super::support::workspace_index;
 
 const ALLOWED_APP_WORLD_HOLDERS: &[(&str, &str)] = &[
     (
-        "crates/product/app/vmux_tui/src/window_host.rs",
-        "TuiWindowHost",
+        "crates/product/app/vmux_mobile/src/client/runtime.rs",
+        "MobileRuntime",
     ),
     (
-        "crates/product/vmux_remote/src/client/runtime.rs",
-        "MobileRuntime",
+        "crates/product/app/vmux_tui/src/window_host.rs",
+        "TuiWindowHost",
     ),
     (
         "crates/sdk/vmux_ecs/src/ui/registry.rs",

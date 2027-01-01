@@ -3,14 +3,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_api::remote::{Live, RemotePhase};
-use vmux_contract::account::{Account, Binding, BindingState, RelayAssertion, Root};
-use vmux_contract::service::{
+use vmux_ecs::JobWake;
+use vmux_ecs::time::Deadline;
+use vmux_flag::flag::Decision;
+use vmux_transport::service_contract::{
     AccountRelayAssertion, RelayCredentialSynced, SyncAccountRelayCredential,
 };
-use vmux_ecs::time::Deadline;
-use vmux_ecs::{Active, JobWake, Ready};
-use vmux_flag::flag::Decision;
-use vmux_transport::{DeviceId, ServiceConnected, ServiceInbound, ServiceRequest};
+use vmux_transport::{ServiceConnected, ServiceInbound, ServiceRequest};
 
 pub(super) struct RemoteObservePlugin;
 
@@ -34,6 +33,13 @@ impl Plugin for RemoteObservePlugin {
     }
 }
 
+#[derive(Component, Clone, Debug, Default, Eq, PartialEq)]
+pub struct AccountStatus {
+    pub ready: bool,
+    pub signed_in: bool,
+    pub relay_assertion: Option<AccountRelayAssertion>,
+}
+
 #[derive(Component, Default)]
 pub(super) struct LiveAccountStatus {
     pub(super) flag_enabled: bool,
@@ -48,20 +54,11 @@ struct PublishedAssertion {
 
 fn sync_live_account_status(
     decision: Query<&Decision<bool>, With<Live>>,
-    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
-    accounts: Query<(&ChildOf, Option<&Binding>), With<Account>>,
+    account: Query<&AccountStatus>,
     mut statuses: Query<&mut LiveAccountStatus>,
 ) {
     let flag_enabled = decision.single().is_ok_and(|decision| decision.value);
-    let signed_in = roots.single().is_ok_and(|root| {
-        accounts.iter().any(|(owner, binding)| {
-            owner.parent() == root
-                && binding.is_some_and(|binding| {
-                    let state = BindingState::from(binding);
-                    state.linked && state.valid
-                })
-        })
-    });
+    let signed_in = account.single().is_ok_and(|status| status.signed_in);
     for mut status in &mut statuses {
         status.flag_enabled = flag_enabled;
         status.signed_in = signed_in;
@@ -90,31 +87,17 @@ fn apply_credential_sync(
 }
 
 fn sync_account_credential(
-    roots: Query<(Entity, Option<&RelayAssertion>), (With<Root>, With<Active>, With<Ready>)>,
-    accounts: Query<(&ChildOf, Option<&Binding>), With<Account>>,
+    account: Query<&AccountStatus>,
     mut runtimes: Populated<(Entity, Option<&mut PublishedAssertion>), With<RemoteState>>,
     mut requests: MessageWriter<SyncAccountRelayCredential>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let root_entry = roots.single().ok();
-    let root_ready = root_entry.is_some();
-    let signed_in = root_entry.is_some_and(|(root, _)| {
-        accounts.iter().any(|(owner, binding)| {
-            owner.parent() == root
-                && binding.is_some_and(|binding| {
-                    let state = BindingState::from(binding);
-                    state.linked && state.valid
-                })
-        })
-    });
-    let desired = signed_in
-        .then(|| root_entry.and_then(|(_, assertion)| assertion))
-        .flatten()
-        .map(|assertion| AccountRelayAssertion {
-            device_id: DeviceId::from(assertion.device_id.to_string()),
-            assertion: assertion.compact.clone(),
-        });
+    let status = account.single().ok();
+    let root_ready = status.is_some_and(|status| status.ready);
+    let desired = status
+        .filter(|status| status.signed_in)
+        .and_then(|status| status.relay_assertion.clone());
     let mut wrote = false;
     for (entity, published) in &mut runtimes {
         let changed = match &published {

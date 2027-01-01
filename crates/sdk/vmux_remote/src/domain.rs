@@ -5,7 +5,7 @@ use vmux_flag::flag::{Decision, Retention, Value};
 use vmux_flag::{Definition, EvaluationFailure, InstallationScope, ReleaseProvider, Set};
 use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner, ManifestPlugin};
 
-pub struct RemoteDomainPlugin;
+pub(crate) struct DomainPlugin;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RemoteDomainSet {
@@ -13,7 +13,7 @@ pub enum RemoteDomainSet {
     Publish,
 }
 
-impl Plugin for RemoteDomainPlugin {
+impl Plugin for DomainPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST))
             .add_systems(
@@ -135,9 +135,12 @@ mod tests {
     impl Fixture {
         fn new(path: Option<&Path>) -> Self {
             let mut app = App::new();
-            app.add_plugins((vmux_flag::RuntimePlugin, RemoteDomainPlugin))
-                .init_resource::<Observed>()
-                .add_systems(Update, consume.after(LiveDecisionSet));
+            app.add_plugins((
+                vmux_flag::RuntimePlugin,
+                crate::RemotePlugin { host: false },
+            ))
+            .init_resource::<Observed>()
+            .add_systems(Update, consume.after(LiveDecisionSet));
             let provider = app
                 .world_mut()
                 .spawn((

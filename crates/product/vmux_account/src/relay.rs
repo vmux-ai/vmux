@@ -19,7 +19,7 @@ use crate::{Account, Binding, BindingState, Failure, FailureKind, Location, Root
 pub use vmux_contract::account::{RelayAssertion, RelayAssertionUnavailable, RelayAssertions};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum RelayStage {
+pub(crate) enum RelayStage {
     Connect,
     Exchange,
 }

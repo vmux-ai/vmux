@@ -3,7 +3,7 @@ use dioxus::mobile::DesktopContext;
 #[cfg(target_os = "ios")]
 use dioxus::mobile::tao::platform::ios::WindowExtIOS;
 use vmux_ecs::channel::AsyncChannelPlugin;
-use vmux_remote::client::RuntimeHandle;
+use vmux_mobile::client::RuntimeHandle;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 use crate::platform::PlatformQrPlugin;
@@ -78,7 +78,7 @@ mod tests {
     use bevy_ecs::resource::Resource;
     use bevy_ecs::system::Res;
     use bevy_window::AppLifecycle;
-    use vmux_remote::client::{
+    use vmux_mobile::client::{
         CancelScan, RuntimePlugin, ScanCanceled, ScanCompleted, ScanOpened, ScanTicket,
     };
 

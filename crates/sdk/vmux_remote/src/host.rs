@@ -6,15 +6,16 @@ use access::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use lifecycle::RemoteLifecyclePlugin;
+pub use observe::AccountStatus;
 use observe::RemoteObservePlugin;
 use vmux_api::remote::RemotePhase;
-use vmux_contract::service::{
+use vmux_ecs::time::{Clock, Throttle};
+use vmux_transport::service_contract::{
     PollRemoteAuthorizations, PrepareRemotePairing, QueryRemotePairing, RelayCredentialSynced,
     RemoteAuthorizationsPolled, RemoteDeviceRevoked, RemoteExposureSaved, RemoteHostBootstrap,
     RemotePairingPrepared, RemotePairingQueried, RevokeRemoteDevice, SetRemoteExposure,
     SyncAccountRelayCredential,
 };
-use vmux_ecs::time::{Clock, Throttle};
 use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 mod access;
@@ -23,12 +24,11 @@ mod observe;
 #[cfg(test)]
 mod tests;
 
-pub struct RemotePlugin;
+pub(crate) struct HostPlugin;
 
-impl Plugin for RemotePlugin {
+impl Plugin for HostPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::RemoteDomainPlugin)
-            .add_message::<EnableRequest>()
+        app.add_message::<EnableRequest>()
             .add_message::<DisableRequest>()
             .add_message::<ServiceInbound>()
             .add_message::<ServiceRequest>()

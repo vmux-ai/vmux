@@ -321,7 +321,7 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         scope: StorageScope::RemoteApp,
         format: StorageFormat::Ron,
         vault_sync: VaultSyncPolicy::Ignored,
-        owner_crate: "vmux_remote",
+        owner_crate: "vmux_mobile",
     },
 ];
 
