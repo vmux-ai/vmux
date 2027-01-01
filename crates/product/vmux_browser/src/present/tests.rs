@@ -4,7 +4,6 @@ use super::*;
 use crate::host::CommandBarRoute;
 use bevy_math::prelude::*;
 use bevy_transform::prelude::*;
-use vmux_cef::prelude::*;
 use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::PresentationTransition;
 use vmux_contract::layout::pane::Pane;

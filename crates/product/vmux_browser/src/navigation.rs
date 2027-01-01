@@ -545,7 +545,7 @@ mod committed_navigation_tests {
     use vmux_cef::core::prelude::{
         TransitionCore, TransitionQualifiers, WebviewCommittedNavigationEvent,
     };
-    use vmux_cef::prelude::{WebviewCommittedNavigationReceiver, has_browser};
+    use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
     use vmux_ecs::channel::ChannelSender;
 
     #[derive(Resource, Default)]
