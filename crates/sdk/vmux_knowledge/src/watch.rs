@@ -1,0 +1,351 @@
+use std::collections::HashSet;
+use std::result::Result;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::not;
+use bevy_tasks::{IoTaskPool, Task};
+use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet};
+use vmux_ecs::{Dirty, JobWake, TaskPoll};
+
+use crate::storage::{
+    AgentConfigPaths, AgentEnvConfig, EnsuredVault, EnsuredVaultRepository, ProcessAgentEnv,
+};
+use crate::{
+    KnowledgeGraphPlugin, LiveIndex, MaterializeSnapshot, NoteIndex, RawSnapshot, UserVault, Vault,
+};
+
+pub(crate) struct VaultWatchPlugin;
+
+impl Plugin for VaultWatchPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<AgentEnvConfig>() {
+            app.insert_resource(AgentEnvConfig::from(ProcessAgentEnv));
+        }
+        app.add_plugins(FileWatchPlugin)
+            .add_systems(Startup, initialize)
+            .add_systems(
+                Update,
+                (
+                    drain_watch.after(FileWatchSet::Receive),
+                    finish,
+                    ApplyDeferred,
+                    start.run_if(not(any_with_component::<VaultIndexTask>)),
+                )
+                    .chain(),
+            );
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<KnowledgeGraphPlugin>(),
+            "VaultWatchPlugin requires KnowledgeGraphPlugin"
+        );
+    }
+}
+
+fn initialize(env: Res<AgentEnvConfig>, mut commands: Commands) {
+    let vault = Vault::from(UserVault);
+    let entity = commands
+        .spawn((
+            Name::new("Knowledge index"),
+            NoteIndex::default(),
+            LiveIndex,
+            VaultIndexGeneration(1),
+            Dirty::<NoteIndex>::default(),
+            vault.clone(),
+        ))
+        .id();
+    let io = crate::VaultIo(&vault.root);
+    if let Err(error) = EnsuredVault::try_from(io) {
+        tracing::warn!("knowledge vault initialization failed: {error}");
+        return;
+    }
+    if let Err(error) = EnsuredVaultRepository::try_from(io) {
+        tracing::warn!("knowledge Git initialization failed: {error}");
+    }
+    if let Err(error) = AgentConfigPaths::try_from((&vault, &*env)) {
+        tracing::warn!("external agent Knowledge sync failed: {error}");
+    }
+    commands
+        .entity(entity)
+        .insert(FileWatch::recursive(vault.root.clone()));
+}
+
+#[derive(Component)]
+struct VaultIndexGeneration(u64);
+
+fn drain_watch(
+    mut batches: PopulatedMessageReader<FileWatchBatch>,
+    mut indexes: Query<&mut VaultIndexGeneration, With<NoteIndex>>,
+    mut commands: Commands,
+) {
+    let mut dirty = HashSet::new();
+    for batch in batches.read() {
+        if let Ok(mut generation) = indexes.get_mut(batch.watcher)
+            && dirty.insert(batch.watcher)
+        {
+            generation.0 = generation.0.wrapping_add(1);
+            commands
+                .entity(batch.watcher)
+                .insert(Dirty::<NoteIndex>::default());
+        }
+    }
+}
+
+fn start(
+    If(index): If<
+        Single<(Entity, &VaultIndexGeneration), (With<NoteIndex>, With<Dirty<NoteIndex>>)>,
+    >,
+    vault: Single<&Vault>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let (entity, generation) = *index;
+    let generation = generation.0;
+    let root = vault.root.clone();
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
+    let task = IoTaskPool::get().spawn(async move {
+        let result = RawSnapshot::try_from(root.as_path()).map_err(|error| error.to_string());
+        if let Some(wake) = wake {
+            wake.wake();
+        }
+        result
+    });
+    commands.entity(entity).remove::<Dirty<NoteIndex>>();
+    commands.spawn(VaultIndexTask {
+        owner: entity,
+        generation,
+        task,
+    });
+}
+
+#[derive(Component)]
+struct VaultIndexTask {
+    owner: Entity,
+    generation: u64,
+    task: Task<Result<RawSnapshot, String>>,
+}
+
+fn finish(
+    mut tasks: Populated<(Entity, &mut VaultIndexTask)>,
+    indexes: Query<&VaultIndexGeneration, With<NoteIndex>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let poll = TaskPoll(wake.as_deref());
+    for (entity, mut task) in &mut tasks {
+        let Some(result) = poll.poll(&mut task.task) else {
+            continue;
+        };
+        commands.entity(entity).despawn();
+        let Ok(generation) = indexes.get(task.owner) else {
+            continue;
+        };
+        if task.generation != generation.0 {
+            commands
+                .entity(task.owner)
+                .insert(Dirty::<NoteIndex>::default());
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
+            continue;
+        }
+        match result {
+            Ok(snapshot) => {
+                commands.trigger(MaterializeSnapshot {
+                    entity: task.owner,
+                    snapshot,
+                });
+            }
+            Err(error) => tracing::warn!("knowledge index refresh failed: {error}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
+    use vmux_test::TempDir;
+
+    use super::*;
+    use crate::RawNote;
+    use crate::graph::Note;
+
+    struct IndexFixture {
+        directory: TempDir,
+        app: App,
+        owner: Entity,
+    }
+
+    impl IndexFixture {
+        fn new() -> Self {
+            let directory = TempDir::new("vmux-knowledge-index").unwrap();
+            let root = directory.path().canonicalize().unwrap();
+            let mut app = App::new();
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                KnowledgeGraphPlugin,
+                VaultWatchPlugin,
+            ));
+            let owner = app
+                .world_mut()
+                .spawn((NoteIndex::default(), VaultIndexGeneration(2), LiveIndex))
+                .id();
+            app.world_mut().flush();
+            app.world_mut().trigger(MaterializeSnapshot {
+                entity: owner,
+                snapshot: RawSnapshot {
+                    root: root.clone(),
+                    files: vec![RawNote {
+                        path: root.join("note.md"),
+                        text: "# Current\n".to_string(),
+                    }],
+                },
+            });
+            app.world_mut().flush();
+            Self {
+                directory,
+                app,
+                owner,
+            }
+        }
+
+        fn task(&mut self, generation: u64) -> Entity {
+            let root = self.directory.path().canonicalize().unwrap();
+            let snapshot = RawSnapshot {
+                root: root.clone(),
+                files: vec![RawNote {
+                    path: root.join("note.md"),
+                    text: "# Stale\n".to_string(),
+                }],
+            };
+            let task = IoTaskPool::get().spawn(async move { Ok(snapshot) });
+            self.app
+                .world_mut()
+                .spawn(VaultIndexTask {
+                    owner: self.owner,
+                    generation,
+                    task,
+                })
+                .id()
+        }
+
+        fn drain(&mut self, task: Entity) {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while self.app.world().get_entity(task).is_ok() && Instant::now() < deadline {
+                self.app.world_mut().run_schedule(Update);
+                thread::yield_now();
+            }
+            assert!(
+                self.app.world().get_entity(task).is_err(),
+                "captured IO must drain"
+            );
+        }
+    }
+
+    #[test]
+    fn obsolete_snapshot_is_drained_without_replacing_the_current_catalog() {
+        let mut fixture = IndexFixture::new();
+        let task = fixture.task(1);
+        fixture.drain(task);
+        let names = fixture
+            .app
+            .world_mut()
+            .query::<(&Note, &Name)>()
+            .iter(fixture.app.world())
+            .map(|(_, name)| name.as_str().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["Current"]);
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<Dirty<NoteIndex>>(fixture.owner)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn captured_io_drains_even_after_its_catalog_owner_is_removed() {
+        let mut fixture = IndexFixture::new();
+        let task = fixture.task(2);
+        fixture.app.world_mut().despawn(fixture.owner);
+        fixture.drain(task);
+        assert_eq!(
+            fixture
+                .app
+                .world_mut()
+                .query::<&NoteIndex>()
+                .iter(fixture.app.world())
+                .count(),
+            0
+        );
+        assert_eq!(
+            fixture
+                .app
+                .world_mut()
+                .query::<&Note>()
+                .iter(fixture.app.world())
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn watch_events_dirty_the_index_only_for_paths_inside_the_vault() {
+        let mut fixture = IndexFixture::new();
+        let outside = TempDir::new("vmux-knowledge-outside").unwrap();
+        let root = fixture.directory.path().canonicalize().unwrap();
+        fixture.app.world_mut().entity_mut(fixture.owner).insert((
+            Vault::from(root.clone()),
+            FileWatch::recursive(root.clone()),
+        ));
+
+        fixture
+            .app
+            .world_mut()
+            .write_message(FileWatchEvent::changed(
+                vec![outside.path().join("other.md")],
+                FileWatchEventKind::Modified,
+            ));
+        fixture.app.world_mut().run_schedule(Update);
+        assert_eq!(
+            fixture
+                .app
+                .world()
+                .get::<VaultIndexGeneration>(fixture.owner)
+                .unwrap()
+                .0,
+            2
+        );
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<Dirty<NoteIndex>>(fixture.owner)
+                .is_none()
+        );
+
+        fixture
+            .app
+            .world_mut()
+            .write_message(FileWatchEvent::changed(
+                vec![root.join("notes/updated.md")],
+                FileWatchEventKind::Modified,
+            ));
+        fixture.app.world_mut().run_schedule(Update);
+        assert_eq!(
+            fixture
+                .app
+                .world()
+                .get::<VaultIndexGeneration>(fixture.owner)
+                .unwrap()
+                .0,
+            3
+        );
+    }
+}

@@ -73,7 +73,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_explorer::ExplorerPlugin)
             .add(crate::projects_page::ProjectsPage::plugin())
             .add(vmux_editor::EditorPlugin)
-            .add(crate::knowledge_page::KnowledgePage::plugin())
+            .add(crate::knowledge_page::KnowledgePagePlugin)
             .add(vmux_extension::ExtensionPlugin::default())
             .add(crate::git_page::GitPlugin)
             .add(vmux_gallery::GalleryPlugin)

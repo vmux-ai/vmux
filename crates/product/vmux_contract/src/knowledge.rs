@@ -1,10 +1,35 @@
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
+#[cfg(feature = "knowledge")]
+use bevy_reflect::Reflect;
 #[cfg(feature = "contracts")]
 use vmux_api::knowledge::KnowledgeReference;
+#[cfg(feature = "knowledge")]
+use vmux_store::snapshot::SaveEntity;
+
+#[cfg(feature = "knowledge")]
+pub use agent::KnowledgeAgentPlugin;
+#[cfg(feature = "knowledge")]
+pub use bridge::KnowledgeBridgePlugin;
+#[cfg(feature = "knowledge")]
+pub use tool::KnowledgeToolPlugin;
+
+#[cfg(feature = "knowledge")]
+mod agent;
+#[cfg(feature = "knowledge")]
+mod bridge;
+#[cfg(feature = "knowledge")]
+mod tool;
 
 pub const KNOWLEDGE_PAGE_URL: &str = "vmux://knowledge/";
+
+#[cfg(feature = "knowledge")]
+#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
+#[reflect(Component)]
+#[type_path = "vmux_desktop::knowledge"]
+#[require(SaveEntity)]
+pub struct ExpandedKnowledgeDirs(pub Vec<String>);
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiveKnowledgeVault {
