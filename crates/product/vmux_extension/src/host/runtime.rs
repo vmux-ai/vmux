@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use vmux_path::{
-    AtomicFile, BoundedFile, DirectoryEntries, DirectoryTreeCreated, DirectoryTreeRemoved,
-    EntryRenamed, FileRemoved,
+    AtomicEncoded, AtomicPublication, BoundedRegular, DirectoryEntries, DirectoryTreeCreated,
+    DirectoryTreeRemoved, EntryRenamed, FileCodecError, FileRemoved,
 };
 
 use crate::filesystem::{LegacyPackageMigration, RuntimeDir, SourceDigest, SourceDir};
@@ -205,15 +205,17 @@ impl TryFrom<StageRuntimeFiles<'_>> for () {
                 key_b64: key,
             })?;
         }
-        AtomicFile::write(
-            stage.dir.join("vmux_runtime.js"),
+        AtomicPublication::from((
+            (stage.dir.join("vmux_runtime.js")).as_ref(),
             stage.worker_source.as_bytes(),
-        )
+        ))
+        .result
         .map_err(|error| error.to_string())?;
-        AtomicFile::write(
-            stage.dir.join("vmux_bridge.html"),
+        AtomicPublication::from((
+            (stage.dir.join("vmux_bridge.html")).as_ref(),
             PreparedRuntime::BRIDGE_HTML.as_bytes(),
-        )
+        ))
+        .result
         .map_err(|error| error.to_string())?;
         <()>::try_from(InstalledContentScript(stage.dir))?;
         let loader = String::try_from(WorkerLoader {
@@ -243,10 +245,13 @@ impl TryFrom<InstalledContentScript<'_>> for () {
     ) -> Result<Self, Self::Error> {
         let manifest_path = dir.join("manifest.json");
         let mut manifest: Value =
-            BoundedFile::read_decoded_str(&manifest_path, MAX_MANIFEST_BYTES, |s| {
-                serde_json::from_str(s)
-            })
-            .map_err(|error| error.to_string())?;
+            String::try_from(BoundedRegular(manifest_path.as_ref(), MAX_MANIFEST_BYTES))
+                .map_err(FileCodecError::Io)
+                .and_then(|text| {
+                    let s: &str = &text;
+                    ({ serde_json::from_str(s) }).map_err(FileCodecError::Decode)
+                })
+                .map_err(|error| error.to_string())?;
         let Some(content_scripts) = manifest
             .get_mut("content_scripts")
             .and_then(Value::as_array_mut)
@@ -273,12 +278,14 @@ impl TryFrom<InstalledContentScript<'_>> for () {
         if !installed {
             return Ok(());
         }
-        AtomicFile::write(
-            dir.join(PreparedRuntime::CONTENT_SCRIPT_FILE),
+        AtomicPublication::from((
+            (dir.join(PreparedRuntime::CONTENT_SCRIPT_FILE)).as_ref(),
             PreparedRuntime::CONTENT_SCRIPT.as_bytes(),
-        )
+        ))
+        .result
         .map_err(|error| error.to_string())?;
-        AtomicFile::write_encoded(manifest_path, &manifest, serde_json::to_vec_pretty)
+        AtomicEncoded::try_from((manifest_path.as_ref(), &manifest, serde_json::to_vec_pretty))
+            .map(|_| ())
             .map_err(|error| error.to_string())
     }
 }
@@ -292,11 +299,15 @@ impl TryFrom<ValidatedRuntimeDir<'_>> for () {
     type Error = String;
 
     fn try_from(check: ValidatedRuntimeDir<'_>) -> Result<Self, Self::Error> {
-        let manifest: Value = BoundedFile::read_decoded_str(
-            check.dir.join("manifest.json"),
+        let manifest: Value = String::try_from(BoundedRegular(
+            (check.dir.join("manifest.json")).as_ref(),
             MAX_MANIFEST_BYTES,
-            |s| serde_json::from_str(s),
-        )
+        ))
+        .map_err(FileCodecError::Io)
+        .and_then(|text| {
+            let s: &str = &text;
+            (serde_json::from_str(s)).map_err(FileCodecError::Decode)
+        })
         .map_err(|error| error.to_string())?;
         if !manifest.is_object() {
             return Err("runtime manifest is not an object".into());

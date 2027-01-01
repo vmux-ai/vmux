@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular};
 
 #[cfg(not(unix))]
 pub(crate) use fallback::SUPPORTS_SYMLINKS;
@@ -31,7 +31,7 @@ impl TryFrom<(&Path, &[(usize, usize, &str, &str)])> for NoteRewriteApplied {
                 "knowledge note cannot be a symlink",
             ));
         }
-        let mut text = BoundedFile::read_regular_to_string(source, 16 * 1024 * 1024)?;
+        let mut text = String::try_from(BoundedRegular(source, 16 * 1024 * 1024))?;
         let mut ordered: Vec<(usize, usize, &str, &str)> = replacements.to_vec();
         ordered.sort_by_key(|replacement| Reverse(replacement.0));
         for (start, end, expected, replacement) in ordered {
@@ -43,7 +43,7 @@ impl TryFrom<(&Path, &[(usize, usize, &str, &str)])> for NoteRewriteApplied {
             }
             text.replace_range(start..end, replacement);
         }
-        AtomicFile::write(source, text.as_bytes())?;
+        AtomicPublication::from((source, text.as_bytes())).result?;
         Ok(Self(()))
     }
 }

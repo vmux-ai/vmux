@@ -53,7 +53,7 @@ impl From<&ResourceHygieneScanner<'_>> for BTreeSet<String> {
                 continue;
             }
             let Ok(source) =
-                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+                String::try_from(vmux_path::BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))
             else {
                 continue;
             };

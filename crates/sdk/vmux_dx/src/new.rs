@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 
 use crate::Stage;
 use crate::fs_jobs::CreateDirAll;
@@ -233,7 +233,9 @@ fn write_files(
         let mut failed = None;
         for file in &files.0 {
             let destination = target_dir.0.join(&file.relative);
-            if let Err(error) = AtomicFile::write(&destination, file.contents.as_bytes()) {
+            if let Err(error) =
+                AtomicPublication::from((destination.as_ref(), file.contents.as_bytes())).result
+            {
                 failed = Some(ScaffoldError::Io {
                     path: destination,
                     detail: error.to_string(),

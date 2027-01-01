@@ -169,7 +169,7 @@ fn start(
             .id();
         match ResolvedInstall::try_from(ResolveInstallRequest {
             source: &request.source,
-            profile: profile.id().to_string(),
+            profile: profile.id.clone(),
             store: store::ExtensionStore::from(ticket.directory.as_path()),
             operation,
         }) {

@@ -175,8 +175,10 @@ fn isolated_unlink_and_restoration_keep_the_owned_link_when_its_source_vanished(
     .unwrap();
     let relative = fs::read_link(&target).unwrap();
     assert_eq!(
-        vmux_path::PathIdentity::lexical(target.parent().unwrap().join(relative)),
-        vmux_path::PathIdentity::lexical(&source)
+        vmux_path::PathIdentity::from(vmux_path::LexicalPath(
+            (target.parent().unwrap().join(relative)).as_ref()
+        )),
+        vmux_path::PathIdentity::from(vmux_path::LexicalPath(source.as_ref()))
     );
     let empty = directory.path().join("foreign-empty");
     fs::create_dir(&empty).unwrap();
@@ -227,13 +229,16 @@ fn isolated_missing_source_restoration_resolves_dangling_symlink_destinations() 
         if kind == "internal" {
             result.unwrap();
             assert_eq!(
-                vmux_path::PathIdentity::lexical(
-                    target
+                vmux_path::PathIdentity::from(vmux_path::LexicalPath(
+                    (target
                         .parent()
                         .unwrap()
-                        .join(fs::read_link(&target).unwrap())
-                ),
-                vmux_path::PathIdentity::lexical(destination.join("shell/file"))
+                        .join(fs::read_link(&target).unwrap()))
+                    .as_ref()
+                )),
+                vmux_path::PathIdentity::from(vmux_path::LexicalPath(
+                    (destination.join("shell/file")).as_ref()
+                ))
             );
         } else {
             assert!(result.is_err(), "{kind}");

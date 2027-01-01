@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 use crate::event::{
     DiffRevealRequest, GitDiffRow, GitDiffViewport, RepositoryRequest, RepositorySnapshot,
@@ -303,7 +303,7 @@ impl
             &Path,
         ),
     ) -> Result<Self, Self::Error> {
-        let requested = PathBuf::from(PathIdentity::lexical(path));
+        let requested = PathBuf::from(PathIdentity::from(LexicalPath(path)));
         let mut latest = None;
         for alias in aliases {
             if alias.requested != requested || alias.source != *path {

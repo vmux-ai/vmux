@@ -135,7 +135,7 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
         let fragment = digest.get(..16).unwrap_or(&digest).to_owned();
         let mut opened = None;
         for _ in 0..16 {
-            let seq = vmux_path::AtomicFile::next_temp_sequence();
+            let seq = vmux_path::TempSequence::from(()).0;
             let candidate = parent.join(format!(".vmux-ci-{}-{seq}-{fragment}", process::id()));
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);

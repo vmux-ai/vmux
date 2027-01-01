@@ -57,8 +57,8 @@ fn session_command_app() -> (App, TempDir) {
     .init_resource::<RecordedSessionShortcuts>()
     .add_observer(record_open)
     .add_observer(record_archive);
-    let profile = Profile::named("session-shortcuts");
-    let paths = Paths::at(profile.clone(), directory.path().to_path_buf());
+    let profile = Profile::from("session-shortcuts");
+    let paths = Paths::from((profile.clone(), directory.path().to_path_buf()));
     app.world_mut().spawn((
         ActiveProfile(profile),
         Name::new("Session shortcuts profile"),

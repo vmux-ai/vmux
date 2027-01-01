@@ -20,7 +20,7 @@ use bevy_ecs::query::QueryData;
 use vmux_ecs::Dirty;
 use vmux_ecs::watch::SuppressWatchPath;
 use vmux_lsp::{Lookup, lsp_types};
-use vmux_path::{AtomicFile, PathIdentity, ScopedPath};
+use vmux_path::{AtomicPublication, PathIdentity, ScopedPath};
 
 pub(super) struct WorkspaceEditPlugin;
 
@@ -139,15 +139,18 @@ fn apply(
                 let mut error = None;
                 for document in prepared.0 {
                     if document.targets.is_empty() {
-                        if let Err(err) =
-                            AtomicFile::write(document.path.as_path(), document.updated.as_bytes())
+                        if let Err(err) = AtomicPublication::from((
+                            document.path.as_path(),
+                            document.updated.as_bytes(),
+                        ))
+                        .result
                         {
                             error = Some(format!("{}: {err}", document.path.as_path().display()));
                             break;
                         }
                         commands.trigger(SuppressWatchPath::from(document.path.as_path()));
                         for row in &parked {
-                            if PathIdentity::resolve(&row.file_id.0) == document.identity {
+                            if PathIdentity::from(&row.file_id.0) == document.identity {
                                 commands.entity(row.entity).try_despawn();
                             }
                         }
@@ -220,7 +223,7 @@ impl<'a>
             .map_err(|e| e.to_string())?;
         let mut prepared: Vec<PreparedDocument> = Vec::with_capacity(plan.documents.len());
         for document in plan.documents {
-            let wanted = PathIdentity::resolve(document.path.as_path());
+            let wanted = PathIdentity::from(document.path.as_path());
             if let Some(existing) = prepared.iter_mut().find(|entry| entry.identity == wanted) {
                 existing.updated = FoldedDocument::try_from((
                     &*existing,
@@ -352,9 +355,7 @@ impl<'a>
         }
         let targets: Vec<Entity> = views
             .iter()
-            .filter_map(|row| {
-                (PathIdentity::resolve(&row.view.path) == wanted).then_some(row.entity)
-            })
+            .filter_map(|row| (PathIdentity::from(&row.view.path) == wanted).then_some(row.entity))
             .collect();
         if document.version.is_none()
             && origin.is_some_and(|origin| {
@@ -373,7 +374,7 @@ impl<'a>
         }
         if targets.is_empty()
             && parked.iter().any(|row| {
-                PathIdentity::resolve(&row.file_id.0) == wanted
+                PathIdentity::from(&row.file_id.0) == wanted
                     && (row.editor.core.revision.dirty || row.unsent)
             })
         {

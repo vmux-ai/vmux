@@ -210,8 +210,12 @@ fn apply_row(trigger: On<DispatchPaletteRow>, mut commands: Commands) {
     let open_target = event.open_target;
     match row.kind {
         PaletteRowKind::File => {
-            let value =
-                vmux_path::FileUrl::from_path(Path::new(&row.display.file_path), None, None, None);
+            let value = String::from(vmux_path::FileUrlLocation(
+                Path::new(&row.display.file_path),
+                None,
+                None,
+                None,
+            ));
             commands.trigger(vmux_ecs::UiEvent {
                 page: target,
                 payload: OpenRequest {

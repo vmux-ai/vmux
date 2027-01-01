@@ -7,7 +7,7 @@ use std::process::{self, Command, Output};
 
 pub(crate) use doctor::Doctor;
 pub(crate) use toolchains::{DioxusBinary, DioxusInstaller, TailwindInstaller};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use super::cef::CefInstaller;
 use super::{Native, NativeCopy, NativeEnvEq, NativeEnvValue, NativeHome, NativeRun, NativeText};
@@ -30,10 +30,10 @@ impl TryFrom<(&Native, &str)> for ToolVersion {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, key): (&Native, &str)) -> Result<Self> {
-        let source = BoundedFile::read_following_symlinks_to_string(
-            native.checkout.root.join("tool-versions.env"),
+        let source = String::try_from(BoundedSymlink(
+            (native.checkout.root.join("tool-versions.env")).as_ref(),
             MAX_TOOL_TEXT_BYTES,
-        )?;
+        ))?;
         for line in source.lines() {
             let Some((entry_key, value)) = line.split_once('=') else {
                 continue;

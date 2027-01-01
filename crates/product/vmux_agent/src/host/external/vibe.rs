@@ -28,7 +28,9 @@ impl<F: FnOnce(&Path, &[&str]) -> io::Result<Child>>
         if !bool::from(super::conversation::SessionFileId(sid)) {
             return Err("invalid session history identifier".into());
         }
-        let home = vmux_path::UserHome::current().ok_or("local history reader is unavailable")?;
+        let home = vmux_path::UserHome::try_from(())
+            .ok()
+            .ok_or("local history reader is unavailable")?;
         let python = home
             .as_path()
             .join(".local/share/uv/tools/mistral-vibe/bin/python3");

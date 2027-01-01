@@ -49,7 +49,7 @@ impl TryFrom<LocalAccountStorage<'_>> for Vec<DirectoryObservation> {
             let Ok(id) = entry.file_name().into_string() else {
                 continue;
             };
-            if id.starts_with('.') || vmux_profile::Profile::named(&id).id() != id {
+            if id.starts_with('.') || vmux_profile::Profile::from(&id).id != id {
                 continue;
             }
             let name_path = entry.path().join("display_name");

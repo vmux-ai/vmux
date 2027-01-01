@@ -1,9 +1,10 @@
 use super::mode::PaletteQuery;
 use super::{PaletteRow, PaletteRowKind};
+use std::path::PathBuf;
 use vmux_api::PageIcon;
 use vmux_api::command_bar::{CommandBarPage, CommandBarResultItem, PathEntry};
 use vmux_i18n::{TranslationValue, translate, translate_with};
-use vmux_path::NavigationText;
+use vmux_path::{NavigationAnalysis, NavigationText};
 
 pub(super) struct PageMatch<'a>(pub(super) &'a CommandBarPage, pub(super) &'a str);
 
@@ -108,8 +109,8 @@ impl From<FileCompletionMerge<'_>> for Vec<PaletteRow> {
             return input.matched;
         }
         let trimmed = input.query.trim();
-        let leads =
-            NavigationText::new(trimmed).looks_like_path() || bool::from(FileNameQuery(trimmed));
+        let leads = NavigationAnalysis::from(NavigationText(trimmed)).looks_like_path
+            || bool::from(FileNameQuery(trimmed));
         let mut files = Vec::with_capacity(input.entries.len());
         let mut listed = Vec::with_capacity(input.entries.len());
         for entry in input.entries {
@@ -119,8 +120,9 @@ impl From<FileCompletionMerge<'_>> for Vec<PaletteRow> {
         let mut rest = Vec::with_capacity(input.matched.len());
         for item in input.matched {
             let duplicate = item.kind == PaletteRowKind::History
-                && vmux_path::FileUrl::parse(&item.display.url)
-                    .and_then(|url| url.path())
+                && vmux_path::FileUrl::try_from(&item.display.url)
+                    .and_then(PathBuf::try_from)
+                    .ok()
                     .is_some_and(|path| listed.contains(&path.to_string_lossy().as_ref()));
             if !duplicate {
                 rest.push(item);

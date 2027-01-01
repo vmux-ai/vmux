@@ -2,7 +2,7 @@ use std::path::{Component, Path};
 use std::str::FromStr;
 
 use serde_json::Value;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::match_pattern::ExtensionMatchPattern;
 use crate::storage::RegularAtomicWrite;
@@ -45,8 +45,11 @@ impl TryFrom<PrepareUnpackedManifest<'_>> for () {
 
     fn try_from(request: PrepareUnpackedManifest<'_>) -> Result<Self, Self::Error> {
         let path = request.dir.join("manifest.json");
-        let bytes = BoundedFile::read_regular(&path, ExtensionManifest::MAX_MANIFEST_BYTES)
-            .map_err(|error| error.to_string())?;
+        let bytes = Vec::<u8>::try_from(BoundedRegular(
+            path.as_ref(),
+            ExtensionManifest::MAX_MANIFEST_BYTES,
+        ))
+        .map_err(|error| error.to_string())?;
         let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
         let mut manifest: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
         let Some(object) = manifest.as_object_mut() else {
@@ -83,9 +86,10 @@ impl From<(&ExtensionManifest, &Path)> for ResolvedManifestName {
             && let Some(locale) = manifest.default_locale.as_deref()
         {
             let path = dir.join("_locales").join(locale).join("messages.json");
-            if let Ok(bytes) =
-                BoundedFile::read_regular(&path, ExtensionManifest::MAX_MESSAGES_BYTES)
-                && let Ok(text) = String::from_utf8(bytes)
+            if let Ok(bytes) = Vec::<u8>::try_from(BoundedRegular(
+                path.as_ref(),
+                ExtensionManifest::MAX_MESSAGES_BYTES,
+            )) && let Ok(text) = String::from_utf8(bytes)
                 && let Ok(value) = serde_json::from_str::<Value>(&text)
                 && let Some(object) = value.as_object()
                 && let Some(entry) = object.get(message_key).or_else(|| {

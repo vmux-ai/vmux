@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::Path;
 use vmux_api::session::SessionRouteUrl;
 
 use bevy_app::{App, Plugin, Update};
@@ -290,7 +291,7 @@ fn rename(
     if let Some((target, pid)) = binding {
         if !current
             .as_ref()
-            .is_some_and(|p| p.entity == Entity::from(*target) && p.profile.0.id() == pid.0)
+            .is_some_and(|p| p.entity == Entity::from(*target) && p.profile.0.id == pid.0)
         {
             return;
         }
@@ -350,7 +351,7 @@ fn update_description(
     if let Some((target, pid)) = binding {
         if !current
             .as_ref()
-            .is_some_and(|p| p.entity == Entity::from(*target) && p.profile.0.id() == pid.0)
+            .is_some_and(|p| p.entity == Entity::from(*target) && p.profile.0.id == pid.0)
         {
             return;
         }
@@ -398,7 +399,7 @@ fn ready(
     let projects_root = projects
         .single()
         .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
         .ok();
     if is_manager {
         let repositories = SessionRepositories::from(super::RepositorySnapshot {

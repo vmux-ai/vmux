@@ -98,7 +98,7 @@ fn install<R: Clone + Send + Sync + 'static>(
             continue;
         };
         let profile = profile_row.entity;
-        let packages_dir = profile_row.directories.0.lsp();
+        let packages_dir = profile_row.directories.0.data.join("lsp");
         if !catalog.ready
             || catalog.loading
             || source.profile != Some(profile)
@@ -201,7 +201,7 @@ fn uninstall(
             continue;
         };
         let profile = current_profile.entity;
-        let packages = current_profile.directories.0.lsp();
+        let packages = current_profile.directories.0.data.join("lsp");
         let store_entity = Entity::from(*req.store);
         let Ok(current) = stores.get(store_entity) else {
             continue;

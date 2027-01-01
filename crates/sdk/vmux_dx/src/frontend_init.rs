@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedSymlink};
 
 use crate::Result;
 use crate::frontend::FrontendPackageManager;
@@ -41,7 +41,7 @@ impl TryFrom<(&Path, Option<&str>, bool)> for FrontendInitPlan {
         };
         let package_json_path = frontend_abs.join("package.json");
         let raw_pkg =
-            BoundedFile::read_following_symlinks_to_string(&package_json_path, 16 * 1024 * 1024)
+            String::try_from(BoundedSymlink(package_json_path.as_ref(), 16 * 1024 * 1024))
                 .map_err(|error| format!("Cannot read {}: {error}", package_json_path.display()))?;
         let mut pkg: Value = serde_json::from_str(&raw_pkg)
             .map_err(|error| format!("Invalid {}: {error}", package_json_path.display()))?;
@@ -52,10 +52,10 @@ impl TryFrom<(&Path, Option<&str>, bool)> for FrontendInitPlan {
             frontend_abs.as_path(),
             pm,
         ));
-        let project_name = if let Ok(raw_cargo) = BoundedFile::read_following_symlinks_to_string(
-            root.join("Cargo.toml"),
+        let project_name = if let Ok(raw_cargo) = String::try_from(BoundedSymlink(
+            (root.join("Cargo.toml")).as_ref(),
             16 * 1024 * 1024,
-        ) && let Ok(parsed) = toml::from_str::<toml::Table>(&raw_cargo)
+        )) && let Ok(parsed) = toml::from_str::<toml::Table>(&raw_cargo)
             && let Some(name) = parsed
                 .get("package")
                 .and_then(|pkg| pkg.get("name"))
@@ -114,14 +114,14 @@ impl TryFrom<&FrontendInitPlan> for () {
     fn try_from(plan: &FrontendInitPlan) -> Result<Self> {
         let vmux_toml = plan.root.join("vmux.toml");
         ProjectConfig::try_from((&plan.vmux_toml_contents, &vmux_toml))?;
-        AtomicFile::write(&vmux_toml, plan.vmux_toml_contents.as_bytes())?;
+        AtomicPublication::from((vmux_toml.as_ref(), plan.vmux_toml_contents.as_bytes())).result?;
         if let Some(updated_pkg) = &plan.updated_package_json {
             let pkg_path = if plan.frontend_rel_dir == "." {
                 plan.root.join("package.json")
             } else {
                 plan.root.join(&plan.frontend_rel_dir).join("package.json")
             };
-            AtomicFile::write(&pkg_path, updated_pkg.as_bytes())?;
+            AtomicPublication::from((pkg_path.as_ref(), updated_pkg.as_bytes())).result?;
         }
         Ok(())
     }
@@ -367,7 +367,7 @@ impl TryFrom<VmuxTomlUpdater<'_>> for String {
         }
         let path = updater.root.join("vmux.toml");
         if ReadSymlinkMetadata::try_from(path.clone()).is_ok() {
-            let existing = BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)?;
+            let existing = String::try_from(BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))?;
             let parsed = ProjectConfig::try_from((&existing, &path))?;
             if parsed.targets.frontend.is_some() && !updater.force {
                 return Err(format!(

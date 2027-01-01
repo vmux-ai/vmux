@@ -324,8 +324,12 @@ mod tests {
 
     #[test]
     fn executable_lookup_finds_a_real_binary() {
-        assert!(Executable::find("cargo").is_some());
-        assert!(Executable::find("definitely-not-a-real-binary-zzz").is_none());
+        assert!(Executable::try_from("cargo").ok().is_some());
+        assert!(
+            Executable::try_from("definitely-not-a-real-binary-zzz")
+                .ok()
+                .is_none()
+        );
     }
 
     #[test]

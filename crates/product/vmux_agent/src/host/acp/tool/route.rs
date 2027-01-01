@@ -65,7 +65,7 @@ fn install<R: Clone + Send + Sync + 'static>(
         .zip(policy.single().ok())
         .and_then(|((current, (entity, catalog, source)), policy)| {
             let profile = current.entity;
-            let agents_dir = current.directories.0.agents();
+            let agents_dir = current.directories.0.data.join("agents");
             (!catalog.loading
                 && catalog.ready
                 && source.profile == Some(profile)
@@ -207,7 +207,7 @@ fn uninstall(
             continue;
         };
         let profile = current_profile.entity;
-        let agents = current_profile.directories.0.agents();
+        let agents = current_profile.directories.0.data.join("agents");
         let Ok(current) = stores.get(Entity::from(*store)) else {
             continue;
         };

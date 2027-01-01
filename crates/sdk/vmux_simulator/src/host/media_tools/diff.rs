@@ -40,7 +40,7 @@ impl TryFrom<SimulatorPathCheck<'_>> for String {
         let requested = Path::new(trimmed);
         if !requested.is_absolute() {
             if let Some(cwd) = usable_cwd
-                && let Ok(scoped) = vmux_path::ScopedPath::resolve(cwd, requested)
+                && let Ok(scoped) = vmux_path::ScopedPath::try_from((cwd, requested))
             {
                 return Ok(scoped.as_path().to_string_lossy().into_owned());
             }
@@ -49,12 +49,12 @@ impl TryFrom<SimulatorPathCheck<'_>> for String {
             ));
         }
         if temp_root.parent().is_some()
-            && let Ok(scoped) = vmux_path::ScopedPath::resolve(temp_root, requested)
+            && let Ok(scoped) = vmux_path::ScopedPath::try_from((temp_root, requested))
         {
             return Ok(scoped.as_path().to_string_lossy().into_owned());
         }
         if let Some(cwd) = usable_cwd
-            && let Ok(scoped) = vmux_path::ScopedPath::resolve(cwd, requested)
+            && let Ok(scoped) = vmux_path::ScopedPath::try_from((cwd, requested))
         {
             return Ok(scoped.as_path().to_string_lossy().into_owned());
         }

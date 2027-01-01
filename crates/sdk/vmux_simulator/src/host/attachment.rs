@@ -360,7 +360,7 @@ fn admit(
             candidates.push_back(path.clone());
         } else {
             candidates.push_back(PathBuf::from(Axe::BIN));
-            for directory in vmux_path::Executable::search_paths() {
+            for directory in Vec::<PathBuf>::from(vmux_path::ExecutableSearchPaths) {
                 candidates.push_back(directory.join(Axe::BIN));
             }
             if let Some(contents) = paths

@@ -161,7 +161,7 @@ impl IntoFuture for OpenFileRpc {
                     .map_err(|error| format!("cannot resolve current directory: {error}"))?
             } else {
                 let rpc = ServiceRpc {
-                    socket: vmux_profile::ServicePaths::from(self.profile.as_deref()).socket(),
+                    socket: vmux_profile::ServicePaths::from(self.profile.as_deref()).socket,
                     timeout: Duration::from_secs(60),
                 };
                 let result = ServiceRpcQuery {
@@ -199,7 +199,7 @@ impl IntoFuture for OpenFileRpc {
                 focus: self.focus,
             }))?;
             let rpc = ServiceRpc {
-                socket: vmux_profile::ServicePaths::from(self.profile.as_deref()).socket(),
+                socket: vmux_profile::ServicePaths::from(self.profile.as_deref()).socket,
                 timeout: Duration::from_secs(60),
             };
             let result = ServiceRpcCommand {

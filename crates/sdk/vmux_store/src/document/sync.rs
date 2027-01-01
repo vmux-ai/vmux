@@ -103,7 +103,7 @@ fn flush_prior_path<T>(
             .saturating_add(1)
     });
     if let Ok(spec) = DocumentWriteSpec::try_from((old_path.clone(), config, &*document)) {
-        let canonical = PathBuf::from(PathIdentity::resolve(old_path));
+        let canonical = PathBuf::from(PathIdentity::from(old_path));
         runtime.next_order = runtime.next_order.saturating_add(1);
         commands.spawn((
             CanonicalStorePath(canonical),
@@ -197,7 +197,7 @@ fn apply_path<T>(
     state.saving = false;
     state.last_error = None;
     if config.auto_load {
-        let canonical = PathBuf::from(PathIdentity::resolve(&new_path));
+        let canonical = PathBuf::from(PathIdentity::from(&new_path));
         runtime.next_order = runtime.next_order.saturating_add(1);
         commands.spawn((
             CanonicalStorePath(canonical),
@@ -288,7 +288,7 @@ fn reload_requested<T>(
     };
     state.phase = DocumentStorePhase::Loading;
     auto_state.phase = Phase::Materialize;
-    let canonical = PathBuf::from(PathIdentity::resolve(&path));
+    let canonical = PathBuf::from(PathIdentity::from(&path));
     runtime.next_order = runtime.next_order.saturating_add(1);
     commands.spawn((
         CanonicalStorePath(canonical),
@@ -370,7 +370,7 @@ fn flush_requested<T>(
     auto_state.saving = Some(revision);
     state.saving = true;
     state.dirty = false;
-    let canonical = PathBuf::from(PathIdentity::resolve(&path));
+    let canonical = PathBuf::from(PathIdentity::from(&path));
     runtime.next_order = runtime.next_order.saturating_add(1);
     commands.spawn((
         CanonicalStorePath(canonical),
@@ -490,7 +490,7 @@ fn on_write_request<T>(
         return;
     }
     state.saving = true;
-    let canonical = PathBuf::from(PathIdentity::resolve(&request.path));
+    let canonical = PathBuf::from(PathIdentity::from(&request.path));
     runtime.next_order = runtime.next_order.saturating_add(1);
     let queued = commands
         .spawn((

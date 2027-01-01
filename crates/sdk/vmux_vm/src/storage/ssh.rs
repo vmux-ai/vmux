@@ -3,7 +3,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use vmux_path::{BoundedFile, SecurePath};
+use vmux_path::{BoundedRegular, FileModeSet, SecurePath};
 
 use crate::client::Preparation;
 use crate::http::{Response, UnixHttp};
@@ -44,7 +44,7 @@ impl TryFrom<(&Settings, &Preparation<'_>)> for SshConfig {
                     "engine SSH key is not a regular file",
                 ));
             }
-            SecurePath::restrict_file(&key)?;
+            FileModeSet::try_from((key.as_path(), SecurePath::PRIVATE_FILE_MODE)).map(|_| ())?;
         }
         for attempt in 0..2 {
             if key.exists() {
@@ -97,9 +97,9 @@ impl TryFrom<(&Settings, &Preparation<'_>)> for SshConfig {
         <()>::try_from(preparation)?;
         let root = Root::try_from(ssh.directory.as_path())?;
         Root::try_from((&root, "root/.ssh", 0o700))?;
-        let keys = BoundedFile::read_regular(&public, 64 * 1024)?;
+        let keys = Vec::<u8>::try_from(BoundedRegular(public.as_ref(), 64 * 1024))?;
         Root::try_from((&root, "root/.ssh/authorized_keys", keys.as_slice(), 0o600))?;
-        SecurePath::restrict_file(&key)?;
+        FileModeSet::try_from((key.as_path(), SecurePath::PRIVATE_FILE_MODE)).map(|_| ())?;
         Root::try_from((&root, "etc/ssh/sshd_config", SSHD_CONFIG, 0o600))?;
         Ok(ssh)
     }

@@ -6,7 +6,7 @@ use std::str::FromStr;
 
 use ron::extensions::Extensions;
 use serde::{Deserialize, Deserializer};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::Result;
 
@@ -300,7 +300,7 @@ impl TryFrom<&Path> for ScreenshotCatalog {
 
     fn try_from(path: &Path) -> Result<Self> {
         let content =
-            BoundedFile::read_regular_to_string(path, 4 * 1024 * 1024).map_err(|error| {
+            String::try_from(BoundedRegular(path.as_ref(), 4 * 1024 * 1024)).map_err(|error| {
                 format!(
                     "Failed to read screenshot preset catalog {}: {error}",
                     path.display()

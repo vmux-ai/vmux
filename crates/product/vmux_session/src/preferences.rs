@@ -72,7 +72,7 @@ fn bind(
     let Some(request) = requests.read().last() else {
         return;
     };
-    let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&request.0));
+    let directory = PathBuf::from(vmux_path::PathIdentity::from(&request.0));
     let mut selected = None;
     for (entity, cwd, active) in &roots {
         if cwd.0 == directory {

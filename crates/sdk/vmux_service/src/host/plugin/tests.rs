@@ -186,7 +186,7 @@ impl Drop for DataDirGuard {
 fn connect_worker_wakes_bevy_promptly_after_sending_connect_result() {
     let directory = TempDir::new("vmux-svc-connect-wake").unwrap();
     let _guard = DataDirGuard::set(directory.path());
-    let socket = crate::ServicePaths::current().socket();
+    let socket = crate::ServicePaths::from(()).socket;
     fs::create_dir_all(socket.parent().unwrap()).unwrap();
     fs::write(&socket, b"").unwrap();
 

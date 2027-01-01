@@ -110,11 +110,12 @@ impl TryFrom<WorkspaceSeeder<'_>> for () {
                     fs::create_dir_all(repo_dir.join(sub))?;
                 }
                 for (rel, body) in INITIAL_FILES {
-                    vmux_path::AtomicFile::write_with_mode(
-                        repo_dir.join(rel),
+                    vmux_path::AtomicPublication::from((
+                        (repo_dir.join(rel)).as_ref(),
                         body.as_bytes(),
                         0o644,
-                    )?;
+                    ))
+                    .result?;
                 }
                 for args in [
                     &["init", "-b", "main"][..],
@@ -142,11 +143,12 @@ impl TryFrom<WorkspaceSeeder<'_>> for () {
                     ))?;
                 }
                 for (rel, body) in DIFF_FILES {
-                    vmux_path::AtomicFile::write_with_mode(
-                        repo_dir.join(rel),
+                    vmux_path::AtomicPublication::from((
+                        (repo_dir.join(rel)).as_ref(),
                         body.as_bytes(),
                         0o644,
-                    )?;
+                    ))
+                    .result?;
                 }
                 let _ = Command::new("cargo")
                     .args(["test", "--no-run", "--quiet"])
@@ -210,13 +212,19 @@ impl TryFrom<DataDirSeeder<'_>> for () {
                         "host_permissions": host_permissions,
                         "background": { "service_worker": "bg.js" }
                     });
-                    vmux_path::AtomicFile::write_encoded_with_mode(
-                        source_dir.join("manifest.json"),
+                    vmux_path::AtomicEncoded::try_from((
+                        (source_dir.join("manifest.json")).as_ref(),
                         &manifest,
                         0o644,
                         serde_json::to_string_pretty,
-                    )?;
-                    vmux_path::AtomicFile::write_with_mode(source_dir.join("bg.js"), b"\n", 0o644)?;
+                    ))
+                    .map(|_| ())?;
+                    vmux_path::AtomicPublication::from((
+                        (source_dir.join("bg.js")).as_ref(),
+                        b"\n".as_slice(),
+                        0o644,
+                    ))
+                    .result?;
                     let mut profile_enabled = serde_json::Map::new();
                     profile_enabled.insert(profile.to_owned(), serde_json::json!(enabled));
                     let mut approved_grants = serde_json::Map::new();
@@ -251,12 +259,13 @@ impl TryFrom<DataDirSeeder<'_>> for () {
                     .ok_or("missing extensions_index storage catalog entry")?;
                 let index_path = data_dir.join("test").join(index_rel);
                 let index = serde_json::json!({ "version": 3, "entries": entries });
-                vmux_path::AtomicFile::write_encoded_with_mode(
-                    index_path,
+                vmux_path::AtomicEncoded::try_from((
+                    index_path.as_ref(),
                     &index,
                     0o644,
                     serde_json::to_string_pretty,
-                )?;
+                ))
+                .map(|_| ())?;
                 Ok(())
             }
             DataDirSeeder::Vault(data_dir) => {
@@ -264,11 +273,12 @@ impl TryFrom<DataDirSeeder<'_>> for () {
                 let _ = fs::remove_dir_all(&vault_dir);
                 fs::create_dir_all(&vault_dir)?;
                 let manifest = "(\n    version: 3,\n    cipher: \"AES-256-GCM\",\n    vault_id: \"demo-vault-01\",\n    index: \"index.enc\",\n)\n";
-                vmux_path::AtomicFile::write_with_mode(
-                    vault_dir.join("vault.ron"),
+                vmux_path::AtomicPublication::from((
+                    (vault_dir.join("vault.ron")).as_ref(),
                     manifest.as_bytes(),
                     0o644,
-                )?;
+                ))
+                .result?;
                 for args in [
                     &["init", "-b", "main"][..],
                     &["config", "user.name", "Gregor"],
@@ -306,59 +316,69 @@ impl TryFrom<&AgentHomeSeeder> for () {
         fs::create_dir_all(&codex_dst)?;
         fs::create_dir_all(&vibe_dst)?;
         let english_rules = b"Respond concisely in clear English.\n";
-        let _ = vmux_path::AtomicFile::write_with_mode(
-            claude_dst.join("CLAUDE.md"),
-            english_rules,
+        let _ = vmux_path::AtomicPublication::from((
+            (claude_dst.join("CLAUDE.md")).as_ref(),
+            english_rules.as_ref(),
             0o644,
-        );
-        let _ = vmux_path::AtomicFile::write_with_mode(
-            codex_dst.join("AGENTS.md"),
-            english_rules,
+        ))
+        .result;
+        let _ = vmux_path::AtomicPublication::from((
+            (codex_dst.join("AGENTS.md")).as_ref(),
+            english_rules.as_ref(),
             0o644,
-        );
-        let _ = vmux_path::AtomicFile::write_with_mode(
-            vibe_dst.join("AGENTS.md"),
-            english_rules,
+        ))
+        .result;
+        let _ = vmux_path::AtomicPublication::from((
+            (vibe_dst.join("AGENTS.md")).as_ref(),
+            english_rules.as_ref(),
             0o644,
-        );
+        ))
+        .result;
         let claude_creds = seeder.home_dir.join(".claude/.credentials.json");
         if claude_creds.is_file() {
             let _ = fs::copy(&claude_creds, claude_dst.join(".credentials.json"));
         }
         let claude_settings = seeder.home_dir.join(".claude/settings.json");
-        if let Ok(raw) =
-            vmux_path::BoundedFile::read_regular_to_string(&claude_settings, 1024 * 1024)
-            && let Some(cleaned) = Option::<String>::from(CleanClaudeSettings(&raw))
+        if let Ok(raw) = String::try_from(vmux_path::BoundedRegular(
+            claude_settings.as_ref(),
+            1024 * 1024,
+        )) && let Some(cleaned) = Option::<String>::from(CleanClaudeSettings(&raw))
         {
-            let _ = vmux_path::AtomicFile::write_with_mode(
-                claude_dst.join("settings.json"),
+            let _ = vmux_path::AtomicPublication::from((
+                (claude_dst.join("settings.json")).as_ref(),
                 cleaned.as_bytes(),
                 0o644,
-            );
+            ))
+            .result;
         }
         let codex_auth = seeder.home_dir.join(".codex/auth.json");
         if codex_auth.is_file() {
             let _ = fs::copy(&codex_auth, codex_dst.join("auth.json"));
         }
         let codex_cfg = seeder.home_dir.join(".codex/config.toml");
-        if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&codex_cfg, 1024 * 1024) {
-            let _ = vmux_path::AtomicFile::write_with_mode(
-                codex_dst.join("config.toml"),
+        if let Ok(raw) =
+            String::try_from(vmux_path::BoundedRegular(codex_cfg.as_ref(), 1024 * 1024))
+        {
+            let _ = vmux_path::AtomicPublication::from((
+                (codex_dst.join("config.toml")).as_ref(),
                 String::from(CodexConfig(&raw)).as_bytes(),
                 0o644,
-            );
+            ))
+            .result;
         }
         let vibe_env = seeder.home_dir.join(".vibe/.env");
         if vibe_env.is_file() {
             let _ = fs::copy(&vibe_env, vibe_dst.join(".env"));
         }
         let vibe_cfg = seeder.home_dir.join(".vibe/config.toml");
-        if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&vibe_cfg, 1024 * 1024) {
-            vmux_path::AtomicFile::write_with_mode(
-                vibe_dst.join("config.toml"),
+        if let Ok(raw) = String::try_from(vmux_path::BoundedRegular(vibe_cfg.as_ref(), 1024 * 1024))
+        {
+            vmux_path::AtomicPublication::from((
+                (vibe_dst.join("config.toml")).as_ref(),
                 String::from(VibeConfig(&raw)).as_bytes(),
                 0o644,
-            )?;
+            ))
+            .result?;
         }
         Ok(())
     }

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 #[cfg(feature = "ecs")]
 use crate::relocation::DirectoryChild;
@@ -110,7 +110,7 @@ impl TryFrom<ObservedDisplayNameFile<'_>> for Option<String> {
     type Error = io::Error;
 
     fn try_from(file: ObservedDisplayNameFile<'_>) -> io::Result<Self> {
-        BoundedFile::read_optional_regular_to_string(file.0, DISPLAY_NAME_MAX_BYTES)
+        Self::try_from(BoundedRegular(file.0, DISPLAY_NAME_MAX_BYTES))
     }
 }
 

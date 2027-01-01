@@ -130,7 +130,7 @@ fn sync_state(
     let projects_root = projects
         .single()
         .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path().map(Path::to_path_buf))
+        .and_then(|item| <&Path>::try_from(item).map(Path::to_path_buf))
         .ok();
     for (session, existing) in &sessions {
         let state = session_views

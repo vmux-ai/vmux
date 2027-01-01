@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "development")]
 use std::process::{Command, Output};
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use crate::Result;
 #[cfg(feature = "development")]
@@ -30,10 +30,10 @@ impl TryFrom<&Path> for PublishAudit {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(root: &Path) -> Result<Self> {
-        let root_manifest = BoundedFile::read_following_symlinks_to_string(
-            root.join("Cargo.toml"),
+        let root_manifest = String::try_from(BoundedSymlink(
+            (root.join("Cargo.toml")).as_ref(),
             16 * 1024 * 1024,
-        )?;
+        ))?;
         let parsed: toml::Value = toml::from_str(&root_manifest)?;
         let workspace_version = parsed
             .get("workspace")
@@ -43,9 +43,8 @@ impl TryFrom<&Path> for PublishAudit {
             .ok_or("workspace.package.version missing in root Cargo.toml")?
             .to_string();
         let manifest_path = root.join("vmux.toml");
-        let source =
-            BoundedFile::read_following_symlinks_to_string(&manifest_path, 16 * 1024 * 1024)
-                .map_err(|error| format!("Cannot read {}: {error}", manifest_path.display()))?;
+        let source = String::try_from(BoundedSymlink(manifest_path.as_ref(), 16 * 1024 * 1024))
+            .map_err(|error| format!("Cannot read {}: {error}", manifest_path.display()))?;
         let vmux_parsed: toml::Value = toml::from_str(&source).map_err(|error| {
             format!(
                 "Invalid project manifest {}: {error}",
@@ -105,18 +104,17 @@ impl TryFrom<&PublishAudit> for () {
         let mut errors = Vec::new();
         for (index, spec) in audit.catalog.iter().enumerate() {
             let path = audit.root.join(&spec.dir).join("Cargo.toml");
-            let source =
-                match BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024) {
-                    Ok(source) => source,
-                    Err(error) => {
-                        errors.push(format!(
-                            "{}: cannot read {}: {error}",
-                            spec.name,
-                            path.display()
-                        ));
-                        continue;
-                    }
-                };
+            let source = match String::try_from(BoundedSymlink(path.as_ref(), 16 * 1024 * 1024)) {
+                Ok(source) => source,
+                Err(error) => {
+                    errors.push(format!(
+                        "{}: cannot read {}: {error}",
+                        spec.name,
+                        path.display()
+                    ));
+                    continue;
+                }
+            };
             let manifest: toml::Value = match toml::from_str(&source) {
                 Ok(manifest) => manifest,
                 Err(error) => {

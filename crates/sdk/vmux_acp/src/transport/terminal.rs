@@ -202,7 +202,7 @@ impl IntoFuture for CreateTerminal {
                     cwd.display()
                 ));
             }
-            let cwd = vmux_path::ScopedPath::resolve(&session_cwd, &cwd)
+            let cwd = vmux_path::ScopedPath::try_from((session_cwd.as_ref(), cwd.as_ref()))
                 .ok()
                 .map(PathBuf::from)
                 .ok_or_else(|| {

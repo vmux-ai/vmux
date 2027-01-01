@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, JobWake, TaskError};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use crate::{Store, ToolsManifest};
 pub use io::Migrated;
@@ -197,7 +197,7 @@ fn read_file(
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
-                    BoundedFile::read_following_symlinks_to_string(&path, MAX_CONFIG_READ_BYTES)
+                    String::try_from(BoundedSymlink(path.as_ref(), MAX_CONFIG_READ_BYTES))
                         .map(FileBytes)
                         .map_err(|error| error.to_string())
                 }));

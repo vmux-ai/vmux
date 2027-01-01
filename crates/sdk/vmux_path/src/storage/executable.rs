@@ -5,21 +5,24 @@ use std::path::{Path, PathBuf};
 use crate::platform::{ExecutableCandidates, FallbackExecutableDirs, HomeDir, IsExecutable};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Executable(PathBuf);
+pub struct Executable(pub PathBuf);
 
-impl Executable {
-    pub fn at(path: impl Into<PathBuf>) -> Option<Self> {
-        let path = path.into();
-        IsExecutable::from(path.as_path()).0.then_some(Self(path))
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct SystemPathEnv;
 
-    pub fn system_path_env() -> Option<OsString> {
+impl From<SystemPathEnv> for Option<OsString> {
+    fn from(SystemPathEnv: SystemPathEnv) -> Self {
         env::var_os("PATH")
     }
+}
 
-    pub fn search_paths() -> Vec<PathBuf> {
-        let mut paths = Vec::new();
-        if let Some(path) = Self::system_path_env() {
+#[derive(Clone, Copy, Debug)]
+pub struct ExecutableSearchPaths;
+
+impl From<ExecutableSearchPaths> for Vec<PathBuf> {
+    fn from(ExecutableSearchPaths: ExecutableSearchPaths) -> Self {
+        let mut paths = Self::new();
+        if let Some(path) = Option::<OsString>::from(SystemPathEnv) {
             for directory in env::split_paths(&path) {
                 if !directory.as_os_str().is_empty() && !paths.contains(&directory) {
                     paths.push(directory);
@@ -41,20 +44,54 @@ impl Executable {
         }
         paths
     }
+}
 
-    pub fn find(command: &str) -> Option<Self> {
+impl TryFrom<PathBuf> for Executable {
+    type Error = ();
+
+    fn try_from(path: PathBuf) -> Result<Self, Self::Error> {
+        IsExecutable::from(path.as_path())
+            .0
+            .then_some(Self(path))
+            .ok_or(())
+    }
+}
+
+impl TryFrom<&Path> for Executable {
+    type Error = ();
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        Self::try_from(path.to_path_buf())
+    }
+}
+
+impl TryFrom<&str> for Executable {
+    type Error = ();
+
+    fn try_from(command: &str) -> Result<Self, Self::Error> {
         if command.contains('/') || command.contains('\\') {
-            return Self::at(command);
+            return Self::try_from(Path::new(command));
         }
-        Self::search_paths()
+        Vec::<PathBuf>::from(ExecutableSearchPaths)
             .into_iter()
             .flat_map(|directory| ExecutableCandidates::from((directory.as_path(), command)).0)
             .find(|path| IsExecutable::from(path.as_path()).0)
             .map(Self)
+            .ok_or(())
     }
+}
 
-    pub fn into_path(self) -> PathBuf {
-        self.0
+impl TryFrom<&String> for Executable {
+    type Error = ();
+
+    fn try_from(command: &String) -> Result<Self, Self::Error> {
+        Self::try_from(command.as_str())
+    }
+}
+
+impl From<Executable> for PathBuf {
+    fn from(executable: Executable) -> Self {
+        executable.0
     }
 }
 
@@ -74,7 +111,7 @@ mod tests {
 
     #[test]
     fn search_paths_include_standard_fallbacks() {
-        let paths = Executable::search_paths();
+        let paths = Vec::<PathBuf>::from(ExecutableSearchPaths);
         #[cfg(unix)]
         {
             assert!(paths.contains(&PathBuf::from("/opt/homebrew/bin")));
@@ -100,10 +137,12 @@ mod tests {
         }
 
         assert_eq!(
-            Executable::at(&runnable).map(Executable::into_path),
+            Executable::try_from(runnable.as_path())
+                .ok()
+                .map(PathBuf::from),
             Some(runnable)
         );
         #[cfg(unix)]
-        assert!(Executable::at(&plain).is_none());
+        assert!(Executable::try_from(plain.as_path()).is_err());
     }
 }

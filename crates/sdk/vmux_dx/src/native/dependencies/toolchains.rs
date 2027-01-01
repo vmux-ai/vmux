@@ -3,7 +3,7 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use super::super::tailwind::NativeTailwind;
 use super::super::{
@@ -128,8 +128,7 @@ impl TryFrom<Native> for DioxusBinary {
         let checksum_url = format!("{base}/{}.sha256", asset.trim_end_matches(".tar.gz"));
         DownloadedTool::try_from((&native, archive_url.as_str(), archive.as_path()))?;
         DownloadedTool::try_from((&native, checksum_url.as_str(), checksums.as_path()))?;
-        let source =
-            BoundedFile::read_following_symlinks_to_string(checksums, MAX_TOOL_TEXT_BYTES)?;
+        let source = String::try_from(BoundedSymlink(checksums.as_ref(), MAX_TOOL_TEXT_BYTES))?;
         let expected = source
             .lines()
             .find_map(|line| {

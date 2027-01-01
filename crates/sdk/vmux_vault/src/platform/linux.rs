@@ -139,7 +139,7 @@ impl TryFrom<&LinuxCredentialStore<'_>> for Option<Zeroizing<Vec<u8>>> {
 impl From<()> for EnvConfig {
     fn from((): ()) -> Self {
         Self {
-            home_dir: UserHome::current().map(PathBuf::from),
+            home_dir: UserHome::try_from(()).ok().map(PathBuf::from),
             ..Self::default()
         }
     }

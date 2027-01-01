@@ -299,14 +299,12 @@ impl TryFrom<()> for GitHubCli {
     type Error = String;
 
     fn try_from((): ()) -> Result<Self, String> {
-        let executable = vmux_path::Executable::find("gh")
-            .ok_or_else(|| "GitHub CLI is not installed".to_string())?
-            .into_path();
+        let executable = vmux_path::Executable::try_from("gh")
+            .map_err(|_| "GitHub CLI is not installed".to_string())?
+            .0;
         Ok(Self {
             executable,
-            config_dir: vmux_profile::Paths::current()
-                .application_data()
-                .join("auth/github"),
+            config_dir: vmux_profile::Paths::from(()).data.join("auth/github"),
         })
     }
 }

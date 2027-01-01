@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use semver::Version;
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedSymlink};
 
 use crate::Result;
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
@@ -28,10 +28,10 @@ impl TryFrom<(&Path, &str)> for VersionBumpPlan {
         let to = Version::parse(target_version.trim())
             .map_err(|err| format!("Invalid semver '{target_version}': {err}"))?
             .to_string();
-        let root_cargo = BoundedFile::read_following_symlinks_to_string(
-            root.join("Cargo.toml"),
+        let root_cargo = String::try_from(BoundedSymlink(
+            (root.join("Cargo.toml")).as_ref(),
             16 * 1024 * 1024,
-        )?;
+        ))?;
         let mut from = None;
         let mut in_workspace_pkg = false;
         for line in root_cargo.lines() {
@@ -94,10 +94,10 @@ impl TryFrom<(&Path, &str)> for VersionBumpPlan {
         }
         cargo_paths.sort();
         for relative in cargo_paths {
-            let content = BoundedFile::read_following_symlinks_to_string(
-                root.join(&relative),
+            let content = String::try_from(BoundedSymlink(
+                (root.join(&relative)).as_ref(),
                 16 * 1024 * 1024,
-            )?;
+            ))?;
             let updated = content.replace(&from_pin, &to_pin);
             if updated != content {
                 edits.push(VersionBumpEdit { relative, updated });
@@ -108,8 +108,7 @@ impl TryFrom<(&Path, &str)> for VersionBumpPlan {
         let has_js = ReadSymlinkMetadata::try_from(js_path.clone())
             .is_ok_and(|meta| meta.0.is_file() && !meta.0.file_type().is_symlink());
         if has_js {
-            let content =
-                BoundedFile::read_following_symlinks_to_string(&js_path, 16 * 1024 * 1024)?;
+            let content = String::try_from(BoundedSymlink(js_path.as_ref(), 16 * 1024 * 1024))?;
             let updated = content.replacen(
                 &format!("\"version\": \"{from}\""),
                 &format!("\"version\": \"{to}\""),
@@ -143,7 +142,11 @@ impl TryFrom<(&CliInvocation, &Path)> for VersionBumpExecution {
         }
         if !dry_run {
             for edit in &plan.edits {
-                AtomicFile::write(root.join(&edit.relative), edit.updated.as_bytes())?;
+                AtomicPublication::from((
+                    (root.join(&edit.relative)).as_ref(),
+                    edit.updated.as_bytes(),
+                ))
+                .result?;
             }
         }
         let mode = if dry_run { "Would update" } else { "Updated" };
@@ -193,7 +196,12 @@ mod tests {
         assert_eq!(plan.to, "0.1.0");
         assert_eq!(plan.edits.len(), 3);
         for edit in &plan.edits {
-            AtomicFile::write(root.join(&edit.relative), edit.updated.as_bytes()).unwrap();
+            AtomicPublication::from((
+                (root.join(&edit.relative)).as_ref(),
+                edit.updated.as_bytes(),
+            ))
+            .result
+            .unwrap();
         }
 
         assert!(

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 #[cfg(not(target_arch = "wasm32"))]
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::{CatalogRegistered, Locale};
 
@@ -24,7 +24,7 @@ impl From<(&Path, &Locale)> for OverrideDir {
                 }
                 let path = dir.join(format!("{candidate}.ftl"));
                 let Ok(Some(source)) =
-                    BoundedFile::read_optional_regular_to_string(&path, MAX_OVERRIDE_BYTES)
+                    Option::<String>::try_from(BoundedRegular(path.as_ref(), MAX_OVERRIDE_BYTES))
                 else {
                     continue;
                 };

@@ -58,8 +58,8 @@ fn same_frame_agent_input_uses_one_placed_stack_and_one_native_spawn() {
     assert!(input.contains("printf second"));
     assert_eq!(input.matches('\r').count(), 2);
     assert_eq!(
-        vmux_path::PathIdentity::resolve(request.cwd.as_deref().unwrap()),
-        vmux_path::PathIdentity::resolve(fixture.directory.path())
+        vmux_path::PathIdentity::from(request.cwd.as_deref().unwrap()),
+        vmux_path::PathIdentity::from(fixture.directory.path())
     );
     let replies = Driver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 2);

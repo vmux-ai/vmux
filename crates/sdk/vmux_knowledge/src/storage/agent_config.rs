@@ -55,7 +55,7 @@ pub(crate) struct AgentConfigPaths {
 
 impl From<&AgentEnvConfig> for AgentConfigPaths {
     fn from(env: &AgentEnvConfig) -> Self {
-        let paths = vmux_profile::Paths::current();
+        let paths = vmux_profile::Paths::from(());
         let claude = vmux_profile::AgentConfigDirectory::from((
             &paths,
             env.claude_config_dir.clone(),
@@ -172,11 +172,8 @@ impl From<&AgentConfigPaths> for ReadConfigFn {
     fn from(_: &AgentConfigPaths) -> Self {
         Box::new(|path| {
             const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
-            vmux_path::BoundedFile::read_optional_following_symlinks_to_string(
-                path,
-                MAX_CONFIG_BYTES,
-            )
-            .map(Option::unwrap_or_default)
+            Option::<String>::try_from(vmux_path::BoundedSymlink(path, MAX_CONFIG_BYTES))
+                .map(Option::unwrap_or_default)
         })
     }
 }
@@ -193,7 +190,7 @@ impl From<&AgentConfigPaths> for WriteConfigFn {
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
-            vmux_path::AtomicFile::write(&target, updated.as_bytes())
+            vmux_path::AtomicPublication::from((target.as_ref(), updated.as_bytes())).result
         })
     }
 }

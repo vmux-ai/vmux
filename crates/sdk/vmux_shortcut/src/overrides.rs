@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -5,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::UiIpcSet;
 use vmux_manifest::command::{NormalizedWhen, When};
-use vmux_profile::{ActiveProfile, ProfileDirectories};
+use vmux_profile::{ActiveProfile, ProfileDirectories, StateDirectory};
 use vmux_store::{
     DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered, DocumentStoreConfig,
     DocumentStoreSet, DocumentWriteMode,
@@ -163,7 +164,7 @@ fn sync_store_path(
     If(dirs): If<Single<&ProfileDirectories, With<ActiveProfile>>>,
     If(mut config): If<Single<&mut DocumentStoreConfig<OverridesDocument>>>,
 ) {
-    let target = Some(dirs.0.profile().join("shortcuts.ron"));
+    let target = Some(PathBuf::from(StateDirectory(&dirs.0)).join("shortcuts.ron"));
     if config.path != target {
         config.path = target;
     }

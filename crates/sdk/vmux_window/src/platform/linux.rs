@@ -193,8 +193,11 @@ impl From<PlatformQuery> for BackdropEnvConfig {
                 _ => {}
             }
         }
-        let config_dir = xdg_config_home
-            .or_else(|| UserHome::current().map(|home| PathBuf::from(home).join(".config")));
+        let config_dir = xdg_config_home.or_else(|| {
+            UserHome::try_from(())
+                .ok()
+                .map(|home| PathBuf::from(home).join(".config"))
+        });
         config.config_appearance = config_dir.map_or(SystemAppearance::Unknown, |dir| {
             let gtk_path = dir.join("gtk-3.0").join("settings.ini");
             let gtk_appearance = Option::<String>::from(LinuxConfigFile(&gtk_path))

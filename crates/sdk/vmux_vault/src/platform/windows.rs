@@ -213,7 +213,7 @@ impl From<()> for HostDeviceName {
 impl From<()> for EnvConfig {
     fn from((): ()) -> Self {
         Self {
-            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
+            home_dir: vmux_path::UserHome::try_from(()).ok().map(PathBuf::from),
             onedrive: Option::<OsString>::from(WindowsEnvVar("OneDrive")).map(PathBuf::from),
             onedrive_commercial: Option::<OsString>::from(WindowsEnvVar("OneDriveCommercial"))
                 .map(PathBuf::from),

@@ -8,7 +8,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
-use vmux_profile::{Product, ServicePaths};
+use vmux_profile::{BUILD_PROFILE, Product, ServicePaths};
 use vmux_transport::service::{
     ServiceClientBlockingWrite, ServiceCodec, ServiceMessageBlockingRead,
 };
@@ -163,7 +163,7 @@ impl From<()> for ServiceStartWait {
     fn from((): ()) -> Self {
         let result = (|| {
             let mut stream =
-                ConnectedLocalStream::try_from(ServicePaths::current().socket().as_path())?.0;
+                ConnectedLocalStream::try_from(ServicePaths::from(()).socket.as_path())?.0;
             let _ = LocalReadTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
             let _ = LocalWriteTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
             let _ = ServiceClientBlockingWrite::try_from((
@@ -216,15 +216,11 @@ impl TryFrom<Duration> for ServiceStop {
     type Error = io::Error;
 
     fn try_from(timeout: Duration) -> io::Result<Self> {
-        let paths = ServicePaths::current();
-        let _desktop = vmux_profile::DataLease::reserve_desktop()?;
+        let paths = ServicePaths::from(());
+        let _desktop = vmux_profile::DataLease::try_from(vmux_profile::DesktopLease)?;
         let _ = CliBeforeStop::try_from(())?;
-        RuntimeShutdown::try_from((
-            paths.socket().as_path(),
-            paths.daemon_lock().as_path(),
-            timeout,
-        ))
-        .map(|_| Self)
+        RuntimeShutdown::try_from((paths.socket.as_path(), paths.daemon_lock.as_path(), timeout))
+            .map(|_| Self)
     }
 }
 
@@ -252,11 +248,9 @@ fn logs(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let result = ServiceLogsExecuted::try_from((
-            ServicePaths::current().current_log().as_path(),
-            request.0,
-        ))
-        .map(|code| code.0);
+        let log_path = PathBuf::from(vmux_profile::CurrentServiceLog(&ServicePaths::from(())));
+        let result =
+            ServiceLogsExecuted::try_from((log_path.as_path(), request.0)).map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
@@ -315,10 +309,10 @@ struct StatusInfo {
 impl From<()> for StatusInfo {
     fn from((): ()) -> Self {
         let live = ServiceStartWait::from(()).0;
-        let pid = String::try_from(ServiceFs(&ServicePaths::current().pid()))
+        let pid = String::try_from(ServiceFs(&ServicePaths::from(()).pid))
             .ok()
             .and_then(|value| value.trim().parse().ok());
-        let identity_short = String::try_from(ServiceFs(&ServicePaths::current().identity()))
+        let identity_short = String::try_from(ServiceFs(&ServicePaths::from(()).identity))
             .ok()
             .map(|value| {
                 let mut hash: u64 = 5381;
@@ -329,10 +323,10 @@ impl From<()> for StatusInfo {
                 format!("{folded:08x}")
             });
         Self {
-            profile: ServicePaths::build_profile().to_string(),
+            profile: BUILD_PROFILE.to_string(),
             pid,
             uptime: live.map(|(seconds, _)| Duration::from_secs(seconds)),
-            socket: ServicePaths::current().socket(),
+            socket: ServicePaths::from(()).socket,
             identity_short,
             process_count: live.map(|(_, count)| count),
         }

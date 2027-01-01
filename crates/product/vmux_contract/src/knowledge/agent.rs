@@ -398,7 +398,7 @@ fn write(
                     open.write(OpenBesideRequest {
                         pane,
                         direction: None,
-                        url: vmux_path::FileUrl::from_path(&path, None, None, None),
+                        url: String::from(vmux_path::FileUrlLocation(&path, None, None, None)),
                         request_id: None,
                         focus: false,
                     });
@@ -443,7 +443,7 @@ fn patch(
                     open.write(OpenBesideRequest {
                         pane,
                         direction: None,
-                        url: vmux_path::FileUrl::from_path(&path, None, None, None),
+                        url: String::from(vmux_path::FileUrlLocation(&path, None, None, None)),
                         request_id: None,
                         focus: false,
                     });

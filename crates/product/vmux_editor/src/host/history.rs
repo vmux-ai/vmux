@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Entity, MessageWriter, Populated, PopulatedMessageReader, With};
+use std::path::PathBuf;
 use vmux_ecs::PageMetadata;
 #[cfg(test)]
 use vmux_ecs::UiEvent;
@@ -30,7 +31,10 @@ fn show_traversed_file_view(
     mut commands: Commands,
 ) {
     for event in traversed.read() {
-        let Some(path) = FileUrl::parse(&event.entry.url).and_then(|url| url.path()) else {
+        let Some(path) = FileUrl::try_from(&event.entry.url)
+            .and_then(PathBuf::try_from)
+            .ok()
+        else {
             continue;
         };
         commands.trigger(FileNavigateRequest {

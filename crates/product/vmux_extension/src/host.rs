@@ -77,8 +77,8 @@ impl Plugin for ExtensionHostPlugin {
             app.is_plugin_added::<CorePlugin>(),
             "Extension requires CorePlugin"
         );
-        let profile = String::from(vmux_profile::Profile::current());
-        let root_path = vmux_profile::Paths::current().extensions();
+        let profile = String::from(vmux_profile::Profile::from(()));
+        let root_path = vmux_profile::Paths::from(()).data.join("extensions");
         let seed = Index::try_from(FileStore(&root_path));
         let needs_migration = seed.as_ref().is_ok_and(|index| index.migrated);
         let world = app.world_mut();

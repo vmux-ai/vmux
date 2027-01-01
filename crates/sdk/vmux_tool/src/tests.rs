@@ -296,7 +296,8 @@ fn manifest_roundtrip_normalizes_packages() {
     manifest = ToolsManifest::from((mem::take(&mut manifest), "shell", true));
     String::try_from(&manifest)
         .and_then(|source| {
-            vmux_path::AtomicFile::write(&path, source.as_bytes())
+            vmux_path::AtomicPublication::from((path.as_ref(), source.as_bytes()))
+                .result
                 .map_err(|error| error.to_string())
         })
         .unwrap();
@@ -315,7 +316,8 @@ fn manifest_omits_empty_sections() {
 
     String::try_from(&manifest)
         .and_then(|source| {
-            vmux_path::AtomicFile::write(&path, source.as_bytes())
+            vmux_path::AtomicPublication::from((path.as_ref(), source.as_bytes()))
+                .result
                 .map_err(|error| error.to_string())
         })
         .unwrap();
@@ -377,8 +379,12 @@ fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
     updated = ToolsManifest::from((mem::take(&mut updated), "npm", "eslint", true));
     String::try_from(&updated)
         .and_then(|source| {
-            vmux_path::AtomicFile::write(config_dir.join("tools.ron"), source.as_bytes())
-                .map_err(|error| error.to_string())
+            vmux_path::AtomicPublication::from((
+                (config_dir.join("tools.ron")).as_ref(),
+                source.as_bytes(),
+            ))
+            .result
+            .map_err(|error| error.to_string())
         })
         .unwrap();
     let reloaded = ToolsManifest::try_from(config_dir.join("tools.ron").as_path()).unwrap();
@@ -514,7 +520,8 @@ fn package_imports_merge_without_removing_existing_desired_state() {
     manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "existing", true));
     String::try_from(&manifest)
         .and_then(|source| {
-            vmux_path::AtomicFile::write(&manifest_path, source.as_bytes())
+            vmux_path::AtomicPublication::from((manifest_path.as_ref(), source.as_bytes()))
+                .result
                 .map_err(|error| error.to_string())
         })
         .unwrap();

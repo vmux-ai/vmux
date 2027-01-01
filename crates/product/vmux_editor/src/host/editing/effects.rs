@@ -167,7 +167,7 @@ fn save(
             return;
         }
     };
-    match vmux_path::AtomicFile::write(&path, &bytes) {
+    match vmux_path::AtomicPublication::from((path.as_ref(), bytes.as_ref())).result {
         Ok(()) => {
             commands.trigger(SuppressWatchPath {
                 author: Some(entity),

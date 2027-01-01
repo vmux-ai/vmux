@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::str;
 
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedSymlink};
 
 use super::dependencies::CargoEnvironment;
 use super::{Native, NativeEnvEq, NativeEnvValue, NativeText};
@@ -165,7 +165,7 @@ impl TryFrom<&Native> for RecordedSeed {
             RemoveDirAll::try_from(marker.clone())?;
         }
         CreateDirAll::try_from(marker.clone())?;
-        AtomicFile::write(marker.join(key), b"")?;
+        AtomicPublication::from(((marker.join(key)).as_ref(), b"".as_slice())).result?;
         Ok(Self)
     }
 }
@@ -307,8 +307,7 @@ impl TryFrom<(&Path, &Path, &Path)> for TargetRelocator {
             {
                 continue;
             }
-            let text =
-                BoundedFile::read_following_symlinks_to_string(path, MAX_RELOCATE_FILE_BYTES)?;
+            let text = String::try_from(BoundedSymlink(path.as_ref(), MAX_RELOCATE_FILE_BYTES))?;
             let Some(parent) = path.parent() else {
                 continue;
             };
@@ -344,14 +343,14 @@ impl TryFrom<(&Path, &Path, &Path)> for TargetRelocator {
                 continue;
             }
             let Ok(mut text) =
-                BoundedFile::read_following_symlinks_to_string(&path, MAX_RELOCATE_FILE_BYTES)
+                String::try_from(BoundedSymlink(path.as_ref(), MAX_RELOCATE_FILE_BYTES))
             else {
                 continue;
             };
             for prefix in &prefixes {
                 text = text.replace(prefix, &destination.to_string_lossy());
             }
-            AtomicFile::write(&path, text.as_bytes())?;
+            AtomicPublication::from((path.as_ref(), text.as_bytes())).result?;
         }
         let mut stack = vec![staging.to_path_buf()];
         while let Some(dir) = stack.pop() {

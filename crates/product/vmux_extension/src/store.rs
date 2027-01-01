@@ -10,7 +10,7 @@ pub struct ExtensionStore {
 impl Default for ExtensionStore {
     fn default() -> Self {
         Self {
-            root: vmux_profile::Paths::current().extensions(),
+            root: vmux_profile::Paths::from(()).data.join("extensions"),
         }
     }
 }

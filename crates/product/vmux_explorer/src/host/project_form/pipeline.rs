@@ -56,7 +56,7 @@ fn prepare(
 ) {
     let registrations = ProjectRegistrations(&registrations);
     for (entity, draft) in &drafts {
-        let resolved_root = vmux_path::PathIdentity::resolve(&draft.root);
+        let resolved_root = vmux_path::PathIdentity::from(&draft.root);
         match RootReady::try_from((registrations.0, resolved_root.as_path()))
             .map(|ready| ready.0)
             .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))

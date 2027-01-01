@@ -12,7 +12,7 @@ use vmux_contract::{Bookmark, Folder};
 use vmux_ecs::{PageMetadata, Pin, Uuid};
 use vmux_manifest::RegistryPlugin;
 use vmux_manifest::command::CommandRuntimePlugin;
-use vmux_profile::{Paths, Product};
+use vmux_profile::{Paths, Product, StateDirectory};
 use vmux_store::{AutoSave, FilePath};
 use vmux_test::{App, ScheduleAmbiguityPlugin};
 use vmux_window::menu::Selection;
@@ -150,7 +150,7 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
         .as_ref()
         .and_then(|path| fs::metadata(path).ok())
         .map(|meta| (meta.len(), meta.modified().ok()));
-    let isolated_bookmarks = Paths::current().profile().join("bookmarks.ron");
+    let isolated_bookmarks = PathBuf::from(StateDirectory(&Paths::from(()))).join("bookmarks.ron");
     let _ = fs::remove_file(&isolated_bookmarks);
 
     let mut fixture = BookmarkFixture::full();

@@ -1,6 +1,8 @@
 #[cfg(feature = "runtime")]
 use std::env;
 #[cfg(feature = "runtime")]
+use std::ffi::OsString;
+#[cfg(feature = "runtime")]
 use std::fs::OpenOptions;
 #[cfg(feature = "runtime")]
 use std::io;
@@ -20,7 +22,7 @@ use bevy_ecs::prelude::*;
 #[cfg(feature = "runtime")]
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 #[cfg(feature = "runtime")]
-use vmux_path::Executable;
+use vmux_path::SystemPathEnv;
 
 use super::InteractiveSelection;
 #[cfg(feature = "runtime")]
@@ -119,7 +121,7 @@ fn open_app(
                     .ok()
                     .and_then(|path| path.parent().map(Path::to_path_buf)),
                 local_app_data: env_config.local_app_data.clone(),
-                path_entries: Executable::system_path_env()
+                path_entries: Option::<OsString>::from(SystemPathEnv)
                     .map(|raw| env::split_paths(&raw).collect())
                     .unwrap_or_default(),
             };

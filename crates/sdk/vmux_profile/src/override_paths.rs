@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::{env, process};
 
 use crate::platform::NativeHome;
-use crate::{BUILD_PROFILE, Environment, NativePaths, Paths, PlatformDataBase, Product, Profile};
+use crate::{
+    BUILD_PROFILE, Environment, Isolated, NativePaths, Paths, PlatformDataBase, Product, Profile,
+};
 
 struct CargoTestExecutable(bool);
 
@@ -59,7 +61,7 @@ impl Default for ResolvedProfileData {
         let has_explicit_non_personal = env
             .profile_raw
             .as_deref()
-            .is_some_and(|raw| !raw.trim().is_empty() && Profile::named(raw).id() != "personal");
+            .is_some_and(|raw| !raw.trim().is_empty() && Profile::from(raw).id != "personal");
         if is_cargo_test && !has_explicit_non_personal {
             let mut data = env::temp_dir().join(format!("vmux-test-{}", process::id()));
             if env_test {
@@ -101,9 +103,9 @@ impl Default for ResolvedProfileData {
 impl From<&ResolvedProfileData> for Profile {
     fn from(resolved: &ResolvedProfileData) -> Self {
         if resolved.cargo_test_isolated {
-            Self::named("test")
+            Self::from("test")
         } else {
-            Self::named(resolved.profile_raw.as_deref().unwrap_or_default())
+            Self::from(resolved.profile_raw.as_deref().unwrap_or_default())
         }
     }
 }
@@ -123,17 +125,21 @@ impl From<(Profile, ResolvedProfileData)> for Paths {
     }
 }
 
-impl Paths {
-    pub fn current() -> Self {
+impl From<()> for Paths {
+    fn from((): ()) -> Self {
         let resolved = ResolvedProfileData::default();
         Self::from((Profile::from(&resolved), resolved))
     }
+}
 
-    pub fn for_profile(profile: Profile) -> Self {
+impl From<Profile> for Paths {
+    fn from(profile: Profile) -> Self {
         Self::from((profile, ResolvedProfileData::default()))
     }
+}
 
-    pub fn isolated_at(profile: Profile, data: PathBuf) -> Self {
+impl From<(Isolated, Profile, PathBuf)> for Paths {
+    fn from((Isolated, profile, data): (Isolated, Profile, PathBuf)) -> Self {
         assert!(data.is_absolute(), "profile data root must be absolute");
         Self {
             build: BUILD_PROFILE,
@@ -144,12 +150,6 @@ impl Paths {
             store_override: None,
             test: true,
         }
-    }
-
-    pub fn with_store(mut self, store: PathBuf) -> Self {
-        assert!(store.is_absolute(), "store directory must be absolute");
-        self.store_override = Some(store);
-        self
     }
 }
 

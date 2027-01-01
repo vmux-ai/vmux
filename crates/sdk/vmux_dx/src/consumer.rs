@@ -138,10 +138,10 @@ impl TryFrom<(&Consumer, &Path, &str, Option<&str>)> for WorkspaceConsumer {
         Graph::try_from((consumer.root.as_path(), "core", tree.as_str()))?;
         if let Some(revision) = revision {
             VerifiedGitLock::try_from((
-                vmux_path::BoundedFile::read_following_symlinks_to_string(
-                    directory.join("Cargo.lock"),
+                String::try_from(vmux_path::BoundedSymlink(
+                    (directory.join("Cargo.lock")).as_ref(),
                     16 * 1024 * 1024,
-                )?
+                ))?
                 .as_str(),
                 revision,
             ))?;
@@ -204,10 +204,10 @@ impl TryFrom<(&Consumer, &Path, Option<&str>)> for HostConsumer {
         Graph::try_from((consumer.root.as_path(), "host", tree.as_str()))?;
         if let Some(revision) = revision {
             VerifiedGitLock::try_from((
-                vmux_path::BoundedFile::read_following_symlinks_to_string(
-                    directory.join("Cargo.lock"),
+                String::try_from(vmux_path::BoundedSymlink(
+                    (directory.join("Cargo.lock")).as_ref(),
                     16 * 1024 * 1024,
-                )?
+                ))?
                 .as_str(),
                 revision,
             ))?;
@@ -339,16 +339,20 @@ impl TryFrom<(&Consumer, bool)> for GitConsumer {
         CopiedDirectory::try_from((source.join("tests"), temporary.path.join("tests")))?;
         CopyFile::try_from((source.join("Cargo.lock"), temporary.path.join("Cargo.lock")))?;
         let manifest = PinnedGitManifest::try_from((
-            vmux_path::BoundedFile::read_following_symlinks_to_string(
-                source.join("Cargo.toml"),
+            String::try_from(vmux_path::BoundedSymlink(
+                (source.join("Cargo.toml")).as_ref(),
                 16 * 1024 * 1024,
-            )?
+            ))?
             .as_str(),
             repository.as_str(),
             revision.as_str(),
         ))?
         .0;
-        vmux_path::AtomicFile::write(temporary.path.join("Cargo.toml"), manifest.as_bytes())?;
+        vmux_path::AtomicPublication::from((
+            (temporary.path.join("Cargo.toml")).as_ref(),
+            manifest.as_bytes(),
+        ))
+        .result?;
         let mut command =
             CargoCommand::from((consumer, &["metadata", "--format-version", "1"][..])).0;
         command

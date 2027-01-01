@@ -23,7 +23,7 @@ use vmux_ecs::{
     Active, FrameSet, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, ShutdownSet,
     UiState,
 };
-use vmux_profile::{Paths, ProfileBootstrapSpec, ProjectsRoot};
+use vmux_profile::{Isolated, Paths, ProfileBootstrapSpec, ProjectsRoot};
 use vmux_project::ProjectPlugin;
 use vmux_project::filesystem::FilesystemPlugin;
 use vmux_setting::state::SettingsUiState;
@@ -195,11 +195,16 @@ fn spawn_bootstrap(boots: Query<&BootConfig>, mut commands: Commands) {
         return;
     };
     let (paths, projects_root) = if boot.isolated_config {
-        let paths = Paths::isolated_at(boot.profile.clone(), boot.store_root.clone());
+        let paths = Paths::from((Isolated, boot.profile.clone(), boot.store_root.clone()));
         (paths, boot.store_root.join("projects"))
     } else {
-        let paths = Paths::for_profile(boot.profile.clone()).with_store(boot.store_root.clone());
-        let projects = paths.projects();
+        assert!(
+            boot.store_root.is_absolute(),
+            "store directory must be absolute"
+        );
+        let mut paths = Paths::from(boot.profile.clone());
+        paths.store_override = Some(boot.store_root.clone());
+        let projects = paths.config.join("projects");
         (paths, projects)
     };
     commands.spawn(ProfileBootstrapSpec {

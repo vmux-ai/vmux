@@ -13,7 +13,7 @@ use vmux_http::client::{
     BoundedResponse, Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy,
 };
 use vmux_job::worker::{WorkerPool, WorkerTask};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular};
 use vmux_profile::{Paths, SessionEnvironment};
 use vmux_ui::favicon::{FaviconHash, FaviconProxyUrl};
 
@@ -248,12 +248,14 @@ fn drain(
                 .any(|bad| lower.contains(bad));
                 (is_svg && !is_unsafe).then_some("image/svg+xml")
             };
-            let paths = Paths::current();
+            let paths = Paths::from(());
             let cache = paths
-                .shared_data()
+                .data
+                .clone()
                 .join("cache/favicons")
                 .join(format!("{}.bin", request.cache_key));
-            if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_FAVICON_BYTES as u64)
+            if let Ok(cached) =
+                Vec::<u8>::try_from(BoundedRegular(cache.as_ref(), MAX_FAVICON_BYTES as u64))
                 && let Some(mime) = detect_mime(&cached)
             {
                 return Some((cached, mime));
@@ -272,7 +274,7 @@ fn drain(
                         Vec::<u8>::try_from(BoundedResponse(response, MAX_FAVICON_BYTES, "favicon"))
                     && let Some(mime) = detect_mime(&bytes)
                 {
-                    let _ = AtomicFile::write(&cache, &bytes);
+                    let _ = AtomicPublication::from((cache.as_ref(), bytes.as_slice())).result;
                     return Some((bytes, mime));
                 }
             }
@@ -336,12 +338,13 @@ mod tests {
     use super::*;
 
     fn serve_cached(app: &mut App, host: &str, bytes: &[u8]) -> SchemeResponse {
-        let cache = Paths::current()
-            .shared_data()
+        let cache = Paths::from(())
+            .data
+            .clone()
             .join("cache")
             .join("favicons")
             .join(format!("host-{host}.bin"));
-        let _ = AtomicFile::write(&cache, bytes);
+        let _ = AtomicPublication::from((cache.as_ref(), bytes)).result;
         let sender = app.world().resource::<FaviconProxySender>().clone();
         let (tx, rx) = ChannelSender::bounded(1);
         let request =

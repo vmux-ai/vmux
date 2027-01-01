@@ -178,8 +178,8 @@ fn relative_store_paths_share_one_absolute_native_context() {
     }
     assert_eq!(fs::read(home.join(".zshrc")).unwrap(), b"shell");
     assert_eq!(
-        vmux_path::PathIdentity::resolve(home.join(".zshrc")),
-        vmux_path::PathIdentity::resolve(root.join(".zshrc"))
+        vmux_path::PathIdentity::from(home.join(".zshrc")),
+        vmux_path::PathIdentity::from(root.join(".zshrc"))
     );
     assert!(
         vmux_tool::ToolsManifest::try_from(&store.paths.config_dir.join("tools.ron"))
@@ -306,8 +306,8 @@ fn failed_manifest_publication_restores_links_without_another_configuration_writ
     assert!(manifest_path.is_dir());
     for path in [".zshrc", ".config/editor"] {
         assert_eq!(
-            vmux_path::PathIdentity::resolve(fixture.store.paths.home.join(path)),
-            vmux_path::PathIdentity::resolve(root.join(path))
+            vmux_path::PathIdentity::from(fixture.store.paths.home.join(path)),
+            vmux_path::PathIdentity::from(root.join(path))
         );
     }
     assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
@@ -399,8 +399,8 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
     );
     for path in [".zshrc", ".config/editor"] {
         assert_eq!(
-            vmux_path::PathIdentity::resolve(fixture.store.paths.home.join(path)),
-            vmux_path::PathIdentity::resolve(root.join(path))
+            vmux_path::PathIdentity::from(fixture.store.paths.home.join(path)),
+            vmux_path::PathIdentity::from(root.join(path))
         );
     }
     assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
@@ -508,8 +508,8 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
         assert_eq!(fs::read(&sentinel).unwrap(), b"foreign content");
         for path in [".zshrc", ".config/editor"] {
             assert_eq!(
-                vmux_path::PathIdentity::resolve(fixture.store.paths.home.join(path)),
-                vmux_path::PathIdentity::resolve(root.join(path))
+                vmux_path::PathIdentity::from(fixture.store.paths.home.join(path)),
+                vmux_path::PathIdentity::from(root.join(path))
             );
         }
         for path in [
@@ -603,8 +603,8 @@ fn published_configuration_failure_does_not_block_link_restoration() {
     assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_err());
     for path in [".zshrc", ".config/editor"] {
         assert_eq!(
-            vmux_path::PathIdentity::resolve(fixture.store.paths.home.join(path)),
-            vmux_path::PathIdentity::resolve(root.join(path))
+            vmux_path::PathIdentity::from(fixture.store.paths.home.join(path)),
+            vmux_path::PathIdentity::from(root.join(path))
         );
     }
     fs::remove_dir(fixture.store.paths.config_dir.join("tools.ron")).unwrap();

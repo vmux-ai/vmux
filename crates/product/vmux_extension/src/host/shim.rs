@@ -1,7 +1,7 @@
 use std::path::{Component, Path};
 
 use serde_json::Value;
-use vmux_path::{BoundedFile, ScopedPath};
+use vmux_path::{BoundedRegular, FileCodecError, ScopedPath};
 
 use crate::protocol::{BRIDGE_CHANNEL, KEEPALIVE_CHANNEL};
 use crate::storage::RegularAtomicWrite;
@@ -56,10 +56,13 @@ impl TryFrom<WorkerLoader<'_>> for String {
     fn try_from(request: WorkerLoader<'_>) -> Result<Self, Self::Error> {
         let manifest_path = request.dir.join("manifest.json");
         let mut manifest: Value =
-            BoundedFile::read_decoded_str(&manifest_path, 4 * 1024 * 1024, |raw| {
-                serde_json::from_str(raw)
-            })
-            .map_err(|e| e.to_string())?;
+            String::try_from(BoundedRegular(manifest_path.as_ref(), 4 * 1024 * 1024))
+                .map_err(FileCodecError::Io)
+                .and_then(|text| {
+                    let raw: &str = &text;
+                    ({ serde_json::from_str(raw) }).map_err(FileCodecError::Decode)
+                })
+                .map_err(|e| e.to_string())?;
         let background = manifest
             .get_mut("background")
             .and_then(Value::as_object_mut)
@@ -116,9 +119,9 @@ impl TryFrom<PageLoader<'_>> for () {
         {
             return Err("manifest popup path is invalid".into());
         }
-        let scoped = ScopedPath::resolve(request.dir, Path::new(request.popup))
+        let scoped = ScopedPath::try_from((request.dir, Path::new(request.popup)))
             .map_err(|e| e.to_string())?;
-        let html = BoundedFile::read_regular_to_string(scoped.as_path(), 4 * 1024 * 1024)
+        let html = String::try_from(BoundedRegular(scoped.as_path(), 4 * 1024 * 1024))
             .map_err(|e| e.to_string())?;
         if html.contains(ExtensionShim::PAGE_LOADER) {
             return Ok(());

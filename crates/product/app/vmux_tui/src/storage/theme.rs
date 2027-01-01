@@ -6,7 +6,7 @@ use std::str;
 
 use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
-use vmux_path::AtomicFile;
+use vmux_path::TempSequence;
 use vmux_ui::tui::theme::{BarPosition, ThemePreset};
 
 use crate::platform::{ProcessTuiEnv, RegularReadFlags, TuiEnvConfig};
@@ -269,7 +269,7 @@ impl TryFrom<ThemeStorageFile<'_>> for () {
         }
         let mut attempt = 0u32;
         let (temp, mut file) = loop {
-            let seq = AtomicFile::next_temp_sequence();
+            let seq = TempSequence::from(()).0;
             let temp = write
                 .path
                 .with_extension(format!("{}.{seq}.ron.tmp", process::id()));

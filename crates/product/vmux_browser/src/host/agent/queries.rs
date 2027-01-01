@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -346,7 +346,7 @@ fn answer_working_directory(
                 projects
                     .single()
                     .map_err(ProjectsRootError::from)
-                    .and_then(|item| item.path())
+                    .and_then(<&Path>::try_from)
                     .map(|path| path.to_string_lossy().into_owned())
                     .map_err(|error| error.to_string())
             }

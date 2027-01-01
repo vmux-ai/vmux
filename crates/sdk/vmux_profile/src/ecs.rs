@@ -94,18 +94,24 @@ pub struct ProjectsRootFilter {
     _present: Or<(With<ProjectsRoot>, With<ProjectsRootFailure>)>,
 }
 
-impl<'w> ProjectsRootQueryItem<'w, '_> {
-    pub fn path(&self) -> Result<&'w Path, ProjectsRootError> {
-        if let Some(root) = self.root {
+impl<'w> TryFrom<&ProjectsRootQueryItem<'w, '_>> for &'w Path {
+    type Error = ProjectsRootError;
+
+    fn try_from(item: &ProjectsRootQueryItem<'w, '_>) -> Result<Self, Self::Error> {
+        if let Some(root) = item.root {
             return Ok(root.0.as_ref());
         }
-        if let Some(failure) = self.failure {
+        if let Some(failure) = item.failure {
             return Err(ProjectsRootError::Unavailable(failure.0.clone()));
         }
         Err(ProjectsRootError::Uninitialized)
     }
+}
 
-    pub fn contains(&self, path: &Path) -> bool {
-        self.path().is_ok_and(|root| path.starts_with(root))
+impl<'w> TryFrom<ProjectsRootQueryItem<'w, '_>> for &'w Path {
+    type Error = ProjectsRootError;
+
+    fn try_from(item: ProjectsRootQueryItem<'w, '_>) -> Result<Self, Self::Error> {
+        Self::try_from(&item)
     }
 }

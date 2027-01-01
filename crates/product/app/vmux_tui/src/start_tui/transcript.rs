@@ -74,7 +74,8 @@ impl From<WorkspacePathLabel<'_>> for String {
                 .unwrap_or(raw)
                 .to_string();
         }
-        if let Some(home) = vmux_path::UserHome::current()
+        if let Some(home) = vmux_path::UserHome::try_from(())
+            .ok()
             .and_then(|home| home.as_path().to_str().map(str::to_owned))
             && let Some(rest) = raw.strip_prefix(&home)
         {

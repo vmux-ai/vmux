@@ -85,7 +85,7 @@ impl From<(&'static EnvironmentCache, &str, &CancelToken)> for LoginShellEnviron
         if let Some(values) = cache.values.get() {
             return Self { entries: values };
         }
-        let paths = vmux_profile::Paths::current();
+        let paths = vmux_profile::Paths::from(());
         let values = if cache.allow_isolation && vmux_profile::AgentHomeIsolated::from(&paths).0 {
             let env = ProcessEnvConfig::from(CurrentProcessEnv);
             let tool_home = vmux_profile::ToolHome::from(&paths).0;
@@ -328,7 +328,7 @@ impl From<(&mut Vec<(String, String)>, &str)> for LoginShellEnvironment {
 
 impl From<&mut Command> for LoginShellEnvironment {
     fn from(command: &mut Command) -> Self {
-        if vmux_profile::AgentHomeIsolated::from(&vmux_profile::Paths::current()).0 {
+        if vmux_profile::AgentHomeIsolated::from(&vmux_profile::Paths::from(())).0 {
             let resolved = Self::default();
             command.env_clear().envs(resolved.entries.iter().cloned());
             return resolved;
@@ -342,7 +342,7 @@ pub struct IsolatedConfiguration;
 
 impl From<&mut Command> for IsolatedConfiguration {
     fn from(command: &mut Command) -> Self {
-        if vmux_profile::AgentHomeIsolated::from(&vmux_profile::Paths::current()).0 {
+        if vmux_profile::AgentHomeIsolated::from(&vmux_profile::Paths::from(())).0 {
             let _ = usize::from(IsolatedCommand(
                 command,
                 LoginShellEnvironment::default().entries,

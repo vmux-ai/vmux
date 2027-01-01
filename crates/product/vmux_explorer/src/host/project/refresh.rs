@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::Changed as ComponentChanged;
@@ -88,14 +90,14 @@ fn saved(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };
     let registrations = ProjectRegistrations(&registrations);
     let archived = ProjectSnapshotFn::from(registrations)(root).archived;
     for event in events.read() {
-        if vmux_path::PathIdentity::resolve(root) != vmux_path::PathIdentity::resolve(&event.root) {
+        if vmux_path::PathIdentity::from(root) != vmux_path::PathIdentity::from(&event.root) {
             continue;
         }
         for (entity, mut page, _, id, page_choices, has_pending) in &mut pages {
@@ -112,7 +114,7 @@ fn saved(
                 webview: entity,
                 cwd: Some(event.directory.clone()),
             });
-            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            let resolved_root = vmux_path::PathIdentity::from(root);
             let registered =
                 RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str())).0;
             let path = match &registered {
@@ -161,7 +163,7 @@ fn reload(
     let Ok(root) = projects
         .single()
         .map_err(ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
     else {
         return;
     };

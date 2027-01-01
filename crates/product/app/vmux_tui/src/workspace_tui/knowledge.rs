@@ -62,7 +62,7 @@ fn on_init(
         .root
         .as_deref()
         .map(PathBuf::from)
-        .unwrap_or_else(|| vmux_profile::Paths::current().config().join("knowledge"));
+        .unwrap_or_else(|| vmux_profile::Paths::from(()).config.join("knowledge"));
     let mut data = KnowledgeTuiUiState {
         root: root.to_string_lossy().into_owned(),
         ..Default::default()
@@ -195,7 +195,7 @@ impl From<&mut KnowledgeTuiUiState> for KnowledgeSelectionRead {
             return Self;
         };
         let path = PathBuf::from(&state.root).join(&rel);
-        match vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024) {
+        match String::try_from(vmux_path::BoundedRegular(path.as_ref(), 2 * 1024 * 1024)) {
             Ok(body) => {
                 state.content = body;
                 state.scroll_top = 0;

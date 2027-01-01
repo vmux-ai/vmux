@@ -11,7 +11,7 @@ use vmux_job::{Lane, WorkerRuntime};
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_os::installer::activation::PackageActivationPlugin;
 use vmux_os::installer::http::HttpBytes;
-use vmux_profile::{ActiveProfile, Profile};
+use vmux_profile::{ActiveProfile, Paths, Profile};
 use vmux_test::Driver;
 use vmux_tool::io::ObservationIoPlugin;
 use vmux_transport::ServiceRequest;
@@ -44,13 +44,13 @@ impl InstallFixture {
         ))
         .add_message::<ServiceRequest>()
         .add_message::<SwapStackSession>();
-        let paths = Paths::current();
-        let agents = paths.agents();
+        let paths = Paths::from(());
+        let agents = paths.data.join("agents");
         let profile = app
             .world_mut()
             .spawn((
                 Name::new("Test"),
-                ActiveProfile(Profile::named("test")),
+                ActiveProfile(Profile::from("test")),
                 ProfileDirectories(paths),
             ))
             .id();
@@ -402,8 +402,8 @@ fn retired_install_keeps_native_ownership_until_completion() {
 #[test]
 fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
     let dir = vmux_test::TempDir::new("vmux-acp-registry-cache").unwrap();
-    let paths = Paths::at(Profile::named("test"), dir.path().to_path_buf());
-    let cache = paths.agents().join("registry.json");
+    let paths = Paths::from((Profile::from("test"), dir.path().to_path_buf()));
+    let cache = paths.data.join("agents").join("registry.json");
 
     let build_app = |outcome: GetOutcome| -> (App, Entity) {
         let mut app = App::new();
@@ -412,7 +412,7 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
             .world_mut()
             .spawn((
                 Name::new("Test"),
-                ActiveProfile(Profile::named("test")),
+                ActiveProfile(Profile::from("test")),
                 ProfileDirectories(paths.clone()),
             ))
             .id();

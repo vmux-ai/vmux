@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use vmux_path::{AtomicFile, BoundedFile, FileLock};
+use vmux_path::{AtomicPublication, BoundedRegular, SharedFileLock};
 
 use crate::process::Lease;
 
@@ -54,7 +54,7 @@ impl TryFrom<(&ProcessFs, &Path, &str)> for ProcessFs {
             .unwrap_or("Default");
         let path = directory.join(format!("Vmux VM ({name}){role}"));
         let canonical = helper.canonicalize()?;
-        let source = BoundedFile::read_regular(&canonical, 256 * 1024 * 1024)?;
+        let source = Vec::<u8>::try_from(BoundedRegular(canonical.as_ref(), 256 * 1024 * 1024))?;
         if let Ok(file) = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -75,7 +75,7 @@ impl TryFrom<(&ProcessFs, &Path, &str)> for ProcessFs {
             }
         }
         let mode = fs::metadata(helper)?.permissions().mode();
-        AtomicFile::write_with_mode(&path, &source, mode)?;
+        AtomicPublication::from((path.as_ref(), source.as_ref(), mode)).result?;
         Ok(Self(path))
     }
 }
@@ -186,7 +186,7 @@ impl From<&Path> for EngineLockHeld {
             .is_some_and(|file| {
                 file.metadata().is_ok_and(|meta| meta.file_type().is_file())
                     && matches!(
-                        FileLock::try_lock_shared(&file),
+                        SharedFileLock::try_from(&file).map(|_| ()),
                         Err(TryLockError::WouldBlock)
                     )
             });

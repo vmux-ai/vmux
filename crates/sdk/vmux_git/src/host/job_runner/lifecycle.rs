@@ -3,7 +3,7 @@ use std::path::Path;
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 use super::super::job::{GitReadJob, RepositoryJob};
 use super::super::read::RepositoryRequestIdentity;
@@ -150,8 +150,8 @@ fn cancel_orphaned(
         if !load_revisions
             .get(job.webview)
             .is_ok_and(|revision| revision.0 == repository.revision)
-            || PathIdentity::lexical(Path::new(&state.snapshot.workspace))
-                != PathIdentity::lexical(&repository.path)
+            || PathIdentity::from(LexicalPath(Path::new(&state.snapshot.workspace)))
+                != PathIdentity::from(LexicalPath(repository.path.as_ref()))
         {
             if running {
                 commands.entity(entity).remove::<GitJob>();

@@ -3,7 +3,7 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 
 use super::cache::{SeedKey, TargetRelocator};
 use super::cef::{CefHelper, CefInstaller, CefManifest};
@@ -133,11 +133,13 @@ impl TryFrom<&GitHooks> for () {
         let directory = PathBuf::from(path.trim()).join("hooks");
         CreateDirAll::try_from(directory.clone())?;
         let hook = directory.join("pre-push");
-        AtomicFile::write_with_mode(
-            &hook,
-            b"#!/bin/sh\nexec \"$(git rev-parse --show-toplevel)/scripts/hooks/pre-push\" \"$@\"\n",
+        AtomicPublication::from((
+            hook.as_ref(),
+            b"#!/bin/sh\nexec \"$(git rev-parse --show-toplevel)/scripts/hooks/pre-push\" \"$@\"\n"
+                .as_slice(),
             0o755,
-        )?;
+        ))
+        .result?;
         Ok(())
     }
 }

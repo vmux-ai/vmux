@@ -172,8 +172,9 @@ fn start(
     for (entity, location) in &scopes {
         let path = match location {
             Some(location) => location.0.clone(),
-            None => vmux_profile::Paths::current()
-                .application_data()
+            None => vmux_profile::Paths::from(())
+                .data
+                .clone()
                 .join("flags/installation-id"),
         };
         commands.entity(entity).insert(Location(path.clone()));

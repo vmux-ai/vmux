@@ -39,8 +39,9 @@ fn request(
         let value = |id: &str| CliArgValue::from((invocation, id)).0;
         let directory = value("data").map_or_else(
             || {
-                vmux_profile::Paths::current()
-                    .shared_data()
+                vmux_profile::Paths::from(())
+                    .data
+                    .clone()
                     .join("containers")
             },
             PathBuf::from,

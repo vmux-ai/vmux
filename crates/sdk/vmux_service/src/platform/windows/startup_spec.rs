@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use vmux_path::WindowsPath;
+use vmux_path::{WindowsAbsolute, WindowsPath};
 use vmux_profile::{GIT_HASH, Product};
 
 pub(super) const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -130,7 +130,7 @@ impl TryFrom<&WindowsStartupSpec> for WindowsRunKeyEntry {
         if binary_str.chars().any(char::is_control) {
             return Err(StartupSpecError::ControlCharacter);
         }
-        if !WindowsPath::new(&binary_str).is_windows_absolute() {
+        if !WindowsAbsolute::from(WindowsPath(&binary_str)).0 {
             return Err(StartupSpecError::RelativeBinaryPath);
         }
         let quote = |value: &str| -> Result<String, StartupSpecError> {

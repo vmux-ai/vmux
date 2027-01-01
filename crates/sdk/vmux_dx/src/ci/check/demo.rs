@@ -1,6 +1,6 @@
 use ron::error::SpannedError;
 use ron::extensions::Extensions;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 
 use super::{CheckDemo, GateStatus};
 
@@ -29,7 +29,7 @@ impl From<&CheckDemo> for DemoValidation {
                 details.push(format!("{label}: missing file {}", path.display()));
                 continue;
             }
-            match BoundedFile::read_following_symlinks_to_string(&path, MAX_RON_BYTES) {
+            match String::try_from(BoundedSymlink(path.as_ref(), MAX_RON_BYTES)) {
                 Ok(source) => {
                     let parsed: Result<ron::Value, SpannedError> = ron::Options::default()
                         .with_default_extension(Extensions::IMPLICIT_SOME)

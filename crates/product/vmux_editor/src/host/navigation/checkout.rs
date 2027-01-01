@@ -87,8 +87,8 @@ fn preview(
 ) {
     let entity = input.event().page;
     let request = &input.event().payload;
-    let path = PathIdentity::resolve(Path::new(&request.path));
-    let checkout = PathIdentity::resolve(Path::new(&request.checkout));
+    let path = PathIdentity::from(Path::new(&request.path));
+    let checkout = PathIdentity::from(Path::new(&request.checkout));
     if !path.as_path().starts_with(checkout.as_path()) {
         return;
     }

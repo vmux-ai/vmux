@@ -24,7 +24,7 @@ pub struct UserVault;
 
 impl From<UserVault> for Vault {
     fn from(_: UserVault) -> Self {
-        Self::from(vmux_profile::Paths::current().config().join("knowledge"))
+        Self::from(vmux_profile::Paths::from(()).config.join("knowledge"))
     }
 }
 
@@ -51,10 +51,10 @@ impl TryFrom<VaultIo<'_>> for EnsuredVault {
     type Error = io::Error;
 
     fn try_from(io: VaultIo<'_>) -> io::Result<Self> {
-        vmux_path::SecurePath::ensure_private_dir(io.0)?;
+        vmux_path::PrivateDirEnsured::try_from(io.0).map(|_| ())?;
         for directory in KNOWLEDGE_SECTIONS {
             let path = io.0.join(directory);
-            vmux_path::SecurePath::ensure_private_dir(&path)?;
+            vmux_path::PrivateDirEnsured::try_from(path.as_ref()).map(|_| ())?;
         }
         for directory in LEGACY_KNOWLEDGE_SECTIONS {
             let _ = fs::remove_dir(io.0.join(directory));
@@ -117,8 +117,13 @@ impl TryFrom<(&Path, Option<&str>, &str, &str)> for WrittenVaultNote {
             serde_json::to_string(title).map_err(|error| error.to_string())?,
             content
         );
-        vmux_path::AtomicFile::write_private(&destination, source.as_bytes())
-            .map_err(|error| error.to_string())?;
+        vmux_path::AtomicPublication::from((
+            destination.as_ref(),
+            source.as_bytes(),
+            vmux_path::SecurePath::PRIVATE_FILE_MODE,
+        ))
+        .result
+        .map_err(|error| error.to_string())?;
         Ok(Self(destination))
     }
 }
@@ -138,21 +143,28 @@ impl TryFrom<(&Path, &str, Option<&str>, &str, bool)> for PatchedVaultNote {
         let note = NotePath::try_from((Some(path), "note"))?;
         let destination =
             ExistingNoteFile::try_from((NoteDestination { root, note: &note }, path))?.0;
-        let existing =
-            vmux_path::BoundedFile::read_regular_to_string(&destination, MAX_NOTE_BYTES as u64)
-                .map_err(|error| {
-                    if error.kind() == io::ErrorKind::InvalidData {
-                        "knowledge content exceeds 2 MiB".to_string()
-                    } else {
-                        error.to_string()
-                    }
-                })?;
+        let existing = String::try_from(vmux_path::BoundedRegular(
+            destination.as_ref(),
+            MAX_NOTE_BYTES as u64,
+        ))
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::InvalidData {
+                "knowledge content exceeds 2 MiB".to_string()
+            } else {
+                error.to_string()
+            }
+        })?;
         let updated = PatchApplyFn::from(NotePatcher(&existing))(section, content, replace_section);
         if updated.len() > MAX_NOTE_BYTES {
             return Err("knowledge content exceeds 2 MiB".to_string());
         }
-        vmux_path::AtomicFile::write_private(&destination, updated.as_bytes())
-            .map_err(|error| error.to_string())?;
+        vmux_path::AtomicPublication::from((
+            destination.as_ref(),
+            updated.as_bytes(),
+            vmux_path::SecurePath::PRIVATE_FILE_MODE,
+        ))
+        .result
+        .map_err(|error| error.to_string())?;
         Ok(Self(destination))
     }
 }
@@ -275,7 +287,8 @@ impl TryFrom<(&NoteDestination<'_>, bool, &str)> for NoteParentDir {
             Err(error) => return Err(error.to_string()),
         }
         if create {
-            vmux_path::SecurePath::ensure_private_dir(target.root)
+            vmux_path::PrivateDirEnsured::try_from(target.root)
+                .map(|_| ())
                 .map_err(|error| error.to_string())?;
         }
         let canonical_root = target
@@ -295,8 +308,12 @@ impl TryFrom<(&NoteDestination<'_>, bool, &str)> for NoteParentDir {
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound && create => {
                     fs::create_dir(&parent).map_err(|error| error.to_string())?;
-                    vmux_path::SecurePath::restrict_dir(&parent)
-                        .map_err(|error| error.to_string())?;
+                    vmux_path::FileModeSet::try_from((
+                        parent.as_path(),
+                        vmux_path::SecurePath::PRIVATE_DIR_MODE,
+                    ))
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())?;
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     return Err(format!(
@@ -459,7 +476,8 @@ impl From<&SkillsDir> for String {
             if remaining == 0 {
                 break;
             }
-            let Ok(body) = vmux_path::BoundedFile::read_regular_to_string(&path, remaining as u64)
+            let Ok(body) =
+                String::try_from(vmux_path::BoundedRegular(path.as_ref(), remaining as u64))
             else {
                 continue;
             };
@@ -713,7 +731,7 @@ mod tests {
         let fifo = temp.path().join("fifo.md");
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert!(vmux_path::BoundedFile::read_regular_to_string(&fifo, 1024).is_err());
+        assert!(String::try_from(vmux_path::BoundedRegular(fifo.as_ref(), 1024)).is_err());
         let snapshot = super::super::snapshot::RawSnapshot::try_from(temp.path()).unwrap();
         assert!(snapshot.files.iter().all(|file| file.path != fifo));
     }

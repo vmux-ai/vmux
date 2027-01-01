@@ -15,7 +15,7 @@ use vmux_contract::session::{ConversationEvent, MessageContent, Session, Session
 use vmux_contract::store::{WorkspaceRestoreValidator, WorkspaceStoredPlugin};
 use vmux_ecs::time;
 use vmux_ecs::{CreatedAt, PrimitivesPlugin};
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 
 use super::super::hydration::{StoreFiles, WorkspaceLoaded};
 use super::super::recovery::WorkspaceLoad;
@@ -84,7 +84,9 @@ impl WorkspaceRestoreFixture {
         let body = snapshot
             .serialize(&self.app.world().resource::<AppTypeRegistry>().read())
             .unwrap();
-        AtomicFile::write(&self.path, body.as_bytes()).unwrap();
+        AtomicPublication::from((self.path.as_ref(), body.as_bytes()))
+            .result
+            .unwrap();
         <()>::try_from(StoreFiles(&self.path)).unwrap();
         self.app.world_mut().commands().queue(WorkspaceLoad {
             source: None,
@@ -325,7 +327,8 @@ fn newer_store_schema_is_preserved_and_startup_refused() {
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("newer-store-is-preserved-on-startup");
-    let store = Paths::current().store().join("store.ron");
+    let store = PathBuf::from(vmux_profile::StoreDirectory(&vmux_profile::Paths::from(())))
+        .join("store.ron");
     let version = PathBuf::from(StoreFiles(&store));
     let newer = (STORE_SCHEMA_VERSION + 1).to_string();
     for body in [b"(resources: {}, entities: {})".as_slice(), &[0xff]] {
@@ -349,7 +352,8 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("incompatible-store-is-backed-up-on-startup");
-    let store = Paths::current().store().join("store.ron");
+    let store = PathBuf::from(vmux_profile::StoreDirectory(&vmux_profile::Paths::from(())))
+        .join("store.ron");
     let version = PathBuf::from(StoreFiles(&store));
     let original = store_body_with_key("vmux_desktop::ghost::DoesNotExist");
     fs::write(&store, &original).unwrap();
@@ -392,7 +396,8 @@ fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("older-workspace-schema-backups");
-    let store = Paths::current().store().join("store.ron");
+    let store = PathBuf::from(vmux_profile::StoreDirectory(&vmux_profile::Paths::from(())))
+        .join("store.ron");
     let store_version = PathBuf::from(StoreFiles(&store));
     for (sequence, version) in [None, Some("3"), Some("invalid")].into_iter().enumerate() {
         if let Some(version) = version {
@@ -434,7 +439,8 @@ fn failed_schema_backup_refuses_startup_without_removing_the_original_store() {
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("failed-workspace-schema-backup");
-    let store = Paths::current().store().join("store.ron");
+    let store = PathBuf::from(vmux_profile::StoreDirectory(&vmux_profile::Paths::from(())))
+        .join("store.ron");
     let version = PathBuf::from(StoreFiles(&store));
     let original = "(resources: {}, entities: {})";
     fs::write(&store, original).unwrap();
@@ -458,7 +464,8 @@ fn truncated_and_invalid_registered_components_recover_from_current_schema_store
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("invalid-current-workspace-store");
-    let store = Paths::current().store().join("store.ron");
+    let store = PathBuf::from(vmux_profile::StoreDirectory(&vmux_profile::Paths::from(())))
+        .join("store.ron");
     let version = PathBuf::from(StoreFiles(&store));
     let invalid_component = store_body_with_key("bevy_ecs::name::Name");
     for body in ["(resources: {}, entities: {", invalid_component.as_str()] {

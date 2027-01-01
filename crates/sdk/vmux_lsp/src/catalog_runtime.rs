@@ -162,8 +162,8 @@ fn retire(
     let profile = profiles.single().ok();
     let cache = PackageLayout::from(&PackageStore::from(
         profile
-            .map(|(_, paths)| paths.0.lsp())
-            .unwrap_or_else(|| Paths::current().lsp()),
+            .map(|(_, paths)| paths.0.data.join("lsp"))
+            .unwrap_or_else(|| Paths::from(()).data.join("lsp")),
     ))
     .catalog_path;
     for (entity, mut catalog, source, mut state, decoding) in &mut catalogs {
@@ -214,8 +214,8 @@ fn start(
     let profile = profiles.single().ok();
     let cache = PackageLayout::from(&PackageStore::from(
         profile
-            .map(|(_, paths)| paths.0.lsp())
-            .unwrap_or_else(|| Paths::current().lsp()),
+            .map(|(_, paths)| paths.0.data.join("lsp"))
+            .unwrap_or_else(|| Paths::from(()).data.join("lsp")),
     ))
     .catalog_path;
     for (entity, mut catalog) in &mut catalogs {
@@ -551,8 +551,8 @@ mod tests {
     impl Fixture {
         fn new() -> Self {
             let directory = vmux_test::TempDir::new("vmux-ed-host-lsp-catalog-runtime").unwrap();
-            let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
-            let cache = paths.lsp().join("registries/registry.json");
+            let paths = Paths::from((Profile::from("test"), directory.path().join("data")));
+            let cache = paths.data.join("lsp").join("registries/registry.json");
             let bytes = br#"[{"name":"server","description":"Cached server","source":{"id":"pkg:npm/server@1.2.3"}}]"#.to_vec();
             fs::create_dir_all(cache.parent().unwrap()).unwrap();
             fs::write(&cache, &bytes).unwrap();
@@ -565,7 +565,7 @@ mod tests {
             ));
             app.world_mut().spawn((
                 Name::new("Test"),
-                ActiveProfile(Profile::named("test")),
+                ActiveProfile(Profile::from("test")),
                 ProfileDirectories(paths),
             ));
             Self {

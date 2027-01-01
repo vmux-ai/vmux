@@ -3,7 +3,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 #[cfg(not(any(unix, target_os = "windows")))]
 mod fallback;
@@ -55,7 +55,11 @@ pub(crate) struct ScopedSourcePath(pub(crate) PathBuf);
 #[cfg(not(target_os = "windows"))]
 impl From<&str> for ResolvedExecutable {
     fn from(program: &str) -> Self {
-        Self(vmux_path::Executable::find(program).map(vmux_path::Executable::into_path))
+        Self(
+            vmux_path::Executable::try_from(program)
+                .ok()
+                .map(PathBuf::from),
+        )
     }
 }
 
@@ -82,8 +86,9 @@ impl TryFrom<(&Path, &Path)> for ScopedSourcePath {
                     .map_err(|error| error.to_string())?;
                 match ancestor.canonicalize() {
                     Ok(resolved) => {
-                        resolved_source =
-                            Some(PathBuf::from(PathIdentity::lexical(resolved.join(suffix))));
+                        resolved_source = Some(PathBuf::from(PathIdentity::from(LexicalPath(
+                            (resolved.join(suffix)).as_ref(),
+                        ))));
                         break;
                     }
                     Err(error)

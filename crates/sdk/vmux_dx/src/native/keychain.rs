@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::{env, fs};
 
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicPublication, SecurePath};
 
 use crate::Result;
 use crate::environment::{CommandSpec, Environment, RequiredEnvVar};
@@ -77,7 +77,12 @@ impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
             certificate.as_encoded_bytes(),
         )))?
         .stdout;
-        AtomicFile::write_private(&certificate_path, &certificate)?;
+        AtomicPublication::from((
+            certificate_path.as_ref(),
+            certificate.as_ref(),
+            SecurePath::PRIVATE_FILE_MODE,
+        ))
+        .result?;
         let _cert_cleanup = TempCertificate(certificate_path.clone());
         let command = Command::from(CommandSpec(&environment, "uuidgen", root));
         let password = String::from_utf8(Output::try_from(Execution::from(command))?.stdout)?;

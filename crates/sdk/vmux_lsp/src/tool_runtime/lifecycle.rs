@@ -112,7 +112,8 @@ fn cancel<R: Clone + Send + Sync + 'static>(
                 .get(selection.provider)
                 .is_ok_and(|p| p.0.0 == "lsp")
             && current.as_ref().is_some_and(|p| {
-                p.entity == selection.profile && p.directories.0.lsp() == selection.packages
+                p.entity == selection.profile
+                    && p.directories.0.data.join("lsp") == selection.packages
             })
             && catalog_ok;
         if !accepted || !valid_request {
@@ -204,9 +205,9 @@ fn prepared(
                 .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
             && providers.get(sel.provider).is_ok_and(|p| p.0.0 == "lsp")
-            && current
-                .as_ref()
-                .is_some_and(|p| p.entity == sel.profile && p.directories.0.lsp() == sel.packages)
+            && current.as_ref().is_some_and(|p| {
+                p.entity == sel.profile && p.directories.0.data.join("lsp") == sel.packages
+            })
             && catalog_ok;
         if *op.state != OperationState::Running || !accepted {
             commands
@@ -285,9 +286,9 @@ fn removed(
                 .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
             && providers.get(sel.provider).is_ok_and(|p| p.0.0 == "lsp")
-            && current
-                .as_ref()
-                .is_some_and(|p| p.entity == sel.profile && p.directories.0.lsp() == sel.packages)
+            && current.as_ref().is_some_and(|p| {
+                p.entity == sel.profile && p.directories.0.data.join("lsp") == sel.packages
+            })
             && catalog_ok;
         if *op.state != OperationState::Running || !accepted {
             commands
@@ -378,9 +379,9 @@ fn configured(
                 .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
             && providers.get(sel.provider).is_ok_and(|p| p.0.0 == "lsp")
-            && current
-                .as_ref()
-                .is_some_and(|p| p.entity == sel.profile && p.directories.0.lsp() == sel.packages)
+            && current.as_ref().is_some_and(|p| {
+                p.entity == sel.profile && p.directories.0.data.join("lsp") == sel.packages
+            })
             && catalog_ok;
         if *op.state != OperationState::Running || !accepted {
             commands.entity(op.entity).insert(OperationState::Canceled);

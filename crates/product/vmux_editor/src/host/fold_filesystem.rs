@@ -92,9 +92,9 @@ fn queue_loads(
         {
             continue;
         }
-        let path = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.path));
+        let path = PathBuf::from(vmux_path::PathIdentity::from(&ticket.path));
         if roots.iter().any(|(owner, root, _)| {
-            owner != ticket.owner && vmux_path::PathIdentity::resolve(&root.0).as_path() == path
+            owner != ticket.owner && vmux_path::PathIdentity::from(&root.0).as_path() == path
         }) {
             completed.write(LoadCompleted {
                 ticket: ticket.clone(),
@@ -127,7 +127,7 @@ fn queue_saves(
         {
             continue;
         }
-        let path = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.path));
+        let path = PathBuf::from(vmux_path::PathIdentity::from(&ticket.path));
         commands.spawn((
             OperationBundle::named("editor.fold.save"),
             Name::new("Save fold preferences"),

@@ -4,7 +4,7 @@ use std::io::ErrorKind;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliOutcome;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 use vmux_tool::io::MAX_CONFIG_READ_BYTES;
 
 use super::{
@@ -217,14 +217,12 @@ fn complete_sync(
             crate::SyncAgent::Gemini => sync.home.join(".gemini").join("settings.json"),
             crate::SyncAgent::Vibe => sync.home.join(".vibe").join("config.toml"),
         };
-        let existing = match BoundedFile::read_following_symlinks_to_string(
-            &target_path,
-            MAX_CONFIG_READ_BYTES,
-        ) {
-            Ok(content) => Ok(Some(content)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(format!("failed to read {}: {error}", target_path.display())),
-        };
+        let existing =
+            match String::try_from(BoundedSymlink(target_path.as_ref(), MAX_CONFIG_READ_BYTES)) {
+                Ok(content) => Ok(Some(content)),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(format!("failed to read {}: {error}", target_path.display())),
+            };
         let proxy_binary = env::current_exe()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|_| "vmux".to_string());
@@ -252,7 +250,8 @@ fn complete_sync(
                 if let Some(parent) = target_path.parent() {
                     <()>::try_from(CreateDirectory(parent)).map_err(|error| error.to_string())?;
                 }
-                vmux_path::AtomicFile::write(&target_path, rendered.as_bytes())
+                vmux_path::AtomicPublication::from((target_path.as_ref(), rendered.as_bytes()))
+                    .result
                     .map_err(|error| error.to_string())?;
                 println!("synced MCP servers to {}", target_path.display());
                 Ok(0)

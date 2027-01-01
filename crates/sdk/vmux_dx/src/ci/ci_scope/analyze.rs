@@ -274,8 +274,10 @@ impl TryFrom<(&Path, &str, &[PathBuf], &mut Selection)> for MacosLintCheck {
             }
             let current = root.join(file);
             if current.is_file() {
-                let bytes =
-                    vmux_path::BoundedFile::read_following_symlinks(&current, 64 * 1024 * 1024)?;
+                let bytes = Vec::<u8>::try_from(vmux_path::BoundedSymlink(
+                    current.as_ref(),
+                    64 * 1024 * 1024,
+                ))?;
                 if bool::from(rules::SourceBytes(&bytes)) {
                     selection.macos_lint = true;
                     return Ok(Self);

@@ -216,7 +216,7 @@ fn drain_file_changes(
     }
     let now = clock.as_deref().map(Instant::from);
     for (entity, file, missing) in &views {
-        let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
+        let path = PathBuf::from(vmux_path::PathIdentity::from(&file.path));
         let self_written = now.is_some_and(|now| {
             suppressions.iter().any(|entry| {
                 entry.path == path
@@ -236,7 +236,7 @@ fn drain_file_changes(
     let mut changed_dirs = reconciled_dirs;
     for path in &changed {
         if let Some(parent) = path.parent() {
-            changed_dirs.insert(PathBuf::from(vmux_path::PathIdentity::resolve(parent)));
+            changed_dirs.insert(PathBuf::from(vmux_path::PathIdentity::from(parent)));
         }
     }
     if !changed_dirs.is_empty() {

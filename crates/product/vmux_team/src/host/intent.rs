@@ -184,11 +184,11 @@ fn profile_switch_request(
     profile_labels: Query<&ProfileId, With<ProfileLabel>>,
     mut profile_switches: MessageWriter<ProfileSwitchRequested>,
 ) {
-    let profile_id = String::from(StoredProfile::named(&trigger.event().payload.profile_id));
+    let profile_id = String::from(StoredProfile::from(&trigger.event().payload.profile_id));
     let Ok(active) = active.single() else {
         return;
     };
-    if profile_id == active.0.id() {
+    if profile_id == active.0.id {
         return;
     }
     if profile_labels.iter().any(|id| id.0 == profile_id) {
@@ -305,7 +305,7 @@ fn rename_from_agent(
             ))));
             continue;
         };
-        let directory = active.0.id();
+        let directory = active.0.id.as_str();
         let resolved = root.and_then(|root| {
             profiles.iter().find_map(|(id, profile_id, owner)| {
                 if profile_id.0 != directory {

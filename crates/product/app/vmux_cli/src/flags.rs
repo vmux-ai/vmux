@@ -12,8 +12,8 @@ use vmux_flag::{
     Source, Spec, Value,
 };
 use vmux_manifest::manifest::{FeatureManifest, Location};
-use vmux_path::{AtomicFile, BoundedFile, DirectoryEntries};
-use vmux_profile::{Paths, Profile, Storage};
+use vmux_path::{AtomicEncoded, BoundedRegular, DirectoryEntries, SecurePath};
+use vmux_profile::{Paths, Profile, StateDirectory, Storage};
 
 use crate::platform::{CliEnvConfig, ProcessCliEnv};
 
@@ -166,8 +166,14 @@ impl
             &str,
         ),
     ) -> Result<Self, String> {
-        AtomicFile::write_encoded_private(path, local, |overrides| String::try_from(overrides))
-            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+        AtomicEncoded::try_from((
+            path,
+            local,
+            SecurePath::PRIVATE_FILE_MODE,
+            |overrides: &LocalOverrides| String::try_from(overrides),
+        ))
+        .map(|_| ())
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
         let rows = FlagCatalogSnapshot::from((declarations, local, env)).rows;
         let row = rows
             .into_iter()
@@ -244,11 +250,11 @@ impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDec
                     else {
                         continue;
                     };
-                    let source =
-                        BoundedFile::read_regular_to_string(&manifest_path, MAX_FLAG_FILE_BYTES)
-                            .map_err(|error| {
-                                format!("cannot read {}: {error}", manifest_path.display())
-                            })?;
+                    let source = String::try_from(BoundedRegular(
+                        manifest_path.as_ref(),
+                        MAX_FLAG_FILE_BYTES,
+                    ))
+                    .map_err(|error| format!("cannot read {}: {error}", manifest_path.display()))?;
                     let manifest = FeatureManifest::try_from(&source).map_err(|error| {
                         format!("invalid manifest {}: {error}", manifest_path.display())
                     })?;
@@ -270,10 +276,10 @@ impl TryFrom<(&CliEnvConfig, Option<&str>)> for LoadedFlagOverrides {
 
     fn try_from((env_config, profile): (&CliEnvConfig, Option<&str>)) -> Result<Self, String> {
         let paths = match profile {
-            Some(name) => Paths::for_profile(Profile::named(name)),
-            None => Paths::current(),
+            Some(name) => Paths::from(Profile::from(name)),
+            None => Paths::from(()),
         };
-        let path = paths.profile().join(Storage::FLAG_OVERRIDES);
+        let path = PathBuf::from(StateDirectory(&paths)).join(Storage::FLAG_OVERRIDES);
         let local = LocalOverrides::try_from(path.as_path()).map_err(|error| error.to_string())?;
         let env = match env_config.flag_overrides_raw.as_deref() {
             Some(raw) if !raw.trim().is_empty() => EnvOverrides::try_from(raw)
@@ -487,9 +493,13 @@ fn reset(
             }
             let cleared = local.0.len();
             local.0.clear();
-            AtomicFile::write_encoded_private(&path, &local, |overrides| {
-                String::try_from(overrides)
-            })
+            AtomicEncoded::try_from((
+                path.as_path(),
+                &local,
+                SecurePath::PRIVATE_FILE_MODE,
+                |overrides: &LocalOverrides| String::try_from(overrides),
+            ))
+            .map(|_| ())
             .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
             if json {
                 let output = FlagResetAllOutput {

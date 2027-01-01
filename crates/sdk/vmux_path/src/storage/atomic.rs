@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::platform::ParentDirSynced;
+use crate::storage::bounded::BoundedRegular;
 use crate::storage::codec::FileCodecError;
-use crate::storage::secure::SecurePath;
+use crate::storage::secure::FileModeSet;
 
 static STAGE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -16,74 +17,63 @@ pub struct AtomicPublication {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AtomicFile(PathBuf);
+pub struct AtomicFile(pub PathBuf);
 
-impl AtomicFile {
-    pub fn write(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
-        AtomicPublication::from((path.as_ref(), bytes, None)).result
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct AtomicEncoded;
 
-    pub fn write_with_mode(path: impl AsRef<Path>, bytes: &[u8], mode: u32) -> io::Result<()> {
-        AtomicPublication::from((path.as_ref(), bytes, Some(mode))).result
-    }
+impl<T, B, E, F> TryFrom<(&Path, &T, F)> for AtomicEncoded
+where
+    B: AsRef<[u8]>,
+    F: FnOnce(&T) -> Result<B, E>,
+{
+    type Error = FileCodecError<E>;
 
-    pub fn write_private(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
-        Self::write_with_mode(path, bytes, SecurePath::PRIVATE_FILE_MODE)
-    }
-
-    pub fn write_encoded<T, B, E>(
-        path: impl AsRef<Path>,
-        value: &T,
-        encode: impl FnOnce(&T) -> Result<B, E>,
-    ) -> Result<(), FileCodecError<E>>
-    where
-        B: AsRef<[u8]>,
-    {
+    fn try_from((path, value, encode): (&Path, &T, F)) -> Result<Self, Self::Error> {
         let encoded = encode(value).map_err(FileCodecError::Encode)?;
-        Self::write(path, encoded.as_ref())?;
-        Ok(())
+        AtomicPublication::from((path, encoded.as_ref())).result?;
+        Ok(Self)
     }
+}
 
-    pub fn write_encoded_private<T, B, E>(
-        path: impl AsRef<Path>,
-        value: &T,
-        encode: impl FnOnce(&T) -> Result<B, E>,
-    ) -> Result<(), FileCodecError<E>>
-    where
-        B: AsRef<[u8]>,
-    {
+impl<T, B, E, F> TryFrom<(&Path, &T, u32, F)> for AtomicEncoded
+where
+    B: AsRef<[u8]>,
+    F: FnOnce(&T) -> Result<B, E>,
+{
+    type Error = FileCodecError<E>;
+
+    fn try_from((path, value, mode, encode): (&Path, &T, u32, F)) -> Result<Self, Self::Error> {
         let encoded = encode(value).map_err(FileCodecError::Encode)?;
-        Self::write_private(path, encoded.as_ref())?;
-        Ok(())
+        AtomicPublication::from((path, encoded.as_ref(), mode)).result?;
+        Ok(Self)
     }
+}
 
-    pub fn write_encoded_with_mode<T, B, E>(
-        path: impl AsRef<Path>,
-        value: &T,
-        mode: u32,
-        encode: impl FnOnce(&T) -> Result<B, E>,
-    ) -> Result<(), FileCodecError<E>>
-    where
-        B: AsRef<[u8]>,
-    {
-        let encoded = encode(value).map_err(FileCodecError::Encode)?;
-        Self::write_with_mode(path, encoded.as_ref(), mode)?;
-        Ok(())
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct ParentDirEnsured;
 
-    pub fn ensure_parent(path: impl AsRef<Path>) -> io::Result<()> {
+impl TryFrom<&Path> for ParentDirEnsured {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let Some(parent) = path
-            .as_ref()
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
         else {
-            return Ok(());
+            return Ok(Self);
         };
-        fs::create_dir_all(parent)
+        fs::create_dir_all(parent)?;
+        Ok(Self)
     }
+}
 
-    pub fn next_temp_sequence() -> u64 {
-        STAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TempSequence(pub u64);
+
+impl From<()> for TempSequence {
+    fn from((): ()) -> Self {
+        Self(STAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed))
     }
 }
 
@@ -96,8 +86,8 @@ impl TryFrom<(&Path, u64, &str)> for AtomicFile {
             .unwrap_or_default()
             .as_nanos();
         let backup = path.with_extension(format!("{extension_prefix}-{stamp}"));
-        let raw = crate::BoundedFile::read_regular(path, max_bytes)?;
-        Self::write(&backup, &raw)?;
+        let raw = Vec::<u8>::try_from(BoundedRegular(path, max_bytes))?;
+        AtomicPublication::from((backup.as_path(), raw.as_slice())).result?;
         Ok(Self(backup))
     }
 }
@@ -105,6 +95,18 @@ impl TryFrom<(&Path, u64, &str)> for AtomicFile {
 impl AsRef<Path> for AtomicFile {
     fn as_ref(&self) -> &Path {
         &self.0
+    }
+}
+
+impl From<(&Path, &[u8])> for AtomicPublication {
+    fn from((target, bytes): (&Path, &[u8])) -> Self {
+        Self::from((target, bytes, None))
+    }
+}
+
+impl From<(&Path, &[u8], u32)> for AtomicPublication {
+    fn from((target, bytes, mode): (&Path, &[u8], u32)) -> Self {
+        Self::from((target, bytes, Some(mode)))
     }
 }
 
@@ -136,7 +138,7 @@ impl From<(&Path, &[u8], Option<u32>)> for AtomicPublication {
             }
         };
         let mode_result = if let Some(mode) = mode {
-            SecurePath::set_file_mode(temporary.as_file(), mode)
+            FileModeSet::try_from((temporary.as_file(), mode)).map(|_| ())
         } else if let Some(permissions) = existing_permissions {
             temporary.as_file().set_permissions(permissions)
         } else {
@@ -167,6 +169,8 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::thread;
 
+    use crate::storage::secure::SecurePath;
+
     use super::*;
 
     #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -175,9 +179,9 @@ mod tests {
 
     #[test]
     fn next_temp_sequence_is_strictly_monotonic_and_unique_across_threads() {
-        let first = AtomicFile::next_temp_sequence();
-        let second = AtomicFile::next_temp_sequence();
-        let third = AtomicFile::next_temp_sequence();
+        let first = TempSequence::from(()).0;
+        let second = TempSequence::from(()).0;
+        let third = TempSequence::from(()).0;
         assert!(second > first);
         assert!(third > second);
 
@@ -189,7 +193,7 @@ mod tests {
                     scope.spawn(|| {
                         let mut values = Vec::with_capacity(per_thread);
                         for _ in 0..per_thread {
-                            values.push(AtomicFile::next_temp_sequence());
+                            values.push(TempSequence::from(()).0);
                         }
                         values
                     })
@@ -211,8 +215,12 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("nested/state.ron");
 
-        AtomicFile::write(&path, b"first").unwrap();
-        AtomicFile::write(&path, b"second").unwrap();
+        AtomicPublication::from((path.as_path(), b"first".as_slice()))
+            .result
+            .unwrap();
+        AtomicPublication::from((path.as_path(), b"second".as_slice()))
+            .result
+            .unwrap();
 
         assert_eq!(fs::read(path).unwrap(), b"second");
     }
@@ -225,7 +233,9 @@ mod tests {
         fs::write(&path, b"first").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
 
-        AtomicFile::write(&path, b"second").unwrap();
+        AtomicPublication::from((path.as_path(), b"second".as_slice()))
+            .result
+            .unwrap();
 
         let mode = fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o755);
@@ -238,8 +248,16 @@ mod tests {
         let secret = directory.path().join("nested/secret.pem");
         let tool = directory.path().join("nested/tool");
 
-        AtomicFile::write_private(&secret, b"top-secret").unwrap();
-        AtomicFile::write_with_mode(&tool, b"#!/bin/sh\n", 0o755).unwrap();
+        AtomicPublication::from((
+            secret.as_path(),
+            b"top-secret".as_slice(),
+            SecurePath::PRIVATE_FILE_MODE,
+        ))
+        .result
+        .unwrap();
+        AtomicPublication::from((tool.as_path(), b"#!/bin/sh\n".as_slice(), 0o755))
+            .result
+            .unwrap();
 
         assert_eq!(fs::read(&secret).unwrap(), b"top-secret");
         assert_eq!(
@@ -259,20 +277,27 @@ mod tests {
         let json_path = directory.path().join("state.json");
         let ron_path = directory.path().join("secret.ron");
 
-        AtomicFile::write_encoded(&json_path, &("ok", 7u32), |(label, count)| {
-            Ok::<Vec<u8>, FakeEncodeError>(
-                format!("{{\"label\":\"{label}\",\"count\":{count}}}").into_bytes(),
-            )
-        })
+        AtomicEncoded::try_from((
+            json_path.as_path(),
+            &("ok", 7u32),
+            |(label, count): &(&str, u32)| {
+                Ok::<Vec<u8>, FakeEncodeError>(
+                    format!("{{\"label\":\"{label}\",\"count\":{count}}}").into_bytes(),
+                )
+            },
+        ))
         .unwrap();
         assert_eq!(
             fs::read_to_string(&json_path).unwrap(),
             "{\"label\":\"ok\",\"count\":7}"
         );
 
-        AtomicFile::write_encoded_private(&ron_path, &"token-123", |value| {
-            Ok::<String, FakeEncodeError>(format!("(token: \"{value}\")"))
-        })
+        AtomicEncoded::try_from((
+            ron_path.as_path(),
+            &"token-123",
+            SecurePath::PRIVATE_FILE_MODE,
+            |value: &&str| Ok::<String, FakeEncodeError>(format!("(token: \"{value}\")")),
+        ))
         .unwrap();
         assert_eq!(
             fs::read_to_string(&ron_path).unwrap(),
@@ -284,9 +309,9 @@ mod tests {
             0o600
         );
 
-        let error = AtomicFile::write_encoded(&json_path, &"bad", |_| {
+        let error = AtomicEncoded::try_from((json_path.as_path(), &"bad", |_: &&str| {
             Err::<Vec<u8>, FakeEncodeError>(FakeEncodeError("invalid payload"))
-        })
+        }))
         .unwrap_err();
         assert!(matches!(
             error,

@@ -34,7 +34,7 @@ impl TryFrom<(&Path, &lsp_types::WorkspaceEdit)> for WorkspaceEditPlan {
                     else {
                         return Err(PlanRefusal::UnsupportedUri);
                     };
-                    let path = vmux_path::ScopedPath::resolve(root, path)
+                    let path = vmux_path::ScopedPath::try_from((root, path.as_ref()))
                         .map_err(|_| PlanRefusal::OutsideWorkspace)?;
                     documents.push(PlannedDocument {
                         path,
@@ -66,7 +66,7 @@ impl TryFrom<(&Path, &lsp_types::TextDocumentEdit)> for PlannedDocument {
         else {
             return Err(PlanRefusal::UnsupportedUri);
         };
-        let path = vmux_path::ScopedPath::resolve(root, path)
+        let path = vmux_path::ScopedPath::try_from((root, path.as_ref()))
             .map_err(|_| PlanRefusal::OutsideWorkspace)?;
         let mut edits = Vec::with_capacity(doc.edits.len());
         for one in &doc.edits {

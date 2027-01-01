@@ -344,9 +344,9 @@ impl From<(RouteCodec, &str)> for RoutePath {
             path
         };
         #[cfg(not(target_arch = "wasm32"))]
-        let home = UserHome::current();
+        let home = UserHome::try_from(()).ok();
         #[cfg(not(target_arch = "wasm32"))]
-        let home = home.as_ref().map(UserHome::as_path);
+        let home = home.as_ref().map(|home| home.as_path());
         #[cfg(target_arch = "wasm32")]
         let home: Option<&Path> = None;
         let relative = path.strip_prefix("/~").ok();

@@ -20,14 +20,14 @@ pub struct DiagnosticsConfig {
 
 impl Default for DiagnosticsConfig {
     fn default() -> Self {
-        Self::from(&ServicePaths::current())
+        Self::from(&ServicePaths::from(()))
     }
 }
 
 impl From<&ServicePaths> for DiagnosticsConfig {
     fn from(paths: &ServicePaths) -> Self {
         Self {
-            log_dir: ServicePaths::log_dir(),
+            log_dir: ServicePaths::from(()).log_dir,
             log_prefix: ServiceLogPrefix::from(paths).0,
             max_files: RollingLog::DEFAULT_MAX_FILES,
             log_filter: Self::DEFAULT_LOG_FILTER.to_string(),

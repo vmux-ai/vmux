@@ -161,7 +161,7 @@ fn prepare_servers(
             commands.entity(entity).insert(LspOpened);
             continue;
         };
-        let store = store::PackageStore::from(Paths::current().lsp());
+        let store = store::PackageStore::from(Paths::from(()).data.join("lsp"));
         match store::Resolution::from((&store, spec.command.as_str())) {
             store::Resolution::Managed(path) => spec.command = path.to_string_lossy().into_owned(),
             store::Resolution::OnPath => {}
@@ -300,7 +300,7 @@ fn acknowledge_documents(
                 stamp.document == applied.document && stamp.version == applied.version
             })
         {
-            let path = PathBuf::from(PathIdentity::resolve(&view.path));
+            let path = PathBuf::from(PathIdentity::from(&view.path));
             if path == view.path {
                 commands.entity(applied.document).remove::<DiagnosticPath>();
             } else {

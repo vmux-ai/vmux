@@ -29,7 +29,7 @@ impl IntoFuture for BridgeCommand {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let socket = ServicePaths::from(self.profile.as_deref()).socket();
+            let socket = ServicePaths::from(self.profile.as_deref()).socket;
             let result = time::timeout(BRIDGE_RPC_TIMEOUT, async {
                 let connection = ServiceConnect(&socket)
                     .await
@@ -63,7 +63,7 @@ impl IntoFuture for BridgeQuery {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let socket = ServicePaths::from(self.profile.as_deref()).socket();
+            let socket = ServicePaths::from(self.profile.as_deref()).socket;
             let result = time::timeout(BRIDGE_RPC_TIMEOUT, async {
                 let connection = ServiceConnect(&socket)
                     .await
@@ -95,7 +95,7 @@ impl IntoFuture for MergedLiveCommands {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let mut definitions = self.definitions;
-            let socket = ServicePaths::from(self.profile.as_deref()).socket();
+            let socket = ServicePaths::from(self.profile.as_deref()).socket;
             if let Ok(connection) = ServiceConnect(&socket).await
                 && let Ok(result) = (ServiceRpcConnectionQuery {
                     connection: &connection,

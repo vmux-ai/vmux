@@ -13,18 +13,17 @@ pub enum WindowsPathKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowsPath<'a>(&'a str);
+pub struct WindowsPath<'a>(pub &'a str);
 
-impl<'a> WindowsPath<'a> {
-    pub const fn new(raw: &'a str) -> Self {
-        Self(raw)
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowsAbsolute(pub bool);
 
-    pub fn is_windows_absolute(self) -> bool {
-        matches!(
-            WindowsPathKind::from(self),
+impl From<WindowsPath<'_>> for WindowsAbsolute {
+    fn from(path: WindowsPath<'_>) -> Self {
+        Self(matches!(
+            WindowsPathKind::from(path),
             WindowsPathKind::DriveAbsolute | WindowsPathKind::Unc | WindowsPathKind::ExtendedLength
-        )
+        ))
     }
 }
 
@@ -180,7 +179,7 @@ impl From<WindowsPathValidator<'_>> for bool {
         } else {
             validator.0.to_string()
         };
-        let tail = match WindowsPathKind::from(WindowsPath::new(&stripped)) {
+        let tail = match WindowsPathKind::from(WindowsPath(&stripped)) {
             WindowsPathKind::DriveAbsolute => stripped.get(3..).unwrap_or_default(),
             WindowsPathKind::DriveRelative => stripped.get(2..).unwrap_or_default(),
             WindowsPathKind::Unc => UncPrefix::try_from(stripped.as_str())
@@ -219,8 +218,8 @@ impl From<WindowsPathValidator<'_>> for Option<String> {
         let decoded = validator.0;
         if let Some(rest) = decoded.strip_prefix("//") {
             let candidate = format!(r"\\{}", rest.replace('/', r"\"));
-            return WindowsPath::new(&candidate)
-                .is_windows_absolute()
+            return WindowsAbsolute::from(WindowsPath(&candidate))
+                .0
                 .then_some(candidate);
         }
         let trimmed = decoded.strip_prefix('/').unwrap_or(decoded);
@@ -328,71 +327,71 @@ mod tests {
     #[test]
     fn classifies_drive_unc_extended_and_relative_windows_paths() {
         assert_eq!(
-            WindowsPathKind::from(WindowsPath::new(r"C:\Users\me\repo")),
+            WindowsPathKind::from(WindowsPath(r"C:\Users\me\repo")),
             WindowsPathKind::DriveAbsolute
         );
         assert_eq!(
-            WindowsPathKind::from(WindowsPath::new("d:/work/file.rs")),
+            WindowsPathKind::from(WindowsPath("d:/work/file.rs")),
             WindowsPathKind::DriveAbsolute
         );
         assert_eq!(
-            WindowsPathKind::from(WindowsPath::new("C:relative/path")),
+            WindowsPathKind::from(WindowsPath("C:relative/path")),
             WindowsPathKind::DriveRelative
         );
         assert_eq!(
-            WindowsPathKind::from(WindowsPath::new(r"\\fileserver\share\dir")),
+            WindowsPathKind::from(WindowsPath(r"\\fileserver\share\dir")),
             WindowsPathKind::Unc
         );
         assert_eq!(
-            WindowsPathKind::from(WindowsPath::new("//fileserver/share/dir")),
+            WindowsPathKind::from(WindowsPath("//fileserver/share/dir")),
             WindowsPathKind::Unc
         );
         assert_eq!(
-            WindowsPathKind::from(WindowsPath::new(r"\\?\C:\Users\me")),
+            WindowsPathKind::from(WindowsPath(r"\\?\C:\Users\me")),
             WindowsPathKind::ExtendedLength
         );
         assert_eq!(
-            WindowsPathKind::from(WindowsPath::new(r"\Windows\System32")),
+            WindowsPathKind::from(WindowsPath(r"\Windows\System32")),
             WindowsPathKind::RootRelative
         );
         assert_eq!(
-            WindowsPathKind::from(WindowsPath::new(r"src\lib.rs")),
+            WindowsPathKind::from(WindowsPath(r"src\lib.rs")),
             WindowsPathKind::Relative
         );
-        assert!(WindowsPath::new(r"C:\Users\me").is_windows_absolute());
-        assert!(WindowsPath::new(r"\\server\share\a").is_windows_absolute());
-        assert!(!WindowsPath::new(r"C:foo").is_windows_absolute());
-        assert!(!WindowsPath::new(r"\foo").is_windows_absolute());
+        assert!(WindowsAbsolute::from(WindowsPath(r"C:\Users\me")).0);
+        assert!(WindowsAbsolute::from(WindowsPath(r"\\server\share\a")).0);
+        assert!(!WindowsAbsolute::from(WindowsPath(r"C:foo")).0);
+        assert!(!WindowsAbsolute::from(WindowsPath(r"\foo")).0);
     }
 
     #[test]
     fn normalizes_separators_and_parent_traversal_within_drive_and_unc_roots() {
         assert_eq!(
-            NormalizedWindowsPath::from(WindowsPath::new("c:/Users/me//docs/../repo/./src")).0,
+            NormalizedWindowsPath::from(WindowsPath("c:/Users/me//docs/../repo/./src")).0,
             r"C:\Users\me\repo\src"
         );
         assert_eq!(
-            NormalizedWindowsPath::from(WindowsPath::new(r"c:\..\..\Windows")).0,
+            NormalizedWindowsPath::from(WindowsPath(r"c:\..\..\Windows")).0,
             r"C:\Windows"
         );
         assert_eq!(
-            NormalizedWindowsPath::from(WindowsPath::new(r"\\server\share\a\b\..\..\..\c")).0,
+            NormalizedWindowsPath::from(WindowsPath(r"\\server\share\a\b\..\..\..\c")).0,
             r"\\server\share\c"
         );
         assert_eq!(
-            NormalizedWindowsPath::from(WindowsPath::new("a/b/../c")).0,
+            NormalizedWindowsPath::from(WindowsPath("a/b/../c")).0,
             r"a\c"
         );
         assert_eq!(
-            NormalizedWindowsPath::from(WindowsPath::new(r"..\a\..\b")).0,
+            NormalizedWindowsPath::from(WindowsPath(r"..\a\..\b")).0,
             r"..\b"
         );
         assert_eq!(
-            StrippedWindowsPath::from(WindowsPath::new(r"\\?\C:\Users\me")).0,
+            StrippedWindowsPath::from(WindowsPath(r"\\?\C:\Users\me")).0,
             r"C:\Users\me"
         );
         assert_eq!(
-            StrippedWindowsPath::from(WindowsPath::new(r"\\?\UNC\server\share\file.txt")).0,
+            StrippedWindowsPath::from(WindowsPath(r"\\?\UNC\server\share\file.txt")).0,
             r"\\server\share\file.txt"
         );
     }

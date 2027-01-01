@@ -20,7 +20,7 @@ impl IntoFuture for DaemonConnect {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
+            let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket;
             time::timeout(Duration::from_secs(15), ServiceConnect(&socket))
                 .await
                 .map_err(|_| "timed out connecting to vmux_service".to_string())?

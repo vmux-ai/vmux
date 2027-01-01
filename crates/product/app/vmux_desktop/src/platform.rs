@@ -68,7 +68,8 @@ pub(crate) struct ProcessDesktopEnv(pub(crate) Vec<(String, String)>);
 impl From<ProcessDesktopEnv> for DesktopEnvConfig {
     fn from(raw: ProcessDesktopEnv) -> Self {
         let mut config = Self {
-            home_dir: vmux_path::UserHome::current()
+            home_dir: vmux_path::UserHome::try_from(())
+                .ok()
                 .map(|home| PathBuf::from(home).to_string_lossy().into_owned()),
             ..Self::default()
         };

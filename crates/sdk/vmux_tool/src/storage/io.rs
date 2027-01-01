@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use bevy_ecs::prelude::*;
-use vmux_path::{AtomicPublication, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular};
 
 use super::local_fs::MAX_CONFIG_READ_BYTES;
 use super::write::ManifestReceipt;
@@ -29,10 +29,10 @@ impl TryFrom<&Paths> for ManifestBytes {
     type Error = String;
 
     fn try_from(paths: &Paths) -> Result<Self, Self::Error> {
-        match BoundedFile::read_regular_to_string(
-            paths.config_dir.join("tools.ron"),
+        match String::try_from(BoundedRegular(
+            (paths.config_dir.join("tools.ron")).as_ref(),
             MAX_CONFIG_READ_BYTES,
-        ) {
+        )) {
             Ok(source) => Ok(Self(Some(source))),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(error.to_string()),
@@ -48,7 +48,7 @@ impl TryFrom<&Paths> for Brewfile {
         Ok(Self {
             exists: path.exists(),
             is_file: path.is_file(),
-            source: BoundedFile::read_regular_to_string(&path, MAX_CONFIG_READ_BYTES)
+            source: String::try_from(BoundedRegular(path.as_ref(), MAX_CONFIG_READ_BYTES))
                 .map_err(|error| error.to_string()),
         })
     }
@@ -76,7 +76,8 @@ impl TryFrom<(&Paths, String)> for BrewfileWritten {
     type Error = String;
 
     fn try_from((paths, source): (&Paths, String)) -> Result<Self, Self::Error> {
-        vmux_path::AtomicFile::write(paths.root.join("Brewfile"), source.as_bytes())
+        AtomicPublication::from(((paths.root.join("Brewfile")).as_ref(), source.as_bytes()))
+            .result
             .map(|_| Self)
             .map_err(|error| error.to_string())
     }

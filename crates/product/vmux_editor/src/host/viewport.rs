@@ -505,7 +505,7 @@ fn apply_lsp_folds(
             continue;
         };
         let rev = edit.core.revision.content;
-        if PathIdentity::resolve(&file.path) != PathIdentity::resolve(&fold.path)
+        if PathIdentity::from(&file.path) != PathIdentity::from(&fold.path)
             || fold.origin.is_some_and(|origin| {
                 origin.owner != fold.entity
                     || !OriginCurrent::from((&origin, file.path.as_path(), rev, &lookup)).0

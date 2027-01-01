@@ -70,7 +70,7 @@ impl Fixture {
         .unwrap();
         app.add_plugins((TestCorePlugins, FoldStorePlugin, MaterializationPlugin));
         app.world_mut()
-            .spawn((Root(root), ActiveProfile(Profile::current())));
+            .spawn((Root(root), ActiveProfile(Profile::from(()))));
         let mut views = Vec::new();
         for _ in 0..2 {
             let core = Document::from((

@@ -20,7 +20,7 @@ pub(crate) struct WorktreeInspector {
 
 impl From<(&Path, &Environment)> for WorktreeInspector {
     fn from((root, env): (&Path, &Environment)) -> Self {
-        let primary = GitCheckoutRoot::primary_for_checkout(root);
+        let primary = GitCheckoutRoot::from(root).0;
         let is_linked = root.join(".git").is_file() || primary != root;
         let current_branch = GitStdout::from((
             root,

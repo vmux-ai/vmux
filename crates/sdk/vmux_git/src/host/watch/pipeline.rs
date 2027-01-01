@@ -12,7 +12,7 @@ use vmux_ecs::time::Deadline;
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchCoalesce, WatchMode};
 #[cfg(feature = "ui")]
 use vmux_ecs::{PagePresented, PageTransition};
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 #[cfg(feature = "ui")]
 use super::super::job::RepositoryJob;
@@ -369,7 +369,10 @@ fn drain(
                 if canonical.len() >= RepoInfoCache::CANONICAL_CAP {
                     canonical.clear();
                 }
-                canonical.insert(path.clone(), PathBuf::from(PathIdentity::lexical(path)));
+                canonical.insert(
+                    path.clone(),
+                    PathBuf::from(PathIdentity::from(LexicalPath(path.as_ref()))),
+                );
             }
             changed.insert(canonical[path].clone());
         }

@@ -246,7 +246,10 @@ impl From<RecentFilePaths<'_>> for Vec<String> {
     fn from(RecentFilePaths(files): RecentFilePaths<'_>) -> Self {
         let mut opened = Vec::with_capacity(files.len());
         for file in files {
-            let Some(path) = FileUrl::parse(&file.url).and_then(|url| url.path()) else {
+            let Some(path) = FileUrl::try_from(&file.url)
+                .and_then(PathBuf::try_from)
+                .ok()
+            else {
                 continue;
             };
             opened.push(path.to_string_lossy().into_owned());

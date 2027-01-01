@@ -398,7 +398,7 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
     );
     assert!(
         !PathBuf::from(super::super::hydration::StoreFiles(
-            &Paths::current().store().join("store.ron"),
+            &PathBuf::from(vmux_profile::StoreDirectory(&Paths::from(()))).join("store.ron"),
         ))
         .exists(),
         "custom save must not write default store.version"

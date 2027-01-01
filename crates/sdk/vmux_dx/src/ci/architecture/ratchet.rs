@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use vmux_job::process::GitEnv;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::environment::{CommandSpec, Environment};
 use crate::fs_jobs::ReadSymlinkMetadata;
@@ -368,7 +368,7 @@ impl<T: FromStr<Err = String>> From<(&Path, &str, bool, Option<&str>, &str)>
         let head = if ReadSymlinkMetadata::try_from(full_path.clone())
             .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
         {
-            match BoundedFile::read_regular_to_string(&full_path, 16 * 1024 * 1024) {
+            match String::try_from(BoundedRegular(full_path.as_ref(), 16 * 1024 * 1024)) {
                 Ok(content) => match T::from_str(&content) {
                     Ok(set) => Some(set),
                     Err(error) => {

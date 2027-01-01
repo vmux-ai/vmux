@@ -116,7 +116,8 @@ fn start(
             }
             let cwd = explicit_cwd
                 .or_else(|| {
-                    vmux_path::UserHome::current()
+                    vmux_path::UserHome::try_from(())
+                        .ok()
                         .map(PathBuf::from)
                         .filter(|p| p.is_absolute())
                 })

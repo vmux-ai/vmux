@@ -139,7 +139,7 @@ impl<'a>
                 row.entity,
                 row.editor.core.revision.content,
                 document,
-                PathIdentity::resolve(&row.view.path).into(),
+                PathIdentity::from(&row.view.path).into(),
                 source_known,
             ));
         }

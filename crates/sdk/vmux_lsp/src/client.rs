@@ -275,7 +275,7 @@ impl
             &EnvConfig,
         ),
     ) -> io::Result<Self> {
-        let path = ServerPathEnv::from(&PackageStore::from(Paths::current().lsp())).0;
+        let path = ServerPathEnv::from(&PackageStore::from(Paths::from(()).data.join("lsp"))).0;
         let mut command = LspServerCommand::from(LspServerCommandSpec {
             program: &spec.command,
             args: &spec.args,

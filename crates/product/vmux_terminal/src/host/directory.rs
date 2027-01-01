@@ -216,7 +216,7 @@ fn publish(
             });
             options.push(option);
         }
-        let display = vmux_path::DisplayPath::project(&cwd.0);
+        let display = vmux_path::DisplayPath::from(&cwd.0).0;
         let segments: Vec<&str> = display.split('/').filter(|part| !part.is_empty()).collect();
         let entry_label = if segments.len() > 3 {
             format!("…/{}", segments[segments.len() - 2..].join("/"))

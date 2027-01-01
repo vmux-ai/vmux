@@ -6,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use vmux_job::process::Reaper;
-use vmux_path::SecurePath;
+use vmux_path::{FileModeSet, SecurePath};
 
 use super::Status;
 use super::preparation::{Owner, Preparation};
@@ -38,7 +38,8 @@ impl TryFrom<(&Settings, &Preparation<'_>)> for EngineStartup {
         <()>::try_from(preparation)?;
         let mut settings = settings.clone();
         SettingsIo::try_from(&mut settings)?;
-        SecurePath::restrict_dir(&settings.directory)?;
+        FileModeSet::try_from((settings.directory.as_path(), SecurePath::PRIVATE_DIR_MODE))
+            .map(|_| ())?;
         let _lock = EngineLocks::try_from(settings.directory.as_path())?;
         let _machine = Lease::try_from((settings.directory.as_path(), "machine.lock"))?;
         let _network = Lease::try_from((settings.directory.as_path(), "network.lock"))?;

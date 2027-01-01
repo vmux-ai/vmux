@@ -41,7 +41,8 @@ fn request(
     let initial_directory = if current.is_dir() {
         current
     } else {
-        UserHome::current()
+        UserHome::try_from(())
+            .ok()
             .map(PathBuf::from)
             .filter(|home| home.is_dir())
             .unwrap_or_else(|| PathBuf::from("/"))

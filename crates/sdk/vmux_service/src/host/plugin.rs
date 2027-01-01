@@ -78,10 +78,10 @@ pub(super) struct Lifetime {
 
 impl Default for Lifetime {
     fn default() -> Self {
-        let paths = crate::ServicePaths::current();
+        let paths = crate::ServicePaths::from(());
         Self {
-            socket: paths.socket(),
-            lock: paths.daemon_lock(),
+            socket: paths.socket,
+            lock: paths.daemon_lock,
             child: None,
             launched: false,
             managed: DefaultManagedAgent::from(()).0,

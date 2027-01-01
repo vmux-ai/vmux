@@ -70,9 +70,9 @@ fn toggle(
         commands.trigger(ExplorerTreeChanged(tree_of.0));
         return;
     }
-    let allowed = trees
-        .get(tree_of.0)
-        .is_ok_and(|tree| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
+    let allowed = trees.get(tree_of.0).is_ok_and(|tree| {
+        vmux_path::ScopedPath::try_from((tree.root.as_ref(), path.as_ref())).is_ok()
+    });
     if !allowed {
         return;
     }
@@ -97,9 +97,9 @@ fn prefetch(
     let Ok(tree_of) = query.get(entity) else {
         return;
     };
-    let allowed = trees
-        .get(tree_of.0)
-        .is_ok_and(|tree| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
+    let allowed = trees.get(tree_of.0).is_ok_and(|tree| {
+        vmux_path::ScopedPath::try_from((tree.root.as_ref(), path.as_ref())).is_ok()
+    });
     if allowed {
         commands.trigger(EnsureTreeDir {
             tree: tree_of.0,
@@ -123,9 +123,9 @@ fn refresh(
     let Ok(tree_of) = query.get(entity) else {
         return;
     };
-    let allowed = trees
-        .get(tree_of.0)
-        .is_ok_and(|tree| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
+    let allowed = trees.get(tree_of.0).is_ok_and(|tree| {
+        vmux_path::ScopedPath::try_from((tree.root.as_ref(), path.as_ref())).is_ok()
+    });
     if !allowed {
         return;
     }

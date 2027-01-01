@@ -77,7 +77,8 @@ impl TryFrom<(&str, &[String], Option<&str>)> for ComparePlan {
                 }
                 path
             }
-            None => vmux_path::UserHome::current()
+            None => vmux_path::UserHome::try_from(())
+                .ok()
                 .map(PathBuf::from)
                 .filter(|path| path.is_absolute())
                 .or_else(|| env::current_dir().ok().filter(|path| path.is_absolute()))

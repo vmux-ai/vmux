@@ -1,4 +1,6 @@
 use std::env;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::Output;
 use std::time::Duration;
 
@@ -9,7 +11,7 @@ use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
 use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
-use vmux_path::Executable;
+use vmux_path::{ExecutableSearchPaths, SystemPathEnv};
 
 use crate::io::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 use crate::platform::{PreparedCommand, ResolvedExecutable};
@@ -99,8 +101,10 @@ fn submit_execute(
                     };
                     let mut command =
                         PreparedCommand::from((program.as_path(), job.arguments.as_slice())).0;
-                    let path_env = env::join_paths(Executable::search_paths())
-                        .unwrap_or_else(|_| Executable::system_path_env().unwrap_or_default());
+                    let path_env = env::join_paths(Vec::<PathBuf>::from(ExecutableSearchPaths))
+                        .unwrap_or_else(|_| {
+                            Option::<OsString>::from(SystemPathEnv).unwrap_or_default()
+                        });
                     command.envs(job.environment).env("PATH", path_env);
                     let options = BoundedProcessOptions {
                         grace: Duration::ZERO,

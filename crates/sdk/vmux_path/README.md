@@ -11,9 +11,9 @@ use std::path::Path;
 use vmux_path::{DisplayPath, PathIdentity, ScopedPath, ScopedPathError};
 
 fn resolve_workspace_file(root: &Path, relative: &str) -> Result<String, ScopedPathError> {
-    let scoped = ScopedPath::resolve(root, relative)?;
-    let identity = PathIdentity::resolve(scoped.as_path());
-    Ok(DisplayPath::project(identity.as_path()))
+    let scoped = ScopedPath::try_from((root, Path::new(relative)))?;
+    let identity = PathIdentity::from(scoped.as_ref());
+    Ok(DisplayPath::from(identity.as_ref()).0)
 }
 ```
 

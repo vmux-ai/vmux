@@ -7,7 +7,7 @@ use bevy_tasks::{IoTaskPool, TaskPool};
 #[cfg(test)]
 use vmux_api::session::Message;
 use vmux_contract::session::history::Received;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::host::external::PROVIDER_READ_LIMIT;
 
@@ -66,7 +66,7 @@ impl TryFrom<SessionFiles<'_>> for Option<PathBuf> {
                 {
                     continue;
                 }
-                let bytes = BoundedFile::read_regular(&meta, 1024 * 1024)
+                let bytes = Vec::<u8>::try_from(BoundedRegular(meta.as_ref(), 1024 * 1024))
                     .map_err(|error| error.to_string())?;
                 let value: serde_json::Value = match serde_json::from_slice(&bytes) {
                     Ok(value) => value,

@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use ron::ser::{self, PrettyConfig};
-use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
+use vmux_path::{AtomicEncoded, BoundedRegular, FileCodecError};
 
 use crate::{Settings, SettingsPaths};
 
@@ -66,12 +66,13 @@ impl TryFrom<&Settings> for SettingsIo {
         let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
-        AtomicFile::write_encoded(&target.0, settings, |settings| {
+        AtomicEncoded::try_from((target.0.as_path(), settings, |settings: &Settings| {
             ser::to_string_pretty(settings, pretty).map(|mut text| {
                 text.push('\n');
                 text
             })
-        })
+        }))
+        .map(|_| ())
         .map_err(|error| match error {
             FileCodecError::Io(error) => error,
             FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
@@ -110,15 +111,21 @@ impl TryFrom<&Path> for Settings {
 
     fn try_from(path: &Path) -> io::Result<Self> {
         let target = path.to_path_buf();
-        let existing = BoundedFile::read_optional_decoded_str(&target, 64 * 1024, |text| {
-            ron::from_str::<Settings>(text)
-        })
-        .map_err(|error| match error {
-            FileCodecError::Io(error) => error,
-            FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
-                io::Error::other(error)
-            }
-        })?;
+        let existing = Option::<String>::try_from(BoundedRegular(target.as_ref(), 64 * 1024))
+            .map_err(FileCodecError::Io)
+            .and_then(|opt| {
+                opt.map(|text| {
+                    let text: &str = &text;
+                    ({ ron::from_str::<Settings>(text) }).map_err(FileCodecError::Decode)
+                })
+                .transpose()
+            })
+            .map_err(|error| match error {
+                FileCodecError::Io(error) => error,
+                FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
+                    io::Error::other(error)
+                }
+            })?;
         if let Some(settings) = existing {
             return Ok(settings);
         }
@@ -126,14 +133,18 @@ impl TryFrom<&Path> for Settings {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
         let legacy = target.with_extension("json");
-        let settings: Settings =
-            BoundedFile::read_decoded(&legacy, 64 * 1024, |bytes| serde_json::from_slice(bytes))
-                .map_err(|error| match error {
-                    FileCodecError::Io(error) => error,
-                    FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
-                        io::Error::other(error)
-                    }
-                })?;
+        let settings: Settings = Vec::<u8>::try_from(BoundedRegular(legacy.as_ref(), 64 * 1024))
+            .map_err(FileCodecError::Io)
+            .and_then(|bytes| {
+                let bytes: &[u8] = &bytes;
+                (serde_json::from_slice(bytes)).map_err(FileCodecError::Decode)
+            })
+            .map_err(|error| match error {
+                FileCodecError::Io(error) => error,
+                FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
+                    io::Error::other(error)
+                }
+            })?;
         let _ = SettingsIo::try_from(&settings);
         let mut backup = legacy.as_os_str().to_os_string();
         backup.push(".migrated");

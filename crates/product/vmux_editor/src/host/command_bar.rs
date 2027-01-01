@@ -31,7 +31,9 @@ fn contribute(
         }
     }
     let query = request.query.trim();
-    if request.start || !vmux_path::NavigationText::new(query).looks_like_path() {
+    if request.start
+        || !vmux_path::NavigationAnalysis::from(vmux_path::NavigationText(query)).looks_like_path
+    {
         return;
     }
     let path = query.to_string();

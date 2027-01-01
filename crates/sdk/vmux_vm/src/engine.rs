@@ -207,13 +207,11 @@ fn initialize(
             failure: None,
             owner: owner.map(|owner| owner.0.clone()),
         });
-        if let Err(error) = vmux_path::AtomicFile::write_encoded(
-            PathBuf::from(StateFile(&settings.directory)),
+        if let Err(error) = vmux_path::AtomicEncoded::try_from((
+            PathBuf::from(StateFile(&settings.directory)).as_path(),
             &published.0,
             serde_json::to_vec,
-        )
-        .map_err(io::Error::other)
-        {
+        )) {
             *phase = Phase::Failed;
             commands
                 .entity(entity)
@@ -495,13 +493,11 @@ fn publish(
             continue;
         }
         let published = Published(state);
-        if let Err(error) = vmux_path::AtomicFile::write_encoded(
-            PathBuf::from(StateFile(&settings.directory)),
+        if let Err(error) = vmux_path::AtomicEncoded::try_from((
+            PathBuf::from(StateFile(&settings.directory)).as_path(),
             &published.0,
             serde_json::to_vec,
-        )
-        .map_err(io::Error::other)
-        {
+        )) {
             if !matches!(*phase, Phase::Stopped | Phase::Failed) {
                 *phase = Phase::Stopping;
             }

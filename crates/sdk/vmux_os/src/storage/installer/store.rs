@@ -7,7 +7,9 @@ use std::path::{self, Component, Path, PathBuf};
 use std::process;
 
 use serde::{Deserialize, Serialize};
-use vmux_path::{AtomicFile, BoundedFile, Executable, FileCodecError};
+use vmux_path::{
+    AtomicEncoded, BoundedRegular, Executable, FileCodecError, SystemPathEnv, TempSequence,
+};
 
 use crate::installer::package_path::{PackageName, PackagePath};
 use crate::platform::installer::{BinLinkStaged, RegularNonReparse, StagedBinReplaced};
@@ -117,7 +119,7 @@ impl From<(&PackageStore, &str)> for Resolution {
                 return Self::Managed(managed);
             }
         }
-        if Executable::find(command).is_some() {
+        if Executable::try_from(command).ok().is_some() {
             return Self::OnPath;
         }
         Self::Missing
@@ -132,14 +134,14 @@ impl TryFrom<(&Path, &Receipt)> for ReceiptWritten {
 
     fn try_from((package_dir, receipt): (&Path, &Receipt)) -> io::Result<Self> {
         let path = package_dir.join(RECEIPT_FILE);
-        AtomicFile::write_encoded(&path, receipt, serde_json::to_vec_pretty).map_err(|error| {
-            match error {
+        AtomicEncoded::try_from((path.as_ref(), receipt, serde_json::to_vec_pretty))
+            .map(|_| ())
+            .map_err(|error| match error {
                 FileCodecError::Io(error) => error,
                 FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
                     io::Error::other(error)
                 }
-            }
-        })?;
+            })?;
         Ok(Self(()))
     }
 }
@@ -166,10 +168,14 @@ impl From<(&PackageStore, &PackageName)> for StoredReceipt {
             .ok()
             .filter(|meta| RegularNonReparse::from(meta).0)
             .and_then(|_| {
-                BoundedFile::read_decoded(&path, MAX_RECEIPT_BYTES, |bytes| {
-                    serde_json::from_slice::<Receipt>(bytes)
-                })
-                .ok()
+                Vec::<u8>::try_from(BoundedRegular(path.as_ref(), MAX_RECEIPT_BYTES))
+                    .map_err(FileCodecError::Io)
+                    .and_then(|bytes| {
+                        let bytes: &[u8] = &bytes;
+                        ({ serde_json::from_slice::<Receipt>(bytes) })
+                            .map_err(FileCodecError::Decode)
+                    })
+                    .ok()
             })
             .filter(|receipt| receipt.name == *name);
         Self(receipt)
@@ -214,7 +220,7 @@ impl TryFrom<BinLinkRequest<'_>> for BinLinked {
                 format!("package binary does not exist: {}", target.display()),
             ));
         }
-        let seq = AtomicFile::next_temp_sequence();
+        let seq = TempSequence::from(()).0;
         let temporary = bin.join(format!(
             ".{}.{}.{}.tmp",
             request.link_name.as_ref(),
@@ -266,7 +272,7 @@ pub struct ServerPathEnv(pub OsString);
 impl From<&PackageStore> for ServerPathEnv {
     fn from(store: &PackageStore) -> Self {
         let mut parts = vec![PackageLayout::from(store).bin_dir];
-        if let Some(path) = Executable::system_path_env() {
+        if let Some(path) = Option::<OsString>::from(SystemPathEnv) {
             parts.extend(env::split_paths(&path));
         }
         Self(env::join_paths(parts).unwrap_or_default())

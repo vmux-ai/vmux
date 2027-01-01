@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 use vmux_tool::io::MAX_CONFIG_READ_BYTES;
 
 use crate::mcp_config::{AuthSpec, ResolvedServer, ServerSpec};
@@ -33,7 +33,7 @@ impl From<(&Path, &[ResolvedServer], &[String], Option<&OauthFlow>)> for Doctor 
             ".mcp.json",
         ] {
             let path = home.join(relative);
-            let Ok(source) = BoundedFile::read_regular_to_string(&path, MAX_CONFIG_READ_BYTES)
+            let Ok(source) = String::try_from(BoundedRegular(path.as_ref(), MAX_CONFIG_READ_BYTES))
             else {
                 continue;
             };
@@ -602,8 +602,8 @@ mod tests {
             repo_root: Some("/repo".into()),
             digest: Some("deadbeef".into()),
         }];
-        let profile = vmux_profile::Profile::named("test");
-        let paths = vmux_profile::Paths::at(profile.clone(), dir.path().to_path_buf());
+        let profile = vmux_profile::Profile::from("test");
+        let paths = vmux_profile::Paths::from((profile.clone(), dir.path().to_path_buf()));
         let oauth = OauthFlow::try_from((profile, paths)).unwrap();
         let report = Doctor::from((dir.path(), servers.as_slice(), &[][..], Some(&oauth))).lines;
         assert_eq!(report.len(), 1);

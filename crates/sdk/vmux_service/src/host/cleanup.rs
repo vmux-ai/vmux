@@ -44,7 +44,7 @@ impl TryFrom<()> for LegacyRegistrations {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let Some(home) = UserHome::current() else {
+        let Some(home) = UserHome::try_from(()).ok() else {
             return Ok(Self(Vec::new()));
         };
         Self::try_from(PathBuf::from(home).join("Library/LaunchAgents").as_path())

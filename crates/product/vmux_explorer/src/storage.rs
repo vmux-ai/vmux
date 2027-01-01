@@ -90,7 +90,7 @@ impl From<ExplorerStorage<'_>> for Vec<FileDirEntry> {
 
 impl From<ExplorerStorage<'_>> for PathBuf {
     fn from(storage: ExplorerStorage<'_>) -> Self {
-        let knowledge = vmux_profile::Paths::current().config().join("knowledge");
+        let knowledge = vmux_profile::Paths::from(()).config.join("knowledge");
         let base = if storage.0.is_dir() {
             storage.0
         } else {

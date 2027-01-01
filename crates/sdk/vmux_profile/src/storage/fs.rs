@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use std::{fs, io};
 
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::ProjectsDirectoryError;
 use crate::platform::BrowserProfileLinkCreated;
@@ -78,7 +78,7 @@ impl TryFrom<&Path> for OptionalProtectedBytes {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> io::Result<Self> {
-        BoundedFile::read_optional_regular(path, MAX_PROTECTED_READ_BYTES).map(Self)
+        Option::<Vec<u8>>::try_from(BoundedRegular(path, MAX_PROTECTED_READ_BYTES)).map(Self)
     }
 }
 

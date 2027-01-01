@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 use vmux_app::host::safe_storage::{SafeStorageContext, SafeStorageError, WrappedVaultKey};
-use vmux_app::host::{Paths, ServicePaths};
+use vmux_app::host::{Paths, ServicePaths, StateDirectory};
 
 #[test]
 fn compiled_product_namespaces_control_config_data_and_runtime_paths() {
@@ -22,28 +22,31 @@ fn compiled_product_namespaces_control_config_data_and_runtime_paths() {
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"))
         .join(data_name);
-    let paths = Paths::current();
-    assert_eq!(paths.application_data(), data);
-    assert_eq!(paths.config(), home.join(config_name));
-    assert_eq!(paths.profile(), data.join("profiles/host-probe"));
+    let paths = Paths::from(());
+    assert_eq!(paths.data, data);
+    assert_eq!(paths.config, home.join(config_name));
+    assert_eq!(
+        PathBuf::from(StateDirectory(&paths)),
+        data.join("profiles/host-probe")
+    );
     let stem = if custom {
         namespace.replace('.', "-")
     } else {
         "vmux".into()
     };
-    let service = ServicePaths::current();
+    let service = ServicePaths::from(());
     assert_eq!(
-        service.socket(),
+        service.socket,
         data.join("dev/services")
             .join(format!("{stem}-dev-host-probe.sock"))
     );
     assert_eq!(
-        service.daemon_lock(),
+        service.daemon_lock,
         data.join("dev/services")
             .join(format!("{stem}-dev-host-probe.lock"))
     );
     assert_eq!(
-        service.identity(),
+        service.identity,
         data.join("dev/services")
             .join(format!("{stem}-dev-host-probe.identity"))
     );

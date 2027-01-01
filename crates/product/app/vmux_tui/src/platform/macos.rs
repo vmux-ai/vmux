@@ -16,7 +16,7 @@ use objc2_core_graphics::{
 #[cfg(feature = "window")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(feature = "runtime")]
-use vmux_path::BoundedFile;
+use vmux_path::BoundedSymlink;
 #[cfg(feature = "runtime")]
 use vmux_setting::ResolvedScheme;
 
@@ -28,12 +28,13 @@ use super::{WindowPresentRequest, WindowPresented};
 #[cfg(feature = "runtime")]
 impl From<()> for SystemAppearanceScheme {
     fn from((): ()) -> Self {
-        if BoundedFile::read_following_symlinks(
-            HomeDir::from(())
+        if Vec::<u8>::try_from(BoundedSymlink(
+            (HomeDir::from(())
                 .0
-                .join("Library/Preferences/.GlobalPreferences.plist"),
+                .join("Library/Preferences/.GlobalPreferences.plist"))
+            .as_ref(),
             1024 * 1024,
-        )
+        ))
         .is_ok_and(|bytes| !PlistDarkStyle::from(bytes.as_slice()).0)
         {
             Self(ResolvedScheme::Light)

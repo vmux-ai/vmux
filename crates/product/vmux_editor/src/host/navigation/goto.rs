@@ -210,7 +210,7 @@ fn knowledge_link_open(
 ) {
     let entity = trigger.event().page;
     let request = &trigger.event().payload;
-    let root = vmux_profile::Paths::current().config().join("knowledge");
+    let root = vmux_profile::Paths::from(()).config.join("knowledge");
     let requested = PathBuf::from(&request.path);
     if request.create {
         commands.trigger(CreateKnowledgeNoteRequest {
@@ -317,9 +317,7 @@ fn apply(
         }) {
             continue;
         }
-        if vmux_path::PathIdentity::resolve(&view.path)
-            == vmux_path::PathIdentity::resolve(&goto.path)
-        {
+        if vmux_path::PathIdentity::from(&view.path) == vmux_path::PathIdentity::from(&goto.path) {
             let line = (goto.line as usize)
                 .min(LineCount::from(&edit.core.buffer.rope).0.saturating_sub(1));
             let line_text = LineSlice::from((&edit.core.buffer.rope, line))

@@ -2,7 +2,7 @@ use std::fs::{self, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular, BoundedSymlink, SecurePath};
 
 pub(crate) const MAX_REMOTE_READ_BYTES: u64 = 1024 * 1024;
 
@@ -12,7 +12,7 @@ impl TryFrom<(&Path, &[u8])> for PrivateFileWritten {
     type Error = io::Error;
 
     fn try_from((path, contents): (&Path, &[u8])) -> io::Result<Self> {
-        AtomicFile::write_private(path, contents)?;
+        AtomicPublication::from((path, contents, SecurePath::PRIVATE_FILE_MODE)).result?;
         Ok(Self)
     }
 }
@@ -23,7 +23,7 @@ impl TryFrom<&Path> for RemoteFileText {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> io::Result<Self> {
-        BoundedFile::read_regular_to_string(path, MAX_REMOTE_READ_BYTES).map(Self)
+        String::try_from(BoundedRegular(path, MAX_REMOTE_READ_BYTES)).map(Self)
     }
 }
 
@@ -33,7 +33,7 @@ impl TryFrom<&Path> for BundleFileText {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> io::Result<Self> {
-        BoundedFile::read_following_symlinks_to_string(path, MAX_REMOTE_READ_BYTES).map(Self)
+        String::try_from(BoundedSymlink(path, MAX_REMOTE_READ_BYTES)).map(Self)
     }
 }
 
@@ -43,7 +43,7 @@ impl TryFrom<(&Path, &[u8])> for RemoteFileWritten {
     type Error = io::Error;
 
     fn try_from((path, contents): (&Path, &[u8])) -> io::Result<Self> {
-        AtomicFile::write(path, contents)?;
+        AtomicPublication::from((path, contents)).result?;
         Ok(Self)
     }
 }

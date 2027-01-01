@@ -7,6 +7,8 @@ use std::time::Instant;
 #[cfg(feature = "ui")]
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
+#[cfg(feature = "ui")]
+use vmux_path::LexicalPath;
 use vmux_path::PathIdentity;
 
 use crate::platform::{MetadataIdentity, MetadataMarker};
@@ -21,7 +23,7 @@ pub struct SourceIdentity {
 
 impl From<&Path> for SourceIdentity {
     fn from(path: &Path) -> Self {
-        let path = PathIdentity::resolve(path);
+        let path = PathIdentity::from(path);
         let directory = path
             .as_path()
             .metadata()
@@ -49,7 +51,7 @@ impl AsRef<Path> for SourceIdentity {
 
 impl PartialEq<Path> for SourceIdentity {
     fn eq(&self, other: &Path) -> bool {
-        let path = PathIdentity::resolve(other);
+        let path = PathIdentity::from(other);
         if self.path != path {
             return false;
         }
@@ -85,7 +87,7 @@ pub(in crate::host) struct SourceMatch(pub(in crate::host) bool);
 #[cfg(feature = "ui")]
 impl From<(&PageRepositorySource, &str)> for SourceMatch {
     fn from((source, path): (&PageRepositorySource, &str)) -> Self {
-        let requested = PathBuf::from(PathIdentity::lexical(path));
+        let requested = PathBuf::from(PathIdentity::from(LexicalPath(path.as_ref())));
         if requested != source.requested && requested != source.root.path.as_path() {
             return Self(false);
         }

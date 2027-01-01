@@ -8,7 +8,7 @@ use portable_pty::MasterPty;
 use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use vmux_profile::ServicePaths;
+use vmux_profile::Paths;
 
 use crate::platform::{
     BuiltPtyCommand, KilledPty, OpenedPtyPair, PlatformPtyReaderState, PtyCommandRequest,
@@ -128,7 +128,7 @@ impl
             rows,
         } = spec;
         let _ = ShellIntegration::from((
-            ShellIntegration(&ServicePaths::shell_integration_dir()),
+            ShellIntegration(&Paths::from(()).data.join("shell-integration")),
             command,
             &mut args,
             &mut env,

@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 
 use super::super::cef::{CefManifest, CefManifestValue};
 use super::super::{Native, NativeChecksum, NativeEnvValue, NativeRun, NativeText};
@@ -110,10 +110,11 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
         if !input.expected.is_empty() && checksum != input.expected {
             return Err("CEF archive checksum differs from the pinned artifact".into());
         }
-        AtomicFile::write(
-            artifact.with_extension("gz.sha256"),
+        AtomicPublication::from((
+            (artifact.with_extension("gz.sha256")).as_ref(),
             format!("{checksum}  {name}\n").as_bytes(),
-        )?;
+        ))
+        .result?;
         let repository_commit = NativeText::try_from((
             input.native,
             OsStr::new("git"),
@@ -137,7 +138,11 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
             "xcode": xcode.replace('\n', " "),
         });
         let metadata_path = artifact.with_extension("gz.metadata.json");
-        AtomicFile::write(&metadata_path, &serde_json::to_vec_pretty(&metadata)?)?;
+        AtomicPublication::from((
+            metadata_path.as_ref(),
+            serde_json::to_vec_pretty(&metadata)?.as_slice(),
+        ))
+        .result?;
         if let Some(path) = NativeEnvValue::from((input.native, "GITHUB_OUTPUT")).0 {
             writeln!(
                 OpenAppend::try_from(PathBuf::from(path))?.0,

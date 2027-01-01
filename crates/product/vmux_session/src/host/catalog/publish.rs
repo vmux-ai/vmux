@@ -170,7 +170,7 @@ fn publish(
         projects_root: projects
             .single()
             .map_err(vmux_profile::ProjectsRootError::from)
-            .and_then(|item| item.path())
+            .and_then(<&Path>::try_from)
             .ok(),
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });
@@ -256,7 +256,7 @@ fn detail(
         projects_root: projects
             .single()
             .map_err(vmux_profile::ProjectsRootError::from)
-            .and_then(|item| item.path())
+            .and_then(<&Path>::try_from)
             .ok(),
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });

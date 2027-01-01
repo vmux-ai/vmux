@@ -81,12 +81,13 @@ pub(super) struct LoadSnapshotFileOutcome(pub(super) Result<PostMortemSnapshot, 
 
 impl From<PendingLoadSnapshotFile> for LoadSnapshotFileOutcome {
     fn from(request: PendingLoadSnapshotFile) -> Self {
-        let bytes =
-            match vmux_path::BoundedFile::read_regular(&request.path, MAX_POST_MORTEM_BYTES as u64)
-            {
-                Ok(bytes) => bytes,
-                Err(error) => return Self(Err(error.to_string())),
-            };
+        let bytes = match Vec::<u8>::try_from(vmux_path::BoundedRegular(
+            request.path.as_ref(),
+            MAX_POST_MORTEM_BYTES as u64,
+        )) {
+            Ok(bytes) => bytes,
+            Err(error) => return Self(Err(error.to_string())),
+        };
         match PostMortemArchive::try_from(bytes.as_slice()) {
             Ok(archive) => Self(Ok(archive.0)),
             Err(error) => Self(Err(error)),

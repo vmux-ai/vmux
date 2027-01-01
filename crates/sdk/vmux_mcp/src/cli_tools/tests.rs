@@ -228,8 +228,8 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
         if command == "tool.apply" {
             assert_eq!(fs::read(&target).unwrap(), b"shell");
             assert_eq!(
-                vmux_path::PathIdentity::resolve(&target),
-                vmux_path::PathIdentity::resolve(&source)
+                vmux_path::PathIdentity::from(&target),
+                vmux_path::PathIdentity::from(&source)
             );
         } else {
             assert!(target.symlink_metadata().is_err());

@@ -335,7 +335,8 @@ fn mark_revoked(
             continue;
         }
         let accepted = active_profile.as_ref().is_some_and(|profile| {
-            profile.entity == source.profile && profile.directories.0.agents() == source.path
+            profile.entity == source.profile
+                && profile.directories.0.data.join("agents") == source.path
         }) && installed.get(binding.agent).ok() == Some(source);
         if !accepted {
             commands.entity(entity).insert(CatalogRevoked);

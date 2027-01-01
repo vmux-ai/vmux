@@ -2,9 +2,8 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_profile::GIT_HASH;
 use vmux_profile::Product;
-use vmux_profile::ServicePaths;
+use vmux_profile::{BUILD_PROFILE, GIT_HASH};
 
 #[derive(Clone, Debug)]
 pub struct LaunchAgent {
@@ -14,7 +13,7 @@ pub struct LaunchAgent {
 
 impl Default for LaunchAgent {
     fn default() -> Self {
-        Self::from(ServicePaths::build_profile())
+        Self::from(BUILD_PROFILE)
     }
 }
 
@@ -66,7 +65,7 @@ impl TryFrom<&LaunchAgent> for PathBuf {
     type Error = io::Error;
 
     fn try_from(agent: &LaunchAgent) -> io::Result<Self> {
-        let home = vmux_path::UserHome::current().ok_or_else(|| {
+        let home = vmux_path::UserHome::try_from(()).ok().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 "HOME environment variable is not set",

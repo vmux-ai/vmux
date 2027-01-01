@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
 use vmux_ecs::cli::CliOutcome;
-use vmux_path::{AtomicFile, GitCheckoutRoot};
+use vmux_path::{AtomicPublication, GitCheckoutRoot};
 
 use super::{
     BranchName, CleanDisposition, DirtyState, HeadCommit, ManagedWorktree, MergeStatus,
@@ -94,7 +94,7 @@ impl From<(&Path, &Environment)> for RepoSlug {
                 repo: slug.repo,
             };
         }
-        let primary = GitCheckoutRoot::primary_for_checkout(root);
+        let primary = GitCheckoutRoot::from(root).0;
         let repo = primary
             .file_name()
             .and_then(OsStr::to_str)
@@ -160,11 +160,13 @@ impl TryFrom<(&Path, &Environment)> for InstalledPrePushHook {
         let hooks_dir = common_dir.join("hooks");
         CreateDirAll::try_from(hooks_dir.clone())?;
         let hook_path = hooks_dir.join("pre-push");
-        AtomicFile::write_with_mode(
-            &hook_path,
-            b"#!/bin/sh\nexec \"$(git rev-parse --show-toplevel)/scripts/hooks/pre-push\" \"$@\"\n",
+        AtomicPublication::from((
+            hook_path.as_ref(),
+            b"#!/bin/sh\nexec \"$(git rev-parse --show-toplevel)/scripts/hooks/pre-push\" \"$@\"\n"
+                .as_slice(),
             0o755,
-        )?;
+        ))
+        .result?;
         Ok(Self)
     }
 }

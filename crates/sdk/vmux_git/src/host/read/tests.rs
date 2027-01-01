@@ -161,8 +161,8 @@ fn closing_one_repository_page_preserves_the_other_subscriber() {
             .any(|file| file.path_bytes == b"file.txt")
     );
     assert_eq!(
-        PathIdentity::resolve(&repository.repo_root),
-        PathIdentity::resolve(repo.path())
+        PathIdentity::from(&repository.repo_root),
+        PathIdentity::from(repo.path())
     );
 }
 
@@ -275,8 +275,8 @@ fn a_loaded_page_context_refuses_a_retargeted_repository_alias() {
     let repository = pages.wait(page);
     assert_eq!(repository.branch, "second");
     assert_eq!(
-        PathIdentity::resolve(&repository.repo_root),
-        PathIdentity::resolve(second.path())
+        PathIdentity::from(&repository.repo_root),
+        PathIdentity::from(second.path())
     );
 }
 

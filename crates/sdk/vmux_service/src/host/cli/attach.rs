@@ -62,7 +62,7 @@ impl IntoFuture for AttachSession {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let stdin = AttachStdin::try_from(())?;
-            let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
+            let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket;
             let conn = Arc::new(
                 time::timeout(Duration::from_secs(15), ServiceConnect(&socket))
                     .await

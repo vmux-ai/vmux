@@ -468,14 +468,14 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
             super::McpConnectionPlugin,
         ));
         let directory = tempfile::tempdir().unwrap();
-        let profile = vmux_profile::Profile::named("admission-contract");
+        let profile = vmux_profile::Profile::from("admission-contract");
         let owner = app
             .world_mut()
             .spawn(vmux_profile::McpCredentials {
                 access: McpCredentialAccess::default(),
                 storage: McpCredentialStorage::from((
                     profile.clone(),
-                    vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
+                    vmux_profile::Paths::from((profile, directory.path().to_path_buf())),
                 )),
             })
             .id();
@@ -561,14 +561,14 @@ fn one_server_binding_refuses_a_second_page_admission() {
         super::McpConnectionPlugin,
     ));
     let directory = tempfile::tempdir().unwrap();
-    let profile = vmux_profile::Profile::named("admission-contract");
+    let profile = vmux_profile::Profile::from("admission-contract");
     let owner = app
         .world_mut()
         .spawn(vmux_profile::McpCredentials {
             access: McpCredentialAccess::default(),
             storage: McpCredentialStorage::from((
                 profile.clone(),
-                vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
+                vmux_profile::Paths::from((profile, directory.path().to_path_buf())),
             )),
         })
         .id();

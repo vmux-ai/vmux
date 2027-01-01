@@ -77,7 +77,7 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
         .map(|resolved| resolved.0.clone())
         .unwrap_or_default();
     let non_release = env!("VMUX_BUILD_PROFILE") != "release";
-    let profile_id = vmux_profile::Profile::current().id().to_owned();
+    let profile_id = vmux_profile::Profile::from(()).id;
     let build_label = if profile_id == "personal" {
         env!("VMUX_BUILD_TITLE").to_string()
     } else {

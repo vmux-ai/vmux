@@ -17,7 +17,7 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time;
 use vmux_api::protocol::{AgentAttachment, AgentPromptComposition, AgentRunStatus, ServiceMessage};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use super::protocol::{AcpAttachment, AcpConfigStateInput, AcpSelectedConfigInput};
 use super::shared::{AcpShared, PromptBegin, PromptFinish};
@@ -38,7 +38,8 @@ impl IntoFuture for MediaBase64Read {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             task::spawn_blocking(move || {
-                let bytes = BoundedFile::read_regular(&self.path, self.limit).ok()?;
+                let bytes =
+                    Vec::<u8>::try_from(BoundedRegular(self.path.as_ref(), self.limit)).ok()?;
                 let size = u64::try_from(bytes.len()).ok()?;
                 Some((STANDARD.encode(bytes), size))
             })

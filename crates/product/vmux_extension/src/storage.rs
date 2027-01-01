@@ -4,7 +4,7 @@ use std::io;
 use std::path::Path;
 
 #[cfg(feature = "host")]
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 use vmux_path::{DirectoryEntries, DirectoryTreeCreated};
 
 pub(crate) struct DirectoryTreeCopy<'a> {
@@ -64,6 +64,8 @@ impl TryFrom<RegularAtomicWrite<'_>> for () {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.to_string()),
         }
-        AtomicFile::write(write.path, write.contents).map_err(|error| error.to_string())
+        AtomicPublication::from((write.path, write.contents))
+            .result
+            .map_err(|error| error.to_string())
     }
 }

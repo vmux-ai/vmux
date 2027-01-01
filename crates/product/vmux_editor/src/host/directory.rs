@@ -211,7 +211,7 @@ impl From<DirectoryPath<'_>> for (String, Vec<FileDirEntry>) {
 
 impl From<DirectoryPath<'_>> for PathBuf {
     fn from(path: DirectoryPath<'_>) -> Self {
-        let knowledge = vmux_profile::Paths::current().config().join("knowledge");
+        let knowledge = vmux_profile::Paths::from(()).config.join("knowledge");
         let base = if path.0.is_dir() {
             path.0
         } else {
@@ -521,7 +521,7 @@ mod tests {
 
     #[test]
     fn project_root_uses_full_knowledge_vault() {
-        let knowledge = vmux_profile::Paths::current().config().join("knowledge");
+        let knowledge = vmux_profile::Paths::from(()).config.join("knowledge");
         let file = knowledge.join("projects").join("note.md");
         assert_eq!(PathBuf::from(DirectoryPath(&file)), knowledge);
     }

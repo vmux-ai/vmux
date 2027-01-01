@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use vmux_ecs::time::Clock;
-use vmux_profile::{Paths, Profile};
+use vmux_profile::{Paths, Profile, StateDirectory};
 
 use crate::mcp_config::{ResolvedServer, ServerSpec};
 use crate::proxy::{McpConfigLoader, ResolvedConfigServers};
@@ -374,14 +374,15 @@ impl From<(Option<&str>, Option<PathBuf>, Option<Vec<String>>)> for Gateway {
     fn from(
         (profile_override, cwd, allowed): (Option<&str>, Option<PathBuf>, Option<Vec<String>>),
     ) -> Self {
-        let current = Paths::current();
+        let current = Paths::from(());
         let profile = profile_override
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(Profile::named)
-            .unwrap_or_else(Profile::current);
-        let paths = Paths::at(profile.clone(), current.shared_data());
-        let (config_dir, profile_dir) = (paths.config(), paths.profile());
+            .map(Profile::from)
+            .unwrap_or_else(|| Profile::from(()));
+        let paths = Paths::from((profile.clone(), current.data));
+        let (config_dir, profile_dir) =
+            (paths.config.clone(), PathBuf::from(StateDirectory(&paths)));
         Self::from((profile, paths, config_dir, profile_dir, cwd, allowed))
     }
 }
@@ -390,8 +391,8 @@ impl From<(&str, PathBuf, Option<PathBuf>, Option<Vec<String>>)> for Gateway {
     fn from(
         (profile_name, root, cwd, allowed): (&str, PathBuf, Option<PathBuf>, Option<Vec<String>>),
     ) -> Self {
-        let profile = Profile::named(profile_name);
-        let paths = Paths::at(profile.clone(), root.clone());
+        let profile = Profile::from(profile_name);
+        let paths = Paths::from((profile.clone(), root.clone()));
         let (config_dir, profile_dir) = (root.join("config"), root.join("profile"));
         Self::from((profile, paths, config_dir, profile_dir, cwd, allowed))
     }

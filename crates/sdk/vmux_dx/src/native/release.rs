@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use serde_json::Value;
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedSymlink};
 
 use super::{Native, NativeEnvValue, NativeOutput, NativeRun};
 use crate::Result;
@@ -25,10 +25,10 @@ impl TryFrom<&Native> for WorkspaceRelease {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        let manifest: toml::Table = BoundedFile::read_following_symlinks_to_string(
-            native.checkout.root.join("Cargo.toml"),
+        let manifest: toml::Table = String::try_from(BoundedSymlink(
+            (native.checkout.root.join("Cargo.toml")).as_ref(),
             MAX_RELEASE_FILE_BYTES,
-        )?
+        ))?
         .parse()?;
         let version = manifest
             .get("workspace")
@@ -258,10 +258,10 @@ impl TryFrom<(&Native, &str, &BTreeMap<String, String>)> for ReleaseAssets {
                 ]
                 .as_slice(),
             ))?;
-            let signature = BoundedFile::read_following_symlinks_to_string(
-                temporary.path.join(pattern),
+            let signature = String::try_from(BoundedSymlink(
+                (temporary.path.join(pattern)).as_ref(),
                 MAX_RELEASE_FILE_BYTES,
-            )?;
+            ))?;
             if signature.trim().is_empty() {
                 return Err(empty_error.into());
             }
@@ -308,8 +308,10 @@ impl
             .and_then(|pkg| pkg.update_manifest.as_deref())
             .unwrap_or("updates.json");
         let manifest_path = native.checkout.root.join(manifest_rel);
-        let manifest_bytes =
-            BoundedFile::read_following_symlinks(&manifest_path, MAX_RELEASE_FILE_BYTES)?;
+        let manifest_bytes = Vec::<u8>::try_from(BoundedSymlink(
+            manifest_path.as_ref(),
+            MAX_RELEASE_FILE_BYTES,
+        ))?;
         let mut manifest: Value = serde_json::from_slice(&manifest_bytes)?;
         let original_manifest = manifest.clone();
         let date = if manifest.get("version").and_then(Value::as_str) == Some(tag) {
@@ -344,8 +346,7 @@ impl
             .and_then(|pkg| pkg.homebrew_cask.as_deref())
             .unwrap_or("Casks/app.rb");
         let cask_path = native.checkout.root.join(cask_rel);
-        let cask =
-            BoundedFile::read_following_symlinks_to_string(&cask_path, MAX_RELEASE_FILE_BYTES)?;
+        let cask = String::try_from(BoundedSymlink(cask_path.as_ref(), MAX_RELEASE_FILE_BYTES))?;
         let mut updated = String::new();
         for line in cask.lines() {
             if line.starts_with("  version ") {
@@ -367,11 +368,12 @@ impl
             }
             return Ok(Self);
         }
-        AtomicFile::write(&cask_path, updated.as_bytes())?;
-        AtomicFile::write(
-            &manifest_path,
+        AtomicPublication::from((cask_path.as_ref(), updated.as_bytes())).result?;
+        AtomicPublication::from((
+            manifest_path.as_ref(),
             format!("{}\n", serde_json::to_string_pretty(&manifest)?).as_bytes(),
-        )?;
+        ))
+        .result?;
         Ok(Self)
     }
 }

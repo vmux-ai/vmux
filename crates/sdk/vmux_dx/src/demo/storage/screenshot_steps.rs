@@ -60,21 +60,23 @@ impl TryFrom<ScreenshotDataDir<'_>> for PathBuf {
             let kdir = data_dir.join("test/config/knowledge/projects");
             fs::create_dir_all(&kdir)?;
             for note in &shot.seed_notes {
-                vmux_path::AtomicFile::write_with_mode(
-                    kdir.join(&note.filename),
+                vmux_path::AtomicPublication::from((
+                    (kdir.join(&note.filename)).as_ref(),
                     note.content.as_bytes(),
                     0o644,
-                )?;
+                ))
+                .result?;
             }
         }
         if let Some(mcp_ron) = shot.mcp_ron.as_deref() {
             let cfg_dir = data_dir.join("test/config");
             fs::create_dir_all(&cfg_dir)?;
-            vmux_path::AtomicFile::write_with_mode(
-                cfg_dir.join("mcp.ron"),
+            vmux_path::AtomicPublication::from((
+                (cfg_dir.join("mcp.ron")).as_ref(),
                 mcp_ron.as_bytes(),
                 0o644,
-            )?;
+            ))
+            .result?;
         }
         let workspace_dir = data_dir.join("projects/pulse-api");
         if shot.seed_git_repo || !shot.seed_tasks.is_empty() {
@@ -86,11 +88,12 @@ impl TryFrom<ScreenshotDataDir<'_>> for PathBuf {
                 let tasks_dir = workspace_dir.join(".vmux/tasks");
                 fs::create_dir_all(&tasks_dir)?;
                 for task in &shot.seed_tasks {
-                    vmux_path::AtomicFile::write_with_mode(
-                        tasks_dir.join(&task.filename),
+                    vmux_path::AtomicPublication::from((
+                        (tasks_dir.join(&task.filename)).as_ref(),
                         task.content.as_bytes(),
                         0o644,
-                    )?;
+                    ))
+                    .result?;
                 }
             }
         }
@@ -152,9 +155,10 @@ impl TryFrom<ScreenshotFrameSink<'_>> for () {
                 })?;
                 Self::try_from(&surface).map_err(|e| format!("[{label}] {e}"))?;
                 let out_path = PathBuf::from(ResolvedDemoPath(root, Path::new(output)));
-                if let Ok(existing_bytes) =
-                    vmux_path::BoundedFile::read_regular(&out_path, 32 * 1024 * 1024)
-                {
+                if let Ok(existing_bytes) = Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                    out_path.as_ref(),
+                    32 * 1024 * 1024,
+                )) {
                     Self::try_from(PngDiffReport {
                         existing_bytes: &existing_bytes,
                         candidate: &surface,
@@ -165,7 +169,8 @@ impl TryFrom<ScreenshotFrameSink<'_>> for () {
                 if let Some(parent) = out_path.parent() {
                     fs::create_dir_all(parent)?;
                 }
-                vmux_path::AtomicFile::write_with_mode(&out_path, &bytes, 0o644)?;
+                vmux_path::AtomicPublication::from((out_path.as_ref(), bytes.as_ref(), 0o644))
+                    .result?;
                 println!("  -> {} ({} KB)", out_path.display(), bytes.len() / 1024);
                 Ok(())
             }
@@ -304,7 +309,7 @@ impl From<&ScreenshotLogAudit> for String {
                         continue;
                     }
                     if let Ok(content) =
-                        vmux_path::BoundedFile::read_regular_to_string(&path, 4 * 1024 * 1024)
+                        String::try_from(vmux_path::BoundedRegular(path.as_ref(), 4 * 1024 * 1024))
                     {
                         combined.push_str(&content);
                         combined.push('\n');

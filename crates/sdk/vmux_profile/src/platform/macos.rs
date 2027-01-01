@@ -34,7 +34,11 @@ const ROOT_LABEL: &str = Product::KEYCHAIN_LABEL;
 
 impl From<()> for NativeHome {
     fn from((): ()) -> Self {
-        Self(vmux_path::UserHome::current().map_or_else(|| PathBuf::from("/"), PathBuf::from))
+        Self(
+            vmux_path::UserHome::try_from(())
+                .ok()
+                .map_or_else(|| PathBuf::from("/"), PathBuf::from),
+        )
     }
 }
 
@@ -48,7 +52,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
     type Error = ();
 
     fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
-        let home = vmux_path::UserHome::current().ok_or(())?;
+        let home = vmux_path::UserHome::try_from(())?;
         let base = PathBuf::from(home).join("Library/Application Support");
         Ok(Self::from(base.join(Product::REMOTE_DATA_NAME)))
     }

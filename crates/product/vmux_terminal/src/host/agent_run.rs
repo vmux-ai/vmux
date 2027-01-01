@@ -137,7 +137,7 @@ impl TryFrom<AgentRunShell<'_>> for () {
     type Error = String;
 
     fn try_from(shell: AgentRunShell<'_>) -> Result<Self, Self::Error> {
-        if vmux_path::Executable::find(shell.0).is_some() {
+        if vmux_path::Executable::try_from(shell.0).ok().is_some() {
             Ok(())
         } else {
             Err(format!(

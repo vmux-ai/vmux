@@ -4,7 +4,7 @@ use bevy_ecs::query::QueryFilter;
 use bevy_ecs::system::Command;
 use bevy_reflect::Reflect;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tracing::{error, warn};
 use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
@@ -104,7 +104,7 @@ impl TryFrom<&Path> for ApplyBookmarkLoad {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> io::Result<Self> {
-        let mut source = vmux_path::BoundedFile::read_regular_to_string(path, 16 * 1024 * 1024)?;
+        let mut source = String::try_from(vmux_path::BoundedRegular(path, 16 * 1024 * 1024))?;
         for (legacy, current) in [
             (
                 "vmux_desktop::bookmark_persistence::OfferedBookmarkDefaults",
@@ -267,7 +267,8 @@ fn spawn(profiles: Query<vmux_profile::ActiveProfileQuery>, mut commands: Comman
     let Ok(profile) = profiles.single() else {
         return;
     };
-    let path = profile.directories.0.profile().join("bookmarks.ron");
+    let path =
+        PathBuf::from(vmux_profile::StateDirectory(&profile.directories.0)).join("bookmarks.ron");
     let mut store = commands.spawn((
         Name::new("Bookmark store"),
         AutoSave::<BookmarkStore>::default(),

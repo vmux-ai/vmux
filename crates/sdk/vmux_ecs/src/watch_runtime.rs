@@ -94,7 +94,7 @@ fn reconcile(
     let mut desired: HashMap<PathBuf, (WatchMode, bool)> = HashMap::new();
     let mut groups: HashMap<PathBuf, Vec<Entity>> = HashMap::new();
     for row in &watches {
-        let path = PathBuf::from(PathIdentity::resolve(&row.watch.path));
+        let path = PathBuf::from(PathIdentity::from(&row.watch.path));
         let entry = desired
             .entry(path.clone())
             .or_insert((row.watch.mode, false));

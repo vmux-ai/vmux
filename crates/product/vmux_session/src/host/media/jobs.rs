@@ -28,7 +28,7 @@ impl From<ProcessSessionEnv> for SessionEnvConfig {
             xdg_cache_home: env::var_os("XDG_CACHE_HOME")
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
-            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
+            home_dir: vmux_path::UserHome::try_from(()).ok().map(PathBuf::from),
         }
     }
 }
@@ -93,7 +93,8 @@ impl TryFrom<MediaDirectoryFilter<'_>> for (PathBuf, PathBuf, String) {
 
     fn try_from(filter: MediaDirectoryFilter<'_>) -> Result<Self, Self::Error> {
         let query = filter.0;
-        let home = vmux_path::UserHome::current()
+        let home = vmux_path::UserHome::try_from(())
+            .ok()
             .map(PathBuf::from)
             .ok_or(())?;
         let candidate = if let Some(rest) = query.strip_prefix("file://") {
@@ -409,9 +410,19 @@ fn submit_clipboard_image(
                     if meta.file_type().is_symlink() || !meta.is_dir() {
                         return None;
                     }
-                    vmux_path::SecurePath::restrict_dir(&directory).ok()?;
+                    vmux_path::FileModeSet::try_from((
+                        directory.as_path(),
+                        vmux_path::SecurePath::PRIVATE_DIR_MODE,
+                    ))
+                    .ok()?;
                     let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));
-                    vmux_path::AtomicFile::write_private(&path, &png).ok()?;
+                    vmux_path::AtomicPublication::from((
+                        path.as_ref(),
+                        png.as_ref(),
+                        vmux_path::SecurePath::PRIVATE_FILE_MODE,
+                    ))
+                    .result
+                    .ok()?;
                     Some(path)
                 })();
                 ClipboardImageOutcome(path)

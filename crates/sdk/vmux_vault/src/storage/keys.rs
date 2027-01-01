@@ -27,7 +27,7 @@ pub(crate) struct NativeKeyAccess {
 
 impl Default for NativeKeyAccess {
     fn default() -> Self {
-        let application_data = vmux_profile::Paths::current().application_data();
+        let application_data = vmux_profile::Paths::from(()).data;
         let directory = application_data.join(
             if cfg!(debug_assertions) && vmux_profile::SessionEnvironment::from(()).test {
                 "safe-storage-test"

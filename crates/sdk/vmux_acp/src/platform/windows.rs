@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -33,7 +34,7 @@ impl From<(&str, &[String], &[(String, String)])> for AgentCommand {
             .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
             .map(|(_, value)| value.clone())
             .or_else(|| {
-                vmux_path::Executable::system_path_env()
+                Option::<OsString>::from(vmux_path::SystemPathEnv)
                     .map(|value| value.to_string_lossy().into_owned())
             })
             .unwrap_or_default();

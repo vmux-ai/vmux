@@ -191,7 +191,7 @@ fn query(
 fn pick_files(trigger: On<vmux_ecs::UiEvent<ChatPickFiles>>, mut commands: Commands) {
     let webview = trigger.event().page;
     let request = FilePickSpec {
-        directory: vmux_path::UserHome::current().map(PathBuf::from),
+        directory: vmux_path::UserHome::try_from(()).ok().map(PathBuf::from),
         multiple: true,
         ..Default::default()
     };

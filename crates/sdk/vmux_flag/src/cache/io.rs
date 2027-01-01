@@ -17,7 +17,8 @@ use vmux_job::{
     JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_path::{
-    BoundedFile, CreatedNewFile, DirectoryEntries, EntryRenamed, FileLock, FileRemoved,
+    BoundedRegular, CreatedNewFile, DirectoryEntries, DirectorySynced, EntryRenamed,
+    ExclusiveFileLock, FileLock, FileRemoved, RegularFileSynced,
 };
 
 pub(super) struct CacheIoPlugin;
@@ -134,8 +135,10 @@ fn submit_open(
                     let parent = path
                         .parent()
                         .ok_or_else(|| io::Error::other("feature cache needs a parent"))?;
-                    let lock = FileLock::open_regular(path.with_extension("lock"))?;
-                    FileLock::try_lock_exclusive(&lock)
+                    let lock = FileLock::try_from((path.with_extension("lock")).as_ref())
+                        .map(|lock| lock.0)?;
+                    ExclusiveFileLock::try_from(&lock)
+                        .map(|_| ())
                         .map_err(|error| io::Error::other(error.to_string()))?;
                     let stem = path
                         .file_stem()
@@ -163,11 +166,14 @@ fn submit_open(
                         removed = true;
                     }
                     if removed {
-                        BoundedFile::sync_directory(parent)?;
+                        DirectorySynced::try_from(parent).map(|_| ())?;
                     }
-                    let bytes = BoundedFile::read_optional_regular(&path, 16 * 1024 * 1024)?;
+                    let bytes = Option::<Vec<u8>>::try_from(BoundedRegular(
+                        path.as_ref(),
+                        16 * 1024 * 1024,
+                    ))?;
                     if bytes.is_some() {
-                        BoundedFile::sync_regular(&path)?;
+                        RegularFileSynced::try_from(path.as_ref()).map(|_| ())?;
                     }
                     Ok(Opened {
                         writer: Arc::new(Writer {
@@ -293,12 +299,13 @@ fn submit_write(
                     if job.fail_directory_sync {
                         return Err(io::Error::other("injected directory sync failure"));
                     }
-                    BoundedFile::sync_directory(
+                    DirectorySynced::try_from(
                         job.writer
                             .path
                             .parent()
                             .ok_or_else(|| io::Error::other("feature cache needs a parent"))?,
-                    )?;
+                    )
+                    .map(|_| ())?;
                     stage = Stage::Durable;
                     Ok(())
                 })();
@@ -379,13 +386,16 @@ fn submit_confirm(
                         .lock
                         .lock()
                         .map_err(|_| io::Error::other("feature writer lock is poisoned"))?;
-                    let bytes = BoundedFile::read_regular(&job.writer.path, 16 * 1024 * 1024)?;
+                    let bytes = Vec::<u8>::try_from(BoundedRegular(
+                        job.writer.path.as_ref(),
+                        16 * 1024 * 1024,
+                    ))?;
                     if <[u8; 32]>::from(Sha256::digest(&bytes)) != job.fingerprint {
                         return Err(io::Error::other(
                             "feature cache differs from its uncertain transaction",
                         ));
                     }
-                    BoundedFile::sync_regular(&job.writer.path)?;
+                    RegularFileSynced::try_from(job.writer.path.as_ref()).map(|_| ())?;
                     Ok(())
                 })()
                 .map_err(|error| error.to_string());
@@ -459,9 +469,10 @@ fn submit_cleanup(
                         .path
                         .with_extension(format!("{}.tmp", job.operation));
                     match FileRemoved::try_from(temporary.as_path()) {
-                        Ok(_) => BoundedFile::sync_directory(
+                        Ok(_) => DirectorySynced::try_from(
                             job.writer.path.parent().unwrap_or(Path::new(".")),
-                        ),
+                        )
+                        .map(|_| ()),
                         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
                         Err(error) => Err(error),
                     }

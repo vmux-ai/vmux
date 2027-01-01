@@ -7,7 +7,7 @@ use std::process::{Child, Command};
 use std::thread;
 use std::time::Duration;
 
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular, FileCodecError};
 
 use super::media::{DemosRonSync, EncodeJob};
 use super::process::{IsolatedVmBoot, ProcessControl};
@@ -39,14 +39,14 @@ impl TryFrom<(&Path, &Path)> for ScenarioCatalog {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((spec, demos_ron): (&Path, &Path)) -> Result<Self> {
-        let raw = BoundedFile::read_regular_to_string(spec, 4 * 1024 * 1024)
+        let raw = String::try_from(BoundedRegular(spec.as_ref(), 4 * 1024 * 1024))
             .map_err(|error| format!("Failed to read {}: {error}", spec.display()))?;
         let catalog: Self = raw
             .parse()
             .map_err(|error| format!("Failed to parse {}: {error}", spec.display()))?;
         let manifest = if demos_ron.is_file() {
             ManifestSummary::from(
-                BoundedFile::read_regular_to_string(demos_ron, 4 * 1024 * 1024)?.as_str(),
+                String::try_from(BoundedRegular(demos_ron.as_ref(), 4 * 1024 * 1024))?.as_str(),
             )
         } else {
             ManifestSummary::default()
@@ -108,9 +108,12 @@ impl TryFrom<DemoRunner<'_>> for () {
         if let Some(manifest_path) = options.sync_manifest.as_deref() {
             let resolved = PathBuf::from(ResolvedDemoPath(root, manifest_path));
             let mut entries: Vec<RecordedDemo> =
-                BoundedFile::read_decoded_str(&resolved, 4 * 1024 * 1024, |raw| {
-                    serde_json::from_str(raw)
-                })?;
+                String::try_from(BoundedRegular(resolved.as_ref(), 4 * 1024 * 1024))
+                    .map_err(FileCodecError::Io)
+                    .and_then(|text| {
+                        let raw: &str = &text;
+                        ({ serde_json::from_str(raw) }).map_err(FileCodecError::Decode)
+                    })?;
             for entry in &mut entries {
                 if entry.ui_fingerprint.is_none() {
                     entry.ui_fingerprint = fps.get(&entry.slug).cloned();
@@ -166,7 +169,8 @@ impl TryFrom<(&Path, &ScenarioCatalog, &DemoOptions, &DemoEnvConfig)> for StaleC
         let demos_ron_path = PathBuf::from(ResolvedDemoPath(root, &options.demos_ron));
         let manifest = if demos_ron_path.is_file() {
             ManifestSummary::from(
-                BoundedFile::read_regular_to_string(demos_ron_path, 4 * 1024 * 1024)?.as_str(),
+                String::try_from(BoundedRegular(demos_ron_path.as_ref(), 4 * 1024 * 1024))?
+                    .as_str(),
             )
         } else {
             ManifestSummary::default()
@@ -248,7 +252,8 @@ impl TryFrom<WatchHasher<'_>> for BTreeMap<String, String> {
                             .unwrap_or(&path)
                             .to_string_lossy()
                             .replace('\\', "/");
-                        let bytes = BoundedFile::read_regular(&path, 8 * 1024 * 1024)?;
+                        let bytes =
+                            Vec::<u8>::try_from(BoundedRegular(path.as_ref(), 8 * 1024 * 1024))?;
                         file_cache.insert(path.clone(), (rel.clone(), bytes.clone()));
                         (rel, bytes)
                     }
@@ -306,7 +311,7 @@ impl TryFrom<ConfigSeeder<'_>> for () {
                 b"Respond concisely in clear English.\n".as_slice(),
             ),
         ] {
-            AtomicFile::write_with_mode(path, bytes, 0o644)?;
+            AtomicPublication::from((path.as_ref(), bytes.as_ref(), 0o644)).result?;
         }
         if let Some(home_dir) = env_config.home_dir.clone() {
             let src_agents = home_dir.join("Library/Application Support/Vmux/agents");
@@ -326,7 +331,12 @@ impl TryFrom<ConfigSeeder<'_>> for () {
         if let Some(note) = demo.and_then(|item| item.seed_note.as_ref()) {
             let kdir = knowledge_dir.join("projects");
             fs::create_dir_all(&kdir)?;
-            AtomicFile::write_with_mode(kdir.join(&note.filename), note.content.as_bytes(), 0o644)?;
+            AtomicPublication::from((
+                (kdir.join(&note.filename)).as_ref(),
+                note.content.as_bytes(),
+                0o644,
+            ))
+            .result?;
         }
         Ok(())
     }

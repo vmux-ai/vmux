@@ -13,7 +13,7 @@ use socket2::{Domain, SockAddr, Socket, Type};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use vmux_job::process::Descriptors;
-use vmux_path::FileLock;
+use vmux_path::{BlockingExclusiveFileLock, FileLock};
 use vmux_profile::ServicePaths;
 
 use super::{
@@ -118,8 +118,8 @@ impl TryFrom<&Path> for LockedAuthorizationFile {
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("auth");
         let lock_path = parent.join(format!(".{name}.lock"));
-        let lock_file = FileLock::open_regular(&lock_path)?;
-        FileLock::lock_exclusive(&lock_file)?;
+        let lock_file = FileLock::try_from(lock_path.as_ref()).map(|lock| lock.0)?;
+        BlockingExclusiveFileLock::try_from(&lock_file).map(|_| ())?;
         Ok(Self(AuthFileLock(lock_file)))
     }
 }
@@ -128,9 +128,9 @@ impl TryFrom<&Path> for DetachedServiceChild {
     type Error = io::Error;
 
     fn try_from(binary: &Path) -> io::Result<Self> {
-        let log_dir = ServicePaths::log_dir();
+        let log_dir = ServicePaths::from(()).log_dir;
         let _ = fs::create_dir_all(&log_dir);
-        let stderr = match File::create(ServicePaths::current().log()) {
+        let stderr = match File::create(ServicePaths::from(()).log) {
             Ok(file) => Stdio::from(file),
             Err(error) => {
                 tracing::warn!(%error, "could not create service log; stderr will be discarded");

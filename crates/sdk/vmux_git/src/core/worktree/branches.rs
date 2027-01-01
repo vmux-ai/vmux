@@ -292,9 +292,9 @@ impl TryFrom<(&Path, Option<Arc<[BranchHolder]>>)> for RepoInfo {
     fn try_from(
         (dir, cached_branches): (&Path, Option<Arc<[BranchHolder]>>),
     ) -> Result<Self, Self::Error> {
-        let identity = dir
-            .canonicalize()
-            .unwrap_or_else(|_| PathBuf::from(vmux_path::PathIdentity::lexical(dir)));
+        let identity = dir.canonicalize().unwrap_or_else(|_| {
+            PathBuf::from(vmux_path::PathIdentity::from(vmux_path::LexicalPath(dir)))
+        });
         let (status, _, ok) = CommandText::from(
             CommandOutput::try_from((dir, ["status", "--porcelain=v2", "--branch"].as_slice()))
                 .map_err(|_| ())?,

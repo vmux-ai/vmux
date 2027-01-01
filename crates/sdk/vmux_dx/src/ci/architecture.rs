@@ -109,10 +109,10 @@ impl TryFrom<&Path> for WorkspaceAuditor {
 
     fn try_from(root: &Path) -> Result<Self> {
         let manifest_path = root.join("architecture.ron");
-        let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
-            &manifest_path,
+        let source = String::try_from(vmux_path::BoundedSymlink(
+            manifest_path.as_ref(),
             16 * 1024 * 1024,
-        )
+        ))
         .map_err(|error| format!("Cannot read {}: {error}", manifest_path.display()))?;
         let spec = ArchitectureSpec::from_str(&source)
             .map_err(|error| format!("Invalid {}: {error}", manifest_path.display()))?;

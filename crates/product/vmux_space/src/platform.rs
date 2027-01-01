@@ -2,7 +2,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedSymlink};
 
 #[cfg(not(unix))]
 mod fallback;
@@ -38,7 +38,7 @@ impl TryFrom<&Path> for StoreBytes {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> io::Result<Self> {
-        BoundedFile::read_following_symlinks(path, MAX_STORE_BYTES).map(Self)
+        Vec::<u8>::try_from(BoundedSymlink(path, MAX_STORE_BYTES)).map(Self)
     }
 }
 
@@ -54,7 +54,7 @@ impl TryFrom<(&Path, &Path)> for BackupCopied {
             return Ok(Self(()));
         }
         let bytes = StoreBytes::try_from(source)?.0;
-        AtomicFile::write(backup, &bytes)?;
+        AtomicPublication::from((backup, bytes.as_slice())).result?;
         Ok(Self(()))
     }
 }
@@ -65,7 +65,7 @@ impl TryFrom<(&Path, &str)> for WrittenStoreFile {
     type Error = io::Error;
 
     fn try_from((path, data): (&Path, &str)) -> io::Result<Self> {
-        AtomicFile::write(path, data.as_bytes())?;
+        AtomicPublication::from((path, data.as_bytes())).result?;
         Ok(Self(()))
     }
 }

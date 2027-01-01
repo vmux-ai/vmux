@@ -347,8 +347,8 @@ mod tests {
 
     impl OauthFlow {
         pub(crate) fn for_loopback_test(profile_dir: PathBuf, profile_name: String) -> Self {
-            let profile = Profile::named(&profile_name);
-            let paths = Paths::at(profile.clone(), profile_dir);
+            let profile = Profile::from(&profile_name);
+            let paths = Paths::from((profile.clone(), profile_dir));
             let mut flow = Self::try_from((profile, paths)).unwrap();
             flow.client.allow_loopback_http = true;
             flow

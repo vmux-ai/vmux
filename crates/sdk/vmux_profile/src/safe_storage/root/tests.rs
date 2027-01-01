@@ -336,8 +336,8 @@ fn test_context_protected_io_preserves_the_production_namespace() {
 #[test]
 fn cloned_mcp_storage_reuses_authorization_without_sharing_accounts() {
     let fixture = Fixture::new(Some(NativeRoot::payload(59)));
-    let profile = crate::Profile::named("personal");
-    let paths = crate::Paths::at(profile.clone(), fixture.directory.path().to_path_buf());
+    let profile = crate::Profile::from("personal");
+    let paths = crate::Paths::from((profile.clone(), fixture.directory.path().to_path_buf()));
     let storage = McpCredentialStorage::from((profile, paths, fixture.context.clone()));
     let credentials = McpOauthCredentials {
         access_token: "fixture-secret".into(),

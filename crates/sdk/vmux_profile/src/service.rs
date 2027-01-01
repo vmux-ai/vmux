@@ -6,101 +6,104 @@ use crate::{BUILD_PROFILE, Paths, Product, Profile, RuntimeData};
 
 #[derive(Clone, Debug)]
 pub struct ServicePaths {
-    build: &'static str,
-    profile: String,
+    pub build: &'static str,
+    pub profile: String,
+    pub dir: PathBuf,
+    pub log_dir: PathBuf,
+    pub socket: PathBuf,
+    pub pid: PathBuf,
+    pub daemon_lock: PathBuf,
+    pub identity: PathBuf,
+    pub log: PathBuf,
 }
 
 pub struct ServiceLogPrefix(pub String);
 
+impl From<(&'static str, &str)> for ServiceLogPrefix {
+    fn from((build, profile): (&'static str, &str)) -> Self {
+        let product = Product::RUNTIME_STEM;
+        if profile == "personal" {
+            Self(format!("{product}-{build}"))
+        } else {
+            Self(format!("{product}-{build}-{profile}"))
+        }
+    }
+}
+
 impl From<&ServicePaths> for ServiceLogPrefix {
     fn from(paths: &ServicePaths) -> Self {
-        let product = Product::RUNTIME_STEM;
-        if paths.profile == "personal" {
-            Self(format!("{product}-{}", paths.build))
-        } else {
-            Self(format!("{product}-{}-{}", paths.build, paths.profile))
-        }
+        Self::from((paths.build, paths.profile.as_str()))
     }
 }
 
 struct ServiceFileName(String);
 
-impl From<(&ServicePaths, &str)> for ServiceFileName {
-    fn from((paths, extension): (&ServicePaths, &str)) -> Self {
-        Self(format!("{}.{extension}", ServiceLogPrefix::from(paths).0))
+impl From<(&'static str, &str, &str)> for ServiceFileName {
+    fn from((build, profile, extension): (&'static str, &str, &str)) -> Self {
+        Self(format!(
+            "{}.{extension}",
+            ServiceLogPrefix::from((build, profile)).0
+        ))
     }
 }
 
-struct ServiceRuntimePath(PathBuf);
-
-impl From<(&ServicePaths, &str)> for ServiceRuntimePath {
+impl From<(&ServicePaths, &str)> for ServiceFileName {
     fn from((paths, extension): (&ServicePaths, &str)) -> Self {
-        Self(ServicePaths::dir().join(ServiceFileName::from((paths, extension)).0))
+        Self::from((paths.build, paths.profile.as_str(), extension))
     }
 }
 
 impl From<Profile> for ServicePaths {
     fn from(profile: Profile) -> Self {
+        let profile = String::from(profile);
+        let runtime = RuntimeData::from(&Paths::from(())).0;
+        let dir = runtime.join("services");
+        let log_dir = runtime.join("logs");
+        let socket = dir.join(ServiceFileName::from((BUILD_PROFILE, profile.as_str(), "sock")).0);
+        let pid = dir.join(ServiceFileName::from((BUILD_PROFILE, profile.as_str(), "pid")).0);
+        let daemon_lock =
+            dir.join(ServiceFileName::from((BUILD_PROFILE, profile.as_str(), "lock")).0);
+        let identity =
+            dir.join(ServiceFileName::from((BUILD_PROFILE, profile.as_str(), "identity")).0);
+        let log = log_dir.join(ServiceFileName::from((BUILD_PROFILE, profile.as_str(), "log")).0);
         Self {
             build: BUILD_PROFILE,
-            profile: String::from(profile),
+            profile,
+            dir,
+            log_dir,
+            socket,
+            pid,
+            daemon_lock,
+            identity,
+            log,
         }
     }
 }
 
-impl ServicePaths {
-    pub fn current() -> Self {
-        Self::from(Profile::current())
-    }
-
-    pub fn build_profile() -> &'static str {
-        BUILD_PROFILE
-    }
-
-    pub fn dir() -> PathBuf {
-        RuntimeData::from(&Paths::current()).0.join("services")
-    }
-
-    pub fn log_dir() -> PathBuf {
-        RuntimeData::from(&Paths::current()).0.join("logs")
-    }
-
-    pub fn shell_integration_dir() -> PathBuf {
-        Paths::current().shared_data().join("shell-integration")
-    }
-
-    pub fn socket(&self) -> PathBuf {
-        ServiceRuntimePath::from((self, "sock")).0
-    }
-
-    pub fn pid(&self) -> PathBuf {
-        ServiceRuntimePath::from((self, "pid")).0
-    }
-
-    pub fn daemon_lock(&self) -> PathBuf {
-        ServiceRuntimePath::from((self, "lock")).0
-    }
-
-    pub fn identity(&self) -> PathBuf {
-        ServiceRuntimePath::from((self, "identity")).0
-    }
-
-    pub fn log(&self) -> PathBuf {
-        Self::log_dir().join(ServiceFileName::from((self, "log")).0)
-    }
-
-    pub fn current_log(&self) -> PathBuf {
-        let date = CivilDate::from(CivilDateTime::from(Utc(WallClock)));
-        Self::log_dir().join(format!("{}.{date}.log", ServiceLogPrefix::from(self).0))
+impl From<()> for ServicePaths {
+    fn from((): ()) -> Self {
+        Self::from(Profile::from(()))
     }
 }
 
 impl From<Option<&str>> for ServicePaths {
     fn from(profile: Option<&str>) -> Self {
         match profile.map(str::trim).filter(|value| !value.is_empty()) {
-            Some(name) => Self::from(Profile::named(name)),
-            None => Self::current(),
+            Some(name) => Self::from(Profile::from(name)),
+            None => Self::from(()),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CurrentServiceLog<'a>(pub &'a ServicePaths);
+
+impl From<CurrentServiceLog<'_>> for PathBuf {
+    fn from(CurrentServiceLog(paths): CurrentServiceLog<'_>) -> Self {
+        let date = CivilDate::from(CivilDateTime::from(Utc(WallClock)));
+        paths
+            .log_dir
+            .join(format!("{}.{date}.log", ServiceLogPrefix::from(paths).0))
     }
 }
 
@@ -121,24 +124,46 @@ pub struct RemotePaths {
 
 impl Default for RemotePaths {
     fn default() -> Self {
-        Self::from(ServicePaths::current())
+        Self::from(ServicePaths::from(()))
     }
 }
 
 impl From<ServicePaths> for RemotePaths {
     fn from(service: ServicePaths) -> Self {
         Self {
-            legacy_authorizations: ServiceRuntimePath::from((&service, "remote-authorizations")).0,
-            relay_token: ServiceRuntimePath::from((&service, "remote-token")).0,
-            authorizations: ServiceRuntimePath::from((&service, "remote-authorizations.ron")).0,
-            state: ServiceRuntimePath::from((&service, "remote-state")).0,
-            certificate: ServiceRuntimePath::from((&service, "remote-cert")).0,
-            key: ServiceRuntimePath::from((&service, "remote-key")).0,
-            fingerprint: ServiceRuntimePath::from((&service, "remote-fingerprint")).0,
-            relay_device: ServiceRuntimePath::from((&service, "remote-device")).0,
-            relay_url: ServiceRuntimePath::from((&service, "remote-relay-url")).0,
-            relay_registration: ServiceRuntimePath::from((&service, "remote-relay-registration")).0,
-            relay_assertion: ServiceRuntimePath::from((&service, "remote-relay-assertion")).0,
+            legacy_authorizations: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-authorizations")).0),
+            relay_token: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-token")).0),
+            authorizations: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-authorizations.ron")).0),
+            state: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-state")).0),
+            certificate: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-cert")).0),
+            key: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-key")).0),
+            fingerprint: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-fingerprint")).0),
+            relay_device: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-device")).0),
+            relay_url: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-relay-url")).0),
+            relay_registration: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-relay-registration")).0),
+            relay_assertion: service
+                .dir
+                .join(ServiceFileName::from((&service, "remote-relay-assertion")).0),
         }
     }
 }
@@ -157,18 +182,18 @@ mod tests {
 
     #[test]
     fn current_profile_is_compile_env() {
-        let profile = ServicePaths::build_profile();
+        let profile = BUILD_PROFILE;
         assert!(!profile.is_empty());
         assert!(matches!(profile, "release" | "local" | "dev"));
     }
 
     #[test]
     fn socket_path_includes_profile_suffix() {
-        let socket = ServicePaths::current().socket();
+        let socket = ServicePaths::from(()).socket;
         let name = socket.file_name().unwrap().to_string_lossy().into_owned();
         assert!(name.starts_with("vmux-"));
         assert!(name.ends_with(".sock"));
-        assert!(name.contains(ServicePaths::build_profile()));
+        assert!(name.contains(BUILD_PROFILE));
     }
 
     #[test]
@@ -206,38 +231,25 @@ mod tests {
 
     #[test]
     fn profile_file_name_suffixes_only_non_personal() {
-        let personal = ServicePaths {
-            build: "dev",
-            profile: "personal".to_string(),
-        };
-        let test_dev = ServicePaths {
-            build: "dev",
-            profile: "test".to_string(),
-        };
-        let test_release = ServicePaths {
-            build: "release",
-            profile: "test".to_string(),
-        };
-
         assert_eq!(
-            ServiceFileName::from((&personal, "sock")).0,
+            ServiceFileName::from(("dev", "personal", "sock")).0,
             "vmux-dev.sock"
         );
         assert_eq!(
-            ServiceFileName::from((&test_dev, "sock")).0,
+            ServiceFileName::from(("dev", "test", "sock")).0,
             "vmux-dev-test.sock"
         );
         assert_eq!(
-            ServiceFileName::from((&test_release, "log")).0,
+            ServiceFileName::from(("release", "test", "log")).0,
             "vmux-release-test.log"
         );
     }
 
     #[test]
     fn pid_log_identity_paths_share_profile_suffix() {
-        let paths = ServicePaths::current();
-        let suffix = format!("vmux-{}", ServicePaths::build_profile());
-        for path in [paths.pid(), paths.identity(), paths.log()] {
+        let paths = ServicePaths::from(());
+        let suffix = format!("vmux-{BUILD_PROFILE}");
+        for path in [&paths.pid, &paths.identity, &paths.log] {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             assert!(
                 name.starts_with(&suffix),
@@ -248,19 +260,19 @@ mod tests {
 
     #[test]
     fn service_and_log_dirs_nest_under_runtime_data_dir() {
-        let base = RuntimeData::from(&Paths::current()).0;
-        assert_eq!(ServicePaths::dir(), base.join("services"));
-        assert_eq!(ServicePaths::log_dir(), base.join("logs"));
+        let base = RuntimeData::from(&Paths::from(())).0;
+        let service = ServicePaths::from(());
+        assert_eq!(service.dir, base.join("services"));
+        assert_eq!(service.log_dir, base.join("logs"));
     }
 
     #[test]
     fn log_path_lives_in_log_dir_not_service_dir() {
-        let paths = ServicePaths::current();
-        let path = paths.log();
-        assert_eq!(path.parent().unwrap(), ServicePaths::log_dir());
-        assert_ne!(path.parent().unwrap(), ServicePaths::dir());
+        let paths = ServicePaths::from(());
+        assert_eq!(paths.log.parent().unwrap(), paths.log_dir);
+        assert_ne!(paths.log.parent().unwrap(), paths.dir);
         assert_eq!(
-            path.file_name().unwrap().to_string_lossy(),
+            paths.log.file_name().unwrap().to_string_lossy(),
             ServiceFileName::from((&paths, "log")).0
         );
     }
@@ -268,12 +280,10 @@ mod tests {
     #[test]
     fn dated_log_files_keep_personal_and_named_profile_identity() {
         for (profile, suffix) in [("personal", ""), ("test-x", "-test-x")] {
-            let paths = ServicePaths {
-                build: "dev",
-                profile: profile.to_string(),
-            };
+            let mut paths = ServicePaths::from(Profile::from(profile));
+            paths.build = "dev";
             let before = CivilDate::from(CivilDateTime::from(Utc(WallClock)));
-            let path = paths.current_log();
+            let path = PathBuf::from(CurrentServiceLog(&paths));
             let after = CivilDate::from(CivilDateTime::from(Utc(WallClock)));
             let name = path.file_name().unwrap().to_str().unwrap();
             let prefix = format!("{}-dev{suffix}.", Product::RUNTIME_STEM);
@@ -294,8 +304,8 @@ mod tests {
 
     #[test]
     fn named_profile_log_prefix_matches_current_log() {
-        let paths = ServicePaths::from(Profile::named("work"));
-        let current = paths.current_log();
+        let paths = ServicePaths::from(Profile::from("work"));
+        let current = PathBuf::from(CurrentServiceLog(&paths));
         let name = current.file_name().unwrap().to_str().unwrap();
         let log_prefix = ServiceLogPrefix::from(&paths).0;
         let expected_prefix = format!("{log_prefix}.");

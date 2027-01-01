@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 
 use crate::fs_jobs::{CreateDirAll, ReadDir, ReadSymlinkMetadata};
 
@@ -466,12 +466,12 @@ impl TryFrom<&AppScaffoldSpec> for ScaffoldResult {
                     }
                 })?;
             }
-            AtomicFile::write(&destination, file.contents.as_bytes()).map_err(|error| {
-                AppScaffoldError::Io {
+            AtomicPublication::from((destination.as_ref(), file.contents.as_bytes()))
+                .result
+                .map_err(|error| AppScaffoldError::Io {
                     path: destination,
                     detail: error.to_string(),
-                }
-            })?;
+                })?;
             written.push(file.relative_path.clone());
         }
         Ok(Self {

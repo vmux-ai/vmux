@@ -78,7 +78,7 @@ struct QueuedCatalogFixture {
 impl QueuedCatalogFixture {
     fn new(started: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
+        let paths = Paths::from((Profile::from("test"), directory.path().join("data")));
         let settings = AgentSettings {
             acp: vec![AcpAgentConfig {
                 id: "agent".into(),
@@ -108,12 +108,12 @@ impl QueuedCatalogFixture {
             .world_mut()
             .spawn((
                 Name::new("Test"),
-                ActiveProfile(Profile::named("test")),
+                ActiveProfile(Profile::from("test")),
                 ProfileDirectories(paths.clone()),
             ))
             .id();
         let catalog = app.world_mut().spawn_empty().id();
-        let snapshot = Checked::from((profile, paths.agents(), catalog, 1));
+        let snapshot = Checked::from((profile, paths.data.join("agents"), catalog, 1));
         for index in 0..CATALOG_CONCURRENCY {
             let id = format!("blocker-{index}");
             let agent = app

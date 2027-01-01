@@ -30,11 +30,13 @@ impl TryFrom<(PathBuf, PathBuf, Option<PathBuf>)> for LinkPaths {
         let source = if let Some(root) = &boundary {
             ScopedSourcePath::try_from((source.as_path(), root.as_path()))?.0
         } else {
-            PathBuf::from(vmux_path::PathIdentity::resolve(source))
+            PathBuf::from(vmux_path::PathIdentity::from(source))
         };
         Ok(Self {
             source,
-            target: PathBuf::from(vmux_path::PathIdentity::lexical(target)),
+            target: PathBuf::from(vmux_path::PathIdentity::from(vmux_path::LexicalPath(
+                target.as_ref(),
+            ))),
             boundary,
         })
     }
@@ -144,8 +146,7 @@ impl TryFrom<LinkMatch<'_>> for bool {
                 .0
                 .join(link)
         };
-        Ok(vmux_path::PathIdentity::resolve(resolved)
-            == vmux_path::PathIdentity::resolve(check.source))
+        Ok(vmux_path::PathIdentity::from(resolved) == vmux_path::PathIdentity::from(check.source))
     }
 }
 

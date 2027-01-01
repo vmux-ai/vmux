@@ -22,7 +22,7 @@ use vmux_api::session::RemoteApproval;
 #[cfg(test)]
 use vmux_ecs::channel::AsyncChannel;
 use vmux_ecs::channel::ChannelSender;
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::AcpProjectionEvent;
 #[cfg(test)]
@@ -138,7 +138,7 @@ impl AcpFsScope {
 #[cfg(test)]
 impl AcpFsScope {
     pub(super) fn resolve(&self, path: &Path) -> Option<PathBuf> {
-        vmux_path::ScopedPath::resolve(&self.cwd, path)
+        vmux_path::ScopedPath::try_from((self.cwd.as_ref(), path.as_ref()))
             .ok()
             .map(PathBuf::from)
     }
@@ -157,18 +157,17 @@ impl TryFrom<AcpReadTextFile<'_>> for String {
     type Error = String;
 
     fn try_from(AcpReadTextFile(scope, request): AcpReadTextFile<'_>) -> Result<Self, Self::Error> {
-        let path = vmux_path::ScopedPath::resolve(&scope.cwd, &request.path)
+        let path = vmux_path::ScopedPath::try_from((scope.cwd.as_ref(), request.path.as_ref()))
             .ok()
             .map(PathBuf::from)
             .ok_or("path outside session cwd")?;
-        let text = BoundedFile::read_regular_to_string(&path, AcpFsScope::MAX_READ_BYTES).map_err(
-            |error| match error.kind() {
+        let text = String::try_from(BoundedRegular(path.as_ref(), AcpFsScope::MAX_READ_BYTES))
+            .map_err(|error| match error.kind() {
                 ErrorKind::InvalidInput => {
                     format!("read {}: not a regular file", path.display())
                 }
                 _ => format!("read {}: {error}", path.display()),
-            },
-        )?;
+            })?;
         Ok(String::from(AcpFileSlice(
             &text,
             request.line,
@@ -188,7 +187,7 @@ impl TryFrom<AcpWriteTextFile<'_>> for () {
     fn try_from(
         AcpWriteTextFile(scope, request): AcpWriteTextFile<'_>,
     ) -> Result<Self, Self::Error> {
-        let path = vmux_path::ScopedPath::resolve(&scope.cwd, &request.path)
+        let path = vmux_path::ScopedPath::try_from((scope.cwd.as_ref(), request.path.as_ref()))
             .ok()
             .map(PathBuf::from)
             .ok_or("path outside session cwd")?;
@@ -205,10 +204,12 @@ impl TryFrom<AcpWriteTextFile<'_>> for () {
             return Err(format!("write {}: not a regular file", path.display()));
         }
         if let Some(parent) = path.parent() {
-            vmux_path::AtomicFile::ensure_parent(&path)
+            vmux_path::ParentDirEnsured::try_from(path.as_ref())
+                .map(|_| ())
                 .map_err(|error| format!("mkdir {}: {error}", parent.display()))?;
         }
-        vmux_path::AtomicFile::write(&path, request.content.as_bytes())
+        vmux_path::AtomicPublication::from((path.as_ref(), request.content.as_bytes()))
+            .result
             .map_err(|error| format!("write {}: {error}", path.display()))
     }
 }

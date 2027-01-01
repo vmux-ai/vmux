@@ -16,7 +16,7 @@ use bevy_reflect::Reflect;
 use bevy_world_serialization::serde::WorldDeserializer;
 use bevy_world_serialization::{DynamicWorldBuilder, WorldFilter};
 use serde::de::DeserializeSeed;
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular};
 
 const DEFAULT_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -163,7 +163,8 @@ impl<F: QueryFilter + Send + Sync + 'static> Command for SaveWorldSnapshot<F> {
                 .map_err(|error| SnapshotError::Serialize(error.to_string()))?;
             (entity_count, serialized)
         };
-        AtomicFile::write(&self.path, serialized.as_bytes())
+        AtomicPublication::from((self.path.as_ref(), serialized.as_bytes()))
+            .result
             .map_err(|error| SnapshotError::Io(error.to_string()))?;
         Ok(entity_count)
     }
@@ -204,7 +205,7 @@ impl<F: QueryFilter + Send + Sync + 'static> Command for LoadWorldSnapshot<F> {
     fn apply(self, world: &mut World) -> Self::Out {
         let raw = match self.source {
             Some(raw) => raw,
-            None => BoundedFile::read_regular_to_string(&self.path, self.max_bytes)
+            None => String::try_from(BoundedRegular(self.path.as_ref(), self.max_bytes))
                 .map_err(|error| SnapshotError::Io(error.to_string()))?,
         };
         let registry = world

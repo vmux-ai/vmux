@@ -61,7 +61,7 @@ impl<'a> IntoFuture for DesktopTerminalSend<'a> {
             }))?;
             let request_id = AgentRequestId::default();
             let timeout = Duration::from_secs(65);
-            let socket = ServicePaths::from(send.profile.as_deref()).socket();
+            let socket = ServicePaths::from(send.profile.as_deref()).socket;
             let conn = time::timeout(timeout, ServiceConnect(&socket))
                 .await
                 .map_err(|_| "timed out connecting to vmux_service".to_string())?
@@ -118,7 +118,7 @@ impl IntoFuture for ServiceDaemonSend {
         Box::pin(async move {
             let desktop_err = self.desktop_err;
             let timeout = Duration::from_secs(15);
-            let socket = ServicePaths::from(self.send.profile.as_deref()).socket();
+            let socket = ServicePaths::from(self.send.profile.as_deref()).socket;
             let conn = time::timeout(timeout, ServiceConnect(&socket))
                 .await
                 .map_err(|_| desktop_err.clone())?

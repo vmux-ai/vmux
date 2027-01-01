@@ -292,10 +292,10 @@ fn sync_active_space(
 
 fn sync_document_path(mut space: Single<(&AnnotationState, &mut RonDocumentPath)>) {
     let (state, doc_path) = &mut *space;
-    let root = state
-        .store_root
-        .clone()
-        .unwrap_or_else(|| vmux_profile::Paths::current().profile().join("annotations"));
+    let root = state.store_root.clone().unwrap_or_else(|| {
+        PathBuf::from(vmux_profile::StateDirectory(&vmux_profile::Paths::from(())))
+            .join("annotations")
+    });
     let target = PathBuf::from(StoreFilePath(&root, &state.active_space_id));
     if doc_path.0 != target {
         doc_path.0 = target;
@@ -471,7 +471,8 @@ mod tests {
 
     fn read_stored(dir: &Path, space: &str) -> StoredSpaceAnnotations {
         let path = PathBuf::from(StoreFilePath(dir, space));
-        let raw = vmux_path::BoundedFile::read_regular_to_string(&path, MAX_STORE_BYTES).unwrap();
+        let raw =
+            String::try_from(vmux_path::BoundedRegular(path.as_ref(), MAX_STORE_BYTES)).unwrap();
         ron::from_str(&raw).unwrap()
     }
 

@@ -77,9 +77,9 @@ fn validate_selections(
                 .get(selection.provider)
                 .is_ok_and(|provider| provider.0.0 == "acp")
             && current.as_ref().map(|profile| profile.entity) == Some(selection.profile)
-            && current
-                .as_ref()
-                .is_some_and(|profile| profile.directories.0.agents() == selection.agents);
+            && current.as_ref().is_some_and(|profile| {
+                profile.directories.0.data.join("agents") == selection.agents
+            });
         let catalog_valid = selection.catalog.is_none_or(|(expected, revision)| {
             active_catalog
                 .zip(active_policy)

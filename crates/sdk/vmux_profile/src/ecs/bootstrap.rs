@@ -49,9 +49,9 @@ fn seed_default(existing: Query<Entity, With<BootstrapSpec>>, mut commands: Comm
     if !existing.is_empty() {
         return;
     }
-    let profile = Profile::current();
-    let paths = Paths::current();
-    let projects_root = paths.projects();
+    let profile = Profile::from(());
+    let paths = Paths::from(());
+    let projects_root = paths.config.join("projects");
     commands.spawn((
         BootstrapSpec {
             profile,
@@ -74,9 +74,9 @@ fn read_display_name(
         } else {
             let path = spec
                 .paths
-                .shared_data()
+                .data
                 .join("profiles")
-                .join(spec.profile.id())
+                .join(&spec.profile.id)
                 .join("display_name");
             Option::<String>::try_from(ObservedDisplayNameFile(path.as_path()))
                 .ok()
@@ -100,7 +100,7 @@ fn resolve_label(
         {
             name.to_string()
         } else {
-            let mut characters = spec.profile.id().chars();
+            let mut characters = spec.profile.id.chars();
             match characters.next() {
                 Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
                 None => "Personal".to_string(),
@@ -177,7 +177,7 @@ mod tests {
 
         fn run(&self, profile: &str, migration_disabled: bool, test_label: bool) -> App {
             let mut app = App::new();
-            let paths = Paths::at(Profile::named(profile), self.data());
+            let paths = Paths::from((Profile::from(profile), self.data()));
             app.add_plugins(ProfilePlugin);
             app.world_mut().spawn(MigrationSpec {
                 home: self.home(),
@@ -186,7 +186,7 @@ mod tests {
                 disabled: migration_disabled,
             });
             app.world_mut().spawn(BootstrapSpec {
-                profile: Profile::named(profile),
+                profile: Profile::from(profile),
                 paths,
                 test: test_label,
                 projects_root: self.projects(),
@@ -399,9 +399,9 @@ mod tests {
             )>()
             .single(app.world())
             .unwrap();
-        assert_eq!(active.0, Profile::named("personal"));
+        assert_eq!(active.0, Profile::from("personal"));
         assert_eq!(name.as_str(), "Junichi");
-        assert_eq!(directories.0.shared_data(), fixture.data());
+        assert_eq!(directories.0.data, fixture.data());
         assert!(projects.is_some());
     }
 

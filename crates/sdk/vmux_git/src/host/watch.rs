@@ -9,7 +9,7 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
 use vmux_ecs::watch::{FileWatchPlugin, FileWatchSet};
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 use super::GitUpdateSet;
 use super::runtime::Runtime;
@@ -124,11 +124,11 @@ impl From<(&mut bool, &Option<Waker>)> for WatchDirty {
 #[cfg(feature = "ui")]
 impl From<(&GitWatch, Entity, &Path)> for WatchDirty {
     fn from((watch, entity, path): (&GitWatch, Entity, &Path)) -> Self {
-        let lexical = PathIdentity::lexical(path);
+        let lexical = PathIdentity::from(LexicalPath(path));
         Self(watch.subscriptions.get(&entity).is_some_and(|sub| {
             sub.kind == GitSubscriptionKind::Page
                 && sub.complete
-                && PathIdentity::lexical(&sub.path) == lexical
+                && PathIdentity::from(LexicalPath(sub.path.as_ref())) == lexical
         }))
     }
 }
@@ -289,7 +289,7 @@ impl
             GitWatchSubscription,
         ),
     ) -> Self {
-        let path = PathBuf::from(PathIdentity::lexical(path));
+        let path = PathBuf::from(PathIdentity::from(LexicalPath(path)));
         if let Some(subscription) = watch.subscriptions.get_mut(&entity).filter(|subscription| {
             subscription.path == path
                 && subscription.repo_root == prepared.repo_root
@@ -464,7 +464,7 @@ impl From<(&mut GitWatch, &mut RepoInfoCache, &HashSet<PathBuf>)> for WatchDirty
 
 impl From<(&mut GitWatch, &Path, Option<&RepoInfo>)> for WatchDirty {
     fn from((watch, path, info): (&mut GitWatch, &Path, Option<&RepoInfo>)) -> Self {
-        let path = PathBuf::from(PathIdentity::lexical(path));
+        let path = PathBuf::from(PathIdentity::from(LexicalPath(path)));
         let targets = GitWatchSubscription::from((path.as_path(), info)).targets;
         if watch.repo_info_subscriptions.get(&path) == Some(&targets) {
             return Self(true);

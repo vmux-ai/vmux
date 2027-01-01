@@ -46,9 +46,9 @@ pub struct ParsedGitUrl {
 impl From<&str> for ParsedGitUrl {
     fn from(url: &str) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
-        let home = UserHome::current();
+        let home = UserHome::try_from(()).ok();
         #[cfg(not(target_arch = "wasm32"))]
-        let home = home.as_ref().map(UserHome::as_path);
+        let home = home.as_ref().map(AsRef::as_ref);
         #[cfg(target_arch = "wasm32")]
         let home: Option<&Path> = None;
         Self::from((url, home))

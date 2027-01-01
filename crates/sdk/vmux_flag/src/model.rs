@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use vmux_api::flag::{Declaration, Value as ApiValue};
 pub use vmux_api::flag::{FlagClass, FlagLifecycle, FlagOfflinePolicy, FlagType};
 #[cfg(feature = "sync")]
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 pub const ENV_VAR: &str = "VMUX_FLAG";
 #[cfg(feature = "sync")]
@@ -435,7 +435,7 @@ impl TryFrom<&Path> for LocalOverrides {
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
         let Some(content) =
-            BoundedFile::read_optional_regular_to_string(path, MAX_OVERRIDE_FILE_BYTES).map_err(
+            Option::<String>::try_from(BoundedRegular(path, MAX_OVERRIDE_FILE_BYTES)).map_err(
                 |error| FlagError::ReadFailed {
                     path: path.display().to_string(),
                     reason: error.to_string(),

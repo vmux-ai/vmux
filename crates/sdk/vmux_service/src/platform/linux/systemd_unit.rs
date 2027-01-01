@@ -271,7 +271,7 @@ impl TryFrom<()> for SystemdUserDir {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let home = vmux_path::UserHome::current().map(PathBuf::from);
+        let home = vmux_path::UserHome::try_from(()).ok().map(PathBuf::from);
         let xdg_config_home = EnvConfig::from(ProcessServiceEnv).xdg_config_home;
         Self::try_from((
             xdg_config_home.as_deref(),

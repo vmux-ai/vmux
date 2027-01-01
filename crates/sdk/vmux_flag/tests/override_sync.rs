@@ -13,7 +13,7 @@ use vmux_flag::{
     LocalOverrides, OverrideFailed, OverrideStore, RegisterFlagRequest,
     SetLocalFlagOverrideRequest, Source, Spec, State, Value, ValueChanged,
 };
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicEncoded, AtomicPublication, SecurePath};
 use vmux_test::{
     App, Driver, EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin, TempDirEnvironment,
     TempDirPlugin, TestHarnessError,
@@ -136,9 +136,13 @@ fn local_override_watcher_reloads_live() {
     external
         .0
         .insert("feature.channel".into(), Value::String("canary".into()));
-    AtomicFile::write_encoded_private(&fixture.override_path, &external, |overrides| {
-        String::try_from(overrides)
-    })
+    AtomicEncoded::try_from((
+        fixture.override_path.as_path(),
+        &external,
+        SecurePath::PRIVATE_FILE_MODE,
+        |overrides: &LocalOverrides| String::try_from(overrides),
+    ))
+    .map(|_| ())
     .expect("write external overrides");
 
     fixture
@@ -193,9 +197,13 @@ fn local_override_watcher_reloads_live() {
     }));
 
     external.0.remove("feature.live");
-    AtomicFile::write_encoded_private(&fixture.override_path, &external, |overrides| {
-        String::try_from(overrides)
-    })
+    AtomicEncoded::try_from((
+        fixture.override_path.as_path(),
+        &external,
+        SecurePath::PRIVATE_FILE_MODE,
+        |overrides: &LocalOverrides| String::try_from(overrides),
+    ))
+    .map(|_| ())
     .expect("write unset override");
 
     fixture
@@ -353,9 +361,13 @@ fn env_override_beats_local_override() {
     let mut external = LocalOverrides::default();
     external.0.insert("feature.cloud".into(), Value::Bool(true));
     external.0.insert("feature.other".into(), Value::Bool(true));
-    AtomicFile::write_encoded_private(&override_path, &external, |overrides| {
-        String::try_from(overrides)
-    })
+    AtomicEncoded::try_from((
+        override_path.as_path(),
+        &external,
+        SecurePath::PRIVATE_FILE_MODE,
+        |overrides: &LocalOverrides| String::try_from(overrides),
+    ))
+    .map(|_| ())
     .expect("write external overrides");
 
     fixture
@@ -467,7 +479,13 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     assert!(fixture.read("feature.bool").enabled);
 
     let baseline_failures = fixture.observed_failures().len();
-    AtomicFile::write_private(&override_path, b"{ corrupt json").expect("write corrupt json");
+    AtomicPublication::from((
+        override_path.as_ref(),
+        b"{ corrupt json".as_slice(),
+        SecurePath::PRIVATE_FILE_MODE,
+    ))
+    .result
+    .expect("write corrupt json");
     fixture
         .drive_until(Duration::from_secs(5), |world| {
             world.resource::<EventRecorder<OverrideFailed>>().0[baseline_failures..]
@@ -478,8 +496,13 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     assert!(fixture.read("feature.bool").enabled);
 
     let baseline_failures = fixture.observed_failures().len();
-    AtomicFile::write_private(&override_path, b"{\"Bad Key\": true}")
-        .expect("write invalid key json");
+    AtomicPublication::from((
+        override_path.as_ref(),
+        b"{\"Bad Key\": true}".as_slice(),
+        SecurePath::PRIVATE_FILE_MODE,
+    ))
+    .result
+    .expect("write invalid key json");
     fixture
         .drive_until(Duration::from_secs(5), |world| {
             world.resource::<EventRecorder<OverrideFailed>>().0[baseline_failures..]
@@ -490,8 +513,13 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     assert!(fixture.read("feature.bool").enabled);
 
     let baseline_failures = fixture.observed_failures().len();
-    AtomicFile::write_private(&override_path, b"{\"feature.bool\": 99}")
-        .expect("write wrong type json");
+    AtomicPublication::from((
+        override_path.as_ref(),
+        b"{\"feature.bool\": 99}".as_slice(),
+        SecurePath::PRIVATE_FILE_MODE,
+    ))
+    .result
+    .expect("write wrong type json");
     fixture
         .drive_until(Duration::from_secs(5), |world| {
             world.resource::<EventRecorder<OverrideFailed>>().0[baseline_failures..]
@@ -508,8 +536,13 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
         .unwrap();
     assert!(fixture.read("feature.bool").enabled);
 
-    AtomicFile::write_private(&override_path, b"{\"feature.bool\": false}\n")
-        .expect("write valid recovery json");
+    AtomicPublication::from((
+        override_path.as_ref(),
+        b"{\"feature.bool\": false}\n".as_slice(),
+        SecurePath::PRIVATE_FILE_MODE,
+    ))
+    .result
+    .expect("write valid recovery json");
     fixture
         .drive_until(Duration::from_secs(5), |world| {
             flag_state(world, "feature.bool").is_some_and(|state| !state.enabled)

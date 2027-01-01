@@ -14,7 +14,7 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "ui")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "ui")]
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 #[cfg(feature = "ui")]
 use super::job::RepositoryJob;
@@ -238,7 +238,7 @@ fn join(
                 selected = Some(read_entity);
                 break;
             }
-            if running && read.source.path == PathIdentity::resolve(&discovery.repo_root) {
+            if running && read.source.path == PathIdentity::from(&discovery.repo_root) {
                 waiting = true;
             }
         }
@@ -355,7 +355,7 @@ fn distribute(
             }))
         };
         if output.0.is_ok() {
-            let requested = PathBuf::from(PathIdentity::lexical(&job.path));
+            let requested = PathBuf::from(PathIdentity::from(LexicalPath(job.path.as_ref())));
             if refreshed_aliases.insert(requested.clone()) {
                 for (alias_entity, alias) in &aliases {
                     if alias.requested == requested {
@@ -379,7 +379,7 @@ fn distribute(
             .insert((
                 output,
                 PageRepositorySource {
-                    requested: PathBuf::from(PathIdentity::lexical(&job.path)),
+                    requested: PathBuf::from(PathIdentity::from(LexicalPath(job.path.as_ref()))),
                     request: identity.source.clone(),
                     root: read.source.clone(),
                 },

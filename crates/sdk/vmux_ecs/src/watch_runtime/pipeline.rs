@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_path::{BoundedFile, PathIdentity};
+use vmux_path::{BoundedRegular, PathIdentity};
 use vmux_time::{Clock, Deadline, DeadlineReached, Instant};
 
 use crate::time::DeadlinePlugin;
@@ -154,7 +154,10 @@ impl SuppressionStore<'_, '_> {
                     break;
                 }
                 Some(expected) => {
-                    match BoundedFile::read_optional_regular(path, MAX_SUPPRESSION_HASH_BYTES) {
+                    match Option::<Vec<u8>>::try_from(BoundedRegular(
+                        path,
+                        MAX_SUPPRESSION_HASH_BYTES,
+                    )) {
                         Ok(Some(bytes)) if WatchContentHash::from(bytes.as_slice()) == expected => {
                             suppressed = true;
                             break;
@@ -207,7 +210,7 @@ impl WatchRouter<'_, '_> {
         candidate: &Path,
     ) -> bool {
         if let Some(target) = target {
-            return candidate == PathIdentity::resolve(&target.0).as_path();
+            return candidate == PathIdentity::from(&target.0).as_path();
         }
         match mode {
             WatchMode::Recursive => candidate.starts_with(watch_root),
@@ -228,7 +231,7 @@ impl WatchRouter<'_, '_> {
                 watch_root.starts_with(path)
                     || path.starts_with(watch_root)
                     || target.is_some_and(|file| {
-                        let resolved = PathIdentity::resolve(&file.0);
+                        let resolved = PathIdentity::from(&file.0);
                         resolved.as_path().starts_with(path) || path.starts_with(resolved.as_path())
                     })
             })
@@ -334,7 +337,7 @@ fn normalize_events(
     });
     let watched_roots: HashSet<PathBuf> = watches
         .iter()
-        .map(|watch| PathBuf::from(PathIdentity::resolve(&watch.path)))
+        .map(|watch| PathBuf::from(PathIdentity::from(&watch.path)))
         .collect();
     for event in events.read() {
         if event.error.is_some() {
@@ -343,7 +346,7 @@ fn normalize_events(
         let resolved: Vec<PathBuf> = event
             .paths
             .iter()
-            .map(|path| PathBuf::from(PathIdentity::resolve(path)))
+            .map(|path| PathBuf::from(PathIdentity::from(path)))
             .collect();
         if event.need_rescan {
             output.write(NormalizedEvent {
@@ -448,7 +451,7 @@ fn route_events(
     }
     let mut emitted_rescan = HashSet::new();
     for (entity, watch, watching, target, coalesce, mut state) in &mut router.watches {
-        let root = PathBuf::from(PathIdentity::resolve(&watch.path));
+        let root = PathBuf::from(PathIdentity::from(&watch.path));
         if watching && removed.iter().any(|path| root.starts_with(path)) {
             router.commands.entity(entity).insert(WatchReset);
         }
@@ -516,7 +519,7 @@ fn flush_coalesced(
             .try_remove::<Deadline<WatchCoalesceWake>>();
         batches.write(FileWatchBatch {
             watcher: entity,
-            root: PathBuf::from(PathIdentity::resolve(&watch.path)),
+            root: PathBuf::from(PathIdentity::from(&watch.path)),
             changes,
             need_rescan,
             overflow,

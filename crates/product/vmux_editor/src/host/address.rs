@@ -161,7 +161,12 @@ impl From<AddressHeaderDraft<'_>> for PageAddress {
     fn from(draft: AddressHeaderDraft<'_>) -> Self {
         let knowledge = draft.workspace == Some(&vmux_contract::WorkspaceKind::Knowledge)
             || draft.metadata.url.starts_with("vmux://knowledge");
-        let file_url = vmux_path::FileUrl::from_path(&draft.view.path, None, None, None);
+        let file_url = String::from(vmux_path::FileUrlLocation(
+            &draft.view.path,
+            None,
+            None,
+            None,
+        ));
         let (label_key, icon, nav_url) = if knowledge {
             (
                 "layout-knowledge",

@@ -91,7 +91,7 @@ fn start_connection(
         {
             lt.child = None;
         }
-        if crate::ServicePaths::current().socket().exists() {
+        if crate::ServicePaths::from(()).socket.exists() {
             let (sender, receiver) = oneshot::channel();
             let wake = wake.0.clone();
             if thread::Builder::new()
@@ -115,7 +115,7 @@ fn start_connection(
             && !ServiceRunning::from(()).0
         {
             let backend = Backend::from(binary);
-            let reg = RequiresRegistrationFn::from(&backend)(crate::ServicePaths::build_profile());
+            let reg = RequiresRegistrationFn::from(&backend)(vmux_profile::BUILD_PROFILE);
             if !(reg && lifetime.launched) {
                 lifetime.child = None;
                 let mut svc = commands.entity(entity);

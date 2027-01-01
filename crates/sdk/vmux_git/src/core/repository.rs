@@ -283,15 +283,15 @@ pub(super) struct ResolvedRepoPath(pub(super) PathBuf);
 
 impl From<(&Path, &Path)> for ResolvedRepoPath {
     fn from((root, file): (&Path, &Path)) -> Self {
-        let root = PathBuf::from(vmux_path::PathIdentity::resolve(root));
+        let root = PathBuf::from(vmux_path::PathIdentity::from(root));
         if let (Some(parent), Some(leaf)) = (file.parent(), file.file_name()) {
-            let resolved_parent = PathBuf::from(vmux_path::PathIdentity::resolve(parent));
+            let resolved_parent = PathBuf::from(vmux_path::PathIdentity::from(parent));
             let resolved = resolved_parent.join(leaf);
             if let Ok(relative) = resolved.strip_prefix(&root) {
                 return Self(relative.to_path_buf());
             }
         }
-        let file = PathBuf::from(vmux_path::PathIdentity::resolve(file));
+        let file = PathBuf::from(vmux_path::PathIdentity::from(file));
         Self(file.strip_prefix(&root).unwrap_or(&file).to_path_buf())
     }
 }

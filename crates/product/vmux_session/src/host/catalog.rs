@@ -153,7 +153,8 @@ impl From<DirectoryPicker<'_>> for PathBuf {
             .ok()
             .filter(|path| path.is_dir())
             .or_else(|| {
-                vmux_path::UserHome::current()
+                vmux_path::UserHome::try_from(())
+                    .ok()
                     .map(PathBuf::from)
                     .filter(|path| path.is_dir())
             })
@@ -277,7 +278,7 @@ fn choose_directory(
     let project_root = projects
         .single()
         .map_err(vmux_profile::ProjectsRootError::from)
-        .and_then(|item| item.path())
+        .and_then(<&Path>::try_from)
         .ok()
         .map(Path::to_path_buf);
     let initial = PathBuf::from(DirectoryPicker {

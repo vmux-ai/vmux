@@ -1,4 +1,4 @@
-use crate::windows_path::WindowsPath;
+use crate::windows_path::{WindowsAbsolute, WindowsPath};
 
 const RESERVED_SCHEMES: &[&str] = &[
     "http",
@@ -15,75 +15,14 @@ const RESERVED_SCHEMES: &[&str] = &[
     "javascript",
 ];
 
-#[derive(Clone, Copy, Debug)]
-pub struct NavigationText<'a>(&'a str);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NavigationText<'a>(pub &'a str);
 
-impl<'a> NavigationText<'a> {
-    pub const fn new(value: &'a str) -> Self {
-        Self(value)
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoopbackHost<'a>(pub &'a str);
 
-    pub fn native_root(self) -> Option<&'static str> {
-        let root = self
-            .0
-            .trim()
-            .split(['?', '#'])
-            .next()?
-            .trim_end_matches('/');
-        if root.eq_ignore_ascii_case("file:") {
-            return Some("file://");
-        }
-        if root.eq_ignore_ascii_case("git:") {
-            return Some("git://");
-        }
-        let (scheme, host) = root.split_once("://")?;
-        let mut bytes = scheme.bytes();
-        let valid_scheme = bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
-            && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
-            && !RESERVED_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str());
-        if !valid_scheme {
-            return None;
-        }
-        if host.eq_ignore_ascii_case("files") {
-            return Some("file://");
-        }
-        if host.eq_ignore_ascii_case("git") {
-            return Some("git://");
-        }
-        None
-    }
-
-    pub fn is_data_uri(self) -> bool {
-        self.0
-            .get(..5)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:"))
-    }
-
-    pub fn looks_like_url(self) -> bool {
-        let value = self.0.trim();
-        if Self::new(value).is_data_uri() {
-            return true;
-        }
-        if value.chars().any(char::is_whitespace)
-            || value.starts_with('/')
-            || value.starts_with("~/")
-            || value.starts_with("./")
-            || value.starts_with("../")
-            || value.starts_with(r"~\")
-            || value.starts_with(r".\")
-            || value.starts_with(r"..\")
-            || WindowsPath::new(value).is_windows_absolute()
-        {
-            return false;
-        }
-        if value.contains("://") {
-            return true;
-        }
-        let before_slash = value.split('/').next().unwrap_or(value);
-        before_slash.contains('.') || Self::is_loopback_host(before_slash)
-    }
-
-    pub fn is_loopback_host(authority: &str) -> bool {
+impl From<LoopbackHost<'_>> for bool {
+    fn from(LoopbackHost(authority): LoopbackHost<'_>) -> Self {
         let host = if let Some(rest) = authority.strip_prefix('[') {
             rest.split_once(']').map(|(ip, _)| ip).unwrap_or("")
         } else {
@@ -99,21 +38,94 @@ impl<'a> NavigationText<'a> {
             || host == "127.0.0.1"
             || host == "::1"
     }
+}
 
-    pub fn looks_like_path(self) -> bool {
-        if self.looks_like_url() {
-            return false;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NavigationAnalysis {
+    pub native_root: Option<&'static str>,
+    pub is_data_uri: bool,
+    pub looks_like_url: bool,
+    pub looks_like_path: bool,
+}
+
+impl From<NavigationText<'_>> for NavigationAnalysis {
+    fn from(NavigationText(raw): NavigationText<'_>) -> Self {
+        let trimmed = raw.trim();
+        let native_root = trimmed
+            .split(['?', '#'])
+            .next()
+            .map(|root| root.trim_end_matches('/'))
+            .and_then(|root| {
+                if root.eq_ignore_ascii_case("file:") {
+                    return Some("file://");
+                }
+                if root.eq_ignore_ascii_case("git:") {
+                    return Some("git://");
+                }
+                let (scheme, host) = root.split_once("://")?;
+                let mut bytes = scheme.bytes();
+                let valid_scheme = bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+                    && bytes.all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
+                    })
+                    && !RESERVED_SCHEMES
+                        .iter()
+                        .any(|reserved| reserved.eq_ignore_ascii_case(scheme));
+                if !valid_scheme {
+                    return None;
+                }
+                if host.eq_ignore_ascii_case("files") {
+                    return Some("file://");
+                }
+                if host.eq_ignore_ascii_case("git") {
+                    return Some("git://");
+                }
+                None
+            });
+
+        let is_data_uri = raw
+            .get(..5)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:"));
+        let trimmed_is_data_uri = trimmed
+            .get(..5)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:"));
+        let trimmed_path_prefix = trimmed.starts_with('/')
+            || trimmed.starts_with("~/")
+            || trimmed.starts_with("./")
+            || trimmed.starts_with("../")
+            || trimmed.starts_with(r"~\")
+            || trimmed.starts_with(r".\")
+            || trimmed.starts_with(r"..\")
+            || WindowsAbsolute::from(WindowsPath(trimmed)).0;
+
+        let looks_like_url = if trimmed_is_data_uri {
+            true
+        } else if trimmed.chars().any(char::is_whitespace) || trimmed_path_prefix {
+            false
+        } else if trimmed.contains("://") {
+            true
+        } else {
+            let before_slash = trimmed.split('/').next().unwrap_or(trimmed);
+            before_slash.contains('.') || bool::from(LoopbackHost(before_slash))
+        };
+
+        let looks_like_path = !looks_like_url
+            && (raw.starts_with('/')
+                || raw.starts_with("~/")
+                || raw.starts_with("./")
+                || raw.starts_with("../")
+                || raw.starts_with(r"~\")
+                || raw.starts_with(r".\")
+                || raw.starts_with(r"..\")
+                || WindowsAbsolute::from(WindowsPath(raw)).0
+                || ((raw.contains('/') || raw.contains('\\')) && !raw.contains(' ')));
+
+        Self {
+            native_root,
+            is_data_uri,
+            looks_like_url,
+            looks_like_path,
         }
-        let value = self.0;
-        value.starts_with('/')
-            || value.starts_with("~/")
-            || value.starts_with("./")
-            || value.starts_with("../")
-            || value.starts_with(r"~\")
-            || value.starts_with(r".\")
-            || value.starts_with(r"..\")
-            || WindowsPath::new(value).is_windows_absolute()
-            || ((value.contains('/') || value.contains('\\')) && !value.contains(' '))
     }
 }
 
@@ -138,7 +150,7 @@ mod tests {
             ("vmux://settings/", None),
         ] {
             assert_eq!(
-                NavigationText::new(input).native_root(),
+                NavigationAnalysis::from(NavigationText(input)).native_root,
                 expected,
                 "{input}"
             );
@@ -154,9 +166,9 @@ mod tests {
             r".\src\lib.rs",
             r"..\other\file.txt",
         ] {
-            let nav = NavigationText::new(path);
-            assert!(!nav.looks_like_url(), "should not look like url: {path}");
-            assert!(nav.looks_like_path(), "should look like path: {path}");
+            let nav = NavigationAnalysis::from(NavigationText(path));
+            assert!(!nav.looks_like_url, "should not look like url: {path}");
+            assert!(nav.looks_like_path, "should look like path: {path}");
         }
     }
 }

@@ -9,7 +9,7 @@ use vmux_contract::layout::window::{FocusedWindow, Main, WindowHierarchy, Window
 use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
 use vmux_manifest::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
-use vmux_path::NavigationText;
+use vmux_path::{NavigationAnalysis, NavigationText};
 use vmux_profile::ActiveProfileQuery;
 use vmux_ui::i18n::{LocalizedText, TranslationValue, translate, translate_with};
 
@@ -101,7 +101,7 @@ fn contribute(
         && !page
         && (query.is_empty()
             || query.starts_with('>')
-            || NavigationText::new(query).looks_like_path())
+            || NavigationAnalysis::from(NavigationText(query)).looks_like_path)
     {
         return;
     }

@@ -6,7 +6,7 @@ use unicode_width::UnicodeWidthChar;
 use vmux_contract::OpenRequest;
 use vmux_contract::event::{LinkRange, TermLine};
 use vmux_ecs::{JobWake, UiEvent, UiIpcEventPlugin};
-use vmux_path::NavigationText;
+use vmux_path::{NavigationAnalysis, NavigationText};
 
 use crate::event::TermLinkOpenRequest;
 
@@ -134,7 +134,7 @@ struct AllowedUrl(bool);
 
 impl From<&str> for AllowedUrl {
     fn from(token: &str) -> Self {
-        if NavigationText::new(token).is_data_uri() {
+        if NavigationAnalysis::from(NavigationText(token)).is_data_uri {
             return Self(true);
         }
         if token
@@ -159,7 +159,7 @@ struct ResolvedLink(Option<String>);
 
 impl From<(Option<&Path>, &str)> for ResolvedLink {
     fn from((cwd, token): (Option<&Path>, &str)) -> Self {
-        let query = NavigationText::new(token);
+        let query = NavigationAnalysis::from(NavigationText(token));
         if AllowedUrl::from(token).0 {
             return Self(Some(token.to_string()));
         }
@@ -170,14 +170,14 @@ impl From<(Option<&Path>, &str)> for ResolvedLink {
             && token
                 .chars()
                 .any(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-'));
-        if !query.looks_like_path() || !has_name {
+        if !query.looks_like_path || !has_name {
             return Self(None);
         }
         let expanded = if let Some(rest) = token.strip_prefix("~/") {
-            let Some(home) = vmux_path::UserHome::current() else {
+            let Some(home) = vmux_path::UserHome::try_from(()).ok() else {
                 return Self(None);
             };
-            home.as_path().join(rest)
+            home.join(rest)
         } else {
             let path = Path::new(token);
             if path.is_absolute() {

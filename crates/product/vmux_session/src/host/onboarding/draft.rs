@@ -1,9 +1,11 @@
+use std::path::PathBuf;
+
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::CommandBarPage;
 pub use vmux_contract::session::surface::ProvidersChanged;
 use vmux_manifest::command::ContributedPage;
-use vmux_profile::ActiveProfileQuery;
+use vmux_profile::{ActiveProfileQuery, StateDirectory};
 use vmux_ui::i18n;
 
 use super::OnboardingPhase;
@@ -123,10 +125,7 @@ impl From<&Draft> for StoredOnboarding {
 fn load(profiles: Query<ActiveProfileQuery>, mut commands: Commands) {
     let draft = match profiles.single() {
         Ok(profile) => {
-            let path = profile
-                .directories
-                .0
-                .profile()
+            let path = PathBuf::from(StateDirectory(&profile.directories.0))
                 .join("session-preferences.ron");
             match StoredOnboarding::try_from(OnboardingFile(&path)) {
                 Ok(stored) => Draft::from(stored),
@@ -177,11 +176,8 @@ fn save(If(profile): If<Single<ActiveProfileQuery>>, If(draft): If<Single<&mut D
         return;
     }
     let stored = StoredOnboarding::from(&*draft);
-    let path = profile
-        .directories
-        .0
-        .profile()
-        .join("session-preferences.ron");
+    let path =
+        PathBuf::from(StateDirectory(&profile.directories.0)).join("session-preferences.ron");
     let result = <()>::try_from(OnboardingSave {
         path: &path,
         onboarding: &stored,

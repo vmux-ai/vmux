@@ -179,7 +179,9 @@ fn load_settings(world: &mut World) {
             );
         q.iter(world).next().map(|dirs| dirs.0.clone())
     };
-    let config_path = profile_paths.as_ref().map(|paths| paths.settings());
+    let config_path = profile_paths
+        .as_ref()
+        .map(|paths| PathBuf::from(vmux_profile::SettingsFile(paths)));
     let runtime_entity = {
         let mut q = world.query_filtered::<Entity, With<LastSelfWriteHash>>();
         q.iter(world).next()
@@ -190,11 +192,13 @@ fn load_settings(world: &mut World) {
     let mut migrate = false;
     let mut active_path = None;
     if let Some(path) = config_path
-        && vmux_path::AtomicFile::ensure_parent(&path).is_ok()
+        && vmux_path::ParentDirEnsured::try_from(path.as_ref())
+            .map(|_| ())
+            .is_ok()
     {
         active_path = Some(path.clone());
         if let Ok(source) =
-            vmux_path::BoundedFile::read_following_symlinks_to_string(&path, MAX_SETTINGS_BYTES)
+            String::try_from(vmux_path::BoundedSymlink(path.as_ref(), MAX_SETTINGS_BYTES))
         {
             if let Some(entity) = runtime_entity
                 && let Some(mut hash) = world.get_mut::<LastSelfWriteHash>(entity)
@@ -227,7 +231,7 @@ fn load_settings(world: &mut World) {
         extra_ron,
         locale_dir: profile_paths
             .as_ref()
-            .map(|paths| paths.config().join("locales")),
+            .map(|paths| paths.config.join("locales")),
     }
     .apply(world);
     if migrate {
@@ -327,7 +331,7 @@ fn reload_settings_on_change(world: &mut World) -> EcsResult {
     {
         return Ok(());
     }
-    let text = vmux_path::BoundedFile::read_following_symlinks_to_string(&path, MAX_SETTINGS_BYTES)
+    let text = String::try_from(vmux_path::BoundedSymlink(path.as_ref(), MAX_SETTINGS_BYTES))
         .context("Settings reload failed (read error)")
         .warn()?;
     let current_hash = LastSelfWriteHash::from(text.as_bytes());
@@ -384,7 +388,7 @@ fn sync_resolved_locale(
         return;
     }
     if let Ok(profile) = profiles.single() {
-        let _ = OverridesLoaded::from((&next, &profile.directories.0.config().join("locales")));
+        let _ = OverridesLoaded::from((&next, &profile.directories.0.config.join("locales")));
     }
     let _ = CurrentLocale::from(&next);
     resolved_locale.0 = next;

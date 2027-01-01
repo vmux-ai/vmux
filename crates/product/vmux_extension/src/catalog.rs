@@ -140,7 +140,7 @@ fn toggle(
     commands.spawn((
         ToggleBundle::from((
             scope.0.clone(),
-            current.profile.0.id().to_string(),
+            current.profile.0.id.clone(),
             trigger.event().payload.clone(),
         )),
         PendingCatalogOperation,
@@ -163,7 +163,7 @@ fn uninstall(
     commands.spawn((
         crate::UninstallBundle::from((
             scope.0.clone(),
-            current.profile.0.id().to_string(),
+            current.profile.0.id.clone(),
             trigger.event().payload.clone(),
         )),
         PendingCatalogOperation,
@@ -187,7 +187,7 @@ fn pin(
     commands.spawn((
         PinBundle::from((
             scope.0.clone(),
-            current.profile.0.id().to_string(),
+            current.profile.0.id.clone(),
             request.clone(),
         )),
         PendingCatalogOperation,
@@ -238,7 +238,7 @@ fn project(
     let Ok(current) = profiles.single() else {
         return;
     };
-    let profile = current.profile.0.id().to_string();
+    let profile = current.profile.0.id.clone();
     let Ok((root, scope, revision, loaded)) = roots.single() else {
         return;
     };
@@ -333,7 +333,7 @@ fn publish(
                     ..Default::default()
                 };
             };
-            let profile = current.profile.0.id();
+            let profile = current.profile.0.id.as_str();
             let Ok((root, scope, snap, runtime, runtime_generation)) = roots.single() else {
                 return ExtensionsUiState {
                     installing: catalog.installing.clone(),
@@ -461,14 +461,14 @@ mod scheduling_tests {
 
     #[test]
     fn a_ui_intent_dispatched_during_flush_starts_metadata_io_in_the_same_update() {
-        let profile = vmux_profile::Profile::current();
+        let profile = vmux_profile::Profile::from(());
         let mut entry = ExtEntry {
             id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
             name: "Example".into(),
             version: "1".into(),
             ..Default::default()
         };
-        entry.profile_enabled.insert(profile.id().into(), false);
+        entry.profile_enabled.insert(profile.id.clone(), false);
         let mut index = Index::default();
         index.entries.push(entry);
         let mut app = App::new();
@@ -476,7 +476,7 @@ mod scheduling_tests {
         app.world_mut().spawn((
             Name::new("Profile"),
             ActiveProfile(profile),
-            ProfileDirectories(Paths::current()),
+            ProfileDirectories(Paths::from(())),
         ));
         app.world_mut().spawn((
             Binding,
@@ -491,7 +491,7 @@ mod scheduling_tests {
         assert!(
             writes[0].snapshot.entries[0]
                 .profile_pinned
-                .get(vmux_profile::Profile::current().id())
+                .get(&vmux_profile::Profile::from(()).id)
                 .copied()
                 .unwrap_or(false)
         );

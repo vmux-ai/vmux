@@ -43,7 +43,7 @@ fn record_paths(
 #[test]
 fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
     let dir = tempfile::tempdir().unwrap();
-    let root = PathBuf::from(PathIdentity::resolve(dir.path()));
+    let root = PathBuf::from(PathIdentity::from(dir.path()));
     let (wake_tx, wake_rx) = mpsc::channel();
     let mut app = App::new();
     app.add_plugins((TimePlugin, WatchPlugin));
@@ -100,7 +100,7 @@ fn failed_watch_batches_preserve_previously_registered_files() {
     app.update();
 
     let previous = GitWatchTarget {
-        path: PathBuf::from(PathIdentity::resolve(retained.path())),
+        path: PathBuf::from(PathIdentity::from(retained.path())),
         recursive: true,
         kind: GitWatchKind::Worktree,
     };
@@ -115,12 +115,12 @@ fn failed_watch_batches_preserve_previously_registered_files() {
 
     let targets = [
         GitWatchTarget {
-            path: PathBuf::from(PathIdentity::resolve(added.path())),
+            path: PathBuf::from(PathIdentity::from(added.path())),
             recursive: true,
             kind: GitWatchKind::Worktree,
         },
         GitWatchTarget {
-            path: PathBuf::from(PathIdentity::resolve(added.path().join("missing"))),
+            path: PathBuf::from(PathIdentity::from(added.path().join("missing"))),
             recursive: true,
             kind: GitWatchKind::Worktree,
         },
@@ -182,8 +182,8 @@ fn git_watch_targets_cover_index_and_refs() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
     let (_, targets) = GitWatchTarget::for_checkout(&file).unwrap();
-    let root = PathBuf::from(PathIdentity::resolve(repo.path()));
-    let git_dir = PathBuf::from(PathIdentity::resolve(repo.path().join(".git")));
+    let root = PathBuf::from(PathIdentity::from(repo.path()));
+    let git_dir = PathBuf::from(PathIdentity::from(repo.path().join(".git")));
 
     assert!(targets.contains(&GitWatchTarget {
         path: root,
@@ -223,8 +223,8 @@ fn linked_worktree_targets_cover_private_and_common_git_dirs() {
     );
 
     let (_, targets) = GitWatchTarget::for_checkout(&worktree.join("a.txt")).unwrap();
-    let worktree_root = PathBuf::from(PathIdentity::resolve(&worktree));
-    let common = PathBuf::from(PathIdentity::resolve(repo.path().join(".git")));
+    let worktree_root = PathBuf::from(PathIdentity::from(&worktree));
+    let common = PathBuf::from(PathIdentity::from(repo.path().join(".git")));
 
     assert!(targets.contains(&GitWatchTarget {
         path: worktree_root,
@@ -261,7 +261,7 @@ fn watch_subscription_preserves_newlines_in_repository_paths() {
     test_repo::run(&repo, &["init", "-q", "-b", "main"]);
 
     let subscription = GitWatchSubscription::try_from(repo.as_path()).unwrap();
-    let git_dir = PathBuf::from(PathIdentity::resolve(repo.join(".git")));
+    let git_dir = PathBuf::from(PathIdentity::from(repo.join(".git")));
 
     assert!(subscription.targets.contains(&GitWatchTarget {
         path: git_dir,
@@ -329,7 +329,7 @@ fn changed_paths_select_only_matching_subscription_owners() {
         GitWatchSubscription::try_from(second.path()).unwrap(),
     ));
 
-    let changed = HashSet::from([PathBuf::from(PathIdentity::resolve(
+    let changed = HashSet::from([PathBuf::from(PathIdentity::from(
         first.path().join("a.txt"),
     ))]);
     let matching = |watch: &GitWatch| -> HashSet<Entity> {
@@ -425,7 +425,7 @@ fn incomplete_subscription_retries_after_capacity_is_released() {
 fn event_burst_collapses_to_one_overflow_refresh() {
     let repo = test_repo::init();
     let info = super::super::worktree::RepoInfo::try_from(repo.path()).unwrap();
-    let root = PathBuf::from(PathIdentity::resolve(repo.path()));
+    let root = PathBuf::from(PathIdentity::from(repo.path()));
     let clock = Clock::from((Instant::now(), 1_700_000_000_000));
     let mut app = App::new();
     app.insert_resource(clock.clone())
@@ -465,7 +465,7 @@ fn event_burst_collapses_to_one_overflow_refresh() {
     app.world_mut()
         .write_message(FileWatchEvent::changed(paths, FileWatchEventKind::Modified));
     app.update();
-    let entry_path = PathBuf::from(PathIdentity::resolve(repo.path()));
+    let entry_path = PathBuf::from(PathIdentity::from(repo.path()));
     assert!(
         !app.world_mut()
             .query::<&RepoInfoCache>()
@@ -493,17 +493,17 @@ fn relevance_batch_ignores_ignored_worktree_paths() {
     test_repo::write(repo.path(), ".gitignore", "target/\n");
     fs::create_dir_all(repo.path().join("target")).unwrap();
     fs::create_dir_all(repo.path().join("src")).unwrap();
-    let ignored = PathBuf::from(PathIdentity::resolve(test_repo::write(
+    let ignored = PathBuf::from(PathIdentity::from(test_repo::write(
         repo.path(),
         "target/cache.bin",
         "ignored\n",
     )));
-    let source = PathBuf::from(PathIdentity::resolve(test_repo::write(
+    let source = PathBuf::from(PathIdentity::from(test_repo::write(
         repo.path(),
         "src/lib.rs",
         "fn source() {}\n",
     )));
-    let root = PathBuf::from(PathIdentity::resolve(repo.path()));
+    let root = PathBuf::from(PathIdentity::from(repo.path()));
     let target = GitWatchTarget {
         path: root,
         recursive: true,
@@ -531,7 +531,7 @@ fn relevance_batch_ignores_ignored_worktree_paths() {
 
 #[test]
 fn watch_target_matching_respects_recursion() {
-    let root = PathBuf::from(PathIdentity::resolve(Path::new("/tmp/vmux-git-watch")));
+    let root = PathBuf::from(PathIdentity::from(Path::new("/tmp/vmux-git-watch")));
     let direct = GitWatchTarget {
         path: root.clone(),
         recursive: false,
@@ -567,9 +567,9 @@ fn repo_info_targets_cover_the_checkout_and_git_metadata() {
     let info = super::super::worktree::RepoInfo::try_from(repo.path()).unwrap();
     let targets = GitWatchSubscription::from((repo.path(), Some(&info))).targets;
 
-    let file = PathBuf::from(PathIdentity::resolve(&file));
-    let head = PathBuf::from(PathIdentity::resolve(info.git_dir.join("HEAD")));
-    let lock = PathBuf::from(PathIdentity::resolve(info.git_dir.join("index.lock")));
+    let file = PathBuf::from(PathIdentity::from(&file));
+    let head = PathBuf::from(PathIdentity::from(info.git_dir.join("HEAD")));
+    let lock = PathBuf::from(PathIdentity::from(info.git_dir.join("index.lock")));
 
     assert!(
         targets

@@ -47,21 +47,43 @@ mod tests {
         let regular = dir.path().join("creds.json");
         fs::write(&regular, b"{}").unwrap();
         assert_eq!(
-            vmux_path::BoundedFile::read_regular(&regular, MAX_CONFIG_READ_BYTES).unwrap(),
+            Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                regular.as_ref(),
+                MAX_CONFIG_READ_BYTES
+            ))
+            .unwrap(),
             b"{}"
         );
 
         let link = dir.path().join("link.json");
         symlink(&regular, &link).unwrap();
-        assert!(vmux_path::BoundedFile::read_regular(&link, MAX_CONFIG_READ_BYTES).is_err());
+        assert!(
+            Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                link.as_ref(),
+                MAX_CONFIG_READ_BYTES
+            ))
+            .is_err()
+        );
 
         let fifo = dir.path().join("pipe.json");
         let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        assert!(vmux_path::BoundedFile::read_regular(&fifo, MAX_CONFIG_READ_BYTES).is_err());
+        assert!(
+            Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                fifo.as_ref(),
+                MAX_CONFIG_READ_BYTES
+            ))
+            .is_err()
+        );
 
         let oversized = dir.path().join("huge.json");
         fs::write(&oversized, vec![b'a'; MAX_CONFIG_READ_BYTES as usize + 1]).unwrap();
-        assert!(vmux_path::BoundedFile::read_regular(&oversized, MAX_CONFIG_READ_BYTES).is_err());
+        assert!(
+            Vec::<u8>::try_from(vmux_path::BoundedRegular(
+                oversized.as_ref(),
+                MAX_CONFIG_READ_BYTES
+            ))
+            .is_err()
+        );
     }
 }

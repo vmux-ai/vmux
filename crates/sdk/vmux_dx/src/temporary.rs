@@ -34,7 +34,7 @@ impl<P: AsRef<Path>, S: AsRef<str>> TryFrom<(P, S)> for Temporary {
 
     fn try_from((parent, name): (P, S)) -> Result<Self> {
         let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let seq = vmux_path::AtomicFile::next_temp_sequence();
+        let seq = vmux_path::TempSequence::from(()).0;
         let path =
             parent
                 .as_ref()

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::str;
 use std::time::SystemTime;
 
-use vmux_path::{BoundedFile, CanonicalPath, LinkMetadata};
+use vmux_path::{BoundedRegular, CanonicalPath, LinkMetadata};
 
 use crate::platform::FileIdentity;
 
@@ -46,7 +46,7 @@ impl TryFrom<&Path> for GitMetaBytes {
     type Error = ();
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        BoundedFile::read_regular(path, MAX_GIT_META_BYTES)
+        Vec::<u8>::try_from(BoundedRegular(path, MAX_GIT_META_BYTES))
             .map(Self)
             .map_err(|_| ())
     }

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::result;
 
 use sha2::{Digest, Sha256};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedSymlink};
 
 use super::cache::DirectoryFiles;
 use super::dependencies::{CargoEnvironment, DownloadedTool};
@@ -42,10 +42,10 @@ impl TryFrom<(&Native, &str)> for CefManifestValue {
                     .map(|cef| cef.manifest_path.clone())
             })
             .unwrap_or_else(|| "cef/manifest.toml".into());
-        let table: toml::Table = BoundedFile::read_following_symlinks_to_string(
-            native.checkout.root.join(manifest_path),
+        let table: toml::Table = String::try_from(BoundedSymlink(
+            (native.checkout.root.join(manifest_path)).as_ref(),
             MAX_MANIFEST_BYTES,
-        )?
+        ))?
         .parse()?;
         match table.get(key) {
             Some(toml::Value::String(value)) => Ok(Self(value.clone())),
@@ -219,10 +219,10 @@ impl TryFrom<(&Native, &Path)> for ExportCefInstaller {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, destination): (&Native, &Path)) -> Result<Self> {
-        let lock: toml::Table = BoundedFile::read_following_symlinks_to_string(
-            native.checkout.root.join("Cargo.lock"),
+        let lock: toml::Table = String::try_from(BoundedSymlink(
+            (native.checkout.root.join("Cargo.lock")).as_ref(),
             MAX_MANIFEST_BYTES,
-        )?
+        ))?
         .parse()?;
         let packages = lock
             .get("package")
@@ -314,7 +314,7 @@ impl TryFrom<&Native> for CefHelper {
             HelperFingerprint::try_from((native, cef.fingerprint_patches.as_slice()))?.0;
         let stamp = installed.with_file_name(format!(".vmux-{}.fingerprint", cef.helper_bin));
         if installed.is_file()
-            && BoundedFile::read_following_symlinks_to_string(&stamp, 4096)
+            && String::try_from(BoundedSymlink(stamp.as_ref(), 4096))
                 .is_ok_and(|value| value.trim() == fingerprint)
         {
             return Ok(Self);
@@ -348,7 +348,7 @@ impl TryFrom<&Native> for CefHelper {
         crate::platform::PermissionsModeSet::try_from((temporary.as_ref(), 0o755))
             .map(|value| value.0)?;
         Rename::try_from((temporary, installed.clone()))?;
-        AtomicFile::write(&stamp, format!("{fingerprint}\n").as_bytes())?;
+        AtomicPublication::from((stamp.as_ref(), format!("{fingerprint}\n").as_bytes())).result?;
         Ok(Self)
     }
 }

@@ -93,7 +93,7 @@ impl TryFrom<&DaemonIdentity> for () {
     type Error = io::Error;
 
     fn try_from(identity: &DaemonIdentity) -> io::Result<Self> {
-        ServiceWriteFn::from(ServiceFs(&ServicePaths::current().identity()))(
+        ServiceWriteFn::from(ServiceFs(&ServicePaths::from(()).identity))(
             identity.as_ref().as_bytes(),
         )
     }

@@ -1,20 +1,27 @@
+use std::ops::Deref;
 use std::path::{Component, Path, PathBuf};
 use std::{env, fmt};
 
-pub use file_url::FileUrl;
-pub use navigation::NavigationText;
-pub use storage::atomic::{AtomicFile, AtomicPublication};
-pub use storage::bounded::{BoundedFile, FileLock};
+pub use file_url::{FileUrl, FileUrlLocation};
+pub use navigation::{LoopbackHost, NavigationAnalysis, NavigationText};
+pub use storage::atomic::{
+    AtomicEncoded, AtomicFile, AtomicPublication, ParentDirEnsured, TempSequence,
+};
+pub use storage::bounded::{
+    BlockingExclusiveFileLock, BoundedFile, BoundedRegular, BoundedSymlink, DirectorySynced,
+    ExclusiveFileLock, FileLock, RegularFileSynced, SharedFileLock,
+};
 pub use storage::codec::FileCodecError;
-pub use storage::executable::Executable;
+pub use storage::executable::{Executable, ExecutableSearchPaths, SystemPathEnv};
 pub use storage::fs::{
     AppendFile, CanonicalPath, CreatedNewFile, DirectoryEntries, DirectoryTreeCreated,
     DirectoryTreeRemoved, EntryMetadata, EntryRenamed, FileRemoved, LinkMetadata, ReadOnlyFile,
 };
 pub use storage::git_worktree::GitCheckoutRoot;
-pub use storage::secure::SecurePath;
+pub use storage::secure::{FileModeSet, PrivateCreateMode, PrivateDirEnsured, SecurePath};
 pub use windows_path::{
-    WindowsHomeEnv, WindowsPath, WindowsPathExt, WindowsPathKind, WindowsPathValidator,
+    WindowsAbsolute, WindowsHomeEnv, WindowsPath, WindowsPathExt, WindowsPathKind,
+    WindowsPathValidator,
 };
 
 use platform::HomeDir;
@@ -27,21 +34,27 @@ mod storage;
 mod windows_path;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct UserHome(PathBuf);
+pub struct UserHome(pub PathBuf);
 
-impl UserHome {
-    pub fn current() -> Option<Self> {
-        HomeDir::from(()).0.map(Self)
-    }
+impl TryFrom<()> for UserHome {
+    type Error = ();
 
-    pub fn as_path(&self) -> &Path {
-        &self.0
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        HomeDir::from(()).0.map(Self).ok_or(())
     }
 }
 
 impl AsRef<Path> for UserHome {
     fn as_ref(&self) -> &Path {
-        self.as_path()
+        &self.0
+    }
+}
+
+impl Deref for UserHome {
+    type Target = PathBuf;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -58,11 +71,17 @@ pub struct UserConfigDir(pub Option<PathBuf>);
 pub struct EnvText(pub Option<String>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DisplayPath(String);
+pub struct DisplayPath(pub String);
 
-impl DisplayPath {
-    pub fn project(path: impl AsRef<Path>) -> String {
-        Self::from((path.as_ref(), HomeDir::from(()).0.as_deref())).0
+impl From<&Path> for DisplayPath {
+    fn from(path: &Path) -> Self {
+        Self::from((path, HomeDir::from(()).0.as_deref()))
+    }
+}
+
+impl From<&PathBuf> for DisplayPath {
+    fn from(path: &PathBuf) -> Self {
+        Self::from(path.as_path())
     }
 }
 
@@ -99,46 +118,14 @@ impl AsRef<str> for DisplayPath {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LexicalPath<'a>(pub &'a Path);
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PathIdentity(PathBuf);
+pub struct PathIdentity(pub PathBuf);
 
-impl PathIdentity {
-    pub fn resolve(path: impl AsRef<Path>) -> Self {
-        let path = path.as_ref();
-        let anchored = if path.is_absolute() {
-            path.to_path_buf()
-        } else if let Ok(cwd) = env::current_dir() {
-            cwd.join(path)
-        } else {
-            path.to_path_buf()
-        };
-        if let Ok(canonical) = anchored.canonicalize() {
-            return Self(canonical);
-        }
-        if let Some(resolved) = Option::<PathBuf>::from(SymlinkResolver(&anchored)) {
-            return Self(resolved);
-        }
-        let normalized = Self::lexical(&anchored).0;
-        let mut suffix = Vec::new();
-        let mut current = normalized.as_path();
-        while let Some(name) = current.file_name() {
-            suffix.push(name.to_os_string());
-            let Some(parent) = current.parent() else {
-                break;
-            };
-            if let Ok(mut canonical) = parent.canonicalize() {
-                for part in suffix.into_iter().rev() {
-                    canonical.push(part);
-                }
-                return Self(canonical);
-            }
-            current = parent;
-        }
-        Self(normalized)
-    }
-
-    pub fn lexical(path: impl AsRef<Path>) -> Self {
-        let path = path.as_ref();
+impl From<LexicalPath<'_>> for PathIdentity {
+    fn from(LexicalPath(path): LexicalPath<'_>) -> Self {
         let mut normalized = PathBuf::new();
         for component in path.components() {
             match component {
@@ -157,21 +144,106 @@ impl PathIdentity {
         }
         Self(normalized)
     }
+}
 
-    pub fn as_path(&self) -> &Path {
+impl From<LexicalPath<'_>> for PathBuf {
+    fn from(path: LexicalPath<'_>) -> Self {
+        PathIdentity::from(path).0
+    }
+}
+
+impl From<&Path> for PathIdentity {
+    fn from(path: &Path) -> Self {
+        let anchored = if path.is_absolute() {
+            path.to_path_buf()
+        } else if let Ok(cwd) = env::current_dir() {
+            cwd.join(path)
+        } else {
+            path.to_path_buf()
+        };
+        if let Ok(canonical) = anchored.canonicalize() {
+            return Self(canonical);
+        }
+        if let Some(resolved) = Option::<PathBuf>::from(SymlinkResolver(&anchored)) {
+            return Self(resolved);
+        }
+        let normalized = Self::from(LexicalPath(&anchored)).0;
+        let mut suffix = Vec::new();
+        let mut current = normalized.as_path();
+        while let Some(name) = current.file_name() {
+            suffix.push(name.to_os_string());
+            let Some(parent) = current.parent() else {
+                break;
+            };
+            if let Ok(mut canonical) = parent.canonicalize() {
+                for part in suffix.into_iter().rev() {
+                    canonical.push(part);
+                }
+                return Self(canonical);
+            }
+            current = parent;
+        }
+        Self(normalized)
+    }
+}
+
+impl From<PathBuf> for PathIdentity {
+    fn from(path: PathBuf) -> Self {
+        Self::from(path.as_path())
+    }
+}
+
+impl From<&PathBuf> for PathIdentity {
+    fn from(path: &PathBuf) -> Self {
+        Self::from(path.as_path())
+    }
+}
+
+impl From<&str> for PathIdentity {
+    fn from(path: &str) -> Self {
+        Self::from(Path::new(path))
+    }
+}
+
+impl From<&String> for PathIdentity {
+    fn from(path: &String) -> Self {
+        Self::from(Path::new(path.as_str()))
+    }
+}
+
+impl From<String> for PathIdentity {
+    fn from(path: String) -> Self {
+        Self::from(Path::new(&path))
+    }
+}
+
+impl AsRef<Path> for PathIdentity {
+    fn as_ref(&self) -> &Path {
         &self.0
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScopedPath(PathIdentity);
+impl Deref for PathIdentity {
+    type Target = PathBuf;
 
-impl ScopedPath {
-    pub fn resolve(
-        root: impl AsRef<Path>,
-        path: impl AsRef<Path>,
-    ) -> Result<Self, ScopedPathError> {
-        let path = path.as_ref();
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl From<PathIdentity> for PathBuf {
+    fn from(identity: PathIdentity) -> Self {
+        identity.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopedPath(pub PathIdentity);
+
+impl TryFrom<(&Path, &Path)> for ScopedPath {
+    type Error = ScopedPathError;
+
+    fn try_from((raw_root, path): (&Path, &Path)) -> Result<Self, Self::Error> {
         if path
             .components()
             .any(|component| component == Component::ParentDir)
@@ -179,29 +251,24 @@ impl ScopedPath {
             return Err(ScopedPathError::ParentTraversal);
         }
 
-        let raw_root = root.as_ref();
         if raw_root.as_os_str().is_empty() {
             return Err(ScopedPathError::OutsideRoot);
         }
         let root = Option::<PathBuf>::from(SymlinkResolver(raw_root))
             .map(PathIdentity)
             .ok_or(ScopedPathError::TooManySymlinks)?;
-        if root.as_path().as_os_str().is_empty() || !root.as_path().is_absolute() {
+        if root.0.as_os_str().is_empty() || !root.0.is_absolute() {
             return Err(ScopedPathError::OutsideRoot);
         }
-        let joined = (!path.is_absolute()).then(|| root.as_path().join(path));
+        let joined = (!path.is_absolute()).then(|| root.0.join(path));
         let candidate_path = joined.as_deref().unwrap_or(path);
         let candidate = Option::<PathBuf>::from(SymlinkResolver(candidate_path))
             .map(PathIdentity)
             .ok_or(ScopedPathError::TooManySymlinks)?;
-        if !candidate.as_path().starts_with(root.as_path()) {
+        if !candidate.0.starts_with(&root.0) {
             return Err(ScopedPathError::OutsideRoot);
         }
         Ok(Self(candidate))
-    }
-
-    pub fn as_path(&self) -> &Path {
-        self.0.as_path()
     }
 }
 
@@ -213,7 +280,15 @@ impl From<ScopedPath> for PathBuf {
 
 impl AsRef<Path> for ScopedPath {
     fn as_ref(&self) -> &Path {
-        self.as_path()
+        self.0.as_ref()
+    }
+}
+
+impl Deref for ScopedPath {
+    type Target = PathBuf;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0.0
     }
 }
 
@@ -225,30 +300,6 @@ pub enum ScopedPathError {
     OutsideRoot,
     #[error("too many symbolic link levels")]
     TooManySymlinks,
-}
-
-impl AsRef<Path> for PathIdentity {
-    fn as_ref(&self) -> &Path {
-        self.as_path()
-    }
-}
-
-impl From<&Path> for PathIdentity {
-    fn from(path: &Path) -> Self {
-        Self::resolve(path)
-    }
-}
-
-impl From<PathBuf> for PathIdentity {
-    fn from(path: PathBuf) -> Self {
-        Self::resolve(path)
-    }
-}
-
-impl From<PathIdentity> for PathBuf {
-    fn from(identity: PathIdentity) -> Self {
-        identity.0
-    }
 }
 
 #[cfg(test)]
@@ -266,7 +317,7 @@ mod tests {
         let parent = directory.canonicalize().unwrap();
 
         assert_eq!(
-            PathIdentity::resolve(directory.join("missing")).as_path(),
+            PathIdentity::from(directory.join("missing")).as_ref(),
             parent.join("missing")
         );
     }
@@ -274,11 +325,11 @@ mod tests {
     #[test]
     fn relative_parent_components_are_normalized() {
         assert_eq!(
-            PathIdentity::lexical(Path::new("a/b/../c")).as_path(),
+            PathIdentity::from(LexicalPath(Path::new("a/b/../c"))).as_ref(),
             Path::new("a/c")
         );
         assert_eq!(
-            PathIdentity::lexical(Path::new("../../a")).as_path(),
+            PathIdentity::from(LexicalPath(Path::new("../../a"))).as_ref(),
             Path::new("../../a")
         );
     }
@@ -316,15 +367,15 @@ mod tests {
         let expected = directory.path().canonicalize().unwrap().join("child");
 
         assert_eq!(
-            ScopedPath::resolve(directory.path(), "child")
+            ScopedPath::try_from((directory.path(), Path::new("child")))
                 .unwrap()
-                .as_path(),
+                .as_ref(),
             expected
         );
         assert_eq!(
-            ScopedPath::resolve(directory.path(), &child)
+            ScopedPath::try_from((directory.path(), child.as_path()))
                 .unwrap()
-                .as_path(),
+                .as_ref(),
             expected
         );
     }
@@ -334,7 +385,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
 
         assert_eq!(
-            ScopedPath::resolve(directory.path(), "../outside"),
+            ScopedPath::try_from((directory.path(), Path::new("../outside"))),
             Err(ScopedPathError::ParentTraversal)
         );
     }
@@ -347,7 +398,7 @@ mod tests {
         symlink(outside.path(), root.path().join("escape")).unwrap();
 
         assert_eq!(
-            ScopedPath::resolve(root.path(), "escape/missing"),
+            ScopedPath::try_from((root.path(), Path::new("escape/missing"))),
             Err(ScopedPathError::OutsideRoot)
         );
     }
@@ -361,11 +412,11 @@ mod tests {
         symlink(&missing_target, root.path().join("dangling")).unwrap();
 
         assert_eq!(
-            ScopedPath::resolve(root.path(), "dangling"),
+            ScopedPath::try_from((root.path(), Path::new("dangling"))),
             Err(ScopedPathError::OutsideRoot)
         );
         assert_eq!(
-            ScopedPath::resolve(root.path(), "dangling/child"),
+            ScopedPath::try_from((root.path(), Path::new("dangling/child"))),
             Err(ScopedPathError::OutsideRoot)
         );
     }
@@ -382,11 +433,11 @@ mod tests {
         symlink("escape/..", root.path().join("parent_link")).unwrap();
 
         assert_eq!(
-            ScopedPath::resolve(root.path(), "trick"),
+            ScopedPath::try_from((root.path(), Path::new("trick"))),
             Err(ScopedPathError::OutsideRoot)
         );
         assert_eq!(
-            ScopedPath::resolve(root.path(), "parent_link/secret"),
+            ScopedPath::try_from((root.path(), Path::new("parent_link/secret"))),
             Err(ScopedPathError::OutsideRoot)
         );
     }
@@ -399,11 +450,11 @@ mod tests {
         symlink("loop_a", root.path().join("loop_b")).unwrap();
 
         assert_eq!(
-            ScopedPath::resolve(root.path(), "loop_a"),
+            ScopedPath::try_from((root.path(), Path::new("loop_a"))),
             Err(ScopedPathError::TooManySymlinks)
         );
         assert_eq!(
-            ScopedPath::resolve(root.path(), "loop_a/child"),
+            ScopedPath::try_from((root.path(), Path::new("loop_a/child"))),
             Err(ScopedPathError::TooManySymlinks)
         );
 
@@ -415,7 +466,7 @@ mod tests {
         symlink(outside.path().join("secret"), root.path().join("hop_41")).unwrap();
 
         assert_eq!(
-            ScopedPath::resolve(root.path(), "hop_0"),
+            ScopedPath::try_from((root.path(), Path::new("hop_0"))),
             Err(ScopedPathError::TooManySymlinks)
         );
     }
@@ -423,15 +474,18 @@ mod tests {
     #[test]
     fn scoped_path_rejects_empty_and_unresolved_relative_roots() {
         assert_eq!(
-            ScopedPath::resolve("", "/etc/passwd"),
+            ScopedPath::try_from((Path::new(""), Path::new("/etc/passwd"))),
             Err(ScopedPathError::OutsideRoot)
         );
         assert_eq!(
-            ScopedPath::resolve("", "child"),
+            ScopedPath::try_from((Path::new(""), Path::new("child"))),
             Err(ScopedPathError::OutsideRoot)
         );
         assert_eq!(
-            ScopedPath::resolve("nonexistent-relative-root-vmux", "/etc/passwd"),
+            ScopedPath::try_from((
+                Path::new("nonexistent-relative-root-vmux"),
+                Path::new("/etc/passwd"),
+            )),
             Err(ScopedPathError::OutsideRoot)
         );
     }

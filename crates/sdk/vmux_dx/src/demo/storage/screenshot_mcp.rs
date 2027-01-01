@@ -1,5 +1,6 @@
 use std::env;
 use std::error::Error;
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -167,7 +168,7 @@ impl From<&McpEnvironment> for u64 {
 
 impl From<&McpEnvironment> for Vec<String> {
     fn from(environment: &McpEnvironment) -> Self {
-        let Some(paths) = vmux_path::Executable::system_path_env() else {
+        let Some(paths) = Option::<OsString>::from(vmux_path::SystemPathEnv) else {
             return environment
                 .candidates
                 .iter()

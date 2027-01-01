@@ -27,10 +27,10 @@ impl TryFrom<ProjectConfigLoader<'_>> for ProjectConfig {
         if ReadSymlinkMetadata::try_from(vmux_toml.clone())
             .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
         {
-            let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
-                &vmux_toml,
+            let source = String::try_from(vmux_path::BoundedSymlink(
+                vmux_toml.as_ref(),
                 16 * 1024 * 1024,
-            )
+            ))
             .map_err(|error| format!("Cannot read {}: {error}", vmux_toml.display()))?;
             return ProjectConfig::try_from((source.as_str(), vmux_toml.as_path()));
         }
@@ -60,7 +60,7 @@ impl From<&Path> for IsWorkspaceManifest {
             return Self(false);
         }
         Self(
-            vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+            String::try_from(vmux_path::BoundedSymlink(path.as_ref(), 16 * 1024 * 1024))
                 .ok()
                 .and_then(|source| ProjectConfig::try_from((&source, &path)).ok())
                 .is_some_and(|config| config.project.kind == ProjectConfigKind::Workspace),
@@ -84,10 +84,10 @@ impl TryFrom<CargoFallback<'_>> for ProjectConfig {
             )
             .into());
         }
-        let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
-            &cargo_toml,
+        let source = String::try_from(vmux_path::BoundedSymlink(
+            cargo_toml.as_ref(),
             16 * 1024 * 1024,
-        )
+        ))
         .map_err(|error| format!("Cannot read {}: {error}", cargo_toml.display()))?;
         let table: toml::Table = toml::from_str(&source)
             .map_err(|error| format!("Invalid {}: {error}", cargo_toml.display()))?;

@@ -258,9 +258,9 @@ fn drain_lint(
     mut commands: Commands,
 ) {
     for (path, diags) in inbox.0.drain() {
-        let target = PathIdentity::resolve(&path);
+        let target = PathIdentity::from(&path);
         for (entity, view) in &views {
-            if PathIdentity::resolve(&view.path) == target {
+            if PathIdentity::from(&view.path) == target {
                 commands
                     .entity(entity)
                     .insert(LintDiagnostics(diags.clone()));
@@ -276,7 +276,7 @@ fn lint_on_open(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let store = store::PackageStore::from(vmux_profile::Paths::current().lsp());
+    let store = store::PackageStore::from(vmux_profile::Paths::from(()).data.join("lsp"));
     let path_env = store::ServerPathEnv::from(&store).0;
     let wake = wake
         .as_deref()
@@ -328,7 +328,7 @@ fn publish_status(
     mut commands: Commands,
 ) {
     let overrides = BTreeMap::from(ServerOverrides(*settings));
-    let store = store::PackageStore::from(vmux_profile::Paths::current().lsp());
+    let store = store::PackageStore::from(vmux_profile::Paths::from(()).data.join("lsp"));
     for (entity, fv, sent) in &q {
         let Some(ext) = fv.path.extension().and_then(|e| e.to_str()) else {
             continue;

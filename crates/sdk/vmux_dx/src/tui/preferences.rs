@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular};
 
 use crate::environment::{EnvVar, Environment};
 use crate::tui_theme::{BarPosition, ThemePreset};
@@ -33,7 +33,7 @@ impl From<DxThemePrefs<'_>> for ThemePreset {
         }
         Option::<PathBuf>::from(prefs)
             .and_then(|path| {
-                BoundedFile::read_optional_regular_to_string(path, MAX_CONFIG_BYTES).ok()
+                Option::<String>::try_from(BoundedRegular(path.as_ref(), MAX_CONFIG_BYTES)).ok()
             })
             .flatten()
             .and_then(|text| ron::from_str::<StoredDxPreferences>(&text).ok())
@@ -51,7 +51,7 @@ impl TryFrom<(DxThemePrefs<'_>, ThemePreset)> for SavedDxThemePrefs {
         let Some(path) = Option::<PathBuf>::from(prefs_ref) else {
             return Ok(Self);
         };
-        let mut prefs = BoundedFile::read_optional_regular_to_string(&path, MAX_CONFIG_BYTES)
+        let mut prefs = Option::<String>::try_from(BoundedRegular(path.as_ref(), MAX_CONFIG_BYTES))
             .ok()
             .flatten()
             .and_then(|text| ron::from_str::<StoredDxPreferences>(&text).ok())
@@ -62,7 +62,7 @@ impl TryFrom<(DxThemePrefs<'_>, ThemePreset)> for SavedDxThemePrefs {
             .separate_tuple_members(true);
         let mut text = ser::to_string_pretty(&prefs, pretty).map_err(io::Error::other)?;
         text.push('\n');
-        AtomicFile::write(path, text.as_bytes())?;
+        AtomicPublication::from((path.as_ref(), text.as_bytes())).result?;
         Ok(Self)
     }
 }

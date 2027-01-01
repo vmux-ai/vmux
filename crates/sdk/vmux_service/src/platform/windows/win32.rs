@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use tokio::task;
-use vmux_profile::ServicePaths;
+use vmux_profile::{BUILD_PROFILE, ServicePaths};
 
 use super::super::{
     ConnectedLocalStream, DetachedServiceChild, EnteredRawStdin, LockedAuthorizationFile,
@@ -180,9 +180,9 @@ impl TryFrom<&Path> for DetachedServiceChild {
     type Error = io::Error;
 
     fn try_from(binary: &Path) -> io::Result<Self> {
-        let log_dir = ServicePaths::log_dir();
+        let log_dir = ServicePaths::from(()).log_dir;
         let _ = fs::create_dir_all(&log_dir);
-        let stderr = match File::create(ServicePaths::current().log()) {
+        let stderr = match File::create(ServicePaths::from(()).log) {
             Ok(file) => Stdio::from(file),
             Err(error) => {
                 tracing::warn!(%error, "could not create service log; stderr will be discarded");
@@ -207,7 +207,7 @@ impl TryFrom<&Path> for Win32NamedPipe {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> io::Result<Self> {
-        WindowsNamedPipe::try_from((path, ServicePaths::build_profile()))
+        WindowsNamedPipe::try_from((path, BUILD_PROFILE))
             .map(Self)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
     }
@@ -407,8 +407,8 @@ impl TryFrom<WindowsStartupSpec> for PathBuf {
     type Error = io::Error;
 
     fn try_from(spec: WindowsStartupSpec) -> io::Result<Self> {
-        fs::create_dir_all(ServicePaths::dir())?;
-        fs::create_dir_all(ServicePaths::log_dir())?;
+        fs::create_dir_all(ServicePaths::from(()).dir)?;
+        fs::create_dir_all(ServicePaths::from(()).log_dir)?;
         let entry = WindowsRunKeyEntry::try_from(&spec)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
         <()>::try_from(&entry)?;

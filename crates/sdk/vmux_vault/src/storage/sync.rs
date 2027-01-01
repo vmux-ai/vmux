@@ -3,7 +3,7 @@ use std::fs::{self, DirEntry, Metadata};
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 
 use ron::ser;
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicEncoded, BoundedRegular, FileCodecError, SecurePath};
 
 use super::files::VaultFile;
 use super::repository::VaultRepositoryPath;
@@ -234,11 +234,15 @@ impl TryFrom<VaultLocalState<'_>> for BTreeMap<String, LocalStateEntry> {
     type Error = String;
 
     fn try_from(state: VaultLocalState<'_>) -> Result<Self, String> {
-        let state = BoundedFile::read_decoded_str(
-            PathBuf::from(&VaultRepositoryPath::from(state.0)),
+        let state = String::try_from(BoundedRegular(
+            (PathBuf::from(&VaultRepositoryPath::from(state.0))).as_ref(),
             VaultFile::MAX_FILE_BYTES,
-            |source| ron::from_str::<LocalState>(source),
-        )
+        ))
+        .map_err(FileCodecError::Io)
+        .and_then(|text| {
+            let source: &str = &text;
+            (ron::from_str::<LocalState>(source)).map_err(FileCodecError::Decode)
+        })
         .map_err(|error| error.to_string())?;
         if state.version != VaultLocalState::FORMAT_VERSION {
             return Err("unsupported Vault local state".to_string());
@@ -272,11 +276,13 @@ impl TryFrom<VaultLocalStateFile<'_>> for () {
                 })
                 .collect(),
         };
-        AtomicFile::write_encoded_private(
-            PathBuf::from(&VaultRepositoryPath::from(file.0)),
+        AtomicEncoded::try_from((
+            (PathBuf::from(&VaultRepositoryPath::from(file.0))).as_ref(),
             &state,
+            SecurePath::PRIVATE_FILE_MODE,
             ser::to_string,
-        )
+        ))
+        .map(|_| ())
         .map_err(|error| error.to_string())
     }
 }

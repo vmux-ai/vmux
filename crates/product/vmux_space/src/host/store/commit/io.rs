@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::component::Components;
 use bevy_ecs::prelude::*;
@@ -5,7 +7,7 @@ use bevy_ecs::reflect::ReflectComponent;
 use bevy_ecs::resource::IsResource;
 use vmux_contract::store::{WorkspaceRestore, WorkspaceStore, WorkspaceStored};
 use vmux_ecs::OperationState;
-use vmux_profile::ActiveProfileQuery;
+use vmux_profile::{ActiveProfileQuery, StoreDirectory};
 use vmux_store::{AutoSave, Phase, Save, State};
 
 use super::super::persistence::WriteCompleted;
@@ -69,7 +71,8 @@ fn capture(
         });
         let source = active_profile.as_ref().is_some_and(|profile| {
             profile.entity == commit.request.profile
-                && profile.directories.0.store().join("store.ron") == writer.path
+                && PathBuf::from(StoreDirectory(&profile.directories.0)).join("store.ron")
+                    == writer.path
         });
         let required_captured = entities
             .get(commit.request.required)

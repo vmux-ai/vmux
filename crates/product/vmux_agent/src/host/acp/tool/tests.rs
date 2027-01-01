@@ -121,8 +121,8 @@ impl Fixture {
             FixtureIoPlugin,
         ));
         let gate = IoGate::new();
-        let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
-        let agents = paths.agents();
+        let paths = Paths::from((Profile::from("test"), directory.path().join("data")));
+        let agents = paths.data.join("agents");
         let target = match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "darwin-arm64",
             ("macos", "x86_64") => "darwin-x64",
@@ -145,7 +145,7 @@ impl Fixture {
             .world_mut()
             .spawn((
                 Name::new("Test"),
-                ActiveProfile(Profile::named("test")),
+                ActiveProfile(Profile::from("test")),
                 ProfileDirectories(paths),
             ))
             .id();
@@ -432,7 +432,8 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
             .get::<ProfileDirectories>(fixture.profile)
             .unwrap()
             .0
-            .agents();
+            .data
+            .join("agents");
         let removal = fixture
             .app
             .world_mut()

@@ -327,7 +327,8 @@ fn submit_write_file(
                 {
                     Err(error.to_string())
                 } else {
-                    vmux_path::AtomicFile::write(&job.path, &job.bytes)
+                    vmux_path::AtomicPublication::from((job.path.as_ref(), job.bytes.as_ref()))
+                        .result
                         .map_err(|error| error.to_string())
                 };
                 WriteFileOutcome(result)
@@ -380,7 +381,7 @@ fn submit_inspect_link(
                     if bool::from(&cancel) {
                         return Err("link inspection canceled".into());
                     }
-                    let source = vmux_path::PathIdentity::resolve(&job.source)
+                    let source = vmux_path::PathIdentity::from(&job.source)
                         .as_path()
                         .to_path_buf();
                     let metadata = match job.target.symlink_metadata() {
@@ -400,11 +401,7 @@ fn submit_inspect_link(
                                 } else {
                                     job.target.parent().unwrap_or(Path::new("/")).join(path)
                                 };
-                                Some(
-                                    vmux_path::PathIdentity::resolve(&path)
-                                        .as_path()
-                                        .to_path_buf(),
-                                )
+                                Some(vmux_path::PathIdentity::from(&path).as_path().to_path_buf())
                             }
                             Err(_) => None,
                         }
@@ -472,8 +469,9 @@ fn submit_find_executable(
                 let result = if bool::from(&cancel) {
                     Err("executable lookup canceled".into())
                 } else {
-                    let path = vmux_path::Executable::find(&job.command)
-                        .map(vmux_path::Executable::into_path);
+                    let path = vmux_path::Executable::try_from(job.command.as_str())
+                        .ok()
+                        .map(PathBuf::from);
                     let explicit = job
                         .explicit
                         .as_ref()

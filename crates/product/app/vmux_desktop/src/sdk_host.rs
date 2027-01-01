@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -17,7 +18,7 @@ use vmux_os::notify::NotifyPlugin;
 use vmux_os::power::PowerPlugin;
 use vmux_os::shell::{DeepLinkReceived as ShellDeepLinkReceived, ShellPlugin, ShellSet};
 use vmux_os::update::{UpdateConfig, UpdatePlugin};
-use vmux_profile::{ActiveProfileQuery, Storage};
+use vmux_profile::{ActiveProfileQuery, StateDirectory, Storage};
 use vmux_window::dialog::{
     DialogId, DialogPlugin, DialogSet, FileDialogCompleted, OpenFileDialogRequest,
 };
@@ -184,7 +185,8 @@ fn configure_window_state_store(
         return;
     }
     if let Ok(profile) = profiles.single() {
-        store.path = profile.directories.0.profile().join(Storage::WINDOW_STATE);
+        store.path =
+            PathBuf::from(StateDirectory(&profile.directories.0)).join(Storage::WINDOW_STATE);
     }
 }
 
@@ -199,7 +201,8 @@ fn configure_crash_report_dir(
         return;
     }
     if let Ok(profile) = profiles.single() {
-        crash.report_dir = profile.directories.0.profile().join("crash-reports");
+        crash.report_dir =
+            PathBuf::from(StateDirectory(&profile.directories.0)).join("crash-reports");
     }
 }
 

@@ -211,7 +211,8 @@ impl TryFrom<&AcpEnvConfig> for SourcePaths {
                 vibe,
             });
         }
-        let home = vmux_path::UserHome::current()
+        let home = vmux_path::UserHome::try_from(())
+            .ok()
             .map(PathBuf::from)
             .ok_or(())?;
         Ok(Self {
@@ -240,14 +241,14 @@ impl TryFrom<(&SourcePaths, FileWatchEventKind, &Path)> for SourceChange {
                 let mut suffix = Vec::new();
                 while !existing.exists() {
                     let Some(name) = existing.file_name() else {
-                        return PathBuf::from(PathIdentity::resolve(raw));
+                        return PathBuf::from(PathIdentity::from(raw));
                     };
                     suffix.push(name.to_os_string());
                     if !existing.pop() {
-                        return PathBuf::from(PathIdentity::resolve(raw));
+                        return PathBuf::from(PathIdentity::from(raw));
                     }
                 }
-                let mut base = PathBuf::from(PathIdentity::resolve(&existing));
+                let mut base = PathBuf::from(PathIdentity::from(&existing));
                 for part in suffix.into_iter().rev() {
                     base.push(part);
                 }

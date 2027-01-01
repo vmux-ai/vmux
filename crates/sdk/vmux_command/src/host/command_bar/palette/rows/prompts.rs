@@ -2,7 +2,7 @@ use super::files::{PageMatch, PalettePages};
 use super::mode::PaletteQuery;
 use super::{PaletteRow, PaletteRowKind, PromptTargetMatchesFn};
 use vmux_api::command_bar::{CommandBarPage, SearchEngine};
-use vmux_path::NavigationText;
+use vmux_path::{NavigationAnalysis, NavigationText};
 
 #[derive(Clone, Copy)]
 pub(super) struct PalettePromptInput<'a> {
@@ -95,7 +95,7 @@ impl From<PromptRowsQuery<'_>> for Vec<PaletteRow> {
         if !bool::from(PaletteQuery(trimmed)) && !trimmed.is_empty() {
             results.push(PaletteRow::from((
                 trimmed.to_string(),
-                NavigationText::new(trimmed).looks_like_url(),
+                NavigationAnalysis::from(NavigationText(trimmed)).looks_like_url,
             )));
         }
         results

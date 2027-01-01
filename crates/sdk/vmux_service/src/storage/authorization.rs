@@ -13,7 +13,7 @@ use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use vmux_ecs::channel::SpawnSender;
-use vmux_path::{BoundedFile, FileCodecError};
+use vmux_path::{BoundedRegular, FileCodecError};
 pub use vmux_transport::service_contract::AuthorizedDevice;
 use vmux_transport::{ClientCredential, DeviceId};
 
@@ -264,20 +264,29 @@ impl TryFrom<&AuthorizationFile> for Option<(u64, StoredAuthorizations)> {
     type Error = io::Error;
 
     fn try_from(target: &AuthorizationFile) -> io::Result<Self> {
-        BoundedFile::read_optional_decoded(&target.0, MAX_REMOTE_READ_BYTES, |bytes| {
-            let text =
-                str::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            let parsed =
-                ron::from_str(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            let mut hasher = DefaultHasher::new();
-            hasher.write(bytes);
-            Ok((hasher.finish(), parsed))
-        })
-        .map_err(|error| match error {
-            FileCodecError::Io(error)
-            | FileCodecError::Decode(error)
-            | FileCodecError::Encode(error) => error,
-        })
+        Option::<Vec<u8>>::try_from(BoundedRegular(target.0.as_ref(), MAX_REMOTE_READ_BYTES))
+            .map_err(FileCodecError::Io)
+            .and_then(|opt| {
+                opt.map(|bytes| {
+                    let bytes: &[u8] = &bytes;
+                    ({
+                        let text = str::from_utf8(bytes)
+                            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                        let parsed = ron::from_str(text)
+                            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                        let mut hasher = DefaultHasher::new();
+                        hasher.write(bytes);
+                        Ok((hasher.finish(), parsed))
+                    })
+                    .map_err(FileCodecError::Decode)
+                })
+                .transpose()
+            })
+            .map_err(|error| match error {
+                FileCodecError::Io(error)
+                | FileCodecError::Decode(error)
+                | FileCodecError::Encode(error) => error,
+            })
     }
 }
 
@@ -293,15 +302,22 @@ impl TryFrom<AuthorizationFile> for Option<(u64, StoredAuthorizations)> {
         }
         for legacy in [target.0.with_extension(""), target.0.with_extension("json")] {
             let Some(parsed) =
-                BoundedFile::read_optional_decoded(&legacy, MAX_REMOTE_READ_BYTES, |bytes| {
-                    serde_json::from_slice::<StoredAuthorizations>(bytes)
-                })
-                .map_err(|error| match error {
-                    FileCodecError::Io(error) => error,
-                    FileCodecError::Decode(error) | FileCodecError::Encode(error) => {
-                        io::Error::new(io::ErrorKind::InvalidData, error)
-                    }
-                })?
+                Option::<Vec<u8>>::try_from(BoundedRegular(legacy.as_ref(), MAX_REMOTE_READ_BYTES))
+                    .map_err(FileCodecError::Io)
+                    .and_then(|opt| {
+                        opt.map(|bytes| {
+                            let bytes: &[u8] = &bytes;
+                            ({ serde_json::from_slice::<StoredAuthorizations>(bytes) })
+                                .map_err(FileCodecError::Decode)
+                        })
+                        .transpose()
+                    })
+                    .map_err(|error| match error {
+                        FileCodecError::Io(error) => error,
+                        FileCodecError::Decode(error) | FileCodecError::Encode(error) => {
+                            io::Error::new(io::ErrorKind::InvalidData, error)
+                        }
+                    })?
             else {
                 continue;
             };

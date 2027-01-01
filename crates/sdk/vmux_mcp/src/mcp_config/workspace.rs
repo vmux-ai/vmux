@@ -28,7 +28,7 @@ impl From<&Path> for ResolvedWorkspaceRoot {
                 let checkout_root = current
                     .canonicalize()
                     .unwrap_or_else(|_| current.to_path_buf());
-                let primary_root = GitCheckoutRoot::primary_for_checkout(&checkout_root);
+                let primary_root = GitCheckoutRoot::from(checkout_root.as_ref()).0;
                 return Self(Some(WorkspaceRoot {
                     checkout_root,
                     primary_root,

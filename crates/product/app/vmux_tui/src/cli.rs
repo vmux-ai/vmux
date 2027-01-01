@@ -7,7 +7,7 @@ use bevy_window::PrimaryWindow;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliArgValues, CliFlag, CliInvocation, CliOutcome};
 use vmux_path::DirectoryTreeCreated;
-use vmux_profile::{Paths, Profile};
+use vmux_profile::{Paths, Profile, StateDirectory};
 use vmux_shell::space::Space;
 use vmux_store::{AutoSave, FilePath};
 
@@ -60,8 +60,8 @@ fn launch_interactive(
         };
         let profile = CliArgValue::from((invocation, "profile"))
             .0
-            .map(Profile::named)
-            .unwrap_or_else(Profile::current);
+            .map(Profile::from)
+            .unwrap_or_else(|| Profile::from(()));
         let config = DesktopConfig::from((cwd.as_path(), profile));
         let saved_theme = Option::<ThemePreset>::from(ThemeStore::default());
         let mut explicit_theme = saved_theme.is_some();
@@ -119,9 +119,8 @@ fn launch_interactive(
             commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
-        let store_dir = Paths::for_profile(config.profile.clone())
-            .profile()
-            .join("tui");
+        let store_dir =
+            PathBuf::from(StateDirectory(&Paths::from(config.profile.clone()))).join("tui");
         let _ = DirectoryTreeCreated::try_from(store_dir.as_path());
         let result = CliOutcome::from(TuiSessionLaunch {
             theme,

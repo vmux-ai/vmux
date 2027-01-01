@@ -7,34 +7,53 @@ use crate::platform::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SecurePath(PathBuf);
+pub struct SecurePath(pub PathBuf);
 
 impl SecurePath {
     pub const PRIVATE_DIR_MODE: u32 = 0o700;
     pub const PRIVATE_FILE_MODE: u32 = 0o600;
+}
 
-    pub fn ensure_private_dir(path: impl AsRef<Path>) -> io::Result<()> {
-        DirAllCreatedWithMode::try_from((path.as_ref(), Self::PRIVATE_DIR_MODE)).map(|_| ())
+#[derive(Clone, Copy, Debug)]
+pub struct PrivateDirEnsured;
+
+impl TryFrom<&Path> for PrivateDirEnsured {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        DirAllCreatedWithMode::try_from((path, SecurePath::PRIVATE_DIR_MODE))?;
+        Ok(Self)
     }
+}
 
-    pub fn restrict_dir(path: impl AsRef<Path>) -> io::Result<()> {
-        Self::set_mode(path, Self::PRIVATE_DIR_MODE)
+#[derive(Clone, Copy, Debug)]
+pub struct FileModeSet;
+
+impl TryFrom<(&Path, u32)> for FileModeSet {
+    type Error = io::Error;
+
+    fn try_from((path, mode): (&Path, u32)) -> io::Result<Self> {
+        PermissionsModeSet::try_from((path, mode))?;
+        Ok(Self)
     }
+}
 
-    pub fn restrict_file(path: impl AsRef<Path>) -> io::Result<()> {
-        Self::set_mode(path, Self::PRIVATE_FILE_MODE)
+impl TryFrom<(&File, u32)> for FileModeSet {
+    type Error = io::Error;
+
+    fn try_from((file, mode): (&File, u32)) -> io::Result<Self> {
+        FilePermissionsModeSet::try_from((file, mode))?;
+        Ok(Self)
     }
+}
 
-    pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
-        PermissionsModeSet::try_from((path.as_ref(), mode)).map(|_| ())
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct PrivateCreateMode;
 
-    pub fn set_file_mode(file: &File, mode: u32) -> io::Result<()> {
-        FilePermissionsModeSet::try_from((file, mode)).map(|_| ())
-    }
-
-    pub fn apply_private_create_mode(options: &mut OpenOptions) {
-        let _ = CreateModeApplied::from((options, Self::PRIVATE_FILE_MODE));
+impl From<&mut OpenOptions> for PrivateCreateMode {
+    fn from(options: &mut OpenOptions) -> Self {
+        let _ = CreateModeApplied::from((options, SecurePath::PRIVATE_FILE_MODE));
+        Self
     }
 }
 
@@ -75,7 +94,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let nested = root.path().join("outer/inner");
 
-        SecurePath::ensure_private_dir(&nested).unwrap();
+        PrivateDirEnsured::try_from(nested.as_path()).unwrap();
         assert!(nested.is_dir());
 
         #[cfg(unix)]
@@ -85,7 +104,7 @@ mod tests {
                 0o700
             );
             fs::set_permissions(&nested, fs::Permissions::from_mode(0o755)).unwrap();
-            SecurePath::ensure_private_dir(&nested).unwrap();
+            PrivateDirEnsured::try_from(nested.as_path()).unwrap();
             assert_eq!(
                 fs::metadata(&nested).unwrap().permissions().mode() & 0o777,
                 0o700
@@ -101,15 +120,15 @@ mod tests {
         let restricted_file = restricted_dir.join("token");
         fs::write(&restricted_file, b"secret").unwrap();
 
-        SecurePath::restrict_dir(&restricted_dir).unwrap();
-        SecurePath::restrict_file(&restricted_file).unwrap();
+        FileModeSet::try_from((restricted_dir.as_path(), SecurePath::PRIVATE_DIR_MODE)).unwrap();
+        FileModeSet::try_from((restricted_file.as_path(), SecurePath::PRIVATE_FILE_MODE)).unwrap();
 
         let created_path = restricted_dir.join("created");
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
-        SecurePath::apply_private_create_mode(&mut options);
+        let _ = PrivateCreateMode::from(&mut options);
         let file = options.open(&created_path).unwrap();
-        SecurePath::set_file_mode(&file, 0o600).unwrap();
+        FileModeSet::try_from((&file, 0o600)).unwrap();
 
         #[cfg(unix)]
         {

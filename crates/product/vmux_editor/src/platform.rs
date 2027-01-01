@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::SystemTime;
 
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicPublication, BoundedRegular, BoundedSymlink};
 
 #[cfg(not(any(unix, target_os = "windows")))]
 pub(crate) use fallback::PlatformEditorPlugin;
@@ -39,7 +39,7 @@ impl<P: AsRef<Path>> TryFrom<(P, u64)> for BoundedRegularFile {
     type Error = io::Error;
 
     fn try_from((path, max_bytes): (P, u64)) -> io::Result<Self> {
-        match BoundedFile::read_following_symlinks(path, max_bytes) {
+        match Vec::<u8>::try_from(BoundedSymlink(path.as_ref(), max_bytes)) {
             Ok(bytes) => Ok(Self(Some(bytes))),
             Err(error) if error.kind() == ErrorKind::InvalidData => Ok(Self(None)),
             Err(error) => Err(error),
@@ -54,7 +54,7 @@ impl<P: AsRef<Path>> TryFrom<(P, u64)> for BoundedUtf8File {
     type Error = io::Error;
 
     fn try_from((path, max_bytes): (P, u64)) -> io::Result<Self> {
-        BoundedFile::read_following_symlinks_to_string(path, max_bytes).map(Self)
+        String::try_from(BoundedSymlink(path.as_ref(), max_bytes)).map(Self)
     }
 }
 
@@ -64,7 +64,7 @@ impl<P: AsRef<Path>> TryFrom<(P, u64)> for BoundedRegularUtf8File {
     type Error = io::Error;
 
     fn try_from((path, max_bytes): (P, u64)) -> io::Result<Self> {
-        BoundedFile::read_regular_to_string(path, max_bytes).map(Self)
+        String::try_from(BoundedRegular(path.as_ref(), max_bytes)).map(Self)
     }
 }
 
@@ -75,7 +75,9 @@ impl<P: AsRef<Path>, B: AsRef<[u8]>> TryFrom<(P, B)> for WrittenFile {
     type Error = io::Error;
 
     fn try_from((path, contents): (P, B)) -> io::Result<Self> {
-        AtomicFile::write(path.as_ref(), contents.as_ref()).map(Self)
+        AtomicPublication::from((path.as_ref(), contents.as_ref()))
+            .result
+            .map(Self)
     }
 }
 

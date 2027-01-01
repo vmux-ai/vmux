@@ -16,7 +16,7 @@ use bevy_ecs::prelude::Component;
 use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use vmux_path::BoundedFile;
+use vmux_path::BoundedRegular;
 
 use crate::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES, Migrated};
 
@@ -145,7 +145,7 @@ impl TryFrom<&Path> for ToolsManifest {
         if !path.is_file() {
             return Ok(Self::default());
         }
-        let source = BoundedFile::read_regular_to_string(path, MAX_CONFIG_READ_BYTES)
+        let source = String::try_from(BoundedRegular(path, MAX_CONFIG_READ_BYTES))
             .map_err(|error| ToolsManifestError::Io(error.to_string()))?;
         Self::try_from(source.as_str())
     }
@@ -243,8 +243,12 @@ impl TryFrom<ManifestWrite<'_>> for () {
 
     fn try_from(ManifestWrite(paths, manifest): ManifestWrite<'_>) -> Result<Self, Self::Error> {
         let source = String::try_from(manifest).map_err(ToolsManifestError::Encode)?;
-        vmux_path::AtomicFile::write(paths.config_dir.join("tools.ron"), source.as_bytes())
-            .map_err(|error| ToolsManifestError::Io(error.to_string()))
+        vmux_path::AtomicPublication::from((
+            paths.config_dir.join("tools.ron").as_path(),
+            source.as_bytes(),
+        ))
+        .result
+        .map_err(|error| ToolsManifestError::Io(error.to_string()))
     }
 }
 
@@ -380,17 +384,15 @@ static EXECUTIONS: OnceLock<Executions> = OnceLock::new();
 
 impl Default for Store {
     fn default() -> Self {
-        let paths = vmux_profile::Paths::current();
-        Self::from((paths.config(), vmux_profile::ToolHome::from(&paths).0))
+        let paths = vmux_profile::Paths::from(());
+        Self::from((paths.config.clone(), vmux_profile::ToolHome::from(&paths).0))
     }
 }
 
 impl<A: Into<PathBuf>, B: Into<PathBuf>> From<(A, B)> for Store {
     fn from((config_dir, home): (A, B)) -> Self {
         let config_dir = config_dir.into();
-        let root = vmux_path::PathIdentity::resolve(config_dir.join("tools"))
-            .as_path()
-            .to_path_buf();
+        let root = PathBuf::from(vmux_path::PathIdentity::from(config_dir.join("tools")));
         let mut executions = EXECUTIONS
             .get_or_init(Mutex::default)
             .lock()

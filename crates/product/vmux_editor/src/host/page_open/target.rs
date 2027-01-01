@@ -141,7 +141,9 @@ impl
                 Err(error) => Self { path: None, error },
             });
         }
-        let mut path = vmux_path::FileUrl::parse(url).and_then(|file| file.path());
+        let mut path = vmux_path::FileUrl::try_from(url)
+            .and_then(PathBuf::try_from)
+            .ok();
         if landing.requested
             && let Some(directory) = path.as_ref().filter(|path| path.is_dir())
         {

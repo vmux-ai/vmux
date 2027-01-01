@@ -6,7 +6,7 @@ use bevy_ecs::prelude::Entity;
 use serde::{Deserialize, Serialize};
 #[cfg(any(feature = "ui", test))]
 use vmux_job::worker::CancelToken;
-use vmux_path::PathIdentity;
+use vmux_path::{LexicalPath, PathIdentity};
 
 use crate::core::repository::RepoRelativePath;
 
@@ -51,9 +51,9 @@ impl From<(&Path, Option<&RepoInfo>)> for GitWatchSubscription {
         let Some(info) = info else {
             return Self {
                 #[cfg(any(feature = "ui", test))]
-                repo_root: PathBuf::from(PathIdentity::lexical(path)),
+                repo_root: PathBuf::from(PathIdentity::from(LexicalPath(path))),
                 targets: vec![GitWatchTarget {
-                    path: PathBuf::from(PathIdentity::lexical(path)),
+                    path: PathBuf::from(PathIdentity::from(LexicalPath(path))),
                     recursive: true,
                     kind: GitWatchKind::Worktree,
                 }],
@@ -170,13 +170,13 @@ impl TryFrom<&Path> for GitWatchSubscription {
             } else {
                 root.join(path)
             };
-            Ok(PathBuf::from(PathIdentity::resolve(&path)))
+            Ok(PathBuf::from(PathIdentity::from(&path)))
         };
         let git_dir = read_path("--absolute-git-dir")?;
         let common_dir = read_path("--git-common-dir")?;
         let mut targets = vec![
             GitWatchTarget {
-                path: PathBuf::from(PathIdentity::resolve(root)),
+                path: PathBuf::from(PathIdentity::from(root)),
                 recursive: true,
                 kind: GitWatchKind::Worktree,
             },

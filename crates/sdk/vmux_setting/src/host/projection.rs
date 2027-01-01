@@ -85,7 +85,7 @@ fn project_schema(
     if let Some(directory) = profiles
         .single()
         .ok()
-        .map(|profile| profile.directories.0.config().join("locales"))
+        .map(|profile| profile.directories.0.config.join("locales"))
     {
         let _ = OverridesLoaded::from((&locale, &directory));
     }

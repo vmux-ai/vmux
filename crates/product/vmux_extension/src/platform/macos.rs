@@ -34,7 +34,8 @@ impl TryFrom<&Path> for DebugCefFrameworkLinked {
     type Error = String;
 
     fn try_from(home: &Path) -> Result<Self, String> {
-        let real_home = UserHome::current()
+        let real_home = UserHome::try_from(())
+            .ok()
             .map(PathBuf::from)
             .ok_or("HOME is not set")?;
         let source = real_home.join(".local/share/Chromium Embedded Framework.framework");

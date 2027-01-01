@@ -80,7 +80,7 @@ impl ProjectPage {
         loop {
             app.update();
             let current = registrations.get(app.world()).unwrap();
-            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            let resolved_root = vmux_path::PathIdentity::from(root);
             match vmux_project::RootReady::try_from((&current, resolved_root.as_path()))
                 .map(|ready| ready.0)
                 .map_err(ProjectErrorFormatter::from(ProjectStorePlugin))

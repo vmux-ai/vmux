@@ -14,7 +14,8 @@ impl TryFrom<()> for Home {
     type Error = String;
 
     fn try_from((): ()) -> Result<Self, Self::Error> {
-        let raw = vmux_path::UserHome::current()
+        let raw = vmux_path::UserHome::try_from(())
+            .ok()
             .map(PathBuf::from)
             .ok_or("HOME is unavailable")?;
         let canonical = raw.canonicalize().map_err(|error| error.to_string())?;

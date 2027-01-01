@@ -8,7 +8,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use ring::{aead, digest, hmac};
 use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicEncoded, AtomicPublication};
 use zeroize::Zeroizing;
 
 use super::files::VaultFile;
@@ -404,7 +404,9 @@ impl TryFrom<EncryptedSnapshotWriter<'_>> for () {
                     aad: &aad,
                     payload: &entry.data,
                 })?;
-                AtomicFile::write(&object_path, &encrypted).map_err(|error| error.to_string())?;
+                AtomicPublication::from((object_path.as_ref(), encrypted.as_ref()))
+                    .result
+                    .map_err(|error| error.to_string())?;
             }
             index_files.push(EncryptedIndexEntry {
                 path: path.clone(),
@@ -435,17 +437,27 @@ impl TryFrom<EncryptedSnapshotWriter<'_>> for () {
             aad: VaultCrypto::INDEX_AAD,
             payload: &index_source,
         })?;
-        AtomicFile::write(repository.join(INDEX_FILE), &encrypted_index)
-            .map_err(|error| error.to_string())?;
+        AtomicPublication::from((
+            (repository.join(INDEX_FILE)).as_ref(),
+            encrypted_index.as_ref(),
+        ))
+        .result
+        .map_err(|error| error.to_string())?;
         let manifest = RemoteManifest {
             version: MANIFEST_VERSION,
             cipher: "AES-256-GCM".to_string(),
             vault_id: writer.vault_id.to_string(),
             index: INDEX_FILE.to_string(),
         };
-        AtomicFile::write_encoded(repository.join(MANIFEST_FILE), &manifest, |manifest| {
-            ser::to_string_pretty(manifest, PrettyConfig::new()).map(|source| format!("{source}\n"))
-        })
+        AtomicEncoded::try_from((
+            repository.join(MANIFEST_FILE).as_path(),
+            &manifest,
+            |manifest: &RemoteManifest| {
+                ser::to_string_pretty(manifest, PrettyConfig::new())
+                    .map(|source| format!("{source}\n"))
+            },
+        ))
+        .map(|_| ())
         .map_err(|error| error.to_string())?;
         <()>::try_from(EncryptedWorktree(repository))
     }

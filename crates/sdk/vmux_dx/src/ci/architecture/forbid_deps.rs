@@ -34,10 +34,10 @@ impl TryFrom<ForbidDepsScan<'_>> for BTreeSet<String> {
         let mut crate_manifests = BTreeMap::new();
         for manifest_path in Vec::<PathBuf>::from(WorkspaceWalker::Manifests(scanner.root)) {
             let rel = String::from(RelativePath(scanner.root, &manifest_path));
-            let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
-                &manifest_path,
+            let Ok(source) = String::try_from(vmux_path::BoundedSymlink(
+                manifest_path.as_ref(),
                 16 * 1024 * 1024,
-            ) else {
+            )) else {
                 continue;
             };
             let Ok(table) = toml::from_str::<toml::Table>(&source) else {

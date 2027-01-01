@@ -6,8 +6,8 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use vmux_path::{
-    AtomicFile, BoundedFile, DirectoryEntries, DirectoryTreeCreated, DirectoryTreeRemoved,
-    EntryRenamed, FileRemoved, PathIdentity,
+    AtomicEncoded, AtomicPublication, BoundedRegular, DirectoryEntries, DirectoryTreeCreated,
+    DirectoryTreeRemoved, EntryRenamed, FileCodecError, FileRemoved, PathIdentity,
 };
 
 use crate::core::{CleanupCompleted, CleanupRequest, Ticket};
@@ -65,26 +65,29 @@ impl From<(FileStore<'_>, &str)> for LoadedIds {
     fn from((store, profile): (FileStore<'_>, &str)) -> Self {
         let loaded_path = store.0.join("loaded").join(format!("{profile}.txt"));
         Self(
-            BoundedFile::read_regular_to_string(loaded_path, FileStore::MAX_TEXT_BYTES)
-                .or_else(|error| {
-                    if error.kind() == ErrorKind::NotFound {
-                        BoundedFile::read_regular_to_string(
-                            store.0.join("loaded.txt"),
-                            FileStore::MAX_TEXT_BYTES,
-                        )
-                    } else {
-                        Err(error)
-                    }
-                })
-                .ok()
-                .map(|contents| {
-                    contents
-                        .lines()
-                        .filter(|line| !line.is_empty())
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            String::try_from(BoundedRegular(
+                loaded_path.as_ref(),
+                FileStore::MAX_TEXT_BYTES,
+            ))
+            .or_else(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    String::try_from(BoundedRegular(
+                        (store.0.join("loaded.txt")).as_ref(),
+                        FileStore::MAX_TEXT_BYTES,
+                    ))
+                } else {
+                    Err(error)
+                }
+            })
+            .ok()
+            .map(|contents| {
+                contents
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
         )
     }
 }
@@ -108,7 +111,8 @@ impl TryFrom<WriteLoadedIds<'_>> for () {
         if let Some(parent) = path.parent() {
             DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
         }
-        AtomicFile::write(path, request.ids.join("\n").as_bytes())
+        AtomicPublication::from((path.as_ref(), request.ids.join("\n").as_bytes()))
+            .result
             .map_err(|error| error.to_string())
     }
 }
@@ -117,10 +121,10 @@ impl TryFrom<FileStore<'_>> for Index {
     type Error = String;
 
     fn try_from(store: FileStore<'_>) -> Result<Self, Self::Error> {
-        match BoundedFile::read_regular_to_string(
-            store.0.join("index.json"),
+        match String::try_from(BoundedRegular(
+            (store.0.join("index.json")).as_ref(),
             FileStore::MAX_TEXT_BYTES,
-        ) {
+        )) {
             Ok(source) => source.parse(),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Index::default()),
             Err(error) => Err(error.to_string()),
@@ -135,11 +139,12 @@ impl TryFrom<WriteIndex<'_>> for () {
 
     fn try_from(write: WriteIndex<'_>) -> Result<Self, Self::Error> {
         <()>::try_from(write.1)?;
-        AtomicFile::write_encoded(
-            write.0.0.join("index.json"),
+        AtomicEncoded::try_from((
+            (write.0.0.join("index.json")).as_ref(),
             write.1,
             serde_json::to_string_pretty,
-        )
+        ))
+        .map(|_| ())
         .map_err(|error| error.to_string())
     }
 }
@@ -205,8 +210,8 @@ impl TryFrom<(ExtensionMaintenance<'_>, &MaterializeRequest)> for ExtEntry {
         let mut snapshot = Index::default();
         snapshot.entries.push(entry.clone());
         <()>::try_from(&snapshot)?;
-        let source = PathIdentity::resolve(&request.source);
-        let staging = PathIdentity::resolve(maintenance.0.join("staging"));
+        let source = PathIdentity::from(&request.source);
+        let staging = PathIdentity::from(maintenance.0.join("staging"));
         if !source.as_path().starts_with(staging.as_path()) || source == staging {
             return Err("extension source is outside its staging directory".into());
         }
@@ -309,8 +314,11 @@ impl TryFrom<SourceDigest<'_>> for String {
             hasher.update(relative.as_bytes());
             hasher.update([0]);
             hasher.update(
-                BoundedFile::read_regular(absolute, SourceDigest::MAX_SOURCE_FILE_BYTES)
-                    .map_err(|error| error.to_string())?,
+                Vec::<u8>::try_from(BoundedRegular(
+                    absolute.as_ref(),
+                    SourceDigest::MAX_SOURCE_FILE_BYTES,
+                ))
+                .map_err(|error| error.to_string())?,
             );
             hasher.update([0]);
         }
@@ -333,11 +341,15 @@ impl TryFrom<ValidatedManifestObject<'_>> for () {
     fn try_from(
         ValidatedManifestObject(dir): ValidatedManifestObject<'_>,
     ) -> Result<Self, Self::Error> {
-        let manifest: serde_json::Value = BoundedFile::read_decoded_str(
-            dir.join("manifest.json"),
+        let manifest: serde_json::Value = String::try_from(BoundedRegular(
+            (dir.join("manifest.json")).as_ref(),
             FileStore::MAX_TEXT_BYTES,
-            |raw| serde_json::from_str(raw),
-        )
+        ))
+        .map_err(FileCodecError::Io)
+        .and_then(|text| {
+            let raw: &str = &text;
+            (serde_json::from_str(raw)).map_err(FileCodecError::Decode)
+        })
         .map_err(|error| error.to_string())?;
         if !manifest.is_object() {
             return Err("manifest is not an object".into());
@@ -407,11 +419,16 @@ impl TryFrom<LegacyWorkerRestore<'_>> for () {
     fn try_from(restore: LegacyWorkerRestore<'_>) -> Result<Self, Self::Error> {
         let sidecar_path = restore.0.join("vmux_shim.json");
         if sidecar_path.exists() {
-            let sidecar: serde_json::Value =
-                BoundedFile::read_decoded_str(&sidecar_path, FileStore::MAX_TEXT_BYTES, |raw| {
-                    serde_json::from_str(raw)
-                })
-                .map_err(|error| error.to_string())?;
+            let sidecar: serde_json::Value = String::try_from(BoundedRegular(
+                sidecar_path.as_ref(),
+                FileStore::MAX_TEXT_BYTES,
+            ))
+            .map_err(FileCodecError::Io)
+            .and_then(|text| {
+                let raw: &str = &text;
+                ({ serde_json::from_str(raw) }).map_err(FileCodecError::Decode)
+            })
+            .map_err(|error| error.to_string())?;
             let original = sidecar
                 .get("original")
                 .and_then(serde_json::Value::as_str)
@@ -420,11 +437,16 @@ impl TryFrom<LegacyWorkerRestore<'_>> for () {
                 return Err("legacy shim sidecar points to a generated worker".into());
             }
             let manifest_path = restore.0.join("manifest.json");
-            let mut manifest: serde_json::Value =
-                BoundedFile::read_decoded_str(&manifest_path, FileStore::MAX_TEXT_BYTES, |raw| {
-                    serde_json::from_str(raw)
-                })
-                .map_err(|error| error.to_string())?;
+            let mut manifest: serde_json::Value = String::try_from(BoundedRegular(
+                manifest_path.as_ref(),
+                FileStore::MAX_TEXT_BYTES,
+            ))
+            .map_err(FileCodecError::Io)
+            .and_then(|text| {
+                let raw: &str = &text;
+                ({ serde_json::from_str(raw) }).map_err(FileCodecError::Decode)
+            })
+            .map_err(|error| error.to_string())?;
             let background = manifest
                 .get_mut("background")
                 .and_then(serde_json::Value::as_object_mut)
@@ -433,8 +455,13 @@ impl TryFrom<LegacyWorkerRestore<'_>> for () {
                 "service_worker".into(),
                 serde_json::Value::String(original.into()),
             );
-            AtomicFile::write_encoded(manifest_path, &manifest, serde_json::to_string_pretty)
-                .map_err(|error| error.to_string())?;
+            AtomicEncoded::try_from((
+                manifest_path.as_ref(),
+                &manifest,
+                serde_json::to_string_pretty,
+            ))
+            .map(|_| ())
+            .map_err(|error| error.to_string())?;
         }
         <()>::try_from(ShimCleaner(restore.0))
     }

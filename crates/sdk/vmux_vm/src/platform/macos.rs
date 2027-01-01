@@ -13,7 +13,7 @@ use std::slice;
 #[cfg(target_arch = "aarch64")]
 use libloading::{Library, Symbol};
 #[cfg(target_arch = "aarch64")]
-use vmux_path::AtomicFile;
+use vmux_path::AtomicPublication;
 
 use super::{MachineCommand, NativeBackendSupport, NativeVmRun};
 use crate::Settings;
@@ -207,7 +207,7 @@ impl TryFrom<(&FirmwareImage, &Path)> for FirmwareImage {
             ));
         }
         let path = directory.join("kernel.raw");
-        AtomicFile::write(&path, image)?;
+        AtomicPublication::from((path.as_ref(), image)).result?;
         Ok(Self(path))
     }
 }

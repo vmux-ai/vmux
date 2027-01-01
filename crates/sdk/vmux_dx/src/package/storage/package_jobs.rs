@@ -160,7 +160,8 @@ impl TryFrom<(Write, CancelToken)> for Payload<()> {
         if job.path.parent().is_none() {
             return Err(Failure::from("Missing write parent"));
         }
-        vmux_path::AtomicFile::write_with_mode(&job.path, &job.bytes, job.mode)
+        vmux_path::AtomicPublication::from((job.path.as_ref(), job.bytes.as_ref(), job.mode))
+            .result
             .map_err(|error| Failure::from(error.to_string()))?;
         Ok(Self(()))
     }
