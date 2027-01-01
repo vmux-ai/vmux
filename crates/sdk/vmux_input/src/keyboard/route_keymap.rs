@@ -6,7 +6,10 @@ use bevy_ecs::prelude::*;
 use bevy_input::prelude::*;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::Active;
-use vmux_manifest::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, Shortcut};
+use vmux_manifest::command::{
+    BareEscape, ChordLookup, CommandInvocation, DirectCommand, HasChordPrefix, KeyCombo, Keymap,
+    Shortcut,
+};
 
 use crate::{
     CommandCaller, ConsumesNativeKey, KeyboardContext, NativeKey, NativeKeyCapture, NativeKeyInput,
@@ -115,7 +118,7 @@ fn resolve_bindings(
         }
         let mut matched_chord = None;
         if let Some(prefix) = chord.prefix.take() {
-            if combo.is_bare_escape() {
+            if BareEscape::from(&combo).0 {
                 matched_chord = Some((true, None));
             } else {
                 let prefix_combo = KeyCombo::from(prefix.key);
@@ -152,13 +155,13 @@ fn resolve_bindings(
         }
         let (consumed, command) = if let Some(result) = matched_chord {
             result
-        } else if let Some(command) = map.direct(&combo) {
+        } else if let Some(command) = DirectCommand::from((map, &combo)).0 {
             if NativeDirectCombo::from((&combo, text_entry)).0 {
                 (true, Some(command))
             } else {
                 (false, None)
             }
-        } else if !text_entry && map.has_chord_prefix(&combo) {
+        } else if !text_entry && HasChordPrefix::from((map, &combo)).0 {
             chord.prefix = Some(NativePrefix {
                 key: NativeKeyFromCombo::from(&combo).0,
                 accepted_at: press.observed_at,
@@ -169,7 +172,7 @@ fn resolve_bindings(
             (false, None)
         };
         if let Some(command) = command {
-            invocations.write(CommandInvocation::new(caller, command));
+            invocations.write(CommandInvocation::from((caller, command)));
         }
         effects.write(KeyboardEffect {
             stream: press.stream,
@@ -203,7 +206,7 @@ fn publish_suppression(
             continue;
         };
         let mut keys = HashSet::new();
-        for binding in map.bindings() {
+        for (_, binding) in &map.bindings {
             if binding.when.is_some() || !map.registered.contains(&binding.command) {
                 continue;
             }

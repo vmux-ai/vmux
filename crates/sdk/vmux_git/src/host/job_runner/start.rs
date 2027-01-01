@@ -116,9 +116,12 @@ where
             return;
         }
         let wake = world.get_resource::<JobWake>().map(|wake| wake.0.clone());
-        let result = world
-            .resource::<WorkerRuntime>()
-            .try_spawn(self.lane, wake, self.run);
+        let result = WorkerTask::try_from((
+            &world.resource::<WorkerRuntime>().0,
+            self.lane,
+            wake,
+            self.run,
+        ));
         let Ok(mut entity) = world.get_entity_mut(self.entity) else {
             return;
         };
@@ -165,16 +168,16 @@ fn poll_branch_files(
 ) {
     for (entity, mut task, retired, attached) in &mut tasks {
         if retired || !attached {
-            task.0.cancel();
+            let () = (&mut task.0).into();
             commands.entity(entity).try_despawn();
             continue;
         }
-        if !task.0.is_finished() {
+        if !bool::from(&task.0) {
             continue;
         }
         let mut entity_commands = commands.entity(entity);
         entity_commands.remove::<(GitJobRunning, OperationRetained, BranchFilesTask)>();
-        match task.0.poll() {
+        match task.0.next() {
             Some(Ok(output)) => {
                 entity_commands.insert(output);
             }
@@ -196,16 +199,16 @@ fn poll_diffs(
 ) {
     for (entity, mut task, retired, attached) in &mut tasks {
         if retired || !attached {
-            task.0.cancel();
+            let () = (&mut task.0).into();
             commands.entity(entity).try_despawn();
             continue;
         }
-        if !task.0.is_finished() {
+        if !bool::from(&task.0) {
             continue;
         }
         let mut entity_commands = commands.entity(entity);
         entity_commands.remove::<(GitJobRunning, OperationRetained, DiffTask)>();
-        match task.0.poll() {
+        match task.0.next() {
             Some(Ok(output)) => {
                 entity_commands.insert(output);
             }
@@ -233,7 +236,7 @@ fn poll_operations(
 ) {
     for (entity, mut task, retired, attached, mutation) in &mut tasks {
         if retired || !attached {
-            task.0.cancel();
+            let () = (&mut task.0).into();
             if mutation {
                 commands.entity(entity).remove::<(
                     GitJobRunning,
@@ -247,12 +250,12 @@ fn poll_operations(
             }
             continue;
         }
-        if !task.0.is_finished() {
+        if !bool::from(&task.0) {
             continue;
         }
         let mut entity_commands = commands.entity(entity);
         entity_commands.remove::<(GitJobRunning, OperationRetained, OperationTask)>();
-        match task.0.poll() {
+        match task.0.next() {
             Some(Ok(output)) => {
                 entity_commands.insert(output);
             }

@@ -30,7 +30,7 @@ impl TryFrom<(Inspect, CancelToken)> for Payload<Option<Metadata>> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Inspect, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
         match fs::symlink_metadata(job.0) {
@@ -50,7 +50,7 @@ impl TryFrom<(Canonicalize, CancelToken)> for Payload<PathBuf> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Canonicalize, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
         job.0
@@ -69,13 +69,13 @@ impl TryFrom<(ReadDirectory, CancelToken)> for Payload<Vec<(PathBuf, Metadata)>>
     type Error = Failure;
 
     fn try_from((job, cancel): (ReadDirectory, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
         let entries = fs::read_dir(&job.0).map_err(|error| Failure::from(error.to_string()))?;
         let mut observed = Vec::new();
         for entry in entries {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(Failure::from("Storage IO canceled"));
             }
             if observed.len() >= MAX_DIRECTORY_ENTRIES {
@@ -117,7 +117,7 @@ impl TryFrom<(ReadDirectoryBatch, CancelToken)> for Payload<DirectoryBatchValue>
     type Error = Failure;
 
     fn try_from((job, cancel): (ReadDirectoryBatch, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
         let mut reader = match job.cursor {
@@ -137,7 +137,7 @@ impl TryFrom<(ReadDirectoryBatch, CancelToken)> for Payload<DirectoryBatchValue>
         let mut observed = Vec::with_capacity(target.min(DEFAULT_DIRECTORY_BATCH));
         let mut eof = false;
         while observed.len() < target {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(Failure::from("Storage IO canceled"));
             }
             match reader.next() {
@@ -180,7 +180,7 @@ impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
     type Error = Failure;
 
     fn try_from((job, cancel): (ReadFile, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
         let mut options = OpenOptions::new();
@@ -216,7 +216,7 @@ impl TryFrom<(Open, CancelToken)> for Payload<Arc<File>> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Open, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
         let file = job
@@ -247,7 +247,7 @@ impl TryFrom<(Remove, CancelToken)> for Payload<()> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Remove, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
         let _lock = job.lock;
@@ -276,7 +276,7 @@ impl TryFrom<(Capture, CancelToken)> for Payload<Output> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Capture, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Storage IO canceled"));
         }
         let mut command = job.environment.command(job.program, &job.directory);
@@ -397,7 +397,7 @@ mod tests {
                     cursor,
                     batch: DEFAULT_DIRECTORY_BATCH,
                 },
-                CancelToken::none(),
+                CancelToken::default(),
             ))
             .unwrap()
             .0;

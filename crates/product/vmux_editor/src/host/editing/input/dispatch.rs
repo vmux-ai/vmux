@@ -446,7 +446,7 @@ fn route_effect(trigger: On<DecodedCommand>, mut commands: Commands) {
             forward: *forward,
         }),
         EditCommand::OpenCommandLine => {
-            commands.write_message(CommandInvocation::new(entity, "browser_open_ex_bar"));
+            commands.write_message(CommandInvocation::from((entity, "browser_open_ex_bar")));
         }
         _ => {}
     }

@@ -70,15 +70,18 @@ struct MoveCommand {
 #[test]
 fn generated_command_decodes_unit_arguments_and_mappings_and_rejects_mismatches() {
     let caller = Entity::from_bits(42);
-    let unit = CommandInvocation::new(caller, "sample_unit");
+    let unit = CommandInvocation::from((caller, "sample_unit"));
     assert_eq!(UnitCommand::try_from(&unit), Ok(UnitCommand));
     assert_eq!(
-        UnitCommand::try_from(&CommandInvocation::new(caller, "wrong_id")),
+        UnitCommand::try_from(&CommandInvocation::from((caller, "wrong_id"))),
         Err(())
     );
 
-    let full_args = CommandInvocation::new(caller, "sample_args")
-        .with_arguments(json!({"count": 3, "label": "hi", "limit": 99}));
+    let full_args = CommandInvocation {
+        caller,
+        id: "sample_args".into(),
+        arguments: vmux_ecs::JsonArguments(json!({"count": 3, "label": "hi", "limit": 99})),
+    };
     assert_eq!(
         ArgsCommand::try_from(&full_args),
         Ok(ArgsCommand {
@@ -90,8 +93,11 @@ fn generated_command_decodes_unit_arguments_and_mappings_and_rejects_mismatches(
         })
     );
 
-    let minimal_args =
-        CommandInvocation::new(caller, "sample_args").with_arguments(json!({"count": 5}));
+    let minimal_args = CommandInvocation {
+        caller,
+        id: "sample_args".into(),
+        arguments: vmux_ecs::JsonArguments(json!({"count": 5})),
+    };
     assert_eq!(
         ArgsCommand::try_from(&minimal_args),
         Ok(ArgsCommand {
@@ -103,27 +109,34 @@ fn generated_command_decodes_unit_arguments_and_mappings_and_rejects_mismatches(
         })
     );
 
-    let missing_required = CommandInvocation::new(caller, "sample_args");
+    let missing_required = CommandInvocation::from((caller, "sample_args"));
     assert_eq!(ArgsCommand::try_from(&missing_required), Err(()));
 
-    let wrong_id_args = CommandInvocation::new(caller, "other").with_arguments(json!({"count": 5}));
+    let wrong_id_args = CommandInvocation {
+        caller,
+        id: "other".into(),
+        arguments: vmux_ecs::JsonArguments(json!({"count": 5})),
+    };
     assert_eq!(ArgsCommand::try_from(&wrong_id_args), Err(()));
 
     assert_eq!(
-        StepCommand::try_from(&CommandInvocation::new(caller, "sample_step_left")),
+        StepCommand::try_from(&CommandInvocation::from((caller, "sample_step_left"))),
         Ok(StepCommand(Direction::Left))
     );
     assert_eq!(
-        StepCommand::try_from(&CommandInvocation::new(caller, "sample_step_right")),
+        StepCommand::try_from(&CommandInvocation::from((caller, "sample_step_right"))),
         Ok(StepCommand(Direction::Right))
     );
     assert_eq!(
-        StepCommand::try_from(&CommandInvocation::new(caller, "sample_step_other")),
+        StepCommand::try_from(&CommandInvocation::from((caller, "sample_step_other"))),
         Err(())
     );
 
-    let move_up =
-        CommandInvocation::new(caller, "sample_move_up").with_arguments(json!({"distance": 4}));
+    let move_up = CommandInvocation {
+        caller,
+        id: "sample_move_up".into(),
+        arguments: vmux_ecs::JsonArguments(json!({"distance": 4})),
+    };
     assert_eq!(
         MoveCommand::try_from(&move_up),
         Ok(MoveCommand {
@@ -132,7 +145,7 @@ fn generated_command_decodes_unit_arguments_and_mappings_and_rejects_mismatches(
             distance: 4,
         })
     );
-    let move_down = CommandInvocation::new(caller, "sample_move_down");
+    let move_down = CommandInvocation::from((caller, "sample_move_down"));
     assert_eq!(
         MoveCommand::try_from(&move_down),
         Ok(MoveCommand {
@@ -142,7 +155,7 @@ fn generated_command_decodes_unit_arguments_and_mappings_and_rejects_mismatches(
         })
     );
     assert_eq!(
-        MoveCommand::try_from(&CommandInvocation::new(caller, "sample_move_other")),
+        MoveCommand::try_from(&CommandInvocation::from((caller, "sample_move_other"))),
         Err(())
     );
 }
@@ -172,17 +185,21 @@ fn runtime_binds_and_dispatches_generated_unit_required_arg_and_mapped_commands(
 
     let caller = app.world_mut().spawn_empty().id();
     app.world_mut()
-        .write_message(CommandInvocation::new(caller, "sample_unit"));
-    app.world_mut().write_message(
-        CommandInvocation::new(caller, "sample_args").with_arguments(json!({"count": 12})),
-    );
+        .write_message(CommandInvocation::from((caller, "sample_unit")));
+    app.world_mut().write_message(CommandInvocation {
+        caller,
+        id: "sample_args".into(),
+        arguments: vmux_ecs::JsonArguments(json!({"count": 12})),
+    });
     app.world_mut()
-        .write_message(CommandInvocation::new(caller, "sample_step_right"));
-    app.world_mut().write_message(
-        CommandInvocation::new(caller, "sample_move_down").with_arguments(json!({"distance": 3})),
-    );
+        .write_message(CommandInvocation::from((caller, "sample_step_right")));
+    app.world_mut().write_message(CommandInvocation {
+        caller,
+        id: "sample_move_down".into(),
+        arguments: vmux_ecs::JsonArguments(json!({"distance": 3})),
+    });
     app.world_mut()
-        .write_message(CommandInvocation::new(caller, "unknown_command"));
+        .write_message(CommandInvocation::from((caller, "unknown_command")));
     app.update();
 
     let units: Vec<_> = app

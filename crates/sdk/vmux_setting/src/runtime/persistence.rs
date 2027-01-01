@@ -18,7 +18,7 @@ use vmux_ecs::watch::{
 };
 use vmux_i18n::Locale;
 use vmux_manifest::command::ResolvedLocale;
-use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::manifest::{FeatureManifest, ParsedManifestSection};
 use vmux_manifest::settings::{RawRonFields, SettingsRegistry, SettingsSection, SettingsStore};
 pub use vmux_manifest::settings::{SettingsReloaded, SettingsSaveRequest};
 
@@ -87,11 +87,11 @@ fn register_manifests(
     mut commands: Commands,
 ) {
     for (entity, manifest) in &manifests {
-        match manifest.settings.parse::<SettingsManifest>() {
-            Ok(Some(settings)) => {
+        match ParsedManifestSection::<SettingsManifest>::try_from(&manifest.settings) {
+            Ok(ParsedManifestSection(Some(settings))) => {
                 commands.entity(entity).insert(settings);
             }
-            Ok(None) => {}
+            Ok(ParsedManifestSection(None)) => {}
             Err(error) => {
                 error!("settings: feature manifest is invalid: {error}");
             }

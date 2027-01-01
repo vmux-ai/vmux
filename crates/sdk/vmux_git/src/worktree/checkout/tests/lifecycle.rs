@@ -63,15 +63,16 @@ fn checkout_lock_retry_progresses_while_the_long_io_lane_is_busy() {
     for _ in 0..2 {
         let (release, waiting) = mpsc::channel();
         let entered = entered.clone();
-        let task = fixture
-            .app
-            .world()
-            .resource::<WorkerRuntime>()
-            .try_spawn(Lane::Long, None, move || {
+        let task = vmux_job::WorkerTask::try_from((
+            &fixture.app.world().resource::<WorkerRuntime>().0,
+            Lane::Long,
+            None,
+            move || {
                 entered.send(()).unwrap();
                 let _ = waiting.recv_timeout(Duration::from_secs(10));
-            })
-            .unwrap();
+            },
+        ))
+        .unwrap();
         tasks.push(task);
         releases.push(release);
     }

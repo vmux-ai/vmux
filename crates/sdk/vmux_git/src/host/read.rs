@@ -130,9 +130,10 @@ fn request(
         return;
     }
     let path = PathBuf::from(identity.source.path.clone());
-    let Some(task) = runtime
-        .interactive
-        .try_spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
+    let Some(task) = GitTask::try_from((
+        &runtime.interactive,
+        wake.as_deref().map(|wake| wake.0.clone()),
+        move || {
             <(Repository, bool)>::try_from(RepositoryQuery(&path))
                 .map(|(repository, is_worktree)| RepositoryDiscovery {
                     source: SourceIdentity::from(repository.0.as_path()),
@@ -140,9 +141,9 @@ fn request(
                     is_worktree,
                 })
                 .map_err(|error| GitOperationError { message: error.0 })
-        })
-        .ok()
-    else {
+        },
+    ))
+    .ok() else {
         return;
     };
     commands
@@ -164,9 +165,9 @@ fn poll_discovery(
     for (entity, mut task, job, identity, attached) in &mut tasks {
         let valid = identity.source == *job.path;
         if !attached || !valid {
-            task.0.cancel();
+            let () = (&mut task.0).into();
         }
-        if !task.0.is_finished() {
+        if !bool::from(&task.0) {
             continue;
         }
         if !attached {
@@ -178,7 +179,7 @@ fn poll_discovery(
                 message: "Git repository source changed".into(),
             })
         } else {
-            match task.0.poll() {
+            match task.0.next() {
                 Some(Ok(result)) => result,
                 _ => Err(GitOperationError {
                     message: "Git repository discovery worker failed".into(),
@@ -258,9 +259,10 @@ fn join(
         let repository = Repository::from(PathBuf::from(source.path.clone()));
         let started = Instant::now();
         let is_worktree = discovery.is_worktree;
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
+        let Some(task) = GitTask::try_from((
+            &runtime.interactive,
+            wake.as_deref().map(|wake| wake.0.clone()),
+            move || {
                 RepositoryOutput(
                     RepositorySummary::try_from((
                         RepositorySnapshot(&repository.0),
@@ -270,9 +272,9 @@ fn join(
                     .map(Arc::new)
                     .map_err(|error| GitOperationError { message: error.0 }),
                 )
-            })
-            .ok()
-        else {
+            },
+        ))
+        .ok() else {
             continue;
         };
         let read = commands
@@ -300,9 +302,9 @@ fn poll_reads(
         let attached = subscribers.iter().any(|subscriber| subscriber.0 == entity);
         let valid = read.source == *read.source.as_ref();
         if !attached || !valid {
-            task.0.cancel();
+            let () = (&mut task.0).into();
         }
-        if !task.0.is_finished() {
+        if !bool::from(&task.0) {
             continue;
         }
         if !attached {
@@ -314,7 +316,7 @@ fn poll_reads(
                 message: "Git repository source changed".into(),
             }))
         } else {
-            match task.0.poll() {
+            match task.0.next() {
                 Some(Ok(output)) => output,
                 _ => RepositoryOutput(Err(GitOperationError {
                     message: "Git repository load worker failed".into(),

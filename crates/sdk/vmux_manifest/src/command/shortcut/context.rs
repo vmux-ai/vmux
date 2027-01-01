@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::fmt;
+use std::str::FromStr;
 
 use bevy_ecs::component::Component;
 
@@ -12,8 +13,10 @@ pub(crate) struct WhenTerm {
     pub(crate) negated: bool,
 }
 
-impl When {
-    pub fn parse(text: &str) -> Option<Self> {
+impl TryFrom<&str> for When {
+    type Error = ();
+
+    fn try_from(text: &str) -> Result<Self, Self::Error> {
         let mut terms = Vec::new();
         for term in text.split("&&") {
             let term = term.trim();
@@ -22,14 +25,25 @@ impl When {
                 None => (false, term),
             };
             if key.is_empty() {
-                return None;
+                return Err(());
             }
             terms.push(WhenTerm {
                 key: key.to_string(),
                 negated,
             });
         }
-        (!terms.is_empty()).then_some(Self(terms))
+        if terms.is_empty() {
+            return Err(());
+        }
+        Ok(Self(terms))
+    }
+}
+
+impl FromStr for When {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Self::try_from(text)
     }
 }
 

@@ -15,12 +15,13 @@ impl<F: FnMut(u64, Option<u64>)> TryFrom<DownloadRequest<'_, F>> for () {
     type Error = String;
 
     fn try_from(request: DownloadRequest<'_, F>) -> Result<Self, Self::Error> {
+        let cancel = request.cancel.clone();
         ArtifactDownloaded::try_from(UnverifiedDownloadRequest {
             url: request.url,
             destination: request.destination,
             max_bytes: PACKAGE_MAX_BYTES,
             progress: request.progress,
-            is_canceled: request.cancel.checker(),
+            is_canceled: move || bool::from(&cancel),
         })
         .map(|_| ())
         .map_err(|error| error.to_string())

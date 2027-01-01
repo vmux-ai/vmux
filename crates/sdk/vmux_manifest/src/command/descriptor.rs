@@ -120,15 +120,15 @@ impl From<&CommandDefinition> for Vec<Binding> {
                 let Some((prefix, second)) = shortcut_def.key.split_once(',') else {
                     continue;
                 };
-                let (Some(prefix), Some(second)) = (
-                    KeyCombo::parse(prefix.trim()),
-                    KeyCombo::parse(second.trim()),
+                let (Ok(prefix), Ok(second)) = (
+                    prefix.trim().parse::<KeyCombo>(),
+                    second.trim().parse::<KeyCombo>(),
                 ) else {
                     continue;
                 };
                 Shortcut::Chord(prefix, second)
             } else {
-                let Some(combo) = KeyCombo::parse(&shortcut_def.key) else {
+                let Ok(combo) = shortcut_def.key.parse::<KeyCombo>() else {
                     continue;
                 };
                 Shortcut::Direct(combo)
@@ -136,12 +136,15 @@ impl From<&CommandDefinition> for Vec<Binding> {
             bindings.push(Binding {
                 shortcut,
                 command: definition.id.to_string(),
-                when: shortcut_def.when.as_deref().and_then(When::parse),
+                when: shortcut_def
+                    .when
+                    .as_deref()
+                    .and_then(|text| When::try_from(text).ok()),
                 repeatable: shortcut_def.repeatable,
             });
         }
         if let Some(accelerator) = &definition.accelerator
-            && let Some(combo) = KeyCombo::parse(accelerator)
+            && let Ok(combo) = accelerator.parse::<KeyCombo>()
         {
             let shortcut = Shortcut::Direct(combo);
             if !bindings.iter().any(|binding| binding.shortcut == shortcut) {

@@ -115,7 +115,7 @@ impl TryFrom<(&LinkPaths, bool, &PathReceipt, &CancelToken)> for NativeDirectory
                 }
                 Err(error) => return Err(error),
             };
-            if cancel.is_canceled() {
+            if bool::from(cancel) {
                 return Err(io::Error::other("link parent creation canceled"));
             }
         }

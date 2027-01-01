@@ -354,7 +354,7 @@ fn submit_create(
             Lane::Short,
             move |cancel: CancelToken| {
                 LinkPathOutcome((|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("link creation canceled".into());
                     }
                     let source = if job.boundary.is_some() && !job.source_may_be_missing {
@@ -389,7 +389,7 @@ fn submit_create(
                         Err(e) if e.kind() == ErrorKind::NotFound => {}
                         Err(e) => return Err(e.to_string()),
                     }
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("link creation canceled".into());
                     }
                     let location = DirectoryLocation::try_from(dir)
@@ -463,7 +463,7 @@ fn submit_remove(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("link removal canceled".into());
                     }
                     let pair = LinkPaths::try_from((job.source, job.target, job.boundary))?;

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Entity;
 use vmux_command::CommandInvocation;
+use vmux_ecs::JsonArguments;
 
 use crate::platform::HomeDir;
 use crate::theme::ThemePreset;
@@ -173,7 +174,11 @@ impl TryFrom<TuiPromptCommand> for CommandInvocation {
             }
             _ => return Err(()),
         };
-        Ok(Self::new(Entity::PLACEHOLDER, id).with_arguments(args))
+        Ok(Self {
+            caller: Entity::PLACEHOLDER,
+            id: id.to_string(),
+            arguments: JsonArguments(args),
+        })
     }
 }
 

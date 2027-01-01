@@ -23,7 +23,7 @@ impl<T: Message, M: 'static> Plugin for MappedCommandPlugin<T, M> {
 
     fn build(&self, app: &mut App) {
         let type_id = TypeId::of::<T>();
-        let owner = FeatureId::of::<M>();
+        let owner = FeatureId(TypeId::of::<M>());
         let ids = Some(self.ids);
         let already_registered = app
             .world_mut()

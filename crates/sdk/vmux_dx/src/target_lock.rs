@@ -34,7 +34,7 @@ impl<R: AsRef<Path>, T: AsRef<Path>> TryFrom<(R, T)> for TargetLock {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, target): (R, T)) -> Result<Self> {
-        Self::try_from((root.as_ref(), target.as_ref(), &CancelToken::none()))
+        Self::try_from((root.as_ref(), target.as_ref(), &CancelToken::default()))
     }
 }
 
@@ -145,7 +145,7 @@ impl TryFrom<&CancelToken> for ActiveAcquisition {
 
     fn try_from(cancel: &CancelToken) -> Result<Self> {
         SignalChecked::try_from(())?;
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err("Target lock acquisition canceled".into());
         }
         Ok(Self(()))
@@ -304,7 +304,7 @@ mod tests {
         let result = TargetLock::try_from((
             missing_dir_lock.as_path(),
             || waits += 1,
-            &CancelToken::none(),
+            &CancelToken::default(),
         ));
         assert!(result.is_err());
         assert_eq!(waits, 0);
@@ -316,7 +316,7 @@ mod tests {
         let result = TargetLock::try_from((
             readonly_lock.as_path(),
             || readonly_waits += 1,
-            &CancelToken::none(),
+            &CancelToken::default(),
         ));
         let _ = fs::set_permissions(&readonly_lock, Permissions::from_mode(0o600));
         assert!(result.is_err());
@@ -330,7 +330,7 @@ mod tests {
         let held = TargetLock::try_from((
             path.as_path(),
             || panic!("unexpected wait"),
-            &CancelToken::none(),
+            &CancelToken::default(),
         ))
         .unwrap();
         assert_eq!(LockHolderPid::from(path.as_path()).0, Some(process::id()));

@@ -15,7 +15,10 @@ pub use vmux_api::protocol::CopyModeKey;
 pub(super) use super::*;
 use crate::platform::PtyReaderDrained;
 pub(super) use crate::viewport::ViewportPace;
-pub(super) use crate::{Launch, Runtime, Snapshot};
+pub(super) use crate::{
+    EnterCopyMode, FeedOutput, Launch, OutputText, RemoveProcess, ResizeProcess, Runtime,
+    RuntimeBundle, RuntimeCall, Snapshot, TranscriptText,
+};
 
 mod lifecycle;
 mod viewport;
@@ -48,7 +51,8 @@ impl ProcessFixture {
             .build()
             .expect("tokio test runtime");
         let (wake, wake_rx) = mpsc::unbounded_channel();
-        let (runtime, inboxes) = Runtime::new(wake);
+        let inboxes = RuntimeBundle::from(wake);
+        let runtime = inboxes.handle.0.clone();
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -86,7 +90,7 @@ impl ProcessFixture {
 
     fn spawn(&mut self, launch: Launch) -> Result<Created, ProcessRuntimeError> {
         let runtime = self.runtime.clone();
-        self.run(async move { runtime.create(launch).await })
+        self.run(async move { RuntimeCall::from((&runtime, launch)).await })
     }
 
     fn spawn_capturing(
@@ -145,7 +149,7 @@ impl ProcessFixture {
             self.app.update();
             let runtime = self.runtime.clone();
             let snapshot = self
-                .run(async move { runtime.snapshot(id).await })
+                .run(async move { RuntimeCall::<Snapshot>::from((&runtime, id)).await })
                 .expect("snapshot");
             let text = Self::snapshot_text(snapshot);
             if text.contains(needle) || Instant::now() >= deadline {
@@ -260,7 +264,7 @@ impl DirectoryFixture {
                 let id = self.id;
                 let text = self
                     .fixture
-                    .run(async move { runtime.transcript(id).await })
+                    .run(async move { RuntimeCall::from((&runtime, TranscriptText(id))).await })
                     .unwrap();
                 panic!("shell directory or prompt did not settle: {text}");
             }

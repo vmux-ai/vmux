@@ -104,7 +104,7 @@ fn submit_write_receipt(
             item.entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("package receipt write canceled".into())
                 } else {
                     let _staging = job.staging;
@@ -166,7 +166,7 @@ fn submit_link(
             item.entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("package bin linking canceled".into())
                 } else {
                     BinLinked::try_from(BinLinkRequest {
@@ -226,7 +226,7 @@ fn submit_remove(
             item.entity,
             Lane::Long,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("package removal canceled".into())
                 } else {
                     PackageRemoved::try_from((&job.store, &job.name))
@@ -292,7 +292,7 @@ fn submit_unlink(
                     }
                 };
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("package bin unlink canceled".into());
                     }
                     let metadata = match job.path.symlink_metadata() {

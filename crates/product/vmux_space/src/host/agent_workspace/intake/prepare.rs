@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::AgentRequestGate;
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
-use vmux_git::worktree::{CheckoutInfo, WorktreeName};
+use vmux_git::worktree::{CheckoutInfo, LinkedCheckout, WorktreeName};
 
 use super::super::super::cwd::WorkspaceCwd;
 use super::super::super::workspace::{
@@ -74,7 +74,7 @@ fn resolve(
                 .and_then(Option::<PathBuf>::from)
         });
         if let Some(current) = &current
-            && CheckoutInfo::is_linked(current)
+            && LinkedCheckout::from(current.as_path()).0
         {
             commands
                 .entity(operation)

@@ -8,7 +8,7 @@ use bevy_input::keyboard::KeyCode;
 use bevy_window::prelude::*;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::{Active, WindowFullscreen, WindowFullscreenSet};
-use vmux_manifest::command::{KeyCombo, Keymap};
+use vmux_manifest::command::{DirectCommand, HasChordPrefix, KeyCombo, Keymap};
 
 pub(super) struct KeyboardGesturesPlugin;
 
@@ -101,9 +101,9 @@ fn sync_application_key_bindings(
         .is_some_and(|fullscreen| fullscreen.0);
     for (entity, native_key, active, is_hide, is_exit_fullscreen) in &bindings {
         let combo = KeyCombo::from(native_key);
-        let overridden = keymaps
-            .iter()
-            .any(|map| map.direct(&combo).is_some() || map.has_chord_prefix(&combo));
+        let overridden = keymaps.iter().any(|map| {
+            DirectCommand::from((map, &combo)).0.is_some() || HasChordPrefix::from((map, &combo)).0
+        });
         let enabled = if is_hide {
             !overridden
         } else if is_exit_fullscreen {

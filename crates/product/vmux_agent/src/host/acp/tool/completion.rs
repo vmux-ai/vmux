@@ -75,7 +75,7 @@ fn validate_selections(
             && stores.get(selection.store_entity).ok() == Some(&selection.store)
             && providers
                 .get(selection.provider)
-                .is_ok_and(|provider| provider.0.id() == "acp")
+                .is_ok_and(|provider| provider.0.0 == "acp")
             && current.as_ref().map(|profile| profile.entity) == Some(selection.profile)
             && current
                 .as_ref()

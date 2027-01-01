@@ -52,12 +52,12 @@ fn observe(
     let Ok(provider) = providers.get(request.entity) else {
         return;
     };
-    if !matches!(provider.0.id(), "homebrew-formula" | "homebrew-cask")
+    if !matches!(provider.0.0.as_str(), "homebrew-formula" | "homebrew-cask")
         || observations.get(request.observation).ok() != Some(&OperationState::Running)
     {
         return;
     }
-    let kind = if provider.0.id() == "homebrew-cask" {
+    let kind = if provider.0.0 == "homebrew-cask" {
         "--cask"
     } else {
         "--formula"
@@ -142,7 +142,7 @@ fn list(
             let Ok(provider) = providers.get(Entity::from(*target)) else {
                 continue;
             };
-            let kind = if provider.0.id() == "homebrew-cask" {
+            let kind = if provider.0.0 == "homebrew-cask" {
                 "--cask"
             } else {
                 "--formula"
@@ -215,7 +215,7 @@ fn publish(
         let Ok(provider) = providers.get(Entity::from(*target)) else {
             continue;
         };
-        let cask = provider.0.id() == "homebrew-cask";
+        let cask = provider.0.0 == "homebrew-cask";
         let mut outdated_names = BTreeSet::new();
         if let Some(outdated) = outdated {
             for line in outdated.0.lines() {
@@ -241,18 +241,22 @@ fn publish(
                 "Homebrew formula"
             };
             commands.spawn((
-                ObservedPackage::new(
-                    ObservedTool::new(
-                        name.into(),
-                        name.into(),
-                        (!version.is_empty()).then_some(version),
-                        None,
-                        detail.into(),
-                        status,
-                        Vec::new(),
-                    ),
-                    !cask || name != "vmux",
-                ),
+                ObservedPackage {
+                    tool: ObservedTool {
+                        id: crate::observation::Id(name.into()),
+                        name: Name::new(name.to_string()),
+                        version: crate::observation::Version(
+                            (!version.is_empty()).then_some(version),
+                        ),
+                        icon: crate::observation::Icon(None),
+                        detail: crate::observation::Detail(detail.into()),
+                        status: crate::observation::Status(status),
+                        operations: crate::observation::Operations(Vec::new()),
+                        item: crate::observation::Item,
+                    },
+                    removable: crate::observation::Removable(!cask || name != "vmux"),
+                    package: crate::observation::Package,
+                },
                 ChildOf(entity),
             ));
         }
@@ -324,10 +328,15 @@ mod tests {
     #[test]
     fn brew_observations_keep_formula_cask_identity_and_protect_the_vmux_cask() {
         let directory = tempfile::tempdir().unwrap();
-        let store = crate::Store::new(directory.path(), directory.path());
+        let store = crate::Store::from((directory.path(), directory.path()));
         let mut original = crate::ToolsManifest::default();
-        original = mem::take(&mut original).with_package("homebrew-cask", "missing-cask", true);
-        store.paths.write_manifest(&original).unwrap();
+        original = crate::ToolsManifest::from((
+            mem::take(&mut original),
+            "homebrew-cask",
+            "missing-cask",
+            true,
+        ));
+        <()>::try_from(crate::ManifestWrite(&store.paths, &original)).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -402,7 +411,7 @@ mod tests {
         let casks = snapshot
             .categories
             .iter()
-            .find(|category| category.provider.id() == "homebrew-cask")
+            .find(|category| category.provider.0 == "homebrew-cask")
             .unwrap();
         let vmux = casks.items.iter().find(|item| item.id == "vmux").unwrap();
         assert!(
@@ -419,12 +428,14 @@ mod tests {
                 .status,
             Status::Missing
         );
-        let saved = crate::ToolsManifest::read(&store.paths.manifest_path()).unwrap();
+        let saved =
+            crate::ToolsManifest::try_from(store.paths.config_dir.join("tools.ron").as_path())
+                .unwrap();
         assert_eq!(saved.packages["homebrew-formula"], ["openssl@3", "ripgrep"]);
         let formulae = snapshot
             .categories
             .iter()
-            .find(|category| category.provider.id() == "homebrew-formula")
+            .find(|category| category.provider.0 == "homebrew-formula")
             .unwrap();
         assert_eq!(
             formulae
@@ -440,6 +451,6 @@ mod tests {
             saved.packages["homebrew-cask"],
             ["missing-cask", "package", "vmux"]
         );
-        assert!(store.execution.lease().is_some());
+        assert!(crate::Lease::try_from(&store.execution).is_ok());
     }
 }

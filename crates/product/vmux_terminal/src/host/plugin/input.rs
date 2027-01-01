@@ -12,7 +12,9 @@ use vmux_contract::layout::tab::TabHierarchy;
 use vmux_contract::team::User;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, PageMetadata, UiEvent};
-use vmux_manifest::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap};
+use vmux_manifest::command::{
+    BareEscape, ChordLookup, CommandInvocation, DirectCommand, HasChordPrefix, KeyCombo, Keymap,
+};
 use vmux_transport::ServiceRequest;
 
 use super::TerminalPlugin;
@@ -165,7 +167,7 @@ impl
             state.repeating = false;
         }
         if let Some((prefix, started)) = state.pending_prefix {
-            if combo.is_bare_escape() {
+            if BareEscape::from(&combo).0 {
                 state.pending_prefix = None;
                 state.repeating = false;
                 return Self {
@@ -214,14 +216,14 @@ impl
             }
         }
         if (combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key)
-            && let Some(cmd) = map.direct(&combo)
+            && let Some(cmd) = DirectCommand::from((map, &combo)).0
         {
             return Self {
                 consumed: true,
                 command: Some(cmd),
             };
         }
-        if map.has_chord_prefix(&combo) {
+        if HasChordPrefix::from((map, &combo)).0 {
             if let Some(now) = now {
                 state.pending_prefix = Some((combo, now));
             }
@@ -277,7 +279,7 @@ fn term_key(
             .iter()
             .find_map(|(user, _, is_user, _)| is_user.then_some(user))
             .unwrap_or(Entity::PLACEHOLDER);
-        command_invocations.write(CommandInvocation::new(caller, id));
+        command_invocations.write(CommandInvocation::from((caller, id)));
         if let Some(wake) = wake.as_deref() {
             wake.0.wake_by_ref();
         }
@@ -376,12 +378,19 @@ mod tests {
             ..Default::default()
         };
         let mut state = TerminalShortcutState::default();
-        let definitions =
-            [
-                CommandDefinition::new("command_bar_edit_page", "Edit Page", "Browser > Bar")
-                    .direct("Super+l"),
-            ];
-        let keymap = Keymap::defaults_with(&definitions);
+        let definitions = [CommandDefinition {
+            id: "command_bar_edit_page".into(),
+            label: "Edit Page".into(),
+            group: "Browser > Bar".into(),
+            shortcuts: vec![vmux_manifest::command::CommandShortcut {
+                chord: false,
+                key: "Super+l".into(),
+                when: None,
+                repeatable: false,
+            }],
+            ..Default::default()
+        }];
+        let keymap = Keymap::from(definitions.as_slice());
 
         assert_eq!(
             ShortcutResolution::from((&mut state, &event, &keymap, Some(Instant::now()))),
@@ -406,12 +415,19 @@ mod tests {
             ..Default::default()
         };
         let mut state = TerminalShortcutState::default();
-        let definitions =
-            [
-                CommandDefinition::new("toggle_layout", "Toggle Layout", "Layout > Layout")
-                    .direct("Super+Shift+S"),
-            ];
-        let keymap = Keymap::defaults_with(&definitions);
+        let definitions = [CommandDefinition {
+            id: "toggle_layout".into(),
+            label: "Toggle Layout".into(),
+            group: "Layout > Layout".into(),
+            shortcuts: vec![vmux_manifest::command::CommandShortcut {
+                chord: false,
+                key: "Super+Shift+S".into(),
+                when: None,
+                repeatable: false,
+            }],
+            ..Default::default()
+        }];
+        let keymap = Keymap::from(definitions.as_slice());
 
         assert_eq!(
             ShortcutResolution::from((&mut state, &event, &keymap, Some(Instant::now()))),
@@ -424,26 +440,31 @@ mod tests {
 
     #[test]
     fn web_terminal_repeatable_chord_stays_armed_and_cancels_on_escape() {
-        let mut keymap = Keymap::defaults();
-        keymap.register(["select_pane_left", "close_pane"]);
-        let leader = KeyCombo::parse("Ctrl+b").unwrap();
-        keymap.extend(
-            Source::Default,
-            [
+        let mut keymap = Keymap::default();
+        keymap
+            .registered
+            .extend(["select_pane_left".to_string(), "close_pane".to_string()]);
+        let leader = ("Ctrl+b").parse::<KeyCombo>().ok().unwrap();
+        keymap.extend([
+            (
+                Source::Default,
                 Binding {
-                    shortcut: Shortcut::Chord(leader, KeyCombo::parse("h").unwrap()),
+                    shortcut: Shortcut::Chord(leader, ("h").parse::<KeyCombo>().ok().unwrap()),
                     command: "select_pane_left".into(),
                     when: None,
                     repeatable: true,
                 },
+            ),
+            (
+                Source::Default,
                 Binding {
-                    shortcut: Shortcut::Chord(leader, KeyCombo::parse("x").unwrap()),
+                    shortcut: Shortcut::Chord(leader, ("x").parse::<KeyCombo>().ok().unwrap()),
                     command: "close_pane".into(),
                     when: None,
                     repeatable: false,
                 },
-            ],
-        );
+            ),
+        ]);
         let ctrl_b = KeyStroke {
             key: "b".into(),
             code: "KeyB".into(),
@@ -518,7 +539,10 @@ mod tests {
             .spawn((
                 Terminal,
                 TerminalShortcutState {
-                    pending_prefix: Some((KeyCombo::parse("Ctrl+b").unwrap(), Instant::now())),
+                    pending_prefix: Some((
+                        ("Ctrl+b").parse::<KeyCombo>().ok().unwrap(),
+                        Instant::now(),
+                    )),
                     repeating: true,
                 },
             ))

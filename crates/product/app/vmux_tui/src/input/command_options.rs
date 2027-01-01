@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::{Entity, Query};
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
+use vmux_ecs::JsonArguments;
 use vmux_setting::{SettingsDocument, SettingsPatch, SettingsPatchApplied, SettingsRegistry};
 use vmux_shell::settings::LayoutSettings;
 
@@ -24,8 +25,11 @@ impl TryFrom<(&LayoutProjection<'_, '_>, &BootConfig, Option<String>)> for PipeP
     ) -> Result<Self, Self::Error> {
         let Some(raw) = path else {
             return Ok(Self {
-                invocation: CommandInvocation::new(Entity::PLACEHOLDER, "pipe_pane")
-                    .with_arguments(json!({ "path": Value::Null })),
+                invocation: CommandInvocation {
+                    caller: Entity::PLACEHOLDER,
+                    id: "pipe_pane".to_string(),
+                    arguments: JsonArguments(json!({ "path": Value::Null })),
+                },
                 notice: "pipe-pane: toggled".to_string(),
             });
         };
@@ -34,8 +38,11 @@ impl TryFrom<(&LayoutProjection<'_, '_>, &BootConfig, Option<String>)> for PipeP
         let _ = PipeTargetValidated::try_from(resolved.as_path())?;
         let resolved_str = resolved.to_string_lossy().into_owned();
         Ok(Self {
-            invocation: CommandInvocation::new(Entity::PLACEHOLDER, "pipe_pane")
-                .with_arguments(json!({ "path": resolved_str })),
+            invocation: CommandInvocation {
+                caller: Entity::PLACEHOLDER,
+                id: "pipe_pane".to_string(),
+                arguments: JsonArguments(json!({ "path": resolved_str })),
+            },
             notice: format!("pipe-pane: {}", resolved.display()),
         })
     }
@@ -61,7 +68,7 @@ impl
     ) -> Self {
         let mut rows = Vec::new();
         for keymap in keymaps {
-            for b in keymap.bindings() {
+            for (_, b) in &keymap.bindings {
                 rows.push(format!("{} -> {}", b.shortcut, b.command));
             }
         }

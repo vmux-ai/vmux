@@ -4,6 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::WorkerTaskFailed;
+use vmux_tool::ToolsManifest;
 use vmux_tool::io::{
     FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome, PathReceiptStatus,
 };
@@ -118,7 +119,7 @@ fn staged_observed(
                 .insert(Failure("staged package directory is unavailable".into()));
             continue;
         };
-        match FileIdentity::from_metadata(metadata) {
+        match FileIdentity::try_from(metadata) {
             Ok(identity) => {
                 commands.entity(entity).insert(identity);
             }
@@ -263,7 +264,7 @@ fn save(
         let mut manifest = before.0.clone();
         for (owner, name, _) in &packages {
             if owner.parent() == entity {
-                manifest = mem::take(&mut manifest).with_dotfile_package(name.as_str(), true);
+                manifest = ToolsManifest::from((mem::take(&mut manifest), name.as_str(), true));
             }
         }
         commands.entity(entity).insert((

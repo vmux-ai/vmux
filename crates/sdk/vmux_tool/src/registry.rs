@@ -106,7 +106,7 @@ fn register(
         for entry in feature.tools.iter().cloned() {
             let order = next_order.0;
             next_order.0 += 1;
-            let group = entry.resolved_group();
+            let group = String::from(&entry);
             let mut entity = commands.spawn((
                 RegisteredTool,
                 Name::new(entry.name),
@@ -384,7 +384,7 @@ impl From<&Tool> for Definition {
             description: tool.description.clone(),
             input_schema: tool.input_schema.clone(),
             disclosure: tool.disclosure,
-            group: tool.resolved_group(),
+            group: String::from(tool),
         }
     }
 }
@@ -408,11 +408,12 @@ impl fmt::Display for ToolRegistryError {
 
 impl Error for ToolRegistryError {}
 
-impl Definition {
-    pub fn merge_commands(
-        mut definitions: Vec<Self>,
-        commands: Vec<AgentCommandTool>,
-    ) -> Result<Vec<Self>, ToolRegistryError> {
+impl TryFrom<(Self, Vec<AgentCommandTool>)> for Catalog {
+    type Error = ToolRegistryError;
+
+    fn try_from(
+        (mut catalog, commands): (Self, Vec<AgentCommandTool>),
+    ) -> Result<Self, Self::Error> {
         for command in commands {
             let input_schema = Value::try_from(&command.input_schema)
                 .map_err(|error| ToolRegistryError::InvalidCommandInputSchema(error.to_string()))?;
@@ -425,7 +426,7 @@ impl Definition {
             } else {
                 candidate.to_string()
             };
-            definitions.push(Self {
+            catalog.0.push(Definition {
                 name: command.name,
                 description: command.description,
                 input_schema,
@@ -433,13 +434,13 @@ impl Definition {
                 group,
             });
         }
-        definitions.sort_by(|left, right| left.name.cmp(&right.name));
-        for pair in definitions.windows(2) {
+        catalog.0.sort_by(|left, right| left.name.cmp(&right.name));
+        for pair in catalog.0.windows(2) {
             if pair[0].name == pair[1].name {
                 return Err(ToolRegistryError::DuplicateToolName(pair[0].name.clone()));
             }
         }
-        Ok(definitions)
+        Ok(catalog)
     }
 }
 
@@ -496,7 +497,7 @@ mod tests {
 
     #[test]
     fn parses_tools_from_feature_manifest() {
-        let manifest = FeatureManifest::parse(
+        let manifest = FeatureManifest::try_from(
             r#"(
                 tools: [(
                         name: "test",
@@ -505,7 +506,8 @@ mod tests {
                     )],
                 name: "Tools fixture",
             )"#,
-        );
+        )
+        .unwrap();
 
         assert_eq!(manifest.tools[0].name, "test");
     }

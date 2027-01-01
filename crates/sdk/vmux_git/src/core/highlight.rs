@@ -136,7 +136,7 @@ impl From<(String, &Path)> for FileHighlight {
             lines: Vec::new(),
             #[cfg(feature = "syntaxes")]
             state: None,
-            cancel: CancelToken::none(),
+            cancel: CancelToken::default(),
             #[cfg(test)]
             highlighted_lines: 0,
         }
@@ -158,7 +158,7 @@ impl TryFrom<(&mut FileHighlight, u32)> for HighlightedFileLine {
             .get_or_insert_with(|| FileHighlightState::from(highlight.path.as_path()));
         while highlight.lines.len() < number as usize && highlight.offset < highlight.content.len()
         {
-            if highlight.cancel.is_canceled() {
+            if bool::from(&highlight.cancel) {
                 return Err(super::repository::GitError(
                     "git command canceled".to_string(),
                 ));
@@ -297,9 +297,10 @@ mod tests {
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let (resume_tx, resume_rx) = mpsc::sync_channel(1);
         let (done_tx, done_rx) = mpsc::sync_channel(1);
-        let task = runtime
-            .interactive
-            .try_spawn_with_cancel(None, move |cancel| {
+        let task = crate::GitTask::try_from((
+            &runtime.interactive,
+            None,
+            move |cancel| {
                 let mut highlight =
                     FileHighlight::from(("line\nline\n".to_string(), Path::new("file.txt")))
                         .with_cancel(cancel);
@@ -309,9 +310,11 @@ mod tests {
                 done_tx
                     .send(HighlightedFileLine::try_from((&mut highlight, 2)).map(|line| line.0))
                     .unwrap();
-            })
-            .ok()
-            .unwrap();
+            },
+            true,
+        ))
+        .ok()
+        .unwrap();
         ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
 
         drop(task);

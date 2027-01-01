@@ -32,7 +32,7 @@ impl TryFrom<LocalAccountStorage<'_>> for Vec<DirectoryObservation> {
             Err(error) => return Err(error.to_string()),
         };
         for entry in entries.into_iter().flatten() {
-            if storage.1.is_canceled() {
+            if bool::from(storage.1) {
                 return Err("account IO canceled".into());
             }
             let entry = entry.map_err(|error| error.to_string())?;
@@ -118,7 +118,7 @@ impl TryFrom<(&Path, Option<&str>, bool, &CancelToken)> for PreparedProfileDirec
                 "invalid profile directory identity".into(),
             ));
         }
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(WriteFailure::Storage("account IO canceled".into()));
         }
         let root = base.join("profiles");

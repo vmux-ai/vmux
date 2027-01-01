@@ -47,7 +47,7 @@ fn observe_fixture(
     let store = scans
         .get(observations.get(request.observation).unwrap().parent())
         .unwrap();
-    let root = store.paths.root();
+    let root = store.paths.config_dir.join("tools");
     commands
         .entity(request.observation)
         .insert(crate::observation::Accepted);
@@ -102,7 +102,7 @@ fn receive_fixture(
                 .insert(crate::observation::Finished { error: Some(error) });
             continue;
         }
-        let operations = match provider.id.id() {
+        let operations = match provider.id.0.as_str() {
             "dotfiles" => vec![OperationKind::Link, OperationKind::Unlink],
             "mcp" => vec![OperationKind::Forget],
             _ => vec![OperationKind::Uninstall],
@@ -110,18 +110,19 @@ fn receive_fixture(
         let item = commands
             .spawn((
                 ChildOf(entity),
-                crate::observation::ObservedTool::new(
-                    "observed".into(),
-                    "Observed".into(),
-                    Some("1".into()),
-                    Some("fixture.svg".into()),
-                    String::new(),
-                    Status::Installed,
-                    operations,
-                ),
+                crate::observation::ObservedTool {
+                    id: crate::observation::Id("observed".into()),
+                    name: Name::new("Observed"),
+                    version: crate::observation::Version(Some("1".into())),
+                    icon: crate::observation::Icon(Some("fixture.svg".into())),
+                    detail: crate::observation::Detail(String::new()),
+                    status: crate::observation::Status(Status::Installed),
+                    operations: crate::observation::Operations(operations),
+                    item: crate::observation::Item,
+                },
             ))
             .id();
-        if !matches!(provider.id.id(), "dotfiles" | "mcp") {
+        if !matches!(provider.id.0.as_str(), "dotfiles" | "mcp") {
             commands.entity(item).insert((
                 crate::observation::Package,
                 crate::observation::Removable(true),
@@ -144,11 +145,11 @@ impl InventoryFixture {
     fn new(source: &str, hold: bool, provider: &str) -> Self {
         IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::new(directory.path(), directory.path());
-        fs::create_dir_all(store.paths.root()).unwrap();
-        fs::write(store.paths.manifest_path(), source).unwrap();
+        let store = Store::from((directory.path(), directory.path()));
+        fs::create_dir_all(store.paths.config_dir.join("tools")).unwrap();
+        fs::write(store.paths.config_dir.join("tools.ron"), source).unwrap();
         if hold {
-            fs::write(store.paths.root().join("hold"), "").unwrap();
+            fs::write(store.paths.config_dir.join("tools").join("hold"), "").unwrap();
         }
         let mut app = App::new();
         app.add_plugins((
@@ -265,10 +266,10 @@ impl Wake for ScanWake {
 fn completed_provider_observation_wakes_the_next_inventory_step() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
-    let store = Store::new(directory.path(), directory.path());
-    fs::create_dir_all(store.paths.root()).unwrap();
-    fs::write(store.paths.manifest_path(), "(version: 1)\n").unwrap();
-    fs::write(store.paths.root().join("hold"), "").unwrap();
+    let store = Store::from((directory.path(), directory.path()));
+    fs::create_dir_all(store.paths.config_dir.join("tools")).unwrap();
+    fs::write(store.paths.config_dir.join("tools.ron"), "(version: 1)\n").unwrap();
+    fs::write(store.paths.config_dir.join("tools").join("hold"), "").unwrap();
     let (sender, receiver) = mpsc::sync_channel(32);
     let mut app = App::new();
     app.add_plugins((
@@ -307,13 +308,19 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
         refresh_catalogs: false,
     });
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !store.paths.root().join("started").exists() {
+    while !store
+        .paths
+        .config_dir
+        .join("tools")
+        .join("started")
+        .exists()
+    {
         app.update();
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(2));
     }
     while receiver.try_recv().is_ok() {}
-    fs::remove_file(store.paths.root().join("hold")).unwrap();
+    fs::remove_file(store.paths.config_dir.join("tools").join("hold")).unwrap();
     while !app.world().get::<Catalog>(registry).unwrap().loaded {
         receiver
             .recv_timeout(Duration::from_secs(1))
@@ -321,13 +328,9 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
         app.update();
         assert!(Instant::now() < deadline);
     }
-    assert!(
-        !app.world()
-            .get::<Store>(registry)
-            .unwrap()
-            .execution
-            .is_busy()
-    );
+    assert!(!bool::from(
+        &app.world().get::<Store>(registry).unwrap().execution
+    ));
 }
 
 #[test]
@@ -368,7 +371,8 @@ fn inventory_commits_observed_packages_after_read_and_preserves_existing_declara
     let scan = fixture.scan();
     fixture.drain(scan);
     let store = fixture.app.world().get::<Store>(fixture.registry).unwrap();
-    let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
+    let saved =
+        ToolsManifest::try_from(store.paths.config_dir.join("tools.ron").as_path()).unwrap();
     assert!(
         saved
             .packages
@@ -381,7 +385,7 @@ fn inventory_commits_observed_packages_after_read_and_preserves_existing_declara
             .get("fixture")
             .is_some_and(|packages| packages.iter().any(|package| package == "observed"))
     );
-    assert!(store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&store.execution).is_ok());
     assert!(
         fixture
             .app
@@ -411,7 +415,7 @@ fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
             .get::<Store>(fixture.registry)
             .unwrap()
             .clone();
-        assert!(store.execution.lease().is_none());
+        assert!(crate::Lease::try_from(&store.execution).is_err());
         match interruption {
             "generation" => {
                 fixture
@@ -426,10 +430,10 @@ fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
-                    ));
+                    )));
             }
             "registry" => {
                 fixture.app.world_mut().despawn(fixture.registry);
@@ -447,15 +451,21 @@ fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
             _ => unreachable!(),
         }
         fixture.app.update();
-        assert!(store.execution.lease().is_none(), "{interruption}");
-        fs::remove_file(store.paths.root().join("hold")).unwrap();
+        assert!(
+            crate::Lease::try_from(&store.execution).is_err(),
+            "{interruption}"
+        );
+        fs::remove_file(store.paths.config_dir.join("tools").join("hold")).unwrap();
         fixture.drain(scan);
         assert_eq!(
-            fs::read_to_string(store.paths.manifest_path()).unwrap(),
+            fs::read_to_string(store.paths.config_dir.join("tools.ron")).unwrap(),
             source,
             "{interruption}"
         );
-        assert!(store.execution.lease().is_some(), "{interruption}");
+        assert!(
+            crate::Lease::try_from(&store.execution).is_ok(),
+            "{interruption}"
+        );
         if let Some(manifest) = fixture.app.world().get::<ToolsManifest>(fixture.registry) {
             assert!(
                 !manifest
@@ -476,7 +486,7 @@ fn unreadable_inventory_never_overwrites_configuration_or_claims_managed_package
     fixture.drain(scan);
     let store = fixture.app.world().get::<Store>(fixture.registry).unwrap();
     assert_eq!(
-        fs::read_to_string(store.paths.manifest_path()).unwrap(),
+        fs::read_to_string(store.paths.config_dir.join("tools.ron")).unwrap(),
         source
     );
     let snapshot = fixture.snapshot();
@@ -498,11 +508,11 @@ fn failed_inventory_providers_cannot_commit_partial_manifest_changes() {
         .get::<Store>(fixture.registry)
         .unwrap()
         .clone();
-    fs::write(store.paths.root().join("fail"), "").unwrap();
-    fs::remove_file(store.paths.root().join("hold")).unwrap();
+    fs::write(store.paths.config_dir.join("tools").join("fail"), "").unwrap();
+    fs::remove_file(store.paths.config_dir.join("tools").join("hold")).unwrap();
     fixture.drain(scan);
     assert_eq!(
-        fs::read_to_string(store.paths.manifest_path()).unwrap(),
+        fs::read_to_string(store.paths.config_dir.join("tools.ron")).unwrap(),
         source
     );
     assert!(
@@ -537,7 +547,10 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
             .get::<Store>(fixture.registry)
             .unwrap()
             .clone();
-        assert!(store.execution.lease().is_none(), "{interruption}");
+        assert!(
+            crate::Lease::try_from(&store.execution).is_err(),
+            "{interruption}"
+        );
         match interruption {
             "generation" => {
                 fixture
@@ -558,10 +571,10 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
-                    ));
+                    )));
             }
             "cancel" => {
                 fixture
@@ -573,7 +586,10 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
             _ => unreachable!(),
         }
         fixture.drain(scan);
-        assert!(store.execution.lease().is_some(), "{interruption}");
+        assert!(
+            crate::Lease::try_from(&store.execution).is_ok(),
+            "{interruption}"
+        );
         if let Some(manifest) = fixture.app.world().get::<ToolsManifest>(fixture.registry) {
             assert!(
                 !manifest
@@ -591,7 +607,8 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
                     .dirty
             );
         }
-        let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
+        let saved =
+            ToolsManifest::try_from(store.paths.config_dir.join("tools.ron").as_path()).unwrap();
         assert_eq!(
             saved
                 .packages

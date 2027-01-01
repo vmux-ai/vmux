@@ -9,7 +9,7 @@ use vmux_contract::event::ProjectTreeToggle;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::{Active, Cwd, Ready, Revision};
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, InitCheckout, InitialSnapshot, WorktreeInfo};
 use vmux_manifest::command::CommandBarProjectRoots;
 use vmux_manifest::settings::SettingsSaveRequest;
 use vmux_path::DisplayPath;
@@ -213,17 +213,21 @@ impl GitProjectRowsFixture {
         let root = vmux_test::TempDir::new("vmux-space-git").unwrap();
         let cloud = root.create_dir("vmux-cloud").unwrap();
         let dashboard = root.create_dir("dashboard").unwrap();
-        let cloud_checkout = CheckoutInfo::initialize(&cloud).unwrap();
-        cloud_checkout.ensure_initial_snapshot("Initial").unwrap();
-        let branch = cloud_checkout.head_ref().unwrap();
+        let cloud_checkout = CheckoutInfo::try_from(InitCheckout(&cloud)).unwrap();
+        <()>::try_from(InitialSnapshot(&cloud_checkout, "Initial")).unwrap();
+        let branch = String::try_from(&cloud_checkout).unwrap();
         let cloud_worktree = root.path().join("vmx-206");
-        cloud_checkout
-            .add_worktree(&cloud_worktree, "vmux/test", &branch)
-            .unwrap();
-        CheckoutInfo::initialize(&dashboard).unwrap();
+        WorktreeInfo::try_from((
+            &cloud_checkout,
+            cloud_worktree.as_path(),
+            "vmux/test",
+            branch.as_str(),
+        ))
+        .unwrap();
+        CheckoutInfo::try_from(InitCheckout(&dashboard)).unwrap();
         let client = cloud.join("client");
         fs::create_dir_all(&client).unwrap();
-        CheckoutInfo::initialize(&client).unwrap();
+        CheckoutInfo::try_from(InitCheckout(&client)).unwrap();
         fs::create_dir_all(cloud.join(".git/modules")).unwrap();
         Self {
             _root: root,
@@ -940,20 +944,17 @@ fn pending_repo_root_links_to_space_and_clears_when_space_despawns() {
     let other_space = fixture
         .app
         .world_mut()
-        .spawn((Space, SpaceId("other".to_string())))
+        .spawn((Space, SpaceId("other".into())))
         .id();
     let (tx, rx) = mpsc::channel::<()>();
-    let task = fixture
+    let pool = &fixture
         .app
         .world()
         .resource::<vmux_git::Runtime>()
-        .interactive
-        .try_spawn(None, move || {
-            let _ = rx.recv();
-            None
-        })
-        .ok()
-        .unwrap();
+        .interactive;
+    let task =
+        vmux_git::GitTask::try_from((pool, None, move || rx.recv().err().map(|_| String::new())))
+            .unwrap();
     fixture.app.world_mut().entity_mut(fixture.tab).insert((
         PendingRepoRoot {
             space: fixture.space,

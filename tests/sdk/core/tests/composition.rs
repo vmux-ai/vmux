@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use sdk_core::{Document, DocumentId, DocumentsPlugin, RenameRequest};
 use vmux_app::ecs::{OperationBundle, OperationState, Revision};
 use vmux_app::manifest::{
-    CompositionPlugin, FeatureDeclaration, FeatureManifest, ManifestPlugin, Profile, Registry,
-    RegistryPlugin,
+    CompositionPlugin, FeatureDeclaration, FeatureManifest, ManifestPlugin, Profile,
+    RegisteredManifest, Registry, RegistryPlugin,
 };
 
 struct Notes;
@@ -27,10 +27,15 @@ impl Notes {
         mcp_servers: [(id: "notes", name: "Notes", url: "http://localhost:8080/mcp", scopes: ["notes"])],
     )"#;
 
-    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
-        static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
-        &CACHE
-    });
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration {
+        source: Self::SOURCE,
+        cache: || {
+            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+            &CACHE
+        },
+        cli_commands: &[],
+        marker: std::marker::PhantomData,
+    };
 }
 
 struct Storage;
@@ -40,10 +45,15 @@ impl Storage {
         metadata: Some((id: "storage", version: "1.2.0", provides: ["storage.files"])),
     )"#;
 
-    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
-        static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
-        &CACHE
-    });
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration {
+        source: Self::SOURCE,
+        cache: || {
+            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+            &CACHE
+        },
+        cli_commands: &[],
+        marker: std::marker::PhantomData,
+    };
 }
 
 struct Consumer {
@@ -56,11 +66,11 @@ impl Consumer {
         app.add_plugins((
             CompositionPlugin(profile),
             DocumentsPlugin,
-            ManifestPlugin::<Notes>::from_manifest(FeatureManifest::try_parse(notes).unwrap()),
+            ManifestPlugin::<Notes>::from_manifest(FeatureManifest::try_from(notes).unwrap()),
         ));
         if let Some(storage) = storage {
             app.add_plugins(ManifestPlugin::<Storage>::from_manifest(
-                FeatureManifest::try_parse(storage).unwrap(),
+                FeatureManifest::try_from(storage).unwrap(),
             ));
         }
         Self { app }
@@ -100,7 +110,10 @@ fn public_feature_contributions_compose_without_product_adapters_and_preserve_ty
     let manifest = {
         let world = consumer.app.world_mut();
         let registry = world.query::<&Registry>().single(world).unwrap();
-        Notes::MANIFEST.registered(registry).unwrap().clone()
+        RegisteredManifest::from((Notes::MANIFEST, registry))
+            .0
+            .unwrap()
+            .clone()
     };
     assert_eq!(
         manifest
@@ -274,7 +287,11 @@ fn host_capabilities_satisfy_explicit_requirements_without_an_extra_feature_regi
     consumer.finish().unwrap();
     let world = consumer.app.world_mut();
     let registry = world.query::<&Registry>().single(world).unwrap();
-    assert!(Storage::MANIFEST.registered(registry).is_some());
+    assert!(
+        RegisteredManifest::from((Storage::MANIFEST, registry))
+            .0
+            .is_some()
+    );
 }
 
 #[test]
@@ -311,7 +328,7 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
         r#"(metadata: Some((id: "notes", version: "1.0.0", dependencies: [(id: "notes", version: "^1")])))"#,
         r#"(metadata: Some((id: "notes", version: "1.0.0", provides: ["filesystem", "filesystem"])))"#,
     ] {
-        assert!(FeatureManifest::try_parse(source).is_err(), "{source}");
+        assert!(FeatureManifest::try_from(source).is_err(), "{source}");
     }
     let mut app = App::new();
     app.add_plugins((
@@ -325,7 +342,7 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
         world.query::<&Profile>().single(world).unwrap().target,
         "headless"
     );
-    assert!(FeatureManifest::try_parse("(name: \"Legacy\", commands: [])").is_ok());
+    assert!(FeatureManifest::try_from("(name: \"Legacy\", commands: [])").is_ok());
 }
 
 #[test]
@@ -347,7 +364,7 @@ fn external_manifest_registration_cannot_replace_an_existing_feature() {
         .version
         .clone();
     let source = Storage::SOURCE.replace("1.2.0", "9.0.0");
-    let manifest = FeatureManifest::try_parse(&source).unwrap();
+    let manifest = FeatureManifest::try_from(&source).unwrap();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         app.add_plugins(ManifestPlugin::<Storage>::from_manifest(manifest));
     }));

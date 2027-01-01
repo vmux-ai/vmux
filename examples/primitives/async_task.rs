@@ -204,7 +204,7 @@ fn on_clear_finished(
     mut commands: Commands,
 ) {
     for (entity, task, token) in &tasks {
-        if task.outcome.is_some() || token.is_canceled() {
+        if task.outcome.is_some() || bool::from(&token) {
             commands.entity(entity).despawn();
         }
     }
@@ -232,7 +232,7 @@ fn publish_state(
         .map(|(task, token)| {
             let (status, output) = if let Some(payload) = &task.outcome {
                 ("Completed".into(), payload.clone())
-            } else if token.is_canceled() {
+            } else if bool::from(&token) {
                 ("Canceled".into(), "result discarded via TaskToken".into())
             } else {
                 ("Running".into(), "waiting on IoTaskPool...".into())

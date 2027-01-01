@@ -121,7 +121,13 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
             order: 2,
         },
         LocalizedTrayItem("tray-pause-recording"),
-        CommandDefinition::new(ITEM_PAUSE, "Pause Recording", "Tray").hidden(),
+        CommandDefinition {
+            id: ITEM_PAUSE.into(),
+            label: "Pause Recording".into(),
+            group: "Tray".into(),
+            hidden: true,
+            ..Default::default()
+        },
         CommandMessageBinding::<PauseRecordingRequest>::default(),
     ));
     commands.spawn((
@@ -134,7 +140,13 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
             order: 3,
         },
         LocalizedTrayItem("tray-resume-recording"),
-        CommandDefinition::new(ITEM_RESUME, "Resume Recording", "Tray").hidden(),
+        CommandDefinition {
+            id: ITEM_RESUME.into(),
+            label: "Resume Recording".into(),
+            group: "Tray".into(),
+            hidden: true,
+            ..Default::default()
+        },
         CommandMessageBinding::<ResumeRecordingRequest>::default(),
     ));
     commands.spawn((
@@ -147,7 +159,13 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
             order: 4,
         },
         LocalizedTrayItem("tray-finish-recording"),
-        CommandDefinition::new(ITEM_FINISH, "Finish Recording", "Tray").hidden(),
+        CommandDefinition {
+            id: ITEM_FINISH.into(),
+            label: "Finish Recording".into(),
+            group: "Tray".into(),
+            hidden: true,
+            ..Default::default()
+        },
         CommandMessageBinding::<FinishRecordingRequest>::default(),
     ));
 }
@@ -277,7 +295,7 @@ mod tests {
         app.update();
 
         app.world_mut()
-            .write_message(CommandInvocation::new(Entity::PLACEHOLDER, ITEM_PAUSE));
+            .write_message(CommandInvocation::from((Entity::PLACEHOLDER, ITEM_PAUSE)));
         app.update();
 
         assert_eq!(

@@ -143,17 +143,19 @@ fn submit_references(
                     grace: Duration::ZERO,
                     ..BoundedProcessOptions::from((Duration::from_secs(5), 2 * 1024 * 1024))
                 };
-                let output = BoundedProcess::try_from((command, options, cancel.checker()))
-                    .map(|process| Output::from(process.0))
-                    .map_err(|error| match error {
-                        ProcessError::OutputLimitExceeded(_) => {
-                            "native reference output exceeded its limit".to_string()
-                        }
-                        ProcessError::TimedOut => {
-                            "native reference inspection timed out".to_string()
-                        }
-                        other => other.to_string(),
-                    });
+                let cancel_check = cancel.clone();
+                let output =
+                    BoundedProcess::try_from((command, options, move || bool::from(&cancel_check)))
+                        .map(|process| Output::from(process.0))
+                        .map_err(|error| match error {
+                            ProcessError::OutputLimitExceeded(_) => {
+                                "native reference output exceeded its limit".to_string()
+                            }
+                            ProcessError::TimedOut => {
+                                "native reference inspection timed out".to_string()
+                            }
+                            other => other.to_string(),
+                        });
                 drop(job.guard);
                 ReferencesOutcome(output)
             },

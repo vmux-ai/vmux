@@ -8,7 +8,7 @@ use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::AgentRequestGate;
 use vmux_contract::layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
-use vmux_git::worktree::{CheckoutInfo, WorktreeName};
+use vmux_git::worktree::{LinkedCheckout, WorktreeName};
 use vmux_manifest::settings::SettingsDocument;
 
 use super::super::super::cwd::WorkspaceCwd;
@@ -86,7 +86,9 @@ fn create(
                 .and_then(Option::<PathBuf>::from)
         });
         if node.is_some_and(|(_, _, has_wt, _)| has_wt)
-            || current.as_ref().is_some_and(|c| CheckoutInfo::is_linked(c))
+            || current
+                .as_ref()
+                .is_some_and(|c| LinkedCheckout::from(c.as_path()).0)
         {
             let result = current.map_or_else(
                 || AgentCommandResult::Error("tab worktree directory is missing".into()),

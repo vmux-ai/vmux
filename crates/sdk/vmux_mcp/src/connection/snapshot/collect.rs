@@ -13,8 +13,8 @@ use super::{
     Stage,
 };
 use crate::{McpResolveOutcome, PendingMcpResolve, ResolvedServers};
-use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
+use vmux_tool::{LeaseAcquire, Store};
 
 pub(super) struct CollectPlugin;
 
@@ -75,7 +75,7 @@ fn store_lease(
             .entity(entity)
             .insert(AsyncIoTask::spawn(async move {
                 Ok::<_, String>(StoreLease {
-                    _lease: store.execution.lease_async().await,
+                    _lease: LeaseAcquire::from(&store.execution).await,
                 })
             }));
     }

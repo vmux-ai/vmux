@@ -15,8 +15,8 @@ use super::{
 };
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use crate::oauth::{AuthorizationServer, ClientRegistration, TokenResponse};
-use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
+use vmux_tool::{LeaseAcquire, Store};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum AcquirePhase {
@@ -81,7 +81,7 @@ fn store_lock(
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
                     Ok::<_, String>(StoreLease {
-                        _lease: store.execution.lease_async().await,
+                        _lease: LeaseAcquire::from(&store.execution).await,
                     })
                 }));
         }
@@ -159,7 +159,7 @@ fn original_manifest(
                 PhaseState(Phase::OriginalCredential),
             ));
         } else {
-            let config_dir = store.paths.config_dir().to_path_buf();
+            let config_dir = store.paths.config_dir.to_path_buf();
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {

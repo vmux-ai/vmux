@@ -203,11 +203,11 @@ pub enum ExecutionSet {
 impl bevy_app::Plugin for DxPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<WorkerRuntime>() {
-            app.insert_resource(WorkerRuntime::new(
-                WorkerPool::new("vmux-dx-short", 1, 16),
-                WorkerPool::new("vmux-dx-long", 0, 0),
-                WorkerPool::new("vmux-dx-process", 1, 16),
-            ));
+            app.insert_resource(WorkerRuntime::from((
+                WorkerPool::from(("vmux-dx-short", 1, 16)),
+                WorkerPool::from(("vmux-dx-long", 0, 0)),
+                WorkerPool::from(("vmux-dx-process", 1, 16)),
+            )));
         }
         app.init_resource::<environment::ProcessEnvironment>()
             .add_plugins((

@@ -64,7 +64,7 @@ fn write_manifest(
         } else {
             let _ = original;
             let id = source.id.clone();
-            let config_dir = store.paths.config_dir().to_path_buf();
+            let config_dir = store.paths.config_dir.to_path_buf();
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {
@@ -179,7 +179,7 @@ fn rollback(
                     .as_ref()
                     .and_then(|config| config.servers.get(&source.id).cloned());
                 let id = source.id.clone();
-                let config_dir = store.paths.config_dir().to_path_buf();
+                let config_dir = store.paths.config_dir.to_path_buf();
                 commands
                     .entity(entity)
                     .insert(AsyncIoTask::spawn(async move {

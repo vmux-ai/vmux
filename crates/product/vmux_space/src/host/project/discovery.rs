@@ -117,19 +117,16 @@ fn start_repository_scans(
         }
         let path = cwd.0.clone();
         let scan_path = path.clone();
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || {
-                let checkout = CheckoutInfo::try_from(scan_path.as_path()).ok()?;
-                let identity = LinkedRepoRoot::try_from(checkout.root.as_path())
-                    .ok()
-                    .map(|root| root.0)
-                    .unwrap_or_else(|| checkout.root.clone());
-                let identity = identity.canonicalize().unwrap_or(identity);
-                Some((checkout.root, identity))
-            })
-            .ok()
-        else {
+        let Some(task) = GitTask::try_from((&runtime.interactive, wake.clone(), move || {
+            let checkout = CheckoutInfo::try_from(scan_path.as_path()).ok()?;
+            let identity = LinkedRepoRoot::try_from(checkout.root.as_path())
+                .ok()
+                .map(|root| root.0)
+                .unwrap_or_else(|| checkout.root.clone());
+            let identity = identity.canonicalize().unwrap_or(identity);
+            Some((checkout.root, identity))
+        }))
+        .ok() else {
             return;
         };
         commands
@@ -159,19 +156,16 @@ fn start_repository_scans(
             continue;
         }
         let scan_path = path.clone();
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || {
-                let checkout = CheckoutInfo::try_from(scan_path.as_path()).ok()?;
-                let identity = LinkedRepoRoot::try_from(checkout.root.as_path())
-                    .ok()
-                    .map(|root| root.0)
-                    .unwrap_or_else(|| checkout.root.clone());
-                let identity = identity.canonicalize().unwrap_or(identity);
-                Some((checkout.root, identity))
-            })
-            .ok()
-        else {
+        let Some(task) = GitTask::try_from((&runtime.interactive, wake.clone(), move || {
+            let checkout = CheckoutInfo::try_from(scan_path.as_path()).ok()?;
+            let identity = LinkedRepoRoot::try_from(checkout.root.as_path())
+                .ok()
+                .map(|root| root.0)
+                .unwrap_or_else(|| checkout.root.clone());
+            let identity = identity.canonicalize().unwrap_or(identity);
+            Some((checkout.root, identity))
+        }))
+        .ok() else {
             return;
         };
         commands
@@ -185,7 +179,7 @@ fn finish_repository_scans(
     mut commands: Commands,
 ) {
     for (entity, mut scan) in &mut scans {
-        let Some(output) = scan.task.poll() else {
+        let Some(output) = scan.task.next() else {
             continue;
         };
         commands.entity(entity).remove::<ProjectRepositoryScan>();
@@ -305,15 +299,12 @@ fn start_repo_root_resolutions(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let dir = pending.dir.clone();
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || {
-                let root = LinkedRepoRoot::try_from(Path::new(&dir)).ok()?.0;
-                let root = root.to_string_lossy().into_owned();
-                (root != dir && !root.is_empty()).then_some(root)
-            })
-            .ok()
-        else {
+        let Some(task) = GitTask::try_from((&runtime.interactive, wake.clone(), move || {
+            let root = LinkedRepoRoot::try_from(Path::new(&dir)).ok()?.0;
+            let root = root.to_string_lossy().into_owned();
+            (root != dir && !root.is_empty()).then_some(root)
+        }))
+        .ok() else {
             break;
         };
         commands.entity(entity).insert(RepoRootTask(task));
@@ -336,7 +327,7 @@ fn finish_repo_root_resolutions(
             commands.entity(entity).remove::<RepoRootTask>();
             continue;
         };
-        let Some(output) = task.0.poll() else {
+        let Some(output) = task.0.next() else {
             continue;
         };
         let Ok(root) = output else {

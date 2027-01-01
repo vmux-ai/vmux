@@ -93,9 +93,9 @@ impl TryFrom<(Signal, SignalKind)> for SignalDelivery {
     }
 }
 
-impl Signal {
-    pub fn is_alive(pid: u32) -> bool {
-        Liveness::from(Self(pid)) == Liveness::Alive
+impl From<Signal> for bool {
+    fn from(signal: Signal) -> Self {
+        Liveness::from(signal) == Liveness::Alive
     }
 }
 
@@ -112,7 +112,7 @@ mod tests {
     fn rejects_invalid_pids_for_liveness_and_signals() {
         for invalid in [0, 1] {
             assert_eq!(Liveness::from(Signal::from(invalid)), Liveness::InvalidPid);
-            assert!(!Signal::is_alive(invalid));
+            assert!(!bool::from(Signal::from(invalid)));
             assert!(matches!(
                 SignalDelivery::try_from((Signal::from(invalid), SignalKind::Terminate)),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
@@ -137,14 +137,14 @@ mod tests {
     fn probes_current_process_and_terminates_spawned_child() {
         let current = process::id();
         assert_eq!(Liveness::from(Signal::from(current)), Liveness::Alive);
-        assert!(Signal::is_alive(current));
+        assert!(bool::from(Signal::from(current)));
 
         let mut child = Command::new("/bin/sh")
             .args(["-c", "sleep 30"])
             .spawn()
             .unwrap();
         let pid = child.id();
-        assert!(Signal::is_alive(pid));
+        assert!(bool::from(Signal::from(pid)));
         assert_eq!(
             SignalDelivery::try_from((Signal::from(pid), SignalKind::Terminate)).unwrap(),
             SignalDelivery::Delivered
@@ -152,7 +152,7 @@ mod tests {
         let _ = child.wait().unwrap();
 
         assert_eq!(Liveness::from(Signal::from(pid)), Liveness::NotFound);
-        assert!(!Signal::is_alive(pid));
+        assert!(!bool::from(Signal::from(pid)));
         assert_eq!(
             SignalDelivery::try_from((Signal::from(pid), SignalKind::Terminate)).unwrap(),
             SignalDelivery::AlreadyExited
@@ -172,7 +172,7 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id();
-        assert!(Signal::is_alive(pid));
+        assert!(bool::from(Signal::from(pid)));
         assert_eq!(
             SentProcessSignal::try_from((pid, true, SignalKind::Kill))
                 .unwrap()
@@ -180,7 +180,7 @@ mod tests {
             SignalDelivery::Delivered
         );
         let _ = child.wait().unwrap();
-        assert!(!Signal::is_alive(pid));
+        assert!(!bool::from(Signal::from(pid)));
         assert_eq!(
             SentProcessSignal::try_from((pid, true, SignalKind::Kill))
                 .unwrap()

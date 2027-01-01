@@ -11,6 +11,7 @@ use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PrewarmPage;
 use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
+use vmux_manifest::manifest::FeatureManifest;
 use vmux_process::LoginShellEnvironment;
 use vmux_transport::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
@@ -222,12 +223,9 @@ fn respond_spawn(
             ),
         };
         if let Some(mut metadata) = req.metadata.clone() {
+            let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
             if metadata.url.is_empty()
-                && let Some(url) = crate::Feature::MANIFEST
-                    .manifest()
-                    .pages
-                    .first()
-                    .map(|page| page.url.clone())
+                && let Some(url) = manifest.pages.first().map(|page| page.url.clone())
             {
                 metadata.url = url;
             }
@@ -548,8 +546,8 @@ mod tests {
         });
         app.update();
 
-        let expected = crate::Feature::MANIFEST
-            .manifest()
+        let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+        let expected = manifest
             .pages
             .first()
             .expect("terminal feature declares a page")

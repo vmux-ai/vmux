@@ -111,9 +111,9 @@ struct ImportFixture {
 impl ImportFixture {
     fn new(source: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::new(directory.path(), directory.path());
-        fs::create_dir_all(store.paths.root()).unwrap();
-        fs::write(store.paths.manifest_path(), source).unwrap();
+        let store = Store::from((directory.path(), directory.path()));
+        fs::create_dir_all(store.paths.config_dir.join("tools")).unwrap();
+        fs::write(store.paths.config_dir.join("tools.ron"), source).unwrap();
         fs::write(directory.path().join("hold"), "").unwrap();
         fs::write(
             directory.path().join("output.json"),
@@ -203,7 +203,8 @@ fn installed_import_saves_observed_packages_and_preserves_other_declarations() {
     );
     let scan = fixture.wait_started();
     fixture.drain(scan);
-    let saved = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    let saved = ToolsManifest::try_from(fixture.store.paths.config_dir.join("tools.ron").as_path())
+        .unwrap();
     assert_eq!(saved.packages["npm"], ["alpha", "beta", "declared"]);
     assert_eq!(saved.packages["fixture"], ["unrelated"]);
     assert_eq!(
@@ -223,7 +224,7 @@ fn installed_import_saves_observed_packages_and_preserves_other_declarations() {
         fixture.app.world().get::<ToolsManifest>(fixture.registry),
         Some(&saved)
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
@@ -280,10 +281,10 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
-                    ));
+                    )));
             }
             "requester" => {
                 fixture.app.world_mut().despawn(fixture.requester);
@@ -307,12 +308,12 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
             "{interruption}: native scan must remain owned"
         );
         assert!(
-            fixture.store.execution.lease().is_none(),
+            crate::Lease::try_from(&fixture.store.execution).is_err(),
             "{interruption}: lease released before IO drain"
         );
         fixture.drain(scan);
         assert_eq!(
-            fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read_to_string(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             source,
             "{interruption}"
         );
@@ -324,7 +325,10 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
                 .is_none(),
             "{interruption}"
         );
-        assert!(fixture.store.execution.lease().is_some(), "{interruption}");
+        assert!(
+            crate::Lease::try_from(&fixture.store.execution).is_ok(),
+            "{interruption}"
+        );
         if interruption == "replacement" {
             assert_eq!(
                 fixture
@@ -378,7 +382,7 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
             );
             thread::sleep(Duration::from_millis(2));
         }
-        assert!(fixture.store.execution.lease().is_none());
+        assert!(crate::Lease::try_from(&fixture.store.execution).is_err());
         match interruption {
             "cancel" => {
                 fixture
@@ -398,10 +402,10 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
-                    ));
+                    )));
             }
             _ => unreachable!(),
         }
@@ -413,7 +417,9 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
             );
             thread::sleep(Duration::from_millis(2));
         }
-        let saved = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+        let saved =
+            ToolsManifest::try_from(fixture.store.paths.config_dir.join("tools.ron").as_path())
+                .unwrap();
         assert!(
             !saved
                 .packages
@@ -451,7 +457,10 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
                 "{interruption}"
             );
         }
-        assert!(fixture.store.execution.lease().is_some(), "{interruption}");
+        assert!(
+            crate::Lease::try_from(&fixture.store.execution).is_ok(),
+            "{interruption}"
+        );
     }
 }
 
@@ -464,7 +473,7 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
         fs::write(fixture.directory.path().join(failure), "").unwrap();
         fixture.drain(scan);
         assert_eq!(
-            fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read_to_string(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             source
         );
         assert!(
@@ -483,7 +492,7 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
                 .get::<crate::OperationSucceeded>(fixture.requester)
                 .is_none()
         );
-        assert!(fixture.store.execution.lease().is_some());
+        assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
     }
 }
 
@@ -491,8 +500,8 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
 fn installed_import_reports_failed_persistence_and_preserves_committed_state() {
     let mut fixture = ImportFixture::new("(version: 1)\n");
     let scan = fixture.wait_started();
-    fs::remove_file(fixture.store.paths.manifest_path()).unwrap();
-    fs::create_dir(fixture.store.paths.manifest_path()).unwrap();
+    fs::remove_file(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+    fs::create_dir(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     fixture.drain(scan);
     assert!(
         fixture
@@ -518,5 +527,5 @@ fn installed_import_reports_failed_persistence_and_preserves_committed_state() {
             .get("npm")
             .is_some_and(|packages| packages.iter().any(|package| package == "alpha"))
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
 }

@@ -162,13 +162,14 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             },
             ChildOf(catalog),
         ));
-        let store = Store::new(
+        let store = Store::from((
             directory.path().join("config"),
             directory.path().join("home"),
-        );
+        ));
         let mut manifest = vmux_tool::ToolsManifest::default();
-        manifest = mem::take(&mut manifest).with_package("other", "preserved", true);
-        store.paths.write_manifest(&manifest).unwrap();
+        manifest =
+            vmux_tool::ToolsManifest::from((mem::take(&mut manifest), "other", "preserved", true));
+        <()>::try_from(vmux_tool::ManifestWrite(&store.paths, &manifest)).unwrap();
         let source = app.world_mut().spawn(store.clone()).id();
         let provider = app
             .world_mut()
@@ -244,7 +245,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
 fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
     for update in [false, true] {
         let mut fixture = Fixture::new();
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
         let operation = if update {
             fixture.request(UpdateRequest {
                 provider: Provider::new("lsp"),
@@ -258,7 +259,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
         };
         let configuration = fixture.configured(operation);
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before
         );
         assert!(
@@ -283,7 +284,9 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
                 .get::<OperationSucceeded>(operation)
                 .is_some()
         );
-        let saved = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+        let saved =
+            vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
+                .unwrap();
         assert!(
             saved
                 .packages
@@ -310,7 +313,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
 fn canceled_or_replaced_configuration_preserves_committed_declarations() {
     for interruption in ["cancel", "profile", "catalog", "provider", "requester"] {
         let mut fixture = Fixture::new();
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
         let operation = fixture.request(InstallRequest {
             provider: Provider::new("lsp"),
             id: "server".into(),
@@ -354,7 +357,7 @@ fn canceled_or_replaced_configuration_preserves_committed_declarations() {
         fixture.app.update();
         fixture.finish(operation);
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before,
             "{interruption}"
         );
@@ -400,9 +403,10 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
     fs::create_dir_all(&bin_dir).unwrap();
     fs::write(bin_dir.join("server"), b"foreign replacement").unwrap();
     let mut manifest =
-        vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
-    manifest = mem::take(&mut manifest).with_package("lsp", "server", true);
-    fixture.store.paths.write_manifest(&manifest).unwrap();
+        vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
+            .unwrap();
+    manifest = vmux_tool::ToolsManifest::from((mem::take(&mut manifest), "lsp", "server", true));
+    <()>::try_from(vmux_tool::ManifestWrite(&fixture.store.paths, &manifest)).unwrap();
     let operation = fixture.request(UninstallRequest {
         provider: Provider::new("lsp"),
         id: "server".into(),
@@ -421,7 +425,9 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
         fs::read(bin_dir.join("server")).unwrap(),
         b"foreign replacement"
     );
-    let saved = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    let saved =
+        vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
+            .unwrap();
     assert!(
         !saved
             .packages
@@ -519,7 +525,7 @@ fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit()
         PackageDir::from((&fixture.packages, &PackageName::try_from("server").unwrap())).0;
     fs::create_dir_all(&previous).unwrap();
     fs::write(previous.join("sentinel"), b"previous package").unwrap();
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     let operation = fixture.request(InstallRequest {
         provider: Provider::new("lsp"),
         id: "server".into(),
@@ -542,7 +548,7 @@ fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit()
         b"previous package"
     );
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
     assert!(

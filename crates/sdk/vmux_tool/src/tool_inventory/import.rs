@@ -108,7 +108,7 @@ fn start(
                 .remove::<PendingImport>();
             continue;
         };
-        let Some(lease) = store.execution.lease() else {
+        let Ok(lease) = crate::Lease::try_from(&store.execution) else {
             continue;
         };
         let scan = commands
@@ -126,7 +126,12 @@ fn start(
                 },
                 ScanSnapshot(ToolsSnapshot {
                     loaded: true,
-                    root: store.paths.root().to_string_lossy().into_owned(),
+                    root: store
+                        .paths
+                        .config_dir
+                        .join("tools")
+                        .to_string_lossy()
+                        .into_owned(),
                     ..Default::default()
                 }),
                 ImportSink {

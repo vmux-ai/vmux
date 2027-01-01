@@ -9,7 +9,7 @@ use vmux_contract::session::event::ChatChoiceSelected;
 use vmux_contract::session::surface::{PendingAgentChoice, SessionView};
 use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget, OperationBundle, ProcessAnchor, ProcessId};
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, WorktreeInfo};
 use vmux_test::TempDir;
 use vmux_ui::i18n::Locale;
 use vmux_window::dialog::FolderPickOutcome;
@@ -137,9 +137,7 @@ fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
     let managed_root = TempDir::new("vmux-space-ws-managed").unwrap();
     let native = CheckoutInfo::try_from(project_dir.as_path()).unwrap();
     let path = managed_root.path().join("workspace-test");
-    native
-        .add_worktree(&path, "feature/fun-terminal", "HEAD")
-        .unwrap();
+    WorktreeInfo::try_from((&native, path.as_path(), "feature/fun-terminal", "HEAD")).unwrap();
     let execution_dir = path.canonicalize().unwrap();
     let anchor = ProcessId::default();
     let projects_dir = TempDir::new("vmux-space-ws-projects").unwrap();
@@ -230,9 +228,7 @@ fn selected_workspace_binds_repository_without_eager_worktree_creation() {
     let external_root = TempDir::new("vmux-space-ws-ext").unwrap();
     let external = external_root.path().join("existing");
     let checkout = CheckoutInfo::try_from(project_dir.as_path()).unwrap();
-    checkout
-        .add_worktree(&external, "feature/existing", "main")
-        .unwrap();
+    WorktreeInfo::try_from((&checkout, external.as_path(), "feature/existing", "main")).unwrap();
     let external = external.canonicalize().unwrap();
     let mut app = App::new();
     app.add_plugins((
@@ -282,7 +278,12 @@ fn selected_workspace_binds_repository_without_eager_worktree_creation() {
             .project_dir,
         external.to_string_lossy()
     );
-    assert_eq!(checkout.worktrees().unwrap().len(), 2);
+    assert_eq!(
+        Vec::<std::path::PathBuf>::try_from(&checkout)
+            .unwrap()
+            .len(),
+        2
+    );
 
     let managed_tab = app
         .world_mut()
@@ -325,7 +326,12 @@ fn selected_workspace_binds_repository_without_eager_worktree_creation() {
             .project_dir,
         project_dir.to_string_lossy()
     );
-    assert_eq!(checkout.worktrees().unwrap().len(), 2);
+    assert_eq!(
+        Vec::<std::path::PathBuf>::try_from(&checkout)
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[test]
@@ -384,12 +390,8 @@ fn worktree_candidates_resolve_known_path_and_offer_create_when_ambiguous() {
     let first = roots.path().join("first");
     let second = roots.path().join("second");
     let checkout = CheckoutInfo::try_from(project_dir.as_path()).unwrap();
-    checkout
-        .add_worktree(&first, "feature/first", "main")
-        .unwrap();
-    checkout
-        .add_worktree(&second, "feature/second", "main")
-        .unwrap();
+    WorktreeInfo::try_from((&checkout, first.as_path(), "feature/first", "main")).unwrap();
+    WorktreeInfo::try_from((&checkout, second.as_path(), "feature/second", "main")).unwrap();
 
     let candidates = ExistingWorktreeCandidates::try_from(project_dir.as_path()).unwrap();
     let resolved =

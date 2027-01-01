@@ -12,7 +12,7 @@ use vmux_contract::session::{
 };
 use vmux_contract::space::{PendingProject, RepositoryNeedsWorktree};
 use vmux_ecs::{Cwd, ProcessId};
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, WorktreeInfo};
 use vmux_os::installer::activation::PackageActivationPlugin;
 use vmux_session::preferences::PreferencesPlugin;
 use vmux_test::{Driver, TempDir};
@@ -593,10 +593,14 @@ fn acp_workspace_update_rebinds_only_matching_tab() {
     git(&["commit", "-qm", "init"]);
     let worktree_parent = tempfile::tempdir().unwrap();
     let worktree = worktree_parent.path().join("quiet-amber-wolf");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&worktree, "vibe/quiet-amber-wolf", "main")
-        .unwrap();
+    let repo_checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((
+        &repo_checkout,
+        worktree.as_path(),
+        "vibe/quiet-amber-wolf",
+        "main",
+    ))
+    .unwrap();
     let project_dir = repo.path().canonicalize().unwrap();
     let worktree_dir = worktree.canonicalize().unwrap();
     let mut app = App::new();

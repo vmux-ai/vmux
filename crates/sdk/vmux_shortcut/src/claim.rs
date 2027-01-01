@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{PageMetadata, UiEvent, UiState, UiStatePlugin, UiStateWrite};
-use vmux_manifest::command::{KeyContext, Keymap};
+use vmux_manifest::command::{KeyContext, Keymap, KeymapView};
 
 use crate::ShortcutSyncSet;
 
@@ -81,7 +81,7 @@ fn publish(
         if !keymap.is_changed() && !context.is_changed() {
             continue;
         }
-        let claims = KeyClaimsUiState::from(&keymap.in_context(&context));
+        let claims = KeyClaimsUiState::from(&KeymapView::from((&**keymap, &*context)));
         commands.trigger(UiStateWrite::<KeyClaimsUiState>::from_event(
             entity, &claims,
         ));
@@ -157,10 +157,12 @@ mod tests {
     impl Seam {
         fn app() -> App {
             let mut keymap = Keymap::default();
-            keymap.register(["stack_close", "close_pane"]);
-            keymap.extend(
-                Source::Settings,
-                [
+            keymap
+                .registered
+                .extend(["stack_close".to_string(), "close_pane".to_string()]);
+            keymap.extend([
+                (
+                    Source::Settings,
                     Binding {
                         shortcut: Shortcut::Direct(KeyCombo {
                             key: KeyCode::KeyX,
@@ -175,17 +177,20 @@ mod tests {
                         when: None,
                         repeatable: false,
                     },
+                ),
+                (
+                    Source::Settings,
                     Binding {
                         shortcut: Shortcut::Direct(KeyCombo {
                             key: KeyCode::Escape,
                             modifiers: Modifiers::default(),
                         }),
                         command: "close_pane".to_string(),
-                        when: When::parse("chat.selector"),
+                        when: When::try_from("chat.selector").ok(),
                         repeatable: false,
                     },
-                ],
-            );
+                ),
+            ]);
 
             let mut app = App::new();
             app.add_plugins(TaskPoolPlugin::default())

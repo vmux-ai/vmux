@@ -1,5 +1,7 @@
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
+#[cfg(test)]
+use vmux_manifest::manifest::{FeatureManifest, ParsedManifestSection};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PolicyLoaded;
@@ -26,11 +28,10 @@ pub(crate) struct AcpWorkspacePolicy {
 #[cfg(test)]
 impl AcpWorkspacePolicy {
     pub(crate) fn bundled() -> Self {
-        crate::Feature::MANIFEST
-            .manifest()
-            .policies
-            .parse::<AgentPolicies>()
+        let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+        ParsedManifestSection::<AgentPolicies>::try_from(&manifest.policies)
             .unwrap()
+            .0
             .unwrap()
             .acp_workspace
     }

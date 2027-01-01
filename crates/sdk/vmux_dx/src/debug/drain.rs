@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::worker::{Lane, WorkerRuntime};
+use vmux_job::worker::{Lane, WorkerRuntime, WorkerTask};
 
 use super::jobs::{
     AcquiredLock, CleanupFlight, CleanupQueue, Flight, FlightPending, PendingReap, PendingValue,
@@ -164,9 +164,11 @@ fn reap(
 ) {
     for (entity, request) in &pending {
         let state = Arc::clone(&request.data);
-        if let Ok(task) = runtime.try_spawn(Lane::Process, Some(wake.0.clone()), move || {
-            drop(state.try_recv());
-        }) {
+        if let Ok(task) =
+            WorkerTask::try_from((&runtime.0, Lane::Process, Some(wake.0.clone()), move || {
+                drop(state.try_recv());
+            }))
+        {
             commands.entity(entity).insert(Reaping(task));
         }
     }
@@ -174,7 +176,7 @@ fn reap(
 
 fn collect_reaped(mut tasks: Query<(Entity, &mut Reaping)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        if task.0.poll().is_some() {
+        if task.0.next().is_some() {
             commands.entity(entity).remove::<(Reaping, PendingReap)>();
         }
     }

@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::env;
 use std::mem;
 use std::path::PathBuf;
@@ -7,6 +8,7 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::OperationState;
+use vmux_manifest::manifest::FeatureId;
 
 use crate::manifest::{Store, ToolsManifest};
 use crate::{
@@ -35,10 +37,16 @@ impl Plugin for HomebrewToolPlugin {
 
 fn spawn(mut commands: Commands) {
     let formula = commands
-        .spawn((ProviderBinding::new::<crate::Feature>(0),))
+        .spawn((ProviderBinding {
+            feature: FeatureId(TypeId::of::<crate::Feature>()),
+            index: 0,
+        },))
         .id();
     let cask = commands
-        .spawn((ProviderBinding::new::<crate::Feature>(1),))
+        .spawn((ProviderBinding {
+            feature: FeatureId(TypeId::of::<crate::Feature>()),
+            index: 1,
+        },))
         .id();
     commands.entity(formula).insert((
         crate::observation::Handler,
@@ -61,7 +69,7 @@ fn route(
     for (entity, operation, provider) in &requests {
         if !providers
             .get(Entity::from(*provider))
-            .is_ok_and(|id| matches!(id.0.id(), "homebrew-formula" | "homebrew-cask"))
+            .is_ok_and(|id| matches!(id.0.0.as_str(), "homebrew-formula" | "homebrew-cask"))
         {
             continue;
         }
@@ -72,7 +80,7 @@ fn route(
         }
         commands
             .entity(entity)
-            .insert((StoreOperation, ImportBrewfile::new(path)));
+            .insert((StoreOperation, ImportBrewfile { path: path.into() }));
     }
 }
 
@@ -96,13 +104,7 @@ fn finish(
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ImportBrewfile {
-    path: PathBuf,
-}
-
-impl ImportBrewfile {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
-    }
+    pub path: PathBuf,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,7 +183,7 @@ fn read(
             }
         };
         let path = if let Ok(relative) = input.path.strip_prefix("~") {
-            store.paths.home().join(relative)
+            store.paths.home.join(relative)
         } else if input.path.is_absolute() {
             input.path.clone()
         } else {
@@ -246,7 +248,12 @@ fn commit(
             {
                 formulae += 1;
             }
-            *manifest = mem::take(&mut *manifest).with_package("homebrew-formula", name, true);
+            *manifest = ToolsManifest::from((
+                mem::take(&mut *manifest),
+                "homebrew-formula",
+                name.as_str(),
+                true,
+            ));
         }
         let mut casks = 0;
         for name in &document.casks {
@@ -257,7 +264,12 @@ fn commit(
             {
                 casks += 1;
             }
-            *manifest = mem::take(&mut *manifest).with_package("homebrew-cask", name, true);
+            *manifest = ToolsManifest::from((
+                mem::take(&mut *manifest),
+                "homebrew-cask",
+                name.as_str(),
+                true,
+            ));
         }
         commands.entity(entity).insert((
             BrewPlan { formulae, casks },

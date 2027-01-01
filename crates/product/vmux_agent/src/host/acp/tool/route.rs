@@ -77,7 +77,7 @@ fn install<R: Clone + Send + Sync + 'static>(
         if !matches!(state, OperationState::Pending | OperationState::Running)
             || !providers
                 .get(Entity::from(*provider))
-                .is_ok_and(|provider| provider.0.id() == "acp")
+                .is_ok_and(|provider| provider.0.0 == "acp")
         {
             continue;
         }
@@ -86,7 +86,7 @@ fn install<R: Clone + Send + Sync + 'static>(
             .remove::<vmux_tool::ExternalToolOperation>()
             .insert(StoreOperation);
         let key = OperationKey::from(request.0.clone());
-        if key.provider.id() != "acp" {
+        if key.provider.0 != "acp" {
             commands.entity(entity).insert((
                 OperationFailed("tool provider does not match request".into()),
                 OperationFinished,
@@ -177,7 +177,7 @@ fn uninstall(
         if !matches!(state, OperationState::Pending | OperationState::Running)
             || !providers
                 .get(Entity::from(*provider))
-                .is_ok_and(|provider| provider.0.id() == "acp")
+                .is_ok_and(|provider| provider.0.0 == "acp")
         {
             continue;
         }
@@ -185,7 +185,7 @@ fn uninstall(
             .entity(entity)
             .remove::<vmux_tool::ExternalToolOperation>()
             .insert(StoreOperation);
-        if request.0.provider.id() != "acp" {
+        if request.0.provider.0 != "acp" {
             commands.entity(entity).insert((
                 OperationFailed("tool provider does not match request".into()),
                 OperationFinished,

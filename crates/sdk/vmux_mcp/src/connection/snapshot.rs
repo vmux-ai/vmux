@@ -126,7 +126,7 @@ fn refresh_on_inventory_change(
     pages: Query<(Entity, &McpPageState)>,
     mut commands: Commands,
 ) {
-    if changes.read().any(|change| change.0.is("mcp")) {
+    if changes.read().any(|change| change.0.0 == "mcp") {
         for (target, state) in &pages {
             if state.loaded && !state.loading && !state.pending {
                 commands.trigger(McpSnapshotRequest { target });
@@ -219,13 +219,13 @@ fn start(
         spawned_any = true;
         let (store, config_dir, profile_dir) = match directories {
             Some(paths) => (
-                Store::new(paths.0.config(), paths.0.home()),
+                Store::from((paths.0.config(), paths.0.home())),
                 paths.0.config(),
                 paths.0.profile(),
             ),
             None => {
                 let paths = vmux_profile::Paths::current();
-                (Store::current(), paths.config(), paths.profile())
+                (Store::default(), paths.config(), paths.profile())
             }
         };
         commands.spawn((

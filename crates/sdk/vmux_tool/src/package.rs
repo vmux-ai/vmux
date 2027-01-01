@@ -134,8 +134,12 @@ fn route<R: Clone + Send + Sync + 'static>(
             OperationKind::Install | OperationKind::Update | OperationKind::Uninstall
         );
         if key.provider != id.0
-            || id.0.is("mcp")
-            || (native && !matches!(id.0.id(), "npm" | "homebrew-formula" | "homebrew-cask"))
+            || id.0.0 == "mcp"
+            || (native
+                && !matches!(
+                    id.0.0.as_str(),
+                    "npm" | "homebrew-formula" | "homebrew-cask"
+                ))
         {
             continue;
         }
@@ -143,7 +147,7 @@ fn route<R: Clone + Send + Sync + 'static>(
             continue;
         };
         let item = key.item_id.trim();
-        let invalid_brew = matches!(id.0.id(), "homebrew" | "homebrew-cask")
+        let invalid_brew = matches!(id.0.0.as_str(), "homebrew" | "homebrew-cask")
             && (item.contains("..")
                 || !item.bytes().all(|byte| {
                     byte.is_ascii_alphanumeric()
@@ -151,7 +155,7 @@ fn route<R: Clone + Send + Sync + 'static>(
                 }));
         if item.is_empty()
             || invalid_brew
-            || !id.0.is("mcp") && (item.starts_with('-') || item.contains('\0'))
+            || id.0.0 != "mcp" && (item.starts_with('-') || item.contains('\0'))
         {
             commands.entity(entity).insert((
                 StoreOperation,
@@ -160,7 +164,7 @@ fn route<R: Clone + Send + Sync + 'static>(
             ));
             continue;
         }
-        if id.0.id() == "homebrew-cask" && item == "vmux" && key.kind == OperationKind::Uninstall {
+        if id.0.0 == "homebrew-cask" && item == "vmux" && key.kind == OperationKind::Uninstall {
             commands.entity(entity).insert((
                 StoreOperation,
                 OperationFailed("the Vmux cask cannot be removed".into()),
@@ -218,11 +222,7 @@ fn route<R: Clone + Send + Sync + 'static>(
 impl From<(&Provider, OperationKind, &str)> for Process {
     fn from((provider, kind, item): (&Provider, OperationKind, &str)) -> Self {
         let mut arguments = Vec::new();
-        let program = if provider.id() == "npm" {
-            "npm"
-        } else {
-            "brew"
-        };
+        let program = if provider.0 == "npm" { "npm" } else { "brew" };
         let verb = match kind {
             OperationKind::Install => "install",
             OperationKind::Update if program == "brew" => "upgrade",
@@ -234,7 +234,7 @@ impl From<(&Provider, OperationKind, &str)> for Process {
         if program == "npm" {
             arguments.push("--global".into());
         }
-        if provider.id() == "homebrew-cask" {
+        if provider.0 == "homebrew-cask" {
             arguments.push("--cask".into());
         }
         arguments.push("--".into());

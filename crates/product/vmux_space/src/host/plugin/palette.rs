@@ -50,14 +50,13 @@ fn open_command_bar(
         .next()
         .map(|locale| locale.0.clone())
         .unwrap_or_else(Locale::preferred);
-    open.write(CommandBarOpenRequest::picker_with(
-        CommandBarPicker::new(SpaceContribution::PICKER_ID),
-        Vec::new(),
-        String::new(),
-        locale.translate("command-switch-space"),
-        false,
-        true,
-    ));
+    open.write(CommandBarOpenRequest {
+        picker: Some(CommandBarPicker::new(SpaceContribution::PICKER_ID)),
+        picker_placeholder: locale.translate("command-switch-space"),
+        picker_numbered: true,
+        keep_open: true,
+        ..Default::default()
+    });
 }
 
 #[derive(Event)]
@@ -247,7 +246,10 @@ fn activate_contribution(
                 space_id: space.0.clone(),
             },
         });
-        commands.trigger(CommandBarDismiss::new(event.webview, false));
+        commands.trigger(CommandBarDismiss {
+            webview: event.webview,
+            restore_keyboard: false,
+        });
         return;
     }
     if manage.contains(event.target) {

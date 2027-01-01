@@ -631,10 +631,10 @@ mod command_definition_tests {
 
         app.world_mut()
             .resource_mut::<Messages<CommandInvocation>>()
-            .write(CommandInvocation::new(
+            .write(CommandInvocation::from((
                 Entity::PLACEHOLDER,
                 "browser_open_history",
-            ));
+            )));
         app.update();
         assert_eq!(
             app.world_mut()

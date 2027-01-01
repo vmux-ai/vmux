@@ -164,7 +164,8 @@ fn load(
             continue;
         }
         let path = path.0.clone();
-        match runtime.try_spawn(
+        match WorkerTask::try_from((
+            &runtime.0,
             Lane::Short,
             wake.as_ref().map(|wake| wake.0.clone()),
             move || {
@@ -179,7 +180,7 @@ fn load(
                 };
                 ron::from_str(&source).map_err(|error| error.to_string())
             },
-        ) {
+        )) {
             Ok(task) => {
                 commands
                     .entity(entity)
@@ -229,7 +230,8 @@ fn save(
         }
         let path = path.0.clone();
         let snapshot = request.snapshot.clone();
-        match runtime.try_spawn(
+        match WorkerTask::try_from((
+            &runtime.0,
             Lane::Short,
             wake.as_ref().map(|wake| wake.0.clone()),
             move || {
@@ -238,7 +240,7 @@ fn save(
                     .map(|written| written.0)
                     .map_err(|error| error.to_string())
             },
-        ) {
+        )) {
             Ok(task) => {
                 commands
                     .entity(entity)
@@ -267,10 +269,10 @@ fn loaded(
     mut commands: Commands,
 ) {
     for (entity, request, mut loading) in &mut tasks {
-        if !loading.0.is_finished() {
+        if !bool::from(&loading.0) {
             continue;
         }
-        let result = match loading.0.poll() {
+        let result = match loading.0.next() {
             Some(Ok(result)) => result,
             Some(Err(_)) => Err("fold filesystem worker panicked".into()),
             None => Err("fold filesystem worker disconnected".into()),
@@ -289,10 +291,10 @@ fn saved(
     mut commands: Commands,
 ) {
     for (entity, request, mut saving) in &mut tasks {
-        if !saving.0.is_finished() {
+        if !bool::from(&saving.0) {
             continue;
         }
-        let result = match saving.0.poll() {
+        let result = match saving.0.next() {
             Some(Ok(result)) => result,
             Some(Err(_)) => Err("fold filesystem worker panicked".into()),
             None => Err("fold filesystem worker disconnected".into()),

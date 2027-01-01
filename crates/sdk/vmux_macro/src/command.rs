@@ -34,13 +34,13 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
                     pub const COMMAND_MESSAGE: ::vmux_manifest::command::CommandMessageRegistration =
                         ::vmux_manifest::command::CommandMessageRegistration {
                             type_id: ::core::any::TypeId::of::<#ident>,
-                            owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
+                            owner: || ::vmux_manifest::manifest::FeatureId(::core::any::TypeId::of::<#owner>()),
                             ids: ::core::option::Option::None,
                             attach: |entity, definition, commands| {
-                                let invocation = ::vmux_manifest::command::CommandInvocation::new(
+                                let invocation = ::vmux_manifest::command::CommandInvocation::from((
                                     ::vmux_manifest::command::__private::Entity::PLACEHOLDER,
-                                    &definition.id,
-                                );
+                                    definition.id.as_str(),
+                                ));
                                 if <#ident as ::core::convert::TryFrom<
                                     &::vmux_manifest::command::CommandInvocation,
                                 >>::try_from(&invocation)
@@ -70,7 +70,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
                         ::vmux_manifest::command::CommandBindingRegistration {
                             type_id: ::core::any::TypeId::of::<#ident>,
                             feature: ::vmux_manifest::CommandBindingRegistration {
-                                owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
+                                owner: || ::vmux_manifest::manifest::FeatureId(::core::any::TypeId::of::<#owner>()),
                                 source: #owner::MANIFEST.source,
                                 cache: #owner::MANIFEST.cache,
                                 selector: ::core::option::Option::None,

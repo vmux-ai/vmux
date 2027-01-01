@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::input::KeyStroke;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
+use vmux_manifest::command::{KeymapView, ScopedCommand};
 use vmux_manifest::manifest::ManifestPlugin;
 
 use super::command_bar::CommandBarPlugin;
@@ -52,15 +53,17 @@ fn resolve(
     mut invocations: MessageWriter<CommandInvocation>,
 ) {
     let page = trigger.event_target();
-    let (Ok(context), Some(pressed)) =
-        (contexts.get(page), KeyCombo::from_stroke(&trigger.payload))
-    else {
+    let (Ok(context), Some(pressed)) = (
+        contexts.get(page),
+        KeyCombo::try_from(&trigger.payload).ok(),
+    ) else {
         return;
     };
-    let Some(command) = keymap.in_context(context).scoped(&pressed) else {
+    let view = KeymapView::from((*keymap, context));
+    let Some(command) = ScopedCommand::from((&view, &pressed)).0 else {
         return;
     };
-    invocations.write(CommandInvocation::new(page, command));
+    invocations.write(CommandInvocation::from((page, command)));
 }
 
 const COMMAND_SETTLE_WINDOW: Duration = Duration::from_millis(150);
@@ -143,8 +146,10 @@ mod tests {
         let mut app = Seam::app();
         let (wake, wakes) = TestJobWake::channel(64);
         app.insert_resource(wake);
-        app.world_mut()
-            .write_message(CommandInvocation::new(Entity::PLACEHOLDER, "settle-test"));
+        app.world_mut().write_message(CommandInvocation::from((
+            Entity::PLACEHOLDER,
+            "settle-test",
+        )));
         app.update();
         wakes
             .recv_timeout(Duration::from_secs(1))
@@ -193,18 +198,21 @@ mod tests {
                 super_key: false,
             };
             let mut keymap = Keymap::default();
-            keymap.extend(
-                Source::Settings,
-                [
+            keymap.extend([
+                (
+                    Source::Settings,
                     Binding {
                         shortcut: Shortcut::Direct(KeyCombo {
                             key: KeyCode::KeyN,
                             modifiers: ctrl,
                         }),
                         command: "command_bar_next".to_string(),
-                        when: When::parse("command-bar"),
+                        when: When::try_from("command-bar").ok(),
                         repeatable: false,
                     },
+                ),
+                (
+                    Source::Settings,
                     Binding {
                         shortcut: Shortcut::Direct(KeyCombo {
                             key: KeyCode::KeyX,
@@ -214,9 +222,11 @@ mod tests {
                         when: None,
                         repeatable: false,
                     },
-                ],
-            );
-            keymap.register(["command_bar_next", "stack_close"]);
+                ),
+            ]);
+            keymap
+                .registered
+                .extend(["command_bar_next".to_string(), "stack_close".to_string()]);
 
             let mut app = App::new();
             app.add_plugins((
@@ -296,8 +306,11 @@ mod tests {
             let is_answered = contexts
                 .get(trigger.event_target())
                 .ok()
-                .zip(KeyCombo::from_stroke(&trigger.payload))
-                .and_then(|(context, key)| keymap.in_context(context).scoped(&key))
+                .zip(KeyCombo::try_from(&trigger.payload).ok())
+                .and_then(|(context, key)| {
+                    let view = KeymapView::from((*keymap, context));
+                    ScopedCommand::from((&view, &key)).0
+                })
                 .is_some();
             answered.0.push(is_answered);
         }

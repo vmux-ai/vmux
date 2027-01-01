@@ -249,12 +249,12 @@ fn execution(
         }
         match (outcome, failed) {
             (Some(CanonicalizeOutcome(Ok(path))), _) if path.starts_with(&checkout.0.root) => {
-                let ready = match TabWorktreeReady::new(
-                    path,
-                    &source.0.to_string_lossy(),
+                let ready = match TabWorktreeReady::try_from((
+                    path.as_path(),
+                    source.0.to_string_lossy().as_ref(),
                     &metadata.0,
                     &checkout.0,
-                ) {
+                )) {
                     Ok(ready) => ready,
                     Err(error) => {
                         commands.queue(FailStep(operation, job.0, error.to_string()));

@@ -4,6 +4,7 @@ use std::any::type_name;
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::OnceLock;
 
 #[cfg(feature = "ecs")]
@@ -101,19 +102,34 @@ pub struct FeatureManifest {
 impl FeatureManifest {
     pub const CRATE_PATHS: [&str; 4] =
         ["vmux.ron", "src/vmux.ron", "feature.ron", "src/feature.ron"];
+}
 
-    pub fn parse(source: &str) -> Self {
-        Self::try_parse(source)
-            .unwrap_or_else(|error| panic!("invalid embedded feature manifest: {error}"))
-    }
+impl TryFrom<&str> for FeatureManifest {
+    type Error = ManifestError;
 
-    pub fn try_parse(source: &str) -> Result<Self, ManifestError> {
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         let manifest: Self = ron::Options::default()
             .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(source)
             .map_err(|error| ManifestError::InvalidRon(error.to_string()))?;
         ValidFeatureManifest::try_from(&manifest)?;
         Ok(manifest)
+    }
+}
+
+impl TryFrom<&String> for FeatureManifest {
+    type Error = ManifestError;
+
+    fn try_from(source: &String) -> Result<Self, Self::Error> {
+        Self::try_from(source.as_str())
+    }
+}
+
+impl FromStr for FeatureManifest {
+    type Err = ManifestError;
+
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
+        Self::try_from(source)
     }
 }
 
@@ -153,9 +169,15 @@ impl TryFrom<&Path> for ManifestLocation {
 #[serde(transparent)]
 pub struct ManifestSection(Option<Box<RawValue>>);
 
-impl ManifestSection {
-    pub fn parse<T: DeserializeOwned>(&self) -> Result<Option<T>, ManifestError> {
-        self.0
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedManifestSection<T>(pub Option<T>);
+
+impl<T: DeserializeOwned> TryFrom<&ManifestSection> for ParsedManifestSection<T> {
+    type Error = ManifestError;
+
+    fn try_from(section: &ManifestSection) -> Result<Self, Self::Error> {
+        section
+            .0
             .as_deref()
             .map(|value| {
                 ron::Options::default()
@@ -163,6 +185,7 @@ impl ManifestSection {
                     .from_str(value.get_ron())
             })
             .transpose()
+            .map(Self)
             .map_err(|error| ManifestError::InvalidRon(error.to_string()))
     }
 }
@@ -315,7 +338,6 @@ pub struct AuthProvider {
 pub struct FeatureDeclaration<M> {
     pub source: &'static str,
     pub cache: fn() -> &'static OnceLock<FeatureManifest>,
-    #[cfg(feature = "ecs")]
     pub cli_commands: &'static [crate::cli::CliCommandRegistration],
     pub marker: PhantomData<fn() -> M>,
 }
@@ -328,40 +350,38 @@ impl<M> Clone for FeatureDeclaration<M> {
 
 impl<M> Copy for FeatureDeclaration<M> {}
 
-impl<M: 'static> FeatureDeclaration<M> {
-    pub const fn new(
-        source: &'static str,
-        cache: fn() -> &'static OnceLock<FeatureManifest>,
-    ) -> Self {
-        Self {
-            source,
-            cache,
-            #[cfg(feature = "ecs")]
-            cli_commands: &[],
-            marker: PhantomData,
-        }
+impl<M: 'static> From<FeatureDeclaration<M>> for &'static FeatureManifest {
+    fn from(declaration: FeatureDeclaration<M>) -> Self {
+        (declaration.cache)().get_or_init(|| {
+            FeatureManifest::try_from(declaration.source)
+                .unwrap_or_else(|error| panic!("invalid embedded feature manifest: {error}"))
+        })
     }
+}
 
-    pub fn manifest(&self) -> &'static FeatureManifest {
-        (self.cache)().get_or_init(|| FeatureManifest::parse(self.source))
-    }
+#[cfg(feature = "ecs")]
+#[derive(Clone, Copy)]
+pub struct RegisteredManifest<'a>(pub Option<&'a FeatureManifest>);
 
-    #[cfg(feature = "ecs")]
-    pub fn registered<'a>(&self, registry: &'a Registry) -> Option<&'a FeatureManifest> {
-        registry
-            .0
-            .get(&FeatureId::of::<M>())
-            .map(|entry| &entry.manifest)
+#[cfg(feature = "ecs")]
+impl<'a, M: 'static> From<(FeatureDeclaration<M>, &'a Registry)> for RegisteredManifest<'a> {
+    fn from((_, registry): (FeatureDeclaration<M>, &'a Registry)) -> Self {
+        Self(
+            registry
+                .0
+                .get(&FeatureId(TypeId::of::<M>()))
+                .map(|entry| &entry.manifest),
+        )
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "ecs", derive(Component))]
-pub struct FeatureId(TypeId);
+pub struct FeatureId(pub TypeId);
 
-impl FeatureId {
-    pub fn of<M: 'static>() -> Self {
-        Self(TypeId::of::<M>())
+impl From<TypeId> for FeatureId {
+    fn from(id: TypeId) -> Self {
+        Self(id)
     }
 }
 
@@ -431,9 +451,10 @@ impl<M: 'static> Plugin for ManifestPlugin<M> {
         let manifest = if let Some(manifest) = &self.manifest {
             manifest.clone()
         } else if let Some(declaration) = self.declaration {
-            declaration.manifest().clone()
+            <&FeatureManifest>::from(declaration).clone()
         } else if let Some(source) = self.source {
-            FeatureManifest::parse(source)
+            FeatureManifest::try_from(source)
+                .unwrap_or_else(|error| panic!("invalid embedded feature manifest: {error}"))
         } else {
             panic!("ManifestPlugin requires a manifest, declaration, or source");
         };
@@ -441,7 +462,7 @@ impl<M: 'static> Plugin for ManifestPlugin<M> {
         let declarations = FlagDeclarations(manifest.flags.clone());
         app.world_mut().spawn((
             Name::new(type_name::<M>()),
-            FeatureId::of::<M>(),
+            FeatureId(TypeId::of::<M>()),
             FeatureManifestOwner::<M>(PhantomData),
             declarations,
             manifest,
@@ -480,318 +501,4 @@ impl<M: 'static> Plugin for ManifestPlugin<M> {
 }
 
 #[cfg(test)]
-mod tests {
-    #[cfg(feature = "ecs")]
-    use std::collections::BTreeMap;
-    use std::iter;
-    use std::panic;
-    use std::ptr;
-
-    use super::*;
-
-    const SOURCE: &str = r#"(
-        pages: [(
-            url: "vmux://example/",
-            title: "Example",
-            permissions: ["PageReady"],
-        )],
-        commands: [(id: "open", label: "Open", group: "File")],
-        tools: [(
-            name: "open_file",
-            description: "Open a file",
-            input_schema: (type: Object),
-        )],
-        cli: Some((
-            default: Some("app.open"),
-            providers: Some({"example": (enabled: true)}),
-        )),
-        policy: Some((enabled: true)),
-        settings: Some((enabled: true)),
-        session: (enabled: true),
-    )"#;
-
-    #[cfg(feature = "ecs")]
-    #[derive(Debug, Deserialize, PartialEq, Eq)]
-    struct Policy {
-        enabled: bool,
-    }
-
-    #[cfg(feature = "ecs")]
-    #[derive(Debug, Deserialize, PartialEq, Eq)]
-    struct Provider {
-        enabled: bool,
-    }
-
-    struct Feature;
-    struct OtherFeature;
-    struct InvalidFeature;
-
-    impl Feature {
-        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(SOURCE, || {
-            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
-            &CACHE
-        });
-    }
-
-    impl OtherFeature {
-        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(SOURCE, || {
-            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
-            &CACHE
-        });
-    }
-
-    impl InvalidFeature {
-        const MANIFEST: FeatureDeclaration<Self> =
-            FeatureDeclaration::new("invalid manifest", || {
-                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
-                &CACHE
-            });
-    }
-
-    #[test]
-    fn portable_parser_refuses_invalid_page_registration_metadata() {
-        for declaration in [
-            r#"(url: "", title: "Invalid")"#,
-            r#"(url: "relative/path", title: "Invalid", asset_host: "files")"#,
-            r#"(url: "vmux:///missing-host", title: "Invalid")"#,
-            r#"(url: "vmux://valid/", title: "Invalid", manifest_url: "relative/path")"#,
-            r#"(url: "vmux://valid/", title: "Invalid", asset_host: "bad/host")"#,
-            r#"(url: "vmux://valid/", title: "Invalid", icon: "UnknownBuiltinIcon")"#,
-            r#"(url: "vmux://valid/", title: "Invalid", placement: Some((group: "")))"#,
-            r#"(url: "vmux://valid/", title: "Invalid", placement: Some((group: "files", split: Some((anchor_group: "files", allowed_groups: [], axis: Row)))))"#,
-            r#"(url: "vmux://valid/", title: "Invalid", placement: Some((group: "files", split: Some((anchor_group: "files", allowed_groups: ["files", "files"], axis: Row)))))"#,
-        ] {
-            let source = format!("(pages: [{declaration}])");
-            assert!(FeatureManifest::try_parse(&source).is_err(), "{source}");
-        }
-        assert!(
-            FeatureManifest::try_parse(
-                r#"(pages: [
-                (name: "first", url: "vmux://duplicate/", title: "First"),
-                (name: "second", url: "vmux://duplicate/", title: "Second"),
-            ])"#,
-            )
-            .is_err()
-        );
-        FeatureManifest::try_parse(
-            r#"(pages: [
-                (url: "file://", title: "Files", asset_host: "files", icon: "Code"),
-                (url: "vmux://logical/", title: "Logical", manifest_url: "vmux://document/"),
-            ])"#,
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn typed_declarations_refuse_incompatible_defaults_and_unsafe_offline_lifetimes() {
-        let valid = r#"(key: "remote.live", type: Boolean, class: Release,
-            default: true, lifecycle: Temporary, owner: "vmux",
-            expiry: Some("2027-01-01T00:00:00Z"), offline: RetainOff)"#;
-        FeatureManifest::try_parse(&format!("(flags: [{valid}])")).unwrap();
-        for invalid in [
-            valid.replace("default: true", "default: \"true\""),
-            valid.replace("owner: \"vmux\"", "owner: \"\""),
-            valid.replace("Some(\"2027-01-01T00:00:00Z\")", "None"),
-            valid.replace("00:00:00Z", "00:00:00+01:00"),
-            valid.replace("remote.live", "Remote.live"),
-            valid
-                .replace("type: Boolean", "type: Integer")
-                .replace("default: true", "default: 1"),
-        ] {
-            assert!(FeatureManifest::try_parse(&format!("(flags: [{invalid}])")).is_err());
-        }
-        assert!(FeatureManifest::try_parse(&format!("(flags: [{valid}, {valid}])")).is_err());
-        assert!(FeatureManifest::try_parse("(flagz: [])").is_err());
-        FeatureManifest::try_parse(&format!(
-            "(flags: [{}])",
-            valid.replace("2027-01-01", "2020-01-01")
-        ))
-        .unwrap();
-    }
-
-    #[test]
-    fn cached_declarations_keep_owner_identity_and_isolate_invalid_sources() {
-        let first = Feature::MANIFEST.manifest();
-        assert!(panic::catch_unwind(|| InvalidFeature::MANIFEST.manifest()).is_err());
-        let repeated = Feature::MANIFEST.manifest();
-        assert!(ptr::eq(first, repeated));
-        assert!(!ptr::eq(first, OtherFeature::MANIFEST.manifest()));
-        assert_eq!(first.pages[0].permissions, ["PageReady"]);
-    }
-
-    #[cfg(feature = "ecs")]
-    #[test]
-    fn one_feature_entity_owns_all_parsed_sections() {
-        let mut app = App::new();
-        app.add_plugins((RegistryPlugin, ManifestPlugin::new(Feature::MANIFEST)));
-        app.update();
-
-        let manifests = app
-            .world_mut()
-            .query::<&FeatureManifest>()
-            .iter(app.world())
-            .collect::<Vec<_>>();
-        assert_eq!(manifests.len(), 1);
-        assert_eq!(manifests[0].pages[0].url, "vmux://example/");
-        assert_eq!(manifests[0].pages[0].permissions, ["PageReady"]);
-        assert_eq!(manifests[0].commands[0].id, "open");
-        assert_eq!(manifests[0].tools[0].name, "open_file");
-        assert_eq!(
-            manifests[0].cli.as_ref().unwrap().default.as_deref(),
-            Some("app.open")
-        );
-        let providers = crate::cli::CliProviders::<BTreeMap<String, Provider>>::try_from(
-            manifests[0].cli.as_ref().unwrap(),
-        )
-        .unwrap()
-        .0
-        .unwrap();
-        let policy = manifests[0].policy.parse::<Policy>().unwrap();
-        let settings = manifests[0].settings.parse::<Policy>().unwrap();
-        let session = manifests[0].session.parse::<Policy>().unwrap();
-        assert_eq!(providers["example"], Provider { enabled: true });
-        assert_eq!(policy, Some(Policy { enabled: true }));
-        assert_eq!(settings, Some(Policy { enabled: true }));
-        assert_eq!(session, Some(Policy { enabled: true }));
-    }
-
-    #[cfg(feature = "ecs")]
-    #[test]
-    fn identical_sources_for_distinct_features_create_distinct_entities() {
-        let mut app = App::new();
-        app.add_plugins((
-            RegistryPlugin,
-            ManifestPlugin::new(Feature::MANIFEST),
-            ManifestPlugin::new(OtherFeature::MANIFEST),
-        ));
-        app.update();
-
-        let manifests = app
-            .world_mut()
-            .query::<&FeatureManifest>()
-            .iter(app.world())
-            .count();
-        assert_eq!(manifests, 2);
-    }
-
-    #[cfg(feature = "ecs")]
-    #[test]
-    fn repeated_feature_registration_reuses_the_source_entity() {
-        let mut app = App::new();
-        app.add_plugins((
-            RegistryPlugin,
-            ManifestPlugin::new(Feature::MANIFEST),
-            ManifestPlugin::new(Feature::MANIFEST),
-        ));
-
-        let manifests = app
-            .world_mut()
-            .query_filtered::<&FeatureManifest, With<FeatureManifestOwner<Feature>>>()
-            .iter(app.world())
-            .count();
-        assert_eq!(manifests, 1);
-    }
-
-    #[test]
-    fn declaration_conversion_orders_bookmarks_and_excludes_unlisted_pages() {
-        let manifest = FeatureManifest::parse(
-            r#"(pages: [
-                (url: "git://", title: "Git", icon: "GitBranch", bookmark: Some(20)),
-                (url: "vmux://start/", title: "Start", title_message_id: "start-title", icon: "Sparkles", bookmark: Some(10)),
-                (url: "vmux://hidden/", title: "Hidden", icon: "Code"),
-            ])"#,
-        );
-        let options = iter::once(&manifest).collect::<AddressOptions>().0;
-        assert_eq!(
-            options
-                .iter()
-                .map(|option| option.label.as_str())
-                .collect::<Vec<_>>(),
-            ["Start", "Git"]
-        );
-        assert_eq!(options[0].label_key, "start-title");
-        assert_eq!(options[1].icon, Some(vmux_api::BuiltinIcon::GitBranch));
-    }
-
-    #[test]
-    fn tool_manifest_parses_disclosure_defaults_and_group_fallbacks() {
-        let manifest = FeatureManifest::try_parse(
-            r#"(
-                tools: [
-                    (
-                        name: "simulator_tap",
-                        description: "Tap simulator",
-                        input_schema: (type: Object),
-                    ),
-                    (
-                        name: "notify",
-                        description: "Notify user",
-                        input_schema: (type: Object),
-                        disclosure: eager,
-                        group: Some("command"),
-                    ),
-                    (
-                        name: "request_user_choice",
-                        description: "Ask user",
-                        input_schema: (type: Object),
-                        disclosure: Eager,
-                        group: Some("session"),
-                    ),
-                    (
-                        name: "read_layout",
-                        description: "Read layout",
-                        input_schema: (type: Object),
-                        disclosure: Lazy,
-                        group: Some("layout"),
-                    ),
-                ],
-            )"#,
-        )
-        .unwrap();
-
-        assert_eq!(manifest.tools[0].disclosure, ToolDisclosure::Lazy);
-        assert_eq!(manifest.tools[0].group, None);
-        assert_eq!(manifest.tools[0].resolved_group(), "simulator");
-
-        assert_eq!(manifest.tools[1].disclosure, ToolDisclosure::Eager);
-        assert_eq!(manifest.tools[1].group.as_deref(), Some("command"));
-        assert_eq!(manifest.tools[1].resolved_group(), "command");
-
-        assert_eq!(manifest.tools[2].disclosure, ToolDisclosure::Eager);
-        assert_eq!(manifest.tools[2].resolved_group(), "session");
-
-        assert_eq!(manifest.tools[3].disclosure, ToolDisclosure::Lazy);
-        assert_eq!(manifest.tools[3].resolved_group(), "layout");
-
-        assert!(
-            FeatureManifest::try_parse(
-                r#"(
-                    tools: [(
-                        name: "bad_tool",
-                        description: "Bad group",
-                        input_schema: (type: Object),
-                        group: Some("   "),
-                    )],
-                )"#,
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn demo_manifest_declarations_parse_and_reject_unrealistic_prompts() {
-        let manifest = FeatureManifest::try_parse(
-            r#"(demos: [(slug: "containers", category: Developers, tags: ["docker", "vm"], title: "Run local containers", lead: "Boot Linux VM and inspect Compose logs.", prompt: "Start Postgres and Redis Compose stack.", chapters: [(title: "Boot VM", detail: "Start Apple Silicon Linux VM.")])])"#,
-        )
-        .unwrap();
-        assert_eq!(manifest.demos.len(), 1);
-        assert_eq!(manifest.demos[0].slug, "containers");
-        assert_eq!(manifest.demos[0].category, DemoCategory::Developers);
-        assert!(
-            FeatureManifest::try_parse(
-                r#"(demos: [(slug: "bad-self-ref", category: Developers, title: "Bad demo", lead: "Self-referential opener", prompt: "Open https://vmux.ai/ and summarize it.", chapters: [(title: "Open", detail: "Open")])])"#,
-            )
-            .is_err()
-        );
-    }
-}
+mod tests;

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use vmux_path::BoundedFile;
-use vmux_tool::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES};
+use vmux_tool::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES, Migrated};
 
 use super::{ConfigFile, ServerOverride};
 
@@ -29,8 +29,7 @@ impl TryFrom<&McpConfigStore> for ConfigFile {
     type Error = String;
 
     fn try_from(store: &McpConfigStore) -> Result<Self, Self::Error> {
-        LegacyToolsMigration(&store.config_dir)
-            .migrate()
+        Migrated::try_from(&LegacyToolsMigration(&store.config_dir))
             .map_err(|error| error.to_string())?;
         let path = store.config_dir.join("mcp.ron");
         match BoundedFile::read_regular_to_string(&path, MAX_CONFIG_READ_BYTES) {

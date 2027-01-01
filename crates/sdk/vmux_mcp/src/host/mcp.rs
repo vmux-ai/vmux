@@ -151,7 +151,7 @@ fn register(
             kind: OperationKind::Adopt,
         },
         SaveEntry {
-            path: store.paths.config_dir().join("mcp.ron"),
+            path: store.paths.config_dir.join("mcp.ron"),
             id: id.clone(),
             entry: ServerOverride::Define(spec),
             summary: format!("{id} registered in mcp.ron"),
@@ -166,7 +166,7 @@ fn forget_config(
     mut commands: Commands,
 ) {
     let payload = &trigger.event().payload;
-    if !payload.provider.is("mcp") {
+    if payload.provider.0 != "mcp" {
         return;
     }
     let Ok(metadata) = metadata.get(trigger.event_target()) else {
@@ -176,7 +176,7 @@ fn forget_config(
         return;
     }
     commands.spawn(DeleteEntry {
-        path: store.paths.config_dir().join("mcp.ron"),
+        path: store.paths.config_dir.join("mcp.ron"),
         id: payload.id.clone(),
         summary: format!("{} removed from mcp.ron", payload.id),
         ignore_missing: true,
@@ -213,11 +213,11 @@ fn drain_mutations(
                 })
             {
                 page.notice = Some(OperationNotice {
-                    operation: OperationKey::new(
-                        Provider::new("mcp"),
-                        mutation.kind,
-                        mutation.id.clone(),
-                    ),
+                    operation: OperationKey {
+                        provider: Provider::new("mcp"),
+                        kind: mutation.kind,
+                        item_id: mutation.id.clone(),
+                    },
                     success,
                     message,
                 });

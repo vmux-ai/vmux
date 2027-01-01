@@ -149,13 +149,14 @@ impl Fixture {
                 ProfileDirectories(paths),
             ))
             .id();
-        let captured = Store::new(
+        let captured = Store::from((
             directory.path().join("config"),
             directory.path().join("home"),
-        );
+        ));
         let mut manifest = vmux_tool::ToolsManifest::default();
-        manifest = mem::take(&mut manifest).with_package("other", "preserved", true);
-        captured.paths.write_manifest(&manifest).unwrap();
+        manifest =
+            vmux_tool::ToolsManifest::from((mem::take(&mut manifest), "other", "preserved", true));
+        <()>::try_from(vmux_tool::ManifestWrite(&captured.paths, &manifest)).unwrap();
         let store = app.world_mut().spawn(captured.clone()).id();
         let provider = app
             .world_mut()
@@ -260,7 +261,7 @@ fn acp_tool_success_waits_for_typed_configuration_commit() {
             .is_none()
     );
     assert!(
-        !vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
+        !vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
             .unwrap()
             .packages
             .get("acp")
@@ -274,7 +275,9 @@ fn acp_tool_success_waits_for_typed_configuration_commit() {
             .get::<OperationSucceeded>(fixture.operation)
             .is_some()
     );
-    let committed = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    let committed =
+        vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
+            .unwrap();
     assert!(
         committed
             .packages
@@ -322,7 +325,7 @@ fn queued_tool_changes_refuse_replaced_profiles_or_catalogs() {
         }
         fixture.finish();
         assert!(
-            !vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
+            !vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
                 .unwrap()
                 .packages
                 .get("acp")
@@ -346,11 +349,11 @@ fn queued_tool_changes_refuse_replaced_profiles_or_catalogs() {
 fn configuration_failure_preserves_manifest_and_refuses_outer_success() {
     let mut fixture = Fixture::new();
     fixture.configured();
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
-    fs::create_dir_all(fixture.store.paths.brewfile_path()).unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+    fs::create_dir_all(fixture.store.paths.config_dir.join("tools/Brewfile")).unwrap();
     fixture.finish();
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
     assert!(
@@ -392,7 +395,7 @@ fn configuration_commit_and_retirement_complete_from_native_wakes() {
         fixture.app.update();
     }
     assert!(
-        vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
+        vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
             .unwrap()
             .packages
             .get("acp")
@@ -414,7 +417,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
     ] {
         let mut fixture = Fixture::new();
         fixture.configured();
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
         let configuration = fixture.app.world().resource::<Effects>().configured[0];
         assert!(
             fixture
@@ -514,7 +517,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
             thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before,
             "{interruption}: revoked configuration mutated the manifest"
         );

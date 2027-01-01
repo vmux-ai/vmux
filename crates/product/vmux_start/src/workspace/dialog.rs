@@ -5,7 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::StartSelectWorkspace;
 use vmux_contract::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata, UiEvent};
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::GitTask;
+use vmux_git::worktree::{CheckoutInfo, InitCheckout};
 use vmux_i18n::translate;
 use vmux_window::dialog::{
     DialogButtons, FolderPickOutcome, FolderPickSpec, MessageDialogOutcome, MessageDialogSpec,
@@ -55,7 +56,7 @@ pub(super) struct InitializeGitTask {
     pub(super) webview: Entity,
     revision: u64,
     path: PathBuf,
-    task: vmux_git::GitTask<Result<(), String>>,
+    task: GitTask<Result<(), String>>,
 }
 
 #[derive(EntityEvent)]
@@ -264,15 +265,12 @@ fn initialize_git(
     let path = event.path.clone();
     let init_path = path.clone();
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    let Some(task) = runtime
-        .operations
-        .try_spawn(wake, move || {
-            CheckoutInfo::initialize(&init_path)
-                .map(|_| ())
-                .map_err(|error| error.0)
-        })
-        .ok()
-    else {
+    let Some(task) = GitTask::try_from((&runtime.operations, wake, move || {
+        CheckoutInfo::try_from(InitCheckout(&init_path))
+            .map(|_| ())
+            .map_err(|error| error.0)
+    }))
+    .ok() else {
         commands.entity(event.webview).insert((
             WorkspaceSelectionError("git operation queue is full".to_string()),
             WorkspaceSelectionState::Failed,
@@ -297,7 +295,7 @@ fn finish_initialize_git(
     mut commands: Commands,
 ) {
     for (entity, mut init) in &mut pending {
-        let Some(result) = init.task.poll() else {
+        let Some(result) = init.task.next() else {
             continue;
         };
         commands.entity(entity).despawn();

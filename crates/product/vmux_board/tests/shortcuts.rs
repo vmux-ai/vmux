@@ -62,7 +62,7 @@ fn build_keymap(app: &mut App) -> Keymap {
         .iter(app.world())
         .cloned()
         .collect::<Vec<_>>();
-    Keymap::defaults_with(&definitions)
+    Keymap::from(&definitions)
 }
 
 fn latest_tasks_state(app: &App, page: Entity) -> TasksUiState {
@@ -83,20 +83,36 @@ fn latest_tasks_state(app: &App, page: Entity) -> TasksUiState {
 #[test]
 fn tasks_manifest_registers_scoped_shortcuts_with_isolation_and_user_override() {
     let mut app = tasks_command_app();
-    app.world_mut().spawn(
-        CommandDefinition::new("git_refresh_sample", "Refresh Repository", "Git")
-            .direct_when("r", Some("page == git")),
-    );
-    app.world_mut().spawn(
-        CommandDefinition::new("vault_sync_sample", "Sync Vault", "Vault")
-            .direct_when("s", Some("page == vault")),
-    );
+    app.world_mut().spawn(CommandDefinition {
+        id: "git_refresh_sample".into(),
+        label: "Refresh Repository".into(),
+        group: "Git".into(),
+        shortcuts: vec![vmux_manifest::command::CommandShortcut {
+            chord: false,
+            key: "r".into(),
+            when: Some("page == git".into()),
+            repeatable: false,
+        }],
+        ..Default::default()
+    });
+    app.world_mut().spawn(CommandDefinition {
+        id: "vault_sync_sample".into(),
+        label: "Sync Vault".into(),
+        group: "Vault".into(),
+        shortcuts: vec![vmux_manifest::command::CommandShortcut {
+            chord: false,
+            key: "s".into(),
+            when: Some("page == vault".into()),
+            repeatable: false,
+        }],
+        ..Default::default()
+    });
     let mut keymap = build_keymap(&mut app);
 
     assert!(
-        keymap.conflicts().is_empty(),
+        Vec::<vmux_manifest::command::KeymapConflict>::from(&keymap).is_empty(),
         "default tasks shortcuts must have zero conflicts across scopes: {:?}",
-        keymap.conflicts()
+        Vec::<vmux_manifest::command::KeymapConflict>::from(&keymap)
     );
 
     let board_context: KeyContext = ["page == tasks"].into_iter().map(str::to_string).collect();
@@ -106,128 +122,160 @@ fn tasks_manifest_registers_scoped_shortcuts_with_isolation_and_user_override() 
         .collect();
 
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("c").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("c").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_new".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("s").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("s").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_cycle_status".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("p").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("p").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_cycle_priority".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("Enter").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("Enter").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_launch_session".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("1").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("1").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_view_kanban".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("2").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("2").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_view_list".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("3").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("3").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_view_cycle".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("ArrowDown").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("ArrowDown").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_select_next".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("ArrowUp").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("ArrowUp").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_select_previous".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("r").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("r").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_refresh".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("Escape").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("Escape").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         None
     );
 
     assert_eq!(
-        keymap
-            .in_context(&form_context)
-            .scoped(&KeyCombo::parse("c").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &form_context)),
+            &("c").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         None
     );
     assert_eq!(
-        keymap
-            .in_context(&form_context)
-            .scoped(&KeyCombo::parse("Escape").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &form_context)),
+            &("Escape").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_form_close".to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&KeyContext::default())
-            .scoped(&KeyCombo::parse("c").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &KeyContext::default())),
+            &("c").parse::<KeyCombo>().ok().unwrap(),
+        ))
+        .0,
         None
     );
 
-    let board_scope = When::parse("page == tasks && !tasks.form");
+    let board_scope = When::try_from("page == tasks && !tasks.form").ok();
     keymap
         .bindings
         .retain(|(_, binding)| binding.command != "tasks_new");
-    keymap.extend(
+    keymap.extend([(
         Source::User,
-        [Binding {
-            shortcut: Shortcut::Direct(KeyCombo::parse("n").unwrap()),
+        Binding {
+            shortcut: Shortcut::Direct(("n").parse::<KeyCombo>().ok().unwrap()),
             command: "tasks_new".to_string(),
             when: board_scope.clone(),
             repeatable: false,
-        }],
-    );
+        },
+    )]);
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("c").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("c").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         None
     );
     assert_eq!(
-        keymap
-            .in_context(&board_context)
-            .scoped(&KeyCombo::parse("n").unwrap()),
+        vmux_manifest::command::ScopedCommand::from((
+            &vmux_manifest::command::KeymapView::from((&keymap, &board_context)),
+            &("n").parse::<KeyCombo>().ok().unwrap()
+        ))
+        .0,
         Some("tasks_new".to_string())
     );
 
-    keymap.extend(
+    keymap.extend([(
         Source::User,
-        [Binding {
-            shortcut: Shortcut::Direct(KeyCombo::parse("n").unwrap()),
+        Binding {
+            shortcut: Shortcut::Direct(("n").parse::<KeyCombo>().ok().unwrap()),
             command: "tasks_refresh".to_string(),
             when: board_scope,
             repeatable: false,
-        }],
-    );
+        },
+    )]);
     assert!(
-        !keymap.conflicts().is_empty(),
+        !Vec::<vmux_manifest::command::KeymapConflict>::from(&keymap).is_empty(),
         "same-scope duplicate in page == tasks && !tasks.form must report a conflict"
     );
 }
@@ -291,9 +339,9 @@ fn tasks_commands_drive_canonical_board_state_transitions() {
     app.update();
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_view_list"));
+        .write_message(CommandInvocation::from((page, "tasks_view_list")));
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_select_next"));
+        .write_message(CommandInvocation::from((page, "tasks_select_next")));
     app.update();
 
     let state = latest_tasks_state(&app, page);
@@ -301,17 +349,17 @@ fn tasks_commands_drive_canonical_board_state_transitions() {
     assert_eq!(state.selected_id.as_deref(), Some("TSK-2"));
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_select_previous"));
+        .write_message(CommandInvocation::from((page, "tasks_select_previous")));
     app.update();
     let state = latest_tasks_state(&app, page);
     assert_eq!(state.selected_id.as_deref(), Some("TSK-1"));
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_cycle_status"));
+        .write_message(CommandInvocation::from((page, "tasks_cycle_status")));
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_cycle_priority"));
+        .write_message(CommandInvocation::from((page, "tasks_cycle_priority")));
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_view_cycle"));
+        .write_message(CommandInvocation::from((page, "tasks_view_cycle")));
     app.update();
 
     let state = latest_tasks_state(&app, page);
@@ -321,29 +369,29 @@ fn tasks_commands_drive_canonical_board_state_transitions() {
     assert_eq!(first.priority, TaskPriority::High);
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_new"));
+        .write_message(CommandInvocation::from((page, "tasks_new")));
     app.update();
     let state = latest_tasks_state(&app, page);
     assert!(state.form.open);
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_view_kanban"));
+        .write_message(CommandInvocation::from((page, "tasks_view_kanban")));
     app.update();
     let state = latest_tasks_state(&app, page);
     assert_eq!(state.view_mode, TaskViewMode::Cycle);
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_form_close"));
+        .write_message(CommandInvocation::from((page, "tasks_form_close")));
     app.update();
     let state = latest_tasks_state(&app, page);
     assert!(!state.form.open);
 
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_view_kanban"));
+        .write_message(CommandInvocation::from((page, "tasks_view_kanban")));
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_launch_session"));
+        .write_message(CommandInvocation::from((page, "tasks_launch_session")));
     app.world_mut()
-        .write_message(CommandInvocation::new(page, "tasks_refresh"));
+        .write_message(CommandInvocation::from((page, "tasks_refresh")));
     app.update();
 
     let state = latest_tasks_state(&app, page);

@@ -82,7 +82,7 @@ fn inspect(
                 commands.entity(entity).insert(PhaseState(Phase::Bind));
             }
         } else {
-            let config_dir = store.paths.config_dir().to_path_buf();
+            let config_dir = store.paths.config_dir.to_path_buf();
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::spawn(async move {

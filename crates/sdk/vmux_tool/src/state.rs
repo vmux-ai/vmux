@@ -9,16 +9,6 @@ pub use crate::requests::{
 #[vmux_api::string_id]
 pub struct Provider(pub String);
 
-impl Provider {
-    pub fn id(&self) -> &str {
-        &self.0
-    }
-
-    pub fn is(&self, id: &str) -> bool {
-        self.0 == id
-    }
-}
-
 #[vmux_api::contract(Eq)]
 pub struct ProviderMetadata {
     pub provider: Provider,
@@ -126,7 +116,7 @@ impl From<(Self, &crate::ToolsManifest)> for ToolsSnapshot {
         let mut conflicts = 0;
         for category in &mut snapshot.categories {
             for item in &mut category.items {
-                match item.provider.id() {
+                match item.provider.0.as_str() {
                     "dotfiles" => {
                         item.managed = committed.dotfiles.packages.contains(&item.id);
                         if !item.managed {
@@ -141,13 +131,12 @@ impl From<(Self, &crate::ToolsManifest)> for ToolsSnapshot {
                         }
                     }
                     _ => {
-                        item.managed =
-                            committed
-                                .packages
-                                .get(item.provider.id())
-                                .is_some_and(|packages| {
-                                    packages.iter().any(|package| package == &item.id)
-                                });
+                        item.managed = committed
+                            .packages
+                            .get(item.provider.0.as_str())
+                            .is_some_and(|packages| {
+                                packages.iter().any(|package| package == &item.id)
+                            });
                         if item.managed {
                             item.operations
                                 .retain(|operation| *operation != OperationKind::Adopt);
@@ -189,29 +178,11 @@ pub struct ToolsView {
     pub mcp_config: String,
 }
 
-impl ToolsSnapshot {
-    pub fn provider(&self, provider: &Provider) -> Option<&ProviderMetadata> {
-        self.providers
-            .iter()
-            .find(|metadata| &metadata.provider == provider)
-    }
-}
-
 #[vmux_api::contract(Eq, PartialOrd, Ord, Hash)]
 pub struct OperationKey {
     pub provider: Provider,
     pub kind: OperationKind,
     pub item_id: String,
-}
-
-impl OperationKey {
-    pub fn new(provider: Provider, kind: OperationKind, item_id: impl Into<String>) -> Self {
-        Self {
-            provider,
-            kind,
-            item_id: item_id.into(),
-        }
-    }
 }
 
 #[vmux_api::contract(Eq)]

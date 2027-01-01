@@ -22,7 +22,7 @@ use vmux_job::{
     WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_manifest::RegistryPlugin;
-use vmux_manifest::manifest::ManifestPlugin;
+use vmux_manifest::manifest::{FeatureManifest, ManifestPlugin};
 
 use crate::Settings;
 use crate::environment::Environment;
@@ -279,17 +279,14 @@ fn admit(
         if !invocation.command.starts_with("dx.ci.") {
             continue;
         }
-        let recognized = Feature::MANIFEST
-            .manifest()
-            .cli
-            .as_ref()
-            .is_some_and(|cli| {
-                cli.commands.iter().any(|root| {
-                    root.commands
-                        .iter()
-                        .any(|operation| operation.id == invocation.command)
-                })
-            });
+        let manifest: &'static FeatureManifest = Feature::MANIFEST.into();
+        let recognized = manifest.cli.as_ref().is_some_and(|cli| {
+            cli.commands.iter().any(|root| {
+                root.commands
+                    .iter()
+                    .any(|operation| operation.id == invocation.command)
+            })
+        });
         if !recognized {
             commands
                 .entity(entity)
@@ -354,7 +351,7 @@ fn submit<J, V, const PROCESS: bool>(
             entity,
             lane,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("CI operation canceled".into())
                 } else {
                     Payload::<V>::try_from((job, cancel)).map(|value| value.0)

@@ -295,16 +295,16 @@ mod tests {
         fn create() -> Self {
             let mut app = App::new();
             app.add_plugins(CommandBarPlugin).add_observer(capture);
-            app.world_mut()
-                .spawn(vmux_tool::Feature::MANIFEST.manifest().clone());
-            app.world_mut()
-                .spawn(crate::Feature::MANIFEST.manifest().clone());
-            app.world_mut().spawn(FeatureManifest::parse(r#"(
+            let tool_manifest: &'static FeatureManifest = vmux_tool::Feature::MANIFEST.into();
+            let mcp_manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+            app.world_mut().spawn(tool_manifest.clone());
+            app.world_mut().spawn(mcp_manifest.clone());
+            app.world_mut().spawn(FeatureManifest::try_from(r#"(
                 tool_providers: [
                     (id: "agent", title: "Agents", route_title: "Agents", route: "acp", rank: 0),
                     (id: "language", title: "Language servers", route_title: "Language servers · Éditeurs", route: "lsp", rank: 10),
                 ],
-            )"#));
+            )"#).unwrap());
             let view = app.world_mut().spawn_empty().id();
             Self { app, view }
         }

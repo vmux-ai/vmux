@@ -104,7 +104,7 @@ fn submit_prepare(
             item.entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("package preparation canceled".into())
                 } else {
                     fs::create_dir_all(staging.path.join("package"))
@@ -183,7 +183,10 @@ fn submit_download(
                             updated = Some(Instant::now());
                         }
                     },
-                    is_canceled: cancel.checker(),
+                    is_canceled: {
+                        let cancel = cancel.clone();
+                        move || bool::from(&cancel)
+                    },
                 })
                 .map(|_| ())
                 .map_err(|error| error.to_string());
@@ -237,7 +240,7 @@ fn submit_extract(
             item.entity,
             Lane::Process,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("package archive extraction canceled".into())
                 } else {
                     let archive_file = job.staging.path.join(&job.relative);
@@ -300,7 +303,7 @@ fn submit_make_executable(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("package executable preparation canceled".into());
                     }
                     let package_root = job.staging.path.join("package");

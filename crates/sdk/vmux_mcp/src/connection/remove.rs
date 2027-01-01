@@ -140,8 +140,8 @@ fn begin(
             }
         };
         let store = match directories {
-            Some(paths) => Store::new(paths.0.config(), paths.0.home()),
-            None => Store::current(),
+            Some(paths) => Store::from((paths.0.config(), paths.0.home())),
+            None => Store::default(),
         };
         commands
             .entity(entity)
@@ -180,10 +180,10 @@ mod tests {
     fn credential_removal_failure_restores_configuration_and_reports_rollback_failure() {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::new(
+        let store = Store::from((
             directory.path().join("config"),
             directory.path().join("home"),
-        );
+        ));
         let server = McpCatalogServer {
             id: "linear".into(),
             url: "https://mcp.linear.app/mcp".into(),
@@ -195,12 +195,12 @@ mod tests {
             server.id.clone(),
             crate::mcp_config::ServerOverride::Define(crate::mcp_config::ServerSpec::from(&server)),
         );
-        crate::mcp_config::McpConfigStore::from(store.paths.config_dir())
+        crate::mcp_config::McpConfigStore::from(store.paths.config_dir.as_path())
             .write(&ConfigFile::default())
             .unwrap();
         let access = McpCredentialAccess::default();
         let transaction = future::block_on(McpCredentialTransactionFuture::from(&access)).unwrap();
-        let store_lease = future::block_on(store.execution.lease_async());
+        let store_lease = future::block_on(vmux_tool::LeaseAcquire::from(&store.execution));
         let credentials = McpCredentials {
             access: access.clone(),
             storage: McpCredentialStorage::from((
@@ -261,7 +261,7 @@ mod tests {
         }
         assert_eq!(
             ConfigFile::try_from(&crate::mcp_config::McpConfigStore::from(
-                store.paths.config_dir()
+                store.paths.config_dir.as_path(),
             ))
             .unwrap()
             .servers,
@@ -296,7 +296,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let profile = vmux_profile::Profile::named("isolated-mcp-profile");
         let paths = vmux_profile::Paths::at(profile.clone(), directory.path().to_path_buf());
-        let expected_store = Store::new(paths.config(), paths.home());
+        let expected_store = Store::from((paths.config(), paths.home()));
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),
             storage: McpCredentialStorage::from((profile, paths.clone())),

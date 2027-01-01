@@ -18,7 +18,7 @@ impl TryFrom<(Rename, CancelToken)> for Payload<()> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Rename, CancelToken)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Layout reset canceled"));
         }
         fs::rename(job.source, job.destination)

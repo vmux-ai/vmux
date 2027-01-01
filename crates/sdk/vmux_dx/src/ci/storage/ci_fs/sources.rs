@@ -41,7 +41,7 @@ impl TryFrom<(SourceFacts, CancelToken)> for Payload<SourceSnapshot> {
         };
         let mut directories = BTreeSet::new();
         for relative in &job.paths {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("CI source capture canceled".into());
             }
             match CapturedSourceFile::try_from((root.as_path(), &cancel, relative.as_path()))?.0 {
@@ -69,7 +69,7 @@ impl TryFrom<(SourceFacts, CancelToken)> for Payload<SourceSnapshot> {
             .files
             .sort_by(|left, right| left.name.cmp(&right.name));
         for relative in directories {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("CI source capture canceled".into());
             }
             if !root.join(&relative).exists() {
@@ -130,7 +130,7 @@ impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceFile {
         let mut buffer = [0; 8192];
         let mut read = 0usize;
         loop {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("CI source capture canceled".into());
             }
             let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
@@ -173,7 +173,7 @@ impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceDirectory {
             .map_err(|error| error.to_string())?
             .0
         {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("CI source capture canceled".into());
             }
             if children.len() >= 100_000 {
@@ -213,7 +213,7 @@ impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceEntries {
         let mut queue = vec![target];
         let mut entries = Vec::new();
         while let Some(path) = queue.pop() {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("CI source capture canceled".into());
             }
             if !path.exists() {
@@ -230,7 +230,7 @@ impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceEntries {
                 .map_err(|error| error.to_string())?
                 .0
             {
-                if cancel.is_canceled() {
+                if bool::from(&cancel) {
                     return Err("CI source capture canceled".into());
                 }
                 if entries.len() >= 200_000 {

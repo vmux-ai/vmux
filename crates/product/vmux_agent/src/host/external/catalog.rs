@@ -290,7 +290,7 @@ fn refresh(
     state.active = present;
     let mut changed = packages.read().count() > 0;
     for change in tools.read() {
-        changed |= change.0.is("acp");
+        changed |= change.0.0 == "acp";
     }
     changed |= agents.iter().any(|(agent, checked)| {
         agent.is_changed() || checked.is_some_and(|checked| checked.is_changed())

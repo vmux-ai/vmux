@@ -161,7 +161,7 @@ fn route(
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(Store::current);
+        let store = store.cloned().unwrap_or_default();
         let mut entity = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.status" => {

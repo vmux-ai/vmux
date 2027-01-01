@@ -58,7 +58,7 @@ fn submit_decode(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| -> Result<RegistryBytes, String> {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("registry archive decode canceled".into());
                     }
                     if bytes.len() > 32 * 1024 * 1024 {
@@ -83,7 +83,7 @@ fn submit_decode(
                     let mut output = Vec::new();
                     let mut buffer = [0; 65536];
                     loop {
-                        if cancel.is_canceled() {
+                        if bool::from(&cancel) {
                             return Err("registry archive decode canceled".into());
                         }
                         let read = entry.read(&mut buffer).map_err(|error| error.to_string())?;

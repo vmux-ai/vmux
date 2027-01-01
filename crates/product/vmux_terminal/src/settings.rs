@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use vmux_api::terminal::CursorStyle;
 use vmux_contract::layout::CloseRequiresConfirmation;
 use vmux_contract::{GlobalStartupDir, LayoutStartupSet};
-use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::manifest::{FeatureManifest, ParsedManifestSection};
 use vmux_manifest::settings::{
     DefaultShell, MonospaceFont, RawRonFields, SettingsError, SettingsSection,
     SettingsSectionPlugin,
@@ -63,7 +63,9 @@ fn load_color_schemes(
     let mut manifests = manifests.iter().collect::<Vec<_>>();
     manifests.sort_by_key(|(name, _)| name.map(Name::as_str).unwrap_or_default());
     for (_, manifest) in manifests {
-        let Ok(Some(parsed)) = manifest.settings.parse::<TerminalColorSchemesManifest>() else {
+        let Ok(ParsedManifestSection(Some(parsed))) =
+            ParsedManifestSection::<TerminalColorSchemesManifest>::try_from(&manifest.settings)
+        else {
             continue;
         };
         for scheme in parsed.terminal_color_schemes {

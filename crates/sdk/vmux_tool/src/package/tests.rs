@@ -29,11 +29,11 @@ struct ForgetFixture {
 impl ForgetFixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::new(directory.path(), directory.path());
+        let store = Store::from((directory.path(), directory.path()));
         let mut manifest = ToolsManifest::default();
-        manifest = mem::take(&mut manifest).with_package("npm", "keep", true);
-        manifest = mem::take(&mut manifest).with_package("npm", "remove", true);
-        store.paths.write_manifest(&manifest).unwrap();
+        manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "keep", true));
+        manifest = ToolsManifest::from((mem::take(&mut manifest), "npm", "remove", true));
+        <()>::try_from(crate::ManifestWrite(&store.paths, &manifest)).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -58,7 +58,7 @@ impl ForgetFixture {
             .world_mut()
             .query::<(Entity, &ProviderId)>()
             .iter(app.world())
-            .find(|(_, id)| id.0.is("npm"))
+            .find(|(_, id)| id.0.0 == "npm")
             .unwrap()
             .0;
         Self {
@@ -132,17 +132,19 @@ fn package_forget_commits_configuration_through_the_registered_store_systems() {
             .get::<OperationSucceeded>(request)
             .is_some()
     );
-    let manifest = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    let manifest =
+        ToolsManifest::try_from(fixture.store.paths.config_dir.join("tools.ron").as_path())
+            .unwrap();
     assert_eq!(manifest.packages["npm"], ["keep"]);
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
 fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners() {
     for interruption in ["cancel", "store", "provider", "requester"] {
         let mut fixture = ForgetFixture::new();
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
-        let blocker = fixture.store.execution.lease().unwrap();
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+        let blocker = crate::Lease::try_from(&fixture.store.execution).unwrap();
         let request = fixture.forget();
         fixture.app.update();
         match interruption {
@@ -158,10 +160,10 @@ fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners()
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
-                    ));
+                    )));
             }
             "provider" => {
                 fixture.app.world_mut().despawn(fixture.provider);
@@ -174,11 +176,14 @@ fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners()
         drop(blocker);
         fixture.finish(request);
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before,
             "{interruption}"
         );
-        assert!(fixture.store.execution.lease().is_some(), "{interruption}");
+        assert!(
+            crate::Lease::try_from(&fixture.store.execution).is_ok(),
+            "{interruption}"
+        );
         assert!(
             fixture
                 .app
@@ -262,11 +267,11 @@ struct Fixture {
 impl Fixture {
     fn new(provider: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::new(directory.path(), directory.path());
+        let store = Store::from((directory.path(), directory.path()));
         let mut manifest = ToolsManifest::default();
-        manifest = mem::take(&mut manifest).with_package(provider, "keep", true);
-        manifest = mem::take(&mut manifest).with_package("unrelated", "other", true);
-        store.paths.write_manifest(&manifest).unwrap();
+        manifest = ToolsManifest::from((mem::take(&mut manifest), provider, "keep", true));
+        manifest = ToolsManifest::from((mem::take(&mut manifest), "unrelated", "other", true));
+        <()>::try_from(crate::ManifestWrite(&store.paths, &manifest)).unwrap();
         fs::write(directory.path().join("hold"), "").unwrap();
         let mut app = App::new();
         app.add_plugins((
@@ -371,8 +376,11 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                 let source = format!(
                     "(version: 1, packages: {{\"{provider}\": [\"alpha\", \"keep\"], \"unrelated\": [\"other\"]}})\n"
                 );
-                fs::write(fixture.store.paths.manifest_path(), source).unwrap();
-                let manifest = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+                fs::write(fixture.store.paths.config_dir.join("tools.ron"), source).unwrap();
+                let manifest = ToolsManifest::try_from(
+                    fixture.store.paths.config_dir.join("tools.ron").as_path(),
+                )
+                .unwrap();
                 fixture
                     .app
                     .world_mut()
@@ -413,11 +421,13 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                         .is_none()
                 );
                 assert_eq!(
-                    ToolsManifest::read(&fixture.store.paths.manifest_path())
-                        .unwrap()
-                        .packages
-                        .get(provider)
-                        .is_some_and(|packages| packages.iter().any(|package| package == "alpha")),
+                    ToolsManifest::try_from(
+                        fixture.store.paths.config_dir.join("tools.ron").as_path()
+                    )
+                    .unwrap()
+                    .packages
+                    .get(provider)
+                    .is_some_and(|packages| packages.iter().any(|package| package == "alpha")),
                     operation == "uninstall"
                 );
                 fixture.drain(work);
@@ -427,7 +437,9 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                 fixture.drain(work);
                 assert!(!fixture.directory.path().join("invocation.json").exists());
             }
-            let saved = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+            let saved =
+                ToolsManifest::try_from(fixture.store.paths.config_dir.join("tools.ron").as_path())
+                    .unwrap();
             assert_eq!(
                 saved
                     .packages
@@ -460,7 +472,7 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                 fixture.app.world().get::<ToolsManifest>(fixture.source),
                 Some(&saved)
             );
-            assert!(fixture.store.execution.lease().is_some());
+            assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
         }
     }
 }
@@ -469,8 +481,8 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
 fn canceled_queued_configuration_never_changes_the_manifest() {
     for adopt in [true, false] {
         let mut fixture = Fixture::new("acp");
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
-        let lease = fixture.store.execution.lease().unwrap();
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+        let lease = crate::Lease::try_from(&fixture.store.execution).unwrap();
         let notices = fixture.notifications();
         let requester = if adopt {
             fixture.request(AdoptRequest {
@@ -504,11 +516,11 @@ fn canceled_queued_configuration_never_changes_the_manifest() {
         }
         assert!(fixture.drained(requester));
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before
         );
         assert!(!fixture.directory.path().join("invocation.json").exists());
-        assert!(fixture.store.execution.lease().is_some());
+        assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
     }
 }
 
@@ -570,10 +582,10 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
-                    ));
+                    )));
             }
             "requester" => {
                 fixture.app.world_mut().despawn(requester);
@@ -607,14 +619,14 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
             "{interruption}"
         );
         assert!(
-            fixture.store.execution.lease().is_none(),
+            crate::Lease::try_from(&fixture.store.execution).is_err(),
             "{interruption}: lease released before native IO drain"
         );
         assert!(!fixture.drained(requester), "{interruption}");
         fixture.drain(work);
         assert!(fixture.drained(requester), "{interruption}");
         assert!(
-            !ToolsManifest::read(&fixture.store.paths.manifest_path())
+            !ToolsManifest::try_from(fixture.store.paths.config_dir.join("tools.ron").as_path())
                 .unwrap()
                 .packages
                 .get("npm")
@@ -628,7 +640,10 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
                 .is_none(),
             "{interruption}"
         );
-        assert!(fixture.store.execution.lease().is_some(), "{interruption}");
+        assert!(
+            crate::Lease::try_from(&fixture.store.execution).is_ok(),
+            "{interruption}"
+        );
         if interruption == "waiting" {
             assert_eq!(
                 fixture.app.world().get::<Waiting>(requester).unwrap().work,
@@ -666,8 +681,8 @@ fn package_process_and_save_failures_preserve_committed_declarations() {
         if failure == "process" {
             fs::write(fixture.directory.path().join("fail"), "").unwrap();
         } else {
-            fs::remove_file(fixture.store.paths.manifest_path()).unwrap();
-            fs::create_dir(fixture.store.paths.manifest_path()).unwrap();
+            fs::remove_file(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+            fs::create_dir(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
         }
         fixture.drain(work);
         assert!(
@@ -694,7 +709,7 @@ fn package_process_and_save_failures_preserve_committed_declarations() {
                 .get("npm")
                 .is_some_and(|packages| packages.iter().any(|package| package == "alpha"))
         );
-        assert!(fixture.store.execution.lease().is_some());
+        assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
     }
 }
 
@@ -715,6 +730,6 @@ fn protected_casks_and_option_like_package_names_never_start_native_mutation() {
                 .is_some()
         );
         assert!(!fixture.directory.path().join("invocation.json").exists());
-        assert!(fixture.store.execution.lease().is_some());
+        assert!(crate::Lease::try_from(&fixture.store.execution).is_ok());
     }
 }

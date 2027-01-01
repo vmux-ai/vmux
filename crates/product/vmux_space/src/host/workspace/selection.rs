@@ -12,7 +12,9 @@ use vmux_contract::session::event::ChatChoiceSelected;
 use vmux_contract::session::surface::{ChatSynced, PendingAgentChoice, SessionView};
 use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::{Cwd, DomainSet, EntityTarget, OperationState, PipelinePlugin};
-use vmux_git::worktree::{CheckoutInfo, GeneratedTabName, TabWorktreeReady};
+use vmux_git::worktree::{
+    CheckoutInfo, GeneratedTabName, InitCheckout, LinkedCheckout, TabWorktreeReady,
+};
 use vmux_manifest::command::ResolvedLocale;
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 use vmux_ui::i18n::Locale;
@@ -120,7 +122,7 @@ fn initialize_git_agent_choice(
             "The project tab no longer exists",
         ))
     } else if event.payload.index == 0 {
-        match CheckoutInfo::initialize(&initialize.workspace) {
+        match CheckoutInfo::try_from(InitCheckout(&initialize.workspace)) {
             Ok(checkout) => format!(
                 "VMUX NEW PROJECT READY: Git project {} is the dedicated project root. Continue the original user request immediately in this directory. Do not call create_worktree for this project.",
                 checkout.root.display()
@@ -188,7 +190,7 @@ fn apply_picker(
                             e.0
                         )
                     })?;
-                    !CheckoutInfo::is_linked(&p)
+                    !LinkedCheckout::from(p.as_path()).0
                 } else {
                     false
                 };

@@ -174,7 +174,7 @@ fn start(
     let Ok(storage) = stores.get(context.registry) else {
         return;
     };
-    if storage != &context.store || storage.execution.is_busy() {
+    if storage != &context.store || bool::from(&storage.execution) {
         return;
     }
     let mut operation_entity = commands.entity(entity);
@@ -215,10 +215,7 @@ fn refuse_unsupported<R: Clone + Send + Sync + 'static>(
         }
         let operation = OperationKey::from(request.0.clone());
         let message = if stores.contains(Entity::from(*target)) {
-            format!(
-                "{} does not support this operation",
-                operation.provider.id()
-            )
+            format!("{} does not support this operation", operation.provider.0)
         } else {
             "tool store entity is unavailable".to_string()
         };

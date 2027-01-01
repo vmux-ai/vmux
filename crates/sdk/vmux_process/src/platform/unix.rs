@@ -345,7 +345,7 @@ impl From<(&mut CommandBuilder, &str)> for FinalizedPtyCommandEnv {
 
 impl From<(&str, &[String], &CancelToken)> for CapturedPtyOutput {
     fn from((shell, args, cancel): (&str, &[String], &CancelToken)) -> Self {
-        if cancel.is_canceled() {
+        if bool::from(cancel) {
             return Self(None);
         }
         let Ok(pair) = NativePtySystem::default().openpty(PtySize {
@@ -387,7 +387,7 @@ impl From<(&str, &[String], &CancelToken)> for CapturedPtyOutput {
         let mut buffer = [0; 8192];
         let mut accepted = true;
         loop {
-            if cancel.is_canceled() || Instant::now() >= deadline {
+            if bool::from(cancel) || Instant::now() >= deadline {
                 accepted = false;
                 break;
             }
@@ -412,7 +412,7 @@ impl From<(&str, &[String], &CancelToken)> for CapturedPtyOutput {
             }
         }
         while accepted && child.try_wait().ok().flatten().is_none() {
-            if cancel.is_canceled() || Instant::now() >= deadline {
+            if bool::from(cancel) || Instant::now() >= deadline {
                 accepted = false;
                 break;
             }
@@ -445,8 +445,9 @@ impl From<(&str, &CancelToken)> for NuConfigPaths {
             kill_group_on_exit: false,
             ..BoundedProcessOptions::from((CAPTURE_TIMEOUT, 16 * 1024))
         };
+        let cancel_check = cancel.clone();
         let Ok(BoundedProcess(output)) =
-            BoundedProcess::try_from((command, options, cancel.checker()))
+            BoundedProcess::try_from((command, options, move || bool::from(&cancel_check)))
         else {
             return Self(None);
         };

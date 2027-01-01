@@ -108,8 +108,12 @@ impl TryFrom<(&Path, &[&str])> for GitOperationOutput {
     fn try_from((root, args): (&Path, &[&str])) -> Result<Self, Self::Error> {
         let mut command = GitCommand::from(root).0;
         command.args(args);
-        let (stdout, stderr, ok) =
-            CommandText::try_from((command, CancelToken::none(), GitCommand::OPERATION_TIMEOUT))?.0;
+        let (stdout, stderr, ok) = CommandText::try_from((
+            command,
+            CancelToken::default(),
+            GitCommand::OPERATION_TIMEOUT,
+        ))?
+        .0;
         if !ok {
             return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }

@@ -155,11 +155,14 @@ fn header_catalog_changes_and_removals_invalidate_the_cached_choices() {
     let catalog = pages
         .app
         .world_mut()
-        .spawn(FeatureManifest::parse(
-            r#"(pages: [
+        .spawn(
+            FeatureManifest::try_from(
+                r#"(pages: [
             (url: "vmux://tools/", title: "Tools", icon: "Toolbox", bookmark: Some(1)),
         ])"#,
-        ))
+            )
+            .unwrap(),
+        )
         .id();
     pages.app.update();
     assert_eq!(pages.address().unwrap().views[0].label, "Tools");
@@ -175,12 +178,12 @@ fn header_catalog_changes_and_removals_invalidate_the_cached_choices() {
 #[test]
 fn header_choices_use_current_context_and_preserve_authored_views() {
     let mut pages = HeaderPages::new();
-    pages.app.world_mut().spawn(FeatureManifest::parse(
+    pages.app.world_mut().spawn(FeatureManifest::try_from(
         r#"(pages: [
                 (url: "vmux://start/", title: "Start", title_message_id: "start-title", bookmark: Some(1)),
                 (url: "git://", title: "Git", bookmark: Some(2)),
             ])"#,
-    ));
+    ).unwrap());
     let repository = AddressOption {
         label: "Repository".into(),
         intent: Some(AddressIntent::Navigate {

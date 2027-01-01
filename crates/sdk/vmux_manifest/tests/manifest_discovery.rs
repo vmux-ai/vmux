@@ -5,7 +5,7 @@ use std::fs;
 
 use serde::Deserialize;
 use vmux_manifest::cli::CliProviders;
-use vmux_manifest::manifest::{FeatureManifest, ManifestLocation};
+use vmux_manifest::manifest::{FeatureManifest, ManifestLocation, ParsedManifestSection};
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct SectionConfig {
@@ -16,7 +16,7 @@ struct SectionConfig {
 
 #[test]
 fn implicit_some_manifest_parses_identically_to_explicit_some() {
-    let explicit = FeatureManifest::try_parse(
+    let explicit = FeatureManifest::try_from(
         r#"(
             metadata: Some((
                 id: "example",
@@ -62,7 +62,7 @@ fn implicit_some_manifest_parses_identically_to_explicit_some() {
     )
     .unwrap();
 
-    let implicit = FeatureManifest::try_parse(
+    let implicit = FeatureManifest::try_from(
         r#"(
             metadata: (
                 id: "example",
@@ -129,29 +129,50 @@ fn implicit_some_manifest_parses_identically_to_explicit_some() {
             .0
     );
     assert_eq!(
-        explicit.policy.parse::<SectionConfig>().unwrap(),
-        implicit.policy.parse::<SectionConfig>().unwrap()
+        ParsedManifestSection::<SectionConfig>::try_from(&explicit.policy)
+            .unwrap()
+            .0,
+        ParsedManifestSection::<SectionConfig>::try_from(&implicit.policy)
+            .unwrap()
+            .0
     );
     assert_eq!(
-        explicit.settings.parse::<SectionConfig>().unwrap(),
-        implicit.settings.parse::<SectionConfig>().unwrap()
+        ParsedManifestSection::<SectionConfig>::try_from(&explicit.settings)
+            .unwrap()
+            .0,
+        ParsedManifestSection::<SectionConfig>::try_from(&implicit.settings)
+            .unwrap()
+            .0
     );
     assert_eq!(
-        explicit.session.parse::<SectionConfig>().unwrap(),
-        implicit.session.parse::<SectionConfig>().unwrap()
+        ParsedManifestSection::<SectionConfig>::try_from(&explicit.session)
+            .unwrap()
+            .0,
+        ParsedManifestSection::<SectionConfig>::try_from(&implicit.session)
+            .unwrap()
+            .0
     );
 
     let none_sections =
-        FeatureManifest::try_parse("(cli: None, policy: None, settings: None, session: None)")
+        FeatureManifest::try_from("(cli: None, policy: None, settings: None, session: None)")
             .unwrap();
     assert!(none_sections.cli.is_none());
-    assert_eq!(none_sections.policy.parse::<SectionConfig>().unwrap(), None);
     assert_eq!(
-        none_sections.settings.parse::<SectionConfig>().unwrap(),
+        ParsedManifestSection::<SectionConfig>::try_from(&none_sections.policy)
+            .unwrap()
+            .0,
         None
     );
     assert_eq!(
-        none_sections.session.parse::<SectionConfig>().unwrap(),
+        ParsedManifestSection::<SectionConfig>::try_from(&none_sections.settings)
+            .unwrap()
+            .0,
+        None
+    );
+    assert_eq!(
+        ParsedManifestSection::<SectionConfig>::try_from(&none_sections.session)
+            .unwrap()
+            .0,
         None
     );
 }

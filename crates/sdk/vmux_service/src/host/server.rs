@@ -9,7 +9,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use vmux_api::control::ControlCredentialSet;
 use vmux_ecs::{AsyncTaskHandle, AsyncTaskOutcome, SequenceCounter};
-use vmux_process::{Runtime, RuntimeHandle, Service};
+use vmux_process::{RuntimeBundle, RuntimeHandle, Service};
 use vmux_transport::{Executor, Register, Wake};
 
 pub use super::peer::TrustedDesktop;
@@ -97,7 +97,8 @@ fn prepare(
         if !configured {
             commands.entity(entity).insert(TrustedDesktop::default());
         }
-        let (processes, process_runtime) = Runtime::new(wake.0.clone());
+        let process_runtime = RuntimeBundle::from(wake.0.clone());
+        let processes = process_runtime.handle.0.clone();
         let (client_operations, client_operation_receivers) =
             ClientOperations::open_with_waker(Waker::from(ServiceWake(wake.0.clone())));
         let client_operation_runtime = (
@@ -112,7 +113,6 @@ fn prepare(
         );
         commands.entity(entity).insert((
             Name::new("vmux service"),
-            RuntimeHandle(processes.clone()),
             Operations(RemoteOperationHandle::from(client_operations)),
             Protocols(vec![ServiceProtocolHandle::from(Service::from(processes))]),
             Remote::default(),

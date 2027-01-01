@@ -64,16 +64,16 @@ fn execute(
                 .remove::<(StatusSource, StatusCancelled)>();
             continue;
         };
-        let Some(store) = store.filter(|store| {
-            !cancelled && **store == source.0 && store.execution.owns_lease(&lease._lease)
-        }) else {
+        let Some(store) = store
+            .filter(|store| !cancelled && **store == source.0 && store.execution == lease._lease)
+        else {
             commands
                 .entity(entity)
                 .insert(CliOutcome(Err("tool status source changed".into())))
                 .remove::<(StoreLease, StatusSource, StatusCancelled)>();
             continue;
         };
-        println!("{}", store.paths.root().display());
+        println!("{}", store.paths.config_dir.join("tools").display());
         for (provider, packages) in &manifest.packages {
             println!("{provider} ({})", packages.len());
             for package in packages {
@@ -81,7 +81,7 @@ fn execute(
             }
         }
         if let Ok(mcp) = crate::ConfigFile::try_from(&crate::mcp_config::McpConfigStore::from(
-            store.paths.config_dir(),
+            store.paths.config_dir.as_path(),
         )) && !mcp.servers.is_empty()
         {
             println!("mcp ({})", mcp.servers.len());

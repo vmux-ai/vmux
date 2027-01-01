@@ -54,9 +54,9 @@ fn begin(
             continue;
         }
         if let Some(wake) = &wake {
-            store.execution.bind_waker(wake.0.clone());
+            let _ = crate::BoundStoreWaker::from((&store.execution, wake.0.clone()));
         }
-        let Some(lease) = store.execution.lease() else {
+        let Ok(lease) = crate::Lease::try_from(&store.execution) else {
             continue;
         };
         commands.entity(entity).insert((
@@ -198,14 +198,18 @@ fn reconcile(
         let present = manifest
             .0
             .packages
-            .get(change.id.id())
+            .get(change.id.0.as_str())
             .is_some_and(|packages| packages.iter().any(|package| package == &change.item));
         if present == change.enabled {
             commands.entity(entity).insert(Outcome(Ok(())));
             continue;
         }
-        manifest.0 =
-            mem::take(&mut manifest.0).with_package(change.id.id(), &change.item, change.enabled);
+        manifest.0 = crate::ToolsManifest::from((
+            mem::take(&mut manifest.0),
+            change.id.0.as_str(),
+            change.item.as_str(),
+            change.enabled,
+        ));
         commands.entity(entity).insert(WriteSpec {
             manifest: manifest.0.clone(),
             retain_lease: true,

@@ -13,15 +13,6 @@ pub struct CommandBarDismiss {
     pub restore_keyboard: bool,
 }
 
-impl CommandBarDismiss {
-    pub fn new(webview: Entity, restore_keyboard: bool) -> Self {
-        Self {
-            webview,
-            restore_keyboard,
-        }
-    }
-}
-
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandBarOpenRequest {
     pub query: Option<String>,
@@ -35,31 +26,20 @@ pub struct CommandBarOpenRequest {
     pub keep_open: bool,
 }
 
-impl CommandBarOpenRequest {
-    pub fn query(query: impl Into<String>) -> Self {
+impl From<&str> for CommandBarOpenRequest {
+    fn from(query: &str) -> Self {
         Self {
-            query: Some(query.into()),
+            query: Some(query.to_string()),
             keep_open: true,
             ..Default::default()
         }
     }
+}
 
-    pub fn picker_with(
-        picker: CommandBarPicker,
-        picks: Vec<CommandBarPickRow>,
-        label: impl Into<String>,
-        placeholder: impl Into<String>,
-        typed: bool,
-        numbered: bool,
-    ) -> Self {
+impl From<String> for CommandBarOpenRequest {
+    fn from(query: String) -> Self {
         Self {
-            query: Some(String::new()),
-            picker: Some(picker),
-            picks,
-            picker_label: label.into(),
-            picker_placeholder: placeholder.into(),
-            picker_typed: typed,
-            picker_numbered: numbered,
+            query: Some(query),
             keep_open: true,
             ..Default::default()
         }

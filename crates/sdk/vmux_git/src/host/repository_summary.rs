@@ -148,9 +148,9 @@ fn start(
             }
         }
         let summary_root = SummaryRoot(root.0.clone());
-        if let Ok(task) = runtime.background.try_spawn(wake.clone(), move || {
+        if let Ok(task) = GitTask::try_from((&runtime.background, wake.clone(), move || {
             RepositorySummary::try_from(summary_root)
-        }) {
+        })) {
             commands
                 .entity(entity)
                 .remove::<Deadline<SummaryRefreshDeadline>>()
@@ -175,9 +175,9 @@ fn start(
             SummaryRoot(root),
             state,
         ));
-        if let Ok(task) = runtime.background.try_spawn(wake.clone(), move || {
+        if let Ok(task) = GitTask::try_from((&runtime.background, wake.clone(), move || {
             RepositorySummary::try_from(summary_root)
-        }) {
+        })) {
             entity.insert(SummaryTask(task));
         }
     }
@@ -192,7 +192,7 @@ fn finish(
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
     for (entity, mut state, mut task) in &mut entries {
-        let Some(result) = task.0.poll() else {
+        let Some(result) = task.0.next() else {
             continue;
         };
         let mut target = commands.entity(entity);

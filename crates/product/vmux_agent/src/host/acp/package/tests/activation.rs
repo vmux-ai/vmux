@@ -244,22 +244,23 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     let previous = fixture.directory.path().join("packages/agent");
     fs::create_dir_all(&previous).unwrap();
     fs::write(previous.join("old"), b"previous package").unwrap();
-    fixture.app.insert_resource(vmux_job::WorkerRuntime::new(
-        WorkerPool::new("cleanup-short", 1, 32),
-        WorkerPool::new("cleanup-long", 1, 8),
-        WorkerPool::new("cleanup-process", 2, 16),
-    ));
+    fixture.app.insert_resource(vmux_job::WorkerRuntime::from((
+        WorkerPool::from(("cleanup-short", 1, 32)),
+        WorkerPool::from(("cleanup-long", 1, 8)),
+        WorkerPool::from(("cleanup-process", 2, 16)),
+    )));
     let (entered, started) = mpsc::channel();
     let (release, wait) = mpsc::channel();
-    let blocker = fixture
-        .app
-        .world()
-        .resource::<vmux_job::WorkerRuntime>()
-        .spawn_long(None, move || {
+    let blocker = vmux_job::WorkerTask::try_from((
+        &fixture.app.world().resource::<vmux_job::WorkerRuntime>().0,
+        vmux_job::Lane::Long,
+        None,
+        move || {
             entered.send(()).unwrap();
             wait.recv_timeout(Duration::from_secs(10)).unwrap();
-        })
-        .unwrap();
+        },
+    ))
+    .unwrap();
     started.recv_timeout(Duration::from_secs(3)).unwrap();
     let operation = fixture.operation;
     Driver(&mut fixture.app)
@@ -309,14 +310,15 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     );
     let probe_path = fixture.directory.path().join("short-probe");
     let output = probe_path.clone();
-    let probe = fixture
-        .app
-        .world()
-        .resource::<vmux_job::WorkerRuntime>()
-        .spawn(None, move || fs::write(output, b"available").unwrap())
-        .unwrap();
+    let probe = vmux_job::WorkerTask::try_from((
+        &fixture.app.world().resource::<vmux_job::WorkerRuntime>().0,
+        vmux_job::Lane::Short,
+        None,
+        move || fs::write(output, b"available").unwrap(),
+    ))
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !probe.is_finished() {
+    while !bool::from(&probe) {
         assert!(Instant::now() < deadline, "cleanup blocked short IO");
         thread::yield_now();
     }
@@ -331,7 +333,7 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
             .get::<Lease>(fixture.operation)
             .is_none()
     );
-    assert!(blocker.is_finished());
+    assert!(bool::from(&blocker));
 }
 
 #[test]
@@ -349,22 +351,23 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
             .unwrap();
     });
     let mut fixture = Fixture::binary(format!("http://{address}/agent"));
-    fixture.app.insert_resource(vmux_job::WorkerRuntime::new(
-        WorkerPool::new("failure-short", 1, 32),
-        WorkerPool::new("failure-long", 1, 8),
-        WorkerPool::new("failure-process", 2, 16),
-    ));
+    fixture.app.insert_resource(vmux_job::WorkerRuntime::from((
+        WorkerPool::from(("failure-short", 1, 32)),
+        WorkerPool::from(("failure-long", 1, 8)),
+        WorkerPool::from(("failure-process", 2, 16)),
+    )));
     let (entered, started) = mpsc::channel();
     let (release, wait) = mpsc::channel();
-    let blocker = fixture
-        .app
-        .world()
-        .resource::<vmux_job::WorkerRuntime>()
-        .spawn_long(None, move || {
+    let blocker = vmux_job::WorkerTask::try_from((
+        &fixture.app.world().resource::<vmux_job::WorkerRuntime>().0,
+        vmux_job::Lane::Long,
+        None,
+        move || {
             entered.send(()).unwrap();
             wait.recv_timeout(Duration::from_secs(10)).unwrap();
-        })
-        .unwrap();
+        },
+    ))
+    .unwrap();
     started.recv_timeout(Duration::from_secs(3)).unwrap();
     let operation = fixture.operation;
     Driver(&mut fixture.app)
@@ -447,7 +450,7 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
             .is_none()
     );
     assert!(!fixture.directory.path().join("packages/agent").exists());
-    assert!(blocker.is_finished());
+    assert!(bool::from(&blocker));
 }
 
 #[test]
@@ -460,32 +463,36 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         PackageActivationPlugin,
         PackagePreparationPlugin,
     ))
-    .insert_resource(vmux_job::WorkerRuntime::new(
-        WorkerPool::new("creation-short", 1, 8),
-        WorkerPool::new("creation-long", 1, 8),
-        WorkerPool::new("creation-process", 1, 8),
-    ));
+    .insert_resource(vmux_job::WorkerRuntime::from((
+        WorkerPool::from(("creation-short", 1, 8)),
+        WorkerPool::from(("creation-long", 1, 8)),
+        WorkerPool::from(("creation-process", 1, 8)),
+    )));
     let (short_release, short_wait) = mpsc::channel();
     let (short_started, short_entered) = mpsc::channel();
-    let short = app
-        .world()
-        .resource::<vmux_job::WorkerRuntime>()
-        .spawn(None, move || {
+    let short = vmux_job::WorkerTask::try_from((
+        &app.world().resource::<vmux_job::WorkerRuntime>().0,
+        vmux_job::Lane::Short,
+        None,
+        move || {
             short_started.send(()).unwrap();
             short_wait.recv_timeout(Duration::from_secs(10)).unwrap();
-        })
-        .unwrap();
+        },
+    ))
+    .unwrap();
     short_entered.recv_timeout(Duration::from_secs(3)).unwrap();
     let (long_release, long_wait) = mpsc::channel();
     let (long_started, long_entered) = mpsc::channel();
-    let long = app
-        .world()
-        .resource::<vmux_job::WorkerRuntime>()
-        .spawn_long(None, move || {
+    let long = vmux_job::WorkerTask::try_from((
+        &app.world().resource::<vmux_job::WorkerRuntime>().0,
+        vmux_job::Lane::Long,
+        None,
+        move || {
             long_started.send(()).unwrap();
             long_wait.recv_timeout(Duration::from_secs(10)).unwrap();
-        })
-        .unwrap();
+        },
+    ))
+    .unwrap();
     long_entered.recv_timeout(Duration::from_secs(3)).unwrap();
     let operation = app
         .world_mut()
@@ -500,11 +507,13 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         .id();
     app.update();
     let (finished, finished_wait) = mpsc::channel();
-    let barrier = app
-        .world()
-        .resource::<vmux_job::WorkerRuntime>()
-        .spawn(None, move || finished.send(()).unwrap())
-        .unwrap();
+    let barrier = vmux_job::WorkerTask::try_from((
+        &app.world().resource::<vmux_job::WorkerRuntime>().0,
+        vmux_job::Lane::Short,
+        None,
+        move || finished.send(()).unwrap(),
+    ))
+    .unwrap();
     short_release.send(()).unwrap();
     finished_wait.recv_timeout(Duration::from_secs(3)).unwrap();
     let staging = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
@@ -527,5 +536,5 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         );
         thread::sleep(Duration::from_millis(1));
     }
-    assert!(short.is_finished() && long.is_finished() && barrier.is_finished());
+    assert!(bool::from(&short) && bool::from(&long) && bool::from(&barrier));
 }

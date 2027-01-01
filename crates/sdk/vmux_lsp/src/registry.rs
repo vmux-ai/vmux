@@ -12,7 +12,7 @@ use serde::Deserialize;
 #[cfg(all(test, feature = "runtime"))]
 use vmux_manifest::manifest::ManifestPlugin;
 #[cfg(feature = "runtime")]
-use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
+use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner, ParsedManifestSection};
 #[cfg(test)]
 use vmux_path::Executable;
 
@@ -48,10 +48,9 @@ fn load<F: Send + Sync + 'static>(
     mut commands: Commands,
 ) {
     for (entity, manifest) in &manifests {
-        let policies = manifest
-            .policies
-            .parse::<FeaturePolicies>()
-            .expect("feature manifest contains valid LSP policies");
+        let policies = ParsedManifestSection::<FeaturePolicies>::try_from(&manifest.policies)
+            .expect("feature manifest contains valid LSP policies")
+            .0;
         if let Some(policies) = policies {
             commands.entity(entity).insert(policies.lsp);
         }

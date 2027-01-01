@@ -7,7 +7,7 @@ use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{
     Operation, OperationBundle, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
-use vmux_app::job::worker::{WorkerPool, WorkerRuntime};
+use vmux_app::job::worker::{WorkerPool, WorkerRuntime, WorkerTask};
 use vmux_app::job::{
     WorkerTaskSpawned, CancelToken, JobWake, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning, JobSet,
     JobsPlugin, Lane,
@@ -243,21 +243,20 @@ fn a_domain_failure_does_not_become_success_when_the_worker_returns() {
 #[test]
 fn full_lanes_retry_requests_when_capacity_returns() {
     let mut consumer = Consumer::new();
-    let runtime = WorkerRuntime::new(
-        WorkerPool::new("bounded", 1, 1),
-        WorkerPool::new("long", 1, 1),
-        WorkerPool::new("process", 1, 1),
-    );
+    let runtime = WorkerRuntime::from((
+        WorkerPool::from(("bounded", 1, 1)),
+        WorkerPool::from(("long", 1, 1)),
+        WorkerPool::from(("process", 1, 1)),
+    ));
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
-    let running = runtime
-        .spawn(None, move || {
-            started_tx.send(()).unwrap();
-            release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        })
-        .unwrap();
+    let running = WorkerTask::try_from((&runtime.0, Lane::Short, None, move || {
+        started_tx.send(()).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    }))
+    .unwrap();
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-    let queued = runtime.spawn(None, || ()).unwrap();
+    let queued = WorkerTask::try_from((&runtime.0, Lane::Short, None, || ())).unwrap();
     consumer.app.insert_resource(runtime);
     let operation = consumer.submit("After backpressure");
     consumer.app.update();
@@ -328,7 +327,7 @@ impl HeldConsumer {
                         .unwrap()
                         .recv_timeout(Duration::from_secs(3))
                         .unwrap();
-                    completed.send(cancel.is_canceled()).unwrap();
+                    completed.send(bool::from(&cancel)).unwrap();
                     HeldOutcome
                 })).0);
             },
@@ -469,11 +468,11 @@ fn worker_panics_and_unavailable_lanes_publish_failures_for_domain_completion() 
     for unavailable in [false, true] {
         let mut consumer = Consumer::new();
         if unavailable {
-            consumer.app.insert_resource(WorkerRuntime::new(
-                WorkerPool::new("unavailable", 0, 1),
-                WorkerPool::new("long", 0, 1),
-                WorkerPool::new("process", 0, 1),
-            ));
+            consumer.app.insert_resource(WorkerRuntime::from((
+                WorkerPool::from(("unavailable", 0, 1)),
+                WorkerPool::from(("long", 0, 1)),
+                WorkerPool::from(("process", 0, 1)),
+            )));
         }
         let operation = consumer.submit("panic");
         consumer.result(operation);

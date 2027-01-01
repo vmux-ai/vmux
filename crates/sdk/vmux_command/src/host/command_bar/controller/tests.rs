@@ -22,10 +22,12 @@ use vmux_layout::{DismissTopOverlay, Overlay, OverlayBehavior, OverlaySize};
 use vmux_manifest::command::{
     CommandBarEmitReady, CommandBarFocusRequested, CommandBarNativeOverlay, CommandBarWindowed,
 };
+use vmux_manifest::manifest::FeatureManifest;
 
 #[test]
 fn command_bar_mcp_definitions_are_the_dispatchable_command_set() {
-    let definitions = (crate::Feature::MANIFEST.manifest())
+    let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+    let definitions = manifest
         .commands
         .iter()
         .cloned()
@@ -35,7 +37,7 @@ fn command_bar_mcp_definitions_are_the_dispatchable_command_set() {
         .iter()
         .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .filter(|tool| {
-            let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
+            let invocation = CommandInvocation::from((Entity::PLACEHOLDER, &tool.name));
             CommandBarToggleRequest::try_from(&invocation).is_ok()
                 || CommandBarEditPageRequest::try_from(&invocation).is_ok()
                 || CommandBarPathRequest::try_from(&invocation).is_ok()
@@ -55,7 +57,7 @@ fn command_bar_mcp_definitions_are_the_dispatchable_command_set() {
         ],
     );
     for tool in tools {
-        let invocation = CommandInvocation::new(Entity::PLACEHOLDER, tool.name);
+        let invocation = CommandInvocation::from((Entity::PLACEHOLDER, tool.name));
         match invocation.id.as_str() {
             "command_bar_open" => {
                 assert!(CommandBarToggleRequest::try_from(&invocation).is_ok());
@@ -120,8 +122,18 @@ fn build_payload_includes_commands_and_target() {
 
 #[test]
 fn command_names_localize_every_hierarchy_segment() {
-    let browser = CommandDefinition::new("browser_prev_page", "Back", "Browser > Navigation");
-    let pane = CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane");
+    let browser = CommandDefinition {
+        id: "browser_prev_page".into(),
+        label: "Back".into(),
+        group: "Browser > Navigation".into(),
+        ..Default::default()
+    };
+    let pane = CommandDefinition {
+        id: "close_pane".into(),
+        label: "Close Pane".into(),
+        group: "Layout > Pane".into(),
+        ..Default::default()
+    };
     assert_eq!(
         LocalizedCommandName::from((&browser, "ja")).0,
         "ブラウザ > ナビゲーション > 戻る"
@@ -626,7 +638,7 @@ impl EmittedToPage {
             }
             _ => {
                 app.world_mut()
-                    .write_message(CommandInvocation::new(Entity::PLACEHOLDER, id));
+                    .write_message(CommandInvocation::from((Entity::PLACEHOLDER, id)));
             }
         }
         app.update();
@@ -672,7 +684,7 @@ fn dismissing_top_overlay_closes_command_bar_panel_and_restores_focus() {
     app.update();
 
     app.world_mut()
-        .write_message(CommandBarOpenRequest::query("hello"));
+        .write_message(CommandBarOpenRequest::from("hello"));
     app.update();
     let bar = app
         .world_mut()
@@ -750,7 +762,7 @@ fn opening_with_a_query_keeps_an_open_command_bar_open_and_updates_query() {
         .id();
 
     app.world_mut()
-        .write_message(CommandBarOpenRequest::query("Compare laptops"));
+        .write_message(CommandBarOpenRequest::from("Compare laptops"));
     app.update();
 
     assert_eq!(EmittedToPage::targets(&app), vec![layout]);

@@ -9,7 +9,8 @@ use vmux_job::WorkerTaskFailed;
 
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
-    Accepted, Diagnostics, Finished, Id, Managed, Observation, ObserveProviderRequest, ObservedTool,
+    Accepted, Detail, Diagnostics, Finished, Icon, Id, Item, Managed, Observation,
+    ObserveProviderRequest, ObservedTool, Operations, Status as ObservedStatus, Version,
 };
 use vmux_tool::state::{OperationKind, Status};
 use vmux_tool::tool_inventory::{Manifest, Scan};
@@ -60,7 +61,7 @@ fn observe(
     let request = trigger.event();
     if !providers
         .get(request.entity)
-        .is_ok_and(|provider| provider.0.id() == "mcp")
+        .is_ok_and(|provider| provider.0.0 == "mcp")
     {
         return;
     }
@@ -76,7 +77,7 @@ fn observe(
     commands
         .entity(request.observation)
         .insert((Accepted, Observing, Diagnostics::default()));
-    let global_path = store.paths.config_dir().join("mcp.ron");
+    let global_path = store.paths.config_dir.join("mcp.ron");
     commands.spawn((
         Name::new("Vmux MCP configuration"),
         OperationBundle::named("tool.mcp.observe").running(),
@@ -98,7 +99,7 @@ fn observe(
         ".gemini/settings.json",
         ".mcp.json",
     ] {
-        let path = store.paths.home().join(path);
+        let path = store.paths.home.join(path);
         commands.spawn((
             Name::new("MCP configuration source"),
             OperationBundle::named("tool.mcp.observe").running(),
@@ -296,16 +297,17 @@ fn publish(
             global: global.map(|c| c.0.clone()).unwrap_or_default(),
             ..Default::default()
         };
-        let mut managed_servers = BTreeMap::new();
-        for server in Vec::<ResolvedServer>::from(&layer) {
-            managed_servers.insert(server.id.clone(), server);
-        }
+        let managed_servers: BTreeMap<_, _> = Vec::<ResolvedServer>::from(&layer)
+            .into_iter()
+            .map(|server| (server.id.clone(), server))
+            .collect();
         let mut names: BTreeSet<String> = managed_servers.keys().cloned().collect();
-        for (id, _, _, owner) in &definitions {
-            if owner.parent() == entity {
-                names.insert(id.0.clone());
-            }
-        }
+        names.extend(
+            definitions
+                .iter()
+                .filter(|(_, _, _, owner)| owner.parent() == entity)
+                .map(|(id, _, _, _)| id.0.clone()),
+        );
         for name in names {
             let (mut external, mut paths, mut conflict) = (None, Vec::new(), false);
             for (id, definition, source, owner) in &definitions {
@@ -318,57 +320,55 @@ fn publish(
             let sources_text = paths.join(", ");
             let (subtitle, detail, status, ops, managed) =
                 if let Some(s) = managed_servers.get(&name) {
-                    let status = if conflict {
-                        Status::Conflict
-                    } else if s.enabled {
-                        Status::Installed
-                    } else {
-                        Status::Available
+                    let status = match (conflict, s.enabled) {
+                        (true, _) => Status::Conflict,
+                        (_, true) => Status::Installed,
+                        _ => Status::Available,
                     };
-                    let mut detail = format!(
-                        "{} · {}",
-                        <&'static str>::from(&s.spec),
-                        <&'static str>::from(s.source)
-                    );
+                    let (kind, src) = (<&str>::from(&s.spec), <&str>::from(s.source));
                     let target = String::from(&s.spec);
+                    let mut detail = format!("{kind} · {src}");
                     if !target.is_empty() {
                         detail.push_str(&format!(" · {target}"));
                     }
-                    if !s.trusted {
-                        detail.push_str(" · untrusted");
-                    } else if !s.enabled {
-                        detail.push_str(" · disabled");
-                    }
+                    detail.push_str(match (s.trusted, s.enabled) {
+                        (false, _) => " · untrusted",
+                        (true, false) => " · disabled",
+                        (true, true) => "",
+                    });
                     if conflict {
                         detail.push_str(&format!(" · conflicts in {sources_text}"));
                     } else if !sources_text.is_empty() {
                         detail.push_str(&format!(" · also in {sources_text}"));
                     }
-                    (
-                        Some(String::from(s)),
-                        detail,
-                        status,
-                        vec![OperationKind::Forget],
-                        true,
-                    )
+                    let ops = vec![OperationKind::Forget];
+                    (Some(String::from(s)), detail, status, ops, true)
                 } else if let Some(definition) = external {
                     let transport = format!("{:?}", definition.transport).to_ascii_lowercase();
-                    let (detail, status) = if conflict {
-                        (
-                            format!("Conflicting definitions in {sources_text}"),
-                            Status::Conflict,
-                        )
+                    let detail = if conflict {
+                        format!("Conflicting definitions in {sources_text}")
                     } else {
-                        (
-                            format!("{transport} · configured in {sources_text}"),
-                            Status::Installed,
-                        )
+                        format!("{transport} · configured in {sources_text}")
+                    };
+                    let status = if conflict {
+                        Status::Conflict
+                    } else {
+                        Status::Installed
                     };
                     (None, detail, status, Vec::new(), false)
                 } else {
                     continue;
                 };
-            let tool = ObservedTool::new(name.clone(), name, subtitle, None, detail, status, ops);
+            let tool = ObservedTool {
+                id: Id(name.clone()),
+                name: Name::new(name),
+                version: Version(subtitle),
+                icon: Icon(None),
+                detail: Detail(detail),
+                status: ObservedStatus(status),
+                operations: Operations(ops),
+                item: Item,
+            };
             let mut item = commands.spawn((tool, ChildOf(entity)));
             if managed {
                 item.insert(Managed);
@@ -414,10 +414,10 @@ mod tests {
             r#"{"mcpServers":{"a-partial":{"command":"server"},"z-invalid":{"type":"http"}}}"#,
         )
         .unwrap();
-        let store = Store::new(directory.path().join("config"), home);
-        fs::create_dir_all(store.paths.root()).unwrap();
+        let store = Store::from((directory.path().join("config"), home));
+        fs::create_dir_all(store.paths.config_dir.join("tools")).unwrap();
         let original = "(\n  version: 1,\n  servers: {\n    \"managed\": Define(Http(\n      url: \"https://example.com/managed\",\n    )),\n  },\n)\n";
-        fs::write(store.paths.config_dir().join("mcp.ron"), original).unwrap();
+        fs::write(store.paths.config_dir.join("mcp.ron"), original).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -488,9 +488,9 @@ mod tests {
         assert_eq!(snapshot.conflicts, 1);
         assert!(snapshot.error.contains(".mcp.json"));
         assert_eq!(
-            fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
+            fs::read_to_string(store.paths.config_dir.join("mcp.ron")).unwrap(),
             original
         );
-        assert!(store.execution.lease().is_some());
+        assert!(vmux_tool::Lease::try_from(&store.execution).is_ok());
     }
 }

@@ -25,7 +25,7 @@ impl From<Command> for Execution {
     fn from(command: Command) -> Self {
         Self {
             command,
-            cancel: vmux_job::CancelToken::none(),
+            cancel: vmux_job::CancelToken::default(),
             input: None,
             check_status: true,
         }
@@ -47,7 +47,7 @@ impl From<(Command, bool)> for Execution {
     fn from((command, check_status): (Command, bool)) -> Self {
         Self {
             command,
-            cancel: vmux_job::CancelToken::none(),
+            cancel: vmux_job::CancelToken::default(),
             input: None,
             check_status,
         }
@@ -58,7 +58,7 @@ impl From<(Command, &[u8])> for Execution {
     fn from((command, input): (Command, &[u8])) -> Self {
         Self {
             command,
-            cancel: vmux_job::CancelToken::none(),
+            cancel: vmux_job::CancelToken::default(),
             input: Some(input.to_vec()),
             check_status: true,
         }

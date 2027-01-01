@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::git::Repository;
-use vmux_app::git::worktree::{CheckoutInfo, RepoInfo};
+use vmux_app::git::worktree::{CheckoutInfo, InitCheckout, InitialSnapshot, RepoInfo};
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
@@ -11,9 +11,9 @@ fn main() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("demo-git");
     std::fs::create_dir_all(&root).unwrap();
-    let checkout = CheckoutInfo::initialize(&root).unwrap();
+    let checkout = CheckoutInfo::try_from(InitCheckout(&root)).unwrap();
     std::fs::write(root.join("README.md"), "# Demo Git Repo\n").unwrap();
-    checkout.ensure_initial_snapshot("Initial commit").unwrap();
+    <()>::try_from(InitialSnapshot(&checkout, "Initial commit")).unwrap();
     std::fs::write(root.join("notes.txt"), "untracked change\n").unwrap();
 
     let mut config = DesktopConfig::new("Vmux Git Inspector")
@@ -226,7 +226,7 @@ fn inspect_git(root: PathBuf, sequence: u64) -> InspectGitOutcome {
             .map_err(|error| format!("Not a git repository: {}", error.0))?;
         let repo = Repository::at(root.clone());
         let repo_name = RepoInfo::name_at(&root);
-        let head_ref = checkout.head_ref().map_err(|error| error.0)?;
+        let head_ref = String::try_from(&checkout).map_err(|error| error.0)?;
         let mut branches = Vec::<String>::try_from(&checkout).map_err(|error| error.0)?;
         branches.sort();
         let mut dirty_paths: Vec<String> = repo
@@ -235,8 +235,7 @@ fn inspect_git(root: PathBuf, sequence: u64) -> InspectGitOutcome {
             .into_iter()
             .collect();
         dirty_paths.sort();
-        let worktrees: Vec<String> = checkout
-            .worktrees()
+        let worktrees: Vec<String> = Vec::<PathBuf>::try_from(&checkout)
             .map_err(|error| error.0)?
             .into_iter()
             .map(|path| path.display().to_string())

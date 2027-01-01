@@ -132,7 +132,7 @@ fn spawn_registry(registry: Query<Entity, With<Registry>>, mut commands: Command
         Name::new("Tool registry"),
         Registry::default(),
         Catalog::default(),
-        Store::current(),
+        Store::default(),
         ToolsManifest::default(),
         Sequence::default(),
     ));
@@ -231,19 +231,19 @@ impl From<(&Manifest, &Provider)> for ImportOutcome {
         let desired_count = manifest
             .desired
             .packages
-            .get(provider.id())
+            .get(provider.0.as_str())
             .into_iter()
             .flatten()
             .collect::<BTreeSet<_>>()
             .len();
         let original_count = original
             .packages
-            .get(provider.id())
+            .get(provider.0.as_str())
             .into_iter()
             .flatten()
             .collect::<BTreeSet<_>>()
             .len();
         let imported = desired_count.saturating_sub(original_count);
-        Self(Ok(format!("imported {imported} {} item(s)", provider.id())))
+        Self(Ok(format!("imported {imported} {} item(s)", provider.0)))
     }
 }

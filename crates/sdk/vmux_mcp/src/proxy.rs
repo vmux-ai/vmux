@@ -13,7 +13,7 @@ use url::Url;
 use vmux_http::client::{AsyncHttpClient, AsyncHttpGet, AsyncHttpResponse};
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 use vmux_path::BoundedFile;
-use vmux_tool::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES};
+use vmux_tool::storage::{LegacyToolsMigration, MAX_CONFIG_READ_BYTES, Migrated};
 
 use crate::mcp_config::{ResolvedServer, ResolvedWorkspaceRoot};
 
@@ -407,8 +407,7 @@ impl TryFrom<&McpConfigLoader> for ResolvedConfigServers {
     type Error = String;
 
     fn try_from(loader: &McpConfigLoader) -> Result<Self, Self::Error> {
-        LegacyToolsMigration(&loader.config_dir)
-            .migrate()
+        Migrated::try_from(&LegacyToolsMigration(&loader.config_dir))
             .map_err(|error| error.to_string())?;
         let workspace = loader
             .cwd

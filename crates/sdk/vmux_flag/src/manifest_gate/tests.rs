@@ -80,7 +80,7 @@ impl GatedFeature {
 
 #[test]
 fn manifest_parser_validates_flag_fields_description_and_requires() {
-    let parsed = FeatureManifest::try_parse(GatedFeature::SOURCE).unwrap();
+    let parsed = FeatureManifest::try_from(GatedFeature::SOURCE).unwrap();
     assert_eq!(parsed.flag.as_deref(), Some("demo.root"));
     assert_eq!(parsed.flags[0].description, "Master gate for gated_demo");
     assert_eq!(parsed.flags[1].requires, vec!["demo.root"]);
@@ -102,7 +102,7 @@ fn manifest_parser_validates_flag_fields_description_and_requires() {
         ])"#,
     ] {
         assert!(
-            FeatureManifest::try_parse(invalid).is_err(),
+            FeatureManifest::try_from(invalid).is_err(),
             "expected error for: {invalid}"
         );
     }
@@ -277,7 +277,7 @@ impl ConciseManifestFeature {
 
 #[test]
 fn manifest_only_flag_registers_and_gates_surfaces() {
-    let parsed = FeatureManifest::try_parse(ConciseManifestFeature::SOURCE)
+    let parsed = FeatureManifest::try_from(ConciseManifestFeature::SOURCE)
         .expect("parse concise untagged manifest");
     assert_eq!(parsed.flags.len(), 3);
 
@@ -305,7 +305,7 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
         r#"(flags: [(key: "bad.owner", default: false, expiry: "2027-06-01T00:00:00Z")])"#,
     ] {
         assert!(
-            FeatureManifest::try_parse(invalid).is_err(),
+            FeatureManifest::try_from(invalid).is_err(),
             "expected validation error for: {invalid}"
         );
     }
@@ -415,7 +415,7 @@ fn untagged_flag_value_roundtrips_cleanly_in_ron_and_json() {
     }
 
     let manifest =
-        FeatureManifest::try_parse(ConciseManifestFeature::SOURCE).expect("parse concise manifest");
+        FeatureManifest::try_from(ConciseManifestFeature::SOURCE).expect("parse concise manifest");
     let json_catalog =
         serde_json::to_string(&manifest.flags).expect("serialize Declaration catalog to JSON");
     let roundtrip_json: Vec<Declaration> =

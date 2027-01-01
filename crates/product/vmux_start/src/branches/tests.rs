@@ -93,14 +93,12 @@ impl BlockedWorkers {
         for _ in 0..2 {
             let (release, resume) = mpsc::channel();
             let (started, ready) = mpsc::channel();
-            let task = runtime
-                .background
-                .try_spawn(None, move || {
-                    started.send(()).unwrap();
-                    resume.recv_timeout(Duration::from_secs(10)).unwrap();
-                })
-                .ok()
-                .unwrap();
+            let task = GitTask::try_from((&runtime.background, None, move || {
+                started.send(()).unwrap();
+                resume.recv_timeout(Duration::from_secs(10)).unwrap();
+            }))
+            .ok()
+            .unwrap();
             ready.recv_timeout(Duration::from_secs(2)).unwrap();
             tasks.push(task);
             releases.push(release);
@@ -115,7 +113,7 @@ impl Drop for BlockedWorkers {
             let _ = release.send(());
         }
         for task in &mut self.tasks {
-            task.cancel();
+            let () = task.into();
         }
     }
 }

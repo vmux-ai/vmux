@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::core::command::CommandText;
-use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
+use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout, WorktreeInfo};
 use crate::event::{DiffKind, FileStatus, PathChange, RepositorySnapshot as SnapshotData};
 use crate::state::BranchFilesPagePatch;
 
@@ -227,10 +227,8 @@ fn repository_snapshot_names_the_project_and_reports_worktree_changes() {
         &["remote", "add", "origin", origin.path().to_str().unwrap()],
     );
     let worktree = repo.path().join(".worktrees/feature");
-    CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .add_worktree(&worktree, "feature", "main")
-        .unwrap();
+    let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
+    WorktreeInfo::try_from((&checkout, worktree.as_path(), "feature", "main")).unwrap();
     test_repo::write(&worktree, "tracked.txt", "one\ntwo\n");
 
     let repository = SnapshotData::try_from(RepositorySnapshot(&worktree)).unwrap();
@@ -572,10 +570,8 @@ fn uninitialized_submodules_do_not_recurse_into_the_parent_branch() {
     test_repo::run(parent.path(), &["commit", "-qam", "submodule"]);
     let linked = tempfile::tempdir().unwrap();
     let checkout = linked.path().join("feature");
-    CheckoutInfo::try_from(parent.path())
-        .unwrap()
-        .add_worktree(&checkout, "feature", "main")
-        .unwrap();
+    let parent_checkout = CheckoutInfo::try_from(parent.path()).unwrap();
+    WorktreeInfo::try_from((&parent_checkout, checkout.as_path(), "feature", "main")).unwrap();
     assert!(checkout.join("client").is_dir());
     assert!(SubmoduleCheckout::list(&checkout).is_empty());
     test_repo::write(&checkout, "root.txt", "working change\n");

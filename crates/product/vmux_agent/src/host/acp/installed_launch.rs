@@ -108,7 +108,7 @@ fn submit_environment(
             entity,
             Lane::Process,
             move |cancel: CancelToken| {
-                let outcome = if cancel.is_canceled() {
+                let outcome = if bool::from(&cancel) {
                     Err("ACP catalog environment canceled".into())
                 } else {
                     Ok(LoginShellEnvironment::from((shell.as_str(), &cancel))

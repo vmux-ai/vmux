@@ -18,18 +18,26 @@ use crate::{ProbePress, ProbeStatus, Stroke};
 struct CatalogFixture;
 
 impl CatalogFixture {
+    fn def(id: &str, label: &str, group: &str) -> CommandDefinition {
+        CommandDefinition {
+            id: id.into(),
+            label: label.into(),
+            group: group.into(),
+            ..Default::default()
+        }
+    }
+
     fn definitions(panes: bool, tabs: bool) -> Vec<CommandDefinition> {
         let mut defs = Vec::new();
         if panes {
-            let mut close = CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane");
+            let mut close = Self::def("close_pane", "Close Pane", "Layout > Pane");
             close.shortcuts.push(CommandShortcut {
                 chord: true,
                 key: "Ctrl+b, x".to_string(),
                 when: None,
                 repeatable: false,
             });
-            let mut rotate =
-                CommandDefinition::new("rotate_forward", "Rotate Panes Forward", "Layout > Pane");
+            let mut rotate = Self::def("rotate_forward", "Rotate Panes Forward", "Layout > Pane");
             rotate.hidden = true;
             rotate.shortcuts.push(CommandShortcut {
                 chord: true,
@@ -41,10 +49,14 @@ impl CatalogFixture {
             defs.push(rotate);
         }
         if tabs {
-            defs.push(
-                CommandDefinition::new("open_in_new_tab", "Open in New Tab", "Layout > Tab")
-                    .direct("Super+t"),
-            );
+            let mut open = Self::def("open_in_new_tab", "Open in New Tab", "Layout > Tab");
+            open.shortcuts.push(CommandShortcut {
+                chord: false,
+                key: "Super+t".to_string(),
+                when: None,
+                repeatable: false,
+            });
+            defs.push(open);
         }
         defs
     }
@@ -84,7 +96,7 @@ impl CatalogFixture {
 
     fn chord_app() -> (App, Entity) {
         let mut keymap = Keymap::default();
-        keymap.register(["stack_close"]);
+        keymap.registered.insert("stack_close".into());
         keymap.chord_timeout_ms = 1_000;
         let prefix = KeyCombo {
             key: KeyCode::KeyG,
@@ -97,20 +109,16 @@ impl CatalogFixture {
             key: KeyCode::KeyX,
             modifiers: Modifiers::default(),
         };
-        keymap.extend(
+        keymap.extend([(
             Source::Settings,
-            [Binding {
+            Binding {
                 shortcut: Shortcut::Chord(prefix, second),
                 command: "stack_close".into(),
                 when: None,
                 repeatable: false,
-            }],
-        );
-        let definitions = vec![CommandDefinition::new(
-            "stack_close",
-            "Close Stack",
-            "Stack",
-        )];
+            },
+        )]);
+        let definitions = vec![Self::def("stack_close", "Close Stack", "Stack")];
         Self::probe_app(keymap, definitions)
     }
 
@@ -169,11 +177,13 @@ fn probe_waits_for_and_resolves_a_chord() {
 #[test]
 fn probe_restarts_from_a_failed_chord_second_key() {
     let mut keymap = Keymap::default();
-    keymap.register(["stack_close", "new"]);
+    keymap
+        .registered
+        .extend(["stack_close".to_string(), "new".to_string()]);
     keymap.chord_timeout_ms = 1_000;
-    keymap.extend(
-        Source::Settings,
-        [
+    keymap.extend([
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Chord(
                     KeyCombo {
@@ -192,6 +202,9 @@ fn probe_restarts_from_a_failed_chord_second_key() {
                 when: None,
                 repeatable: false,
             },
+        ),
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Direct(KeyCombo {
                     key: KeyCode::KeyN,
@@ -201,11 +214,11 @@ fn probe_restarts_from_a_failed_chord_second_key() {
                 when: None,
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
     let definitions = vec![
-        CommandDefinition::new("stack_close", "Close Stack", "Stack"),
-        CommandDefinition::new("new", "New", "Stack"),
+        CatalogFixture::def("stack_close", "Close Stack", "Stack"),
+        CatalogFixture::def("new", "New", "Stack"),
     ];
     let (mut app, view) = CatalogFixture::probe_app(keymap, definitions);
     let now = UnixMillis::now().0;
@@ -239,7 +252,9 @@ fn probe_restarts_from_a_failed_chord_second_key() {
 #[test]
 fn chord_prefix_wins_over_a_direct_binding() {
     let mut keymap = Keymap::default();
-    keymap.register(["stack_close", "leader"]);
+    keymap
+        .registered
+        .extend(["stack_close".to_string(), "leader".to_string()]);
     keymap.chord_timeout_ms = 1_000;
     let ctrl_b = KeyCombo {
         key: KeyCode::KeyB,
@@ -248,9 +263,9 @@ fn chord_prefix_wins_over_a_direct_binding() {
             ..Modifiers::default()
         },
     };
-    keymap.extend(
-        Source::Settings,
-        [
+    keymap.extend([
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Chord(
                     ctrl_b,
@@ -263,17 +278,20 @@ fn chord_prefix_wins_over_a_direct_binding() {
                 when: None,
                 repeatable: false,
             },
+        ),
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Direct(ctrl_b),
                 command: "leader".into(),
                 when: None,
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
     let definitions = vec![
-        CommandDefinition::new("stack_close", "Close Stack", "Stack"),
-        CommandDefinition::new("leader", "Leader", "Stack"),
+        CatalogFixture::def("stack_close", "Close Stack", "Stack"),
+        CatalogFixture::def("leader", "Leader", "Stack"),
     ];
     let (mut app, view) = CatalogFixture::probe_app(keymap, definitions);
     let now = UnixMillis::now().0;
@@ -381,7 +399,7 @@ fn projected_groups_include_only_matching_shortcuts() {
 #[test]
 fn canonical_keymap_updates_reproject_without_retained_catalog() {
     let definitions = CatalogFixture::definitions(true, false);
-    let keymap = Keymap::defaults_with(&definitions);
+    let keymap = Keymap::from(&definitions);
     let (mut app, view) = CatalogFixture::probe_app(keymap, definitions);
     let initial_count = CatalogFixture::snapshot(&app, view).shortcut_count;
 
@@ -404,7 +422,7 @@ fn canonical_keymap_updates_reproject_without_retained_catalog() {
 #[test]
 fn projection_lists_hidden_and_visible_shortcuts_and_chords() {
     let definitions = CatalogFixture::definitions(true, true);
-    let keymap = Keymap::defaults_with(&definitions);
+    let keymap = Keymap::from(&definitions);
     let (app, view) = CatalogFixture::probe_app(keymap, definitions);
     let state = CatalogFixture::snapshot(&app, view);
     let names = state
@@ -444,28 +462,33 @@ fn projection_marks_the_binding_selected_by_runtime_context() {
         key: KeyCode::Escape,
         modifiers: Modifiers::default(),
     };
-    keymap.extend(
-        Source::Settings,
-        [
+    keymap.extend([
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Direct(combo),
                 command: "close_pane".into(),
-                when: When::parse("!chat.selector"),
+                when: When::try_from("!chat.selector").ok(),
                 repeatable: false,
             },
+        ),
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Direct(combo),
                 command: "stack_close".into(),
                 when: None,
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
     let definitions = vec![
-        CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane"),
-        CommandDefinition::new("stack_close", "Close Stack", "Layout > Stack"),
+        CatalogFixture::def("close_pane", "Close Pane", "Layout > Pane"),
+        CatalogFixture::def("stack_close", "Close Stack", "Layout > Stack"),
     ];
-    keymap.register(definitions.iter().map(|definition| definition.id.as_str()));
+    keymap
+        .registered
+        .extend(definitions.iter().map(|definition| definition.id.clone()));
 
     let (app, view) = CatalogFixture::probe_app(keymap, definitions);
     let state = CatalogFixture::snapshot(&app, view);

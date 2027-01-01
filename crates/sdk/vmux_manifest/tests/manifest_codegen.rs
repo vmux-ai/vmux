@@ -8,7 +8,7 @@ use bevy_ecs::prelude::Component;
 use vmux_ecs::cli::CliInvocation;
 use vmux_manifest::CliCommandPlugin;
 use vmux_manifest::cli::RegisteredCliCommand;
-use vmux_manifest::manifest::ManifestPlugin;
+use vmux_manifest::manifest::{FeatureManifest, ManifestPlugin};
 
 #[vmux_manifest::manifest("fixtures/codegen.ron")]
 struct CodegenFeature;
@@ -35,7 +35,7 @@ fn invocation(command: &str, pairs: &[(&str, &[&str])]) -> CliInvocation {
 
 #[test]
 fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
-    let manifest = CodegenFeature::MANIFEST.manifest();
+    let manifest = <&FeatureManifest>::from(CodegenFeature::MANIFEST);
     assert!(manifest.cli.is_some());
     assert_eq!(
         cli_commands::SampleBookmarkList::COMMAND,

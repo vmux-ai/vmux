@@ -126,7 +126,7 @@ fn oversized_pty_output_is_refused_and_the_owned_child_is_reaped() {
     assert!(
         LoginShellEnvironment::capture_via_pty(
             fixture.paths().shell.to_str().unwrap(),
-            &CancelToken::none()
+            &CancelToken::default()
         )
         .is_none()
     );
@@ -144,13 +144,16 @@ fn configuration_probe_cancellation_drains_and_reaps_before_capture() {
     let mut fixture = CaptureFixture::new("nu", "exec sleep 600");
     let runtime = vmux_job::WorkerRuntime::default();
     let shell = fixture.paths().shell.to_string_lossy().into_owned();
-    let mut task = runtime
-        .try_spawn_with_cancel(Lane::Process, None, move |cancel| {
-            LoginShellEnvironment::capture_via_pty(&shell, &cancel)
-        })
-        .unwrap();
+    let mut task = vmux_job::WorkerTask::try_from((
+        &runtime.0,
+        Lane::Process,
+        None,
+        move |cancel| LoginShellEnvironment::capture_via_pty(&shell, &cancel),
+        true,
+    ))
+    .unwrap();
     let pid = fixture.process();
-    task.cancel();
+    let () = (&mut task).into();
     let deadline = Instant::now() + Duration::from_secs(3);
     while !bool::from(&task) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(1));
@@ -197,15 +200,20 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
     }));
     let shell = blocked.paths().shell.to_string_lossy().into_owned();
     let runtime = vmux_job::WorkerRuntime::default();
-    let mut task = runtime
-        .try_spawn_with_cancel(Lane::Process, None, move |cancel| {
+    let mut task = vmux_job::WorkerTask::try_from((
+        &runtime.0,
+        Lane::Process,
+        None,
+        move |cancel| {
             LoginShellEnvironment::from((cache, shell.as_str(), &cancel))
                 .entries
                 .to_vec()
-        })
-        .unwrap();
+        },
+        true,
+    ))
+    .unwrap();
     let pid = blocked.process();
-    task.cancel();
+    let () = (&mut task).into();
     let deadline = Instant::now() + Duration::from_secs(3);
     while !bool::from(&task) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(1));
@@ -235,7 +243,7 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
         LoginShellEnvironment::from((
             cache,
             successful.paths().shell.to_str().unwrap(),
-            &CancelToken::none(),
+            &CancelToken::default(),
         ))
         .entries,
         expected
@@ -244,7 +252,7 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
         LoginShellEnvironment::from((
             cache,
             blocked.paths().shell.to_str().unwrap(),
-            &CancelToken::none(),
+            &CancelToken::default(),
         ))
         .entries,
         expected,
@@ -277,7 +285,7 @@ fn pty_capture_retains_sparse_environment_output_until_stream_completion() {
     assert_eq!(
         LoginShellEnvironment::capture_via_pty(
             fixture.paths().shell.to_str().unwrap(),
-            &CancelToken::none(),
+            &CancelToken::default(),
         ),
         Some(vec![("VMUX_CAPTURE_FIXTURE".into(), "delayed".into())])
     );
@@ -362,7 +370,7 @@ fn pty_capture_reads_env_from_login_shell() {
         capture: Mutex::new(()),
         allow_isolation: true,
     }));
-    let env = LoginShellEnvironment::from((cache, shell, &CancelToken::none())).entries;
+    let env = LoginShellEnvironment::from((cache, shell, &CancelToken::default())).entries;
     assert!(
         env.iter().any(|(key, _)| key == "PATH"),
         "expected PATH in env captured from {shell}, got {} vars",

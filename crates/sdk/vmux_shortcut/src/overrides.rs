@@ -208,7 +208,7 @@ fn apply_rebind(
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .and_then(When::parse)
+            .and_then(|s| When::try_from(s).ok())
             .map(|when| NormalizedWhen::from(&when).0);
         let next = OverrideRecord {
             command_id: command_id.to_string(),
@@ -242,7 +242,7 @@ fn apply_clear(
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .and_then(When::parse)
+            .and_then(|s| When::try_from(s).ok())
             .map(|when| NormalizedWhen::from(&when).0);
         let next = OverrideRecord {
             command_id: command_id.to_string(),
@@ -276,7 +276,7 @@ fn apply_reset(
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .and_then(When::parse)
+            .and_then(|s| When::try_from(s).ok())
             .map(|when| NormalizedWhen::from(&when).0);
         let before = doc.overrides.len();
         doc.overrides.retain(|record| {

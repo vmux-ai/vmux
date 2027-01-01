@@ -119,5 +119,8 @@ fn switch_tab(
             });
         }
     }
-    commands.trigger(CommandBarDismiss::new(webview, true));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: true,
+    });
 }

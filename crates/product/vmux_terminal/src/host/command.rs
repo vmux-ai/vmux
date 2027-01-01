@@ -38,10 +38,12 @@ mod tests {
     use bevy_ecs::prelude::Entity;
     use vmux_api::protocol::AgentCommandTool;
     use vmux_manifest::command::{CommandDefinition, CommandInvocation};
+    use vmux_manifest::manifest::FeatureManifest;
 
     #[test]
     fn terminal_mcp_definitions_are_the_dispatchable_command_set() {
-        let definitions = (crate::Feature::MANIFEST.manifest())
+        let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+        let definitions = manifest
             .commands
             .iter()
             .cloned()
@@ -51,7 +53,7 @@ mod tests {
             .iter()
             .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
             .filter(|tool| {
-                let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
+                let invocation = CommandInvocation::from((Entity::PLACEHOLDER, &tool.name));
                 TerminalCloseRequest::try_from(&invocation).is_ok()
                     || TerminalNextRequest::try_from(&invocation).is_ok()
                     || TerminalPrevRequest::try_from(&invocation).is_ok()
@@ -76,7 +78,7 @@ mod tests {
             ],
         );
         for tool in tools {
-            let invocation = CommandInvocation::new(Entity::PLACEHOLDER, tool.name);
+            let invocation = CommandInvocation::from((Entity::PLACEHOLDER, tool.name));
             let dispatches = TerminalCloseRequest::try_from(&invocation).is_ok()
                 || TerminalNextRequest::try_from(&invocation).is_ok()
                 || TerminalPrevRequest::try_from(&invocation).is_ok()

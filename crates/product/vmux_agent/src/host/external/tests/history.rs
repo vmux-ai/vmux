@@ -409,15 +409,16 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);
         blockers.push(
-            fixture
-                .app
-                .world()
-                .resource::<WorkerRuntime>()
-                .spawn_long(None, move || {
+            WorkerTask::try_from((
+                &fixture.app.world().resource::<WorkerRuntime>().0,
+                vmux_job::Lane::Long,
+                None,
+                move || {
                     started_tx.send(()).unwrap();
                     let _ = release_rx.recv_timeout(Duration::from_secs(5));
-                })
-                .unwrap(),
+                },
+            ))
+            .unwrap(),
         );
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         releases.push(release_tx);
@@ -497,12 +498,11 @@ impl FailedReadFixture {
             let (started_tx, started_rx) = mpsc::sync_channel(1);
             let (release_tx, release_rx) = mpsc::sync_channel(1);
             blockers.push(
-                workers
-                    .spawn_long(None, move || {
-                        started_tx.send(()).unwrap();
-                        let _ = release_rx.recv_timeout(Duration::from_secs(5));
-                    })
-                    .unwrap(),
+                WorkerTask::try_from((&workers.0, vmux_job::Lane::Long, None, move || {
+                    started_tx.send(()).unwrap();
+                    let _ = release_rx.recv_timeout(Duration::from_secs(5));
+                }))
+                .unwrap(),
             );
             started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
             release.push(release_tx);

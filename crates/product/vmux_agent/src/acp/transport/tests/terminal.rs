@@ -33,7 +33,8 @@ impl ProcessHarness {
             .build()
             .expect("tokio test runtime");
         let (wake, wake_rx) = mpsc::unbounded_channel();
-        let (runtime, inboxes) = Runtime::new(wake);
+        let inboxes = vmux_process::RuntimeBundle::from(wake);
+        let runtime = inboxes.handle.0.clone();
         let (stop, stop_rx) = std_mpsc::channel();
         let thread = thread::spawn(move || {
             let mut wake_rx = wake_rx;
@@ -66,7 +67,7 @@ impl ProcessHarness {
 
     fn inactive() -> Runtime {
         let (wake, _) = mpsc::unbounded_channel();
-        Runtime::new(wake).0
+        vmux_process::RuntimeBundle::from(wake).handle.0
     }
 
     fn shared_at(&self, cwd: PathBuf) -> (Arc<AcpShared>, broadcast::Receiver<ServiceMessage>) {
@@ -309,7 +310,10 @@ fn create_terminal_rejects_nonexistent_cwd() {
         harness.block_on(launcher.create(CreateTerminalRequest::new("s1", "/bin/sh").cwd(cwd)));
 
     assert!(result.is_err());
-    assert_eq!(harness.block_on(harness.runtime.count()), Ok(0));
+    assert_eq!(
+        harness.block_on(vmux_process::RuntimeCall::<u32>::from(&harness.runtime)),
+        Ok(0)
+    );
 }
 
 #[test]
@@ -322,7 +326,10 @@ fn create_terminal_rejects_relative_cwd() {
         harness.block_on(launcher.create(CreateTerminalRequest::new("s1", "/bin/sh").cwd(".")));
 
     assert!(result.is_err());
-    assert_eq!(harness.block_on(harness.runtime.count()), Ok(0));
+    assert_eq!(
+        harness.block_on(vmux_process::RuntimeCall::<u32>::from(&harness.runtime)),
+        Ok(0)
+    );
 }
 
 #[test]
@@ -337,7 +344,10 @@ fn create_terminal_rejects_cwd_outside_session() {
         .block_on(launcher.create(CreateTerminalRequest::new("s1", "/bin/sh").cwd(outside.path())));
 
     assert!(matches!(result, Err(message) if message.contains("outside session cwd")));
-    assert_eq!(harness.block_on(harness.runtime.count()), Ok(0));
+    assert_eq!(
+        harness.block_on(vmux_process::RuntimeCall::<u32>::from(&harness.runtime)),
+        Ok(0)
+    );
 }
 
 #[test]
@@ -355,7 +365,9 @@ fn removed_terminal_errors_for_wait_and_output() {
             .expect("create");
         let terminal_id = created.terminal_id.0.to_string();
         let process_id = terminal_id.parse().expect("process id");
-        runtime.remove(process_id).await.expect("remove");
+        vmux_process::RuntimeCall::<()>::from((&runtime, vmux_process::RemoveProcess(process_id)))
+            .await
+            .expect("remove");
 
         let controller = AcpTerminalController::new(Arc::clone(&shared));
         let wait = time::timeout(
@@ -407,8 +419,15 @@ fn release_terminal_removes_running_command() {
             .await
             .expect("release");
 
-        assert!(runtime.exit_code(process_id).await.is_err());
-        assert_eq!(runtime.count().await, Ok(0));
+        assert!(
+            vmux_process::RuntimeCall::<Option<i32>>::from((&runtime, process_id))
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            vmux_process::RuntimeCall::<u32>::from(&runtime).await,
+            Ok(0)
+        );
     });
 }
 
@@ -684,13 +703,19 @@ fn release_all_terminals_drains_and_removes_unreleased_processes() {
         .await
         .expect("wait timeout")
         .expect("wait");
-        assert_eq!(runtime.count().await, Ok(2));
+        assert_eq!(
+            vmux_process::RuntimeCall::<u32>::from(&runtime).await,
+            Ok(2)
+        );
 
         controller.release_all().await;
 
         assert!(!shared.terminals.contains(&running_id));
         assert!(!shared.terminals.contains(&exited_id));
-        assert_eq!(runtime.count().await, Ok(0));
+        assert_eq!(
+            vmux_process::RuntimeCall::<u32>::from(&runtime).await,
+            Ok(0)
+        );
     });
 }
 
@@ -708,20 +733,26 @@ fn terminal_cleanup_guard_removes_processes_when_dropped_on_cancel() {
             .await
             .expect("create");
         let terminal_id = created.terminal_id.0.to_string();
-        assert_eq!(runtime.count().await, Ok(1));
+        assert_eq!(
+            vmux_process::RuntimeCall::<u32>::from(&runtime).await,
+            Ok(1)
+        );
 
         let guard = TerminalCleanupGuard(Arc::clone(&shared));
         drop(guard);
 
         let deadline = time::Instant::now() + Duration::from_secs(3);
         while time::Instant::now() < deadline {
-            if runtime.count().await == Ok(0) {
+            if vmux_process::RuntimeCall::<u32>::from(&runtime).await == Ok(0) {
                 break;
             }
             time::sleep(Duration::from_millis(10)).await;
         }
         assert!(!shared.terminals.contains(&terminal_id));
-        assert_eq!(runtime.count().await, Ok(0));
+        assert_eq!(
+            vmux_process::RuntimeCall::<u32>::from(&runtime).await,
+            Ok(0)
+        );
     });
 }
 

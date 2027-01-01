@@ -1,6 +1,8 @@
+use std::any::TypeId;
 use std::fs;
 use std::thread;
 use std::time::{Duration, Instant};
+use vmux_manifest::manifest::FeatureId;
 
 use vmux_ecs::PageOpenRequest;
 use vmux_ecs::time::TimePlugin;
@@ -43,14 +45,15 @@ pub(crate) struct Fixture {
 impl Fixture {
     pub(crate) fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::new(
+        let store = Store::from((
             directory.path().join("config"),
             directory.path().join("home"),
-        );
-        store
-            .paths
-            .write_manifest(&ToolsManifest::default())
-            .unwrap();
+        ));
+        <()>::try_from(vmux_tool::ManifestWrite(
+            &store.paths,
+            &ToolsManifest::default(),
+        ))
+        .unwrap();
         let mut app = App::new();
         app.world_mut()
             .spawn(vmux_tool::ProviderId(Provider::new("npm")));
@@ -77,7 +80,10 @@ impl Fixture {
         app.world_mut().spawn((
             vmux_tool::NpmProvider,
             vmux_tool::ProviderId(Provider::new("npm")),
-            vmux_tool::ProviderBinding::new::<crate::Feature>(2),
+            vmux_tool::ProviderBinding {
+                feature: FeatureId(TypeId::of::<crate::Feature>()),
+                index: 2,
+            },
             Handler,
             PackageProvider,
         ));
@@ -242,12 +248,12 @@ fn catalog_items_cannot_be_selected_as_the_provider_for_a_page_import() {
     let notice = fixture.state(page).notice.as_ref().unwrap();
     assert!(notice.success, "{}", notice.message);
     assert_eq!(
-        ToolsManifest::read(&fixture.store.paths.manifest_path())
+        ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
             .unwrap()
             .packages["npm"],
         ["typescript"]
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
@@ -255,7 +261,7 @@ fn accepted_imports_publish_pending_and_notices_only_to_their_own_page() {
     let mut fixture = Fixture::new();
     let first = fixture.page("vmux://tools/npm");
     let second = fixture.page("vmux://tools/npm");
-    let lease = fixture.store.execution.lease().unwrap();
+    let lease = vmux_tool::Lease::try_from(&fixture.store.execution).unwrap();
     fixture.import(first, "first");
     fixture.import(second, "second");
     fixture.app.update();
@@ -276,7 +282,8 @@ fn accepted_imports_publish_pending_and_notices_only_to_their_own_page() {
         "{}",
         fixture.state(second).notice.as_ref().unwrap().message
     );
-    let manifest = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    let manifest =
+        ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     assert_eq!(
         manifest.packages.get("npm").cloned().unwrap_or_default(),
         ["first", "second"]
@@ -287,7 +294,7 @@ fn accepted_imports_publish_pending_and_notices_only_to_their_own_page() {
 fn recreating_a_page_refuses_old_delivery_while_accepted_background_work_finishes() {
     let mut fixture = Fixture::new();
     let page = fixture.page("vmux://tools/npm");
-    let lease = fixture.store.execution.lease().unwrap();
+    let lease = vmux_tool::Lease::try_from(&fixture.store.execution).unwrap();
     fixture.import(page, "retained");
     fixture.app.update();
     assert_eq!(fixture.state(page).pending.len(), 1);
@@ -311,7 +318,7 @@ fn recreating_a_page_refuses_old_delivery_while_accepted_background_work_finishe
     drop(lease);
     fixture.drain();
     assert_eq!(
-        ToolsManifest::read(&fixture.store.paths.manifest_path())
+        ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
             .unwrap()
             .packages["npm"],
         ["retained"]
@@ -323,15 +330,15 @@ fn recreating_a_page_refuses_old_delivery_while_accepted_background_work_finishe
 fn replacing_a_store_refuses_queued_io_and_clears_only_the_old_pending_projection() {
     let mut fixture = Fixture::new();
     let page = fixture.page("vmux://tools/npm");
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
-    let lease = fixture.store.execution.lease().unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+    let lease = vmux_tool::Lease::try_from(&fixture.store.execution).unwrap();
     fixture.import(page, "refused");
     fixture.app.update();
     assert_eq!(fixture.state(page).pending.len(), 1);
-    let replacement = Store::new(
+    let replacement = Store::from((
         fixture.directory.path().join("replacement"),
-        fixture.store.paths.home(),
-    );
+        fixture.store.paths.home.clone(),
+    ));
     fixture
         .app
         .world_mut()
@@ -340,10 +347,10 @@ fn replacing_a_store_refuses_queued_io_and_clears_only_the_old_pending_projectio
     fixture.drain();
     drop(lease);
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
-    assert!(!replacement.paths.manifest_path().exists());
+    assert!(!replacement.paths.config_dir.join("tools.ron").exists());
     assert!(fixture.state(page).pending.is_empty());
     assert!(fixture.state(page).notice.is_none());
 }
@@ -352,7 +359,7 @@ fn replacing_a_store_refuses_queued_io_and_clears_only_the_old_pending_projectio
 fn replacing_an_admitted_store_refuses_the_next_native_dispatch() {
     let mut fixture = Fixture::new();
     let page = fixture.page("vmux://tools/npm");
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     fixture.import(page, "refused");
     fixture.app.update();
     assert!(
@@ -364,10 +371,10 @@ fn replacing_an_admitted_store_refuses_the_next_native_dispatch() {
             .next()
             .is_some()
     );
-    let replacement = Store::new(
+    let replacement = Store::from((
         fixture.directory.path().join("replacement"),
-        fixture.store.paths.home(),
-    );
+        fixture.store.paths.home.clone(),
+    ));
     fixture
         .app
         .world_mut()
@@ -375,10 +382,10 @@ fn replacing_an_admitted_store_refuses_the_next_native_dispatch() {
         .insert(replacement.clone());
     fixture.drain();
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
-    assert!(!replacement.paths.manifest_path().exists());
+    assert!(!replacement.paths.config_dir.join("tools.ron").exists());
     assert!(fixture.state(page).pending.is_empty());
     assert!(fixture.state(page).notice.is_none());
 }
@@ -386,14 +393,15 @@ fn replacing_an_admitted_store_refuses_the_next_native_dispatch() {
 #[test]
 fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
     let directory = tempfile::tempdir().unwrap();
-    let store = Store::new(
+    let store = Store::from((
         directory.path().join("config"),
         directory.path().join("home"),
-    );
-    store
-        .paths
-        .write_manifest(&ToolsManifest::default())
-        .unwrap();
+    ));
+    <()>::try_from(vmux_tool::ManifestWrite(
+        &store.paths,
+        &ToolsManifest::default(),
+    ))
+    .unwrap();
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -425,7 +433,7 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
             ..Default::default()
         })
         .id();
-    let lease = store.execution.lease().unwrap();
+    let lease = vmux_tool::Lease::try_from(&store.execution).unwrap();
     app.world_mut().trigger(UiPageReady { page });
     app.update();
     let initial = &app.world().get::<Captured>(page).unwrap().0;

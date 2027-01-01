@@ -7,7 +7,7 @@ use serde_json::json;
 use vmux_contract::session::RunApproval;
 use vmux_ecs::Active;
 use vmux_ecs::time::TimePlugin;
-use vmux_git::worktree::CheckoutInfo;
+use vmux_git::worktree::{CheckoutInfo, InitCheckout};
 use vmux_test::{Driver, TempDir};
 
 use super::*;
@@ -179,7 +179,7 @@ fn one_time_and_denied_decisions_preserve_wire_scope_and_do_not_persist() {
 fn persisted_grant_automatically_answers_only_the_matching_agent_and_call_once() {
     let mut fixture = Fixture::new(None);
     let directory = fixture.directory.path().to_path_buf();
-    CheckoutInfo::initialize(&directory).unwrap();
+    CheckoutInfo::try_from(InitCheckout(&directory)).unwrap();
     let session = fixture.session("codex-acp", &directory, "first", "mcp__vmux__run");
     fixture.reply(session, "first", ApprovalDecision::AllowAlways);
     fixture.wait(|fixture| fixture.saved("codex-acp", "mcp_vmux_run"));

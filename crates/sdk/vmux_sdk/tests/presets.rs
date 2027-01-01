@@ -250,7 +250,7 @@ fn unified_task_facade_exposes_blocking_job_primitives_alongside_job_module() {
     assert!(app.world().contains_resource::<task::WorkerRuntime>());
     let _lane = task::Lane::Short;
     let _set = task::JobSet::Collect;
-    let _token = task::CancelToken::none();
+    let _token = task::CancelToken::default();
 }
 
 #[cfg(feature = "desktop")]

@@ -382,7 +382,7 @@ fn release(
         }
         if stores
             .get(apply.store)
-            .is_ok_and(|store| store.execution.is_busy())
+            .is_ok_and(|store| bool::from(&store.execution))
         {
             continue;
         }
@@ -457,7 +457,7 @@ mod tests {
         if let Ok(request) = requests.get(trigger.event_target()) {
             effects
                 .installs
-                .push(format!("{}:{}", request.0.provider.id(), request.0.id));
+                .push(format!("{}:{}", request.0.provider.0, request.0.id));
         }
     }
 
@@ -474,7 +474,7 @@ mod tests {
             if *state == OperationState::Canceled {
                 continue;
             }
-            let key = format!("{}:{}", request.0.provider.id(), request.0.id);
+            let key = format!("{}:{}", request.0.provider.0, request.0.id);
             let permitted = effects
                 .installs
                 .iter()
@@ -518,10 +518,10 @@ mod tests {
                 .spawn((
                     Registry::default(),
                     Catalog::default(),
-                    Store::new(
+                    Store::from((
                         directory.path().join("config"),
                         directory.path().join("home"),
-                    ),
+                    )),
                 ))
                 .id();
             let npm = Provider::new("npm");

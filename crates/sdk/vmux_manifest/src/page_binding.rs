@@ -159,6 +159,7 @@ impl TryFrom<&ResolvedPage> for PageManifest {
 
 #[cfg(all(test, not(target_os = "ios"), feature = "page-binding"))]
 mod tests {
+    use std::marker::PhantomData;
     use std::ptr;
 
     use super::*;
@@ -168,8 +169,8 @@ mod tests {
 
     impl Feature {
         const MANIFEST: crate::manifest::FeatureDeclaration<Self> =
-            crate::manifest::FeatureDeclaration::new(
-                r#"(pages: [(
+            crate::manifest::FeatureDeclaration {
+                source: r#"(pages: [(
                     name: "main", url: "vmux://logical/", title: "Logical",
                     manifest_url: "vmux://document/", manifest_title: "Document", asset_host: "document",
                     owns_subtree: true, permissions: ["Allowed"], keywords: ["find"], icon: "Code",
@@ -177,11 +178,13 @@ mod tests {
                         anchor_group: "files", allowed_groups: ["files", "terminal"], axis: Column,
                     )))),
                 )])"#,
-                || {
+                cache: || {
                     static CACHE: OnceLock<crate::manifest::FeatureManifest> = OnceLock::new();
                     &CACHE
                 },
-            );
+                cli_commands: &[],
+                marker: PhantomData,
+            };
     }
 
     #[test]

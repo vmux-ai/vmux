@@ -198,8 +198,8 @@ fn begin(
             }
         };
         let store = match directories {
-            Some(paths) => Store::new(paths.0.config(), paths.0.home()),
-            None => Store::current(),
+            Some(paths) => Store::from((paths.0.config(), paths.0.home())),
+            None => Store::default(),
         };
         commands
             .entity(entity)

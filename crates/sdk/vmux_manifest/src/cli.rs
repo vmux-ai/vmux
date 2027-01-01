@@ -14,6 +14,9 @@ use serde::de::DeserializeOwned;
 #[cfg(feature = "ecs")]
 use vmux_ecs::cli::CliInvocation;
 
+#[cfg(not(feature = "ecs"))]
+pub type CliCommandRegistration = ();
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CliManifestError {
     InvalidProviders(String),
@@ -331,7 +334,7 @@ mod tests {
 
     #[test]
     fn parses_implicit_some_cli_manifest_identically_to_explicit_some() {
-        let explicit = FeatureManifest::try_parse(
+        let explicit = FeatureManifest::try_from(
             r#"(
                 cli: Some((
                     default: Some("app.open"),
@@ -356,7 +359,7 @@ mod tests {
             )"#,
         )
         .unwrap();
-        let implicit = FeatureManifest::try_parse(
+        let implicit = FeatureManifest::try_from(
             r#"(
                 cli: (
                     default: "app.open",
@@ -386,20 +389,21 @@ mod tests {
 
     #[test]
     fn parses_cli_from_feature_manifest() {
-        let manifest = FeatureManifest::parse(
+        let manifest = FeatureManifest::try_from(
             r#"(
                 cli: Some((
                     commands: [(id: "tool", name: "tools")],
                 )),
             )"#,
-        );
+        )
+        .unwrap();
 
         assert_eq!(manifest.cli.unwrap().commands[0].id, "tool");
     }
 
     #[test]
     fn parses_declarative_tool_binding_and_typed_arguments() {
-        let manifest = FeatureManifest::try_parse(
+        let manifest = FeatureManifest::try_from(
             r#"(
                 cli: Some((
                     commands: [(
@@ -431,7 +435,7 @@ mod tests {
 
     #[test]
     fn parses_declarative_transforms_and_timeout_metadata() {
-        let manifest = FeatureManifest::try_parse(
+        let manifest = FeatureManifest::try_from(
             r#"(
                 cli: Some((
                     commands: [(
@@ -475,7 +479,7 @@ mod tests {
     #[test]
     fn rejects_zero_timeout_and_duplicate_singleton_transforms() {
         assert!(
-            FeatureManifest::try_parse(
+            FeatureManifest::try_from(
                 r#"(
                     cli: Some((
                         commands: [(
@@ -490,7 +494,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            FeatureManifest::try_parse(
+            FeatureManifest::try_from(
                 r#"(
                     cli: Some((
                         commands: [(
@@ -512,7 +516,7 @@ mod tests {
     #[test]
     fn rejects_empty_declarative_tool_or_tool_arg() {
         assert!(
-            FeatureManifest::try_parse(
+            FeatureManifest::try_from(
                 r#"(
                     cli: Some((
                         commands: [(
@@ -526,7 +530,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            FeatureManifest::try_parse(
+            FeatureManifest::try_from(
                 r#"(
                     cli: Some((
                         commands: [(

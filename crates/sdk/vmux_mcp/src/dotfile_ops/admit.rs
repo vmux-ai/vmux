@@ -17,8 +17,8 @@ use crate::dotfiles::{
 };
 use vmux_tool::storage::{ReadOutcome, ReadSpec, StoreLease};
 use vmux_tool::{
-    ExternalToolOperation, OperationFailed, OperationFinished, Store, StoreOperation,
-    ToolStoreTarget,
+    BoundStoreWaker, ExternalToolOperation, Lease, OperationFailed, OperationFinished, Store,
+    StoreOperation, ToolStoreTarget,
 };
 
 #[vmux_ecs::system_set]
@@ -131,9 +131,7 @@ impl<R: Component, B: Bundle> Command for AdmitDotfile<R, B> {
             return;
         };
         if let Some((shared_store, lease)) = &shared
-            && (!self.read_only
-                || *shared_store != store
-                || !store.execution.owns_lease(&lease._lease))
+            && (!self.read_only || *shared_store != store || store.execution != lease._lease)
         {
             world.entity_mut(self.entity).insert((
                 OperationFailed("dotfile read lease does not match the accepted request".into()),
@@ -474,10 +472,10 @@ fn begin(
             continue;
         }
         if let Some(wake) = &wake {
-            store.execution.bind_waker(wake.0.clone());
+            let _ = BoundStoreWaker::from((&store.execution, wake.0.clone()));
         }
         let lease = match captured_lease {
-            Some(lease) if store.execution.owns_lease(&lease._lease) => lease.clone(),
+            Some(lease) if store.execution == lease._lease => lease.clone(),
             Some(_) => {
                 commands.entity(entity).insert(Failure(
                     "dotfile shared lease does not match the store".into(),
@@ -485,7 +483,7 @@ fn begin(
                 continue;
             }
             None => {
-                let Some(lease) = store.execution.lease() else {
+                let Ok(lease) = Lease::try_from(&store.execution) else {
                     continue;
                 };
                 StoreLease { _lease: lease }

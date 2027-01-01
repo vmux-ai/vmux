@@ -11,7 +11,7 @@ use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
 
 use super::dispatch::{DirectoryListing, InputDispatch};
 use super::streams::StreamBridge;
-use crate::{Launch, Runtime};
+use crate::{Launch, RemoveProcess, Runtime, RuntimeCall};
 
 pub struct Service {
     processes: Runtime,
@@ -50,7 +50,7 @@ impl From<Service> for ServiceProtocolHandle {
                             connection.output_subs.clear();
                             connection.directory_tasks.clear();
                             for process_id in connection.created.drain(..) {
-                                let _ = connection.processes.remove(process_id).await;
+                                let _ = RuntimeCall::from((&connection.processes, RemoveProcess(process_id))).await;
                             }
                             if let Some(reply) = reply {
                                 let _ = reply.send(());
@@ -63,7 +63,7 @@ impl From<Service> for ServiceProtocolHandle {
                                 connection.output_subs.clear();
                                 connection.directory_tasks.clear();
                                 for process_id in connection.created.drain(..) {
-                                    let _ = connection.processes.remove(process_id).await;
+                                    let _ = RuntimeCall::from((&connection.processes, RemoveProcess(process_id))).await;
                                 }
                                 break;
                             };
@@ -123,7 +123,7 @@ impl<'a> From<(&'a mut ProcessConnection, Launch, bool)> for ProcessSubscription
     fn from((connection, launch, persistent): (&'a mut ProcessConnection, Launch, bool)) -> Self {
         Self(Box::pin(async move {
             let process_id = launch.id;
-            let response = match connection.processes.create(launch).await {
+            let response = match RuntimeCall::from((&connection.processes, launch)).await {
                 Ok(created) => {
                     if !persistent {
                         connection.created.push(created.id);
@@ -234,7 +234,9 @@ impl<'a> From<(&'a mut ProcessConnection, ClientMessage)> for ProcessSubscriptio
                     }
                     ClientMessage::KillProcess { process_id } => {
                         connection.created.retain(|id| *id != process_id);
-                        let _ = connection.processes.remove(process_id).await;
+                        let _ =
+                            RuntimeCall::from((&connection.processes, RemoveProcess(process_id)))
+                                .await;
                         connection.attached.remove(&process_id);
                         connection.output_subs.remove(&process_id);
                     }
@@ -244,10 +246,9 @@ impl<'a> From<(&'a mut ProcessConnection, ClientMessage)> for ProcessSubscriptio
                         path,
                     } => {
                         if connection.attached.contains_key(&process_id)
-                            && let Err(error) = connection
-                                .processes
-                                .change_directory(process_id, cwd, path)
-                                .await
+                            && let Err(error) =
+                                RuntimeCall::from((&connection.processes, process_id, cwd, path))
+                                    .await
                         {
                             let _ = connection.outbound.send(ServiceMessage::Error {
                                 message: error.to_string(),

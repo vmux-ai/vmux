@@ -27,12 +27,11 @@ impl ShortGate {
     fn new(runtime: &vmux_job::WorkerRuntime) -> Self {
         let (started, entered) = mpsc::channel();
         let (release, wait) = mpsc::channel();
-        let task = runtime
-            .try_spawn(Lane::Short, None, move || {
-                started.send(()).unwrap();
-                let _ = wait.recv_timeout(Duration::from_secs(10));
-            })
-            .unwrap();
+        let task = vmux_job::WorkerTask::try_from((&runtime.0, Lane::Short, None, move || {
+            started.send(()).unwrap();
+            let _ = wait.recv_timeout(Duration::from_secs(10));
+        }))
+        .unwrap();
         entered.recv_timeout(Duration::from_secs(3)).unwrap();
         Self { release, task }
     }
@@ -42,7 +41,7 @@ impl Drop for ShortGate {
     fn drop(&mut self) {
         let _ = self.release.send(());
         let deadline = Instant::now() + Duration::from_secs(3);
-        while !self.task.is_finished() {
+        while !bool::from(&self.task) {
             assert!(
                 Instant::now() < deadline,
                 "fixture native hold failed to drain"
@@ -115,11 +114,11 @@ impl Fixture {
         .unwrap();
         fs::write(agents.join("npmrc"), b"user configuration sentinel").unwrap();
         let runtime_name = directory.path().file_name().unwrap().to_string_lossy();
-        let runtime = vmux_job::WorkerRuntime::new(
-            WorkerPool::new(&format!("{runtime_name}-short"), 1, 16),
-            WorkerPool::new(&format!("{runtime_name}-long"), 1, 16),
-            WorkerPool::new(&format!("{runtime_name}-process"), 1, 16),
-        );
+        let runtime = vmux_job::WorkerRuntime::from((
+            WorkerPool::from((format!("{runtime_name}-short").as_str(), 1, 16)),
+            WorkerPool::from((format!("{runtime_name}-long").as_str(), 1, 16)),
+            WorkerPool::from((format!("{runtime_name}-process").as_str(), 1, 16)),
+        ));
         let mut app = App::new();
         app.insert_resource(runtime)
             .add_message::<SwapStackSession>()

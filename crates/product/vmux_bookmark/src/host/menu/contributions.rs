@@ -414,8 +414,8 @@ impl From<ScopeMenu<'_>> for ResolvedMenu {
                     },
                     order: section.2,
                     label_override: Some(input.locale.translate(message_id)),
-                    when: when.and_then(When::parse),
-                    disabled_when: disabled.and_then(When::parse),
+                    when: when.and_then(|s| When::try_from(s).ok()),
+                    disabled_when: disabled.and_then(|s| When::try_from(s).ok()),
                     ..Default::default()
                 },
             )

@@ -253,9 +253,9 @@ impl TryFrom<&Tool> for ValidTool {
     }
 }
 
-impl Tool {
-    pub fn resolved_group(&self) -> String {
-        if let Some(group) = self
+impl From<&Tool> for String {
+    fn from(tool: &Tool) -> Self {
+        if let Some(group) = tool
             .group
             .as_deref()
             .map(str::trim)
@@ -263,7 +263,7 @@ impl Tool {
         {
             return group.to_string();
         }
-        let trimmed = self.name.trim();
+        let trimmed = tool.name.trim();
         let candidate = trimmed.split('_').next().unwrap_or(trimmed);
         if candidate.is_empty() {
             "general".to_string()

@@ -167,8 +167,9 @@ struct ProcessAppThread {
 
 #[cfg(test)]
 impl ProcessAppThread {
-    fn start(wake: mpsc::UnboundedSender<()>) -> (Self, Runtime) {
-        let (processes, runtime) = Runtime::new(wake);
+    fn start(wake: mpsc::UnboundedSender<()>) -> (Self, vmux_process::Runtime) {
+        let runtime = vmux_process::RuntimeBundle::from(wake);
+        let processes = runtime.handle.0.clone();
         let (stop, stopped) = std_mpsc::channel();
         let handle = thread::spawn(move || {
             let mut app = App::new();

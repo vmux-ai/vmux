@@ -162,7 +162,7 @@ fn submit_load(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let record = if cancel.is_canceled() {
+                let record = if bool::from(&cancel) {
                     None
                 } else {
                     BoundedFile::read_regular(&path, HandoffRecord::LIMIT as u64)
@@ -207,7 +207,7 @@ fn submit_save(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let outcome = if cancel.is_canceled() {
+                let outcome = if bool::from(&cancel) {
                     Err("handoff write canceled".into())
                 } else {
                     (|| -> Result<(), String> {

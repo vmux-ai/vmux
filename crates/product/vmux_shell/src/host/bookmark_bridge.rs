@@ -115,7 +115,7 @@ mod tests {
         let caller = app.world_mut().spawn_empty().id();
         app.world_mut()
             .resource_mut::<Messages<CommandInvocation>>()
-            .write(CommandInvocation::new(caller, "bookmark_toggle_active"));
+            .write(CommandInvocation::from((caller, "bookmark_toggle_active")));
 
         app.update();
 

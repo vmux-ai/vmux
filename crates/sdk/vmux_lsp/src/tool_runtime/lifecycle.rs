@@ -92,7 +92,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
     for (selection, request, store, provider, mut state, preparation, removal) in &mut operations {
         let valid_request = request.is_some_and(|request| {
             let key = OperationKey::from(request.0.clone());
-            key.item_id.trim() == selection.id && key.provider.id() == "lsp"
+            key.item_id.trim() == selection.id && key.provider.0 == "lsp"
         });
         let catalog_ok = selection.catalog.is_none_or(|(expected, revision)| {
             catalogs.single().is_ok_and(|(entity, catalog, source)| {
@@ -110,7 +110,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
             && stores.get(selection.store_entity).ok() == Some(&selection.store)
             && providers
                 .get(selection.provider)
-                .is_ok_and(|p| p.0.id() == "lsp")
+                .is_ok_and(|p| p.0.0 == "lsp")
             && current.as_ref().is_some_and(|p| {
                 p.entity == selection.profile && p.directories.0.lsp() == selection.packages
             })
@@ -203,7 +203,7 @@ fn prepared(
                 .provider
                 .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
-            && providers.get(sel.provider).is_ok_and(|p| p.0.id() == "lsp")
+            && providers.get(sel.provider).is_ok_and(|p| p.0.0 == "lsp")
             && current
                 .as_ref()
                 .is_some_and(|p| p.entity == sel.profile && p.directories.0.lsp() == sel.packages)
@@ -284,7 +284,7 @@ fn removed(
                 .provider
                 .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
-            && providers.get(sel.provider).is_ok_and(|p| p.0.id() == "lsp")
+            && providers.get(sel.provider).is_ok_and(|p| p.0.0 == "lsp")
             && current
                 .as_ref()
                 .is_some_and(|p| p.entity == sel.profile && p.directories.0.lsp() == sel.packages)
@@ -377,7 +377,7 @@ fn configured(
                 .provider
                 .is_some_and(|p| Entity::from(*p) == sel.provider)
             && stores.get(sel.store_entity).ok() == Some(&sel.store)
-            && providers.get(sel.provider).is_ok_and(|p| p.0.id() == "lsp")
+            && providers.get(sel.provider).is_ok_and(|p| p.0.0 == "lsp")
             && current
                 .as_ref()
                 .is_some_and(|p| p.entity == sel.profile && p.directories.0.lsp() == sel.packages)

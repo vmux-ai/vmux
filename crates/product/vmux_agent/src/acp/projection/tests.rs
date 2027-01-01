@@ -16,7 +16,6 @@ use vmux_api::protocol::{
 };
 use vmux_api::session::{AssistantBlock, ToolKind as SessionToolKind};
 use vmux_ecs::ProcessId;
-use vmux_process::Runtime;
 
 use super::file_touch::{AcpFileTouch, AcpFinalizedFileTouch};
 use super::*;
@@ -38,7 +37,8 @@ impl ProjectionFixture {
     fn with_cwd(cwd: PathBuf) -> Self {
         let (stream_tx, stream) = broadcast::channel(64);
         let (wake, _) = mpsc::unbounded_channel();
-        let (processes, _process_runtime) = Runtime::new(wake.clone());
+        let _process_runtime = vmux_process::RuntimeBundle::from(wake.clone());
+        let processes = _process_runtime.handle.0.clone();
         let (projection, projection_inboxes) =
             AcpProjectionSenders::open_with_waker(Waker::from(crate::acp::AcpWake(wake)));
         let shared = Arc::new(AcpShared::new(

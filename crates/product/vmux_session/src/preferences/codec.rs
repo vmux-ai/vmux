@@ -130,6 +130,7 @@ pub(crate) enum SectionUpdate {
     Modes(BTreeMap<String, StoredMode>),
 }
 
+#[derive(Deserialize, Serialize)]
 pub(crate) enum Content {
     Models(BTreeMap<String, StoredModel>),
     Modes(BTreeMap<String, StoredMode>),

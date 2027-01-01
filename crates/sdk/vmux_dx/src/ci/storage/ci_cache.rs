@@ -27,14 +27,14 @@ impl TryFrom<(StageFiles, CancelToken)> for Payload<()> {
         let temporary = Temporary::try_from((parent, ".vmux-cache-stage"))
             .map_err(|error| error.to_string())?;
         for relative in &job.files {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("Cache transfer canceled".into());
             }
             let from = CacheLeaf::try_from((root, relative.as_path()))?.0;
             let to = temporary.path.join(relative);
             CacheLinked::try_from((from.as_path(), to.as_path(), relative.as_path()))?;
         }
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err("Cache transfer canceled".into());
         }
         PathBuf::try_from(&job.destination)?;
@@ -62,7 +62,7 @@ impl TryFrom<(RestoreFiles, CancelToken)> for Payload<()> {
         let temporary = Temporary::try_from((parent, ".vmux-cache-restore"))
             .map_err(|error| error.to_string())?;
         for relative in &job.files {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("Cache transfer canceled".into());
             }
             let source_relative = job.source.relative.join(relative);

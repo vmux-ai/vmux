@@ -13,7 +13,7 @@ use vmux_contract::session::{
     ProviderSession, ProviderSessionId, Session, SessionDuplicate, SessionId, SourceUpdatedAt,
 };
 use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget, JobWake};
-use vmux_job::WorkerRuntime;
+use vmux_job::{Lane, WorkerRuntime, WorkerTask};
 
 use super::catalog::{CATALOG_CONCURRENCY, CatalogControl};
 use super::state::{
@@ -135,15 +135,24 @@ fn scan(
         let task = match kind {
             SourceKind::Codex => {
                 let reader = super::codex::Reader::from((paths.codex.as_path(), hints));
-                workers.spawn(waker, move || Vec::<ProviderSession>::try_from(&reader))
+                WorkerTask::try_from((&workers.0, Lane::Short, waker, move || {
+                    Vec::<ProviderSession>::try_from(&reader)
+                }))
+                .ok()
             }
             SourceKind::Claude => {
                 let reader = super::claude::Reader::from(paths.claude.as_path());
-                workers.spawn(waker, move || Vec::<ProviderSession>::try_from(&reader))
+                WorkerTask::try_from((&workers.0, Lane::Short, waker, move || {
+                    Vec::<ProviderSession>::try_from(&reader)
+                }))
+                .ok()
             }
             SourceKind::Vibe => {
                 let reader = super::vibe::Reader::from(paths.vibe.as_path());
-                workers.spawn(waker, move || Vec::<ProviderSession>::try_from(&reader))
+                WorkerTask::try_from((&workers.0, Lane::Short, waker, move || {
+                    Vec::<ProviderSession>::try_from(&reader)
+                }))
+                .ok()
             }
         };
         let Some(task) = task else {
@@ -196,7 +205,7 @@ fn finish(
             }
             continue;
         }
-        let Some(result) = task.task.poll() else {
+        let Some(result) = task.task.next() else {
             continue;
         };
         let result = match result {

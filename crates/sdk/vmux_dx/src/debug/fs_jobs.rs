@@ -23,7 +23,7 @@ impl TryFrom<(ReadFile, CancelToken, Arc<Guard>)> for Payload<Vec<u8>> {
     fn try_from(
         (job, cancel, _guard): (ReadFile, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let file = crate::platform::OpenedReadNofollowNonblock::try_from(job.0.as_ref())
@@ -64,7 +64,7 @@ impl TryFrom<(HashFile, CancelToken, Arc<Guard>)> for Payload<String> {
     fn try_from(
         (job, cancel, _guard): (HashFile, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let mut file = crate::platform::OpenedReadNofollowNonblock::try_from(job.0.as_ref())
@@ -86,7 +86,7 @@ impl TryFrom<(HashFile, CancelToken, Arc<Guard>)> for Payload<String> {
         let mut hash = Sha256::new();
         let mut bytes = [0; 65536];
         loop {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(Failure::from("Debug IO canceled"));
             }
             let count = file
@@ -112,7 +112,7 @@ impl TryFrom<(InspectPath, CancelToken, Arc<Guard>)> for Payload<Option<Metadata
     fn try_from(
         (job, cancel, _guard): (InspectPath, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         match fs::symlink_metadata(job.0) {
@@ -134,7 +134,7 @@ impl TryFrom<(ReadDirectory, CancelToken, Arc<Guard>)> for Payload<Vec<(PathBuf,
     fn try_from(
         (job, cancel, _guard): (ReadDirectory, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let mut entries = Vec::new();
@@ -164,7 +164,7 @@ impl TryFrom<(CreateDirectory, CancelToken, Arc<Guard>)> for Payload<()> {
     fn try_from(
         (job, cancel, _guard): (CreateDirectory, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         fs::create_dir_all(job.0).map_err(|error| Failure::from(error.to_string()))?;
@@ -188,7 +188,7 @@ impl TryFrom<(CloneExecutable, CancelToken, Arc<Guard>)> for Payload<()> {
     fn try_from(
         (job, cancel, _guard): (CloneExecutable, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Executable snapshot canceled"));
         }
         let mut options = fs::OpenOptions::new();
@@ -225,7 +225,7 @@ impl TryFrom<(CloneExecutable, CancelToken, Arc<Guard>)> for Payload<()> {
         destination
             .set_permissions(metadata.permissions())
             .map_err(|error| Failure::from(error.to_string()))?;
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Executable snapshot canceled"));
         }
         fs::hard_link(staging, job.1).map_err(|error| Failure::from(error.to_string()))?;
@@ -239,7 +239,7 @@ impl TryFrom<(CopyFile, CancelToken, Arc<Guard>)> for Payload<()> {
     fn try_from(
         (job, cancel, _guard): (CopyFile, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         if job.0 != job.1
@@ -260,7 +260,7 @@ impl TryFrom<(CopyFile, CancelToken, Arc<Guard>)> for Payload<()> {
             let temporary = Temporary::try_from((parent, ".vmux-copy")).map_err(Failure::from)?;
             let staging = temporary.path.join("file");
             fs::copy(job.0, &staging).map_err(|error| Failure::from(error.to_string()))?;
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(Failure::from("Debug IO canceled"));
             }
             fs::rename(staging, job.1).map_err(|error| Failure::from(error.to_string()))?;
@@ -285,7 +285,7 @@ impl TryFrom<(RemoveDirectory, CancelToken, Arc<Guard>)> for Payload<()> {
     fn try_from(
         (job, cancel, _guard): (RemoveDirectory, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         fs::remove_dir_all(job.0).map_err(|error| Failure::from(error.to_string()))?;
@@ -299,7 +299,7 @@ impl TryFrom<(RemoveFile, CancelToken, Arc<Guard>)> for Payload<()> {
     fn try_from(
         (job, cancel, _guard): (RemoveFile, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         fs::remove_file(job.0).map_err(|error| Failure::from(error.to_string()))?;
@@ -318,7 +318,7 @@ impl TryFrom<(LinkPath, CancelToken, Arc<Guard>)> for Payload<()> {
     fn try_from(
         (job, cancel, _guard): (LinkPath, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         crate::platform::SymlinkCreated::try_from((job.0.as_ref(), job.1.as_ref()))
@@ -339,7 +339,7 @@ impl TryFrom<(WriteFile, CancelToken, Arc<Guard>)> for Payload<Arc<Pending>> {
     fn try_from(
         (job, cancel, _guard): (WriteFile, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let mut file = fs::OpenOptions::new()
@@ -365,7 +365,7 @@ impl TryFrom<(RenamePath, CancelToken, Arc<Guard>)> for Payload<()> {
     fn try_from(
         (job, cancel, _guard): (RenamePath, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         fs::rename(job.0, job.1).map_err(|error| Failure::from(error.to_string()))?;
@@ -384,7 +384,7 @@ impl TryFrom<(CreateTemporary, CancelToken, Arc<Guard>)> for Payload<Arc<Tempora
     fn try_from(
         (_job, cancel, _guard): (CreateTemporary, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Debug IO canceled"));
         }
         let directory = Temporary::try_from((&env::temp_dir(), "vmux-local-codesign"))
@@ -404,7 +404,7 @@ impl<R: Read, W: Write> TryFrom<(&mut R, &mut W, &CancelToken, u64)> for Bounded
         let mut bytes = [0; 65536];
         let mut size = 0u64;
         loop {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(Failure::from("Executable snapshot canceled"));
             }
             let count = source

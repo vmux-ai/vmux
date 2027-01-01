@@ -13,21 +13,21 @@ pub struct Runtime {
 impl Default for Runtime {
     fn default() -> Self {
         Self {
-            interactive: WorkerPool::new(
+            interactive: WorkerPool::from((
                 "vmux-git",
                 Self::INTERACTIVE_WORKER_COUNT,
                 Self::INTERACTIVE_QUEUE_CAPACITY,
-            ),
-            background: WorkerPool::new(
+            )),
+            background: WorkerPool::from((
                 "vmux-git-background",
                 Self::BACKGROUND_WORKER_COUNT,
                 Self::BACKGROUND_QUEUE_CAPACITY,
-            ),
-            operations: WorkerPool::new(
+            )),
+            operations: WorkerPool::from((
                 "vmux-git-operation",
                 Self::OPERATION_WORKER_COUNT,
                 Self::OPERATION_QUEUE_CAPACITY,
-            ),
+            )),
         }
     }
 }
@@ -64,12 +64,12 @@ mod tests {
             let task = loop {
                 let active = Arc::clone(&active);
                 let maximum = Arc::clone(&maximum);
-                if let Ok(task) = runtime.interactive.try_spawn(None, move || {
+                if let Ok(task) = GitTask::try_from((&runtime.interactive, None, move || {
                     let current = active.fetch_add(1, Ordering::SeqCst) + 1;
                     maximum.fetch_max(current, Ordering::SeqCst);
                     thread::sleep(Duration::from_millis(5));
                     active.fetch_sub(1, Ordering::SeqCst);
-                }) {
+                })) {
                     break task;
                 }
                 thread::yield_now();
@@ -79,7 +79,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(2);
         while tasks.iter().any(Option::is_some) {
             for task in &mut tasks {
-                if task.as_mut().is_some_and(|task| task.poll().is_some()) {
+                if task.as_mut().is_some_and(|task| task.next().is_some()) {
                     *task = None;
                 }
             }
@@ -100,9 +100,10 @@ mod tests {
         let alias = format!("alias.vmux-wait=!touch {}; sleep 10", marker.display());
         let root = directory.path().to_path_buf();
         let (done_tx, done_rx) = mpsc::sync_channel(1);
-        let task = runtime
-            .interactive
-            .try_spawn_with_cancel(None, move |cancel| {
+        let task = GitTask::try_from((
+            &runtime.interactive,
+            None,
+            move |cancel| {
                 let started = Instant::now();
                 let result = CommandText::try_from((
                     root.as_path(),
@@ -111,9 +112,11 @@ mod tests {
                 ))
                 .map(|text| text.0);
                 done_tx.send((started.elapsed(), result)).unwrap();
-            })
-            .ok()
-            .unwrap();
+            },
+            true,
+        ))
+        .ok()
+        .unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         while !marker.exists() {
             assert!(Instant::now() < deadline);
@@ -130,19 +133,19 @@ mod tests {
         let runtime = Runtime::default();
         let (release_tx, release_rx) = mpsc::sync_channel(0);
         let (started_tx, started_rx) = mpsc::sync_channel(0);
-        let operation = runtime
-            .operations
-            .try_spawn(None, move || {
-                started_tx.send(()).unwrap();
-                release_rx.recv().unwrap();
-            })
+        let operation = GitTask::try_from((&runtime.operations, None, move || {
+            started_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        }))
+        .ok()
+        .unwrap();
+        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let mut interactive = GitTask::try_from((&runtime.interactive, None, || 7))
             .ok()
             .unwrap();
-        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let mut interactive = runtime.interactive.try_spawn(None, || 7).ok().unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
         let value = loop {
-            if let Some(value) = interactive.poll() {
+            if let Some(value) = interactive.next() {
                 break value.unwrap();
             }
             assert!(Instant::now() < deadline);
@@ -158,19 +161,19 @@ mod tests {
         let runtime = Runtime::default();
         let (release_tx, release_rx) = mpsc::sync_channel(0);
         let (started_tx, started_rx) = mpsc::sync_channel(0);
-        let background = runtime
-            .background
-            .try_spawn(None, move || {
-                started_tx.send(()).unwrap();
-                release_rx.recv().unwrap();
-            })
+        let background = GitTask::try_from((&runtime.background, None, move || {
+            started_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        }))
+        .ok()
+        .unwrap();
+        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let mut interactive = GitTask::try_from((&runtime.interactive, None, || 7))
             .ok()
             .unwrap();
-        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        let mut interactive = runtime.interactive.try_spawn(None, || 7).ok().unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
         let value = loop {
-            if let Some(value) = interactive.poll() {
+            if let Some(value) = interactive.next() {
                 break value.unwrap();
             }
             assert!(Instant::now() < deadline);

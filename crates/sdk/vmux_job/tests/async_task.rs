@@ -120,12 +120,12 @@ fn despawning_running_entity_triggers_cancel_token_and_wakes() {
     fn wait_for_cancel(request: WaitRequest, cancel: CancelToken) -> Result<(), String> {
         let _ = request.started.send(());
         let deadline = Instant::now() + Duration::from_secs(3);
-        while !cancel.is_canceled() && Instant::now() < deadline {
+        while !bool::from(&cancel) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }
         request
             .saw_cancel
-            .store(cancel.is_canceled(), Ordering::Release);
+            .store(bool::from(&cancel), Ordering::Release);
         let _ = request.finished.send(());
         Ok(())
     }
@@ -167,11 +167,11 @@ fn despawning_running_entity_triggers_cancel_token_and_wakes() {
 #[test]
 fn unavailable_pool_surfaces_structured_unavailable_error() {
     let mut app = App::new();
-    app.insert_resource(WorkerRuntime::new(
-        WorkerPool::new("empty-short", 0, 0),
-        WorkerPool::new("empty-long", 0, 0),
-        WorkerPool::new("empty-proc", 0, 0),
-    ))
+    app.insert_resource(WorkerRuntime::from((
+        WorkerPool::from(("empty-short", 0, 0)),
+        WorkerPool::from(("empty-long", 0, 0)),
+        WorkerPool::from(("empty-proc", 0, 0)),
+    )))
     .add_plugins(AsyncTaskPlugin::<DemoRequest, u32, String>::new(run_demo));
 
     let entity = app

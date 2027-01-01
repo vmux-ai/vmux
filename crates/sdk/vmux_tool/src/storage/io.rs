@@ -19,8 +19,8 @@ pub(super) struct Paths {
 impl From<&Store> for Paths {
     fn from(store: &Store) -> Self {
         Self {
-            config_dir: store.paths.config_dir().to_path_buf(),
-            root: store.paths.root(),
+            config_dir: store.paths.config_dir.clone(),
+            root: store.paths.config_dir.join("tools"),
         }
     }
 }
@@ -83,7 +83,7 @@ impl TryFrom<(&Paths, String)> for BrewfileWritten {
 }
 
 #[derive(Component)]
-pub(super) struct Migrated;
+pub struct Migrated;
 
 #[derive(Component)]
 pub(super) struct ManifestBytes(pub(super) Option<String>);

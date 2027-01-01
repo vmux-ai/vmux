@@ -260,7 +260,7 @@ fn submit_get(
             Lane::Long,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("HTTP request canceled".into());
                     }
                     let client = Client::try_from(ClientConfig::try_from(&job)?)
@@ -281,7 +281,7 @@ fn submit_get(
                     let mut bytes = Vec::new();
                     let mut buffer = [0; 65536];
                     loop {
-                        if cancel.is_canceled() {
+                        if bool::from(&cancel) {
                             return Err("HTTP request canceled".into());
                         }
                         let read = response
@@ -368,7 +368,7 @@ fn submit_loopback_get(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("HTTP request canceled".into());
                     }
                     let url = Url::try_from(&job)?;
@@ -395,7 +395,7 @@ fn submit_loopback_get(
                     let mut bytes = Vec::new();
                     let mut buffer = [0; 16384];
                     loop {
-                        if cancel.is_canceled() {
+                        if bool::from(&cancel) {
                             return Err("HTTP request canceled".into());
                         }
                         let read = response

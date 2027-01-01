@@ -24,10 +24,10 @@ fn main() {
                 ..Default::default()
             }),
             ManifestPlugin::<StorageFeature>::from_manifest(
-                FeatureManifest::try_parse(StorageFeature::SOURCE).unwrap(),
+                FeatureManifest::try_from(StorageFeature::SOURCE).unwrap(),
             ),
             ManifestPlugin::<NotesFeature>::from_manifest(
-                FeatureManifest::try_parse(NotesFeature::SOURCE).unwrap(),
+                FeatureManifest::try_from(NotesFeature::SOURCE).unwrap(),
             ),
             ExternalFeatureExamplePlugin,
         ))
@@ -138,17 +138,20 @@ fn on_evaluate_manifest(
         "missing_dep" => CANDIDATE_MISSING_DEP,
         _ => CANDIDATE_INVALID_RON,
     };
-    match FeatureManifest::try_parse(source) {
+    match FeatureManifest::try_from(source) {
         Err(error) => {
             eval.ok = false;
             eval.detail = format!("Parse error: {error}");
         }
         Ok(manifest) => {
-            let storage_id = StorageFeature::MANIFEST
-                .registered(registry)
-                .and_then(|m| m.metadata.as_ref())
-                .map(|m| m.id.as_str())
-                .unwrap_or("");
+            let storage_id = vmux_manifest::manifest::RegisteredManifest::from((
+                StorageFeature::MANIFEST,
+                registry,
+            ))
+            .0
+            .and_then(|m| m.metadata.as_ref())
+            .map(|m| m.id.as_str())
+            .unwrap_or("");
             let missing: Vec<String> = manifest
                 .metadata
                 .as_ref()
@@ -195,8 +198,8 @@ fn publish_state(
         .unwrap_or_else(|| "headless".into());
     let mut features = Vec::new();
     for manifest in [
-        StorageFeature::MANIFEST.registered(registry),
-        NotesFeature::MANIFEST.registered(registry),
+        vmux_manifest::manifest::RegisteredManifest::from((StorageFeature::MANIFEST, registry)).0,
+        vmux_manifest::manifest::RegisteredManifest::from((NotesFeature::MANIFEST, registry)).0,
     ]
     .into_iter()
     .flatten()
@@ -244,10 +247,15 @@ impl StorageFeature {
         metadata: Some((id: "example.storage", version: "1.2.0", provides: ["storage.files"])),
     )"#;
 
-    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
-        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-        &CACHE
-    });
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration {
+        source: Self::SOURCE,
+        cache: || {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        },
+        cli_commands: &[],
+        marker: std::marker::PhantomData,
+    };
 }
 
 // Consumer feature requiring `example.storage`, `storage.files`, and `data.write`.
@@ -269,10 +277,15 @@ impl NotesFeature {
         commands: [(id: "notes.create", label: "Create Note", group: "Notes")],
     )"#;
 
-    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
-        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-        &CACHE
-    });
+    const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration {
+        source: Self::SOURCE,
+        cache: || {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        },
+        cli_commands: &[],
+        marker: std::marker::PhantomData,
+    };
 }
 
 const CANDIDATE_VALID: &str = r#"(

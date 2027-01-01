@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::{ExternalIdentityIndex, ExternalIdentityIndexSet, IdentityPlugin, Order};
+use vmux_manifest::manifest::{FeatureManifest, ParsedManifestSection};
 
 use super::{
     ProviderKind, ProviderSessionId, ProviderSessionKey, ProviderStage, ProviderStageChangeRequest,
@@ -57,12 +58,15 @@ pub(super) struct Configuration {
 
 impl Default for Configuration {
     fn default() -> Self {
-        let session: SessionConfiguration =
-            match crate::Feature::MANIFEST.manifest().session.parse() {
-                Ok(Some(session)) => session,
-                Ok(None) => panic!("Session feature declares its configuration"),
-                Err(error) => panic!("embedded Session configuration must be valid RON: {error}"),
-            };
+        let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+        let session: SessionConfiguration = match ParsedManifestSection::try_from(&manifest.session)
+        {
+            Ok(ParsedManifestSection(Some(session))) => session,
+            Ok(ParsedManifestSection(None)) => {
+                panic!("Session feature declares its configuration")
+            }
+            Err(error) => panic!("embedded Session configuration must be valid RON: {error}"),
+        };
         let mut ids = HashSet::new();
         let mut orders = HashSet::new();
         for stage in &session.stages {

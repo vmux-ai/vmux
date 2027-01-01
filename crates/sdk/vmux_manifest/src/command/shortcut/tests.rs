@@ -1,5 +1,5 @@
 use super::*;
-use crate::command::CommandDefinition;
+use crate::command::{CommandDefinition, CommandShortcut};
 use vmux_api::input::{KeyClaimLookup, KeyClaimsUiState, KeyStroke};
 
 struct KeymapFixture;
@@ -31,7 +31,7 @@ impl KeymapFixture {
         Binding {
             shortcut: Shortcut::Direct(Self::combo(KeyCode::KeyX)),
             command: command.to_string(),
-            when: when.and_then(When::parse),
+            when: when.and_then(|text| When::try_from(text).ok()),
             repeatable: false,
         }
     }
@@ -44,35 +44,62 @@ impl KeymapFixture {
         KeyCombo { key, modifiers }
     }
 
+    fn direct_when(key: &str, when: &str) -> CommandShortcut {
+        CommandShortcut {
+            chord: false,
+            key: key.to_string(),
+            when: Some(when.to_string()),
+            repeatable: false,
+        }
+    }
+
     fn space_keymap() -> Keymap {
         let definitions = vec![
             CommandDefinition {
+                id: "space_next".to_string(),
+                label: "Next Space".to_string(),
+                group: "Layout > Space".to_string(),
                 hidden: true,
-                ..CommandDefinition::new("space_next", "Next Space", "Layout > Space")
-            }
-            .direct_when("ArrowDown", Some("spaces"))
-            .direct_when("Ctrl+n", Some("spaces"))
-            .direct_when("Ctrl+j", Some("spaces")),
+                shortcuts: vec![
+                    Self::direct_when("ArrowDown", "spaces"),
+                    Self::direct_when("Ctrl+n", "spaces"),
+                    Self::direct_when("Ctrl+j", "spaces"),
+                ],
+                ..Default::default()
+            },
             CommandDefinition {
+                id: "space_previous".to_string(),
+                label: "Previous Space".to_string(),
+                group: "Layout > Space".to_string(),
                 hidden: true,
-                ..CommandDefinition::new("space_previous", "Previous Space", "Layout > Space")
-            }
-            .direct_when("ArrowUp", Some("spaces"))
-            .direct_when("Ctrl+p", Some("spaces"))
-            .direct_when("Ctrl+k", Some("spaces")),
+                shortcuts: vec![
+                    Self::direct_when("ArrowUp", "spaces"),
+                    Self::direct_when("Ctrl+p", "spaces"),
+                    Self::direct_when("Ctrl+k", "spaces"),
+                ],
+                ..Default::default()
+            },
             CommandDefinition {
+                id: "space_attach".to_string(),
+                label: "Open Selected Space".to_string(),
+                group: "Layout > Space".to_string(),
                 hidden: true,
-                ..CommandDefinition::new("space_attach", "Open Selected Space", "Layout > Space")
-            }
-            .direct_when("Enter", Some("spaces")),
+                shortcuts: vec![Self::direct_when("Enter", "spaces")],
+                ..Default::default()
+            },
             CommandDefinition {
+                id: "space_delete".to_string(),
+                label: "Delete Selected Space".to_string(),
+                group: "Layout > Space".to_string(),
                 hidden: true,
-                ..CommandDefinition::new("space_delete", "Delete Selected Space", "Layout > Space")
-            }
-            .direct_when("Delete", Some("spaces"))
-            .direct_when("Backspace", Some("spaces")),
+                shortcuts: vec![
+                    Self::direct_when("Delete", "spaces"),
+                    Self::direct_when("Backspace", "spaces"),
+                ],
+                ..Default::default()
+            },
         ];
-        Keymap::defaults_with(&definitions)
+        Keymap::from(definitions.as_slice())
     }
 }
 
@@ -83,28 +110,44 @@ fn bare_escape_is_escape_with_no_modifier_but_shift() {
         ..Default::default()
     };
 
-    assert!(KeymapFixture::combo(KeyCode::Escape).is_bare_escape());
-    assert!(KeymapFixture::modified(KeyCode::Escape, KeymapFixture::SHIFT).is_bare_escape());
-    assert!(!KeymapFixture::modified(KeyCode::Escape, KeymapFixture::CTRL).is_bare_escape());
-    assert!(!KeymapFixture::modified(KeyCode::Escape, super_key).is_bare_escape());
-    assert!(!KeymapFixture::combo(KeyCode::KeyH).is_bare_escape());
+    assert!(BareEscape::from(&KeymapFixture::combo(KeyCode::Escape)).0);
+    assert!(
+        BareEscape::from(&KeymapFixture::modified(
+            KeyCode::Escape,
+            KeymapFixture::SHIFT
+        ))
+        .0
+    );
+    assert!(
+        !BareEscape::from(&KeymapFixture::modified(
+            KeyCode::Escape,
+            KeymapFixture::CTRL
+        ))
+        .0
+    );
+    assert!(!BareEscape::from(&KeymapFixture::modified(KeyCode::Escape, super_key)).0);
+    assert!(!BareEscape::from(&KeymapFixture::combo(KeyCode::KeyH)).0);
 }
 
 #[test]
 fn a_configured_binding_outranks_the_default_on_the_same_key() {
     let mut keymap = Keymap::default();
-    keymap.register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
-    keymap.extend(
+    keymap.registered.extend(
+        [KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]
+            .into_iter()
+            .map(str::to_string),
+    );
+    keymap.extend([(
         Source::Default,
-        [KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None)],
-    );
-    keymap.extend(
+        KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None),
+    )]);
+    keymap.extend([(
         Source::Settings,
-        [KeymapFixture::binding(KeymapFixture::PANE_CLOSE, None)],
-    );
+        KeymapFixture::binding(KeymapFixture::PANE_CLOSE, None),
+    )]);
 
     assert_eq!(
-        keymap.direct(&KeymapFixture::combo(KeyCode::KeyX)),
+        DirectCommand::from((&*keymap, &KeymapFixture::combo(KeyCode::KeyX))).0,
         Some(KeymapFixture::PANE_CLOSE.to_string())
     );
 }
@@ -112,18 +155,22 @@ fn a_configured_binding_outranks_the_default_on_the_same_key() {
 #[test]
 fn the_default_still_loses_when_it_arrives_last() {
     let mut keymap = Keymap::default();
-    keymap.register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
-    keymap.extend(
+    keymap.registered.extend(
+        [KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]
+            .into_iter()
+            .map(str::to_string),
+    );
+    keymap.extend([(
         Source::Settings,
-        [KeymapFixture::binding(KeymapFixture::PANE_CLOSE, None)],
-    );
-    keymap.extend(
+        KeymapFixture::binding(KeymapFixture::PANE_CLOSE, None),
+    )]);
+    keymap.extend([(
         Source::Default,
-        [KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None)],
-    );
+        KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None),
+    )]);
 
     assert_eq!(
-        keymap.direct(&KeymapFixture::combo(KeyCode::KeyX)),
+        DirectCommand::from((&*keymap, &KeymapFixture::combo(KeyCode::KeyX))).0,
         Some(KeymapFixture::PANE_CLOSE.to_string())
     );
 }
@@ -131,18 +178,25 @@ fn the_default_still_loses_when_it_arrives_last() {
 #[test]
 fn a_scoped_binding_wins_only_inside_its_context() {
     let mut keymap = Keymap::default();
-    keymap.register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
-    keymap.extend(
-        Source::Settings,
-        [
-            KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None),
-            KeymapFixture::binding(KeymapFixture::PANE_CLOSE, Some("chat.selector")),
-        ],
+    keymap.registered.extend(
+        [KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]
+            .into_iter()
+            .map(str::to_string),
     );
+    keymap.extend([
+        (
+            Source::Settings,
+            KeymapFixture::binding(KeymapFixture::STACK_CLOSE, None),
+        ),
+        (
+            Source::Settings,
+            KeymapFixture::binding(KeymapFixture::PANE_CLOSE, Some("chat.selector")),
+        ),
+    ]);
 
     let pressed = KeymapFixture::combo(KeyCode::KeyX);
     let direct_in = |context: &KeyContext| {
-        (&keymap.in_context(context))
+        (&KeymapView::from((&*keymap, context)))
             .into_iter()
             .find_map(|binding| match &binding.shortcut {
                 Shortcut::Direct(combo)
@@ -166,25 +220,31 @@ fn a_scoped_binding_wins_only_inside_its_context() {
 #[test]
 fn a_scoped_binding_never_matches_an_absent_context() {
     let mut keymap = Keymap::default();
-    keymap.register([KeymapFixture::PANE_CLOSE]);
-    keymap.extend(
+    keymap
+        .registered
+        .insert(KeymapFixture::PANE_CLOSE.to_string());
+    keymap.extend([(
         Source::Settings,
-        [KeymapFixture::binding(
-            KeymapFixture::PANE_CLOSE,
-            Some("chat.selector"),
-        )],
-    );
+        KeymapFixture::binding(KeymapFixture::PANE_CLOSE, Some("chat.selector")),
+    )]);
 
-    assert_eq!(keymap.direct(&KeymapFixture::combo(KeyCode::KeyX)), None);
+    assert_eq!(
+        DirectCommand::from((&*keymap, &KeymapFixture::combo(KeyCode::KeyX))).0,
+        None
+    );
 }
 
 #[test]
 fn an_explicit_second_stroke_modifier_wins_before_inherited_modifier_normalization() {
     let mut keymap = Keymap::default();
-    keymap.register(["resize_pane_left", "select_pane_left"]);
-    keymap.extend(
-        Source::Default,
-        [
+    keymap.registered.extend(
+        ["resize_pane_left", "select_pane_left"]
+            .into_iter()
+            .map(str::to_string),
+    );
+    keymap.extend([
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Chord(
                     KeymapFixture::modified(KeyCode::KeyB, KeymapFixture::CTRL),
@@ -194,6 +254,9 @@ fn an_explicit_second_stroke_modifier_wins_before_inherited_modifier_normalizati
                 when: None,
                 repeatable: true,
             },
+        ),
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Chord(
                     KeymapFixture::modified(KeyCode::KeyB, KeymapFixture::CTRL),
@@ -203,29 +266,35 @@ fn an_explicit_second_stroke_modifier_wins_before_inherited_modifier_normalizati
                 when: None,
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
     let prefix = KeymapFixture::modified(KeyCode::KeyB, KeymapFixture::CTRL);
 
     assert_eq!(
-        keymap.chord(
-            &prefix,
-            &KeymapFixture::modified(KeyCode::ArrowLeft, KeymapFixture::CTRL)
-        ),
+        ChordLookup::from((
+            &keymap,
+            prefix,
+            KeymapFixture::modified(KeyCode::ArrowLeft, KeymapFixture::CTRL),
+        ))
+        .0
+        .map(|matched| matched.command),
         Some("resize_pane_left".to_string())
     );
     assert_eq!(
-        keymap.chord(
-            &prefix,
-            &KeymapFixture::modified(KeyCode::KeyH, KeymapFixture::CTRL)
-        ),
+        ChordLookup::from((
+            &keymap,
+            prefix,
+            KeymapFixture::modified(KeyCode::KeyH, KeymapFixture::CTRL),
+        ))
+        .0
+        .map(|matched| matched.command),
         Some("select_pane_left".to_string())
     );
 }
 
 #[test]
 fn every_term_must_hold_and_a_negated_term_inverts() {
-    let when = When::parse("chat && !chat.approval").unwrap();
+    let when = When::try_from("chat && !chat.approval").unwrap();
     let matches = |keys: &[&str]| {
         let context = KeymapFixture::context(keys);
         when.0
@@ -240,10 +309,10 @@ fn every_term_must_hold_and_a_negated_term_inverts() {
 
 #[test]
 fn a_condition_naming_no_terms_is_not_a_condition() {
-    assert_eq!(When::parse(""), None);
-    assert_eq!(When::parse("   "), None);
-    assert_eq!(When::parse("chat && "), None);
-    assert_eq!(When::parse("!"), None);
+    assert_eq!(When::try_from("").ok(), None);
+    assert_eq!(When::try_from("   ").ok(), None);
+    assert_eq!(When::try_from("chat && ").ok(), None);
+    assert_eq!(When::try_from("!").ok(), None);
 }
 
 #[test]
@@ -322,10 +391,14 @@ fn only_strokes_a_page_cannot_decide_for_itself_are_claimable() {
 #[test]
 fn the_claimed_set_follows_the_context() {
     let mut keymap = Keymap::default();
-    keymap.register([KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]);
-    keymap.extend(
-        Source::Settings,
-        [
+    keymap.registered.extend(
+        [KeymapFixture::STACK_CLOSE, KeymapFixture::PANE_CLOSE]
+            .into_iter()
+            .map(str::to_string),
+    );
+    keymap.extend([
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Direct(KeymapFixture::modified(
                     KeyCode::KeyX,
@@ -335,12 +408,18 @@ fn the_claimed_set_follows_the_context() {
                 when: None,
                 repeatable: false,
             },
+        ),
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Direct(KeymapFixture::combo(KeyCode::Escape)),
                 command: KeymapFixture::PANE_CLOSE.to_string(),
-                when: When::parse("chat.selector"),
+                when: When::try_from("chat.selector").ok(),
                 repeatable: false,
             },
+        ),
+        (
+            Source::Settings,
             Binding {
                 shortcut: Shortcut::Chord(
                     KeymapFixture::modified(KeyCode::KeyG, KeymapFixture::CTRL),
@@ -350,11 +429,11 @@ fn the_claimed_set_follows_the_context() {
                 when: None,
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
 
     let codes = |context: &KeyContext| -> Vec<String> {
-        let mut codes: Vec<String> = KeyClaimsUiState::from(&keymap.in_context(context))
+        let mut codes: Vec<String> = KeyClaimsUiState::from(&KeymapView::from((&*keymap, context)))
             .keys
             .into_iter()
             .map(|claimed| claimed.code)
@@ -373,18 +452,18 @@ fn the_claimed_set_follows_the_context() {
 #[test]
 fn a_binding_on_an_unknown_command_claims_nothing() {
     let mut keymap = Keymap::default();
-    keymap.extend(
+    keymap.extend([(
         Source::Settings,
-        [Binding {
+        Binding {
             shortcut: Shortcut::Direct(KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::CTRL)),
             command: "no_such_command".to_string(),
             when: None,
             repeatable: false,
-        }],
-    );
+        },
+    )]);
 
     assert_eq!(
-        KeyClaimsUiState::from(&keymap.in_context(KeyContext::NONE)).keys,
+        KeyClaimsUiState::from(&KeymapView::from((&*keymap, KeyContext::NONE))).keys,
         vec![]
     );
 }
@@ -457,7 +536,7 @@ fn the_spaces_page_resolves_every_chord_it_hands_over() {
 
     for (pressed, expected) in table {
         assert_eq!(
-            keymap.in_context(&on_spaces).scoped(&pressed),
+            ScopedCommand::from((&KeymapView::from((&*keymap, &on_spaces)), &pressed)).0,
             Some(expected.to_string()),
             "{pressed:?}"
         );
@@ -465,7 +544,7 @@ fn the_spaces_page_resolves_every_chord_it_hands_over() {
             .expect("a bound chord is claimable")
             .0;
         assert!(
-            KeyClaimsUiState::from(&keymap.in_context(&on_spaces))
+            KeyClaimsUiState::from(&KeymapView::from((&*keymap, &on_spaces)))
                 .keys
                 .contains(&claimed),
             "{pressed:?} is bound but never claimed, so the page would never hand it over"
@@ -485,7 +564,7 @@ fn a_spaces_chord_means_nothing_off_the_spaces_page() {
         KeymapFixture::modified(KeyCode::KeyJ, KeymapFixture::CTRL),
     ] {
         assert_eq!(
-            keymap.in_context(KeyContext::NONE).scoped(&pressed),
+            ScopedCommand::from((&KeymapView::from((&*keymap, KeyContext::NONE)), &pressed)).0,
             None,
             "{pressed:?}"
         );
@@ -520,27 +599,34 @@ mod display_tests {
 
 #[test]
 fn chord_lookup_returns_repeatable_metadata_and_recognizes_leader_double() {
-    let mut keymap = Keymap::defaults();
-    keymap.register(["close_pane", "send_prefix"]);
+    let mut keymap = Keymap::default();
+    keymap.registered.extend(
+        ["close_pane", "send_prefix"]
+            .into_iter()
+            .map(str::to_string),
+    );
     let leader = KeymapFixture::modified(KeyCode::KeyB, KeymapFixture::CTRL);
     let key_k = KeymapFixture::combo(KeyCode::KeyK);
-    keymap.extend(
-        Source::Default,
-        [
+    keymap.extend([
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Chord(leader, key_k),
                 command: "close_pane".to_string(),
                 when: None,
                 repeatable: true,
             },
+        ),
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Chord(leader, leader),
                 command: "send_prefix".to_string(),
                 when: None,
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
     assert_eq!(
         ChordLookup::from((&keymap, leader, key_k)).0,
         Some(ChordMatch {
@@ -560,19 +646,20 @@ fn chord_lookup_returns_repeatable_metadata_and_recognizes_leader_double() {
 #[test]
 fn user_source_outranks_settings_and_defaults() {
     let mut keymap = Keymap::default();
-    keymap.register(["cmd_default", "cmd_settings", "cmd_user"]);
-    keymap.extend(
-        Source::Default,
-        [KeymapFixture::binding("cmd_default", None)],
+    keymap.registered.extend(
+        ["cmd_default", "cmd_settings", "cmd_user"]
+            .into_iter()
+            .map(str::to_string),
     );
-    keymap.extend(
+    keymap.extend([(Source::Default, KeymapFixture::binding("cmd_default", None))]);
+    keymap.extend([(
         Source::Settings,
-        [KeymapFixture::binding("cmd_settings", None)],
-    );
-    keymap.extend(Source::User, [KeymapFixture::binding("cmd_user", None)]);
+        KeymapFixture::binding("cmd_settings", None),
+    )]);
+    keymap.extend([(Source::User, KeymapFixture::binding("cmd_user", None))]);
 
     assert_eq!(
-        keymap.direct(&KeymapFixture::combo(KeyCode::KeyX)),
+        DirectCommand::from((&*keymap, &KeymapFixture::combo(KeyCode::KeyX))).0,
         Some("cmd_user".to_string())
     );
 }
@@ -580,39 +667,52 @@ fn user_source_outranks_settings_and_defaults() {
 #[test]
 fn conflicts_detect_same_scope_and_ignore_cross_scope() {
     let mut keymap = Keymap::default();
-    keymap.register(["cmd_a", "cmd_b", "cmd_c", "cmd_d"]);
+    keymap.registered.extend(
+        ["cmd_a", "cmd_b", "cmd_c", "cmd_d"]
+            .into_iter()
+            .map(str::to_string),
+    );
     let ctrl_k = KeymapFixture::modified(KeyCode::KeyK, KeymapFixture::CTRL);
-    keymap.extend(
-        Source::Default,
-        [
+    keymap.extend([
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Direct(ctrl_k),
                 command: "cmd_a".to_string(),
                 when: None,
                 repeatable: false,
             },
+        ),
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Direct(ctrl_k),
                 command: "cmd_b".to_string(),
                 when: None,
                 repeatable: false,
             },
+        ),
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Direct(ctrl_k),
                 command: "cmd_c".to_string(),
-                when: When::parse("editor"),
+                when: When::try_from("editor").ok(),
                 repeatable: false,
             },
+        ),
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Direct(ctrl_k),
                 command: "cmd_d".to_string(),
-                when: When::parse("terminal"),
+                when: When::try_from("terminal").ok(),
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
 
-    let conflicts = keymap.conflicts();
+    let conflicts = Vec::<KeymapConflict>::from(&*keymap);
     assert_eq!(
         conflicts,
         vec![
@@ -635,41 +735,54 @@ fn conflicts_detect_same_scope_and_ignore_cross_scope() {
 #[test]
 fn conflicts_detect_normalized_scoped_and_prefix_overlaps() {
     let mut keymap = Keymap::default();
-    keymap.register(["scoped_a", "scoped_b", "prefix_direct", "prefix_chord"]);
+    keymap.registered.extend(
+        ["scoped_a", "scoped_b", "prefix_direct", "prefix_chord"]
+            .into_iter()
+            .map(str::to_string),
+    );
     let ctrl_k = KeymapFixture::modified(KeyCode::KeyK, KeymapFixture::CTRL);
     let ctrl_g = KeymapFixture::modified(KeyCode::KeyG, KeymapFixture::CTRL);
     let key_x = KeymapFixture::combo(KeyCode::KeyX);
-    keymap.extend(
-        Source::Default,
-        [
+    keymap.extend([
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Direct(ctrl_k),
                 command: "scoped_a".to_string(),
-                when: When::parse("editor && !readonly"),
+                when: When::try_from("editor && !readonly").ok(),
                 repeatable: false,
             },
+        ),
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Direct(ctrl_k),
                 command: "scoped_b".to_string(),
-                when: When::parse("!readonly && editor"),
+                when: When::try_from("!readonly && editor").ok(),
                 repeatable: false,
             },
+        ),
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Direct(ctrl_g),
                 command: "prefix_direct".to_string(),
                 when: None,
                 repeatable: false,
             },
+        ),
+        (
+            Source::Default,
             Binding {
                 shortcut: Shortcut::Chord(ctrl_g, key_x),
                 command: "prefix_chord".to_string(),
                 when: None,
                 repeatable: false,
             },
-        ],
-    );
+        ),
+    ]);
 
-    let conflicts = keymap.conflicts();
+    let conflicts = Vec::<KeymapConflict>::from(&*keymap);
     assert!(conflicts.contains(&KeymapConflict {
         command_id: "scoped_a".to_string(),
         conflicting_command_id: "scoped_b".to_string(),

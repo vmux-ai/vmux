@@ -72,13 +72,10 @@ fn start_branch_tasks(
         let repo_root = file.state.repo_root.clone();
         let branch = file.state.branch.clone();
         let root = PathBuf::from(&repo_root);
-        let Some(task) = runtime
-            .interactive
-            .try_spawn(wake.clone(), move || {
-                Vec::try_from(RepositoryQuery(&root)).map_err(|error| error.0)
-            })
-            .ok()
-        else {
+        let Some(task) = GitTask::try_from((&runtime.interactive, wake.clone(), move || {
+            Vec::try_from(RepositoryQuery(&root)).map_err(|error| error.0)
+        }))
+        .ok() else {
             continue;
         };
         file.state.branches_loading = true;
@@ -99,7 +96,7 @@ fn poll_branch_tasks(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = task.task.poll() else {
+        let Some(result) = task.task.next() else {
             continue;
         };
         if let Ok(mut file) = files.get_mut(task.webview)

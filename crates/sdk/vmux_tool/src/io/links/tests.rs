@@ -91,7 +91,7 @@ fn isolated_link_sources_refuse_package_and_ancestor_symlinks_and_late_replaceme
             symlink(empty, &packages).unwrap();
         }
         assert!(
-            run_link_path(request, &CancelToken::none()).is_err(),
+            run_link_path(request, &CancelToken::default()).is_err(),
             "{kind}"
         );
         assert!(target.symlink_metadata().is_err());
@@ -105,7 +105,7 @@ fn isolated_link_sources_refuse_package_and_ancestor_symlinks_and_late_replaceme
                 boundary: None,
                 receipt: PathReceipt::default(),
             },
-            &CancelToken::none(),
+            &CancelToken::default(),
         )
         .unwrap();
         if kind == "missing" {
@@ -140,7 +140,7 @@ fn isolated_unlink_and_restoration_keep_the_owned_link_when_its_source_vanished(
             boundary: Some(copied.clone()),
             receipt: receipt.clone(),
         },
-        &CancelToken::none(),
+        &CancelToken::default(),
     )
     .unwrap();
     fs::remove_file(&source).unwrap();
@@ -154,7 +154,7 @@ fn isolated_unlink_and_restoration_keep_the_owned_link_when_its_source_vanished(
                 boundary: Some(copied.clone()),
                 receipt: removal.clone()
             },
-            &CancelToken::none(),
+            &CancelToken::default(),
         )
         .unwrap()
         .0
@@ -169,7 +169,7 @@ fn isolated_unlink_and_restoration_keep_the_owned_link_when_its_source_vanished(
             boundary: Some(copied.clone()),
             receipt: restore.clone(),
         },
-        &CancelToken::none(),
+        &CancelToken::default(),
     )
     .unwrap();
     let relative = fs::read_link(&target).unwrap();
@@ -191,7 +191,7 @@ fn isolated_unlink_and_restoration_keep_the_owned_link_when_its_source_vanished(
                 boundary: Some(copied),
                 receipt: PathReceipt::default()
             },
-            &CancelToken::none(),
+            &CancelToken::default(),
         )
         .is_err()
     );
@@ -221,7 +221,7 @@ fn isolated_missing_source_restoration_resolves_dangling_symlink_destinations() 
                 boundary: Some(copied),
                 receipt: PathReceipt::default(),
             },
-            &CancelToken::none(),
+            &CancelToken::default(),
         );
         if kind == "internal" {
             result.unwrap();
@@ -421,16 +421,16 @@ fn rooted_link_is_idempotent_and_unlink_removes_only_the_owned_link() {
     let fixture = Fixture::new();
     let link = fixture.link();
     let receipt = link.receipt.clone();
-    assert!(run_link_path(link, &CancelToken::none()).unwrap().0);
+    assert!(run_link_path(link, &CancelToken::default()).unwrap().0);
     assert_eq!(fs::read(&fixture.target).unwrap(), b"managed input");
     assert!(
-        !run_link_path(fixture.link(), &CancelToken::none())
+        !run_link_path(fixture.link(), &CancelToken::default())
             .unwrap()
             .0
     );
     let unlink = fixture.unlink();
     let removal = unlink.receipt.clone();
-    assert!(run_unlink_path(unlink, &CancelToken::none()).unwrap().0);
+    assert!(run_unlink_path(unlink, &CancelToken::default()).unwrap().0);
     run_cleanup_path(CleanupPath { receipt: removal }).unwrap();
     run_cleanup_path(CleanupPath { receipt }).unwrap();
     assert!(!fixture.target.parent().unwrap().exists());
@@ -446,10 +446,10 @@ fn copied_parent_symlink_cannot_redirect_link_or_unlink_to_live_files() {
         fixture.directory.path().join("home/.config"),
     )
     .unwrap();
-    assert!(run_link_path(fixture.link(), &CancelToken::none()).is_err());
+    assert!(run_link_path(fixture.link(), &CancelToken::default()).is_err());
     assert!(!outside.path().join("editor").exists());
     symlink(&fixture.source, outside.path().join("editor")).unwrap();
-    assert!(run_unlink_path(fixture.unlink(), &CancelToken::none()).is_err());
+    assert!(run_unlink_path(fixture.unlink(), &CancelToken::default()).is_err());
     assert_eq!(
         fs::read(outside.path().join("editor")).unwrap(),
         b"managed input"
@@ -461,7 +461,7 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
     let fixture = Fixture::new();
     let link = fixture.link();
     let receipt = link.receipt.clone();
-    run_link_path(link, &CancelToken::none()).unwrap();
+    run_link_path(link, &CancelToken::default()).unwrap();
     let _ = PathReceiptCommit::from(&receipt);
     let unlink = fixture.unlink();
     let pair = LinkPaths::try_from((
@@ -471,7 +471,8 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
     ))
     .unwrap();
     let parent =
-        NativeDirectory::try_from((&pair, false, &unlink.receipt, &CancelToken::none())).unwrap();
+        NativeDirectory::try_from((&pair, false, &unlink.receipt, &CancelToken::default()))
+            .unwrap();
     let name = OsString::try_from(&pair).unwrap();
     let original = OpenedEntry::try_from((&*parent.file, name.as_os_str()))
         .unwrap()
@@ -485,7 +486,7 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
             parent,
             name,
             original,
-            &CancelToken::none(),
+            &CancelToken::default(),
         ))
         .unwrap()
         .0
@@ -505,7 +506,7 @@ fn interrupted_parent_creation_cleans_owned_empty_directories_and_keeps_foreign_
         ))
         .unwrap();
         let parent =
-            NativeDirectory::try_from((&pair, true, &receipt, &CancelToken::none())).unwrap();
+            NativeDirectory::try_from((&pair, true, &receipt, &CancelToken::default())).unwrap();
         if populated {
             fs::write(
                 fixture.target.parent().unwrap().join("foreign"),
@@ -536,7 +537,8 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
         Some(fixture.directory.path().to_path_buf()),
     ))
     .unwrap();
-    let parent = NativeDirectory::try_from((&pair, true, &receipt, &CancelToken::none())).unwrap();
+    let parent =
+        NativeDirectory::try_from((&pair, true, &receipt, &CancelToken::default())).unwrap();
     fs::write(&fixture.target, b"first foreign").unwrap();
     let slot = OwnedDirectory::try_from((&receipt, parent.clone())).unwrap();
     let holder = OsString::from("entry");

@@ -106,7 +106,7 @@ impl TryFrom<(Transaction<'_>, &WriteRequest, EncodedRecords, &CancelToken)> for
         tx.execute("delete from records", [])
             .map_err(|e| WriteFailure::Storage(e.to_string()))?;
         for (id, value) in entries {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(WriteFailure::Storage("account IO canceled".into()));
             }
             tx.execute(
@@ -132,7 +132,7 @@ impl TryFrom<(Transaction<'_>, &WriteRequest, EncodedRecords, &CancelToken)> for
             [generation],
         )
         .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(WriteFailure::Storage("account IO canceled".into()));
         }
         #[cfg(feature = "profile-sync")]
@@ -211,7 +211,7 @@ fn submit(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| -> Result<Commit, WriteFailure> {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err(WriteFailure::Storage("account IO canceled".into()));
                     }
                     <()>::try_from(&LocalAccountStorage(&data, &cancel))

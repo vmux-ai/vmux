@@ -1,4 +1,5 @@
 use std::time::{Duration, Instant};
+use vmux_manifest::manifest::FeatureManifest;
 
 use vmux_api::protocol::AgentCommandTool;
 use vmux_cef::prelude::*;
@@ -59,7 +60,7 @@ fn keyboard_reload_uses_the_selected_page_for_the_user_caller() {
         fixture
             .app
             .world_mut()
-            .write_message(CommandInvocation::new(user, id));
+            .write_message(CommandInvocation::from((user, id)));
         fixture.app.update();
         fixture.app.update();
     }
@@ -67,7 +68,7 @@ fn keyboard_reload_uses_the_selected_page_for_the_user_caller() {
     fixture
         .app
         .world_mut()
-        .write_message(CommandInvocation::new(unrelated, "browser_reload"));
+        .write_message(CommandInvocation::from((unrelated, "browser_reload")));
     fixture.app.update();
     fixture.app.update();
     assert_eq!(
@@ -105,8 +106,8 @@ impl CefNavigations {
 
 #[test]
 fn browser_mcp_definitions_are_the_dispatchable_command_set() {
-    let mut definitions = crate::Feature::MANIFEST
-        .manifest()
+    let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+    let mut definitions = manifest
         .commands
         .iter()
         .cloned()
@@ -140,8 +141,11 @@ fn browser_mcp_definitions_are_the_dispatchable_command_set() {
             "open_in_place" => serde_json::json!({"url": "https://vmux.ai"}),
             _ => serde_json::json!({}),
         };
-        let invocation =
-            CommandInvocation::new(Entity::PLACEHOLDER, tool.name).with_arguments(arguments);
+        let invocation = CommandInvocation {
+            caller: Entity::PLACEHOLDER,
+            id: tool.name,
+            arguments: vmux_ecs::JsonArguments(arguments),
+        };
         assert!(
             NavigationRequest::try_from(&invocation).is_ok()
                 || OpenRequest::try_from(&invocation).is_ok()
@@ -223,10 +227,10 @@ impl NavArrow {
     }
 
     fn pressed_back(&mut self) {
-        self.app.world_mut().write_message(CommandInvocation::new(
+        self.app.world_mut().write_message(CommandInvocation::from((
             Entity::PLACEHOLDER,
             "browser_prev_page",
-        ));
+        )));
         self.app.update();
         self.app.update();
     }
@@ -345,10 +349,13 @@ fn history_gesture_cooldowns_do_not_cross_stack_owners() {
 fn toolbar_navigation_bypasses_the_gesture_cooldown() {
     let mut arrow = NavArrow::over_a_hosted_page();
     arrow.swiped_back(arrow.view);
-    arrow.app.world_mut().write_message(CommandInvocation::new(
-        Entity::PLACEHOLDER,
-        "browser_next_page",
-    ));
+    arrow
+        .app
+        .world_mut()
+        .write_message(CommandInvocation::from((
+            Entity::PLACEHOLDER,
+            "browser_next_page",
+        )));
     arrow.app.update();
     arrow.app.update();
     assert!(!arrow.walked_back());
@@ -493,9 +500,12 @@ fn command_invocations_dispatch_to_concrete_requests() {
     app.world_mut()
         .resource_mut::<Messages<CommandInvocation>>()
         .write_batch([
-            CommandInvocation::new(Entity::PLACEHOLDER, "open_in_place")
-                .with_arguments(serde_json::json!({"url": "https://vmux.ai"})),
-            CommandInvocation::new(Entity::PLACEHOLDER, "browser_reload"),
+            CommandInvocation {
+                caller: Entity::PLACEHOLDER,
+                id: "open_in_place".into(),
+                arguments: vmux_ecs::JsonArguments(serde_json::json!({"url": "https://vmux.ai"})),
+            },
+            CommandInvocation::from((Entity::PLACEHOLDER, "browser_reload")),
         ]);
 
     app.update();

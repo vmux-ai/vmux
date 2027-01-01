@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 #[cfg(any(feature = "ui", test))]
 use bevy_ecs::prelude::Entity;
+use serde::{Deserialize, Serialize};
 #[cfg(any(feature = "ui", test))]
 use vmux_job::worker::CancelToken;
 use vmux_path::PathIdentity;
@@ -16,14 +17,14 @@ use super::super::repository::{CommandText, GitError};
 use super::super::worktree::RepoInfo;
 use super::WatchDirty;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(in crate::host) struct GitWatchTarget {
     pub(super) path: PathBuf,
     pub(super) recursive: bool,
     pub(super) kind: GitWatchKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(super) enum GitWatchKind {
     Worktree,
     Metadata,
@@ -152,7 +153,7 @@ impl TryFrom<&Path> for GitWatchSubscription {
     type Error = GitError;
 
     fn try_from(root: &Path) -> Result<Self, Self::Error> {
-        let cancel = CancelToken::none();
+        let cancel = CancelToken::default();
         let read_path = |argument: &str| -> Result<PathBuf, GitError> {
             let (stdout, stderr, ok) =
                 CommandText::try_from((root, ["rev-parse", argument].as_slice(), &cancel))?.0;

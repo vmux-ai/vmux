@@ -1,10 +1,11 @@
+use std::any::TypeId;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::{Commands, Component};
 use vmux_contract::event::FileDiagnostic;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
-use vmux_manifest::manifest::ManifestPlugin;
+use vmux_manifest::manifest::{FeatureId, ManifestPlugin};
 use vmux_tool::ProviderBinding;
 use vmux_tool::io::ObservationIoPlugin;
 use vmux_tool::observation::{Handler, PackageProvider};
@@ -44,7 +45,10 @@ impl Plugin for LspPlugin {
 
 fn spawn_tool_provider(mut commands: Commands) {
     let provider = commands
-        .spawn(ProviderBinding::new::<crate::Feature>(0))
+        .spawn(ProviderBinding {
+            feature: FeatureId(TypeId::of::<crate::Feature>()),
+            index: 0,
+        })
         .id();
     commands.entity(provider).insert((Handler, PackageProvider));
 }
@@ -61,6 +65,7 @@ mod tests {
     use vmux_lsp::registry::{
         LintFormat, Registry, ResolvedLinter, ResolvedPackage, ResolvedServer,
     };
+    use vmux_manifest::manifest::{FeatureManifest, ParsedManifestSection};
 
     #[derive(Deserialize)]
     struct EditorPolicies {
@@ -68,11 +73,10 @@ mod tests {
     }
 
     fn editor_registry() -> Registry {
-        crate::Feature::MANIFEST
-            .manifest()
-            .policies
-            .parse::<EditorPolicies>()
+        let manifest: &'static FeatureManifest = crate::Feature::MANIFEST.into();
+        ParsedManifestSection::<EditorPolicies>::try_from(&manifest.policies)
             .unwrap()
+            .0
             .unwrap()
             .lsp
     }

@@ -160,7 +160,7 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
     fn try_from(
         (job, deadline, cancel): (&FileJob, Instant, &CancelToken),
     ) -> Result<Self, String> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err("approval IO canceled before dispatch".into());
         }
         let parent = job.path.parent().ok_or("approval file has no parent")?;
@@ -173,7 +173,7 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
             .map_err(|e| e.to_string())?;
         let deadline = deadline.min(Clock::real().now() + Duration::from_secs(2));
         loop {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err("approval lock canceled".into());
             }
             if Clock::real().now() >= deadline {
@@ -185,7 +185,7 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
                 Err(TryLockError::Error(error)) => return Err(error.to_string()),
             }
         }
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err("approval IO canceled before file access".into());
         }
         let fingerprint = |bytes: &[u8]| {
@@ -259,7 +259,7 @@ impl TryFrom<(&ScopeJob, &CancelToken)> for ResolvedScope {
     type Error = String;
 
     fn try_from((job, cancel): (&ScopeJob, &CancelToken)) -> Result<Self, String> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err("approval scope resolution canceled".into());
         }
         let repository = CheckoutInfo::try_from(job.0.as_path())
@@ -299,7 +299,7 @@ impl Command for FlushRead {
             return Err(io::Error::other("approval file entity missing"));
         };
         state.read = Some(operation);
-        match Content::try_from((&FileJob::from(path), deadline, &CancelToken::none())) {
+        match Content::try_from((&FileJob::from(path), deadline, &CancelToken::default())) {
             Ok(Content::Read {
                 records,
                 fingerprint,
@@ -345,7 +345,7 @@ mod tests {
         let Content::Read { fingerprint, .. } = Content::try_from((
             &FileJob::from(path.clone()),
             Instant::now() + Duration::from_secs(2),
-            &CancelToken::none(),
+            &CancelToken::default(),
         ))
         .unwrap() else {
             panic!("read returned no records");
@@ -355,7 +355,7 @@ mod tests {
         let result = Content::try_from((
             &FileJob::from((path.clone(), original.to_vec(), fingerprint)),
             Instant::now() + Duration::from_secs(2),
-            &CancelToken::none(),
+            &CancelToken::default(),
         ));
         assert!(result.is_err());
         assert_eq!(fs::read(path).unwrap(), replacement);
@@ -371,7 +371,7 @@ mod tests {
             Content::try_from((
                 &FileJob::from(path.clone()),
                 Instant::now() + Duration::from_secs(2),
-                &CancelToken::none(),
+                &CancelToken::default(),
             ))
             .is_err()
         );
@@ -397,7 +397,7 @@ mod tests {
             Content::try_from((
                 &FileJob::from(path.clone()),
                 start + Duration::from_millis(40),
-                &CancelToken::none(),
+                &CancelToken::default(),
             ))
             .is_err()
         );
@@ -417,7 +417,7 @@ mod tests {
         } = Content::try_from((
             &FileJob::from(canonical.clone()),
             Instant::now() + Duration::from_secs(2),
-            &CancelToken::none(),
+            &CancelToken::default(),
         ))
         .unwrap()
         else {

@@ -11,13 +11,25 @@ use vmux_api::input::{ClaimedKey, KeyClaimsUiState};
 use super::{ClaimedCombo, KeyCombo, KeyContext, NormalizedWhen, Shortcut, When};
 use crate::command::definition::CommandDefinition;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeymapTable {
     pub bindings: Vec<(Source, Binding)>,
     pub registered: BTreeSet<String>,
     pub leader: Option<KeyCombo>,
     pub chord_timeout_ms: u64,
     pub repeat_timeout_ms: u64,
+}
+
+impl Default for KeymapTable {
+    fn default() -> Self {
+        Self {
+            bindings: Vec::new(),
+            registered: BTreeSet::new(),
+            leader: None,
+            chord_timeout_ms: Keymap::DEFAULT_CHORD_TIMEOUT_MS,
+            repeat_timeout_ms: Keymap::DEFAULT_REPEAT_TIMEOUT_MS,
+        }
+    }
 }
 
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq)]
@@ -131,94 +143,107 @@ pub struct KeymapConflict {
 impl Keymap {
     const DEFAULT_CHORD_TIMEOUT_MS: u64 = 1000;
     const DEFAULT_REPEAT_TIMEOUT_MS: u64 = 500;
+}
 
-    pub fn defaults() -> Self {
-        Self(KeymapTable {
-            bindings: Vec::new(),
-            registered: BTreeSet::new(),
-            leader: None,
-            chord_timeout_ms: Self::DEFAULT_CHORD_TIMEOUT_MS,
-            repeat_timeout_ms: Self::DEFAULT_REPEAT_TIMEOUT_MS,
-        })
-    }
-
-    pub fn defaults_with(definitions: &[CommandDefinition]) -> Self {
-        let mut keymap = Self::defaults();
+impl From<&[CommandDefinition]> for Keymap {
+    fn from(definitions: &[CommandDefinition]) -> Self {
+        let mut keymap = Self::default();
         let mut bindings = Vec::new();
         for definition in definitions {
-            keymap.register(
+            keymap.registered.extend(
                 iter::once(definition.id.as_str())
-                    .chain(definition.aliases.iter().map(String::as_str)),
+                    .chain(definition.aliases.iter().map(String::as_str))
+                    .map(str::to_string),
             );
-            bindings.extend(Vec::<Binding>::from(definition));
+            bindings.extend(
+                Vec::<Binding>::from(definition)
+                    .into_iter()
+                    .map(|binding| (Source::Default, binding)),
+            );
         }
-        keymap.extend(Source::Default, bindings);
+        keymap.extend(bindings);
         keymap
     }
 }
 
-impl KeymapTable {
-    pub fn bindings(&self) -> impl Iterator<Item = &Binding> + '_ {
-        self.bindings.iter().map(|(_, binding)| binding)
+impl From<&Vec<CommandDefinition>> for Keymap {
+    fn from(definitions: &Vec<CommandDefinition>) -> Self {
+        Self::from(definitions.as_slice())
     }
+}
 
-    pub fn in_context<'a>(&'a self, context: &'a KeyContext) -> KeymapView<'a> {
-        KeymapView {
-            keymap: self,
-            keys: &context.0,
-        }
-    }
-
-    pub fn direct(&self, pressed: &KeyCombo) -> Option<String> {
-        (&self.in_context(KeyContext::NONE))
-            .into_iter()
-            .find_map(|binding| match &binding.shortcut {
-                Shortcut::Direct(combo)
-                    if combo == pressed && self.registered.contains(&binding.command) =>
-                {
-                    Some(binding.command.clone())
-                }
-                _ => None,
-            })
-    }
-
-    pub fn has_chord_prefix(&self, pressed: &KeyCombo) -> bool {
-        (&self.in_context(KeyContext::NONE))
-            .into_iter()
-            .any(|binding| {
-                self.registered.contains(&binding.command)
-                    && matches!(&binding.shortcut, Shortcut::Chord(prefix, _) if prefix == pressed)
-            })
-    }
-
-    pub fn chord(&self, prefix: &KeyCombo, pressed: &KeyCombo) -> Option<String> {
-        ChordLookup::from((self, *prefix, *pressed))
-            .0
-            .map(|matched| matched.command)
-    }
-
-    pub fn register<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) {
-        self.registered.extend(ids.into_iter().map(str::to_string));
-    }
-
-    pub fn extend(&mut self, source: Source, bindings: impl IntoIterator<Item = Binding>) {
-        self.bindings
-            .extend(bindings.into_iter().map(|binding| (source, binding)));
+impl Extend<(Source, Binding)> for KeymapTable {
+    fn extend<I: IntoIterator<Item = (Source, Binding)>>(&mut self, bindings: I) {
+        self.bindings.extend(bindings);
         self.bindings.sort_by_key(|(source, binding)| {
             let specificity = binding.when.as_ref().map_or(0, |when| when.0.len());
             (Reverse(*source), Reverse(specificity))
         });
     }
+}
 
-    pub fn conflicts(&self) -> Vec<KeymapConflict> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectCommand(pub Option<String>);
+
+impl From<(&KeymapTable, &KeyCombo)> for DirectCommand {
+    fn from((table, pressed): (&KeymapTable, &KeyCombo)) -> Self {
+        let view = KeymapView::from((table, KeyContext::NONE));
+        Self(
+            (&view)
+                .into_iter()
+                .find_map(|binding| match &binding.shortcut {
+                    Shortcut::Direct(combo)
+                        if combo == pressed && table.registered.contains(&binding.command) =>
+                    {
+                        Some(binding.command.clone())
+                    }
+                    _ => None,
+                }),
+        )
+    }
+}
+
+impl From<(&Keymap, &KeyCombo)> for DirectCommand {
+    fn from((keymap, pressed): (&Keymap, &KeyCombo)) -> Self {
+        Self::from((&keymap.0, pressed))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HasChordPrefix(pub bool);
+
+impl From<(&KeymapTable, &KeyCombo)> for HasChordPrefix {
+    fn from((table, pressed): (&KeymapTable, &KeyCombo)) -> Self {
+        let view = KeymapView::from((table, KeyContext::NONE));
+        Self((&view).into_iter().any(|binding| {
+            table.registered.contains(&binding.command)
+                && matches!(&binding.shortcut, Shortcut::Chord(prefix, _) if prefix == pressed)
+        }))
+    }
+}
+
+impl From<(&Keymap, &KeyCombo)> for HasChordPrefix {
+    fn from((keymap, pressed): (&Keymap, &KeyCombo)) -> Self {
+        Self::from((&keymap.0, pressed))
+    }
+}
+
+impl From<&Keymap> for Vec<KeymapConflict> {
+    fn from(keymap: &Keymap) -> Self {
+        Self::from(&keymap.0)
+    }
+}
+
+impl From<&KeymapTable> for Vec<KeymapConflict> {
+    fn from(table: &KeymapTable) -> Self {
         let mut found = BTreeSet::new();
-        for (index, (_, left)) in self.bindings.iter().enumerate() {
-            if !self.registered.contains(&left.command) {
+        for (index, (_, left)) in table.bindings.iter().enumerate() {
+            if !table.registered.contains(&left.command) {
                 continue;
             }
             let left_scope = left.when.as_ref().map(|when| NormalizedWhen::from(when).0);
-            for (_, right) in self.bindings.iter().skip(index + 1) {
-                if left.command == right.command || !self.registered.contains(&right.command) {
+            for (_, right) in table.bindings.iter().skip(index + 1) {
+                if left.command == right.command || !table.registered.contains(&right.command) {
                     continue;
                 }
                 let right_scope = right.when.as_ref().map(|when| NormalizedWhen::from(when).0);
@@ -258,6 +283,21 @@ pub struct KeymapView<'a> {
     keys: &'a BTreeSet<String>,
 }
 
+impl<'a> From<(&'a KeymapTable, &'a KeyContext)> for KeymapView<'a> {
+    fn from((keymap, context): (&'a KeymapTable, &'a KeyContext)) -> Self {
+        Self {
+            keymap,
+            keys: &context.0,
+        }
+    }
+}
+
+impl<'a> From<(&'a Keymap, &'a KeyContext)> for KeymapView<'a> {
+    fn from((keymap, context): (&'a Keymap, &'a KeyContext)) -> Self {
+        Self::from((&keymap.0, context))
+    }
+}
+
 pub struct ApplicableBindings<'a> {
     iter: slice::Iter<'a, (Source, Binding)>,
     keys: &'a BTreeSet<String>,
@@ -294,32 +334,45 @@ impl<'a> IntoIterator for &KeymapView<'a> {
     }
 }
 
-impl<'a> KeymapView<'a> {
-    pub fn scoped(&self, pressed: &KeyCombo) -> Option<String> {
-        self.into_iter()
-            .filter(|binding| binding.when.is_some())
-            .find_map(|binding| match &binding.shortcut {
-                Shortcut::Direct(combo)
-                    if combo == pressed && self.keymap.registered.contains(&binding.command) =>
-                {
-                    Some(binding.command.clone())
-                }
-                _ => None,
-            })
-    }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopedCommand(pub Option<String>);
 
-    pub fn resolves(&self, shortcut: &Shortcut, command: &str) -> bool {
-        self.into_iter()
-            .find_map(|binding| {
-                if &binding.shortcut != shortcut {
-                    return None;
-                }
-                self.keymap
-                    .registered
-                    .contains(&binding.command)
-                    .then_some(binding.command.as_str() == command)
-            })
-            .unwrap_or(false)
+impl From<(&KeymapView<'_>, &KeyCombo)> for ScopedCommand {
+    fn from((view, pressed): (&KeymapView<'_>, &KeyCombo)) -> Self {
+        Self(
+            view.into_iter()
+                .filter(|binding| binding.when.is_some())
+                .find_map(|binding| match &binding.shortcut {
+                    Shortcut::Direct(combo)
+                        if combo == pressed
+                            && view.keymap.registered.contains(&binding.command) =>
+                    {
+                        Some(binding.command.clone())
+                    }
+                    _ => None,
+                }),
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShortcutResolves(pub bool);
+
+impl From<(&KeymapView<'_>, &Shortcut, &str)> for ShortcutResolves {
+    fn from((view, shortcut, command): (&KeymapView<'_>, &Shortcut, &str)) -> Self {
+        Self(
+            view.into_iter()
+                .find_map(|binding| {
+                    if &binding.shortcut != shortcut {
+                        return None;
+                    }
+                    view.keymap
+                        .registered
+                        .contains(&binding.command)
+                        .then_some(binding.command.as_str() == command)
+                })
+                .unwrap_or(false),
+        )
     }
 }
 

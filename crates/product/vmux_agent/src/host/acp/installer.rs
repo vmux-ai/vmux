@@ -112,11 +112,11 @@ impl From<SpawnMessage<'_>> for ClientMessage {
         {
             env.push((
                 "BROWSER".into(),
-                String::from(vmux_process::BrowserCommand::for_launch(
+                String::from(vmux_process::BrowserCommand::from((
                     Path::new(&mcp.command),
-                    &message.session_id.0,
+                    message.session_id.0.as_str(),
                     message.anchor.0,
-                )),
+                ))),
             ));
         }
         Self::SpawnAcpAgentWithMcp(Box::new(AcpSpawnWithMcp {

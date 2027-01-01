@@ -148,13 +148,43 @@ fn CommandPageView() -> Element {
 }
 
 fn seed_commands(mut commands: Commands) {
+    let direct =
+        |id: &str, label: &str, group: &str, key: &str, when: Option<&str>| CommandDefinition {
+            id: id.into(),
+            label: label.into(),
+            group: group.into(),
+            shortcuts: vec![vmux_manifest::command::CommandShortcut {
+                chord: false,
+                key: key.into(),
+                when: when.map(str::to_string),
+                repeatable: false,
+            }],
+            ..Default::default()
+        };
     let entries = [
-        CommandDefinition::new("demo.new_file", "New File", "File").direct("Super+n"),
-        CommandDefinition::new("demo.toggle_sidebar", "Toggle Sidebar", "View").direct("Super+b"),
-        CommandDefinition::new("demo.focus_search", "Focus Search", "Navigate").direct("Super+k"),
-        CommandDefinition::new("demo.reload", "Reload Workspace", "System").direct("Super+r"),
-        CommandDefinition::new("demo.format_document", "Format Document", "Editor")
-            .direct_when("Super+Shift+f", Some("editor")),
+        direct("demo.new_file", "New File", "File", "Super+n", None),
+        direct(
+            "demo.toggle_sidebar",
+            "Toggle Sidebar",
+            "View",
+            "Super+b",
+            None,
+        ),
+        direct(
+            "demo.focus_search",
+            "Focus Search",
+            "Navigate",
+            "Super+k",
+            None,
+        ),
+        direct("demo.reload", "Reload Workspace", "System", "Super+r", None),
+        direct(
+            "demo.format_document",
+            "Format Document",
+            "Editor",
+            "Super+Shift+f",
+            Some("editor"),
+        ),
     ];
     for definition in entries {
         commands.spawn(definition);
@@ -174,7 +204,7 @@ fn sync_keymap(
         return;
     };
     let all: Vec<CommandDefinition> = definitions.iter().cloned().collect();
-    *keymap = Keymap::defaults_with(&all);
+    *keymap = Keymap::from(&all);
 }
 
 fn on_invoke_event(
@@ -198,7 +228,7 @@ fn on_resolve_shortcut(
     if raw.is_empty() {
         return;
     }
-    let Some(combo) = KeyCombo::parse(raw) else {
+    let Some(combo) = (raw).parse::<KeyCombo>().ok() else {
         state.last_resolution = format!("Unrecognized shortcut: {raw}");
         return;
     };
@@ -211,7 +241,8 @@ fn on_resolve_shortcut(
     } else {
         KeyContext::default()
     };
-    let matched = (&keymap.in_context(&context))
+    let view = vmux_manifest::command::KeymapView::from((keymap, &context));
+    let matched = (&view)
         .into_iter()
         .find_map(|binding| match &binding.shortcut {
             Shortcut::Direct(bound)
@@ -248,7 +279,7 @@ fn flush_invocations(
     mut writer: MessageWriter<CommandInvocation>,
 ) {
     for id in pending.0.drain(..) {
-        writer.write(CommandInvocation::new(Entity::PLACEHOLDER, id));
+        writer.write(CommandInvocation::from((Entity::PLACEHOLDER, id)));
     }
 }
 

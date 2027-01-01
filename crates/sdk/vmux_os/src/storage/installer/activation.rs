@@ -120,7 +120,7 @@ fn submit_ensure_packages(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("package activation preparation canceled".into())
                 } else {
                     fs::create_dir_all(path).map_err(|error| error.to_string())
@@ -181,7 +181,7 @@ fn submit_backup(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("package backup canceled".into());
                     }
                     let _staging = job.staging;
@@ -318,7 +318,7 @@ fn submit_activate(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("package activation canceled".into())
                 } else {
                     fs::rename(

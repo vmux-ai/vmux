@@ -15,7 +15,9 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
 use vmux_api::protocol::ServiceMessage;
 use vmux_ecs::ProcessId;
-use vmux_process::{Launch, Update};
+use vmux_process::{
+    Created, KillProcess, Launch, RemoveProcess, RuntimeCall, TranscriptText, Update,
+};
 
 use super::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 use super::shared::{AcpShared, TerminalEnv};
@@ -159,7 +161,7 @@ impl Drop for TerminalCleanupGuard {
         if let Ok(handle) = Handle::try_current() {
             handle.spawn(async move {
                 for process_id in process_ids {
-                    let _ = processes.remove(process_id).await;
+                    let _ = RuntimeCall::<()>::from((&processes, RemoveProcess(process_id))).await;
                 }
             });
         }
@@ -213,10 +215,9 @@ impl IntoFuture for CreateTerminal {
             let wrapped = SandboxWrapped::try_from((&sandbox, command.clone(), args.clone()))
                 .map_err(String::from)?;
             let cwd = cwd.to_string_lossy().into_owned();
-            let created = self
-                .shared
-                .processes
-                .create(Launch {
+            let created = RuntimeCall::<Created>::from((
+                &self.shared.processes,
+                Launch {
                     id: ProcessId::default(),
                     command: wrapped.command,
                     args: wrapped.args,
@@ -226,9 +227,10 @@ impl IntoFuture for CreateTerminal {
                     rows: TERMINAL_ROWS,
                     keep_after_exit: true,
                     history_limit: None,
-                })
-                .await
-                .map_err(|error| error.to_string())?;
+                },
+            ))
+            .await
+            .map_err(|error| error.to_string())?;
             let id = created.id;
             let exit_rx = watch::Receiver::from(TerminalExitWatcher {
                 id,
@@ -283,7 +285,10 @@ impl From<TerminalExitWatcher> for watch::Receiver<AcpTerminalExit> {
                     }
                     Ok(_) => {}
                     Err(RecvError::Lagged(_)) => {
-                        let recorded = watcher.processes.exit_code(watcher.id).await.ok();
+                        let recorded =
+                            RuntimeCall::<Option<i32>>::from((&watcher.processes, watcher.id))
+                                .await
+                                .ok();
                         if let Ok(exit) = AcpTerminalExit::try_from(recorded) {
                             let _ = exit_tx.send(exit);
                             break;
@@ -309,7 +314,8 @@ impl IntoFuture for ReleaseAllTerminals {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             for process_id in Vec::<ProcessId>::from(&self.0.terminals) {
-                let _ = self.0.processes.remove(process_id).await;
+                let _ =
+                    RuntimeCall::<()>::from((&self.0.processes, RemoveProcess(process_id))).await;
             }
         })
     }
@@ -328,17 +334,17 @@ impl IntoFuture for TerminalOutput {
         Box::pin(async move {
             let terminal =
                 AcpTerminalSnapshot::try_from((&self.shared.terminals, &self.req.terminal_id))?;
-            let output = self
-                .shared
-                .processes
-                .transcript(terminal.process_id)
-                .await
-                .map_err(|_| {
-                    format!(
-                        "acp: terminal {} process no longer exists",
-                        self.req.terminal_id.0
-                    )
-                })?;
+            let output = RuntimeCall::<String>::from((
+                &self.shared.processes,
+                TranscriptText(terminal.process_id),
+            ))
+            .await
+            .map_err(|_| {
+                format!(
+                    "acp: terminal {} process no longer exists",
+                    self.req.terminal_id.0
+                )
+            })?;
             if let AcpTerminalExit::Exited(code) = terminal.exit
                 && let Ok(SandboxFailure::ApplyFailed(detail)) =
                     SandboxFailure::try_from((code, output.as_str()))
@@ -393,7 +399,11 @@ impl IntoFuture for WaitTerminalExit {
             };
             let terminal =
                 AcpTerminalSnapshot::try_from((&self.shared.terminals, &self.req.terminal_id))?;
-            if let Ok(output) = self.shared.processes.transcript(terminal.process_id).await
+            if let Ok(output) = RuntimeCall::<String>::from((
+                &self.shared.processes,
+                TranscriptText(terminal.process_id),
+            ))
+            .await
                 && let Ok(SandboxFailure::ApplyFailed(detail)) =
                     SandboxFailure::try_from((code, output.as_str()))
             {
@@ -419,9 +429,7 @@ impl IntoFuture for KillTerminal {
         Box::pin(async move {
             let terminal =
                 AcpTerminalSnapshot::try_from((&self.shared.terminals, &self.req.terminal_id))?;
-            self.shared
-                .processes
-                .kill(terminal.process_id)
+            RuntimeCall::<()>::from((&self.shared.processes, KillProcess(terminal.process_id)))
                 .await
                 .map_err(|error| error.to_string())?;
             Ok(KillTerminalResponse::new())
@@ -441,9 +449,7 @@ impl IntoFuture for ReleaseTerminal {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let terminal = AcpTerminal::try_from((&self.shared.terminals, &self.req.terminal_id))?;
-            self.shared
-                .processes
-                .remove(terminal.process_id)
+            RuntimeCall::<()>::from((&self.shared.processes, RemoveProcess(terminal.process_id)))
                 .await
                 .map_err(|error| error.to_string())?;
             Ok(ReleaseTerminalResponse::new())

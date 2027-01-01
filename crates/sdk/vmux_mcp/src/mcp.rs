@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::collections::BTreeMap;
 #[cfg(feature = "host")]
 use std::error::Error;
@@ -7,6 +8,7 @@ use std::fmt;
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
+use vmux_manifest::manifest::FeatureId;
 use vmux_tool::ProviderBinding;
 #[cfg(feature = "host")]
 use vmux_tool::observation::Handler;
@@ -23,7 +25,10 @@ impl Plugin for McpToolPlugin {
 
 fn spawn(mut commands: Commands) {
     let provider = commands
-        .spawn(ProviderBinding::new::<crate::Feature>(0))
+        .spawn(ProviderBinding {
+            feature: FeatureId(TypeId::of::<crate::Feature>()),
+            index: 0,
+        })
         .id();
     #[cfg(feature = "host")]
     commands.entity(provider).insert(Handler);

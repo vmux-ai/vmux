@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::core::command::{CommandOutput, CommandText};
-use crate::core::worktree::CheckoutInfo;
+use crate::core::worktree::{CheckoutInfo, WorktreeInfo};
 use crate::event::{
     BranchEntry, DiffKind, FileStatus, GitFileStatus, RepositorySnapshot as SnapshotData,
 };
@@ -77,9 +77,8 @@ fn local_branches_put_current_and_checked_out_branches_first() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "initial"]);
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
-    checkout
-        .add_worktree(&repo.path().join(".worktrees/held"), "held", "main")
-        .unwrap();
+    let held = repo.path().join(".worktrees/held");
+    WorktreeInfo::try_from((&checkout, held.as_path(), "held", "main")).unwrap();
     test_repo::run(repo.path(), &["branch", "loose", "main"]);
 
     let branches = CatalogPage::<BranchEntry>::try_from((repo.path(), "main"))

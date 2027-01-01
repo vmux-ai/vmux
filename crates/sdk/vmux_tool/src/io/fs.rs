@@ -101,7 +101,7 @@ fn submit_read_file(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("file read canceled".into());
                     }
                     let mut file = match File::try_from(IoFs {
@@ -131,7 +131,7 @@ fn submit_read_file(
                     let mut bytes = Vec::new();
                     let mut buffer = [0; 65536];
                     loop {
-                        if cancel.is_canceled() {
+                        if bool::from(&cancel) {
                             return Err("file read canceled".into());
                         }
                         let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
@@ -218,7 +218,7 @@ fn submit_read_directory(
                     let limit = job.limit.clamp(1, 100_000);
                     let mut entries = Vec::new();
                     for entry in directory {
-                        if cancel.is_canceled() {
+                        if bool::from(&cancel) {
                             return Err("directory read canceled".into());
                         }
                         if entries.len() == limit {
@@ -318,7 +318,7 @@ fn submit_write_file(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("file write canceled".into())
                 } else if job.bytes.len() > 64 * 1024 * 1024 {
                     Err("file write exceeds 67108864 bytes".into())
@@ -377,7 +377,7 @@ fn submit_inspect_link(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("link inspection canceled".into());
                     }
                     let source = vmux_path::PathIdentity::resolve(&job.source)
@@ -469,7 +469,7 @@ fn submit_find_executable(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = if cancel.is_canceled() {
+                let result = if bool::from(&cancel) {
                     Err("executable lookup canceled".into())
                 } else {
                     let path = vmux_path::Executable::find(&job.command)

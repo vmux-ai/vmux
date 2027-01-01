@@ -187,7 +187,7 @@ mod tests {
         fn issue(app: &mut App, caller: Entity, id: &str) {
             app.world_mut()
                 .resource_mut::<Messages<CommandInvocation>>()
-                .write(CommandInvocation::new(caller, id));
+                .write(CommandInvocation::from((caller, id)));
             app.update();
         }
     }

@@ -101,8 +101,12 @@ fn selection_ready(
                 branch: branch.0.clone(),
                 base_ref: base.map_or_else(String::new, |base| base.0.clone()),
             };
-            let ready = match TabWorktreeReady::new(&directory.0, &project, &metadata, &checkout.0)
-            {
+            let ready = match TabWorktreeReady::try_from((
+                directory.0.as_path(),
+                project.as_str(),
+                &metadata,
+                &checkout.0,
+            )) {
                 Ok(ready) => ready,
                 Err(error) => {
                     commands.queue(FailResolution {

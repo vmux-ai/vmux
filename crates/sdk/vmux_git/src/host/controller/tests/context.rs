@@ -75,17 +75,17 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
     let (started_tx, started_rx) = mpsc::sync_channel(0);
     let (release_tx, release_rx) = mpsc::channel();
     let input = path.clone();
-    let task = app
-        .world()
-        .resource::<Runtime>()
-        .interactive
-        .try_spawn(None, move || {
+    let task = crate::GitTask::try_from((
+        &app.world().resource::<Runtime>().interactive,
+        None,
+        move || {
             started_tx.send(()).unwrap();
             release_rx.recv().unwrap();
             bool::from(RepositoryQuery(Path::new(&input)))
-        })
-        .ok()
-        .unwrap();
+        },
+    ))
+    .ok()
+    .unwrap();
     started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     let probe = app
         .world_mut()

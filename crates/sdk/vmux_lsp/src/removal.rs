@@ -500,22 +500,23 @@ mod tests {
     fn canceled_queued_removal_never_deletes_the_package_after_the_lane_opens() {
         let mut fixture = Fixture::new();
         fixture.receipt("server", &[]);
-        fixture.app.insert_resource(vmux_job::WorkerRuntime::new(
-            WorkerPool::new("removal-short", 1, 4),
-            WorkerPool::new("removal-long", 1, 4),
-            WorkerPool::new("removal-process", 1, 4),
-        ));
+        fixture.app.insert_resource(vmux_job::WorkerRuntime::from((
+            WorkerPool::from(("removal-short", 1, 4)),
+            WorkerPool::from(("removal-long", 1, 4)),
+            WorkerPool::from(("removal-process", 1, 4)),
+        )));
         let (release, wait) = mpsc::channel();
         let (started, entered) = mpsc::sync_channel(1);
-        let held = fixture
-            .app
-            .world()
-            .resource::<vmux_job::WorkerRuntime>()
-            .try_spawn(Lane::Long, None, move || {
+        let held = vmux_job::WorkerTask::try_from((
+            &fixture.app.world().resource::<vmux_job::WorkerRuntime>().0,
+            Lane::Long,
+            None,
+            move || {
                 started.send(()).unwrap();
                 wait.recv_timeout(Duration::from_secs(5)).unwrap();
-            })
-            .unwrap();
+            },
+        ))
+        .unwrap();
         entered.recv_timeout(Duration::from_secs(2)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         while fixture

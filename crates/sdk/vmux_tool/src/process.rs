@@ -91,7 +91,7 @@ fn submit_execute(
             Lane::Process,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    if cancel.is_canceled() {
+                    if bool::from(&cancel) {
                         return Err("process execution canceled".into());
                     }
                     let Some(program) = ResolvedExecutable::from(job.program.as_str()).0 else {
@@ -110,7 +110,8 @@ fn submit_execute(
                             1024 * 1024,
                         ))
                     };
-                    BoundedProcess::try_from((command, options, cancel.checker()))
+                    let cancel_check = cancel.clone();
+                    BoundedProcess::try_from((command, options, move || bool::from(&cancel_check)))
                         .map(|process| Output::from(process.0))
                         .map(|output| Some(ProcessOutput(output)))
                         .map_err(|error| error.to_string())

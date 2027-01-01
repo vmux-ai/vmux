@@ -279,54 +279,90 @@ impl UiEvent for McpRegisterRequest {}
 
 impl From<InstallRequest> for OperationKey {
     fn from(request: InstallRequest) -> Self {
-        Self::new(request.provider, OperationKind::Install, request.id)
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Install,
+            item_id: request.id,
+        }
     }
 }
 
 impl From<UpdateRequest> for OperationKey {
     fn from(request: UpdateRequest) -> Self {
-        Self::new(request.provider, OperationKind::Update, request.id)
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Update,
+            item_id: request.id,
+        }
     }
 }
 
 impl From<UninstallRequest> for OperationKey {
     fn from(request: UninstallRequest) -> Self {
-        Self::new(request.provider, OperationKind::Uninstall, request.id)
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Uninstall,
+            item_id: request.id,
+        }
     }
 }
 
 impl From<ForgetRequest> for OperationKey {
     fn from(request: ForgetRequest) -> Self {
-        Self::new(request.provider, OperationKind::Forget, request.id)
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Forget,
+            item_id: request.id,
+        }
     }
 }
 
 impl From<AdoptRequest> for OperationKey {
     fn from(request: AdoptRequest) -> Self {
-        Self::new(request.provider, OperationKind::Adopt, request.id)
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Adopt,
+            item_id: request.id,
+        }
     }
 }
 
 impl From<LinkRequest> for OperationKey {
     fn from(request: LinkRequest) -> Self {
-        Self::new(request.provider, OperationKind::Link, request.id)
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Link,
+            item_id: request.id,
+        }
     }
 }
 
 impl From<UnlinkRequest> for OperationKey {
     fn from(request: UnlinkRequest) -> Self {
-        Self::new(request.provider, OperationKind::Unlink, request.id)
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Unlink,
+            item_id: request.id,
+        }
     }
 }
 
 impl From<ApplyRequest> for OperationKey {
     fn from(request: ApplyRequest) -> Self {
-        Self::new(request.provider, OperationKind::Apply, "")
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Apply,
+            item_id: String::new(),
+        }
     }
 }
 
 impl From<ImportRequest> for OperationKey {
     fn from(request: ImportRequest) -> Self {
-        Self::new(request.provider, OperationKind::Import, "")
+        Self {
+            provider: request.provider,
+            kind: OperationKind::Import,
+            item_id: String::new(),
+        }
     }
 }

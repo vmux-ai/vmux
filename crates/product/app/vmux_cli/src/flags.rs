@@ -250,7 +250,7 @@ impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDec
                             .map_err(|error| {
                                 format!("cannot read {}: {error}", manifest_path.display())
                             })?;
-                    let manifest = FeatureManifest::try_parse(&source).map_err(|error| {
+                    let manifest = FeatureManifest::try_from(&source).map_err(|error| {
                         format!("invalid manifest {}: {error}", manifest_path.display())
                     })?;
                     for declaration in &manifest.flags {

@@ -20,7 +20,8 @@ impl TryFrom<(SourceKey, CancelToken)> for Payload<String> {
     type Error = Failure;
 
     fn try_from((job, cancel): (SourceKey, CancelToken)) -> Result<Self, Failure> {
-        Source::try_from((job.0.as_path(), cancel.checker()))
+        let is_canceled = move || bool::from(&cancel);
+        Source::try_from((job.0.as_path(), is_canceled))
             .map(|source| Self(source.0))
             .map_err(|error| Failure::from(error.to_string()))
     }

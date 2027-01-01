@@ -60,50 +60,50 @@ fn back(
     trigger: On<UiEvent<HeaderBackRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
-    command_invocations.write(CommandInvocation::new(
+    command_invocations.write(CommandInvocation::from((
         trigger.event_target(),
         "browser_prev_page",
-    ));
+    )));
 }
 
 fn forward(
     trigger: On<UiEvent<HeaderForwardRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
-    command_invocations.write(CommandInvocation::new(
+    command_invocations.write(CommandInvocation::from((
         trigger.event_target(),
         "browser_next_page",
-    ));
+    )));
 }
 
 fn reload(
     trigger: On<UiEvent<HeaderReloadRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
-    command_invocations.write(CommandInvocation::new(
+    command_invocations.write(CommandInvocation::from((
         trigger.event_target(),
         "browser_reload",
-    ));
+    )));
 }
 
 fn stop(
     trigger: On<UiEvent<HeaderStopRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
-    command_invocations.write(CommandInvocation::new(
+    command_invocations.write(CommandInvocation::from((
         trigger.event_target(),
         "browser_stop",
-    ));
+    )));
 }
 
 fn focus_address(
     trigger: On<UiEvent<HeaderAddressFocusRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
-    command_invocations.write(CommandInvocation::new(
+    command_invocations.write(CommandInvocation::from((
         trigger.event_target(),
         "command_bar_edit_page",
-    ));
+    )));
 }
 
 fn notify_reload(

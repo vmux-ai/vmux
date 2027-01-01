@@ -23,7 +23,7 @@ use vmux_tool::{OperationFailed, OperationSucceeded, Store, ToolStoreTarget};
 #[test]
 fn adoption_moves_and_links_before_committing_configuration() {
     let mut fixture = Fixture::new();
-    let source = fixture.store.paths.home().join(".adopt-qa");
+    let source = fixture.store.paths.home.join(".adopt-qa");
     fs::write(&source, b"original content").unwrap();
     let request = fixture
         .app
@@ -35,7 +35,12 @@ fn adoption_moves_and_links_before_committing_configuration() {
         ))
         .id();
     fixture.finish(request);
-    let destination = fixture.store.paths.dotfiles_dir().join("shell/.adopt-qa");
+    let destination = fixture
+        .store
+        .paths
+        .config_dir
+        .join("tools/dotfiles")
+        .join("shell/.adopt-qa");
     assert!(
         fixture
             .app
@@ -60,23 +65,28 @@ fn adoption_moves_and_links_before_committing_configuration() {
         vmux_path::PathIdentity::resolve(&destination)
     );
     assert_eq!(
-        vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
+        vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
             .unwrap()
             .dotfiles
             .packages,
         ["shell"]
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
 fn adoption_cancellation_after_move_restores_the_original_file_and_configuration() {
     for interruption in ["cancel", "store", "requester"] {
         let mut fixture = Fixture::new();
-        let source = fixture.store.paths.home().join(".adopt-qa");
+        let source = fixture.store.paths.home.join(".adopt-qa");
         fs::write(&source, b"original content").unwrap();
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
-        let destination = fixture.store.paths.dotfiles_dir().join("shell/.adopt-qa");
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+        let destination = fixture
+            .store
+            .paths
+            .config_dir
+            .join("tools/dotfiles")
+            .join("shell/.adopt-qa");
         let request = fixture
             .app
             .world_mut()
@@ -105,10 +115,10 @@ fn adoption_cancellation_after_move_restores_the_original_file_and_configuration
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
-                        fixture.store.paths.home(),
-                    ));
+                        fixture.store.paths.home.clone(),
+                    )));
             }
             "requester" => {
                 fixture.app.world_mut().despawn(request);
@@ -124,22 +134,27 @@ fn adoption_cancellation_after_move_restores_the_original_file_and_configuration
         assert!(source.symlink_metadata().unwrap().is_file());
         assert!(!destination.exists());
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before
         );
         assert!(fixture.app.world().get::<AdoptedDotfile>(request).is_none());
-        assert!(fixture.store.execution.lease().is_some());
+        assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
     }
 }
 
 #[test]
 fn adoption_restores_the_file_while_published_configuration_recovery_is_blocked() {
     let mut fixture = Fixture::new();
-    let source = fixture.store.paths.home().join(".adopt-qa");
-    let destination = fixture.store.paths.dotfiles_dir().join("shell/.adopt-qa");
-    let manifest = fixture.store.paths.manifest_path();
+    let source = fixture.store.paths.home.join(".adopt-qa");
+    let destination = fixture
+        .store
+        .paths
+        .config_dir
+        .join("tools/dotfiles")
+        .join("shell/.adopt-qa");
+    let manifest = fixture.store.paths.config_dir.join("tools.ron");
     fs::write(&source, b"original content").unwrap();
-    let before = vmux_tool::ToolsManifest::read(&manifest).unwrap();
+    let before = vmux_tool::ToolsManifest::try_from(&manifest).unwrap();
     fixture.app.add_observer(
         |trigger: On<Add<Saving>>, work: Query<&Work>, mut commands: Commands| {
             let owner = work.get(trigger.event_target()).unwrap();
@@ -185,7 +200,7 @@ fn adoption_restores_the_file_while_published_configuration_recovery_is_blocked(
         thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(fs::read(&source).unwrap(), b"original content");
-    assert!(fixture.store.execution.lease().is_none());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_err());
     assert!(fixture.app.world().get::<CliOutcome>(request).is_none());
     fs::remove_dir(&manifest).unwrap();
     fixture.finish(request);
@@ -207,20 +222,28 @@ fn adoption_restores_the_file_while_published_configuration_recovery_is_blocked(
             .0
             .is_err()
     );
-    assert_eq!(vmux_tool::ToolsManifest::read(&manifest).unwrap(), before);
+    assert_eq!(
+        vmux_tool::ToolsManifest::try_from(&manifest).unwrap(),
+        before
+    );
     assert!(fixture.app.world().get::<AdoptedDotfile>(request).is_none());
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
 fn adoption_refuses_an_occupied_destination_without_replacing_either_file() {
     let mut fixture = Fixture::new();
-    let source = fixture.store.paths.home().join(".adopt-qa");
-    let destination = fixture.store.paths.dotfiles_dir().join("shell/.adopt-qa");
+    let source = fixture.store.paths.home.join(".adopt-qa");
+    let destination = fixture
+        .store
+        .paths
+        .config_dir
+        .join("tools/dotfiles")
+        .join("shell/.adopt-qa");
     fs::write(&source, b"original").unwrap();
     fs::create_dir_all(destination.parent().unwrap()).unwrap();
     fs::write(&destination, b"foreign").unwrap();
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     let request = fixture
         .app
         .world_mut()
@@ -241,10 +264,10 @@ fn adoption_refuses_an_occupied_destination_without_replacing_either_file() {
     assert_eq!(fs::read(source).unwrap(), b"original");
     assert_eq!(fs::read(destination).unwrap(), b"foreign");
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
@@ -254,9 +277,9 @@ fn available_import_commits_selected_packages_and_is_idempotent() {
     fixture.package("editor");
     fixture.package(".hidden");
     let mut manifest = vmux_tool::ToolsManifest::default();
-    manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
-    manifest = mem::take(&mut manifest).with_package("npm", "preserved", true);
-    fixture.store.paths.write_manifest(&manifest).unwrap();
+    manifest = vmux_tool::ToolsManifest::from((mem::take(&mut manifest), "shell", true));
+    manifest = vmux_tool::ToolsManifest::from((mem::take(&mut manifest), "npm", "preserved", true));
+    <()>::try_from(vmux_tool::ManifestWrite(&fixture.store.paths, &manifest)).unwrap();
     for expected in [1, 0] {
         let request = fixture
             .app
@@ -277,14 +300,24 @@ fn available_import_commits_selected_packages_and_is_idempotent() {
                 .packages,
             expected
         );
-        let saved = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+        let saved =
+            vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
+                .unwrap();
         assert_eq!(saved.dotfiles.packages, ["editor", "shell"]);
         assert_eq!(saved.packages["npm"], ["preserved"]);
         assert_eq!(
-            fs::read(fixture.store.paths.dotfiles_dir().join("editor/.zshrc")).unwrap(),
+            fs::read(
+                fixture
+                    .store
+                    .paths
+                    .config_dir
+                    .join("tools/dotfiles")
+                    .join("editor/.zshrc")
+            )
+            .unwrap(),
             b"shell"
         );
-        assert!(fixture.store.execution.lease().is_some());
+        assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
     }
 }
 
@@ -293,8 +326,8 @@ fn queued_available_import_refuses_retired_owners_without_changing_configuration
     for interruption in ["cancel", "store", "requester"] {
         let mut fixture = Fixture::new();
         fixture.package("shell");
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
-        let blocker = fixture.store.execution.lease().unwrap();
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
+        let blocker = vmux_tool::Lease::try_from(&fixture.store.execution).unwrap();
         let request = fixture
             .app
             .world_mut()
@@ -318,10 +351,10 @@ fn queued_available_import_refuses_retired_owners_without_changing_configuration
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
-                        fixture.store.paths.home(),
-                    ));
+                        fixture.store.paths.home.clone(),
+                    )));
             }
             "requester" => {
                 fixture.app.world_mut().despawn(request);
@@ -331,7 +364,7 @@ fn queued_available_import_refuses_retired_owners_without_changing_configuration
         drop(blocker);
         fixture.finish(request);
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before
         );
         assert!(
@@ -341,7 +374,7 @@ fn queued_available_import_refuses_retired_owners_without_changing_configuration
                 .get::<ImportedAvailableDotfiles>(request)
                 .is_none()
         );
-        assert!(fixture.store.execution.lease().is_some());
+        assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
     }
 }
 
@@ -368,10 +401,12 @@ fn link_and_disable_commit_only_after_native_links_complete() {
             .files,
         2
     );
-    let manifest = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
+    let manifest =
+        vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
+            .unwrap();
     assert_eq!(manifest.dotfiles.packages, ["shell"]);
     for relative in [".zshrc", ".config/editor"] {
-        let target = fixture.store.paths.home().join(relative);
+        let target = fixture.store.paths.home.join(relative);
         let path = fs::read_link(&target).unwrap();
         assert!(!path.is_absolute());
         assert_eq!(
@@ -399,7 +434,7 @@ fn link_and_disable_commit_only_after_native_links_complete() {
         2
     );
     assert!(
-        vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
+        vmux_tool::ToolsManifest::try_from(&fixture.store.paths.config_dir.join("tools.ron"))
             .unwrap()
             .dotfiles
             .packages
@@ -409,12 +444,12 @@ fn link_and_disable_commit_only_after_native_links_complete() {
         fixture
             .store
             .paths
-            .home()
+            .home
             .join(".zshrc")
             .symlink_metadata()
             .is_err()
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
@@ -422,7 +457,7 @@ fn interrupted_linking_rolls_back_owned_paths_before_releasing_the_store() {
     for interruption in ["cancel", "store", "requester", "foreign"] {
         let mut fixture = Fixture::new();
         fixture.package("shell");
-        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
         let request = fixture
             .app
             .world_mut()
@@ -432,7 +467,7 @@ fn interrupted_linking_rolls_back_owned_paths_before_releasing_the_store() {
                 LinkDotfilePackage::new("shell"),
             ))
             .id();
-        let target = fixture.store.paths.home().join(".config/editor");
+        let target = fixture.store.paths.home.join(".config/editor");
         let deadline = Instant::now() + Duration::from_secs(5);
         while target.symlink_metadata().is_err() {
             fixture.app.update();
@@ -456,10 +491,10 @@ fn interrupted_linking_rolls_back_owned_paths_before_releasing_the_store() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(Store::new(
+                    .insert(Store::from((
                         fixture.directory.path().join("replacement"),
-                        fixture.store.paths.home(),
-                    ));
+                        fixture.store.paths.home.clone(),
+                    )));
             }
             "requester" => {
                 fixture.app.world_mut().despawn(request);
@@ -476,7 +511,7 @@ fn interrupted_linking_rolls_back_owned_paths_before_releasing_the_store() {
                 fixture
                     .store
                     .paths
-                    .home()
+                    .home
                     .join(relative)
                     .symlink_metadata()
                     .is_err(),
@@ -484,11 +519,14 @@ fn interrupted_linking_rolls_back_owned_paths_before_releasing_the_store() {
             );
         }
         assert_eq!(
-            fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
             before,
             "{interruption}"
         );
-        assert!(fixture.store.execution.lease().is_some(), "{interruption}");
+        assert!(
+            vmux_tool::Lease::try_from(&fixture.store.execution).is_ok(),
+            "{interruption}"
+        );
         assert!(
             fixture
                 .app
@@ -504,8 +542,8 @@ fn interrupted_linking_rolls_back_owned_paths_before_releasing_the_store() {
 fn conflicting_link_plans_preserve_configuration_and_foreign_targets() {
     let mut fixture = Fixture::new();
     fixture.package("shell");
-    fs::write(fixture.store.paths.home().join(".zshrc"), b"foreign").unwrap();
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+    fs::write(fixture.store.paths.home.join(".zshrc"), b"foreign").unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     let request = fixture
         .app
         .world_mut()
@@ -524,47 +562,39 @@ fn conflicting_link_plans_preserve_configuration_and_foreign_targets() {
             .is_some()
     );
     assert_eq!(
-        fs::read(fixture.store.paths.home().join(".zshrc")).unwrap(),
+        fs::read(fixture.store.paths.home.join(".zshrc")).unwrap(),
         b"foreign"
     );
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
     assert!(
         fixture
             .store
             .paths
-            .home()
+            .home
             .join(".config/editor")
             .symlink_metadata()
             .is_err()
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
 fn planning_observes_the_native_tree_and_refuses_foreign_link_authority() {
     let mut fixture = Fixture::new();
     let root = fixture.package("shell");
-    fs::create_dir_all(fixture.store.paths.home().join(".config")).unwrap();
-    symlink(
-        root.join(".zshrc"),
-        fixture.store.paths.home().join(".zshrc"),
-    )
-    .unwrap();
-    fs::write(
-        fixture.store.paths.home().join(".config/editor"),
-        b"foreign",
-    )
-    .unwrap();
+    fs::create_dir_all(fixture.store.paths.home.join(".config")).unwrap();
+    symlink(root.join(".zshrc"), fixture.store.paths.home.join(".zshrc")).unwrap();
+    fs::write(fixture.store.paths.home.join(".config/editor"), b"foreign").unwrap();
     fs::write(root.join("missing"), b"missing").unwrap();
     symlink(
         fixture.directory.path().join("outside"),
         root.join("ignored-link"),
     )
     .unwrap();
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     let request = fixture.plan("shell");
     fixture.finish(request);
     let plan = fixture.app.world().get::<DotfilePlan>(request).unwrap();
@@ -587,14 +617,14 @@ fn planning_observes_the_native_tree_and_refuses_foreign_link_authority() {
     );
     assert_eq!(plan.links.len(), 3);
     assert_eq!(
-        fs::read(fixture.store.paths.home().join(".config/editor")).unwrap(),
+        fs::read(fixture.store.paths.home.join(".config/editor")).unwrap(),
         b"foreign"
     );
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
@@ -602,12 +632,12 @@ fn enabled_packages_are_all_preflighted_before_any_link_is_created() {
     let mut fixture = Fixture::new();
     fixture.package("shell");
     fixture.package("editor");
-    fs::write(fixture.store.paths.home().join(".zshrc"), b"foreign").unwrap();
+    fs::write(fixture.store.paths.home.join(".zshrc"), b"foreign").unwrap();
     let mut manifest = vmux_tool::ToolsManifest::default();
-    manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
-    manifest = mem::take(&mut manifest).with_dotfile_package("editor", true);
-    fixture.store.paths.write_manifest(&manifest).unwrap();
-    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+    manifest = vmux_tool::ToolsManifest::from((mem::take(&mut manifest), "shell", true));
+    manifest = vmux_tool::ToolsManifest::from((mem::take(&mut manifest), "editor", true));
+    <()>::try_from(vmux_tool::ManifestWrite(&fixture.store.paths, &manifest)).unwrap();
+    let before = fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap();
     let request = fixture
         .app
         .world_mut()
@@ -629,40 +659,45 @@ fn enabled_packages_are_all_preflighted_before_any_link_is_created() {
         fixture
             .store
             .paths
-            .home()
+            .home
             .join(".config/editor")
             .symlink_metadata()
             .is_err()
     );
     assert_eq!(
-        fs::read(fixture.store.paths.home().join(".zshrc")).unwrap(),
+        fs::read(fixture.store.paths.home.join(".zshrc")).unwrap(),
         b"foreign"
     );
     assert_eq!(
-        fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.config_dir.join("tools.ron")).unwrap(),
         before
     );
-    assert!(fixture.store.execution.lease().is_some());
+    assert!(vmux_tool::Lease::try_from(&fixture.store.execution).is_ok());
 }
 
 #[test]
 fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
     if let Some(root) = env::var_os("VMUX_QA_PATHS_CHILD") {
         let root = PathBuf::from(root);
-        let store = Store::current();
+        let store = Store::default();
         assert!(
-            store.paths.root().starts_with(&root),
+            store.paths.config_dir.join("tools").starts_with(&root),
             "refuse live configuration writes"
         );
         assert!(
-            store.paths.home().starts_with(&root),
+            store.paths.home.starts_with(&root),
             "refuse live home mutations"
         );
-        store
+        <()>::try_from(vmux_tool::ManifestWrite(
+            &store.paths,
+            &vmux_tool::ToolsManifest::default(),
+        ))
+        .unwrap();
+        let source = store
             .paths
-            .write_manifest(&vmux_tool::ToolsManifest::default())
-            .unwrap();
-        let source = store.paths.dotfiles_dir().join("qa/.vmx-qa");
+            .config_dir
+            .join("tools/dotfiles")
+            .join("qa/.vmx-qa");
         fs::create_dir_all(source.parent().unwrap()).unwrap();
         fs::write(&source, b"copied input").unwrap();
         let mut app = App::new();
@@ -692,11 +727,11 @@ fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
             thread::sleep(Duration::from_millis(1));
         }
         assert!(app.world().get::<OperationSucceeded>(request).is_some());
-        assert!(store.execution.lease().is_some());
+        assert!(vmux_tool::Lease::try_from(&store.execution).is_ok());
         return;
     }
     let directory = tempfile::tempdir().unwrap();
-    let live = Store::current().paths.manifest_path();
+    let live = Store::default().paths.config_dir.join("tools.ron");
     let before = fs::read(&live).ok();
     let status = Command::new(env::current_exe().unwrap())
         .args([
@@ -712,7 +747,7 @@ fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
         .unwrap();
     assert!(status.success());
     let config = directory.path().join("config/tools.ron");
-    let manifest = vmux_tool::ToolsManifest::read(&config).unwrap();
+    let manifest = vmux_tool::ToolsManifest::try_from(&config).unwrap();
     assert_eq!(manifest.dotfiles.packages, ["qa"]);
     assert_eq!(
         fs::read(directory.path().join("profiles/qa/home/.vmx-qa")).unwrap(),

@@ -290,7 +290,10 @@ fn pick_status(
             });
         }
     }
-    commands.trigger(CommandBarDismiss::new(webview, true));
+    commands.trigger(CommandBarDismiss {
+        webview,
+        restore_keyboard: true,
+    });
 }
 
 fn apply_status_picks(
@@ -437,7 +440,7 @@ mod tests {
             self.app
                 .world_mut()
                 .resource_mut::<Messages<CommandInvocation>>()
-                .write(CommandInvocation::new(caller, id));
+                .write(CommandInvocation::from((caller, id)));
             self.app.update();
         }
     }

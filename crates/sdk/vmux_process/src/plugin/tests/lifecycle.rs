@@ -3,6 +3,7 @@ use std::fs;
 use std::process;
 use std::sync::atomic::Ordering;
 use std::thread;
+use vmux_api::protocol::AgentCommandExit;
 
 use bevy_ecs::schedule::{LogLevel, ScheduleBuildSettings};
 
@@ -26,7 +27,8 @@ fn missing_process_query_is_answered_by_ecs() {
     let mut fixture = ProcessFixture::new();
     let process_id = ProcessId::default();
     let runtime = fixture.runtime.clone();
-    let result = fixture.run(async move { runtime.output(process_id).await });
+    let result =
+        fixture.run(async move { RuntimeCall::from((&runtime, OutputText(process_id))).await });
     assert_eq!(result, Err(ProcessRuntimeError::NotFound(process_id)));
 }
 
@@ -45,7 +47,7 @@ fn terminal_directory_changes_use_the_shell_and_preserve_unsubmitted_input() {
         let next = target.to_string_lossy().into_owned();
         match dir
             .fixture
-            .run(async move { runtime.change_directory(id, cwd, next).await })
+            .run(async move { RuntimeCall::from((&runtime, id, cwd, next)).await })
         {
             Ok(()) => break,
             Err(error) => {
@@ -63,14 +65,14 @@ fn terminal_directory_changes_use_the_shell_and_preserve_unsubmitted_input() {
     let runtime = dir.fixture.runtime.clone();
     let id = dir.id;
     dir.fixture
-        .run(async move { runtime.input(id, b"draft stays here".to_vec()).await })
+        .run(async move { RuntimeCall::from((&runtime, id, b"draft stays here".to_vec())).await })
         .unwrap();
     let runtime = dir.fixture.runtime.clone();
     let cwd = target.to_string_lossy().into_owned();
     let next = root.to_string_lossy().into_owned();
     assert!(
         dir.fixture
-            .run(async move { runtime.change_directory(id, cwd, next).await })
+            .run(async move { RuntimeCall::from((&runtime, id, cwd, next)).await })
             .is_err()
     );
     let entity = dir.fixture.entity(id).unwrap();
@@ -193,7 +195,7 @@ fn pty_reader_notifies_when_output_arrives() {
     while fixture.wake_rx.try_recv().is_ok() {}
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.input(id, b"printf vmux-wake-test\r".to_vec()).await })
+        .run(async move { RuntimeCall::from((&runtime, id, b"printf vmux-wake-test\r".to_vec())).await })
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -234,9 +236,12 @@ fn process_starts_in_requested_cwd_without_typing_cd() {
     let runtime = fixture.runtime.clone();
     fixture
         .run(async move {
-            runtime
-                .input(id, b"printf 'HOME=%s\\n' \"$HOME\"; pwd\r".to_vec())
-                .await
+            RuntimeCall::from((
+                &runtime,
+                id,
+                b"printf 'HOME=%s\\n' \"$HOME\"; pwd\r".to_vec(),
+            ))
+            .await
         })
         .unwrap();
     let text = fixture.wait_for_snapshot_text(id, &cwd);
@@ -269,7 +274,10 @@ fn process_rejects_invalid_cwd_at_spawn() {
     });
     assert!(result.is_err());
     let runtime = fixture.runtime.clone();
-    assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
+    assert_eq!(
+        fixture.run(async move { RuntimeCall::<u32>::from(&runtime).await }),
+        Ok(0)
+    );
 
     let file = env::temp_dir().join(format!(
         "vmux-process-file-cwd-{}-{}",
@@ -291,7 +299,10 @@ fn process_rejects_invalid_cwd_at_spawn() {
     let _ = fs::remove_file(file);
     assert!(result.is_err());
     let runtime = fixture.runtime.clone();
-    assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
+    assert_eq!(
+        fixture.run(async move { RuntimeCall::<u32>::from(&runtime).await }),
+        Ok(0)
+    );
 }
 
 #[test]
@@ -317,7 +328,10 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
     });
     assert!(result.is_err());
     let runtime = fixture.runtime.clone();
-    assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
+    assert_eq!(
+        fixture.run(async move { RuntimeCall::<u32>::from(&runtime).await }),
+        Ok(0)
+    );
 
     let command = cwd.join("not-executable");
     fs::write(&command, b"#!/bin/sh\nexit 0\n").expect("write command");
@@ -335,7 +349,10 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
     let _ = fs::remove_dir_all(cwd);
     assert!(result.is_err());
     let runtime = fixture.runtime.clone();
-    assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
+    assert_eq!(
+        fixture.run(async move { RuntimeCall::<u32>::from(&runtime).await }),
+        Ok(0)
+    );
 }
 
 #[test]
@@ -360,13 +377,13 @@ fn full_text_includes_scrolled_off_history() {
     let runtime = fixture.runtime.clone();
     fixture
         .run(async move {
-            runtime
-                .input(
-                    id,
-                    b"echo FIRSTLINE; for i in $(seq 1 60); do echo pad_$i; done; echo LASTLINE\r"
-                        .to_vec(),
-                )
-                .await
+            RuntimeCall::from((
+                &runtime,
+                id,
+                b"echo FIRSTLINE; for i in $(seq 1 60); do echo pad_$i; done; echo LASTLINE\r"
+                    .to_vec(),
+            ))
+            .await
         })
         .unwrap();
     let _ = fixture.wait_for_snapshot_text(id, "LASTLINE");
@@ -375,12 +392,12 @@ fn full_text_includes_scrolled_off_history() {
     let runtime = fixture.runtime.clone();
     let visible = ProcessFixture::snapshot_text(
         fixture
-            .run(async move { runtime.snapshot(id).await })
+            .run(async move { RuntimeCall::<Snapshot>::from((&runtime, id)).await })
             .unwrap(),
     );
     let runtime = fixture.runtime.clone();
     let full = fixture
-        .run(async move { runtime.transcript(id).await })
+        .run(async move { RuntimeCall::from((&runtime, TranscriptText(id))).await })
         .unwrap();
 
     assert!(
@@ -431,7 +448,7 @@ fn poll_broadcasts_command_lifecycle_from_osc133() {
     );
     let runtime = fixture.runtime.clone();
     let status = fixture
-        .run(async move { runtime.command_exit(id).await })
+        .run(async move { RuntimeCall::<AgentCommandExit>::from((&runtime, id)).await })
         .unwrap();
     assert_eq!((status.sequence, status.exit), (1, Some(0)));
 }
@@ -444,26 +461,27 @@ fn copy_mode_up_at_alt_screen_top_uses_mouse_wheel_scroll() {
     let runtime = fixture.runtime.clone();
     fixture
         .run(async move {
-            runtime
-                .feed_output(id, b"\x1b[?1049h\x1b[Hone\r\ntwo\r\nthree\x1b[H".to_vec())
-                .await
+            RuntimeCall::from((
+                &runtime,
+                FeedOutput(id),
+                b"\x1b[?1049h\x1b[Hone\r\ntwo\r\nthree\x1b[H".to_vec(),
+            ))
+            .await
         })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.enter_copy_mode(id).await })
+        .run(async move { RuntimeCall::from((&runtime, EnterCopyMode(id))).await })
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move {
-            runtime
-                .copy_mode_key(id, CopyModeKey::StartLineSelection)
-                .await
-        })
+        .run(
+            async move { RuntimeCall::from((&runtime, id, CopyModeKey::StartLineSelection)).await },
+        )
         .unwrap();
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.copy_mode_key(id, CopyModeKey::Up).await })
+        .run(async move { RuntimeCall::from((&runtime, id, CopyModeKey::Up)).await })
         .unwrap();
 
     let entity = fixture.entity(id).unwrap();
@@ -480,7 +498,7 @@ fn copy_mode_up_at_alt_screen_top_uses_mouse_wheel_scroll() {
     );
     let runtime = fixture.runtime.clone();
     fixture
-        .run(async move { runtime.copy_mode_key(id, CopyModeKey::Up).await })
+        .run(async move { RuntimeCall::from((&runtime, id, CopyModeKey::Up)).await })
         .unwrap();
 
     assert_eq!(*captured.lock().unwrap(), b"\x1b[<64;7;5M".to_vec());
@@ -507,12 +525,15 @@ fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
             history_limit: None,
         })
         .expect("process should spawn");
-    let mut updates = fixture
-        .run({
-            let runtime = fixture.runtime.clone();
-            async move { runtime.subscribe(id).await }
-        })
-        .expect("subscribe");
+    let mut updates =
+        fixture
+            .run({
+                let runtime = fixture.runtime.clone();
+                async move {
+                    RuntimeCall::<broadcast::Receiver<ProcessUpdate>>::from((&runtime, id)).await
+                }
+            })
+            .expect("subscribe");
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut observed_exit = None;
@@ -553,12 +574,15 @@ fn subscribe_replays_current_terminal_mode_immediately() {
             history_limit: None,
         })
         .expect("process should spawn");
-    let mut initial = fixture
-        .run({
-            let runtime = fixture.runtime.clone();
-            async move { runtime.subscribe(id).await }
-        })
-        .expect("initial subscribe");
+    let mut initial =
+        fixture
+            .run({
+                let runtime = fixture.runtime.clone();
+                async move {
+                    RuntimeCall::<broadcast::Receiver<ProcessUpdate>>::from((&runtime, id)).await
+                }
+            })
+            .expect("initial subscribe");
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut active_mode = None;
@@ -586,16 +610,19 @@ fn subscribe_replays_current_terminal_mode_immediately() {
     fixture
         .run({
             let runtime = fixture.runtime.clone();
-            async move { runtime.enter_copy_mode(id).await }
+            async move { RuntimeCall::from((&runtime, EnterCopyMode(id))).await }
         })
         .expect("enter copy mode");
 
-    let mut reattached = fixture
-        .run({
-            let runtime = fixture.runtime.clone();
-            async move { runtime.subscribe(id).await }
-        })
-        .expect("reattach subscribe");
+    let mut reattached =
+        fixture
+            .run({
+                let runtime = fixture.runtime.clone();
+                async move {
+                    RuntimeCall::<broadcast::Receiver<ProcessUpdate>>::from((&runtime, id)).await
+                }
+            })
+            .expect("reattach subscribe");
 
     let mut replayed = None;
     while let Ok(update) = reattached.try_recv() {

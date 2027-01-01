@@ -66,7 +66,7 @@ impl TryFrom<(Prepare, CancelToken, Arc<Guard>)> for CompilerPayload<()> {
             }
         }
         for directory in &directories {
-            if cancel.is_canceled() {
+            if bool::from(&cancel) {
                 return Err(Failure::from("Compiler tool preparation canceled"));
             }
             match fs::create_dir(directory) {
@@ -105,7 +105,7 @@ impl TryFrom<(Read, CancelToken, Arc<Guard>)> for CompilerPayload<Vec<u8>> {
     type Error = Failure;
 
     fn try_from((job, cancel, _guard): (Read, CancelToken, Arc<Guard>)) -> Result<Self, Failure> {
-        if cancel.is_canceled() {
+        if bool::from(&cancel) {
             return Err(Failure::from("Compiler metadata read canceled"));
         }
         let mut options = fs::OpenOptions::new();

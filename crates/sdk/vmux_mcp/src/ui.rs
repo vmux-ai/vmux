@@ -101,11 +101,11 @@ pub fn Page() -> Element {
     } else if route != "extensions"
         && let Some(provider) = state.view.apply_provider.clone()
     {
-        let pending = state.pending.contains(&OperationKey::new(
-            provider.clone(),
-            OperationKind::Apply,
-            "",
-        ));
+        let pending = state.pending.contains(&OperationKey {
+            provider: provider.clone(),
+            kind: OperationKind::Apply,
+            item_id: String::new(),
+        });
         toolbar.push(ToolbarControl {
             disabled: pending,
             ..ToolbarControl::from((translate("tools-apply"), move |_| {
@@ -351,7 +351,9 @@ fn ToolsSidebar(
                             .filter(|category| {
                                 state
                                     .snapshot
-                                    .provider(&category.provider)
+                                    .providers
+                                    .iter()
+                                    .find(|provider| provider.provider == category.provider)
                                     .is_some_and(|provider| provider.route == route_id)
                             })
                             .map(|category| category.items.len())
@@ -369,7 +371,7 @@ fn ToolsSidebar(
 
 #[component]
 pub(super) fn ToolThumbnail(item: Item, provider: ProviderMetadata, class: String) -> Element {
-    if provider.provider.is("acp") {
+    if provider.provider.0 == "acp" {
         return rsx! {
             ProviderThumbnail {
                 src: item.icon,
