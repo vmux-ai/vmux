@@ -19,17 +19,17 @@ It composes:
 - `WindowPlugin` with centered primary window and IME enabled.
 - Reactive `WinitSettings::desktop_app()` and `WinitWakePlugin` (never `UpdateMode::Continuous`).
 - `ShutdownPlugin` and `DisplayRelocationPlugin` (recenters windows when monitors disconnect).
-- `PageHostPlugin` (`vmux_page/host`) and automatic attachment of `startup_page` as a full-window `PageRoot`.
+- `HostedPagePlugin` (`vmux_page/host`) and automatic attachment of `startup_page` as a full-window `PageRoot`.
 - Multi-window messages: `OpenWindowRequest`, `CloseWindowRequest`, and `HideAllWindowsRequest`.
 
 Call `.headless()` on `DesktopConfig` to run the same plugin graph in tests or CI without opening an OS window.
 
 ## Page hosting and static assets
 
-`PageHostPlugin` (`vmux_app::page`) manages `HostedPage` entities:
+`HostedPagePlugin` (`vmux_app::page`) manages `HostedPage` entities:
 
 - **Single-page apps**: attach `PageRoot` alongside `HostedPage::new(&PAGE)` and `ChildOf(window)`, and queue `AttachHostedPage { entity, page: &PAGE }` (or use `DesktopConfig::page(&PAGE)`) to bind the static page descriptor and automatically fill the window viewport.
-- **Multi-pane apps**: omit `PageRoot`, pair `HostedPage` + `AttachHostedPage { entity, page: &PAGE }` with `vmux_flex::Node` / `ComputedNode` and `vmux_layout::Pane`. `PageHostPlugin` synchronizes each page's native bounds after `LayoutSystems::Layout`.
+- **Multi-pane apps**: omit `PageRoot`, pair `HostedPage` + `AttachHostedPage { entity, page: &PAGE }` with `vmux_flex::Node` / `ComputedNode` and `vmux_layout::Pane`. `HostedPagePlugin` synchronizes each page's native bounds after `LayoutSystems::Layout`.
 - **Static assets**: attach `PageStylesheet(css)` and/or shared `vmux_ecs::FilePath` directly to a `HostedPage` entity (or via `DesktopConfig::stylesheet` / `.asset_directory`). The native Wry driver serves files over the page's custom scheme (`app://...`, `vmux://...`) with path-traversal protection and a minimal fallback stylesheet.
 - **Appearance and scripts**: mutate `PageAppearance` (`Light`, `Dark`, `System`) on a page entity, or trigger `PageScriptRequest { page, script }` for targeted DOM evaluation.
 

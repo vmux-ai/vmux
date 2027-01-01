@@ -195,7 +195,7 @@ mod tests {
     use dioxus::prelude::*;
 
     use crate::Page;
-    use crate::host::{PageHostPlugin, PageLifecycle};
+    use crate::host::{HostedPagePlugin, PageHostMode, PageLifecycle};
     use vmux_test::{Driver, TempDir, TestCorePlugins};
 
     #[component]
@@ -227,7 +227,10 @@ mod tests {
             TestCorePlugins,
             vmux_flex::FlexPlugin,
             FileWatchPlugin,
-            PageHostPlugin::headless(),
+            HostedPagePlugin {
+                mode: PageHostMode::Headless,
+                ..Default::default()
+            },
             HotReloadPlugin,
         ))
         .init_resource::<ReloadCount>()

@@ -1,5 +1,2 @@
 vmux_ecs|HostedUiPlugin
 vmux_ecs|UiPlugin
-vmux_page|MobilePlugin
-vmux_page|PageHostPlugin
-vmux_window|WindowHostPlugin

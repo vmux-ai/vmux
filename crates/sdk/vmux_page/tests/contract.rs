@@ -129,7 +129,9 @@ mod host_tests {
         UiStateWrite, UiStateWriter,
     };
     use vmux_flex::FlexPlugin;
-    use vmux_page::{HostedPage, Page, PageContractPlugin, PageHostPlugin, PagePlugin};
+    use vmux_page::{
+        HostedPage, HostedPagePlugin, Page, PageContractPlugin, PageHostMode, PagePlugin,
+    };
     use vmux_test::TestCorePlugins;
 
     use super::{CounterState, IncrementEvent, ResetEvent, empty_view};
@@ -360,7 +362,10 @@ mod host_tests {
         app.add_plugins((
             TestCorePlugins,
             FlexPlugin,
-            PageHostPlugin::headless(),
+            HostedPagePlugin {
+                mode: PageHostMode::Headless,
+                ..Default::default()
+            },
             PageContractPlugin::for_page(&HOSTED_CONTRACT_PAGE),
             UiIpcEventPlugin::<UnauthorizedEvent>::default(),
             UiStatePlugin::<UnauthorizedState>::default(),

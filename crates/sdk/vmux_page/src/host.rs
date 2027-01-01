@@ -33,51 +33,13 @@ mod native;
 mod present;
 
 #[derive(Default)]
-pub struct PageHostPlugin {
-    mode: PageHostMode,
-    startup_page: Option<&'static Page>,
-    config: PageHostConfig,
+pub struct HostedPagePlugin {
+    pub mode: PageHostMode,
+    pub startup_page: Option<&'static Page>,
+    pub config: PageHostConfig,
 }
 
-impl PageHostPlugin {
-    pub fn new(mode: PageHostMode, config: PageHostConfig) -> Self {
-        Self {
-            mode,
-            startup_page: None,
-            config,
-        }
-    }
-
-    pub fn headless() -> Self {
-        Self {
-            mode: PageHostMode::Headless,
-            startup_page: None,
-            config: PageHostConfig::default(),
-        }
-    }
-
-    pub fn page(mut self, page: &'static Page) -> Self {
-        self.startup_page = Some(page);
-        self
-    }
-
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.config.appearance = appearance;
-        self
-    }
-
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.config.stylesheet = Some(css.into());
-        self
-    }
-
-    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
-        self.config.asset_directory = Some(directory.into());
-        self
-    }
-}
-
-impl Plugin for PageHostPlugin {
+impl Plugin for HostedPagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(WindowViewportPlugin);
         #[cfg(native_host)]
@@ -148,7 +110,7 @@ impl Plugin for PageHostPlugin {
     fn finish(&self, app: &mut App) {
         assert!(
             app.is_plugin_added::<UiIpcPlugin>(),
-            "PageHostPlugin requires UiIpcPlugin"
+            "HostedPagePlugin requires UiIpcPlugin"
         );
     }
 }
@@ -534,7 +496,10 @@ mod tests {
         app.add_plugins((
             vmux_test::TestCorePlugins,
             FlexPlugin,
-            PageHostPlugin::headless(),
+            HostedPagePlugin {
+                mode: PageHostMode::Headless,
+                ..Default::default()
+            },
             PageContractPlugin::for_page(&COUNTER_PAGE),
         ))
         .init_resource::<CapturedEmits>()
@@ -607,7 +572,10 @@ mod tests {
         app.add_plugins((
             vmux_test::TestCorePlugins,
             FlexPlugin,
-            PageHostPlugin::headless(),
+            HostedPagePlugin {
+                mode: PageHostMode::Headless,
+                ..Default::default()
+            },
             PageContractPlugin::for_page(&COUNTER_PAGE),
         ));
         let page = app
@@ -644,7 +612,10 @@ mod tests {
         app.add_plugins((
             vmux_test::TestCorePlugins,
             FlexPlugin,
-            PageHostPlugin::headless(),
+            HostedPagePlugin {
+                mode: PageHostMode::Headless,
+                ..Default::default()
+            },
         ));
         let window = app
             .world_mut()
@@ -690,7 +661,10 @@ mod tests {
         app.add_plugins((
             vmux_test::TestCorePlugins,
             FlexPlugin,
-            PageHostPlugin::headless(),
+            HostedPagePlugin {
+                mode: PageHostMode::Headless,
+                ..Default::default()
+            },
         ));
         let entity = app.world_mut().spawn_empty().id();
         app.world_mut().commands().queue(AttachHostedPage {
@@ -746,9 +720,14 @@ mod tests {
         app.add_plugins((
             vmux_test::TestCorePlugins,
             FlexPlugin,
-            PageHostPlugin::headless()
-                .page(&COUNTER_PAGE)
-                .stylesheet("body{margin:0}"),
+            HostedPagePlugin {
+                mode: PageHostMode::Headless,
+                startup_page: Some(&COUNTER_PAGE),
+                config: PageHostConfig {
+                    stylesheet: Some("body{margin:0}".into()),
+                    ..Default::default()
+                },
+            },
         ));
         app.world_mut().spawn((
             Window {

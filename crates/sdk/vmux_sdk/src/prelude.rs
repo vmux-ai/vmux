@@ -87,12 +87,12 @@ pub use vmux_macro::{contract, host_event, string_id, ui_event, ui_state, ui_sta
 pub use vmux_os::OsPlugin;
 #[cfg(feature = "page")]
 pub use vmux_page::{
-    HostedPage, Page, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig, PageHostMode,
-    PageHostSet, PageLifecycle, PagePlacement, PagePlugin, PageRegistration, PageRoot,
-    PageScriptRequest, PageStylesheet,
+    HostedPage, HostedPagePlugin, Page, PageAppearance, PageBounds, PageFocusRequest,
+    PageHostConfig, PageHostMode, PageHostSet, PageLifecycle, PagePlacement, PagePlugin,
+    PageRegistration, PageRoot, PageScriptRequest, PageStylesheet,
 };
 #[cfg(feature = "mobile")]
-pub use vmux_page::{MobileConfig, MobilePlugin, MobileRuntime};
+pub use vmux_page::{MobileConfig, MobilePagePlugin, MobileRuntime};
 #[cfg(feature = "query")]
 pub use vmux_query::{
     Client as QueryClient, FetchNextPage, FetchRequest as QueryFetchRequest, InfiniteQueryClient,
@@ -132,7 +132,7 @@ pub use vmux_window::menu::{
 pub use vmux_window::{
     Appearance as WindowAppearance, CloseWindowRequest, HideAllWindowsRequest,
     HostConfig as WindowHostConfig, HostWindow, OpenWindowRequest, ReactiveWakePolicy,
-    ShowAllWindowsRequest, WindowHostPlugin,
+    ShowAllWindowsRequest, WindowPlugin,
 };
 
 #[cfg(feature = "ecs")]

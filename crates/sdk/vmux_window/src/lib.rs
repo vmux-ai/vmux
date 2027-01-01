@@ -13,7 +13,7 @@ use bevy_ecs::system::NonSendMarker;
 use bevy_math::{IRect, IVec2};
 use bevy_window::{
     CompositeAlphaMode, ExitCondition, Monitor, MonitorSelection, PrimaryWindow, Window,
-    WindowPlugin, WindowPosition, WindowResolution,
+    WindowPlugin as BevyWindowPlugin, WindowPosition, WindowResolution,
 };
 #[cfg(feature = "winit")]
 use bevy_winit::WinitSettings;
@@ -141,52 +141,19 @@ impl From<HostWindowSpec<'_>> for Window {
 }
 
 #[derive(Default)]
-pub struct WindowHostPlugin {
-    config: HostConfig,
+pub struct WindowPlugin {
+    pub config: HostConfig,
 }
 
-impl WindowHostPlugin {
-    pub fn new(config: HostConfig) -> Self {
+impl From<HostConfig> for WindowPlugin {
+    fn from(config: HostConfig) -> Self {
         Self { config }
     }
+}
 
-    pub fn titled(title: impl Into<String>) -> Self {
-        Self {
-            config: HostConfig {
-                title: title.into(),
-                ..Default::default()
-            },
-        }
-    }
-
-    pub fn headless(title: impl Into<String>) -> Self {
-        Self {
-            config: HostConfig {
-                title: title.into(),
-                headless: true,
-                ..Default::default()
-            },
-        }
-    }
-
-    pub fn size(mut self, width: u32, height: u32) -> Self {
-        self.config.width = width;
-        self.config.height = height;
-        self
-    }
-
-    pub fn transparent(mut self, transparent: bool) -> Self {
-        self.config.transparent = transparent;
-        self
-    }
-
-    pub fn exit_on_last_window_close(mut self, exit: bool) -> Self {
-        self.config.exit_on_last_window_close = exit;
-        self
-    }
-
-    fn window_plugin(&self) -> WindowPlugin {
-        WindowPlugin {
+impl Plugin for WindowPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(BevyWindowPlugin {
             primary_window: Some(Window::from(HostWindowSpec(&self.config))),
             close_when_requested: true,
             exit_condition: if self.config.exit_on_last_window_close {
@@ -195,13 +162,7 @@ impl WindowHostPlugin {
                 ExitCondition::DontExit
             },
             ..Default::default()
-        }
-    }
-}
-
-impl Plugin for WindowHostPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(self.window_plugin());
+        });
         #[cfg(feature = "winit")]
         {
             let world = app.world_mut();
@@ -279,7 +240,7 @@ impl Plugin for WindowHostPlugin {
     fn finish(&self, app: &mut App) {
         assert!(
             app.is_plugin_added::<ShutdownPlugin>(),
-            "WindowHostPlugin requires ShutdownPlugin"
+            "WindowPlugin requires ShutdownPlugin"
         );
     }
 }
@@ -520,7 +481,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
-            WindowHostPlugin::new(HostConfig {
+            WindowPlugin::from(HostConfig {
                 title: "Demo App".into(),
                 width: 1024,
                 height: 720,
@@ -543,7 +504,14 @@ mod tests {
     #[test]
     fn open_close_and_hide_window_requests_manage_windows() {
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, WindowHostPlugin::headless("Main")));
+        app.add_plugins((
+            TestCorePlugins,
+            WindowPlugin::from(HostConfig {
+                title: "Main".into(),
+                headless: true,
+                ..Default::default()
+            }),
+        ));
         app.update();
 
         app.world_mut()
@@ -579,7 +547,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
-            WindowHostPlugin::new(HostConfig {
+            WindowPlugin::from(HostConfig {
                 title: "Main".into(),
                 width: 1280,
                 height: 800,
@@ -621,7 +589,14 @@ mod tests {
     #[test]
     fn duplicate_close_and_simultaneous_open_do_not_exit_prematurely() {
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, WindowHostPlugin::headless("First")));
+        app.add_plugins((
+            TestCorePlugins,
+            WindowPlugin::from(HostConfig {
+                title: "First".into(),
+                headless: true,
+                ..Default::default()
+            }),
+        ));
         app.update();
 
         let first = app
@@ -675,7 +650,14 @@ mod tests {
     #[test]
     fn relocates_offscreen_window_and_preserves_visible_window() {
         let mut app = App::new();
-        app.add_plugins((TestCorePlugins, WindowHostPlugin::headless("Relocate")));
+        app.add_plugins((
+            TestCorePlugins,
+            WindowPlugin::from(HostConfig {
+                title: "Relocate".into(),
+                headless: true,
+                ..Default::default()
+            }),
+        ));
         app.world_mut().spawn(Monitor {
             name: None,
             physical_position: IVec2::new(0, 0),
