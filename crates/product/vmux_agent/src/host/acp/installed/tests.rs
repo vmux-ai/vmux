@@ -552,8 +552,7 @@ fn cached_uv_readiness_requires_uvx_without_installing_uv() {
         _ => panic!("native fixture requires supported platform"),
     };
     let directory = fixture
-        .data
-        .join("agents")
+        .agents()
         .join("packages/uv")
         .join(format!("uv-{target}"));
     fs::create_dir_all(&directory).unwrap();
