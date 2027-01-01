@@ -700,7 +700,6 @@
             ],
         ),
         (
-<<<<<<< HEAD
             slug: "containers",
             category: Developers,
             tags: ["docker", "vm", "compose", "nginx", "localhost", "terminal"],
