@@ -77,6 +77,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_extension::ExtensionPlugin::default())
             .add(crate::git_page::GitPlugin)
             .add(vmux_gallery::GalleryPlugin)
+            .add(crate::gallery_page::GalleryPagePlugin)
             .add(crate::inspect_probe::VmuxInspectPlugin)
             .add(vmux_inspector::InspectorPlugin)
             .add(crate::inspector_page::InspectorPagePlugin)

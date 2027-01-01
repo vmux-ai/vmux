@@ -180,7 +180,7 @@ history-core = ["ecs", "dep:vmux_history"]
 history = ["history-core", "runtime", "vmux_history/host"]
 simulator = ["layout-runtime", "dep:vmux_simulator"]
 gallery-core = ["ecs", "dep:vmux_gallery"]
-gallery = ["gallery-core", "layout-runtime", "vmux_gallery/host"]
+gallery = ["gallery-core", "layout-runtime", "vmux_gallery/host", "vmux_gallery/ui"]
 inspect = ["ecs", "dep:vmux_inspect"]
 inspector-core = ["ecs", "inspect", "dep:vmux_inspector"]
 inspector = ["inspector-core", "layout-runtime", "jobs", "tool", "vmux_inspector/host", "vmux_inspector/tool", "vmux_inspector/ui"]
@@ -226,7 +226,7 @@ vmux_extension = { version = "=0.0.35", path = "../vmux_extension", optional = t
 vmux_flag = { version = "=0.0.35", path = "../../sdk/vmux_flag", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, optional = true }
-vmux_gallery = { version = "=0.0.35", path = "../vmux_gallery", default-features = false, optional = true }
+vmux_gallery = { version = "=0.0.35", path = "../../sdk/vmux_gallery", default-features = false, optional = true }
 vmux_history = { version = "=0.0.35", path = "../vmux_history", default-features = false, optional = true }
 vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", optional = true }
 vmux_input = { version = "=0.0.35", path = "../../sdk/vmux_input", optional = true }

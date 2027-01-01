@@ -196,7 +196,7 @@
             watch_paths: [
                 "crates/product/vmux_editor/src/ui",
                 "crates/product/vmux_inspector/src/ui",
-                "crates/product/vmux_gallery/src/ui",
+                "crates/sdk/vmux_gallery/src/ui",
                 "crates/sdk/vmux_workflow/src/ui",
                 "crates/product/vmux_terminal/src/ui",
             ],

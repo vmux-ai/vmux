@@ -92,7 +92,7 @@ crates/sdk/vmux_ui/src/components/button.rs
 crates/sdk/vmux_ui/src/components/button.stories.ron
 ```
 
-Register a story with one `#[story(metadata = "...", component = ...)]` entry in `crates/product/vmux_gallery/src/catalog.rs`, and localize preset display labels under `gallery-preset-<kebab-name>` in every locale.
+Register a story with one `#[story(metadata = "...", component = ...)]` entry in `crates/sdk/vmux_gallery/src/catalog.rs`, and localize preset display labels under `gallery-preset-<kebab-name>` in every locale.
 
 ## Bevy 0.20 ECS idioms
 
