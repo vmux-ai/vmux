@@ -65,5 +65,5 @@ Use `vmux_ui` form primitives instead of raw `<input>`, `<select>`, or `<textare
 ## 6. Component Gallery (`vmux://ui/`)
 
 - Co-locate a `<component>.stories.ron` file beside every component module under `crates/sdk/vmux_ui/src/components/`.
-- Register each story in `crates/product/vmux_gallery/src/catalog.rs` and localize preset labels (`gallery-preset-<kebab-name>`) in all 15 locales.
+- Register each story in `crates/sdk/vmux_gallery/src/catalog.rs` and localize preset labels (`gallery-preset-<kebab-name>`) in all 15 locales.
 - Verify components in both Light and Dark themes plus presets before merging UI changes.

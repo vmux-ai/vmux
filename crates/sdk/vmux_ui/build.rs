@@ -21,6 +21,7 @@ impl Bundle {
         "../vmux_shortcut/src",
         "../vmux_setting/src",
         "../vmux_inspector/src",
+        "../vmux_gallery/src",
         "src",
     ];
 

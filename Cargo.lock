@@ -9560,10 +9560,7 @@ dependencies = [
  "ron",
  "serde",
  "vmux_api",
- "vmux_contract",
  "vmux_ecs",
- "vmux_manifest",
- "vmux_page",
  "vmux_ui",
 ]
 

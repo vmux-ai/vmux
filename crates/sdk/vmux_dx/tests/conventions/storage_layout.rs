@@ -103,7 +103,7 @@ const LEGACY_TOML_MIGRATION_OWNERS: &[(&str, &str)] = &[
         "crates/sdk/vmux_tool/src/storage/legacy.rs",
         "registry.toml",
     ),
-    ("crates/product/vmux_gallery/src/ui/icons.rs", "file.toml"),
+    ("crates/sdk/vmux_gallery/src/ui/icons.rs", "file.toml"),
 ];
 
 const RETIRED_JSON_FILES: &[&str] = &[

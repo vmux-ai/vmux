@@ -113,6 +113,8 @@ pub mod bevy {
 mod features_page;
 #[cfg(feature = "desktop")]
 mod flags_section;
+#[cfg(feature = "desktop")]
+mod gallery_page;
 #[cfg(feature = "git")]
 mod git_page;
 #[cfg(feature = "daemon")]
