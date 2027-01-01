@@ -16,7 +16,7 @@ use vmux_ui::components::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger,
 };
 use vmux_ui::file_icon::TypeIcon;
-use vmux_ui::hooks::{UiStateBinding, send};
+use vmux_ui::hooks::{StateBinding, send};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::navigation::NavigationGesture;
 use vmux_ui::transport::HostEffect;
@@ -219,7 +219,7 @@ pub(super) fn ToolFiles(paths: Vec<String>) -> Element {
 pub(super) fn ToolFileLink(path: String, #[props(default)] read: bool) -> Element {
     let placement = try_consume_context::<FilePlacement>();
     let menu = try_consume_context::<FileMenu>();
-    let binding = try_consume_context::<UiStateBinding<crate::state::ChatUiState>>();
+    let binding = try_consume_context::<StateBinding<crate::state::ChatUiState>>();
     let cwd = binding
         .map(|binding| binding.state.read().composer.cwd.clone())
         .unwrap_or_default();

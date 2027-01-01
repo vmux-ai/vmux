@@ -825,7 +825,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     fixture.app.insert_resource(clock.clone());
     fixture.app.world_mut().entity_mut(fixture.root).insert((
         vmux_store::AutoSave::<CatalogStore>::default(),
-        vmux_store::StorePath::from("/extensions"),
+        vmux_store::FilePath::from("/extensions"),
         vmux_store::AutoSavePolicy {
             debounce: Duration::from_millis(100),
             periodic: None,

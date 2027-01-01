@@ -9,8 +9,8 @@ use bevy_reflect::Reflect;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::time::{BackoffPolicy, Clock};
 use vmux_app::store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, Save, SchemaPlugin, State, StoreDomain, StorePath,
-    StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, Save, SchemaPlugin, State, Domain, FilePath,
+    WriteRequest, WriteOutcome,
 };
 
 #[derive(Component, Reflect, Default)]
@@ -33,7 +33,7 @@ struct WriteLog {
 }
 
 fn handle_write(
-    request: On<StoreWriteRequest<EntryStore>>,
+    request: On<WriteRequest<EntryStore>>,
     mut log: ResMut<WriteLog>,
     mut commands: Commands,
 ) {
@@ -48,13 +48,13 @@ fn handle_write(
     }
     if log.fail_remaining > 0 {
         log.fail_remaining -= 1;
-        commands.trigger(StoreWriteResult::<EntryStore>::from((
+        commands.trigger(WriteOutcome::<EntryStore>::from((
             request.entity,
             request.revision,
             Err("simulated disk error".into()),
         )));
     } else {
-        commands.trigger(StoreWriteResult::<EntryStore>::from((
+        commands.trigger(WriteOutcome::<EntryStore>::from((
             request.entity,
             request.revision,
             Ok(()),
@@ -83,7 +83,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
         .world_mut()
         .spawn((
             AutoSave::<EntryStore>::default(),
-            StorePath::from("/tmp/consumer-entries.ron"),
+            FilePath::from("/tmp/consumer-entries.ron"),
             AutoSavePolicy {
                 debounce: Duration::from_millis(500),
                 periodic: Some(Duration::from_secs(2)),
@@ -120,7 +120,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     assert_eq!(app.world().resource::<WriteLog>().requests.len(), 1);
 
     app.world_mut()
-        .trigger(StoreWriteResult::<EntryStore>::from((
+        .trigger(WriteOutcome::<EntryStore>::from((
             store,
             first_rev + 10,
             Ok(()),
@@ -132,7 +132,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     );
 
     app.world_mut()
-        .trigger(StoreWriteResult::<EntryStore>::from((
+        .trigger(WriteOutcome::<EntryStore>::from((
             store,
             first_rev,
             Ok(()),
@@ -150,7 +150,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
     let second_rev = app.world().resource::<WriteLog>().requests[1].2;
     assert!(second_rev > first_rev);
     app.world_mut()
-        .trigger(StoreWriteResult::<EntryStore>::from((
+        .trigger(WriteOutcome::<EntryStore>::from((
             store,
             second_rev,
             Ok(()),
@@ -192,7 +192,7 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
         .world_mut()
         .spawn((
             AutoSave::<EntryStore>::default(),
-            StorePath::from("/tmp/consumer-retry.ron"),
+            FilePath::from("/tmp/consumer-retry.ron"),
             AutoSavePolicy {
                 debounce: Duration::from_millis(100),
                 periodic: None,
@@ -245,7 +245,7 @@ struct StandaloneStore;
 struct StandaloneWrites(Vec<(Entity, PathBuf, u64, bool)>);
 
 fn handle_standalone_write(
-    request: On<vmux_app::store::StoreWriteRequest<StandaloneStore>>,
+    request: On<vmux_app::store::WriteRequest<StandaloneStore>>,
     mut writes: ResMut<StandaloneWrites>,
     mut commands: Commands,
 ) {
@@ -255,7 +255,7 @@ fn handle_standalone_write(
         request.revision,
         request.flush,
     ));
-    commands.trigger(vmux_app::store::StoreWriteResult::<StandaloneStore>::from(
+    commands.trigger(vmux_app::store::WriteOutcome::<StandaloneStore>::from(
         (request.entity, request.revision, Ok(())),
     ));
 }
@@ -276,7 +276,7 @@ fn standalone_vmux_store_macro_and_autosave_work_without_vmux_ecs_store() {
         .world_mut()
         .spawn((
             vmux_app::store::AutoSave::<StandaloneStore>::default(),
-            vmux_app::store::StorePath::from("/tmp/standalone.ron"),
+            vmux_app::store::FilePath::from("/tmp/standalone.ron"),
             vmux_app::store::AutoSavePolicy::IMMEDIATE,
         ))
         .id();
@@ -326,7 +326,7 @@ fn reflection_only_registration_is_transient_and_keeps_explicit_store_metadata()
             registry
                 .get(TypeId::of::<TransientAmount>())
                 .unwrap()
-                .data::<StoreDomain<ExplicitTestStore>>()
+                .data::<Domain<ExplicitTestStore>>()
                 .is_none()
         );
     }
@@ -339,14 +339,14 @@ fn reflection_only_registration_is_transient_and_keeps_explicit_store_metadata()
         registry
             .get(TypeId::of::<TransientAmount>())
             .unwrap()
-            .data::<StoreDomain<ExplicitTestStore>>()
+            .data::<Domain<ExplicitTestStore>>()
             .is_some()
     );
     assert!(
         registry
             .get(TypeId::of::<TransientLabel>())
             .unwrap()
-            .data::<StoreDomain<ExplicitTestStore>>()
+            .data::<Domain<ExplicitTestStore>>()
             .is_none()
     );
     assert!(app.world().get::<Save>(entity).is_none());

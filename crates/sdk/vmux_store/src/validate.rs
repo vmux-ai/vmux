@@ -54,13 +54,13 @@ where
         }
         let already_registered = app
             .world_mut()
-            .query::<&StoreValidator>()
+            .query::<&Validator>()
             .iter(app.world())
             .any(|validator| validator.rule == rule);
         if !already_registered {
             app.world_mut().spawn((
                 Name::new(self.name),
-                StoreValidator {
+                Validator {
                     name: self.name,
                     rule,
                 },
@@ -75,7 +75,7 @@ pub struct ReflectStoreValidator {
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StoreValidator {
+pub struct Validator {
     pub name: &'static str,
     pub rule: TypeId,
 }
@@ -347,7 +347,7 @@ pub struct RejectedValidator(pub Option<&'static str>);
 
 impl<'a, I> From<(I, &TypeRegistry, &str)> for RejectedValidator
 where
-    I: IntoIterator<Item = &'a StoreValidator>,
+    I: IntoIterator<Item = &'a Validator>,
 {
     fn from((validators, registry, body): (I, &TypeRegistry, &str)) -> Self {
         for validator in validators {

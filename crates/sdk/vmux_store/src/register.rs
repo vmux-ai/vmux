@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_reflect::{GetTypeRegistration, Reflect, TypePath};
 
-use crate::schema::StoreDomain;
+use crate::schema::Domain;
 use crate::snapshot::SaveEntity;
 use crate::track::TrackDomainPlugin;
 
@@ -22,7 +22,7 @@ where
 
     fn build(&self, app: &mut App) {
         app.register_type::<T>()
-            .register_type_data::<T, StoreDomain<D>>()
+            .register_type_data::<T, Domain<D>>()
             .add_plugins(TrackDomainPlugin::<D, With<SaveEntity>, T>::default());
     }
 }

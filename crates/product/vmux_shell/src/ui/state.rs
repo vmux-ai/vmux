@@ -1,12 +1,12 @@
 use dioxus::prelude::ReadableExt;
 use std::collections::HashMap;
-use vmux_ui::hooks::{OptimisticMap, UiStateBinding, use_optimistic_map, use_ui_state};
+use vmux_ui::hooks::{OptimisticMap, StateBinding, use_optimistic_map, use_ui_state};
 
 use crate::state::LayoutUiState;
 
 #[derive(Clone, Copy)]
 pub(crate) struct LayoutUi {
-    pub(crate) binding: UiStateBinding<LayoutUiState>,
+    pub(crate) binding: StateBinding<LayoutUiState>,
     pub(crate) selected_stacks: OptimisticMap<u64, Option<u64>>,
 }
 

@@ -122,7 +122,7 @@ impl CommitFixture {
             .query_filtered::<Entity, With<AutoSave<WorkspaceStore>>>()
             .single(app.world())
             .unwrap();
-        let path = app.world().get::<StorePath>(store).unwrap().0.clone();
+        let path = app.world().get::<FilePath>(store).unwrap().0.clone();
         assert!(path.starts_with(directory.path()));
         assert!(!path.exists());
         Self {

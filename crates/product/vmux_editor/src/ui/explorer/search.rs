@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use vmux_contract::event::*;
 use vmux_ui::components::manager::ManagerSearch;
 use vmux_ui::components::tree_row::FILE_TREE_LIST_GROUP;
-use vmux_ui::hooks::{UiStateBinding, send};
+use vmux_ui::hooks::{StateBinding, send};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::ime::{ImeComposition, ImeKeyHandled, use_ime_guard};
@@ -28,7 +28,7 @@ pub(super) fn SearchView(view: ReadSignal<SidebarView>, search: SearchState) -> 
     let hit_focus = TreeFocus {
         key: use_signal(String::new),
     };
-    let pagination = use_context::<UiStateBinding<ExplorerSearchPaginationUiState>>().state;
+    let pagination = use_context::<StateBinding<ExplorerSearchPaginationUiState>>().state;
     let active = view() == SidebarView::Search;
     let current = search.results.read().as_ref().cloned().unwrap_or_default();
     let page_state = pagination.read().clone();

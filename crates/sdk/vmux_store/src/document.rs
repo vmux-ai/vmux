@@ -7,7 +7,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use vmux_ecs::{AsyncIoTaskPlugin, AsyncIoTaskSet};
 
 use crate::autosave::{AutoSavePlugin, AutoSaveSet};
-use crate::ticket::StoreTicketClock;
+use crate::ticket::TicketClock;
 
 pub use types::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentRecovered, DocumentReloadRequest,
@@ -81,7 +81,7 @@ where
                 DocumentRuntime::<T>::default(),
             ));
         }
-        app.init_resource::<StoreTicketClock>()
+        app.init_resource::<TicketClock>()
             .add_message::<DocumentLoaded<T>>()
             .add_message::<DocumentSaved<T>>()
             .add_message::<DocumentRecovered<T>>()

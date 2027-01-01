@@ -10,7 +10,7 @@ use std::task::{Context, Poll, Waker};
 use dioxus_core::{Element, Event, VirtualDom};
 use dioxus_html::{EventData, HtmlEvent, PlatformEventData, RenderedElementBacking};
 use dioxus_interpreter_js::MutationState;
-use vmux_ui::hooks::UiStateSnapshots;
+use vmux_ui::hooks::StateSnapshots;
 use vmux_ui::surface::{PageMountConfig, Renderer};
 use vmux_ui::transport::HostBinding;
 
@@ -27,7 +27,7 @@ pub struct PageDom {
     mutations: MutationState,
     pub unflushed: bool,
     rebuilt: bool,
-    snapshots: UiStateSnapshots,
+    snapshots: StateSnapshots,
     host: Option<HostBinding>,
     pub(crate) waker: Waker,
 }
@@ -36,7 +36,7 @@ impl From<(PageComponent, Instance)> for PageDom {
     fn from((app, instance): (PageComponent, Instance)) -> Self {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::default())));
-        let snapshots = UiStateSnapshots::default();
+        let snapshots = StateSnapshots::default();
         let dom = VirtualDom::from(PageMountConfig::from((
             app,
             Renderer::Html,

@@ -6,10 +6,10 @@ use bevy_ecs::prelude::*;
 use serde::de::DeserializeOwned;
 use vmux_ecs::{AsyncIoTask, TaskError, TaskWake};
 
-use crate::autosave::{Dirty, StorePath, StoreWriteResult};
+use crate::autosave::{Dirty, FilePath, WriteOutcome};
 use crate::state::{Phase, State};
 use crate::storage::{DocumentReadOutcome, DocumentWriteOutcome};
-use crate::ticket::{ActiveStorePaths, CanonicalStorePath, InFlightStoreIo, StoreScope};
+use crate::ticket::{ActiveStorePaths, CanonicalStorePath, InFlightStoreIo, Scope};
 
 use super::types::{
     ActiveDocumentLoad, ActiveDocumentSave, DocumentLoadOutput, DocumentLoaded, DocumentQueueOrder,
@@ -115,7 +115,7 @@ fn collect_loads<T>(
         Without<ActiveStorePaths>,
     >,
     mut active_paths: Query<&mut ActiveStorePaths, Without<DocumentStoreState<T>>>,
-    mut owners: Query<(&StoreScope, &mut State), Without<DocumentStoreState<T>>>,
+    mut owners: Query<(&Scope, &mut State), Without<DocumentStoreState<T>>>,
     mut loaded: MessageWriter<DocumentLoaded<T>>,
     mut recovered: MessageWriter<DocumentRecovered<T>>,
     wake: Option<Res<TaskWake>>,
@@ -240,7 +240,7 @@ fn collect_saves<T>(
     >,
     mut states: Query<&mut DocumentStoreState<T>, Without<ActiveStorePaths>>,
     mut active_paths: Query<&mut ActiveStorePaths, Without<DocumentStoreState<T>>>,
-    owners: Query<(&StoreScope, &State), Without<DocumentStoreState<T>>>,
+    owners: Query<(&Scope, &State), Without<DocumentStoreState<T>>>,
     wake: Option<Res<TaskWake>>,
     mut saved: MessageWriter<DocumentSaved<T>>,
     mut commands: Commands,
@@ -279,7 +279,7 @@ fn collect_saves<T>(
                     if let Ok((_, auto_state)) = owners.get(owner) {
                         state.dirty = auto_state.dirty.is_some();
                     }
-                    commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
+                    commands.trigger(WriteOutcome::<DocumentStoreState<T>>::from((
                         owner,
                         save.revision,
                         Ok(()),
@@ -288,7 +288,7 @@ fn collect_saves<T>(
                 Err(err) => {
                     state.last_error = Some(err.clone());
                     state.dirty = true;
-                    commands.trigger(StoreWriteResult::<DocumentStoreState<T>>::from((
+                    commands.trigger(WriteOutcome::<DocumentStoreState<T>>::from((
                         owner,
                         save.revision,
                         Err(err.to_string()),
@@ -328,8 +328,8 @@ impl<T: Default + DeserializeOwned + Send + Sync + 'static> Command for Dispatch
             return;
         };
         let valid_owner = world
-            .get::<StorePath>(ticket.owner)
-            .zip(world.get::<StoreScope>(ticket.owner))
+            .get::<FilePath>(ticket.owner)
+            .zip(world.get::<Scope>(ticket.owner))
             .is_some_and(|(path, scope)| path.0 == ticket.path && scope.0 == ticket);
         if !valid_owner {
             if let Ok(entity) = world.get_entity_mut(self.entity) {
@@ -396,8 +396,8 @@ impl<T: Send + Sync + 'static> Command for DispatchDocumentSave<T> {
         };
         let valid_owner = allow_retired_scope
             || world
-                .get::<StorePath>(ticket.owner)
-                .zip(world.get::<StoreScope>(ticket.owner))
+                .get::<FilePath>(ticket.owner)
+                .zip(world.get::<Scope>(ticket.owner))
                 .is_some_and(|(path, scope)| path.0 == ticket.path && scope.0 == ticket);
         if !valid_owner {
             world.write_message(DocumentSaved::<T> {

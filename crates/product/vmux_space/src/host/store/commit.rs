@@ -6,7 +6,7 @@ use vmux_contract::store::{
 };
 use vmux_ecs::{EntityTarget, OperationCompleted, OperationRetained, OperationState, Uuid};
 use vmux_profile::{ActiveProfile, ActiveProfileQuery};
-use vmux_store::{AutoSave, Phase, State, StorePath};
+use vmux_store::{AutoSave, FilePath, Phase, State};
 
 use super::persistence::AutoSnapshot;
 use super::schema::SnapshotFilter;
@@ -116,7 +116,7 @@ fn retire(
     >,
     sources: Query<
         (
-            &StorePath,
+            &FilePath,
             &EntityTarget<ActiveProfile>,
             &State,
             &WorkspaceRestore,
@@ -169,7 +169,7 @@ fn dispatch(
         ),
     >,
     sources: Query<
-        (Entity, &State, &StorePath, &SnapshotFilter),
+        (Entity, &State, &FilePath, &SnapshotFilter),
         (With<AutoSave<WorkspaceStore>>, Without<PendingWrite>),
     >,
     mut commands: Commands,
@@ -203,7 +203,7 @@ fn settle(
     requesters: Query<Option<&OperationState>>,
     sources: Query<
         (
-            &StorePath,
+            &FilePath,
             &EntityTarget<ActiveProfile>,
             &State,
             &WorkspaceRestore,

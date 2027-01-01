@@ -24,7 +24,7 @@ use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::time::BackoffPolicy;
-use vmux_store::{AutoSave, AutoSavePolicy, StorePath};
+use vmux_store::{AutoSave, AutoSavePolicy, FilePath};
 
 mod bridge;
 mod bridge_page;
@@ -139,7 +139,7 @@ impl Plugin for ExtensionHostPlugin {
         };
         world.entity_mut(root).insert((
             AutoSave::<CatalogStore>::default(),
-            StorePath(root_path),
+            FilePath(root_path),
             policy,
             RuntimeIds(ids),
             RuntimeGeneration(generation),

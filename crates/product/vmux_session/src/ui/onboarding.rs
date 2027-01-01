@@ -8,7 +8,7 @@ use vmux_ui::components::prompt::{
     ConversationPrompt, PromptOption, PromptSelection, PromptSelectionChange,
 };
 use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::hooks::{UiStateBinding, send, use_theme};
+use vmux_ui::hooks::{StateBinding, send, use_theme};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::LineIcon;
 
@@ -19,7 +19,7 @@ use vmux_ui::components::choice::ChoiceKey;
 #[component]
 pub(super) fn Onboarding() -> Element {
     use_theme();
-    let state = use_context::<UiStateBinding<OnboardingUiState>>()
+    let state = use_context::<StateBinding<OnboardingUiState>>()
         .state
         .read()
         .clone();

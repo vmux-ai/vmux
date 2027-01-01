@@ -11,7 +11,7 @@ use vmux_contract::session::Session;
 use vmux_contract::store::{StoreDirty, WorkspaceRestore, WorkspaceStore, WorkspaceStoreValidator};
 use vmux_ecs::{CreatedAt, EntityTarget, Loading, OperationBundle, PipelinePlugin, PresentSet};
 use vmux_profile::SessionEnvironment;
-use vmux_store::{AutoSave, RejectedValidator, Save, State, StorePath};
+use vmux_store::{AutoSave, FilePath, RejectedValidator, Save, State};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 
@@ -79,7 +79,7 @@ fn prune_restored(
     loaded: On<WorkspaceLoaded>,
     sessions: Query<(), With<Session>>,
     candidates: Query<EntityRef, (With<CreatedAt>, With<ChildOf>)>,
-    store: Single<&StorePath, With<AutoSave<WorkspaceStore>>>,
+    store: Single<&FilePath, With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {
     let mut parents = HashMap::<Entity, Vec<Entity>>::new();
@@ -208,7 +208,7 @@ fn load_on_startup(
     registry: Res<AppTypeRegistry>,
     validators: Query<&WorkspaceStoreValidator>,
     mut restore: Single<&mut WorkspaceRestore>,
-    path: Single<&StorePath, With<AutoSave<WorkspaceStore>>>,
+    path: Single<&FilePath, With<AutoSave<WorkspaceStore>>>,
     owner: Single<Entity, With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,
 ) {

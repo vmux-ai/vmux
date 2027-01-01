@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::hooks::UiStateSnapshots;
+use crate::hooks::StateSnapshots;
 use crate::surface::{PageMountConfig, Renderer};
 use crate::transport::HostBinding;
 use dioxus_core::{Element, ElementId, VirtualDom};
@@ -21,7 +21,7 @@ pub struct TuiDom {
     pub(crate) dom: VirtualDom,
     pub(crate) tree: TuiDomTree,
     pub(crate) host: Rc<TuiPageHost>,
-    pub(crate) snapshots: UiStateSnapshots,
+    pub(crate) snapshots: StateSnapshots,
     pub(crate) focused: Option<ElementId>,
     pub(crate) rebuilt: bool,
 }
@@ -37,7 +37,7 @@ impl From<(TuiPageComponent, u64, TuiPalette)> for TuiDom {
         (component, navigation_revision, palette): (TuiPageComponent, u64, TuiPalette),
     ) -> Self {
         let host = Rc::new(TuiPageHost::from(navigation_revision));
-        let snapshots = UiStateSnapshots::default();
+        let snapshots = StateSnapshots::default();
         let dom = VirtualDom::from(PageMountConfig {
             component,
             renderer: Renderer::Tui,

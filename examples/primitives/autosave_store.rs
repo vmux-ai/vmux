@@ -7,8 +7,8 @@ use dioxus::prelude::*;
 use vmux_app::ecs::time::BackoffPolicy;
 use vmux_app::prelude::*;
 use vmux_app::store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, Save, SchemaPlugin, State, StorePath,
-    StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, FilePath, Save, SchemaPlugin, State, WriteOutcome,
+    WriteRequest,
 };
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
@@ -143,7 +143,7 @@ fn AutoSaveView() -> Element {
 fn seed_store(bootstrap: Res<StoreBootstrap>, mut commands: Commands) {
     commands.spawn((
         AutoSave::<NoteStore>::default(),
-        StorePath(bootstrap.path.clone()),
+        FilePath(bootstrap.path.clone()),
         AutoSavePolicy {
             debounce: Duration::from_millis(500),
             periodic: Some(Duration::from_secs(2)),
@@ -154,7 +154,7 @@ fn seed_store(bootstrap: Res<StoreBootstrap>, mut commands: Commands) {
 }
 
 fn handle_write(
-    request: On<StoreWriteRequest<NoteStore>>,
+    request: On<WriteRequest<NoteStore>>,
     notes: Query<&Title, With<Note>>,
     mut commands: Commands,
 ) {
@@ -162,8 +162,8 @@ fn handle_write(
     lines.sort();
     let payload = lines.join("\n");
     let result = match std::fs::write(&request.path, payload) {
-        Ok(()) => StoreWriteResult::<NoteStore>::from((request.entity, request.revision, Ok(()))),
-        Err(error) => StoreWriteResult::<NoteStore>::from((
+        Ok(()) => WriteOutcome::<NoteStore>::from((request.entity, request.revision, Ok(()))),
+        Err(error) => WriteOutcome::<NoteStore>::from((
             request.entity,
             request.revision,
             Err(error.to_string()),
@@ -186,7 +186,7 @@ fn on_bump_note(_trigger: On<UiEvent<BumpNoteEvent>>, mut notes: Query<&mut Titl
 }
 
 fn publish_state(
-    stores: Query<(&State, &StorePath), With<AutoSave<NoteStore>>>,
+    stores: Query<(&State, &FilePath), With<AutoSave<NoteStore>>>,
     notes: Query<&Title, With<Note>>,
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
     mut writer: UiStateWriter<AutoSaveUiState>,

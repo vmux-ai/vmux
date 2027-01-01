@@ -11,7 +11,7 @@ use vmux_time::BackoffPolicy;
 use crate::storage::{
     DocumentLoadSpec, DocumentReadOutcome, DocumentWriteOutcome, DocumentWriteSpec,
 };
-use crate::ticket::StoreTicket;
+use crate::ticket::Ticket;
 
 #[vmux_macro::system_set]
 pub enum DocumentStoreSet {
@@ -370,14 +370,14 @@ pub(super) struct DocumentQueueOrder(pub(super) u64);
 
 #[derive(Component)]
 pub(super) struct QueuedDocumentLoad<T> {
-    pub(super) ticket: StoreTicket,
+    pub(super) ticket: Ticket,
     pub(super) spec: DocumentLoadSpec,
     pub(super) marker: PhantomData<fn() -> T>,
 }
 
 #[derive(Component)]
 pub(super) struct QueuedDocumentSave<T> {
-    pub(super) ticket: StoreTicket,
+    pub(super) ticket: Ticket,
     pub(super) revision: u64,
     pub(super) spec: DocumentWriteSpec,
     pub(super) allow_retired_scope: bool,
@@ -386,13 +386,13 @@ pub(super) struct QueuedDocumentSave<T> {
 
 #[derive(Component)]
 pub(super) struct ActiveDocumentLoad<T> {
-    pub(super) ticket: StoreTicket,
+    pub(super) ticket: Ticket,
     pub(super) marker: PhantomData<fn() -> T>,
 }
 
 #[derive(Component)]
 pub(super) struct ActiveDocumentSave<T> {
-    pub(super) ticket: StoreTicket,
+    pub(super) ticket: Ticket,
     pub(super) revision: u64,
     pub(super) marker: PhantomData<fn() -> T>,
 }

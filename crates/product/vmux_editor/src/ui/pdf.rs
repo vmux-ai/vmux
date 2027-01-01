@@ -3,7 +3,7 @@ use vmux_api::command_bar::OpenRequest;
 use vmux_api::page_location::{PageLocationRequest, PageLocationUiState};
 use vmux_contract::event::{FileMediaEvent, FileOpenExternalRequest, NoteInline};
 use vmux_ui::clipboard::Clipboard;
-use vmux_ui::hooks::{UiStateBinding, send};
+use vmux_ui::hooks::{StateBinding, send};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::transport::HostEffect;
@@ -12,7 +12,7 @@ use super::markdown::NoteInlines;
 
 #[component]
 pub(super) fn PdfViewerPane(media: FileMediaEvent, display_path: String) -> Element {
-    let location = use_context::<UiStateBinding<PageLocationUiState>>().state;
+    let location = use_context::<StateBinding<PageLocationUiState>>().state;
     let page = location
         .read()
         .fragment

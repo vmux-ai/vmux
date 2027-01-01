@@ -208,7 +208,7 @@ pub fn AddressSurface(url: String, onactivate: EventHandler<()>, children: Eleme
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::UiStateBinding;
+    use crate::hooks::StateBinding;
     use dioxus::core::{AttributeValue, Mutation};
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
     use std::cell::RefCell;
@@ -263,7 +263,7 @@ mod tests {
         let mut received = use_signal(Vec::<String>::new);
         let inputs = use_context::<EffectInputs>();
         use_hook(move || *inputs.0.borrow_mut() = Some(state));
-        use_context_provider(|| UiStateBinding { state, error });
+        use_context_provider(|| StateBinding { state, error });
         let address = state.read().address.clone().unwrap_or_default();
         let summary = received.read().join(",");
         rsx! {

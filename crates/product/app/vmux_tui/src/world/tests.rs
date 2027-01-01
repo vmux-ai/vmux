@@ -110,7 +110,7 @@ fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
     }
     let save_path = first
         .world_mut()
-        .query_filtered::<&vmux_store::StorePath, With<vmux_store::AutoSave<WorkspaceStore>>>()
+        .query_filtered::<&vmux_store::FilePath, With<vmux_store::AutoSave<WorkspaceStore>>>()
         .iter(first.world())
         .next()
         .expect("WorkspaceStore must be registered")
@@ -675,7 +675,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     }
     let save_path = first
         .world_mut()
-        .query_filtered::<&vmux_store::StorePath, With<vmux_store::AutoSave<WorkspaceStore>>>()
+        .query_filtered::<&vmux_store::FilePath, With<vmux_store::AutoSave<WorkspaceStore>>>()
         .iter(first.world())
         .next()
         .expect("WorkspaceStore must be registered")

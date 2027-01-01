@@ -18,7 +18,7 @@ use vmux_history::event::{
 };
 use vmux_history::state::HistoryUiState;
 use vmux_history::ui::Page;
-use vmux_ui::hooks::UiStateSnapshots;
+use vmux_ui::hooks::StateSnapshots;
 use vmux_ui::i18n::{CurrentLocale, Locale, translate};
 use vmux_ui::page::{PageMountConfig, UiPagePlugin};
 use vmux_ui::surface::Renderer;
@@ -71,7 +71,7 @@ fn render_html_with_state(state: HistoryUiState) -> String {
     let mut dom = VirtualDom::from(PageMountConfig {
         component: Page,
         renderer: Renderer::Html,
-        snapshots: UiStateSnapshots::default(),
+        snapshots: StateSnapshots::default(),
         host: Some(host),
     });
     dom.rebuild_to_vec();

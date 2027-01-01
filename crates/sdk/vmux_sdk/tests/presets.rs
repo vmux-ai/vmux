@@ -297,7 +297,7 @@ fn desktop_preset_composes_window_ui_menu_query_store_clipboard_and_watch() {
     );
     let _ = type_name::<clipboard::Clipboard>();
     let _ = type_name::<watch::FileWatchPlugin>();
-    let _ = type_name::<store::StorePath>();
+    let _ = type_name::<store::FilePath>();
     let _ = type_name::<query::FetchPending<Counter>>();
     let _ = use_ui_state::<PresetUiState>;
 }
@@ -313,7 +313,7 @@ fn server_preset_composes_http_quic_runner_store_and_jobs() {
     assert!(app.is_plugin_added::<quic::QuicServerPlugin>());
     assert!(app.is_plugin_added::<RunnerPlugin>());
     assert!(app.is_plugin_added::<task::JobsPlugin>());
-    let _ = type_name::<store::StorePath>();
+    let _ = type_name::<store::FilePath>();
 }
 
 #[cfg(feature = "web")]
@@ -326,7 +326,7 @@ fn web_preset_composes_http_runner_ui_and_web_plugin() {
     assert!(app.is_plugin_added::<http::HttpServerPlugin>());
     assert!(app.is_plugin_added::<RunnerPlugin>());
     let _ = type_name::<WebPlugin>();
-    let _ = type_name::<ui_hooks::UiStateSnapshots>();
+    let _ = type_name::<ui_hooks::StateSnapshots>();
 }
 
 #[cfg(feature = "tui")]

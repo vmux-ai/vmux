@@ -13,7 +13,7 @@ use std::rc::Rc;
 use vmux_api::{UiState, UiStateFrame};
 
 #[derive(Clone, Default)]
-pub struct UiStateSnapshots(pub Rc<RefCell<SnapshotValues>>);
+pub struct StateSnapshots(pub Rc<RefCell<SnapshotValues>>);
 
 #[derive(Default)]
 pub struct SnapshotValues {
@@ -21,13 +21,13 @@ pub struct SnapshotValues {
     pub readers: HashMap<TypeId, Box<dyn Fn() -> Option<Box<dyn Any>>>>,
 }
 
-pub struct UiStateBinding<T> {
+pub struct StateBinding<T> {
     pub state: Signal<T>,
     pub error: Signal<Option<String>>,
 }
 
 pub fn use_ui_selector<T, S>(
-    binding: UiStateBinding<T>,
+    binding: StateBinding<T>,
     select: impl Fn(&T) -> S + 'static,
 ) -> Memo<S>
 where
@@ -37,18 +37,18 @@ where
     use_memo(move || select(&binding.state.read()))
 }
 
-impl<T> Clone for UiStateBinding<T> {
+impl<T> Clone for StateBinding<T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T> Copy for UiStateBinding<T> {}
+impl<T> Copy for StateBinding<T> {}
 
 struct InitialState<T>(T);
 
-impl<T: UiState + Default> From<Option<&UiStateSnapshots>> for InitialState<T> {
-    fn from(snapshots: Option<&UiStateSnapshots>) -> Self {
+impl<T: UiState + Default> From<Option<&StateSnapshots>> for InitialState<T> {
+    fn from(snapshots: Option<&StateSnapshots>) -> Self {
         let Some(snapshots) = snapshots else {
             return Self(T::default());
         };
@@ -70,7 +70,7 @@ impl<T: UiState + Default> From<Option<&UiStateSnapshots>> for InitialState<T> {
     }
 }
 
-pub fn use_ui_state<T>() -> UiStateBinding<T>
+pub fn use_ui_state<T>() -> StateBinding<T>
 where
     T: UiState + rkyv::Archive + Default + 'static,
     T::Archived: rkyv::Deserialize<T, HighDeserializer<rancor::Error>>
@@ -79,11 +79,11 @@ where
     <UiStateFrame<T, T::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<T, T::Update>, HighDeserializer<rancor::Error>>
         + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
 {
-    let inherited = use_hook(try_consume_context::<UiStateBinding<T>>);
+    let inherited = use_hook(try_consume_context::<StateBinding<T>>);
     if let Some(binding) = inherited {
         return binding;
     }
-    let snapshots = try_consume_context::<UiStateSnapshots>();
+    let snapshots = try_consume_context::<StateSnapshots>();
     let initial = snapshots.clone();
     let mut state = use_signal(move || InitialState::<T>::from(initial.as_ref()).0);
     use_hook(move || {
@@ -171,7 +171,7 @@ where
             }
         }
     });
-    let binding = UiStateBinding { state, error };
+    let binding = StateBinding { state, error };
     use_context_provider(|| binding);
     binding
 }

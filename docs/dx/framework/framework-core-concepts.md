@@ -46,6 +46,6 @@ Every reactive crate wakes the host event loop through `vmux_ecs::JobWake` (`Win
 
 ## Persistence and autosave
 
-Declare persisted component sets with `#[vmux_ecs::store(track; ...)]`, register `SchemaPlugin<S>`, and attach `AutoSavePlugin<S>` + `AutoSavePolicy` + `StorePath` for debounced, retryable persistence with graceful exit flushes via `ShutdownPlugin`.
+Declare persisted component sets with `#[vmux_ecs::store(track; ...)]`, register `SchemaPlugin<S>`, and attach `AutoSavePlugin<S>` + `AutoSavePolicy` + `FilePath` for debounced, retryable persistence with graceful exit flushes via `ShutdownPlugin`.
 
 See [`examples/primitives/autosave_store.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/autosave_store.rs) and [`examples/apps/desktop/notes.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/notes.rs).

@@ -13,7 +13,7 @@ use super::*;
 
 enum SharedDomain {}
 
-type SharedStored = StoreDomain<SharedDomain>;
+type SharedStored = Domain<SharedDomain>;
 
 #[test]
 fn restoration_blocks_saves_until_runtime_resolution_commits() {
@@ -31,7 +31,7 @@ fn restoration_blocks_saves_until_runtime_resolution_commits() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::from("/tmp/restoring-notes.ron"),
+            FilePath::from("/tmp/restoring-notes.ron"),
             AutoSavePolicy {
                 debounce: Duration::ZERO,
                 periodic: None,
@@ -180,7 +180,7 @@ fn tracked_schemas_preserve_domain_membership_and_deduplicate_change_tracking() 
     let domain = SharedStored::filter(&registry);
     assert!(domain.is_allowed::<Saved>());
     assert!(!domain.is_allowed::<Transient>());
-    assert!(!StoreDomain::<SharedStore>::filter(&registry).is_allowed::<Saved>());
+    assert!(!Domain::<SharedStore>::filter(&registry).is_allowed::<Saved>());
     drop(registry);
     let entity = app.world_mut().spawn((Save, Saved)).id();
     app.update();
@@ -228,7 +228,7 @@ fn runtime_component_updates_do_not_request_domain_saves() {
 #[crate::store(Saved)]
 struct FeatureStore;
 
-type FeatureStored = StoreDomain<FeatureStore>;
+type FeatureStored = Domain<FeatureStore>;
 
 #[test]
 fn feature_registration_builds_the_component_allowlist() {
@@ -273,10 +273,7 @@ struct NoteStore;
 #[derive(Resource, Default)]
 struct RecordedWrites(Vec<(Entity, PathBuf, u64, bool)>);
 
-fn record_note_write(
-    request: On<StoreWriteRequest<NoteStore>>,
-    mut writes: ResMut<RecordedWrites>,
-) {
+fn record_note_write(request: On<WriteRequest<NoteStore>>, mut writes: ResMut<RecordedWrites>) {
     writes.0.push((
         request.entity,
         request.path.clone(),
@@ -303,7 +300,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::from("/tmp/notes.ron"),
+            FilePath::from("/tmp/notes.ron"),
             AutoSavePolicy {
                 debounce: Duration::from_millis(500),
                 periodic: Some(Duration::from_secs(2)),
@@ -340,12 +337,11 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
 
-    app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::from((
-            store,
-            first_rev + 99,
-            Ok(()),
-        )));
+    app.world_mut().trigger(WriteOutcome::<NoteStore>::from((
+        store,
+        first_rev + 99,
+        Ok(()),
+    )));
     app.update();
     assert_eq!(
         app.world().get::<State>(store).unwrap().saving,
@@ -353,11 +349,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     );
 
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::from((
-            store,
-            first_rev,
-            Ok(()),
-        )));
+        .trigger(WriteOutcome::<NoteStore>::from((store, first_rev, Ok(()))));
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
 
@@ -367,11 +359,7 @@ fn autosave_tracks_macro_changes_debounces_and_flushes_periodically() {
     let second_rev = app.world().resource::<RecordedWrites>().0[1].2;
     assert!(second_rev > first_rev);
     app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::from((
-            store,
-            second_rev,
-            Ok(()),
-        )));
+        .trigger(WriteOutcome::<NoteStore>::from((store, second_rev, Ok(()))));
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_none());
 
@@ -402,7 +390,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::from("/tmp/retry-notes.ron"),
+            FilePath::from("/tmp/retry-notes.ron"),
             AutoSavePolicy {
                 debounce: Duration::from_millis(100),
                 periodic: None,
@@ -421,12 +409,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
     let rev = app.world().resource::<RecordedWrites>().0[0].2;
 
-    app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::from((
-            store,
-            rev,
-            Err("disk full".into()),
-        )));
+    app.world_mut().trigger(WriteOutcome::<NoteStore>::from((
+        store,
+        rev,
+        Err("disk full".into()),
+    )));
     app.update();
     assert!(app.world().get::<State>(store).unwrap().dirty.is_some());
     assert_eq!(
@@ -442,12 +429,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 2);
 
-    app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::from((
-            store,
-            rev,
-            Err("still full".into()),
-        )));
+    app.world_mut().trigger(WriteOutcome::<NoteStore>::from((
+        store,
+        rev,
+        Err("still full".into()),
+    )));
     app.update();
 
     clock.advance(Duration::from_secs(1));
@@ -458,12 +444,11 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
     app.update();
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 3);
 
-    app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::from((
-            store,
-            rev,
-            Err("exhausted".into()),
-        )));
+    app.world_mut().trigger(WriteOutcome::<NoteStore>::from((
+        store,
+        rev,
+        Err("exhausted".into()),
+    )));
     app.update();
 
     clock.advance(Duration::from_secs(10));
@@ -491,7 +476,7 @@ fn periodic_save_runs_when_mutation_occurs_on_periodic_deadline_frame() {
 
     app.world_mut().spawn((
         AutoSave::<NoteStore>::default(),
-        StorePath::from("/tmp/periodic-same-frame.ron"),
+        FilePath::from("/tmp/periodic-same-frame.ron"),
         AutoSavePolicy {
             debounce: Duration::from_millis(500),
             periodic: Some(Duration::from_secs(2)),
@@ -532,7 +517,7 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::from("/tmp/retry-same-frame.ron"),
+            FilePath::from("/tmp/retry-same-frame.ron"),
             AutoSavePolicy {
                 debounce: Duration::from_millis(500),
                 periodic: None,
@@ -551,12 +536,11 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
     assert_eq!(app.world().resource::<RecordedWrites>().0.len(), 1);
     let rev = app.world().resource::<RecordedWrites>().0[0].2;
 
-    app.world_mut()
-        .trigger(StoreWriteResult::<NoteStore>::from((
-            store,
-            rev,
-            Err("disk full".into()),
-        )));
+    app.world_mut().trigger(WriteOutcome::<NoteStore>::from((
+        store,
+        rev,
+        Err("disk full".into()),
+    )));
     app.update();
 
     clock.advance(Duration::from_secs(1));
@@ -581,7 +565,7 @@ fn flush_on_exit_flushes_dirty_edit_made_while_async_save_is_in_flight() {
         .world_mut()
         .spawn((
             AutoSave::<NoteStore>::default(),
-            StorePath::from("/tmp/exit-during-inflight.ron"),
+            FilePath::from("/tmp/exit-during-inflight.ron"),
             AutoSavePolicy {
                 debounce: Duration::from_millis(500),
                 periodic: None,
@@ -636,7 +620,7 @@ fn store_plugin_composes_schema_and_autosave_and_raw_reexports_plumbing() {
 
     app.world_mut().spawn((
         raw::AutoSave::<NoteStore>::default(),
-        raw::StorePath::from("/tmp/store-plugin-notes.ron"),
+        raw::FilePath::from("/tmp/store-plugin-notes.ron"),
         raw::AutoSavePolicy::IMMEDIATE,
     ));
     app.world_mut()

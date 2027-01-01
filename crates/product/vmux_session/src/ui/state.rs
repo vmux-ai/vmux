@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::mcp::McpServersUiState;
 use vmux_ui::components::composer_bar::ComposerMenuKind;
-use vmux_ui::hooks::{UiStateBinding, use_theme, use_ui_state};
+use vmux_ui::hooks::{StateBinding, use_theme, use_ui_state};
 
 pub use transcript::{Transcript, use_transcript};
 
@@ -63,7 +63,7 @@ pub struct Chat {
 
 pub fn use_chat(session: String) -> Chat {
     use_theme();
-    let root = use_context::<UiStateBinding<ChatUiState>>().state;
+    let root = use_context::<StateBinding<ChatUiState>>().state;
     let key_input_requested = use_signal(|| false);
     let onboarding = use_ui_state::<crate::onboarding::OnboardingUiState>().state;
     let transcript = use_transcript(root, session);

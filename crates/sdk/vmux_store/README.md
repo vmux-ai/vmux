@@ -50,9 +50,9 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 - **Plugins**: `StorePlugin<S>`, `SchemaPlugin<S>`, `AutoSavePlugin<S>`, `DocumentPlugin<T>`, `RegisterDomainPlugin`, `TrackDomainPlugin`, `StoreValidatorPlugin`.
 - **Attribute macro**: `#[vmux_store::store(...)]` (generates `Schema` implementation and domain tracking).
 - **System sets**: `AutoSaveSet::{Track, Apply, Dispatch, Flush}`, `DocumentStoreSet::{Collect, Sync, Dispatch, Track}`.
-- **Components & resources**: `AutoSave`, `AutoSavePolicy`, `AutoSavePaused`, `StorePath`, `State`, `Phase`, `Types<S>`, `DocumentStoreConfig<T>`, `DocumentStoreState<T>`, `StoreTicketClock`.
-- **Events & messages**: `Dirty<S>`, `StoreWriteRequest`, `StoreWriteResult`, `DocumentLoaded<T>`, `DocumentSaved<T>`, `DocumentRecovered<T>`, `DocumentFlushRequest<T>`, `DocumentReloadRequest<T>`.
-- **Validation**: `StoreValidator`, `StoreValidators`, `RestoreValidator`, `RestoreValidationError`.
+- **Components & resources**: `AutoSave`, `AutoSavePolicy`, `AutoSavePaused`, `FilePath`, `State`, `Phase`, `Types<S>`, `DocumentStoreConfig<T>`, `DocumentStoreState<T>`, `TicketClock`.
+- **Events & messages**: `Dirty<S>`, `WriteRequest`, `WriteOutcome`, `DocumentLoaded<T>`, `DocumentSaved<T>`, `DocumentRecovered<T>`, `DocumentFlushRequest<T>`, `DocumentReloadRequest<T>`.
+- **Validation**: `Validator`, `RestoreValidator`, `RestoreValidationError`.
 
 ## Documentation
 

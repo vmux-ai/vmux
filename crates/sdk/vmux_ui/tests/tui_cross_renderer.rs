@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use vmux_ecs::UiSurface;
 use vmux_ui::components::badge::{Badge, BadgeTone};
 use vmux_ui::components::button::{Button, ButtonVariant};
-use vmux_ui::hooks::UiStateSnapshots;
+use vmux_ui::hooks::StateSnapshots;
 use vmux_ui::page::{PageMount, PageMountConfig, PageMountTarget, UiPagePlugin};
 use vmux_ui::primitives::{Column, Divider, KeyHint, Modal, Row, ScrollView, Text, TextInput};
 use vmux_ui::surface::{
@@ -504,7 +504,7 @@ fn unified_ui_page_plugin_and_mount_bridge_into_tui_without_tui_page_boilerplate
     let mut html_dom = VirtualDom::from(PageMountConfig {
         component: SharedWorkspacePage,
         renderer: Renderer::Html,
-        snapshots: UiStateSnapshots::default(),
+        snapshots: StateSnapshots::default(),
         host: None,
     });
     html_dom.rebuild_in_place();

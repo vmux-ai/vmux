@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationCompleted, OperationState, Revision};
-use vmux_store::{State, StoreWriteResult};
+use vmux_store::{State, WriteOutcome};
 
 use crate::snapshot::ExtensionGrants;
 
@@ -343,7 +343,7 @@ fn finish(
         match &result {
             Ok(()) => {
                 if writing.managed {
-                    commands.trigger(StoreWriteResult::<CatalogStore>::from((
+                    commands.trigger(WriteOutcome::<CatalogStore>::from((
                         ticket.owner,
                         completion.revision,
                         Ok(()),
@@ -377,7 +377,7 @@ fn finish(
             }
             Err(error) => {
                 if writing.managed {
-                    commands.trigger(StoreWriteResult::<CatalogStore>::from((
+                    commands.trigger(WriteOutcome::<CatalogStore>::from((
                         ticket.owner,
                         completion.revision,
                         Err(error.clone()),

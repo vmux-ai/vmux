@@ -1,10 +1,10 @@
 use dioxus::prelude::*;
 use vmux_contract::event::FileUiState;
-use vmux_ui::hooks::{UiStateBinding, use_ui_selector};
+use vmux_ui::hooks::{StateBinding, use_ui_selector};
 
 #[derive(Clone, Copy)]
 pub(crate) struct FileUi {
-    pub(crate) binding: UiStateBinding<FileUiState>,
+    pub(crate) binding: StateBinding<FileUiState>,
 }
 
 impl From<()> for FileUi {

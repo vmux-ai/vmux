@@ -15,7 +15,7 @@ use vmux_ui::components::empty_state::SkeletonRows;
 use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::dom::{DocumentSelection, DomSelection};
 use vmux_ui::focus::FocusClaim;
-use vmux_ui::hooks::{KeyClaimed, UiStateBinding, use_theme, use_ui_state};
+use vmux_ui::hooks::{KeyClaimed, StateBinding, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::navigation::PageNavigation;
 use vmux_ui::prompt_recall::PromptHistoryDirection;
@@ -62,7 +62,7 @@ pub fn Page() -> Element {
     use_ui_state::<crate::onboarding::OnboardingUiState>();
     use_ui_state::<crate::onboarding::KeyEntryUiState>();
     let details_open = use_signal(|| false);
-    let onboarding = use_context::<UiStateBinding<crate::onboarding::OnboardingUiState>>();
+    let onboarding = use_context::<StateBinding<crate::onboarding::OnboardingUiState>>();
     let route = try_consume_context::<vmux_ecs::PageMetadata>()
         .and_then(|metadata| vmux_session::Route::try_from(metadata.url.as_str()).ok());
     match route {
@@ -86,7 +86,7 @@ pub fn Page() -> Element {
 
 #[component]
 fn PendingSession(kind: String, sid: String) -> Element {
-    let detail = use_context::<UiStateBinding<crate::state::SessionDetailUiState>>();
+    let detail = use_context::<StateBinding<crate::state::SessionDetailUiState>>();
     let failed = detail
         .state
         .read()
@@ -120,7 +120,7 @@ fn PendingSession(kind: String, sid: String) -> Element {
 #[component]
 fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element {
     let chat = use_chat(session_id.clone());
-    let detail = use_context::<UiStateBinding<crate::state::SessionDetailUiState>>();
+    let detail = use_context::<StateBinding<crate::state::SessionDetailUiState>>();
     let keys = use_chat_keys(chat);
     use_context_provider(|| keys);
     let accent_color = chat.snapshot.value.read().accent_color.clone();
