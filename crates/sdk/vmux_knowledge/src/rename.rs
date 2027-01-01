@@ -64,13 +64,7 @@ pub struct RenameComplete {
     pub result: Result<(), String>,
 }
 
-#[derive(Clone)]
-struct Replacement {
-    start: usize,
-    end: usize,
-    text: String,
-    expected: String,
-}
+type Replacement = (usize, usize, String, String);
 
 struct LinkReplacement<'a> {
     link: &'a DocumentLink,
@@ -109,12 +103,7 @@ impl From<LinkReplacement<'_>> for Option<Replacement> {
                 }
                 text.push_str("]]");
                 let expected = input.source.get(link.start..link.end)?.to_string();
-                (expected != text).then_some(Replacement {
-                    start: link.start,
-                    end: link.end,
-                    text,
-                    expected,
-                })
+                (expected != text).then_some((link.start, link.end, text, expected))
             }
             LinkSyntax::Markdown => {
                 let expected = input
@@ -147,12 +136,12 @@ impl From<LinkReplacement<'_>> for Option<Replacement> {
                     rendered.push('#');
                     rendered.push_str(anchor);
                 }
-                (expected != rendered).then_some(Replacement {
-                    start: link.destination_start,
-                    end: link.destination_end,
-                    text: rendered,
-                    expected: expected.to_string(),
-                })
+                (expected != rendered).then_some((
+                    link.destination_start,
+                    link.destination_end,
+                    rendered,
+                    expected.to_string(),
+                ))
             }
         }
     }
@@ -296,7 +285,7 @@ fn prepare(
                 destination: &destination,
                 source: &source.text,
                 post_paths: &post_paths,
-            }) && seen_spans.insert((replacement.start, replacement.end))
+            }) && seen_spans.insert((replacement.0, replacement.1))
             {
                 replacements.push((order.0, replacement));
             }
@@ -401,7 +390,9 @@ fn start(
             let replacements: Vec<(usize, usize, &str, &str)> = patch
                 .replacements
                 .iter()
-                .map(|r| (r.start, r.end, r.expected.as_str(), r.text.as_str()))
+                .map(|(start, end, text, expected)| {
+                    (*start, *end, expected.as_str(), text.as_str())
+                })
                 .collect();
             let result = NoteRewriteApplied::try_from((source.as_path(), replacements.as_slice()))
                 .map(|_| ())

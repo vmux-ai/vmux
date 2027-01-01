@@ -27,7 +27,7 @@ impl Plugin for VaultWatchPlugin {
             .add_systems(
                 Update,
                 (
-                    drain_watch.after(FileWatchSet::Receive),
+                    drain.after(FileWatchSet::Receive),
                     finish,
                     ApplyDeferred,
                     start.run_if(not(any_with_component::<VaultIndexTask>)),
@@ -75,7 +75,7 @@ fn initialize(env: Res<AgentEnvConfig>, mut commands: Commands) {
 #[derive(Component)]
 struct VaultIndexGeneration(u64);
 
-fn drain_watch(
+fn drain(
     mut batches: PopulatedMessageReader<FileWatchBatch>,
     mut indexes: Query<&mut VaultIndexGeneration, With<NoteIndex>>,
     mut commands: Commands,
