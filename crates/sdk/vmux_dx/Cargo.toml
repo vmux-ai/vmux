@@ -28,6 +28,7 @@ development = [
     "dep:bevy_tasks",
     "dep:plist",
     "dep:unicode-width",
+    "dep:vmux_api",
     "dep:yaml-rust2",
 ]
 ci = [
@@ -78,6 +79,7 @@ syn = { workspace = true, optional = true }
 tar = { workspace = true, optional = true }
 toml = { workspace = true }
 unicode-width = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"], optional = true }
 vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["manifest"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }

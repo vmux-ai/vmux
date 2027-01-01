@@ -700,6 +700,7 @@
             ],
         ),
         (
+<<<<<<< HEAD
             slug: "containers",
             category: Developers,
             tags: ["docker", "vm", "compose", "nginx", "localhost", "terminal"],
@@ -725,6 +726,20 @@
                 (title: "Query state in SQL Explorer", detail: "Run read-only SQLite or Postgres checks directly in vmux://sql/ beside your logs."),
                 (title: "Highlight live logs with regex", detail: "Filter and highlight ERROR|WARN|50[0-9] patterns across Containers and Terminal panes."),
                 (title: "Send selection to Session", detail: "Forward matched log snippets straight to an ACP Session for root-cause analysis."),
+            ],
+        ),
+        (
+            slug: "extend-vmux",
+            category: Developers,
+            tags: ["sdk", "rust", "bevy", "dioxus", "vmux.ron", "mcp", "plugin"],
+            title: "Extend Vmux or build a custom app",
+            lead: "Start a Session to declare custom slash workflows and MCP tools in vmux.ron, or scaffold standalone Rust apps on the MIT / Apache-2.0 Vmux SDK.",
+            prompt: "Create a vmux.ron workflow for /changelog that reads merged PRs, writes release notes to Knowledge, and exposes a typed MCP tool.",
+            chapters: [
+                (title: "Start Session → open manifest", detail: "Begin on Start page and let the agent open vmux.ron in Code Editor."),
+                (title: "Declare workflow & MCP tool", detail: "Add typed slash workflow and MCP schema declarations with Rust LSP."),
+                (title: "Iterate with vmux serve", detail: "Run hot-reload Dioxus + Tailwind builds and unit tests in Terminal."),
+                (title: "Invoke live & bundle", detail: "Trigger the new workflow live or package native artifacts with vmux bundle."),
             ],
         ),
     ],
