@@ -167,7 +167,7 @@ impl From<&mut CefPlugin> for ConfiguredCefPlugin {
 
 impl From<(&Browsers, Entity, Entity)> for WindowedViewWindowMatch {
     fn from((browsers, owner, _host): (&Browsers, Entity, Entity)) -> Self {
-        Self(has_browser(&browsers, owner) && is_windowed(&browsers, &owner) == Some(true))
+        Self(has_browser(browsers, owner) && is_windowed(browsers, &owner) == Some(true))
     }
 }
 

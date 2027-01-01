@@ -22,7 +22,7 @@ use vmux_transport::quic::{
     Accepted, ClientSetup, CloseCode, MessageType, RelaySetup, SessionAccepted,
 };
 use vmux_transport::{ClientCredential, DeviceId, PeerRole};
-use vmux_ui::i18n::{CurrentLocale, TranslationValue, translate, translate_with};
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 use super::rpc::ApiError;
 use crate::client::credentials::Credentials;
@@ -448,7 +448,7 @@ impl<'a> From<&'a mut Subscription> for NextFrameFuture<'a> {
 mod tests {
     use tokio::runtime::Builder;
     use tokio::task;
-    use vmux_ui::i18n::Locale;
+    use vmux_ui::i18n::{CurrentLocale, Locale};
 
     use super::*;
 

@@ -101,7 +101,7 @@ impl From<&mut CefPlugin> for ConfiguredCefPlugin {
 
 impl From<(&Browsers, Entity, Entity)> for WindowedViewWindowMatch {
     fn from((browsers, owner, _host): (&Browsers, Entity, Entity)) -> Self {
-        if !has_browser(&browsers, owner) || is_windowed(&browsers, &owner) != Some(true) {
+        if !has_browser(browsers, owner) || is_windowed(browsers, &owner) != Some(true) {
             return Self(false);
         }
         let host_hwnd = unsafe { GetActiveWindow() };

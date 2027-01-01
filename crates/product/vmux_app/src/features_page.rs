@@ -447,7 +447,7 @@ mod tests {
     use dioxus::core::{NoOpMutations, ScopeId};
     use vmux_api::BinEvent;
     use vmux_api::page::{UiPermissionCheck, UiPermissionQuery};
-    use vmux_ui::i18n::Locale;
+    use vmux_ui::i18n::{CurrentLocale, Locale};
 
     struct Fixture {
         previous: Locale,
