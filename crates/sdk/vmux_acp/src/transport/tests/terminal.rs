@@ -144,7 +144,7 @@ fn approval_resolution_is_broadcast_immediately() {
             .app
             .world()
             .entity(harness.entity)
-            .get::<crate::acp::AcpApprovalState>()
+            .get::<crate::AcpApprovalState>()
             .unwrap()
             .0
             .is_none()

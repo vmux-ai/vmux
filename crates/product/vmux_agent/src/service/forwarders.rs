@@ -6,18 +6,16 @@ use std::pin::Pin;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use vmux_acp::{
+    AgentInfoSession, CatalogRequest, ConfigStateSession, RebindSessionCwd, SnapshotSession,
+    SpawnSession, StatusSession, SubscribeSession,
+};
 use vmux_api::protocol::{AcpSpawnWithMcp, AgentRequest, AgentRequestId, ServiceMessage};
 
 use super::broker::{
     AttachBrowser, DetachBrowser, DispatchCommand, DispatchQuery, SubscribeBrowser,
 };
-use super::catalog::CatalogRequest;
-use super::remote::{
-    AgentInfoSession, ConfigStateSession, RebindSessionCwd, SnapshotSession, StatusSession,
-    SubscribeSession,
-};
 use super::runtime::{AcpService, ProcessQuery};
-use crate::acp::AcpSpawnSession;
 
 pub(super) struct ForwardRequest {
     pub(super) service: AcpService,
@@ -292,7 +290,7 @@ impl<'a> IntoFuture for SpawnWithMcp<'a> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let sid = self.spawn.sid.clone();
-            let result = AcpSpawnSession {
+            let result = SpawnSession {
                 sessions: self.launcher.service.sessions.clone(),
                 spawn: self.spawn,
                 processes: self.launcher.service.processes.clone(),

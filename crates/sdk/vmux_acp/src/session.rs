@@ -8,18 +8,18 @@ use vmux_api::session::RemoteSession;
 use vmux_process::Runtime as ProcessRuntime;
 
 use super::{
-    AcpSessions, ApproveAcpTool, CancelAcpSession, CloseAcpSession, FindAcpSession, SendAcpPrompt,
-    SetAcpConfig, SpawnAcpSession,
+    ApproveAcpTool, CancelAcpSession, CloseAcpSession, FindAcpSession, ListAcpSessions,
+    SendAcpPrompt, Sessions, SetAcpConfig, SpawnAcpSession,
 };
-use crate::acp::transport::AcpMcpServers;
+use crate::transport::AcpMcpServers;
 
-pub(crate) struct AcpSpawnSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) spawn: AcpSpawnWithMcp,
-    pub(crate) processes: ProcessRuntime,
+pub struct SpawnSession {
+    pub sessions: Sessions,
+    pub spawn: AcpSpawnWithMcp,
+    pub processes: ProcessRuntime,
 }
 
-impl IntoFuture for AcpSpawnSession {
+impl IntoFuture for SpawnSession {
     type Output = Result<(), String>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
@@ -54,16 +54,16 @@ impl IntoFuture for AcpSpawnSession {
     }
 }
 
-pub(crate) struct AcpSendPrompt {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-    pub(crate) text: String,
-    pub(crate) context: Option<String>,
-    pub(crate) attachments: Vec<AgentAttachment>,
-    pub(crate) preferred_mode: Option<String>,
+pub struct SendPrompt {
+    pub sessions: Sessions,
+    pub sid: String,
+    pub text: String,
+    pub context: Option<String>,
+    pub attachments: Vec<AgentAttachment>,
+    pub preferred_mode: Option<String>,
 }
 
-impl IntoFuture for AcpSendPrompt {
+impl IntoFuture for SendPrompt {
     type Output = bool;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
@@ -83,14 +83,14 @@ impl IntoFuture for AcpSendPrompt {
     }
 }
 
-pub(crate) struct AcpApproveTool {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-    pub(crate) call_id: String,
-    pub(crate) decision: ApprovalDecision,
+pub struct ApproveTool {
+    pub sessions: Sessions,
+    pub sid: String,
+    pub call_id: String,
+    pub decision: ApprovalDecision,
 }
 
-impl IntoFuture for AcpApproveTool {
+impl IntoFuture for ApproveTool {
     type Output = bool;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
@@ -108,15 +108,15 @@ impl IntoFuture for AcpApproveTool {
     }
 }
 
-pub(crate) struct AcpSetConfig {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-    pub(crate) request_id: u64,
-    pub(crate) config_id: Option<String>,
-    pub(crate) value: String,
+pub struct SetConfig {
+    pub sessions: Sessions,
+    pub sid: String,
+    pub request_id: u64,
+    pub config_id: Option<String>,
+    pub value: String,
 }
 
-impl IntoFuture for AcpSetConfig {
+impl IntoFuture for SetConfig {
     type Output = bool;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
@@ -135,12 +135,12 @@ impl IntoFuture for AcpSetConfig {
     }
 }
 
-pub(crate) struct AcpCancelSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
+pub struct CancelSession {
+    pub sessions: Sessions,
+    pub sid: String,
 }
 
-impl IntoFuture for AcpCancelSession {
+impl IntoFuture for CancelSession {
     type Output = bool;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
@@ -156,12 +156,38 @@ impl IntoFuture for AcpCancelSession {
     }
 }
 
-pub(crate) struct AcpRemoteSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
+pub struct ListSessions {
+    pub sessions: Sessions,
 }
 
-impl IntoFuture for AcpRemoteSession {
+impl IntoFuture for ListSessions {
+    type Output = Vec<RemoteSession>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (response, receiver) = oneshot::channel();
+            if self
+                .sessions
+                .lists
+                .send(ListAcpSessions {
+                    response: Some(response),
+                })
+                .is_err()
+            {
+                return Vec::new();
+            }
+            receiver.await.unwrap_or_default()
+        })
+    }
+}
+
+pub struct FindSession {
+    pub sessions: Sessions,
+    pub sid: String,
+}
+
+impl IntoFuture for FindSession {
     type Output = Option<RemoteSession>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
@@ -178,12 +204,12 @@ impl IntoFuture for AcpRemoteSession {
     }
 }
 
-pub(crate) struct AcpCloseSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
+pub struct CloseSession {
+    pub sessions: Sessions,
+    pub sid: String,
 }
 
-impl IntoFuture for AcpCloseSession {
+impl IntoFuture for CloseSession {
     type Output = bool;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 

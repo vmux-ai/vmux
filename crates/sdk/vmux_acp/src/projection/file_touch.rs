@@ -10,7 +10,7 @@ use super::{
     AcpProjectionOrder, AcpToolCallId, ApplySessionUpdate, BeginHistoryReplay, EmitFileTouched,
     FinishHistoryReplay, ParsedToolContent,
 };
-use crate::acp::AcpHistoryReplay;
+use crate::AcpHistoryReplay;
 
 pub(super) struct FileTouchPlugin;
 

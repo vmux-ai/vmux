@@ -1,61 +1,22 @@
-use std::path::PathBuf;
-
 use tokio::sync::{mpsc, oneshot};
+use vmux_acp::{FindSession, Sessions, SnapshotSession, SubscribeSession};
 use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedFailure, SharedResponse};
 use vmux_transport::service::RemoteDriverHandle;
 
-use crate::acp::{AcpRemoteSession, AcpSessions};
 #[cfg(test)]
 use crate::remote::Inbox;
 use crate::remote::Received;
 
-pub(crate) struct AuthenticateSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-    pub(crate) method_id: String,
-}
-
-pub(crate) struct SubscribeSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-}
-
-pub(crate) struct SnapshotSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-}
-
-pub(crate) struct AgentInfoSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-}
-
-pub(crate) struct ConfigStateSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-}
-
-pub(crate) struct StatusSession {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-}
-
-pub(crate) struct RebindSessionCwd {
-    pub(crate) sessions: AcpSessions,
-    pub(crate) sid: String,
-    pub(crate) cwd: PathBuf,
-}
-
 #[derive(Clone)]
 pub struct AgentRemoteBridge {
-    pub(crate) sessions: AcpSessions,
+    pub(crate) sessions: Sessions,
     pub(crate) requests: mpsc::UnboundedSender<Received>,
     pub(crate) wake: mpsc::UnboundedSender<()>,
 }
 
 #[cfg(test)]
 impl AgentRemoteBridge {
-    pub(crate) fn new(sessions: AcpSessions, wake: mpsc::UnboundedSender<()>) -> (Self, Inbox) {
+    pub(crate) fn new(sessions: Sessions, wake: mpsc::UnboundedSender<()>) -> (Self, Inbox) {
         let (requests, receiver) = mpsc::unbounded_channel();
         (
             Self {
@@ -100,7 +61,7 @@ impl From<AgentRemoteBridge> for RemoteDriverHandle {
                     match event {
                         SharedEvent::AcpAgentInfo { .. }
                         | SharedEvent::AcpWorkspaceChanged { .. } => {
-                            let session = AcpRemoteSession { sessions, sid }.await?;
+                            let session = FindSession { sessions, sid }.await?;
                             Some(SharedEvent::Session { session })
                         }
                         event => Some(event),

@@ -6,8 +6,7 @@ use bevy_ecs::prelude::{
     ChildOf, Commands, Entity, IntoScheduleConfigs, Query, Single, SystemSet, With,
 };
 use vmux_api::protocol::{ServiceMessage, SharedEvent};
-use vmux_api::session::{Message, RemoteSession, RemoteStatus};
-use vmux_contract::session::SessionId;
+use vmux_api::session::{Message, RemoteSession, RemoteStatus, SessionId};
 use vmux_ecs::channel::SpawnReceiver;
 use vmux_ecs::{AsyncTaskHandle, CreatedAt, Order};
 use vmux_ecs::{Shutdown, ShutdownComplete, ShutdownPending};
@@ -16,10 +15,10 @@ use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts};
 use super::{
     AcpAgentName, AcpApprovalState, AcpCloseInput, AcpHistoryReplay, AcpRunState, AcpSessionAgent,
     AcpSessionAgentInfo, AcpSessionClosing, AcpSessionConfigQuery, AcpSessionConfigs,
-    AcpSessionCwd, AcpSessionRuntime, AcpSessionShared, AcpSessionStatusQuery, ApproveAcpTool,
-    AuthenticateAcpSession, CancelAcpSession, CloseAcpSession, FindAcpSession, ListAcpSessions,
-    RebindAcpSession, RuntimePhase, SendAcpPrompt, SetAcpConfig, SnapshotAcpSession,
-    SpawnAcpSession, SubscribeAcpSession,
+    AcpSessionCwd, AcpSessionShared, AcpSessionStatusQuery, ApproveAcpTool, AuthenticateAcpSession,
+    CancelAcpSession, CloseAcpSession, FindAcpSession, ListAcpSessions, RebindAcpSession,
+    RuntimePhase, SendAcpPrompt, SessionRuntime, SetAcpConfig, SnapshotAcpSession, SpawnAcpSession,
+    SubscribeAcpSession,
 };
 
 pub(super) struct QueryPlugin;
@@ -341,7 +340,7 @@ fn begin_shutdown(
 }
 
 fn shutdown(
-    runtime: Single<&AcpSessionRuntime>,
+    runtime: Single<&SessionRuntime>,
     mut tasks: Query<(Entity, &mut AsyncTaskHandle), With<AcpSessionShared>>,
     mut commands: Commands,
 ) {

@@ -2,14 +2,14 @@ use std::mem;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query, SystemSet};
-use vmux_contract::session::SessionId;
+use vmux_api::session::SessionId;
 
 use super::projection::RecordUserMessage;
 use super::{
     AcpApprovalInput, AcpAuthInput, AcpCancelInput, AcpConfigInput, AcpPromptInput, ApproveAcpTool,
     AuthenticateAcpSession, CancelAcpSession, RuntimePhase, SendAcpPrompt, SetAcpConfig,
 };
-use crate::acp::transport::{AcpApprovalCommand, AcpConfigCommand, AcpPromptCommand};
+use crate::transport::{AcpApprovalCommand, AcpConfigCommand, AcpPromptCommand};
 
 pub(super) struct RoutePlugin;
 

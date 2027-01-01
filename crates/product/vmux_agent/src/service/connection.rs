@@ -3,6 +3,10 @@ use std::path::PathBuf;
 use std::pin::Pin;
 
 use tokio::sync::mpsc;
+use vmux_acp::{
+    ApproveTool, AuthenticateSession, CancelSession, CloseSession, RebindSessionCwd, SendPrompt,
+    SetConfig,
+};
 use vmux_api::protocol::{
     AcpSpawnWithMcp, AgentCommandResult, AgentQueryResult, AgentRequestId, ClientMessage,
     ServiceMessage, SharedMessage,
@@ -15,9 +19,7 @@ use super::forwarders::{
     ForwardRequest, RebindWithReply, SessionForwarders, SessionLauncher, SpawnWithMcp,
     SubscribeCommands,
 };
-use super::remote::{AuthenticateSession, RebindSessionCwd};
 use super::runtime::AcpService;
-use crate::acp::{AcpApproveTool, AcpCancelSession, AcpCloseSession, AcpSendPrompt, AcpSetConfig};
 
 struct ResolveAgentQuery<'a> {
     service: &'a AcpService,
@@ -123,7 +125,7 @@ impl<'a> IntoFuture for SharedCommand<'a> {
                     preferred_mode,
                 } => {
                     let sessions = self.service.sessions.clone();
-                    AcpSendPrompt {
+                    SendPrompt {
                         sessions,
                         sid,
                         text,
@@ -135,7 +137,7 @@ impl<'a> IntoFuture for SharedCommand<'a> {
                 }
                 SharedMessage::AgentCancel { sid } => {
                     let sessions = self.service.sessions.clone();
-                    AcpCancelSession { sessions, sid }.await;
+                    CancelSession { sessions, sid }.await;
                 }
                 SharedMessage::AgentApprove {
                     sid,
@@ -143,7 +145,7 @@ impl<'a> IntoFuture for SharedCommand<'a> {
                     decision,
                 } => {
                     let sessions = self.service.sessions.clone();
-                    AcpApproveTool {
+                    ApproveTool {
                         sessions,
                         sid,
                         call_id,
@@ -288,7 +290,7 @@ impl<'a> IntoFuture for SessionControlDispatch<'a> {
                     value,
                 } => {
                     let sessions = self.service.sessions.clone();
-                    AcpSetConfig {
+                    SetConfig {
                         sessions,
                         sid,
                         request_id,
@@ -306,7 +308,7 @@ impl<'a> IntoFuture for SessionControlDispatch<'a> {
                     .await;
                 }
                 ClientMessage::CloseAgentSession { sid } => {
-                    AcpCloseSession {
+                    CloseSession {
                         sessions: self.service.sessions.clone(),
                         sid: sid.clone(),
                     }

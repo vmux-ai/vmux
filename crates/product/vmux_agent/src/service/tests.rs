@@ -1,34 +1,37 @@
 use std::collections::VecDeque;
 use std::fs;
-use std::sync::Mutex;
+use std::future::IntoFuture;
+use std::sync::{Arc, Mutex};
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use bevy_ecs::prelude::{ChildOf, With};
-use bevy_ecs::system::RunSystemOnce;
-use tokio::runtime::Builder;
+use bevy_app::{App, TaskPoolPlugin};
+use bevy_ecs::prelude::{Entity, Name};
+use tokio::runtime::{Builder, Handle};
+use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time;
+use vmux_acp::{SessionRuntime, SessionWake, SessionWaker, Sessions, SpawnSession};
 use vmux_api::protocol::{
-    AgentAttachment, AgentCommandResult, AgentListModels, AgentNewChat, AgentRequest,
-    AgentRequestId, AgentSelectModel, ClientMessage, ServiceMessage, SharedEvent, SharedFailure,
+    AcpSpawnWithMcp, AgentAttachment, AgentCommandResult, AgentListModels, AgentNewChat,
+    AgentRequest, AgentRequestId, AgentSelectModel, ClientMessage, ServiceMessage, SharedFailure,
     SharedMessage, SharedResponse,
 };
-use vmux_api::session::{ClientOpId, Message};
+use vmux_api::session::ClientOpId;
 use vmux_contract::service::Operations;
-use vmux_ecs::Order;
+use vmux_ecs::ProcessId;
+use vmux_process::Runtime;
 use vmux_transport::service::{
     RemoteDriverHandle, RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
 };
 
-use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts, RecordUserMessage};
-use super::*;
-use crate::service::AcpServicePlugin;
-use crate::service::broker::AgentBroker;
-use crate::service::remote::AgentRemoteBridge;
-use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined};
+use super::AcpServicePlugin;
+use super::broker::AgentBroker;
+use super::remote::AgentRemoteBridge;
+use super::runtime::AcpService;
+use super::task::{Accepted, Joined};
 
 struct ScriptedOperations {
     replies: Mutex<VecDeque<bool>>,
@@ -64,6 +67,8 @@ impl ScriptedOperations {
 struct RemoteFixture {
     app: App,
     owner: Entity,
+    sessions: Sessions,
+    processes: Runtime,
     driver: RemoteDriverHandle,
     connection: ServiceProtocolConnection,
     received: mpsc::UnboundedReceiver<ServiceMessage>,
@@ -74,15 +79,15 @@ struct RemoteFixture {
 impl RemoteFixture {
     async fn new(replies: &[bool], subscribe: bool) -> Self {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), AcpServicePlugin));
+        app.add_plugins((TaskPoolPlugin::default(), AcpServicePlugin));
         let (wake, wake_rx) = mpsc::unbounded_channel();
         let _process_runtime = vmux_process::RuntimeBundle::from(wake.clone());
         let processes = _process_runtime.handle.0.clone();
-        let waker = Waker::from(AcpWake(wake.clone()));
-        let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
+        let waker = Waker::from(SessionWaker(wake.clone()));
+        let (sessions, receivers) = Sessions::open_with_waker(waker.clone());
         let native = (
-            AcpSessionRuntime(Handle::current()),
-            AcpSessionWake(waker),
+            SessionRuntime(Handle::current()),
+            SessionWake(waker),
             receivers,
         );
         let (outbound_tx, _) = broadcast::channel(128);
@@ -93,9 +98,9 @@ impl RemoteFixture {
             Default::default(),
         ));
         let service = AcpService {
-            sessions,
+            sessions: sessions.clone(),
             broker,
-            processes,
+            processes: processes.clone(),
             outbound: outbound_tx,
         };
         let (driver, inbox) = AgentRemoteBridge::new(service.sessions.clone(), wake.clone());
@@ -126,6 +131,8 @@ impl RemoteFixture {
         Self {
             app,
             owner,
+            sessions,
+            processes,
             driver,
             connection,
             received,
@@ -206,44 +213,40 @@ impl RemoteFixture {
         }
     }
 
-    fn session(&mut self) {
-        let (stream, _stream_rx) = broadcast::channel(4);
-        let (wake, _wake_rx) = mpsc::unbounded_channel();
-        let _process_runtime = vmux_process::RuntimeBundle::from(wake);
-        let processes = _process_runtime.handle.0.clone();
-        let shared = Arc::new(AcpShared::new(
-            "remote-session".into(),
-            PathBuf::from("/tmp"),
-            ProcessId::default(),
-            stream,
-            processes,
-        ));
-        let (prompt_tx, _prompt_rx) = mpsc::unbounded_channel();
-        let (approval_tx, _approval_rx) = mpsc::unbounded_channel();
-        let (config_tx, _config_rx) = mpsc::unbounded_channel();
-        let (cancel_tx, _cancel_rx) = mpsc::unbounded_channel();
-        let (close_tx, _close_rx) = mpsc::unbounded_channel();
-        self.app.world_mut().spawn((
-            SessionId("remote-session".into()),
-            AcpSessionShared(shared),
-            AcpSessionCwd(PathBuf::from("/tmp")),
-            AcpStartupReady,
-            AcpProjectionOrder::default(),
-            (
-                AcpPromptInput(prompt_tx),
-                AcpApprovalInput(approval_tx),
-                AcpConfigInput(config_tx),
-                AcpCancelInput(cancel_tx),
-                AcpCloseInput(close_tx),
-            ),
-            AcpSessionAgent("mock".into()),
-            CreatedAt(1),
-            AcpAgentName::default(),
-            AcpSessionConfigs::default(),
-            AcpRunState(AgentRunStatus::Idle),
-            AcpApprovalState::default(),
-            AcpHistoryReplay::default(),
-        ));
+    async fn session(&mut self) {
+        let mut spawn = tokio::spawn(
+            SpawnSession {
+                sessions: self.sessions.clone(),
+                spawn: AcpSpawnWithMcp {
+                    sid: "remote-session".into(),
+                    agent_id: "mock".into(),
+                    command: "vmux-test-nonexistent-agent".into(),
+                    args: Vec::new(),
+                    env: Vec::new(),
+                    cwd: "/tmp".into(),
+                    anchor: ProcessId::default(),
+                    mcp_command: None,
+                    mcp_args: Vec::new(),
+                    managed_mcp_servers: Vec::new(),
+                    resume_acp_session_id: None,
+                },
+                processes: self.processes.clone(),
+            }
+            .into_future(),
+        );
+        let timeout = time::sleep(Duration::from_secs(5));
+        tokio::pin!(timeout);
+        loop {
+            self.app.update();
+            tokio::select! {
+                result = &mut spawn => {
+                    result.unwrap().unwrap();
+                    break;
+                }
+                wake = self.wake.recv() => assert!(wake.is_some()),
+                _ = &mut timeout => panic!("test ACP session did not spawn"),
+            }
+        }
     }
 }
 
@@ -465,7 +468,7 @@ async fn remote_prompt_refuses_invalid_text_and_files_outside_home() {
 #[tokio::test]
 async fn remote_media_returns_filtered_directory_first_results_and_png_preview() {
     let mut fixture = RemoteFixture::new(&[], false).await;
-    fixture.session();
+    fixture.session().await;
     let directory = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
     fs::create_dir(directory.path().join("b-folder")).unwrap();
     fs::write(directory.path().join("hidden.txt"), "excluded").unwrap();
@@ -502,124 +505,4 @@ async fn remote_media_returns_filtered_directory_first_results_and_png_preview()
             .all(|pixel| pixel.0 == [255, 255, 255, 255])
     );
     (fixture.connection.disconnect)().await;
-}
-
-#[test]
-fn subscriptions_receive_no_empty_snapshot_while_history_is_replaying() {
-    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
-    let _entered = runtime.enter();
-    let mut app = App::new();
-    app.add_plugins(AcpServicePlugin);
-    let (wake, _wake_rx) = mpsc::unbounded_channel();
-    let _process_runtime = vmux_process::RuntimeBundle::from(wake.clone());
-    let processes = _process_runtime.handle.0.clone();
-    let waker = Waker::from(AcpWake(wake));
-    let (_sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
-    app.world_mut().spawn((
-        AcpSessionRuntime(Handle::current()),
-        AcpSessionWake(waker),
-        receivers,
-    ));
-    let (stream, _receiver) = broadcast::channel(4);
-    let shared = Arc::new(AcpShared::new(
-        "session".into(),
-        PathBuf::from("/tmp"),
-        ProcessId::default(),
-        stream,
-        processes,
-    ));
-    let session = app
-        .world_mut()
-        .spawn((
-            SessionId("session".into()),
-            AcpSessionShared(shared),
-            AcpProjectionOrder::default(),
-            AcpAgentName::default(),
-            AcpSessionConfigs::default(),
-            AcpRunState(AgentRunStatus::Idle),
-            AcpHistoryReplay { active: true },
-        ))
-        .id();
-    app.world_mut().trigger(RecordUserMessage {
-        session,
-        text: "restored".into(),
-        attachments: Vec::new(),
-    });
-    let (response, mut receiver) = oneshot::channel();
-    app.world_mut().spawn(SnapshotAcpSession {
-        sid: "session".into(),
-        response: Some(response),
-    });
-    app.update();
-    assert!(receiver.try_recv().unwrap().is_none());
-    app.world_mut()
-        .get_mut::<AcpHistoryReplay>(session)
-        .unwrap()
-        .active = false;
-    let (response, mut receiver) = oneshot::channel();
-    app.world_mut().spawn(SnapshotAcpSession {
-        sid: "session".into(),
-        response: Some(response),
-    });
-    app.update();
-    assert!(
-        matches!(receiver.try_recv().unwrap(), Some(ServiceMessage::Shared(SharedEvent::AgentMessagesSnapshot { messages, .. })) if matches!(messages.as_slice(), [Message::User { text, .. }] if text == "restored"))
-    );
-}
-
-#[test]
-fn accepted_user_input_is_projected_before_agent_startup() {
-    let mut app = App::new();
-    app.add_plugins(AcpRuntimePlugin);
-    let (prompt_tx, mut prompt_rx) = mpsc::unbounded_channel();
-    let (stream_tx, mut stream_rx) = broadcast::channel(4);
-    let (wake, _wake_rx) = mpsc::unbounded_channel();
-    let _process_runtime = vmux_process::RuntimeBundle::from(wake);
-    let processes = _process_runtime.handle.0.clone();
-    let shared = Arc::new(AcpShared::new(
-        "s1".into(),
-        PathBuf::from("/tmp"),
-        ProcessId::default(),
-        stream_tx,
-        processes,
-    ));
-    let session = app
-        .world_mut()
-        .spawn((
-            SessionId("s1".into()),
-            AcpPromptInput(prompt_tx),
-            AcpSessionShared(shared),
-            AcpSessionCwd(PathBuf::from("/tmp")),
-            AcpProjectionOrder::default(),
-        ))
-        .id();
-    app.world_mut().spawn(SendAcpPrompt {
-        sid: "s1".into(),
-        text: "hello".into(),
-        context: None,
-        attachments: Vec::new(),
-        preferred_mode: None,
-        response: None,
-    });
-
-    app.update();
-
-    assert!(matches!(prompt_rx.try_recv(), Ok(AcpPromptCommand { text, .. }) if text == "hello"));
-    let messages = app
-        .world_mut()
-        .run_system_once(
-            move |transcripts: Query<(&ChildOf, &Order, &AcpMessage), With<AcpTranscriptEntry>>| {
-                Vec::from(AcpTranscripts(&transcripts, session))
-            },
-        )
-        .unwrap();
-    assert!(matches!(
-        messages.as_slice(),
-        [Message::User { text, .. }] if text == "hello"
-    ));
-    assert!(matches!(
-        stream_rx.try_recv(),
-        Ok(ServiceMessage::Shared(SharedEvent::AgentMessagesSnapshot { messages, .. }))
-            if matches!(messages.as_slice(), [Message::User { text, .. }] if text == "hello")
-    ));
 }

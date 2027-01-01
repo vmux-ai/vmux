@@ -10,6 +10,7 @@ use super::{Workspace, cfg_test, test_source};
 
 const HOST_ONLY_CRATES_FORBIDDING_VMUX_UI: &[&str] = &[
     "vmux_account",
+    "vmux_acp",
     "vmux_agent",
     "vmux_bookmark",
     "vmux_cli",

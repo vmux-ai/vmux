@@ -10,20 +10,20 @@ pub use session::AcpSessionId;
 pub use settings::{AcpAgentConfig, AgentSettings, AgentSettingsPlugin};
 #[cfg(any(feature = "host", feature = "tool"))]
 pub use settings_tool::SettingToolPlugin;
+#[cfg(feature = "service")]
+pub use vmux_acp as acp;
+#[cfg(feature = "service")]
+pub use vmux_acp::executable;
 
 #[cfg(any(feature = "host", feature = "tool"))]
 #[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
-#[cfg(feature = "service")]
-mod acp;
 #[cfg(feature = "approvals")]
 pub mod approval;
-#[cfg(any(feature = "host", feature = "service"))]
-pub mod executable;
 #[cfg(feature = "host")]
 mod host;
-#[cfg(any(feature = "host", feature = "service"))]
+#[cfg(feature = "host")]
 mod platform;
 #[cfg(feature = "host")]
 mod policy;

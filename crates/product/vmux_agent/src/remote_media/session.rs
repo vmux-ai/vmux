@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use tokio::sync::oneshot;
+use vmux_acp::{ApproveTool, CancelSession, FindSession, ListSessions};
 use vmux_api::protocol::{SharedFailure, SharedResponse};
 use vmux_api::session::RemoteSession;
 use vmux_contract::session::SessionId;
@@ -11,7 +11,6 @@ use super::{
     Approve, Attach, Cancel, CollectPhase, HomeIo, InputIo, LookupIo, Media, MediaPhase, Prompt,
     PromptPhase, Sessions, SessionsIo, SubmitPhase,
 };
-use crate::acp::{AcpApproveTool, AcpCancelSession, AcpRemoteSession, ListAcpSessions};
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
 use crate::service::task::{
@@ -74,17 +73,10 @@ fn submit_simple(
             let native = commands
                 .spawn((
                     RemoteNativeTask::from((loan, accepted, async move {
-                        let (response, receiver) = oneshot::channel();
-                        if sessions_api
-                            .lists
-                            .send(ListAcpSessions {
-                                response: Some(response),
-                            })
-                            .is_err()
-                        {
-                            return Vec::new();
+                        ListSessions {
+                            sessions: sessions_api,
                         }
-                        receiver.await.unwrap_or_default()
+                        .await
                     })),
                     OperationTarget::new(entity),
                 ))
@@ -99,7 +91,7 @@ fn submit_simple(
             let native = commands
                 .spawn((
                     RemoteNativeTask::from((loan, accepted, async move {
-                        AcpRemoteSession {
+                        FindSession {
                             sessions: sessions_api,
                             sid,
                         }
@@ -118,7 +110,7 @@ fn submit_simple(
             let native = commands
                 .spawn((
                     RemoteNativeTask::from((loan, accepted, async move {
-                        AcpCancelSession {
+                        CancelSession {
                             sessions: sessions_api,
                             sid,
                         }
@@ -139,7 +131,7 @@ fn submit_simple(
             let native = commands
                 .spawn((
                     RemoteNativeTask::from((loan, accepted, async move {
-                        AcpApproveTool {
+                        ApproveTool {
                             sessions: sessions_api,
                             sid,
                             call_id,

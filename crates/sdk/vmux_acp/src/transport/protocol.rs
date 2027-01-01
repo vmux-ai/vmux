@@ -24,9 +24,9 @@ use vmux_ecs::channel::AsyncChannel;
 use vmux_ecs::channel::ChannelSender;
 use vmux_path::BoundedFile;
 
-use crate::acp::AcpProjectionEvent;
+use crate::AcpProjectionEvent;
 #[cfg(test)]
-use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
+use crate::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 
 pub(crate) struct AcpConfigStateInput {
     pub(crate) config_options: Vec<SessionConfigOption>,
@@ -53,7 +53,7 @@ impl AcpProjectionSenders {
     ) {
         let (wake_tx, wake_rx) = mpsc::unbounded_channel();
         let (events, receiver) =
-            ChannelSender::unbounded_with_waker(Waker::from(crate::acp::AcpWake(wake_tx)));
+            ChannelSender::unbounded_with_waker(Waker::from(crate::SessionWaker(wake_tx)));
         (Self { events }, receiver, wake_rx)
     }
 

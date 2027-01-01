@@ -21,7 +21,7 @@ use vmux_path::BoundedFile;
 
 use super::protocol::{AcpAttachment, AcpConfigStateInput, AcpSelectedConfigInput};
 use super::shared::{AcpShared, PromptBegin, PromptFinish};
-use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
+use crate::{AcpProjectionEvent, AcpSelectionSnapshot};
 
 pub(super) const PROMPT_MEDIA_FILE_LIMIT: u64 = 8 * 1024 * 1024;
 const PROMPT_MEDIA_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;

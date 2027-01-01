@@ -26,8 +26,7 @@ use vmux_api::protocol::{
     AgentAttachment, AgentPromptEnvelope, AgentRunStatus, ApprovalDecision, ManagedMcpDisclosure,
     ManagedMcpServer, ManagedMcpTransport, ServiceMessage, SharedEvent,
 };
-use vmux_api::session::{AssistantBlock, Message};
-use vmux_contract::session::SessionId as ContractSessionId;
+use vmux_api::session::{AssistantBlock, Message, SessionId as ContractSessionId};
 use vmux_ecs::{Order, ProcessId};
 use vmux_process::{ProcessPlugin, Runtime};
 
@@ -40,8 +39,8 @@ use super::protocol::{
 use super::shared::{PromptBegin, PromptFinish, StartupExit, StartupFailure};
 use super::terminal::{AcpTerminalExit, TerminalCleanupGuard};
 use super::*;
-use crate::acp::projection::{AcpMessage, AcpProjectionOrder, AcpTranscriptEntry, AcpTranscripts};
-use crate::acp::workspace::WorkspaceLocation;
+use crate::projection::{AcpMessage, AcpProjectionOrder, AcpTranscriptEntry, AcpTranscripts};
+use crate::workspace::WorkspaceLocation;
 
 mod session;
 mod terminal;
@@ -77,7 +76,7 @@ impl ProjectionHarness {
         let _process_runtime = vmux_process::RuntimeBundle::from(wake.clone());
         let processes = _process_runtime.handle.0.clone();
         let (projection, projection_inboxes) =
-            AcpProjectionSenders::open_with_waker(Waker::from(crate::acp::AcpWake(wake)));
+            AcpProjectionSenders::open_with_waker(Waker::from(crate::SessionWaker(wake)));
         let shared = Arc::new(AcpShared::from((
             "s1".into(),
             PathBuf::from("/tmp"),
@@ -87,20 +86,20 @@ impl ProjectionHarness {
             projection,
         )));
         let mut app = App::new();
-        app.add_plugins(crate::acp::AcpRuntimePlugin);
+        app.add_plugins(crate::AcpPlugin);
         let entity = app
             .world_mut()
             .spawn((
                 ContractSessionId("s1".into()),
-                crate::acp::AcpSessionShared(Arc::clone(&shared)),
-                crate::acp::AcpSessionCwd(PathBuf::from("/tmp")),
+                crate::AcpSessionShared(Arc::clone(&shared)),
+                crate::AcpSessionCwd(PathBuf::from("/tmp")),
                 AcpProjectionOrder::default(),
                 projection_inboxes,
-                crate::acp::AcpAgentName::default(),
-                crate::acp::AcpSessionConfigs::default(),
-                crate::acp::AcpRunState(AgentRunStatus::Idle),
-                crate::acp::AcpApprovalState::default(),
-                crate::acp::AcpHistoryReplay::default(),
+                crate::AcpAgentName::default(),
+                crate::AcpSessionConfigs::default(),
+                crate::AcpRunState(AgentRunStatus::Idle),
+                crate::AcpApprovalState::default(),
+                crate::AcpHistoryReplay::default(),
             ))
             .id();
         Self {
@@ -388,7 +387,7 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
             .app
             .world()
             .entity(harness.entity)
-            .get::<crate::acp::AcpRunState>()
+            .get::<crate::AcpRunState>()
             .unwrap()
             .0,
         AgentRunStatus::Streaming
@@ -398,7 +397,7 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
             .app
             .world()
             .entity(harness.entity)
-            .get::<crate::acp::AcpApprovalState>()
+            .get::<crate::AcpApprovalState>()
             .unwrap()
             .0
             .is_some()
@@ -425,7 +424,7 @@ fn stale_prompt_completion_does_not_reset_active_prompt_or_cancel_flag() {
             .app
             .world()
             .entity(harness.entity)
-            .get::<crate::acp::AcpRunState>()
+            .get::<crate::AcpRunState>()
             .unwrap()
             .0,
         AgentRunStatus::Interrupted

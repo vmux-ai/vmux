@@ -19,8 +19,8 @@ use vmux_ecs::ProcessId;
 
 use super::file_touch::{AcpFileTouch, AcpFinalizedFileTouch};
 use super::*;
-use crate::acp::transport::{AcpProjectionSenders, AcpShared};
-use crate::acp::{AcpHistoryReplay, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared, SessionId};
+use crate::transport::{AcpProjectionSenders, AcpShared};
+use crate::{AcpHistoryReplay, AcpSessionConfigs, AcpSessionCwd, AcpSessionShared, SessionId};
 
 struct ProjectionFixture {
     app: App,
@@ -40,7 +40,7 @@ impl ProjectionFixture {
         let _process_runtime = vmux_process::RuntimeBundle::from(wake.clone());
         let processes = _process_runtime.handle.0.clone();
         let (projection, projection_inboxes) =
-            AcpProjectionSenders::open_with_waker(Waker::from(crate::acp::AcpWake(wake)));
+            AcpProjectionSenders::open_with_waker(Waker::from(crate::SessionWaker(wake)));
         let shared = Arc::new(AcpShared::new(
             "s1".into(),
             cwd.clone(),

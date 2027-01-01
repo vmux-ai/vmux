@@ -1,57 +1,16 @@
-#[cfg(any(feature = "host", feature = "service"))]
 use std::path::Path;
-#[cfg(feature = "host")]
 use std::str;
 
-#[cfg(feature = "host")]
 use vmux_profile::{CredentialStore, CredentialValue, CredentialWritten, Profile};
 
-#[cfg(feature = "service")]
-use super::TerminalSandboxSpec;
-#[cfg(feature = "service")]
-use super::seatbelt::SeatbeltProfile;
-#[cfg(feature = "host")]
 use super::{CredentialPresence, CredentialRead, CredentialStorageSupport, CredentialWrite};
-#[cfg(feature = "service")]
-use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 
-#[cfg(feature = "service")]
-impl TryFrom<TerminalSandboxSpec<'_>> for SandboxWrapped {
-    type Error = SandboxFailure;
-
-    fn try_from(spec: TerminalSandboxSpec<'_>) -> Result<Self, SandboxFailure> {
-        if !Path::new(SeatbeltProfile::BINARY).is_file() {
-            return Err(SandboxFailure::ApplyFailed(format!(
-                "{} not found",
-                SeatbeltProfile::BINARY
-            )));
-        }
-        let profile = SeatbeltProfile(spec.writable_roots);
-        let mut args = Vec::with_capacity(spec.writable_roots.len() * 2 + spec.args.len() + 4);
-        args.push("-p".to_string());
-        args.push(String::from(&profile));
-        for (index, root) in spec.writable_roots.iter().enumerate() {
-            args.push("-D".to_string());
-            args.push(format!("WRITABLE_ROOT_{index}={}", root.to_string_lossy()));
-        }
-        args.push("--".to_string());
-        args.push(spec.command);
-        args.extend(spec.args);
-        Ok(Self {
-            command: SeatbeltProfile::BINARY.to_string(),
-            args,
-        })
-    }
-}
-
-#[cfg(feature = "host")]
 impl From<()> for CredentialStorageSupport {
     fn from((): ()) -> Self {
         Self(true)
     }
 }
 
-#[cfg(feature = "host")]
 impl From<&str> for CredentialPresence {
     fn from(variable: &str) -> Self {
         let store = CredentialStore::from("acp");
@@ -62,7 +21,6 @@ impl From<&str> for CredentialPresence {
     }
 }
 
-#[cfg(feature = "host")]
 impl TryFrom<(&Path, &str)> for CredentialRead {
     type Error = String;
 
@@ -79,7 +37,6 @@ impl TryFrom<(&Path, &str)> for CredentialRead {
     }
 }
 
-#[cfg(feature = "host")]
 impl TryFrom<(&str, &[u8])> for CredentialWrite {
     type Error = String;
 

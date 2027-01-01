@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_acp::SendPrompt;
 use vmux_api::media::MediaPath;
 use vmux_api::protocol::{AgentAttachment, SharedFailure, SharedResponse};
 use vmux_contract::session::SessionId;
@@ -7,7 +8,6 @@ use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::files::{FileFacts, Home};
 use super::{CollectPhase, InputIo, Prompt, PromptFileIo, PromptPhase, SubmitPhase};
-use crate::acp::AcpSendPrompt;
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
 use crate::service::task::{
@@ -174,7 +174,7 @@ fn submit_input(
                         uuid: uuid.clone(),
                     },
                     async move {
-                        AcpSendPrompt {
+                        SendPrompt {
                             sessions,
                             sid,
                             text,
