@@ -68,7 +68,12 @@ fn sdk_no_ops_mut_helper_wrappers() {
 #[test]
 fn sdk_no_product_routes_or_manifests() {
     let root = Workspace::current().0;
-    let baseline = read_counts_baseline(&root.join(PRODUCT_LEAKS_BASELINE_REL));
+    let baseline_path = root.join(PRODUCT_LEAKS_BASELINE_REL);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; SDK crates are permanently locked at 0 `vmux://` product routes and `pages:`/`demos:` manifest blocks (VMX-1047)",
+        baseline_path.display()
+    );
     let mut current = BTreeMap::new();
     for (_, dir) in sdk_crate_dirs(&root) {
         walk(&dir.join("src"), &mut |path, source| {
@@ -95,10 +100,13 @@ fn sdk_no_product_routes_or_manifests() {
             }
         }
     }
-    let violations = evaluate_count_ratchet(&current, &baseline, PRODUCT_LEAKS_BASELINE_REL);
+    let violations: Vec<String> = current
+        .into_iter()
+        .map(|(path, count)| format!("{path}: {count}"))
+        .collect();
     assert!(
         violations.is_empty(),
-        "SDK crates must not add `vmux://` product routes or `pages:`/`demos:` manifest blocks above {PRODUCT_LEAKS_BASELINE_REL}:\n{}",
+        "SDK crates are permanently locked at 0 `vmux://` product routes and `pages:`/`demos:` manifest blocks (VMX-1047):\n{}",
         violations.join("\n")
     );
 }
@@ -200,7 +208,10 @@ fn sdk_api_tier2_baselines_are_sorted_and_shrink_only() {
         !root.join(OPS_WRAPPERS_BASELINE_REL).exists(),
         "sdk_ops_wrappers debt is permanently retired; do not restore {OPS_WRAPPERS_BASELINE_REL}"
     );
-    assert_counts_baseline_shrink_only(&root, PRODUCT_LEAKS_BASELINE_REL);
+    assert!(
+        !root.join(PRODUCT_LEAKS_BASELINE_REL).exists(),
+        "sdk_product_leaks debt is permanently retired; do not restore {PRODUCT_LEAKS_BASELINE_REL}"
+    );
     assert_set_baseline_shrink_only(&root, MULTI_ENTRY_PLUGINS_BASELINE_REL);
     assert_counts_baseline_shrink_only(&root, UI_EVENTS_BASELINE_REL);
     assert_counts_baseline_shrink_only(&root, DUPLICATE_PREFIXES_BASELINE_REL);

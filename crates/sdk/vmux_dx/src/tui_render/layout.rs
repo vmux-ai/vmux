@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_api::VmuxRoute;
 use vmux_ecs::Order;
 
 use super::bars::{BarRenderer, ByteSize};
@@ -394,6 +395,7 @@ impl From<CockpitBars<'_>> for [String; 2] {
         let tab_strip = format!("{:.*}", bars.width, TextMeasure(&tab_line));
 
         let nav = ThemeSurface::Muted(theme, "←  →  ↻").to_string();
+        let scheme = VmuxRoute::SCHEME_PREFIX;
         let url = match bars.panel {
             CockpitPanel::Spaces => {
                 let branch = bars
@@ -401,18 +403,18 @@ impl From<CockpitBars<'_>> for [String; 2] {
                     .get(bars.selection.worktree_index)
                     .and_then(|(_, wt)| wt.branch.as_deref())
                     .unwrap_or("current");
-                format!("vmux://spaces/{branch}")
+                format!("{scheme}spaces/{branch}")
             }
             CockpitPanel::Actions => {
                 let slug = CockpitAction::from(bars.selection)
                     .as_ref()
                     .to_ascii_lowercase()
                     .replace(' ', "-");
-                format!("vmux://commands/{slug}")
+                format!("{scheme}commands/{slug}")
             }
             CockpitPanel::Themes => {
                 format!(
-                    "vmux://settings/appearance?theme={}",
+                    "{scheme}settings/appearance?theme={}",
                     bars.mode.theme.as_ref()
                 )
             }

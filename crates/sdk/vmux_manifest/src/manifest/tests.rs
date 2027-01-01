@@ -337,3 +337,34 @@ fn demo_manifest_declarations_parse_and_reject_unrealistic_prompts() {
         .is_err()
     );
 }
+
+#[test]
+fn pane_context_match_routes_through_vmux_route_and_external_schemes() {
+    for (context, url, expected) in [
+        (PaneContext::Any, "https://example.com", true),
+        (PaneContext::Any, "   ", false),
+        (PaneContext::Web, "https://example.com/a", true),
+        (PaneContext::Web, "http://127.0.0.1:8080", true),
+        (PaneContext::Web, "vmux://terminal/1", false),
+        (PaneContext::Editor, "file:///tmp/main.rs", true),
+        (PaneContext::Editor, "vmux://editor/src/lib.rs", true),
+        (PaneContext::Editor, "vmux://editor2/src/lib.rs", false),
+        (PaneContext::Git, "GIT:///repo", true),
+        (PaneContext::Git, "VMUX://GIT/repo", true),
+        (PaneContext::Terminal, "vmux://terminal/1", true),
+        (PaneContext::Knowledge, "vmux://knowledge/notes/a.md", true),
+        (PaneContext::Containers, "vmux://vm/docker/containers", true),
+        (PaneContext::Containers, "vmux://docker/images", true),
+        (PaneContext::Containers, "vmux://containers/", true),
+        (PaneContext::Sessions, "vmux://sessions/abc", true),
+        (PaneContext::Simulator, "vmux://simulator/ios", true),
+        (PaneContext::Terminal, "vmux://terminal:42/", false),
+        (PaneContext::Terminal, "https://terminal/", false),
+    ] {
+        assert_eq!(
+            PaneContextMatch::from((context, url)).0,
+            expected,
+            "{context:?} for {url:?}"
+        );
+    }
+}

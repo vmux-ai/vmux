@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use vmux_api::JsonSchema;
 use vmux_api::flag::ValidFlagKey;
+use vmux_api::{JsonSchema, VmuxRoute};
 
 use super::ManifestError;
 
@@ -312,29 +312,23 @@ impl From<(PaneContext, &str)> for PaneContextMatch {
         if trimmed.is_empty() {
             return Self(false);
         }
+        let route = VmuxRoute::try_from(trimmed).ok();
+        let host = route.as_ref().and_then(|value| value.as_ref().host_str());
         let matched = match context {
             PaneContext::Any => true,
             PaneContext::Web => trimmed.starts_with("http://") || trimmed.starts_with("https://"),
-            PaneContext::Editor => {
-                trimmed.starts_with("file://") || trimmed.starts_with("vmux://editor/")
-            }
+            PaneContext::Editor => trimmed.starts_with("file://") || host == Some("editor"),
             PaneContext::Git => {
                 trimmed
                     .get(..6)
                     .is_some_and(|prefix| prefix.eq_ignore_ascii_case("git://"))
-                    || trimmed
-                        .get(..11)
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("vmux://git/"))
+                    || host == Some("git")
             }
-            PaneContext::Terminal => trimmed.starts_with("vmux://terminal/"),
-            PaneContext::Knowledge => trimmed.starts_with("vmux://knowledge/"),
-            PaneContext::Containers => {
-                trimmed.starts_with("vmux://vm/")
-                    || trimmed.starts_with("vmux://docker/")
-                    || trimmed.starts_with("vmux://containers/")
-            }
-            PaneContext::Sessions => trimmed.starts_with("vmux://sessions/"),
-            PaneContext::Simulator => trimmed.starts_with("vmux://simulator/"),
+            PaneContext::Terminal => host == Some("terminal"),
+            PaneContext::Knowledge => host == Some("knowledge"),
+            PaneContext::Containers => matches!(host, Some("vm" | "docker" | "containers")),
+            PaneContext::Sessions => host == Some("sessions"),
+            PaneContext::Simulator => host == Some("simulator"),
         };
         Self(matched)
     }

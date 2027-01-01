@@ -95,6 +95,8 @@ impl AsRef<url::Url> for VmuxRoute {
 }
 
 impl VmuxRoute {
+    pub const SCHEME: &str = "vmux";
+    pub const SCHEME_PREFIX: &str = "vmux://";
     pub const SESSIONS_ROOT: &str = "vmux://sessions/";
     pub const TOOLS_ROOT: &str = "vmux://tools/";
 }
@@ -179,7 +181,7 @@ impl TryFrom<&str> for VmuxRoute {
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         let mut url = url::Url::parse(value.trim()).map_err(|_| InvalidVmuxRoute::InvalidUrl)?;
-        if url.scheme() != "vmux" {
+        if url.scheme() != Self::SCHEME {
             return Err(InvalidVmuxRoute::WrongScheme);
         }
         if url.host_str().is_none() {

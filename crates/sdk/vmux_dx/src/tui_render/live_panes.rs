@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use vmux_api::VmuxRoute;
+
 use super::TerminalMode;
 use super::bars::{DurationFormat, FrameSpinner};
 use super::progress::{LiveProgressSummary, LiveStepRow, LiveStepState};
@@ -182,7 +184,8 @@ impl From<LiveStatusBars<'_>> for String {
         };
         let mode_label = format!(" ● {} ", bars.command);
         let url = format!(
-            "vmux://{}/{}",
+            "{}{}/{}",
+            VmuxRoute::SCHEME_PREFIX,
             bars.command,
             bars.branch.unwrap_or("current")
         );

@@ -1,4 +1,0 @@
-crates/sdk/vmux_dx/src/tui_render/layout.rs|3
-crates/sdk/vmux_dx/src/tui_render/live_panes.rs|1
-crates/sdk/vmux_dx/src/vmux.ron|1
-crates/sdk/vmux_manifest/src/manifest/declarations.rs|9
