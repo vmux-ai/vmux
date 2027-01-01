@@ -275,7 +275,7 @@ impl
                         since,
                         origin,
                     },
-                    Deadline::<PollTimeout>::from((&*clock, Duration::from_millis(wait_ms))),
+                    Deadline::<PollTimeout>::from((clock, Duration::from_millis(wait_ms))),
                 ));
             }
         } else {
